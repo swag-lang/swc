@@ -360,6 +360,10 @@ func expectedAbs8(value: s8)->s8
     discard catch Math.gcd(0, Swag.S64.Min) as gcdOverflowReversed
     Swag.require(gcdOverflowReversed.value() is Errors.OverflowError)
 
+    var gcdOverflowBothMin: Swag.Error
+    discard catch Math.gcd(Swag.S64.Min, Swag.S64.Min) as gcdOverflowBothMin
+    Swag.require(gcdOverflowBothMin.value() is Errors.OverflowError)
+
     var lcmOverflow: Swag.Error
     discard catch Math.lcm(Swag.S64.Min, 1) as lcmOverflow
     Swag.require(lcmOverflow.value() is Errors.OverflowError)

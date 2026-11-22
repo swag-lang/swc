@@ -480,6 +480,52 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
     Swag.require(Utf8.indexOfAny(text, runeNeedles, text.count) == Swag.U64.Max)
 }
 
+// Search starts may equal the source length, including for empty input, but cannot pass it.
+#test
+{
+    let empty = ""
+    let byteNeedles: [1] u8   = ['x']
+    let runeNeedles: [1] rune = ['x']
+
+    Swag.require(Utf8.indexOf(empty, "x", 0) == Swag.U64.Max)
+    Swag.require(Utf8.indexOf(empty, 'x'rune, 0) == Swag.U64.Max)
+    Swag.require(Utf8.indexOf(empty, '\u00E9'rune, 0) == Swag.U64.Max)
+    Swag.require(Utf8.indexOfAny(empty, byteNeedles, 0) == Swag.U64.Max)
+    Swag.require(Utf8.indexOfAny(empty, runeNeedles, 0) == Swag.U64.Max)
+
+    let text = "x"
+    Swag.require(Utf8.indexOf(text, "x", text.count) == Swag.U64.Max)
+    Swag.require(Utf8.indexOf(text, 'x'rune, text.count) == Swag.U64.Max)
+    Swag.require(Utf8.indexOf(text, '\u00E9'rune, text.count) == Swag.U64.Max)
+    Swag.require(Utf8.indexOfAny(text, byteNeedles, text.count) == Swag.U64.Max)
+    Swag.require(Utf8.indexOfAny(text, runeNeedles, text.count) == Swag.U64.Max)
+
+    #static if #safety(Swag.SafetyWhat.BoundCheck)
+    {
+        let emptyStringStart       = Swag.catchPanic(func|empty|() { discard Utf8.indexOf(empty, "x", 1) })
+        let emptyRuneStart         = Swag.catchPanic(func|empty|() { discard Utf8.indexOf(empty, 'x'rune, 1) })
+        let emptyNonAsciiRuneStart = Swag.catchPanic(func|empty|() { discard Utf8.indexOf(empty, '\u00E9'rune, 1) })
+        let emptyAnyByteStart      = Swag.catchPanic(func|empty, byteNeedles|() { discard Utf8.indexOfAny(empty, byteNeedles, 1) })
+        let emptyAnyRuneStart      = Swag.catchPanic(func|empty, runeNeedles|() { discard Utf8.indexOfAny(empty, runeNeedles, 1) })
+        Swag.require(emptyStringStart.raised)
+        Swag.require(emptyRuneStart.raised)
+        Swag.require(emptyNonAsciiRuneStart.raised)
+        Swag.require(emptyAnyByteStart.raised)
+        Swag.require(emptyAnyRuneStart.raised)
+
+        let stringStart       = Swag.catchPanic(func|text|() { discard Utf8.indexOf(text, "x", text.count + 1) })
+        let runeStart         = Swag.catchPanic(func|text|() { discard Utf8.indexOf(text, 'x'rune, text.count + 1) })
+        let nonAsciiRuneStart = Swag.catchPanic(func|text|() { discard Utf8.indexOf(text, '\u00E9'rune, text.count + 1) })
+        let anyByteStart      = Swag.catchPanic(func|text, byteNeedles|() { discard Utf8.indexOfAny(text, byteNeedles, text.count + 1) })
+        let anyRuneStart      = Swag.catchPanic(func|text, runeNeedles|() { discard Utf8.indexOfAny(text, runeNeedles, text.count + 1) })
+        Swag.require(stringStart.raised)
+        Swag.require(runeStart.raised)
+        Swag.require(nonAsciiRuneStart.raised)
+        Swag.require(anyByteStart.raised)
+        Swag.require(anyRuneStart.raised)
+    }
+}
+
 #test
 {
     let text = "one fish two fish"

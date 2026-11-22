@@ -797,11 +797,18 @@ impl String
         }
 
         // Returns the byte index of the first `what` at or after `startByteIndex`, or `Swag.U64.Max` when it is absent.
+        //
+        // `startByteIndex` must be in `0..=count`. The bound-check safety category checks this
+        // precondition; starting at `count` returns not found.
         mtd const indexOf(what: string, startByteIndex = 0'u64, comparisonType = Utf8.ComparisonType.Latin1)->u64
         {
             return Utf8.indexOf(.toSlice(), what, startByteIndex, comparisonType)
         }
 
+        // Returns the byte index of the first `what` at or after `startByteIndex`, or `Swag.U64.Max` when it is absent.
+        //
+        // `startByteIndex` must be in `0..=count`. The bound-check safety category checks this
+        // precondition; starting at `count` returns not found.
         mtd const indexOf(what: rune, startByteIndex = 0'u64)->u64 => Utf8.indexOf(.toSlice(), what, startByteIndex)
     }
 }

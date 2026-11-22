@@ -840,6 +840,9 @@ func countRunes(buffer: const [..] u8)->u64
 }
 
 // Returns the byte index of the first `what` at or after `startByteIndex`, or `Swag.U64.Max` when it is absent.
+//
+// `startByteIndex` must be in `0..=src.count`. The bound-check safety category checks this
+// precondition; starting at `src.count` returns not found.
 func indexOf(src: const [..] u8, what: rune, startByteIndex = 0'u64)->u64
 {
     // The ASCII case is what a scanner asks for, and it is one comparison per byte rather than a
@@ -862,7 +865,9 @@ func indexOf(src: const [..] u8, what: rune, startByteIndex = 0'u64)->u64
 
 // Returns the byte index of the first `what` at or after `startByteIndex`, or `Swag.U64.Max` when it is absent.
 //
-// `comparisonType` selects the case policy. An empty `what` is never found.
+// `startByteIndex` must be in `0..=src.count`. The bound-check safety category checks this
+// precondition; starting at `src.count` returns not found. `comparisonType` selects the case
+// policy. An empty `what` is never found.
 func indexOf(src: const [..] u8, what: string, startByteIndex = 0'u64, comparisonType = ComparisonType.Latin1)->u64
 {
     func findSubsliceNoCase(src: const [*] u8, length: u64, what: const [..] u8)->u64
@@ -917,8 +922,6 @@ func indexOf(src: const [..] u8, what: string, startByteIndex = 0'u64, compariso
     }
 
     let length = src.count
-    if not length do
-        return Swag.U64.Max
     if startByteIndex >= length
     {
         Debug.safetyBoundCheck(startByteIndex == length, "index out of range")
@@ -956,11 +959,12 @@ func indexOf(src: const [..] u8, what: string, startByteIndex = 0'u64, compariso
 }
 
 // Returns the index of the first byte at or after `startByteIndex` that is one of `what`, or `Swag.U64.Max` when there is none.
+//
+// `startByteIndex` must be in `0..=src.count`. The bound-check safety category checks this
+// precondition; starting at `src.count` returns not found.
 func indexOfAny(src: const [..] u8, what: const [..] u8, startByteIndex = 0'u64)->u64
 {
     let length = src.count
-    if not length do
-        return Swag.U64.Max
     if startByteIndex >= length
     {
         Debug.safetyBoundCheck(startByteIndex == length, "index out of range")
@@ -992,11 +996,12 @@ func indexOfAny(src: const [..] u8, what: const [..] u8, startByteIndex = 0'u64)
 }
 
 // Returns the byte index of the first rune at or after `startByteIndex` that is one of `what`, or `Swag.U64.Max` when there is none.
+//
+// `startByteIndex` must be in `0..=src.count`. The bound-check safety category checks this
+// precondition; starting at `src.count` returns not found.
 func indexOfAny(src: const [..] u8, what: const [..] rune, startByteIndex = 0'u64)->u64
 {
     let length = src.count
-    if not length do
-        return Swag.U64.Max
     if startByteIndex >= length
     {
         Debug.safetyBoundCheck(startByteIndex == length, "index out of range")

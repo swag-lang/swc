@@ -367,6 +367,30 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     Swag.require(not empty.endsWith(""))
 }
 
+// String search methods keep the same bounds contract as their UTF-8 implementations.
+#test
+{
+    var empty: String
+    var text = String.from("x")
+
+    Swag.require(empty.indexOf("x", 0) == Swag.U64.Max)
+    Swag.require(empty.indexOf('x'rune, 0) == Swag.U64.Max)
+    Swag.require(empty.indexOf("x", empty.count) == Swag.U64.Max)
+    Swag.require(empty.indexOf('x'rune, empty.count) == Swag.U64.Max)
+    Swag.require(text.indexOf("x", text.count) == Swag.U64.Max)
+    Swag.require(text.indexOf('x'rune, text.count) == Swag.U64.Max)
+
+    #static if #safety(Swag.SafetyWhat.BoundCheck)
+    {
+        let emptyStringStart = Swag.catchPanic(func|&empty|() { discard empty.indexOf("x", 1) })
+        let emptyRuneStart   = Swag.catchPanic(func|&empty|() { discard empty.indexOf('x'rune, 1) })
+        let stringStart      = Swag.catchPanic(func|&text|() { discard text.indexOf("x", text.count + 1) })
+        let runeStart        = Swag.catchPanic(func|&text|() { discard text.indexOf('x'rune, text.count + 1) })
+        Swag.require(emptyStringStart.raised and emptyRuneStart.raised)
+        Swag.require(stringStart.raised and runeStart.raised)
+    }
+}
+
 #test
 {
     var value: String = "alpha"

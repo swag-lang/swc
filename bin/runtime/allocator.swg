@@ -1386,19 +1386,23 @@ impl Allocator
     #[Swag.Safety(.Overflow, false)]
     mtd popCachedBlock(size: u64, blockSize: *u64, commitSize: *u64)->[*] u8?
     {
-        if .cachedBlockCount == 0 do
+        if atomicGet(&.cachedBlockCount) == 0 do
             return null
 
         .mutex.lock()
         defer .mutex.unlock()
 
+        let count = atomicGet(&.cachedBlockCount)
+        if count == 0 do
+            return null
+
         let limit = size > Swag.U64.Max / 2 ? Swag.U64.Max : size * 2
-        var best  = .cachedBlockCount
+        var best  = count
 
         // An undersized block wraps past the allowed slack. One comparison therefore
         // rejects it, enforces the reuse limit, and keeps the closest fit.
         var bestSlack = limit - size + 1
-        for i in .cachedBlockCount
+        for i in count
         {
             let slack = .cachedBlocks[i].reserved - size
             if slack < bestSlack
@@ -1410,7 +1414,7 @@ impl Allocator
             }
         }
 
-        if best == .cachedBlockCount do
+        if best == count do
             return null
 
         let entry = .cachedBlocks[best]
@@ -1423,9 +1427,10 @@ impl Allocator
     // Removes entry 'index' by moving the last entry into its place. The caller holds the mutex.
     mtd removeCachedBlock(index: u64)
     {
+        let count = atomicGet(&.cachedBlockCount)
         .cachedBlockBytes    -= .cachedBlocks[index].committed
-        .cachedBlockCount    -= 1
-        .cachedBlocks[index] = .cachedBlocks[.cachedBlockCount]
+        .cachedBlocks[index] = .cachedBlocks[count - 1]
+        atomicSubU64(&.cachedBlockCount, 1)
     }
 
     // Sets the committed-byte budget to the live header-path bytes, within fixed bounds.
@@ -1481,11 +1486,12 @@ impl Allocator
         // Read before taking the lock, which every thread cycling large blocks contends for.
         let now = __hostMonotonicTicks()
         .mutex.lock()
-        while .cachedBlockCount != 0 and
-              (.cachedBlockCount >= AllocatorBlockCacheMaxCount or .cachedBlockBytes + committed > budget)
+        var count = atomicGet(&.cachedBlockCount)
+        while count != 0 and
+              (count >= AllocatorBlockCacheMaxCount or .cachedBlockBytes + committed > budget)
         {
             var oldest = 0'u64
-            for i in 1 until .cachedBlockCount
+            for i in 1 until count
             {
                 if .cachedBlocks[i].stamp < .cachedBlocks[oldest].stamp do
                     oldest = i
@@ -1494,17 +1500,19 @@ impl Allocator
             let evicted = .cachedBlocks[oldest]
             .removeCachedBlock(oldest)
             .osFree(cast(*void, evicted.address), evicted.reserved, evicted.committed)
+            count = atomicGet(&.cachedBlockCount)
         }
 
         .cachedBlockStamp += 1
-        let entry = &.cachedBlocks[.cachedBlockCount]
+        let appendIndex = atomicGet(&.cachedBlockCount)
+        let entry       = &.cachedBlocks[appendIndex]
         entry.address     = cast(u64, address)
         entry.reserved    = size
         entry.committed   = committed
         entry.stamp       = .cachedBlockStamp
         entry.freedAt     = now
         .cachedBlockBytes += committed
-        .cachedBlockCount += 1
+        atomicAddU64(&.cachedBlockCount, 1)
         .mutex.unlock()
     }
 
@@ -1562,10 +1570,11 @@ impl Allocator
     // Gives every cached block back to the operating system. The caller holds the mutex.
     mtd drainBlockCache()
     {
-        for i in .cachedBlockCount do
+        let count = atomicGet(&.cachedBlockCount)
+        for i in count do
             .osFree(cast(*void, .cachedBlocks[i].address), .cachedBlocks[i].reserved, .cachedBlocks[i].committed)
         .cachedBlockBytes = 0
-        .cachedBlockCount = 0
+        Swag.atomicStore(&.cachedBlockCount, 0)
     }
 
     mtd allocateHeaderBlock(request: *AllocatorRequest, classIndex: u32)

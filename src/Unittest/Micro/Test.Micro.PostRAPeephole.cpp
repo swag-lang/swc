@@ -8659,7 +8659,9 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedIntegerMemoryPreservesLanesAndOrder)
     constexpr MicroReg left   = MicroReg::floatReg(1);
     constexpr MicroReg loaded = MicroReg::floatReg(2);
     constexpr MicroReg index  = MicroReg::intReg(8);
-    for (const auto op : {MicroOp::VecAdd32, MicroOp::VecSub32, MicroOp::VecAnd, MicroOp::VecOr, MicroOp::VecXor})
+    for (const auto op : {MicroOp::VecAdd8, MicroOp::VecAdd16, MicroOp::VecAdd32, MicroOp::VecAdd64,
+                          MicroOp::VecSub8, MicroOp::VecSub16, MicroOp::VecSub32, MicroOp::VecSub64,
+                          MicroOp::VecAnd, MicroOp::VecOr, MicroOp::VecXor})
         for (uint32_t destination = 0; destination < 3; ++destination)
             for (uint32_t address = 0; address < 3; ++address)
                 for (const bool commute : {false, true})
@@ -8699,7 +8701,7 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedIntegerMemoryPreservesLanesAndOrder)
                             reference = values;
                         else
                         {
-                            const bool     fold   = !commute || op != MicroOp::VecSub32 || destination == 1;
+                            const bool     fold   = !commute || !isPackedIntegerSubtractMicroOp(op) || destination == 1;
                             const uint32_t folded = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegAmcMem) +
                                                     Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegMem);
                             if (values != reference || folded != (fold ? 1u : 0u))
@@ -9135,7 +9137,9 @@ SWC_TEST_BEGIN(PostRAPeephole_DestructivePackedIntegerMemoryPreservesLanesAndOrd
     constexpr MicroReg left   = MicroReg::floatReg(1);
     constexpr MicroReg loaded = MicroReg::floatReg(2);
     constexpr MicroReg index  = MicroReg::intReg(8);
-    for (const auto op : {MicroOp::VecAdd32, MicroOp::VecSub32, MicroOp::VecAnd, MicroOp::VecOr, MicroOp::VecXor})
+    for (const auto op : {MicroOp::VecAdd8, MicroOp::VecAdd16, MicroOp::VecAdd32, MicroOp::VecAdd64,
+                          MicroOp::VecSub8, MicroOp::VecSub16, MicroOp::VecSub32, MicroOp::VecSub64,
+                          MicroOp::VecAnd, MicroOp::VecOr, MicroOp::VecXor})
         for (const bool indexed : {false, true})
             for (uint32_t barrier = 0; barrier < 4; ++barrier)
             {
@@ -9168,7 +9172,7 @@ SWC_TEST_BEGIN(PostRAPeephole_DestructivePackedIntegerMemoryPreservesLanesAndOrd
                     {
                         const uint32_t folded = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegAmcMem) +
                                                 Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegMem);
-                        if (values != reference || folded != (barrier == 0 && op != MicroOp::VecSub32 ? 1u : 0u))
+                        if (values != reference || folded != (barrier == 0 && !isPackedIntegerSubtractMicroOp(op) ? 1u : 0u))
                             return Result::Error;
                     }
                 }

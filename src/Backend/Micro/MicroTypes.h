@@ -385,11 +385,22 @@ inline bool isPackedFloatBinaryMicroOp(const MicroOp op)
     return op >= MicroOp::VecAddF32 && op <= MicroOp::VecMaxF64;
 }
 
+inline bool isPackedIntegerAddMicroOp(const MicroOp op)
+{
+    return op == MicroOp::VecAdd8 || op == MicroOp::VecAdd16 ||
+           op == MicroOp::VecAdd32 || op == MicroOp::VecAdd64;
+}
+
+inline bool isPackedIntegerSubtractMicroOp(const MicroOp op)
+{
+    return op == MicroOp::VecSub8 || op == MicroOp::VecSub16 ||
+           op == MicroOp::VecSub32 || op == MicroOp::VecSub64;
+}
+
 // These AVX1 binary forms accept one unaligned full-width memory operand.
 inline bool isPackedBinaryMemoryMicroOp(const MicroOp op)
 {
-    return isPackedFloatBinaryMicroOp(op) || op == MicroOp::VecAdd32 || op == MicroOp::VecAdd64 ||
-           op == MicroOp::VecSub32 ||
+    return isPackedFloatBinaryMicroOp(op) || isPackedIntegerAddMicroOp(op) || isPackedIntegerSubtractMicroOp(op) ||
            op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
 }
 

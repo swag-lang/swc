@@ -6126,6 +6126,40 @@ SWC_TEST_BEGIN(PostRAPeephole_JoinComparePreservesAllIncomingFlags)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_PreservesCompareAcrossWordByteSwap)
+{
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg value = MicroReg::intReg(8);
+    constexpr MicroReg left  = MicroReg::intReg(9);
+    constexpr MicroReg right = MicroReg::intReg(10);
+    constexpr MicroReg flag  = MicroReg::intReg(11);
+
+    for (const bool below : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B16);
+        builder.emitLoadRegMem(left, base, 8, MicroOpBits::B64);
+        builder.emitLoadRegMem(right, base, 16, MicroOpBits::B64);
+        builder.emitCmpRegReg(left, right, MicroOpBits::B64);
+        builder.emitSetCondReg(flag, MicroCond::Below);
+        builder.emitLoadMemReg(base, 24, flag, MicroOpBits::B8);
+        builder.emitOpUnaryReg(value, MicroOp::ByteSwap, MicroOpBits::B16);
+        builder.emitCmpRegReg(left, right, MicroOpBits::B64);
+        builder.emitSetCondReg(flag, MicroCond::Below);
+        builder.emitLoadMemReg(base, 32, flag, MicroOpBits::B8);
+        builder.emitLoadMemReg(base, 40, value, MicroOpBits::B16);
+        builder.emitRet();
+
+        // ROL sets CF opposite to the ordered comparison for both cases.
+        std::array<uint64_t, 6> values = {below ? 0x00FFull : 0xFF00ull, below ? 0ull : 2ull, 1, 0, 0, 0};
+        SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), true));
+        if (values[3] != below || values[4] != below || values[5] != (below ? 0xFF00ull : 0x00FFull))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_JoinCompareRejectsUnknownFlagsAndCycles)
 {
     constexpr MicroReg value = MicroReg::intReg(0);

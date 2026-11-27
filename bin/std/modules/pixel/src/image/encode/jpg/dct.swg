@@ -28,6 +28,20 @@ impl Encoder
     // and the luma one carries the level shift of the format.
     mtd loadFromRGB(source: const [*] u8, columns, rows: u32)
     {
+        using Math.Simd
+
+        #[Swag.Inline]
+        func(A: s32, B: s32, Rounding: s32) pairComponent(first, second: S16x8)->S16x8
+        {
+            const Weights = cast(S16x8, [cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B),
+                                         cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B)])
+            let a    = cast #bit(U16x8, first)
+            let b    = cast #bit(U16x8, second)
+            let low  = mulAddPairs(cast #bit(S16x8, interleaveLow(a, b)), Weights)
+            let high = mulAddPairs(cast #bit(S16x8, interleaveHigh(a, b)), Weights)
+            return packSigned((low + Rounding) >> 16, (high + Rounding) >> 16)
+        }
+
         var edge: [32] u8
         let padded = cast([*] u8, edge)
         let luma   = cast([*] s16, &.duY[0])
@@ -37,7 +51,6 @@ impl Encoder
         let redLanes   = .redLanes
         let greenLanes = .greenLanes
         let blueLanes  = .blueLanes
-        let levelShift = Math.Simd.splat(128_s32)
         var pos        = 0
 
         for line in 8
@@ -57,24 +70,23 @@ impl Encoder
                 row = padded
             }
 
-            let low       = Math.Simd.load(row)
-            let high      = Math.Simd.load(row + .rightOffset)
-            let redLow    = channelOf(low, redLanes)
-            let greenLow  = channelOf(low, greenLanes)
-            let blueLow   = channelOf(low, blueLanes)
-            let redHigh   = channelOf(high, .redLanesHigh)
-            let greenHigh = channelOf(high, .greenLanesHigh)
-            let blueHigh  = channelOf(high, .blueLanesHigh)
+            let low         = load(row)
+            let high        = load(row + .rightOffset)
+            let redPixels   = packSigned(channelOf(low, redLanes), channelOf(high, .redLanesHigh))
+            let greenPixels = packSigned(channelOf(low, greenLanes), channelOf(high, .greenLanesHigh))
+            let bluePixels  = packSigned(channelOf(low, blueLanes), channelOf(high, .blueLanesHigh))
 
-            Math.Simd.store(luma + pos,
-                            Math.Simd.packSigned(componentOf(redLow, greenLow, blueLow, CoeffYR, CoeffYG, CoeffYB, 32_768) - levelShift,
-                                                 componentOf(redHigh, greenHigh, blueHigh, CoeffYR, CoeffYG, CoeffYB, 32_768) - levelShift))
-            Math.Simd.store(blue + pos,
-                            Math.Simd.packSigned(componentOf(redLow, greenLow, blueLow, CoeffCbR, CoeffCbG, CoeffCbB, 32_767),
-                                                 componentOf(redHigh, greenHigh, blueHigh, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)))
-            Math.Simd.store(red + pos,
-                            Math.Simd.packSigned(componentOf(redLow, greenLow, blueLow, CoeffCrR, CoeffCrG, CoeffCrB, 32_767),
-                                                 componentOf(redHigh, greenHigh, blueHigh, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)))
+            // The luma weights sum to 65536 and each chroma row sums to zero.
+            // Channel differences keep both weights of each dot product in signed 16-bit lanes.
+            let redGreen  = redPixels - greenPixels
+            let blueGreen = bluePixels - greenPixels
+            let redBlue   = redGreen - blueGreen
+            let y         = pairComponent!{CoeffYR, CoeffYB, 32_768}(redGreen, blueGreen) + greenPixels - 128_s16
+            let cb        = pairComponent!{CoeffCbR, -CoeffCbG, 32_767}(redBlue, blueGreen)
+            let cr        = pairComponent!{-CoeffCrG, -CoeffCrB, 32_767}(redGreen, redBlue)
+            store(luma + pos, y)
+            store(blue + pos, cb)
+            store(red + pos, cr)
 
             pos += 8
         }
@@ -122,7 +134,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func transposeFour(values: [*] Math.Simd.F32x4)
+    func transposeFour(values, destination: [*] Math.Simd.F32x4)
     {
         let row0  = cast #bit(Math.Simd.U32x4, values[0])
         let row1  = cast #bit(Math.Simd.U32x4, values[1])
@@ -132,10 +144,10 @@ impl Encoder
         let high0 = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveHigh(row0, row1))
         let low1  = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveLow(row2, row3))
         let high1 = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveHigh(row2, row3))
-        values[0] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(low0, low1))
-        values[1] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(low0, low1))
-        values[2] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(high0, high1))
-        values[3] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(high0, high1))
+        destination[0] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(low0, low1))
+        destination[1] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(low0, low1))
+        destination[2] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(high0, high1))
+        destination[3] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(high0, high1))
     }
 
     // Every shifted 16-bit sample fits exactly in the fraction at 2^23.
@@ -145,6 +157,35 @@ impl Encoder
         let shifted = cast #bit(Math.Simd.U32x4, (samples + 32768))
         let biased  = shifted | 0x4B000000_u32
         return cast #bit(Math.Simd.F32x4, biased) - 8421376.0_f32
+    }
+
+    // Interleave four 16-bit sample rows into columns before widening.
+    #[Swag.Inline]
+    func loadTransposedRows(data: const [*] s16, columns: [*] Math.Simd.F32x4)
+    {
+        using Math.Simd
+
+        let rows    = cast(const [*] u16, data)
+        let first   = load(rows)
+        let second  = load(rows + 8)
+        let third   = load(rows + 16)
+        let fourth  = load(rows + 24)
+        let top0    = cast #bit(U32x4, interleaveLow(first, second))
+        let top1    = cast #bit(U32x4, interleaveHigh(first, second))
+        let bottom0 = cast #bit(U32x4, interleaveLow(third, fourth))
+        let bottom1 = cast #bit(U32x4, interleaveHigh(third, fourth))
+        let col01   = cast #bit(S16x8, interleaveLow(top0, bottom0))
+        let col23   = cast #bit(S16x8, interleaveHigh(top0, bottom0))
+        let col45   = cast #bit(S16x8, interleaveLow(top1, bottom1))
+        let col67   = cast #bit(S16x8, interleaveHigh(top1, bottom1))
+        columns[0] = floatSamples(widenLow(col01))
+        columns[1] = floatSamples(widenHigh(col01))
+        columns[2] = floatSamples(widenLow(col23))
+        columns[3] = floatSamples(widenHigh(col23))
+        columns[4] = floatSamples(widenLow(col45))
+        columns[5] = floatSamples(widenHigh(col45))
+        columns[6] = floatSamples(widenLow(col67))
+        columns[7] = floatSamples(widenHigh(col67))
     }
 
     // Expands a row's eight occupancy bits to the corresponding entropy-order positions.
@@ -185,37 +226,15 @@ impl Encoder
     // Stores eight quantized coefficients at once. Only their occupancy is reordered.
     func quantization(data: [*] s16, fdtbl: [*] f32, outData: [*] s16)->u64
     {
-        var dataFloat: [64] f32
-        let coefficients = cast([*] f32, &dataFloat[0])
+        var left, right: [8] Math.Simd.F32x4
         for group in 2
         {
             var lanes: [8] Math.Simd.F32x4
             let block = cast([*] Math.Simd.F32x4, lanes)
-            for row in 4
-            {
-                let samples = Math.Simd.load(data + group * 32 + row * 8)
-                block[row]     = floatSamples(Math.Simd.widenLow(samples))
-                block[row + 4] = floatSamples(Math.Simd.widenHigh(samples))
-            }
-
-            transposeFour(block)
-            transposeFour(block + 4)
+            loadTransposedRows(data + group * 32, block)
             transformFourLines(block)
-            transposeFour(block)
-            transposeFour(block + 4)
-            for row in 4
-            {
-                let destination = coefficients + group * 32 + row * 8
-                Math.Simd.store(destination, block[row])
-                Math.Simd.store(destination + 4, block[row + 4])
-            }
-        }
-
-        var left, right: [8] Math.Simd.F32x4
-        for row in 8
-        {
-            left[row]  = Math.Simd.load(coefficients + row * 8)
-            right[row] = Math.Simd.load(coefficients + row * 8 + 4)
+            transposeFour(block, &left[group * 4])
+            transposeFour(block + 4, &right[group * 4])
         }
 
         transformFourLines(left)

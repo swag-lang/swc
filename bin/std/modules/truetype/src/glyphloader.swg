@@ -17,7 +17,152 @@ const CMP_WE_HAVE_AN_XY_SCALE   = 0x0040_u16
 const CMP_WE_HAVE_A_2X2         = 0x0080_u16
 const CMP_WE_HAVE_INSTRUCTIONS  = 0x0100_u16
 
-func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPpem: u32) fail
+private struct GlyphAxisChunk
+{
+    // Low bytes select four deltas. High bytes mark the short deltas to negate.
+    shuffle: [16] u8
+    bytes:   u8
+}
+
+// The two flags for one axis encode a long delta, a negative short delta,
+// a zero delta or a positive short delta. Each lookup describes four such deltas.
+private const GlyphAxisChunks: [256] GlyphAxisChunk = #run
+{
+    var chunks: [256] GlyphAxisChunk
+    for combination in chunks.count
+    {
+        var chunk: GlyphAxisChunk
+        for lane in 4
+        {
+            let mode = (combination >> (lane * 2)) & 3
+            let byte = cast(u8, lane * 2)
+            chunk.shuffle[byte]     = 128
+            chunk.shuffle[byte + 1] = 128
+            switch mode
+            {
+            case 0:
+                chunk.shuffle[byte]     = chunk.bytes + 1
+                chunk.shuffle[byte + 1] = chunk.bytes
+                chunk.bytes             += 2
+
+            case 1, 3:
+                chunk.shuffle[byte] = chunk.bytes
+                chunk.bytes         += 1
+            }
+
+            if mode == 1
+            {
+                chunk.shuffle[byte + 8] = 255
+                chunk.shuffle[byte + 9] = 255
+            }
+        }
+
+        chunks[combination] = chunk
+    }
+
+    return chunks
+}
+
+private func(horizontal: bool) decodeGlyphAxis(data: const [..] u8, first: u64, flags: [*] u8, points: [*] Vector, count: u32, scaler: const *PointScale)->u64 fail
+{
+    const ShortShift = horizontal ? 1 : 2
+    const SameShift  = horizontal ? 3 : 4
+    const ShortBit   = 1_u8 << ShortShift
+    const SameBit    = 2_u8 << SameShift
+    var offset = first
+    var index  = 0_u32
+    var value  = 0_s32
+
+    #static if Math.nativeToBigEndian(1_u16) != 1
+    {
+        if count >= 16
+        {
+            let zero = Math.Simd.splat(0_u32)
+            while count - index >= 4 and data.count - offset >= 16
+            {
+                let packed = cast(const [*] u32, flags + index)[0]
+                let modes  = ((packed >> ShortShift) & 0x0101_0101) | ((packed >> SameShift) & 0x0202_0202)
+
+                // Collect the low pair of bits from each flag byte into one table index.
+                let key   = cast(u32, ((cast(u64, modes) * 0x0104_1040) >> 24) & 255)
+                let chunk = &GlyphAxisChunks[key]
+                let table = Math.Simd.load(&chunk.shuffle[0])
+                let bytes = Math.Simd.load(data.buffer + offset)
+                let words = cast #bit(Math.Simd.S16x8, Math.Simd.shuffle(bytes, table))
+                let signs = cast #bit(Math.Simd.S16x8, Math.Simd.align(table, table, 8))
+                let delta = cast #bit(Math.Simd.U32x4, Math.Simd.widenLow((words ^ signs) - signs))
+
+                // A simple glyph has at most 65,536 signed 16-bit deltas per axis.
+                // Both partial sums and the final coordinates fit in signed 32 bits.
+                let pairs = delta + Math.Simd.align(zero, delta, 12)
+                let sums  = cast #bit(Math.Simd.S32x4, pairs + Math.Simd.align(zero, pairs, 8)) + value
+                #static if horizontal
+                {
+                    points[index].x     = try scaler.apply(sums[0])
+                    points[index + 1].x = try scaler.apply(sums[1])
+                    points[index + 2].x = try scaler.apply(sums[2])
+                    points[index + 3].x = try scaler.apply(sums[3])
+                }
+                else
+                {
+                    points[index].y     = try scaler.apply(sums[0])
+                    points[index + 1].y = try scaler.apply(sums[1])
+                    points[index + 2].y = try scaler.apply(sums[2])
+                    points[index + 3].y = try scaler.apply(sums[3])
+                    cast([*] u32, flags + index)[0] = packed & 0x0101_0101
+                }
+
+                value  = sums[3]
+                offset += chunk.bytes
+                index  += 4
+            }
+        }
+    }
+
+    var input = data.buffer + offset
+    for point in index until count
+    {
+        let flag = flags[point]
+        if (flag & ShortBit) != 0
+        {
+            let delta = cast(s32, input[0])
+            input += 1
+            value += (flag & SameBit) != 0 ? delta : -delta
+        }
+        else if (flag & SameBit) == 0
+        {
+            value += cast #bit(s16, Math.make16(input[0], input[1]))
+            input += 2
+        }
+
+        #static if horizontal
+        {
+            points[point].x = try scaler.apply(value)
+        }
+        else
+        {
+            points[point].y = try scaler.apply(value)
+            flags[point]    = flag & CURVE_TAG_ON
+        }
+    }
+
+    return cast(u64, input - data.buffer)
+}
+
+private const GlyfCoordinateBytes: [64] u8 = #run
+{
+    var sizes: [64] u8
+    for flag in sizes.count
+    {
+        let x = (flag & 0x02) != 0 ? 1_u8 : ((flag & 0x10) != 0 ? 0 : 2)
+        let y = (flag & 0x04) != 0 ? 1_u8 : ((flag & 0x20) != 0 ? 0 : 2)
+        sizes[flag] = cast(u8, x + y)
+    }
+
+    return sizes
+}
+
+func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPpem: u16) fail
 {
     if glyphData.count < 10
     {
@@ -86,6 +231,24 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPp
     var i     = 0_u32
     while i < pointCount
     {
+        if pointCount - i >= 4 and glyphData.count - offset >= 4
+        {
+            let packed = cast(const [*] u32, input + offset)[0]
+            if (packed & 0x0808_0808) == 0
+            {
+                // Each axis uses one byte for a short delta, two for a long delta,
+                // and none when the short bit is clear and the same bit is set.
+                const ShortBits = 0x0606_0606_u32
+                let shortDeltas = packed & ShortBits
+                let longDeltas  = ~(packed | (packed >> 3)) & ShortBits
+                coordinateBytes += Math.countOnes(shortDeltas) + 2 * Math.countOnes(longDeltas)
+                cast([*] u32, flags + i)[0] = packed
+                i      += 4
+                offset += 4
+                continue
+            }
+        }
+
         if offset >= glyphData.count
         {
             try fault(0x14)
@@ -114,9 +277,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPp
             i += repeat
         }
 
-        let xBytes = (flag & 0x02) != 0 ? 1_u64 : ((flag & 0x10) != 0 ? 0 : 2)
-        let yBytes = (flag & 0x04) != 0 ? 1_u64 : ((flag & 0x20) != 0 ? 0 : 2)
-        coordinateBytes += (xBytes + yBytes) * (cast(u64, repeat) + 1)
+        coordinateBytes += cast(u64, GlyfCoordinateBytes[flag & 0x3F]) * (repeat + 1)
     }
 
     if coordinateBytes > glyphData.count - offset
@@ -129,49 +290,19 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPp
         return
     }
 
-    let scaler     = try PointScale.create(faceData.unitsPerEm)
-    let xScale     = cast(s64, xPpem) * 64
-    let yScale     = cast(s64, yPpem) * 64
-    let points     = faceData.outlinePoints.emplaceAddress(pointCount)
-    var coordinate = input + offset
-    var x          = 0_s32
-    for index in pointCount
+    let scaleKey = (cast(u64, faceData.unitsPerEm) << 32) | (cast(u64, xPpem) << 16) | yPpem
+    if faceData.pointScaleKey != scaleKey
     {
-        let flag = flags[index]
-        if (flag & 0x02) != 0
-        {
-            let dx = cast(s32, coordinate[0])
-            coordinate += 1
-            x += (flag & 0x10) != 0 ? dx : -dx
-        }
-        else if (flag & 0x10) == 0
-        {
-            x += cast #bit(s16, Math.make16(coordinate[0], coordinate[1]))
-            coordinate += 2
-        }
-
-        points[index].x = try scaler.apply(x, xScale)
+        let xScale = try PointScale.create(faceData.unitsPerEm, xPpem)
+        let yScale = xPpem == yPpem ? xScale : (try PointScale.create(faceData.unitsPerEm, yPpem))
+        faceData.pointScaleX   = xScale
+        faceData.pointScaleY   = yScale
+        faceData.pointScaleKey = scaleKey
     }
 
-    var y = 0_s32
-    for index in pointCount
-    {
-        let flag = flags[index]
-        if (flag & 0x04) != 0
-        {
-            let dy = cast(s32, coordinate[0])
-            coordinate += 1
-            y += (flag & 0x20) != 0 ? dy : -dy
-        }
-        else if (flag & 0x20) == 0
-        {
-            y += cast #bit(s16, Math.make16(coordinate[0], coordinate[1]))
-            coordinate += 2
-        }
-
-        points[index].y = try scaler.apply(y, yScale)
-        flags[index]    = flag & CURVE_TAG_ON
-    }
+    let points  = faceData.outlinePoints.emplaceAddress(pointCount)
+    let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, pointCount, &faceData.pointScaleX)
+    discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, pointCount, &faceData.pointScaleY)
 
     let contours = faceData.outlineContours.emplaceAddress(contourCount)
     for index in contourCount
@@ -180,7 +311,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPp
     }
 }
 
-func appendCompositeGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPpem: u32, depth: u32) fail
+func appendCompositeGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPpem: u16, depth: u32) fail
 {
     if depth >= MAX_RECURSE
     {
@@ -316,7 +447,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, 
     if hasMore and (peekU16(glyphData, offset) & CMP_WE_HAVE_INSTRUCTIONS) != 0 {}
 }
 
-func appendGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u32, depth: u32 = 0) fail
+func appendGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u16, depth: u32 = 0) fail
 {
     if glyphIndex >= faceData.face.glyphCount
     {
@@ -329,8 +460,8 @@ func appendGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u32, depth:
         return
     }
 
-    let glyf  = try getTableSlice(faceData, TAG_GLYF, 0x8E)
-    let data  = try getSlice(glyf, range.start, range.stop - range.start)
+    // Both offsets were checked against this table when the face opened.
+    let data  = Swag.makeSlice(faceData.glyphOutlines.buffer + range.start, range.stop - range.start)
     let count = peekS16(data, 0)
     if count >= 0
     {
@@ -369,8 +500,8 @@ func loadGlyphInternal(face: *Face, glyphIndex: u32) fail
 
     slot.beginLoad(glyphIndex)
 
-    let xPpem = Math.max(1_u32, face.size.metrics.xPpem)
-    let yPpem = Math.max(1_u32, face.size.metrics.yPpem)
+    let xPpem = Math.max(1_u16, face.size.metrics.xPpem)
+    let yPpem = Math.max(1_u16, face.size.metrics.yPpem)
     if faceData.outlineSource == .Glyf
     {
         try appendGlyph(faceData, glyphIndex, xPpem, yPpem)

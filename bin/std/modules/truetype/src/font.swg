@@ -247,6 +247,7 @@ struct FaceImpl
     verticalMetrics:        *VerticalMetricTable?
     ownsVerticalMetrics:    bool
     glyphLocations:         const [..] u8?
+    late glyphOutlines:     const [..] u8
     late horizontalMetrics: const [..] u8
     late chosenCMap:        const [..] u8
     cmapFormat:             u16
@@ -278,6 +279,11 @@ struct FaceImpl
     programTables:       ProgramTables
     sharedProgramTables: const *ProgramTables?
     hasCMap:             bool
+
+    // Current point scales are shared by all simple outlines of a composite glyph.
+    pointScaleKey: u64 = Swag.U64.Max
+    pointScaleX:   PointScale
+    pointScaleY:   PointScale
 
     outlinePoints:     Array!{Vector}
     outlineTags:       Array!{u8}

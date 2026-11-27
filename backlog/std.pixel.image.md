@@ -212,6 +212,16 @@ ships; history lives in Git, not here.
 - Evidence: packed monochrome compositing
   reduces the 5184-pixel native bitmap from 391 to 382 ms at one CPU and
   from 180 to 172 ms at four, with identical pixels.
+- Evidence: binary stop lookup for long CPU gradients preserves hard transitions and
+  the authored order of unsorted brush stops. In eleven interleaved Release runs,
+  the 96-stop fixture drops from 167.0 to 140.4 ms on one logical CPU, 119.6 to
+  108.3 ms on two, and 103.0 to 96.2 ms on four. resvg 0.50.0 takes 54.5,
+  56.2 and 57.6 ms on the same CPU budgets. The hard-stop fixture drops
+  from 94.4 to 84.6 ms on four. The compared Swag raster checksums match.
+- Evidence: packed gradient tint and coverage reduce the 420-path fixture from
+  121.0 to 110.7 ms on one logical CPU, 101.9 to 92.1 ms on two, and 78.0 to
+  73.2 ms on four, with identical pixels. The 96-stop fixture drops from
+  96.8 to 84.0 ms at four, against 53.7 ms for resvg 0.50.0.
 - Next: reduce the remaining gradient, stroke, clip, and single-CPU full-size
   raster costs. Rerun the original Windows comparison at one worker and at
   the runtime default.
@@ -379,9 +389,10 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.054 — Reduce the remaining JPEG encode cost on textured photographs
 
-- Evidence: the forward transform and quantization use packed lanes. The Motion JPEG
-  comparison uses the same JPEG encoder on 30 camera frames. At matched RGB PSNR, Swag spends
-  1.52× libjpeg-turbo's process CPU time and emits within 1% of its bytes.
+- Evidence: the forward transform and quantization use packed lanes. Packed channel
+  differences reduce the camera clip's CPU time by 1.3–7.8% in the confirmation run.
+  At 45.60 dB RGB PSNR, Swag spends 1.46× libjpeg-turbo 3.2.1's process CPU time
+  and emits within 1.1% of its bytes.
 - Next: profile the packed forward transform and matrix-order quantization separately
   on the camera clip using the current encoder.
 - Done when: at comparable RGB PSNR and packet size, camera encode time falls in

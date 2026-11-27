@@ -44,10 +44,11 @@ struct RenderCpu
         blendingMode: BlendingMode = Alpha
         colorMask:    ColorMask    = {true, true, true, false}
 
-        paint:         BrushBinding
-        gradientStops: const [..] GradientStop?
-        paintOn:       bool
-        program:       u8
+        paint:                BrushBinding
+        gradientStops:        const [..] GradientStop?
+        orderedGradientStops: bool
+        paintOn:              bool
+        program:              u8
 
         // The clipping region is a coverage plane, one byte per device pixel of the target: a
         // region cut along a curve keeps the fraction of each pixel its edge covers, so what is
@@ -1708,20 +1709,41 @@ private impl RenderCpu
             return stops[0].color
         }
 
-        for var i = 1_u64; i < p.gradientStopCount; i += 1
+        var i = 1_u64
+        // Find the first stop at or above t, including the first of any coincident stops.
+        if .orderedGradientStops
         {
-            if t > stops[i].offset
+            var end = p.gradientStopCount
+            while i < end
             {
-                continue
+                let middle = i + (end - i) / 2
+                if t > stops[middle].offset
+                {
+                    i = middle + 1
+                }
+                else
+                {
+                    end = middle
+                }
             }
-
-            let lo = stops[i - 1].offset
-            let hi = stops[i].offset
-            let u  = hi == lo ? 1.0 : Math.saturate((t - lo) / (hi - lo))
-            return lerpColor(stops[i - 1].color, stops[i].color, u)
+        }
+        else
+        {
+            while i < p.gradientStopCount and t > stops[i].offset
+            {
+                i += 1
+            }
         }
 
-        return stops[p.gradientStopCount - 1].color
+        if i == p.gradientStopCount
+        {
+            return stops[i - 1].color
+        }
+
+        let lo = stops[i - 1].offset
+        let hi = stops[i].offset
+        let u  = hi == lo ? 1.0 : Math.saturate((t - lo) / (hi - lo))
+        return lerpColor(stops[i - 1].color, stops[i].color, u)
     }
 
     // Samples the bound paint like the general path did, with the texture storage resolved once
@@ -2840,6 +2862,17 @@ private impl RenderCpu
         let cov     = .program == CpuProgram_Default
         let tinted  = (ink.argb & 0x00FF_FFFF) != 0x00FF_FFFF
         let matte   = .whiteMatte
+        let opacity = not tinted and ink.a != 255
+        let bgra    = cast #bit(Math.Simd.U8x16, Math.Simd.splat(ink.argb))
+        let tint    = Math.Simd.widenLow(bgra)
+        let base0   = Math.Simd.splat(coverage[0])
+        let base1   = Math.Simd.splat(coverage[1])
+        let base2   = Math.Simd.splat(coverage[2])
+        let zero    = Math.Simd.splat(0_f32)
+        let one     = Math.Simd.splat(1_f32)
+        let half    = Math.Simd.splat(0.5_f32)
+        let bias    = Math.Simd.splat(StrokeCoverageBias)
+        let thresh  = bias * 0.5
         const ExpandAlpha = cast(Math.Simd.U8x16, [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15])
         for y in bounds.minY until bounds.maxY + 1
         {
@@ -2873,33 +2906,49 @@ private impl RenderCpu
                 let ys = Math.mulAdd(ws2, Math.Simd.splat(pos[2].y), Math.mulAdd(ws1, Math.Simd.splat(pos[1].y), ws0 * pos[0].y))
                 for lane in count
                 {
-                    let w0       = ws0[lane]
-                    let w1       = ws1[lane]
-                    let w2       = ws2[lane]
-                    let paintPos = Vector2{xs[lane], ys[lane]}
-                    var color    = .sampleGradient(&.paint, paintPos)
-                    if tinted
+                    colors[lane] = .sampleGradient(&.paint, {xs[lane], ys[lane]}).argb
+                }
+
+                var pixels = Math.Simd.load(cast(const [*] u8, &colors[0]))
+                if tinted
+                {
+                    // Apply the same byte-truncating tint to both halves.
+                    let lo = Math.Simd.widenLow(pixels) * tint + 1_u16
+                    let hi = Math.Simd.widenHigh(pixels) * tint + 1_u16
+                    pixels = Math.Simd.packUnsigned(
+                        cast #bit(Math.Simd.S16x8, (lo + (lo >> 8)) >> 8),
+                        cast #bit(Math.Simd.S16x8, (hi + (hi >> 8)) >> 8))
+                }
+
+                if cov or opacity
+                {
+                    let packed = cast #bit(Math.Simd.U32x4, pixels)
+                    var alpha  = packed >> 24
+                    if opacity
                     {
-                        color = Color.multiply(ink, color)
-                    }
-                    else if ink.a != 255
-                    {
-                        color.a = cast(u8, cast(u16, ink.a) * color.a / 255)
+                        let scaled = alpha * cast(u32, ink.a) + 1_u32
+                        alpha = (scaled + (scaled >> 8)) >> 8
                     }
 
                     if cov
                     {
-                        let firstTwo = coverage[0] * w0 + coverage[1] * w1
-                        let sum      = Math.mulAdd(coverage[2], w2, firstTwo)
-                        color.a = coverageAlpha(color.a, Math.saturate(signedCoverage(sum) / covWidth + 0.5))
+                        let first    = base0 * ws0
+                        let firstTwo = base1 * ws1 + first
+                        let sum      = Math.mulAdd(base2, ws2, firstTwo)
+                        let distance = Math.Simd.select(sum > thresh, half - Math.abs(sum - bias), sum - half)
+                        let amount   = Math.max(Math.min(distance / covWidth + half, one), zero)
+
+                        // Each alpha fits exactly into the f32 mantissa at 2^23.
+                        let alphaF = cast #bit(Math.Simd.F32x4, alpha + 0x4B00_0000_u32) - 8_388_608.0_f32
+                        alpha = roundScanAlpha4(alphaF * amount)
                     }
 
-                    colors[lane] = color.argb
+                    pixels = cast #bit(Math.Simd.U8x16, (packed & 0x00FF_FFFF_u32) | (alpha << 24))
                 }
 
                 if count == 4
                 {
-                    let src   = Math.Simd.load(cast(const [*] u8, &colors[0]))
+                    let src   = pixels
                     let alpha = Math.Simd.shuffle(src, ExpandAlpha)
                     let dest  = row + x * 4
                     Math.Simd.store(dest, blendAlphaBgra8x4(src, Math.Simd.load(dest), alpha))
@@ -2911,10 +2960,11 @@ private impl RenderCpu
                 }
                 else
                 {
+                    let shaded = cast #bit(Math.Simd.U32x4, pixels)
                     for lane in count
                     {
                         let pixel = (x + cast(s32, lane)) * 4
-                        let color = Color.fromArgb(colors[lane])
+                        let color = Color.fromArgb(shaded[lane])
                         blendAlphaBgra8(row + pixel, color)
                         if matte
                         {
@@ -5791,6 +5841,23 @@ private impl RenderCpu
             else
             {
                 .gradientStops = null
+            }
+
+            // A brush can supply stops directly. Keep the ordered search for finite,
+            // nondecreasing offsets, and scan short or custom stop lists in authored order.
+            .orderedGradientStops = false
+            if let stops = .gradientStops where stops.count >= 24 and Math.isFinite(stops[0].offset)
+            {
+                .orderedGradientStops = true
+                for index in 1 until stops.count
+                {
+                    let offset = stops[index].offset
+                    if not Math.isFinite(offset) or offset < stops[index - 1].offset
+                    {
+                        .orderedGradientStops = false
+                        break
+                    }
+                }
             }
 
             .paintOn = true

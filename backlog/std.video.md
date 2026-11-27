@@ -2,8 +2,8 @@
 
 The module reads and writes video as a stream: a codec registered against `Video.IDecoder` and
 `Video.IEncoder`, selected by extension, reading a `Core.ByteSource` and writing a `Core.ByteSink`.
-It reads YUV4MPEG2, Motion JPEG in AVI or ISO-BMFF, H.264 and H.265 in ISO-BMFF or Matroska,
-and MPEG-4 Part 2 in AVI or Matroska. AVI also reads uncompressed RGB555 16-bit and RGB 24-/32-bit
+It reads YUV4MPEG2, raw Motion JPEG and Motion JPEG in AVI or ISO-BMFF, H.264 and H.265 in
+ISO-BMFF or Matroska, and MPEG-4 Part 2 in AVI or Matroska. AVI also reads uncompressed RGB555 16-bit and RGB 24-/32-bit
 frames and exposes integer PCM tracks; ISO-BMFF
 sample-table tracks expose AAC-LC, AC-3, and Layer III, and Matroska exposes AAC-LC, AC-3, E-AC-3, DTS Core, FLAC,
 Layer III, Vorbis, and Opus. Encoded payloads stay in their source; readers retain container indexes, codec
@@ -66,11 +66,11 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.005 — Reduce the measured serial cost of H.265 decoding
 
-- Evidence: Main10 decoding at 3840×2076 takes 1.72× the time of FFmpeg 9.1 with one lane
-  and 3.09× with four. In a separate run, 32-bit CABAC look-ahead lowered 4K time by 3.1%. Alternating runs found 5.7% lower wall time on Main10 texture
-  and 6.6% on Main WPP. The residual coding routine accounted for about a quarter of samples
-  before the CABAC change. The Main and Main10 conformance digests and container reference
-  planes remain the correctness boundary.
+- Evidence: on 3840×2076 Main10, bulk pixel-plane initialization lowers paired serial time
+  by 5.1%. The medians are 52.60 ms per picture at one lane for Swag and 29.06 ms for
+  FFmpeg 9.1. The previous four-lane run puts Swag at 3.09× FFmpeg time. Residual coding
+  still accounts for about 21% of sampled time. The Main and Main10 conformance digests
+  and container reference planes remain the correctness boundary.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -452,10 +452,9 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   Against the shared Baseline profile, x264 veryfast is 2.21-2.61 times as fast at QP 25
   across seven repeats per clip. The remaining opportunity is primarily encode throughput,
   especially the region estimator and the cost of scoring intra and motion candidates. With
-  packed Intra_4x4 prediction and direct motion-code lengths, the 1080p camera clip takes
-  28.84 ms per picture against 14.37 ms in x264 Baseline veryfast, and the 4K pattern takes
-  40.09 ms against 19.79 ms. Both comparisons use the same NV12 input, QP 25, three workers
-  and four slices.
+  packed Intra_4x4 prediction and scoring, the 1080p camera clip takes 27.91 ms per picture
+  against 16.87 ms in x264 Baseline veryfast, and the 4K pattern takes 35.63 ms against 22.31 ms.
+  Both comparisons use the same NV12 input, QP 25, three workers and four slices.
   Packed column profiles and
   Hadamard scores cut median paired encode wall time by 11-20% across the four 640x360
   clips, with bitstreams unchanged. The High profile also exposes
@@ -463,7 +462,7 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the
-  remaining region estimator, the forward 4x4 transforms and the Intra_4x4 prediction scores. Then 8×8 and 16×8
+  remaining region estimator and the forward 4x4 transforms. Then 8×8 and 16×8
   partitions, which x264 uses on 2–5% of these macroblocks, and a trellis or adaptive dead
   zone; CABAC needs the Main profile. Give the exact QP 0 path the same motion search.
   The app allows eight slices up to 4096 pixels and four above that, where downscaled desktop
@@ -700,18 +699,6 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Done when: the selected VP8 profile decodes and seeks against reference planes, malformed input
   stays bounded, audio timestamps remain aligned, and `.webm` is advertised by the reader.
 - Related: std.video.010, std.video.011
-
-### std.video.037 — Read raw Motion JPEG video streams
-
-- Evidence: FileSamples includes `.mjpeg` streams, and Pixel already decodes JPEG pictures; the
-  video module only reaches Motion JPEG through AVI and ISO-BMFF. A raw stream still needs bounded
-  JPEG frame-boundary scanning, an index for seeking, and a cadence policy because it carries no
-  container timestamps.
-- Next: add a raw MJPEG reader that reuses Pixel's JPEG decoder, indexes concatenated pictures,
-  and defines how callers learn or supply a frame rate when the stream has none. Compare complete
-  frames against FFmpeg and reject malformed or truncated image boundaries safely.
-- Done when: `.mjpeg` and `.mjpg` streams decode sequentially and by frame index against FFmpeg,
-  with an explicit frame-rate contract and bounded malformed-input handling.
 
 ### std.video.038 — Read raw H.264 and HEVC elementary streams
 

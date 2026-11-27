@@ -582,6 +582,44 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
+// An inverted RGB Decode keeps the row and channel order. Its color key sees the raw samples.
+#test
+{
+    const Width  = 7
+    const Height = 2
+    const Red: [Width] u8 = [0, 99, 100, 142, 180, 181, 255]
+    var samples: [Width * Height * 3] u8
+    for y in Height
+    {
+        for x in Width
+        {
+            let pixel = (y * Width + x) * 3
+            samples[pixel + 0] = Red[x]
+            samples[pixel + 1] = y == 0 ? 60 : 59
+            samples[pixel + 2] = cast(u8, 128 + x + y)
+        }
+    }
+
+    var zlib: Compress.ZLib
+    let packed = expect zlib.compress(samples)
+    const Dictionary = "/Type /XObject /Subtype /Image /Width 7 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Decode [1 0 1 0 1 0]"
+    let direct = imageDocument(Dictionary, packed.toSlice())
+    let keyed  = imageDocument(Format.toString("% /Mask [100 180 60 255 -100 500]", Dictionary).toString(), packed.toSlice())
+    let opaque = unwrap onlyItem(direct.pages[0], .Image).imageValue()
+    let masked = unwrap onlyItem(keyed.pages[0], .Image).imageValue()
+    for y in Height
+    {
+        for x in Width
+        {
+            let color = opaque.pixelColor(cast(s32, x), cast(s32, y))
+            let key   = masked.pixelColor(cast(s32, x), cast(s32, y))
+            Swag.require(color == Color.fromRgb(255 - Red[x], y == 0 ? 195 : 196, cast(u8, 127 - x - y)))
+            Swag.require(key.r == color.r and key.g == color.g and key.b == color.b)
+            Swag.require(key.a == (y == 0 and x >= 2 and x <= 4 ? 0 : 255))
+        }
+    }
+}
+
 // A color key mask turns the sample ranges it names transparent.
 #test
 {
@@ -891,11 +929,29 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     let read  = expect Document.decode(saved.toSlice())
     Swag.require(read.pages[0].items[0].imageValue()!.pixelColor(10, 12) == Color.fromRgb(189, 141, 92))
 
-    let invertedDictionary = String.from(Dictionary)
-    var inverted = invertedDictionary
+    var inverted = String.from(Dictionary)
     inverted += " /Decode [1 0 1 0 1 0 1 0]"
     let reversed = imageDocument(inverted.toString(), jpeg.toSlice())
-    Swag.require(reversed.pages[0].items[0].imageValue()!.pixelColor(10, 12) == Color.fromRgb(4, 16, 27))
+    let second   = reversed.pages[0].items[0].image
+    Swag.require(second.value()!.pixelColor(10, 12) == Color.fromRgb(4, 16, 27))
+    Swag.require(second.encoded().invertedInk == 15)
+    Swag.require(Slice.equals(second.encoded().bytes.toSlice(), jpeg.toSlice()))
+
+    // Identical source bytes with different ink directions must stay distinct in the writer.
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, Dictionary, jpeg.toSlice())
+    addStreamObject(&objects, 6, inverted.toString(), jpeg.toSlice())
+    let content        = "q 11 0 0 13 0 0 cm /A Do Q q 11 0 0 13 12 0 cm /B Do Q"
+    let combinedSource = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let combined       = expect Document.decode(combinedSource.toSlice())
+    let combinedBytes  = expect combined.encode()
+    let combinedRead   = expect Document.decode(combinedBytes.toSlice())
+    let forwardImage   = combinedRead.pages[0].items[0].image
+    let reverseImage   = combinedRead.pages[0].items[1].image
+    Swag.require(Slice.equals(forwardImage.encoded().bytes.toSlice(), reverseImage.encoded().bytes.toSlice()))
+    Swag.require(forwardImage.encoded().invertedInk == 0 and reverseImage.encoded().invertedInk == 15)
+    Swag.require(forwardImage.value()!.pixelColor(10, 12) == Color.fromRgb(189, 141, 92))
+    Swag.require(reverseImage.value()!.pixelColor(10, 12) == Color.fromRgb(4, 16, 27))
 }
 
 // A Flate predictor keeps its parameters, image samples and interpolation request.
@@ -927,6 +983,56 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
                  stream.interpolate)
     Swag.require(Slice.equals(bytes.toSlice(), stream.bytes.toSlice()))
     Swag.require(image.value()!.pixelColor(15, 15) == Color.fromRgb(139, 139, 139))
+}
+
+// Indexed Flate retains packed rows and palettes, including different palettes for the same samples.
+#test
+{
+    var rows: [5 * 16] u8
+    for y in 16
+    {
+        let row = y * 5
+        rows[row + 1] = 0x01
+        rows[row + 2] = 0x20
+        rows[row + 3] = 0x12
+    }
+
+    var zlib: Compress.ZLib
+    let packed = expect zlib.compress(rows)
+    const ImageDictionary = "/Type /XObject /Subtype /Image /Width 7 /Height 16 /BitsPerComponent 4 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 7 /BitsPerComponent 4 >> /Interpolate true "
+    const FirstPalette    = "/ColorSpace [/Indexed /DeviceRGB 2 <FF0000 00FF00 0000FF>]"
+    const SecondPalette   = "/ColorSpace [/Indexed /DeviceRGB 2 8 0 R]"
+    var extra: Array!{u8}
+    addStreamObject(&extra, 5, Format.toString("% %", ImageDictionary, FirstPalette).toString(), packed.toSlice())
+    addStreamObject(&extra, 6, Format.toString("% %", ImageDictionary, SecondPalette).toString(), packed.toSlice())
+    addStreamObject(&extra, 7, Format.toString("% %", ImageDictionary, FirstPalette).toString(), packed.toSlice())
+    addStreamObject(&extra, 8, "", [0_u8, 0, 255, 255, 0, 0, 0, 255, 0])
+    let commands = "q 7 0 0 16 0 0 cm /Im0 Do Q q 7 0 0 16 7 0 cm /Im1 Do Q q 7 0 0 16 14 0 cm /Im2 Do Q"
+    let fixture  = singlePagePdf("/XObject << /Im0 5 0 R /Im1 6 0 R /Im2 7 0 R >>", cast(const [..] u8, commands), extra.toSlice())
+    let source   = expect Document.decode(fixture.toSlice())
+    let encoded  = expect source.encode()
+    let saved    = expect Document.decode(encoded.toSlice())
+    let items    = saved.pages[0].items
+    Swag.require(items.count == 3)
+    for item in items
+    {
+        let stream = item.image.encoded()
+        Swag.require(stream.filter == .Flate and
+                     stream.bits == 4 and
+                     stream.channels == 1 and
+                     stream.paletteChannels == 3)
+        Swag.require(stream.predictor == 15 and stream.interpolate)
+        Swag.require(Slice.equals(stream.bytes.toSlice(), packed.toSlice()))
+    }
+
+    let first  = unwrap items[0].imageValue()
+    let second = unwrap items[1].imageValue()
+    let third  = unwrap items[2].imageValue()
+    Swag.require(first == third and first != second)
+    Swag.require(first.pixelColor(0, 0) == Color.fromRgb(255, 0, 0))
+    Swag.require(first.pixelColor(2, 0) == Color.fromRgb(0, 0, 255))
+    Swag.require(second.pixelColor(0, 0) == Color.fromRgb(0, 0, 255))
+    Swag.require(second.pixelColor(2, 0) == Color.fromRgb(0, 255, 0))
 }
 
 // An owned stream can go straight to a file without changing offsets or bytes.

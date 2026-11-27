@@ -11,6 +11,35 @@ both with a 512-sample attack, so it contains no third-party recording. It was e
 - SHA-256: `e002c74b334f68808367d2a0881afa9928efed09f1433a6ead214e452d117b8f`
 - License: same as this repository.
 
+`aac-lc-mono-44100-fdk.aac` and `aac-lc-stereo-44100-transients.aac` are ADTS AAC-LC streams
+generated from 26,460 synthetic sample frames at 44.1 kHz. No random seed or recording is used.
+For mono, with `t = frame / 44100` and `p = 2*pi*(260*t + 150*t*t)`, round
+`(0.8 + 0.2*sin(6*pi*t)) * (5700*sin(p) + 800*sin(3*p) + 200*sin(12*p))` to PCM16.
+FDK AAC 2.0.3 encodes this signal at 64 kbit/s with afterburner enabled.
+
+For stereo channel `c` (0 left, 1 right), add sine waves at `440 + 220*c` and `2240 + 370*c`
+Hz with amplitudes 1,700 and 260. With `d = (frame - 3551 - 793*c) mod 5011`, add
+`A * ((96-d)/96)^2` when `d < 96`, where `A` is 10,500 on the left and -8,800 on the right,
+then round to PCM16. FFmpeg 9.1 encodes it at 128 kbit/s with `aac_coder=twoloop`,
+`aac_pns=0` and `aac_is=0`, exercising all four window sequences.
+
+The matching `.pcm` files are interleaved little-endian PCM16 from FFmpeg 9.1, including
+encoder priming and end padding. The encoders are used only to generate test data.
+
+- `aac-lc-mono-44100-fdk.aac` SHA-256: `e9f16073e30bf47c9c59727d5c5a0de23ce38a4811d0615aff39f1937a87110f`
+- `aac-lc-mono-44100-fdk.pcm` SHA-256: `f941af40b2c7204eedae6e33c9d3f361613a8b87b243c4b94b502cfa1df96ee8`
+- `aac-lc-stereo-44100-transients.aac` SHA-256: `aadaec3d8bb944401ccaa9af305e335da2437a064729cdb9946dd60fea7f14f6`
+- `aac-lc-stereo-44100-transients.pcm` SHA-256: `5dce9cc2164bf7be8464f48e6a917030b0f4cb8e66b5c1610dac96c12726f0a5`
+- License: same as this repository.
+
+`aac-lc-stereo-44100-intensity.aac` uses the same synthetic stereo input, FFmpeg 9.1 encoder,
+and ADTS settings as the transients fixture above, with intensity stereo enabled (`aac_is=1`).
+The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian PCM16.
+
+- `aac-lc-stereo-44100-intensity.aac` SHA-256: `26d0b2f2ad30f31038db6571cb85d8645de05952c086c083a4ce68f12c9760ac`
+- `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
+- License: same as this repository.
+
 `dts-5.1-48000.dts` is a half-second 1,509 kbit/s DTS Core stream generated for this repository
 with dcaenc commit `68ed0d6d370268f04c22cadc9c8fc54a479958ab`. Its six synthetic inputs are
 300, 400, 500, 60, 700, and 800 Hz sine waves at amplitude 12,000 in signed 16-bit PCM, assigned
@@ -61,6 +90,34 @@ and they were not produced by this module.
 - `flac-5.1-48000.flac` SHA-256: `c6bf538b517d18795cccd5317f44f1c0b996da783ce12f9ee93cde122a98d3a2`
 - `flac-5.1-48000.pcm` SHA-256: `e2038b86051b34518ae4b5ce35db8d7d23cdcade1c846e066a0c19fe499e63e6`
 - License: same as this repository.
+
+The FLAC sample-width fixtures contain deterministic integer ramps generated for this repository.
+libFLAC 1.5.0 encodes 69 frames at compression level 8 with 32-frame blocks and streamable subset
+disabled. The expected little-endian PCM16 is calculated from the source ramps by shifting each
+sample to 16 bits. FFmpeg 9.1 produces the same interleaved samples.
+
+For each zero-based frame and channel, the ramp combines `(channel + 3) * 1447 * frame` with
+`(frame + phase) >> 2` using XOR, shifts the result left by `max(0, bits - 13)`, and wraps it to
+the signed source width. Phases for the 4-, 8-, 12-, 20-, 31-, and 32-bit multichannel files are
+0, 1, 2, 3, 3, and 2. If `(frame + channel) % 37 == 0`, the sample is the signed minimum.
+Otherwise, if `(frame + 2 * channel) % 107 == 0`, it is the signed maximum. At other positions
+where `(phase + channel) % 2 == 1`, the ramp clears up to four low bits, leaving the sign bit.
+For the 32-bit mid/side file, the left channel starts at signed maximum and follows
+`INT32_MAX - frame * (140801 << 7) + 43 * frame * frame`. The right channel is its negation
+plus `frame % 11 - 5`, with signed wrapping. Frame zero uses the signed maximum and minimum.
+libFLAC uses mid/side on its first frame and the side needs all 33 bits.
+
+| Fixture | FLAC SHA-256 | PCM16 SHA-256 |
+| --- | --- | --- |
+| `flac-mono-4bit-11025` | `2ae70d410e1e0a85bd66f37f809c827cade79b1f665959aa96fb19e989789d15` | `a2f14e7b71a998d43da4151eded5209ff0cecf7f6c26d344f35db75c26ceff98` |
+| `flac-stereo-8bit-12345` | `e5c06ed6e6db4649296e14b67d478d7f296e5da531ce22cea727e6b420c2f49e` | `d0f4bc00fe347a2f6ed87b8277d360f9ecbc2daf8a1d34d802532e2ed12b0cf1` |
+| `flac-3ch-12bit-192000` | `1b705c13766ec5791028483e7a96110e69534961ef5d00ddde073bd8d7915e8c` | `0b59ead089673fe0a8167f608857e5525de9af6d27eab50db6670dd5d4b44e7c` |
+| `flac-quad-20bit-250000` | `fb19e607831a2825611182fc56779798c7dba28a78ac7176f961596086b9db43` | `e00da588df1335a1d14e347cd43eabbd029149784c4e3084d0ff78c7707b45e3` |
+| `flac-6.1-31bit-44100` | `ed7bd4df6a3c9c3aa74ae3a489d6703005297c0590cd34752fefc71b97d7faca` | `11e8a333dcdb8b74e9057a0203dc1c066f4a4d5678e41999908603f3ad9b8f30` |
+| `flac-7.1-32bit-48000` | `d22bcca9cc61edbf96dec76c90d26a47a79373b864771707735c560258fcc4fe` | `2f88c61ee0ffe5af3e3e1a57ec7c085986466742b0087eac2d95dc482ae58094` |
+| `flac-mid-side-32bit-48000` | `d749398195aceec184e6f95253949a88df4ed12df9c139c7c2611fac91a9a235` | `7f69cec8d1fd516ca12083bb04285cd39fabe9fe2853e2c80e875f013c6042f0` |
+
+The fixtures share the repository license.
 
 The ten `mp3-*.mp3` files are MPEG Layer III streams generated for this repository with
 libmp3lame through PyAV 17.1, from mathematically generated inputs, so they contain no third-party

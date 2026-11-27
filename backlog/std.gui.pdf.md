@@ -180,9 +180,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.019 — Text output cannot leave Windows-1252 and the fourteen standard faces
 
-- Intent: `Page.addText` accepts UTF-8 and `windows1252` then fails the whole `save` on the first
-  character outside that encoding. No font can be embedded, so the writer cannot express text
-  such as Greek, Cyrillic, Hebrew, CJK or emoji.
+- Decoded text outside Windows-1252 can keep its horizontal CID TrueType program, glyph
+  mapping and Unicode map when saved. This allows the FileSamples Wingdings and Symbol runs
+  to be saved with the original font bytes and extracted characters.
+- Authored text and edited runs still use Windows-1252 and the standard faces. The writer
+  cannot author new runs in Greek, Cyrillic, Hebrew, CJK or emoji.
 - Next: embed and subset TrueType/OpenType fonts with composite encoding and `ToUnicode` while
   retaining standard faces as the default.
 - Done when: a TrueType or OpenType program can be embedded, subset to the glyphs used, with a
@@ -305,8 +307,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   gains the public `cmykjpeg.pdf` page and improves the explicitly inverted stress page's
   mean RGB difference against PDFium from 20.40 to 12.49 channel levels. The other 60 pages
   have the same bitmap checksums in that comparison.
-- Remaining: grayscale, RGB, masked and resource-named DCT paths still drop their `/Decode`
-  arrays. The direct CMYK path uses a device-colour approximation without an ICC transform.
+- Direct grayscale and RGB JPEGs also apply the declared component ranges before composition.
+  The public mask page's mean RGB difference against PDFium drops from 8.64 to 1.25 levels.
+  A large default JPEG soft mask loads in 16.29 ms, down from 24.15 ms, with the same raster.
+- Color-key-masked and resource-named DCT paths and RGB `DecodeParms` remain open. The direct
+  CMYK path uses a device-colour approximation without an ICC transform.
 - Done when: each DCT image path honours `/Decode` with coverage for ranges, masks and
   colour spaces.
 - Related: std.gui.pdf.002
@@ -391,8 +396,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   cut the large public JPEG save from 588 to 0.58 ms and reduce the output from
   11.95 to 1.43 MB. Both public RGB JPEG pages render exactly as the originals
   through PDFium.
-- Next: extend encoded stream retention to other supported JPEG color models and preserve
-  indexed image representations.
+- Retaining a CMYK JPEG and its inverted ink ranges brings the public CMYK stress page
+  from 223 to 0.20 ms to save and from 5.47 to 0.83 MB. PDFium renders the saved page
+  byte for byte like the source.
+- Retaining indexed Flate images and device palettes brings the public indexed fixture
+  from 65.56 to 0.15 ms to save and from 355 to 275 kB. PDFium renders the saved page
+  pixel for pixel like the source. Different palettes for equal packed samples keep distinct
+  image objects.
+- Next: retain remaining JPEG dictionary forms and encode newly authored palette images.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
@@ -467,8 +478,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `decode.image.swg`. Different-size masks use exact quotient-and-remainder coordinates.
   Non-default decode arrays, other sample widths and remaining composition paths still need
   separate profiling and vectorization.
-- Next: vectorize non-default decode arrays, packed and 16-bit samples, other color-key comparisons,
-  mask scaling, and remaining alpha composition; use gather for indexed spaces only when profitable.
+- Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
+  image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
+  total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.
+- Next: vectorize remaining decode arrays, packed and 16-bit samples, color-key comparisons,
+  mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
   arrays, and indexed spaces, with separate conversion benchmarks.
 - Related: std.core.042, std.core.044, std.core.047.
@@ -603,6 +617,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   one-core series PDFium takes 231 and 448 ms. At 1200 px, 60 of 61 supported pages keep
   their previous bitmap checksum. The remaining forms page differs by at most one byte per
   color channel because overlapping spans add their coverage in a different order.
+- Scan conversion of transformed substitute glyphs takes the transformed-text stress page
+  from 296 to 184 ms at 1200 px and from 1168 to 313 ms at 2400 px. PDFium takes 147 and
+  236 ms in the same one-core series. Before the change, the MSDF shader alone takes about
+  0.95 s at 2400 px. In the expanded comparison at 1200 px all other 86 supported pages keep
+  their checksums. The stress page's mean RGB difference from PDFium is 21.61 to 21.56 at
+  1200 px and 17.11 to 17.30 at 2400 px out of 255 levels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

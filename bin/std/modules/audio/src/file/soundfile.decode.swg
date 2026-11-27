@@ -33,8 +33,9 @@ impl SoundFile
     //
     // `firstFrame` and `frameCount` exclude codec priming and padding and must fit
     // [[Audio.SoundFile.sampleFrameCount]]. An empty range makes no callback. PCM seeks directly;
-    // indexed AAC starts one transform-preroll packet before the selected packet. Other packet
-    // codecs decode their preceding history for correctness. No audio engine is needed.
+    // built-in FLAC starts at the containing packet, and indexed AAC starts one packet
+    // earlier for transform preroll. Other packet codecs decode preceding history as needed.
+    // No audio engine is needed.
     //
     // ```swag
     // try sound.decodePcm16(48_000, 96_000, func(part: const [..] s16)->bool
@@ -45,16 +46,7 @@ impl SoundFile
     // ```
     mtd const decodePcm16(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
     {
-        if not .availableFields.has(.Data) or not .channelCount
-        {
-            fail BadParameterError{"sound file has no audio data"}
-        }
-
-        if firstFrame > .frameCount or frameCount > .frameCount - firstFrame
-        {
-            fail BadParameterError{"sound decode range is outside its audible sample frames"}
-        }
-
+        try .checkPcm16Range(firstFrame, frameCount)
         if not frameCount
         {
             return
@@ -175,6 +167,72 @@ impl SoundFile
             }
 
             byteOffset += wantedBytes
+        }
+    }
+
+    // Decodes a selected range to a caller-owned buffer of interleaved PCM16 samples.
+    //
+    // The length of `destination` must be a multiple of [[Audio.SoundFile.numChannels]] and
+    // selects the number of audible sample frames starting at `firstFrame`. The range must fit
+    // [[Audio.SoundFile.sampleFrameCount]]. An empty slice writes nothing. A decode failure may
+    // leave part of `destination` written.
+    mtd const decodePcm16(firstFrame: u64, destination: [..] s16) fail
+    {
+        if not .channelCount or destination.count % .channelCount
+        {
+            fail BadParameterError{"PCM16 destination must contain complete sample frames"}
+        }
+
+        let frameCount = destination.count / .channelCount
+        if .encoding != .Pcm16 or not .packets.isEmpty()
+        {
+            var remaining = destination
+            try .decodePcm16(firstFrame, frameCount, func|&remaining|(part)
+            {
+                Memory.copy(remaining.buffer, part.buffer, part.count * #sizeof(s16))
+                remaining = remaining[part.count to]
+                return true
+            })
+            return
+        }
+
+        try .checkPcm16Range(firstFrame, frameCount)
+        if not frameCount
+        {
+            return
+        }
+
+        let offset = firstFrame * .channelCount * #sizeof(s16)
+        let bytes = destination.count * #sizeof(s16)
+        if offset >= .dataSize or bytes > .dataSize - offset
+        {
+            fail InvalidFormatError{"sound payload is truncated"}
+        }
+
+        if .isDataPreloaded()
+        {
+            Memory.copy(destination.buffer, .data.storage() + offset, bytes)
+            return
+        }
+
+        var stream = try File.open(.path.toString(), .Open, .Read, .ReadWrite)
+        try stream.seek(.Begin, .dataOffset + offset)
+        if not (try stream.readExact(Swag.makeSlice(cast([*] u8, destination.buffer), bytes)))
+        {
+            fail InvalidFormatError{"sound payload is truncated"}
+        }
+    }
+
+    private mtd const checkPcm16Range(firstFrame, frameCount: u64) fail
+    {
+        if not .availableFields.has(.Data) or not .channelCount
+        {
+            fail BadParameterError{"sound file has no audio data"}
+        }
+
+        if firstFrame > .frameCount or frameCount > .frameCount - firstFrame
+        {
+            fail BadParameterError{"sound decode range is outside its audible sample frames"}
         }
     }
 
@@ -380,6 +438,10 @@ private impl SoundFile
         {
             let containing = .packetAtDecodedFrame(decodedTarget)
             firstPacket = containing ? containing - 1 : 0
+        }
+        else if firstFrame and descriptor.type == #typeof(Flac.Codec)
+        {
+            firstPacket = .packetAtDecodedFrame(decodedTarget)
         }
 
         var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}
@@ -605,23 +667,24 @@ private impl SoundFile
     mtd const decodeFlacPcm16(firstFrame, frameCount: u64, workers: u32, consumer: SoundPcm16Consumer) fail
     {
         let decodedTarget = .leadingTrim + firstFrame
+        let firstPacket   = firstFrame ? .packetAtDecodedFrame(decodedTarget) : 0
         let packetEnd     = .packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
         let bytesPerFrame = .channelCount * #sizeof(s16)
         let config        = .decoderConfig.toSlice()
         let nativeFrames  = config.count >= 4 and config[until 4] == cast(const [..] u8, "fLaC")
         let lanes         = cast(u64, workers) + (nativeFrames ? 1_u64 : 0)
-        var range         = Pcm16Range{decodedTarget, frameCount}
+        var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}
         var pcm:  Array!{s16}
         var jobs: Array!{FlacDecodeJob}
 
-        var batchFirst = 0_u64
+        var batchFirst = firstPacket
         while batchFirst < packetEnd
         {
             // Bound both the output and the amount of compressed data read ahead. A packet
             // larger than the budget remains one serial job with the usual packet allocation.
             // Publish the first packet before starting read-ahead so an early cancellation
             // needs only one decode.
-            let batchLimit      = batchFirst == 0 ? 1 : packetEnd
+            let batchLimit      = batchFirst == firstPacket ? firstPacket + 1 : packetEnd
             var batchEnd        = batchFirst
             var batchFrames     = 0_u64
             var compressedBytes = 0_u64

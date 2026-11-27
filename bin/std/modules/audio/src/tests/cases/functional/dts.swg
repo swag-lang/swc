@@ -87,7 +87,7 @@ private func dtsVqPacket()->Array!{u8}
 
 // Builds one mono Core packet whose first scalar subband uses predictor vector zero. The first
 // residual is an impulse, so the following reconstructed samples exercise the four-tap feedback.
-private func dtsPredictionPacket(huffman = false, frameBytes = 32_u32)->Array!{u8}
+private func dtsPredictionPacket(huffman = false, frameBytes = 32_u32, predictorHistory = false)->Array!{u8}
 {
     var bits: DtsTestBits
     bits.add(0x7FFE8001, 32)
@@ -104,7 +104,7 @@ private func dtsPredictionPacket(huffman = false, frameBytes = 32_u32)->Array!{u
     bits.add(0, 1)
     bits.add(0, 1)
     bits.add(0, 2)
-    bits.add(0, 1)
+    bits.add(predictorHistory ? 1 : 0, 1)
     bits.add(0, 1)
     bits.add(0, 6)
     bits.add(0, 3)
@@ -434,6 +434,73 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     discard catch Dts.frameInfo(bytes.toSlice()[0 until 8]) as errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
+}
+
+private func dtsDecodePcm(path: string)->Array!{s16}
+{
+    let sound = expect SoundFile.load(path, preloadData: false)
+    var result: #returntype
+    expect sound.decodePcm16(func|&result|(part)
+    {
+        result.add(part)
+        return true
+    })
+
+    return result
+}
+
+// The history flag selects the preceding band's last four reconstructed samples.
+#test
+{
+    let first = dtsPredictionPacket()
+    var decoded: [2] Array!{s16}
+    for useHistory, index in [false, true]
+    {
+        let second = dtsPredictionPacket(predictorHistory: useHistory)
+        var packets: Array!{u8}
+        packets.add(first.toSlice())
+        packets.add(second.toSlice())
+        let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
+                                Format.toString("audio-dts-prediction-history-%.dts", Guid64.random()).toString())
+        defer discard catch File.delete(path)
+        expect File.writeAllBytes(path, packets.toSlice())
+        decoded[index] = dtsDecodePcm(path)
+    }
+
+    const PacketSamples = 256
+    let reset     = decoded[0].toSlice()
+    let continued = decoded[1].toSlice()
+    Swag.require(reset.count == 2 * PacketSamples and continued.count == reset.count)
+    Swag.require(Slice.equals(reset[until PacketSamples], continued[until PacketSamples]))
+    Swag.require(not Slice.equals(reset[PacketSamples until], continued[PacketSamples until]))
+}
+
+// Word order and transport packing preserve every decoded sample, including across packets.
+#test
+{
+    let reference = dtsDecodePcm(audioGetTestDataPath("dts-5.1-48000.dts").toString())
+    Swag.require(reference.count == 47 * 512 * 6)
+
+    for fileName in ["dts-5.1-48000.dts", "dts-5.1-48000-14be.dts"]
+    {
+        var bytes = expect File.readAllBytes(audioGetTestDataPath(fileName).toString())
+        Swag.require(not (bytes.count & 1))
+        for word in bytes.count / 2
+        {
+            let index = 2 * word
+            let first = bytes[index]
+            bytes[index]     = bytes[index + 1]
+            bytes[index + 1] = first
+        }
+
+        let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
+                                Format.toString("audio-dts-little-endian-%.dts", Guid64.random()).toString())
+        defer discard catch File.delete(path)
+        expect File.writeAllBytes(path, bytes.toSlice())
+
+        let decoded = dtsDecodePcm(path)
+        Swag.require(Slice.equals(decoded.toSlice(), reference.toSlice()))
+    }
 }
 
 // A valid DTS header whose declared frame is one byte longer than the file is rejected on load.

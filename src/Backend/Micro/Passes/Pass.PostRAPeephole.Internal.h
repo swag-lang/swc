@@ -156,6 +156,7 @@ namespace PostRaPeephole
     bool tryFoldConditionalBitwiseNot(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldConditionalAddSubtract(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldFloatReturnXorCopyChain(Context& ctx, MicroInstrRef firstCopyRef, const MicroInstr& firstCopyInst);
+    bool tryFoldSignedAddOverflow(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst);
     bool tryReuseAddFlagsForUnsignedWrap(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryReuseFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryReuseMemoryFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);

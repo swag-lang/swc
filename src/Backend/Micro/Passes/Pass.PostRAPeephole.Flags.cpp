@@ -74,6 +74,103 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        struct SumSignDifference
+        {
+            MicroInstrRef copyRef;
+            MicroInstrRef xorRef;
+            MicroReg      result;
+            MicroReg      sum;
+            MicroReg      input;
+        };
+
+        bool readSumSignDifference(SumSignDifference& out, const Context& ctx, MicroInstrRef xorRef, MicroOpBits bits)
+        {
+            const auto* instruction = ctx.instruction(xorRef);
+            const auto* ops         = instruction ? instruction->ops(*ctx.operands) : nullptr;
+            if (!instruction || instruction->op != MicroInstrOpcode::OpBinaryRegReg || !ops ||
+                ops[3].microOp != MicroOp::Xor || ops[2].opBits != bits ||
+                !ops[0].reg.isInt() || !ops[1].reg.isInt() || ops[0].reg == ops[1].reg)
+                return false;
+
+            const auto  copyRef = ctx.previousRef(xorRef);
+            const auto* copy    = ctx.instruction(copyRef);
+            const auto* copyOps = copy ? copy->ops(*ctx.operands) : nullptr;
+            if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || !copyOps ||
+                copyOps[0].reg != ops[0].reg || getNumBits(copyOps[2].opBits) < getNumBits(bits))
+                return false;
+            out = {copyRef, xorRef, ops[0].reg, copyOps[1].reg, ops[1].reg};
+            return true;
+        }
+    }
+
+    // The sign bit of (sum ^ left) & (sum ^ right) is set exactly when a
+    // wrapped addition overflows. Use ADD to produce the sum and its OF.
+    bool tryFoldSignedAddOverflow(Context& ctx, const MicroInstrRef testRef, const MicroInstr& testInst)
+    {
+        const auto* test = testInst.ops(*ctx.operands);
+        if (!test || (test[2].opBits != MicroOpBits::B32 && test[2].opBits != MicroOpBits::B64))
+            return false;
+
+        const auto  branchRef = ctx.nextRef(testRef);
+        const auto* branch    = ctx.instruction(branchRef);
+        const auto* jump      = branch ? branch->ops(*ctx.operands) : nullptr;
+        if (!branch || branch->op != MicroInstrOpcode::JumpCond || !jump)
+            return false;
+
+        const MicroCond condition = jump[0].cpuCond;
+        const bool      negative  = condition == MicroCond::Sign || condition == MicroCond::Less;
+        if (!negative && condition != MicroCond::NotSign && condition != MicroCond::GreaterOrEqual)
+            return false;
+
+        SumSignDifference second, first;
+        const MicroOpBits bits = test[2].opBits;
+        if (!readSumSignDifference(second, ctx, ctx.previousRef(testRef), bits) ||
+            !readSumSignDifference(first, ctx, ctx.previousRef(second.copyRef), bits) ||
+            first.sum != second.sum || first.result == second.result ||
+            first.result == first.sum || second.result == first.sum ||
+            first.result == second.input || first.input == second.input ||
+            ctx.isPrivateFrameBase(first.result) || ctx.isPrivateFrameBase(second.result))
+            return false;
+
+        const bool testsPair = (test[0].reg == first.result && test[1].reg == second.result) ||
+                               (test[0].reg == second.result && test[1].reg == first.result);
+        if (!testsPair)
+            return false;
+
+        const auto  sumRef = ctx.previousRef(first.copyRef);
+        const auto* sum    = ctx.instruction(sumRef);
+        const auto* add    = sum ? sum->ops(*ctx.operands) : nullptr;
+        if (!sum || sum->op != MicroInstrOpcode::LoadAddrAmcRegMem || !add ||
+            add[0].reg != first.sum || first.sum == first.input || first.sum == second.input ||
+            ctx.isPrivateFrameBase(first.sum) || add[3].opBits != bits || add[4].opBits != MicroOpBits::B64 ||
+            add[5].valueU64 != 1 || add[6].valueU64 != 0)
+            return false;
+
+        const bool usesInputs = (add[1].reg == first.input && add[2].reg == second.input) ||
+                                (add[1].reg == second.input && add[2].reg == first.input);
+        if (!usesInputs || !ctx.isRegDeadAfterCurrent(first.result) || !ctx.isRegDeadAfterCurrent(second.result) ||
+            !ctx.areCpuFlagsDeadAfter(branchRef) ||
+            !ctx.claimAll({sumRef, first.copyRef, first.xorRef, second.copyRef, second.xorRef, testRef, branchRef}))
+            return false;
+
+        const MicroInstrOperand input[3] = {add[0], add[1], add[3]};
+        MicroInstrOperand sumOps[4] = {add[0], add[2], add[3], {}};
+        sumOps[3].microOp           = MicroOp::Add;
+        MicroInstrOperand overflowJump[Action::K_MAX_OPS];
+        std::copy_n(jump, branch->numOperands, overflowJump);
+        overflowJump[0].cpuCond = negative ? MicroCond::Overflow : MicroCond::NotOverflow;
+        ctx.emitRewrite(sumRef, MicroInstrOpcode::LoadRegReg, input);
+        ctx.emitRewrite(first.copyRef, MicroInstrOpcode::OpBinaryRegReg, sumOps);
+        ctx.emitRewrite(branchRef, branch->op, std::span{overflowJump, branch->numOperands});
+        ctx.emitErase(first.xorRef);
+        ctx.emitErase(second.copyRef);
+        ctx.emitErase(second.xorRef);
+        ctx.emitErase(testRef);
+        return true;
+    }
+
     // An unsigned modular sum is at least its original left operand exactly
     // when the addition did not carry. Keep the ADD flags across a fallback
     // constant load and let the conditional move consume CF directly:

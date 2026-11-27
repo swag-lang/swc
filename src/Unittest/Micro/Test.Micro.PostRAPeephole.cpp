@@ -6126,6 +6126,55 @@ SWC_TEST_BEGIN(PostRAPeephole_JoinComparePreservesAllIncomingFlags)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_ReusesSignedAddOverflowFlag)
+{
+    constexpr MicroReg left   = MicroReg::intReg(8);
+    constexpr MicroReg right  = MicroReg::intReg(9);
+    constexpr MicroReg sum    = MicroReg::intReg(10);
+    constexpr MicroReg mask   = MicroReg::intReg(11);
+    const MicroReg     stack  = CallConv::get(CallConvKind::Swag).stackPointer;
+
+    for (const MicroCond condition : {MicroCond::Sign, MicroCond::NotSign})
+        for (const bool maskLive : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            const auto   done = builder.createLabel();
+            builder.emitLoadAddressAmcRegMem(sum, MicroOpBits::B64, left, right, 1, 0, MicroOpBits::B64);
+            builder.emitLoadRegReg(mask, sum, MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(mask, left, MicroOp::Xor, MicroOpBits::B64);
+            builder.emitLoadRegReg(left, sum, MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(left, right, MicroOp::Xor, MicroOpBits::B64);
+            builder.emitCmpRegReg(mask, left, MicroOpBits::B64);
+            builder.instructions().ptr(builder.instructions().lastInstructionRef())->op = MicroInstrOpcode::TestRegReg;
+            builder.emitJumpToLabel(condition, MicroOpBits::B32, done);
+            builder.emitLoadMemReg(stack, 16, sum, MicroOpBits::B64);
+            builder.placeLabel(done);
+            if (maskLive)
+                builder.emitLoadMemReg(stack, 24, left, MicroOpBits::B64);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegReg) != (maskLive ? 1u : 0u))
+                return Result::Error;
+            const auto flag     = condition == MicroCond::Sign ? MicroCond::Overflow : MicroCond::NotOverflow;
+            const auto expected = maskLive ? condition : flag;
+            uint32_t   branches = 0;
+            for (const auto& inst : builder.instructions().view())
+            {
+                if (inst.op != MicroInstrOpcode::JumpCond)
+                    continue;
+                if (inst.ops(builder.operands())[0].cpuCond != expected)
+                    return Result::Error;
+                ++branches;
+            }
+            if (branches != 1)
+                return Result::Error;
+        }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_PreservesCompareAcrossWordByteSwap)
 {
     const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];

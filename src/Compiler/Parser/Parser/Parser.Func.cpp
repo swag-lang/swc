@@ -7,18 +7,17 @@ namespace
 {
     struct AutoInlineBodyShape
     {
-        uint32_t numCalls      = 0;
-        bool     blocked       = false;
-        bool     staticStorage = false;
-        bool     hasNotNull    = false;
+        uint32_t numCalls        = 0;
+        bool     blocked         = false;
+        bool     staticStorage   = false;
+        bool     hasNotNull      = false;
+        bool     implicitMembers = false;
     };
 
     // Local functions and closures rebind outer-scope accesses and own distinct code symbols.
-    // Inlining also shifts locals into the caller's frame, changing `#offsetof(local)`, while
-    // an implicit `.member` would bind to the caller's contextual receiver. Struct offsets
-    // would survive, but distinguishing them from local offsets requires full resolution.
-    // Reject these rare bodies at parse time.
-    void measureAutoInlineBody(AutoInlineBodyShape& result, const Ast& ast, AstNodeRef nodeRef, const Token* firstToken)
+    // Inlining shifts locals into the caller's frame and changes `#offsetof(local)`.
+    // A method can be considered for implicit member access after its receiver is resolved.
+    void measureAutoInlineBody(AutoInlineBodyShape& result, const Ast& ast, AstNodeRef nodeRef, const Token* firstToken, bool isMethod)
     {
         if (nodeRef.isInvalid() || !ast.hasNode(nodeRef))
             return;
@@ -26,8 +25,12 @@ namespace
         const AstNode& node = ast.node(nodeRef);
         if (node.is(AstNodeId::AutoMemberAccessExpr))
         {
-            result.blocked = true;
-            return;
+            result.implicitMembers = true;
+            if (!isMethod)
+            {
+                result.blocked = true;
+                return;
+            }
         }
 
         // `try`/`catch`/`expect` record fallibility on their lexical owner while their managed
@@ -91,7 +94,7 @@ namespace
         node.collectChildrenFromAst(children, ast);
         for (const AstNodeRef childRef : children)
         {
-            measureAutoInlineBody(result, ast, childRef, firstToken);
+            measureAutoInlineBody(result, ast, childRef, firstToken, isMethod);
             if (result.blocked)
                 break;
         }
@@ -100,30 +103,33 @@ namespace
 
 // Measure the body's stable parse-time cost. Sema rewrites body nodes in place, so the same walk
 // run during analysis can read nodes whose id and payload disagree.
-uint32_t Parser::computeAutoInlineBodyCost(bool& outHasCalls, bool& outStaticStorage, bool& outHasNotNull, AstNodeRef bodyRef, TokenRef bodyStartRef) const
+void Parser::classifyAutoInlineBody(AstFunctionDecl& decl, TokenRef bodyStartRef) const
 {
-    outHasCalls      = false;
-    outStaticStorage = false;
-    outHasNotNull    = false;
-
-    if (bodyRef.isInvalid() || bodyStartRef.isInvalid())
-        return UINT32_MAX;
+    if (decl.nodeBodyRef.isInvalid() || bodyStartRef.isInvalid())
+        return;
 
     const TokenRef bodyEndRef = ref();
     if (bodyEndRef.isInvalid() || bodyEndRef.get() < bodyStartRef.get())
-        return UINT32_MAX;
+        return;
 
     AutoInlineBodyShape shape;
-    measureAutoInlineBody(shape, *ast_, bodyRef, firstToken_);
-    outHasCalls      = shape.numCalls != 0;
-    outStaticStorage = shape.staticStorage;
-    outHasNotNull    = shape.hasNotNull;
+    measureAutoInlineBody(shape, *ast_, decl.nodeBodyRef, firstToken_, decl.hasFlag(AstFunctionFlagsE::Method));
+    decl.ownsStaticStorage            = shape.staticStorage;
+    decl.autoInlineHasNotNull         = shape.hasNotNull;
+    decl.autoInlineHasImplicitMembers = shape.implicitMembers;
+    if (shape.numCalls)
+        decl.addFlag(AstFunctionFlagsE::AutoInlineHasCalls);
     if (shape.blocked)
-        return UINT32_MAX;
+        return;
 
     const uint64_t cost = static_cast<uint64_t>(bodyEndRef.get() - bodyStartRef.get()) +
                           static_cast<uint64_t>(shape.numCalls) * K_AUTO_INLINE_CALL_PENALTY;
-    return cost > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(cost);
+    // Resolving all implicit members costs a body walk per expansion. Keep
+    // those methods within the small leaf budget.
+    if (shape.implicitMembers && (shape.numCalls || cost > K_AUTO_INLINE_MAX_BODY_TOKENS))
+        return;
+    if (cost <= UINT32_MAX)
+        decl.autoInlineCost = static_cast<uint32_t>(cost);
 }
 
 AstNodeRef Parser::parseClosureArg()
@@ -409,15 +415,7 @@ AstNodeRef Parser::parseFunctionDecl(const bool isInterfaceDefinition)
         nodePtr->nodeBodyRef = AstNodeRef::invalid();
     }
 
-    bool autoInlineHasCalls    = false;
-    bool autoInlineStaticStore = false;
-    bool autoInlineHasNotNull  = false;
-    nodePtr->autoInlineCost    = computeAutoInlineBodyCost(autoInlineHasCalls, autoInlineStaticStore, autoInlineHasNotNull, nodePtr->nodeBodyRef, bodyStartRef);
-    if (autoInlineHasNotNull)
-        nodePtr->autoInlineHasNotNull = true;
-    if (autoInlineHasCalls)
-        nodePtr->addFlag(AstFunctionFlagsE::AutoInlineHasCalls);
-    nodePtr->ownsStaticStorage = autoInlineStaticStore;
+    classifyAutoInlineBody(*nodePtr, bodyStartRef);
 
     fwdSeenParam_  = savedFwdSeen;
     fwdDeclActive_ = savedFwdActive;

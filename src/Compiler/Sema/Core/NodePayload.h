@@ -103,6 +103,7 @@ public:
     bool            hasResolvedCallArguments(AstNodeRef nodeRef) const;
     StoredView      viewStored(const TaskContext& ctx, AstNodeRef nodeRef) const;
     ResolvedSymbols resolveSymbols(AstNodeRef nodeRef) const;
+    AstNodeRef      resolvedNodeRef(AstNodeRef nodeRef) const { return getSubstituteRef(nodeRef); }
 
     // Retain the source symbol when conversion or folding replaces its payload,
     // so exported bodies still expose dependencies named in the source. By default,

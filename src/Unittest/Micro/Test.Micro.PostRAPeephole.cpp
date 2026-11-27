@@ -8714,6 +8714,59 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedIntegerMemoryPreservesLanesAndOrder)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_SharesFullLoadBetweenNarrowExtractAndReload)
+{
+    const MicroReg base = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg low  = MicroReg::intReg(9);
+    constexpr MicroReg wide = MicroReg::intReg(10);
+    enum class Change : uint8_t
+    {
+        None,
+        Store,
+        ReadWide,
+        OtherOffset,
+    };
+
+    for (const auto change : {Change::None, Change::Store, Change::ReadWide, Change::OtherOffset})
+    {
+        std::array<uint64_t, 8> expected{};
+        for (const bool optimize : {false, true})
+        {
+            std::array<uint64_t, 8> words = {0, 0, 0xFEDCABCD, 0x12345678, 0, 0, 0, 0};
+            MicroBuilder builder(ctx);
+            builder.emitLoadRegImm(wide, ApInt(17, 32), MicroOpBits::B32);
+            builder.emitLoadRegMem(low, base, 16, MicroOpBits::B32);
+            builder.emitLoadZeroExtendRegReg(low, low, MicroOpBits::B32, MicroOpBits::B16);
+            builder.emitOpBinaryRegImm(low, ApInt(3, 32), MicroOp::MultiplySigned, MicroOpBits::B32);
+            if (change == Change::Store)
+                builder.emitLoadMemReg(base, 16, low, MicroOpBits::B32);
+            if (change == Change::ReadWide)
+                builder.emitOpBinaryRegReg(low, wide, MicroOp::Add, MicroOpBits::B32);
+            builder.emitLoadRegMem(wide, base, change == Change::OtherOffset ? 24 : 16, MicroOpBits::B32);
+            builder.emitOpBinaryRegImm(wide, ApInt(16, 32), MicroOp::ShiftRight, MicroOpBits::B32);
+            builder.emitLoadMemReg(base, 32, low, MicroOpBits::B32);
+            builder.emitLoadMemReg(base, 40, wide, MicroOpBits::B32);
+            builder.emitRet();
+
+            SWC_RESULT(executeForwardingCase(ctx, builder, words.data(), optimize));
+            if (!optimize)
+            {
+                expected = words;
+                continue;
+            }
+
+            if (words != expected)
+                return Result::Error;
+            const uint32_t remainingLoads = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) +
+                                            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegMem);
+            if (change != Change::Store && remainingLoads != (change == Change::None ? 1u : 2u))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_NarrowLoadConsumersPreserveFullResultsAndFlags)
 {
     struct Widths

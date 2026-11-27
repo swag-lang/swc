@@ -1026,6 +1026,70 @@ namespace PostRaPeephole
         return true;
     }
 
+    static bool tryShareLoadWithNarrowExtract(Context& ctx, MicroInstrRef firstRef, const MicroInstrOperand* first)
+    {
+        const auto result = first[0].reg;
+        const auto base   = first[1].reg;
+        if (result == base)
+            return false;
+
+        const MicroInstrRef extractRef = ctx.nextRef(firstRef);
+        const auto* extract = ctx.instruction(extractRef);
+        if (!extract || extract->op != MicroInstrOpcode::LoadZeroExtRegReg || ctx.isClaimed(extractRef))
+            return false;
+
+        const auto* extension = extract->ops(*ctx.operands);
+        if (extension[0].reg != result || extension[1].reg != result ||
+            getNumBits(extension[3].opBits) >= getNumBits(first[2].opBits))
+            return false;
+
+        using MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_MEMORY_DESTINATION_SCAN;
+        SmallVector<MicroInstrRef, K_MEMORY_DESTINATION_SCAN + 2> proof{firstRef, extractRef};
+        auto it = MicroStorage::Iterator{ctx.storage, extractRef};
+        ++it;
+        for (uint32_t step = 0; step < K_MEMORY_DESTINATION_SCAN && it.current.isValid(); ++step, ++it)
+        {
+            const MicroInstrRef ref  = it.current;
+            const auto&         inst = *it;
+            if (ctx.isClaimed(ref))
+                return false;
+
+            if (inst.op == MicroInstrOpcode::LoadRegMem)
+            {
+                const auto* reload = inst.ops(*ctx.operands);
+                const auto  wide   = reload[0].reg;
+                if (!wide.isInt() || wide == result || wide == base || ctx.isPrivateFrameBase(wide) ||
+                    reload[1].reg != base || reload[2].opBits != first[2].opBits || reload[3].valueU64 != first[3].valueU64)
+                    return false;
+
+                for (const auto between : proof.span().subspan(2))
+                    if (regTouch(ctx, *ctx.instruction(between), wide).any())
+                        return false;
+
+                const std::array<MicroInstrOperand, 4> rewritten = {extension[0], reload[0], extension[2], extension[3]};
+                proof.push_back(ref);
+                if (!encoderAcceptsAsIs(ctx, extract->op, rewritten) || !ctx.claimAll(proof.span()))
+                    return false;
+
+                // Keep the original full-width access, which can forward from
+                // a recent store. The extract and the second reader share it.
+                ctx.emitRewrite(firstRef, inst.op, std::span{reload, 4});
+                ctx.emitRewrite(extractRef, extract->op, rewritten);
+                ctx.emitErase(ref);
+                return true;
+            }
+
+            const auto flags = MicroInstr::info(inst.op).flags;
+            if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                flags.has(MicroInstrFlagsE::WritesMemory) || MicroPassHelpers::instructionReadsMemory(inst) ||
+                regTouch(ctx, inst, base).def)
+                return false;
+            proof.push_back(ref);
+        }
+        return false;
+    }
+
     bool tryFoldLoadIntoNarrowExtract(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref) || !ctx.encoder)
@@ -1035,6 +1099,9 @@ namespace PostRaPeephole
             load[1].reg.isInstructionPointer() || ctx.isPrivateFrameBase(load[0].reg) ||
             (load[2].opBits != MicroOpBits::B32 && load[2].opBits != MicroOpBits::B64))
             return false;
+
+        if (tryShareLoadWithNarrowExtract(ctx, ref, load))
+            return true;
 
         auto scanIt = MicroStorage::Iterator{ctx.storage, ref};
         ++scanIt;

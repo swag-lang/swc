@@ -283,7 +283,7 @@ private:
 
     AstNodeRef parseFunctionDecl(bool isInterfaceDefinition = false);
     AstNodeRef parseFunctionBody();
-    uint32_t   computeAutoInlineBodyCost(bool& outHasCalls, bool& outStaticStorage, bool& outHasNotNull, AstNodeRef bodyRef, TokenRef bodyStartRef) const;
+    void       classifyAutoInlineBody(AstFunctionDecl& decl, TokenRef bodyStartRef) const;
 
     AstNodeRef parseFunctionParam();
     AstNodeRef parseFunctionParamList();

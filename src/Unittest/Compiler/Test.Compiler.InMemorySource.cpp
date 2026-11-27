@@ -836,6 +836,143 @@ func useMix(value: u64)->u64 => mix(value) + mix(value + 1)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(Compiler_AutoInlineKeepsImplicitFieldsBoundToTheirReceiver)
+{
+    static constexpr std::string_view provider = R"(#global public
+
+private enum CounterMode
+{
+    Idle
+    Active
+}
+
+struct Counter
+{
+    private
+    {
+        value: s32
+        mode:  CounterMode
+    }
+}
+
+struct Shadow { value: s32 }
+
+impl Counter
+{
+    mtd increase(delta: s32)->s32
+    {
+        .value += delta
+        return .value
+    }
+
+    mtd const get()->s32 => .value
+    mtd const isActive()->bool => .mode == CounterMode.Active
+
+    mtd const fromContext(other: const *Shadow)->s32
+    {
+        with other
+        {
+            return .value
+        }
+    }
+}
+)";
+    static constexpr std::string_view caller = R"(#global public
+
+func contextSum(delta: s32)->s32
+{
+    var counter: Counter
+    with var shadow: Shadow
+    {
+        .value = 37
+        let raised = counter.increase(delta)
+        if counter.isActive()
+        {
+            return raised
+        }
+        return raised + counter.get() + counter.fromContext(&shadow) + .value
+    }
+}
+
+struct CounterBox { counter: Counter }
+struct Link { box: *CounterBox? }
+
+impl Link
+{
+    mtd increaseLinked(delta: s32)->s32
+    {
+        if .box
+        {
+            return .box.counter.increase(delta)
+        }
+        return 0
+    }
+}
+
+func readDelta(delta: s32)->s32 fail
+{
+    if delta < 0
+    {
+        fail "invalid delta"
+    }
+    return delta
+}
+
+#[Swag.Propagate]
+func increaseWithFallibleArgument(counter: *Counter, delta: s32)->s32 fail
+{
+    return counter.increase(readDelta(delta))
+}
+)";
+
+    const fs::path providerPath = Unittest::makeTestSourcePath("Compiler", "InlineReceiverProvider");
+    const fs::path callerPath   = Unittest::makeTestSourcePath("Compiler", "InlineReceiverCaller");
+
+    CommandLine cmdLine;
+    cmdLine.command         = CommandKind::Sema;
+    cmdLine.targetOs        = hostTargetOs();
+    cmdLine.name            = "compiler_auto_inline_receiver_members";
+    cmdLine.moduleNamespace = "CompilerAutoInlineReceiver";
+    cmdLine.silent          = true;
+    cmdLine.numCores        = Unittest::compilerWorkerCount(ctx);
+    cmdLine.buildCfg        = "release";
+    cmdLine.files.insert(providerPath);
+    cmdLine.files.insert(callerPath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    const uint64_t                    errorsBefore = Stats::getNumErrors();
+    Unittest::ScopedErrorCountRestore restoreErrors{errorsBefore};
+    CompilerInstance                  compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, providerPath, provider);
+    Unittest::registerTestSource(compiler, callerPath, caller);
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    for (SourceFile* file : compiler.files())
+    {
+        if (!FileSystem::pathEquals(file->path(), callerPath))
+            continue;
+
+        TaskContext compilerCtx(compiler);
+        Sema        sema(compilerCtx, file->nodePayloadContext(), false);
+        size_t      calls    = 0;
+        size_t      expanded = 0;
+        Ast::visit(file->ast(), file->ast().root(), [&](AstNodeRef ref, const AstNode& node) {
+            if (!node.is(AstNodeId::CallExpr))
+                return Ast::VisitResult::Continue;
+
+            ++calls;
+            if (sema.hasSubstitute(ref) && sema.inlinePayload(sema.viewZero(ref).nodeRef()))
+                ++expanded;
+            return Ast::VisitResult::Continue;
+        });
+        return calls == 8 && expanded == 2 ? Result::Continue : Result::Error;
+    }
+    return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(Compiler_AutoInlineCompileTimeCallsKeepTheirExecutionContext)
 {
     static constexpr std::string_view SOURCE     = R"(#global private

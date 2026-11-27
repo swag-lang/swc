@@ -27,6 +27,17 @@
 
 SWC_BEGIN_NAMESPACE();
 
+std::optional<std::string_view> CodeGenCompareHelpers::knownStringText(CodeGen& codeGen, AstNodeRef nodeRef)
+{
+    if (nodeRef.isInvalid())
+        return std::nullopt;
+
+    const SemaNodeView view = codeGen.viewConstant(nodeRef);
+    if (view.cstRef().isInvalid() || !view.cst()->isString())
+        return std::nullopt;
+    return view.cst()->getString();
+}
+
 namespace
 {
     struct SwitchCaseCodeGenPayload
@@ -109,23 +120,6 @@ namespace
         return codeGen.compiler().runtimeFunctionSymbol(idRef);
     }
 
-    // The bytes a case compares against, when the case is a string the compiler already knows.
-    std::optional<std::string_view> knownCaseText(CodeGen& codeGen, AstNodeRef caseExprRef)
-    {
-        if (caseExprRef.isInvalid())
-            return std::nullopt;
-
-        const SemaNodeView caseView = codeGen.viewConstant(caseExprRef);
-        if (caseView.cstRef().isInvalid())
-            return std::nullopt;
-
-        const ConstantValue& constantValue = *caseView.cst();
-        if (!constantValue.isString())
-            return std::nullopt;
-
-        return constantValue.getString();
-    }
-
     // One read of a known string, at the width the comparison uses.
     struct StringCompareChunk
     {
@@ -188,13 +182,6 @@ namespace
         }
     }
 
-    void emitKnownBytesCompare(CodeGen& codeGen, MicroReg dataReg, std::string_view text, MicroLabelRef failLabel)
-    {
-        SmallVector<StringCompareChunk> chunks;
-        appendStringCompareChunks(chunks, text.size());
-        emitStringChunksCompare(codeGen, dataReg, text, chunks.span(), 0, failLabel);
-    }
-
     // Compares the switch value against one case without calling anything, when the case is a
     // string the compiler knows and short enough to read in two chunks.
     //
@@ -203,10 +190,8 @@ namespace
     // every case on its own; the bytes that follow are compared in place.
     bool emitKnownStringCompareEqualsJump(CodeGen& codeGen, const SwitchStmtCodeGenPayload& switchState, AstNodeRef caseExprRef, MicroLabelRef successLabel)
     {
-        constexpr size_t MaxInlineLength = 16;
-
-        const std::optional<std::string_view> caseText = knownCaseText(codeGen, caseExprRef);
-        if (!caseText.has_value() || caseText->size() > MaxInlineLength)
+        const auto caseText = CodeGenCompareHelpers::knownStringText(codeGen, caseExprRef);
+        if (!caseText.has_value() || caseText->size() > CodeGenCompareHelpers::K_MAX_INLINE_STRING_COMPARE_LENGTH)
             return false;
         if (!switchState.switchValuePayload.reg.isValid())
             return false;
@@ -222,7 +207,7 @@ namespace
         {
             const MicroReg dataReg = codeGen.nextVirtualIntRegister();
             builder.emitLoadRegMem(dataReg, switchState.switchValuePayload.reg, offsetof(Runtime::String, ptr), MicroOpBits::B64);
-            emitKnownBytesCompare(codeGen, dataReg, *caseText, failLabel);
+            CodeGenCompareHelpers::emitKnownStringBytesMismatchJump(codeGen, dataReg, *caseText, failLabel);
         }
 
         builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, successLabel);
@@ -645,7 +630,7 @@ namespace
             const auto          caseExprRefs = collectSwitchNodeRefs(codeGen, caseNode.spanExprRef);
             for (const AstNodeRef caseExprRef : caseExprRefs)
             {
-                const std::optional<std::string_view> caseText = knownCaseText(codeGen, caseExprRef);
+                const auto caseText = CodeGenCompareHelpers::knownStringText(codeGen, caseExprRef);
                 if (!caseText.has_value() || caseText->size() > K_MAX_DISPATCH_STRING_LENGTH)
                     return false;
                 cases.push_back({.text = *caseText, .bodyLabel = bodyLabel});
@@ -1541,6 +1526,14 @@ Result AstFallThroughStmt::codeGenPostNode(CodeGen& codeGen)
     const MicroLabelRef targetLabel = testCase ? itCase->second.nextTestLabel : itCase->second.nextBodyLabel;
     builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, targetLabel);
     return Result::Continue;
+}
+
+void CodeGenCompareHelpers::emitKnownStringBytesMismatchJump(CodeGen& codeGen, MicroReg dataReg, std::string_view text, MicroLabelRef mismatchLabel)
+{
+    SWC_ASSERT(text.size() <= K_MAX_INLINE_STRING_COMPARE_LENGTH);
+    SmallVector<StringCompareChunk> chunks;
+    appendStringCompareChunks(chunks, text.size());
+    emitStringChunksCompare(codeGen, dataReg, text, chunks.span(), 0, mismatchLabel);
 }
 
 SWC_END_NAMESPACE();

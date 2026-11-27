@@ -49,7 +49,10 @@ The built-in formats cover these streams.
   implementation over the size of what it produces.
 - AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
   frames and exposes integer PCM and MPEG Layer III sound tracks. The reader follows OpenDML
-  frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic RIFF.
+  frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI
+  while its frames and indexes fit in one 1 GiB RIFF, then uses OpenDML continuations. The
+  header reserves 4,396 bytes for the OpenDML header and a superindex that addresses up to
+  256 RIFFs. Each frame must fit within one RIFF, and the total frame count is a 32-bit value.
   A coded stream states its codec through the bitmap header of the container and its setup headers
   inside the stream, and stores a bidirectional plane
   behind the plane it refers forward to, which is what this container's lack of a decoding order
@@ -135,6 +138,13 @@ The built-in formats cover these streams.
   stable SPS and PPS, and keeps picture order across non-IDR pictures. The index holds
   up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
+
+- H.265 Annex B (`.hevc` and `.h265`) reads progressive Main and Main 10 streams
+  in a file or memory. It indexes up to 1,048,576 pictures at open, with access units
+  up to 64 MiB. It uses picture order for display and seeks from the preceding IDR.
+  The stream requires closed IDR groups, a stable VPS, SPS and PPS, and output for
+  every picture. The nominal SPS VUI rate, or 25 frames per second when timing is
+  absent, gives the display timeline.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

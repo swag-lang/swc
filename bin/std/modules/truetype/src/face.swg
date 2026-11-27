@@ -656,12 +656,10 @@ public impl Face
 
     // Resolves a PostScript glyph name to a glyph index.
     //
-    // CFF and Type 1 programs key their outlines by name, which is how a document format
-    // addresses them: the encoding of such a font is a table of names, not of characters.
-    // TrueType outlines use names from `post` formats 1, 2, or 2.5. Format 3 contains no
-    // names. If a name appears more than once, the lowest glyph index wins. Zero is returned
-    // when the name is absent; as with [[TrueType.Face.glyphIndex]], zero is also the
-    // conventional missing-glyph index.
+    // CFF1 and Type 1 carry glyph names in their font programs. TrueType and CFF2
+    // use names from `post` formats 1, 2, or 2.5. Format 3 contains no names. If
+    // a name appears more than once, the lowest glyph index wins. A missing name
+    // returns zero, the conventional missing-glyph index.
     //
     // ```swag
     // let face  = try TrueType.Face.load(bytes)
@@ -675,10 +673,10 @@ public impl Face
 
     // Returns the name assigned to a glyph index, or null when the font has no name for it.
     //
-    // CFF and Type 1 use their charstring glyph names. TrueType outlines use names from
-    // `post` formats 1, 2, or 2.5. Format 3 has no names. The returned string borrows storage
-    // owned by this face and remains valid until [[TrueType.Face.destroy]]. Invalid glyph
-    // indices and empty or unavailable names return null.
+    // CFF1 and Type 1 carry glyph names in their font programs. TrueType and CFF2
+    // use names from `post` formats 1, 2, or 2.5. Format 3 contains no names.
+    // The returned string borrows storage from this face until [[TrueType.Face.destroy]].
+    // Invalid glyph indices and empty or unavailable names return null.
     //
     // ```swag
     // if let name = face.glyphName(glyphIndex) do
@@ -748,7 +746,7 @@ public impl Face
     //
     // The active pixel size controls scaling. Existing outline and bitmap pointers
     // from this face are invalidated. Add `.Render` to produce a grayscale bitmap
-    // in the same operation.
+    // in the same operation, using [[TrueType.Face.renderGlyph]].
     mtd loadGlyph(glyphIndex: u32, loadFlags = LoadFlag.Default) fail
     {
         try loadGlyphInternal(me, glyphIndex)
@@ -783,11 +781,15 @@ public impl Face
         try renderColorGlyph(me, baseGlyph, paletteIndex, foregroundArgb)
     }
 
-    // Rasterizes the current outline into an 8-bit grayscale bitmap.
+    // Renders the current glyph into an 8-bit grayscale bitmap.
     //
+    // An empty TrueType outline can use a one-bit `EBDT` / `EBLC` strike at the
+    // pixel size used to load the glyph. Index and image format pairs 1/7 and 2/5
+    // are supported. An absent, unsupported, malformed, or blank strike leaves
+    // the bitmap empty. The loaded advances are retained.
     // The result is stored in [[TrueType.GlyphSlot.bitmap]] and replaces any
     // previous bitmap from this face.
-    mtd renderGlyph() fail => try renderCurrentOutline(&.glyph)
+    mtd renderGlyph() fail => try renderCurrentOutline(&.glyph, allowEmbeddedBitmap: true)
 
     // Aligns important vertical zones of the current outline to whole pixels.
     //

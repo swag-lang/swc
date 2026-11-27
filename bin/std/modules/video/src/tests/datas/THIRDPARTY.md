@@ -401,6 +401,69 @@ to 23,219,954 ns by MKVToolNix. At 44.1 kHz this removes exactly 1,024 decoded A
 - SHA-256: `f015d034f3226285f969b6c3f15bd0f79b7985494f07ecb56c6c810940b3f560`
 - License: same as `ffmpeg-h264-two-aac.mkv`.
 
+The `ffmpeg-hevc-annexb-*` fixtures are synthetic 96×64 elementary streams made with FFmpeg
+7.1.5 and libx265. The common encoder options are `-c:v libx265 -threads 1 -preset fast` and
+`frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:repeat-headers=1:info=0`
+in `-x265-params`. For each stream, use `-an -f hevc` and the following settings.
+
+| Stream suffix | Input, profile and duration | Additional x265 parameters |
+| --- | --- | --- |
+| `main10` | `testsrc2=size=96x64:rate=30000/1001,format=yuv420p10le`, Main 10, 12 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0` |
+| `main` | `testsrc2=size=96x64:rate=24`, Main, 5 pictures | `pools=1:ctu=32:wpp=1:slices=2:open-gop=0:bframes=0:aud=1:vui-timing-info=0:sao=0` |
+| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 9 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0` |
+
+The Main 10 stream contains two IDR groups and reordered B pictures. The Main stream uses
+two slices per picture, disables SAO, and carries no VUI timing. The open-GOP stream contains a CRA and
+leading RASL pictures. FFmpeg 9.1's HEVC parser and decoder read the closed streams to the
+reference 4:2:0 YUV planes in display order. The Main 10 reference keeps the original
+ten-bit samples in little-endian words. Reader tests compare after rounding those samples
+to the eight bits the planar API returns.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-main10.hevc` | 3,755 | `a7249e53dd6f1e136934af593da00acc3830c43b49759454e59c535a0eb4da60` |
+| `ffmpeg-hevc-annexb-main10.yuv` | 221,184 | `9b2fd1324b1a59aa2c2e3bd7529e5fbf2b7ed7763a29e7b59599f351a1b578ce` |
+| `ffmpeg-hevc-annexb-main.hevc` | 1,993 | `e949cc955e856578df36bf3d46b9cd27d36362189499a1dc128c8e7ae9455e81` |
+| `ffmpeg-hevc-annexb-main.yuv` | 46,080 | `f65b6b8692e2f82b2d58def341d582674d7609fb7256beb1c8238a18ca8aa749` |
+| `ffmpeg-hevc-annexb-open-gop.hevc` | 3,363 | `4aefd375be1f1431059fa4eae632fcc3e344aa22f24ad092ce1568aea3061e79` |
+
+These fixtures use the same license as this repository.
+
+The `ffmpeg-hevc-sao-boundary-*` fixtures have five synthetic 96×64 pictures
+with two independent 32-pixel CTB rows, sample adaptive offset, and a forbidden
+cross-slice filter boundary. FFmpeg 7.1.5 encoded the raw streams with libx265
+and copied their coded data to MP4. FFmpeg 9.1 decoded the elementary streams
+to the displayed YUV planes.
+
+```sh
+params='pools=1:frame-threads=1:log-level=error:ctu=32:wpp=1:slices=2:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=0:repeat-headers=1:aud=1:vui-timing-info=0:info=0'
+ffmpeg -f lavfi -i 'testsrc2=size=96x64:rate=24' -frames:v 5 -an \
+  -c:v libx265 -threads 1 -preset fast -profile:v main -pix_fmt yuv420p \
+  -x265-params "$params" -f hevc ffmpeg-hevc-sao-boundary-main.hevc
+ffmpeg -f lavfi -i 'testsrc2=size=96x64:rate=24,format=yuv420p10le' -frames:v 5 -an \
+  -c:v libx265 -threads 1 -preset fast -profile:v main10 -pix_fmt yuv420p10le \
+  -x265-params "$params" -f hevc ffmpeg-hevc-sao-boundary-main10.hevc
+for case in main main10; do
+  ffmpeg -f hevc -framerate 24 -i "ffmpeg-hevc-sao-boundary-$case.hevc" \
+    -map 0:v -c copy -tag:v hvc1 "ffmpeg-hevc-sao-boundary-$case.mp4"
+done
+```
+
+The eight-bit reference has one byte per sample. The ten-bit reference preserves
+little-endian sixteen-bit words. The reader tests round this reference to its
+eight-bit planar output and the decoder test also compares the native samples.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-sao-boundary-main.hevc` | 2,029 | `608e75b3cfd7aa87cdb2de7da849d1f5e29ed39996ae846256c4086ff4864c71` |
+| `ffmpeg-hevc-sao-boundary-main.mp4` | 2,997 | `b626df498b5a63e9c12c1bb0bbc7d87c9100f61d53179e4cd4f687054ede5cc4` |
+| `ffmpeg-hevc-sao-boundary-main.yuv` | 46,080 | `bcc1b3d2541ccfa6e4de6c4389fe6814aea8cea251caf9bb56f296ed258e7a6c` |
+| `ffmpeg-hevc-sao-boundary-main10.hevc` | 2,018 | `c83ff32bf46592af34d06d5d7a7a5bf0b4358c3aecdae0e4c5fb00d569ddf7ab` |
+| `ffmpeg-hevc-sao-boundary-main10.mp4` | 2,987 | `20f9e878671389521336121ac69a35d3b55118bbe34844e56bbd28732121a1ee` |
+| `ffmpeg-hevc-sao-boundary-main10.yuv` | 92,160 | `d40cd2dfc9e1f201ebab96c31c100b3f62d4ae163c055ed65be56bc7d759b42b` |
+
+These fixtures use the same license as this repository.
+
 `ffmpeg-hevc-main.mp4`, `ffmpeg-hevc-inband.mp4`, and `ffmpeg-hevc-main.mkv` re-encode the source
 pictures of `ffmpeg-h264-pyramid.yuv` with x265 through PyAV 17.1, so the H.264 and H.265 fixtures
 carry the same 96x64, 60-frame content and a difference between them is the codec alone.

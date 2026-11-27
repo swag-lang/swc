@@ -242,6 +242,7 @@ namespace PostRaPeephole
     bool tryEraseStoreOfReloadedValue(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryMoveSpillReloadBeforeSourceOverwrite(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryForwardStoredValueToReload(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
+    bool tryForwardStoredValueToIntegerOperand(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
 
     // Proves that a later definition overwrites every materialized bit without
     // an intervening read. Byte/word definitions retain other integer bits.

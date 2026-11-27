@@ -197,21 +197,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.013 — Keep unsigned 64-bit float conversion branchless in hot loops
-
-- Evidence: Swag lowers `u64` to `f64` branchlessly with a packed low/high-32-bit conversion
-  and two vector constants (`CodeGen.Cast.cpp`). MSVC uses a signed conversion on the
-  common lower half and a shift/or/double fallback for values with the high bit set. Both
-  can execute five instructions on the common lower-half path. A branchy Swag trial
-  preserved exactness and added two jumps to each conversion, including inside hot loops.
-- Next: find a range proof that a conversion input stays below `2^63`, or a branchless
-  lowering that uses fewer operations and less XMM pressure than the current packed
-  conversion. Compare both sides of the range and an unrelated cast before revisiting the
-  lowering.
-- Done when: a general rule improves the complete hot conversion path without extra
-  branches or spills, and preserves full-range nearest-even results in native and JIT
-  output; otherwise retain the current branchless algorithm.
-
 ### compiler.codegen.014 — Mixed scalar calls slow down with six independent argument lanes
 
 - Evidence: the Swag convention passes up to six integer and six floating arguments in

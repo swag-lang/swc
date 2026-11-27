@@ -1529,6 +1529,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryEraseStoreOfReloadedValue);
         r.add(MicroInstrOpcode::LoadMemReg, tryMoveSpillReloadBeforeSourceOverwrite);
         r.add(MicroInstrOpcode::LoadMemReg, tryForwardStoredValueToReload);
+        r.add(MicroInstrOpcode::LoadMemReg, tryForwardStoredValueToIntegerOperand);
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryUseSelfOperandForFloatBinary);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldCopyIntoFloatBinary);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldCopyIntoIntegerMultiply);

@@ -25,6 +25,7 @@
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Helpers/SemaTagged.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
@@ -43,7 +44,7 @@ namespace
 {
     using CodeGenInterfaceHelpers::InterfaceCastInfo;
 
-    MicroReg emitUnsignedIntToFloatReg(CodeGen& codeGen, MicroReg srcReg, const TypeInfo& srcType, TypeRef dstTypeRef);
+    MicroReg emitUnsignedIntToFloatReg(CodeGen& codeGen, MicroReg srcReg, const TypeInfo& srcType, TypeRef dstTypeRef, AstNodeRef srcNodeRef = AstNodeRef::invalid());
 
     bool isExplicitBitCast(const CodeGen& codeGen)
     {
@@ -506,7 +507,66 @@ namespace
         return dstReg;
     }
 
-    MicroReg emitUnsignedIntToFloatReg(CodeGen& codeGen, MicroReg srcReg, const TypeInfo& srcType, TypeRef dstTypeRef)
+    std::optional<uint64_t> nonnegativeIntegerConstant(CodeGen& codeGen, AstNodeRef ref)
+    {
+        const auto view = codeGen.viewConstant(ref);
+        if (!view.cst() || !view.cst()->isInt())
+            return std::nullopt;
+
+        const ApsInt& value = view.cst()->getInt();
+        if (value.isNegative() || !value.fits64())
+            return std::nullopt;
+        return value.as64();
+    }
+
+    uint32_t unsignedCastSourceBits(CodeGen& codeGen, AstNodeRef ref, MicroReg srcReg, MicroOpBits srcBits)
+    {
+        const uint32_t width = getNumBits(srcBits);
+        if (ref.isInvalid() || width < 32)
+            return width;
+
+        ref = codeGen.resolvedNodeRef(ref);
+        while (const auto* paren = codeGen.node(ref).safeCast<AstParenExpr>())
+            ref = codeGen.resolvedNodeRef(paren->nodeExprRef);
+
+        const auto* binary = codeGen.node(ref).safeCast<AstBinaryExpr>();
+        if (!binary)
+            return width;
+        const TokenId tokId = codeGen.token(binary->codeRef()).id;
+        if (tokId != TokenId::SymGreaterGreater && tokId != TokenId::SymAmpersand)
+            return width;
+
+        // A special operator can return a value unrelated to its apparent operands.
+        const auto* specialOp = codeGen.sema().semaPayload<BinarySpecOpPayload>(ref);
+        if ((specialOp && specialOp->calledFn) || codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
+            return width;
+
+        const auto* value = codeGen.safePayload(ref);
+        if (!value || !value->isValue() || value->reg != srcReg)
+            return width;
+
+        const AstNode& leftNode = codeGen.node(binary->nodeLeftRef);
+        const auto leftView = leftNode.is(AstNodeId::CastExpr) || leftNode.is(AstNodeId::AsCastExpr)
+                                  ? CodeGenExprView::storedOrType(codeGen, binary->nodeLeftRef)
+                                  : codeGen.viewType(binary->nodeLeftRef);
+        if (!leftView.type())
+            return width;
+        const TypeInfo& leftType = leftView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        if (!leftType.isIntLikeUnsigned() || CodeGenTypeHelpers::numericOrBoolBits(leftType) != srcBits)
+            return width;
+
+        const auto right = nonnegativeIntegerConstant(codeGen, binary->nodeRightRef);
+        if (tokId == TokenId::SymGreaterGreater)
+        {
+            // Out-of-range shifts can use a masked hardware count without overflow safety.
+            return right && *right < width ? width - static_cast<uint32_t>(*right) : width;
+        }
+
+        const auto mask = right ? right : nonnegativeIntegerConstant(codeGen, binary->nodeLeftRef);
+        return mask ? std::min(width, static_cast<uint32_t>(std::bit_width(*mask))) : width;
+    }
+
+    MicroReg emitUnsignedIntToFloatReg(CodeGen& codeGen, MicroReg srcReg, const TypeInfo& srcType, TypeRef dstTypeRef, AstNodeRef srcNodeRef)
     {
         MicroBuilder&     builder = codeGen.builder();
         const TypeInfo&   dstType = codeGen.typeMgr().get(dstTypeRef);
@@ -517,7 +577,8 @@ namespace
         SWC_ASSERT(srcBits != MicroOpBits::Zero);
         SWC_ASSERT(dstBits == MicroOpBits::B32 || dstBits == MicroOpBits::B64);
 
-        if (srcBits == MicroOpBits::B64)
+        const uint32_t valueBits = unsignedCastSourceBits(codeGen, srcNodeRef, srcReg, srcBits);
+        if (valueBits == 64)
         {
             // Build exact low and high 32-bit contributions as packed doubles.
             // Each subtraction is exact; only their final sum rounds to f64.
@@ -546,29 +607,22 @@ namespace
             return narrowF64ToFloatBits(codeGen, dstF64Reg, dstBits, dstType);
         }
 
-        MicroReg    convertReg  = srcReg;
-        MicroOpBits convertBits = srcBits;
-        if (getNumBits(srcBits) < 32 || dstBits == MicroOpBits::B64 || srcBits == MicroOpBits::B32)
+        const MicroOpBits convertSrcBits = valueBits <= std::numeric_limits<int32_t>::digits ? MicroOpBits::B32 : MicroOpBits::B64;
+        if (getNumBits(srcBits) < getNumBits(convertSrcBits))
         {
-            const MicroOpBits widenedBits = dstBits == MicroOpBits::B64 || srcBits == MicroOpBits::B32 ? MicroOpBits::B64 : MicroOpBits::B32;
-            const MicroReg    widenedReg  = codeGen.nextVirtualIntRegister();
-            builder.emitLoadZeroExtendRegReg(widenedReg, srcReg, widenedBits, srcBits);
-            convertReg  = widenedReg;
-            convertBits = widenedBits;
+            const MicroReg widenedReg = codeGen.nextVirtualIntRegister();
+            builder.emitLoadZeroExtendRegReg(widenedReg, srcReg, convertSrcBits, srcBits);
+            srcReg = widenedReg;
         }
 
-        if (convertBits == MicroOpBits::B64)
-        {
-            const MicroReg dstF64Reg = codeGen.nextVirtualFloatRegister();
-            builder.emitClearReg(dstF64Reg, MicroOpBits::B64);
-            builder.emitConvertIntToFloat(dstF64Reg, convertReg, MicroOpBits::B64, MicroOpBits::B64);
-            return narrowF64ToFloatBits(codeGen, dstF64Reg, dstBits, dstType);
-        }
-
-        const MicroReg dstReg = codeGen.nextVirtualRegisterForType(dstTypeRef, dstType);
-        builder.emitClearReg(dstReg, dstBits);
-        builder.emitConvertIntToFloat(dstReg, convertReg, dstBits, convertBits);
-        return dstReg;
+        // Preserve the intermediate f64 rounding whenever the integer might not fit its mantissa.
+        const MicroOpBits convertDstBits = valueBits > std::numeric_limits<double>::digits ? MicroOpBits::B64 : dstBits;
+        const MicroReg    resultReg      = codeGen.nextVirtualFloatRegister();
+        builder.emitClearReg(resultReg, convertDstBits);
+        builder.emitConvertIntToFloat(resultReg, srcReg, convertDstBits, convertSrcBits);
+        if (convertDstBits != dstBits)
+            return narrowF64ToFloatBits(codeGen, resultReg, dstBits, dstType);
+        return resultReg;
     }
 
     Result emitDynamicStructCast(CodeGen& codeGen, AstNodeRef sourceRef, TypeRef targetTypeRef, bool checkOnly)
@@ -2088,7 +2142,7 @@ namespace
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             if (resolvedSrcType.isIntLikeUnsigned())
             {
-                dstPayload.reg = emitUnsignedIntToFloatReg(codeGen, srcReg, resolvedSrcType, dstTypeRef);
+                dstPayload.reg = emitUnsignedIntToFloatReg(codeGen, srcReg, resolvedSrcType, dstTypeRef, srcPayload.isValue() ? srcNodeRef : AstNodeRef::invalid());
                 return Result::Continue;
             }
 

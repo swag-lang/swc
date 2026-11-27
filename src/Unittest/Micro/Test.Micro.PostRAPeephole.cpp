@@ -2473,6 +2473,53 @@ SWC_TEST_BEGIN(PostRAPeephole_ForwardsStoredValueToReload)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_ForwardsStoredValueIntoIntegerArithmetic)
+{
+    constexpr MicroReg accumulator = MicroReg::intReg(0);
+    constexpr MicroReg stored      = MicroReg::intReg(2);
+    constexpr MicroReg base        = MicroReg::intReg(12);
+    constexpr MicroReg otherBase   = MicroReg::intReg(13);
+    enum class Change : uint8_t
+    {
+        None,
+        Overwrite,
+        MoveBase,
+        ChangeValue,
+        WidenRead,
+        Branch,
+    };
+
+    for (const auto change : {Change::None, Change::Overwrite, Change::MoveBase, Change::ChangeValue, Change::WidenRead, Change::Branch})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadMemReg(base, 16, stored, MicroOpBits::B32);
+        builder.emitOpBinaryRegImm(accumulator, ApInt(3, 32), MicroOp::ShiftLeft, MicroOpBits::B32);
+        if (change == Change::Overwrite)
+            builder.emitLoadMemImm(otherBase, 0, ApInt(5, 32), MicroOpBits::B32);
+        if (change == Change::MoveBase)
+            builder.emitLoadRegReg(base, otherBase, MicroOpBits::B64);
+        if (change == Change::ChangeValue)
+            builder.emitOpBinaryRegImm(stored, ApInt(3, 32), MicroOp::Add, MicroOpBits::B32);
+
+        const auto label = builder.createLabel();
+        if (change == Change::Branch)
+            builder.placeLabel(label);
+
+        const auto readWidth = change == Change::WidenRead ? MicroOpBits::B64 : MicroOpBits::B32;
+        builder.emitOpBinaryRegMem(accumulator, base, 16, MicroOp::Add, readWidth);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != 1)
+            return Result::Error;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegMem) != (change == Change::None ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_CopyForward_StopsAtEncoderImplicitDef)
 {
     constexpr MicroReg rax = MicroReg::intReg(0);

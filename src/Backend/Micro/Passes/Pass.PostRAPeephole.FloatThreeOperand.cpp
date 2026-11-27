@@ -1723,6 +1723,55 @@ namespace PostRaPeephole
         }
     }
 
+    bool tryForwardStoredValueToIntegerOperand(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
+    {
+        if (!ctx.encoder || ctx.isClaimed(storeRef))
+            return false;
+        const auto* store = storeInst.ops(*ctx.operands);
+        const auto  base  = store[0].reg;
+        const auto  value = store[1].reg;
+        const auto  bits  = store[2].opBits;
+        if (!base.isInt() || !value.isInt() || !isStandardIntBits(bits))
+            return false;
+
+        using MicroOptimizationLimits::PostRAPeepholeCommon::K_MAX_STORE_ARITHMETIC_SCAN;
+        SmallVector<MicroInstrRef, K_MAX_STORE_ARITHMETIC_SCAN + 1> proof{storeRef};
+        auto it = MicroStorage::Iterator{ctx.storage, storeRef};
+        ++it;
+        for (uint32_t step = 0; step < K_MAX_STORE_ARITHMETIC_SCAN && it.current.isValid(); ++step, ++it)
+        {
+            const auto  ref  = it.current;
+            const auto& inst = *it;
+            const auto* ops  = inst.ops(*ctx.operands);
+            if (ctx.isClaimed(ref))
+                return false;
+            proof.push_back(ref);
+
+            if (inst.op == MicroInstrOpcode::OpBinaryRegMem && ops[0].reg.isInt() &&
+                ops[1].reg == base && ops[2].opBits == bits && ops[4].valueU64 == store[3].valueU64 &&
+                hasIntegerMemoryOperandForm(ops[3].microOp, bits))
+            {
+                const std::array<MicroInstrOperand, 4> replacement = {ops[0], store[1], ops[2], ops[3]};
+                if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpBinaryRegReg, replacement) || !ctx.claimAll(proof.span()))
+                    return false;
+                ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, replacement);
+                return true;
+            }
+
+            const auto flags = MicroInstr::info(inst.op).flags;
+            if (flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                flags.has(MicroInstrFlagsE::WritesMemory) ||
+                inst.op == MicroInstrOpcode::Label || inst.op == MicroInstrOpcode::LoadVolatileRegMem ||
+                inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop ||
+                MicroPassHelpers::regTouch(inst, *ctx.operands, base, ctx.encoder, value).def)
+                return false;
+        }
+
+        return false;
+    }
+
     // `x * x` reads the same slot twice: once to load the destination, once as
     // the operation's memory operand. Naming the register on both sides drops
     // one of the two reads and costs nothing - no extra instruction, no extra

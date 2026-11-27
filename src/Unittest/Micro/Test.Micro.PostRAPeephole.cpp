@@ -1789,6 +1789,47 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsIndexedAddressIntoNextLoad)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_FoldsMatchingByteSwapLoads)
+{
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    constexpr MicroReg index  = MicroReg::intReg(9);
+    constexpr MicroReg value  = MicroReg::intReg(10);
+    const MicroReg     stack  = CallConv::get(CallConvKind::Swag).stackPointer;
+    for (const bool indexed : {false, true})
+        for (const MicroOpBits bits : {MicroOpBits::B16, MicroOpBits::B32, MicroOpBits::B64})
+        {
+            MicroBuilder builder(ctx);
+            if (indexed)
+                builder.emitLoadAmcRegMem(value, bits, base, index, 4, 5, MicroOpBits::B64);
+            else
+                builder.emitLoadRegMem(value, base, 5, bits);
+            builder.emitOpUnaryReg(value, MicroOp::ByteSwap, bits);
+            builder.emitLoadMemReg(stack, 16, value, bits);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+            const auto folded = indexed ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::OpBinaryRegMem;
+            const bool narrow = bits == MicroOpBits::B16;
+            if (Backend::Unittest::countOpcode(builder, folded) != (narrow ? 0u : 1u) ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpUnaryReg) != (narrow ? 1u : 0u))
+                return Result::Error;
+
+            for (const auto& inst : builder.instructions().view())
+            {
+                if (inst.op != folded)
+                    continue;
+                const auto* ops    = inst.ops(builder.operands());
+                const auto  useDef = inst.collectUseDef(builder.operands(), &encoder);
+                if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops) ||
+                    std::ranges::contains(useDef.uses, value) || !std::ranges::contains(useDef.defs, value))
+                    return Result::Error;
+            }
+        }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FoldsIndexedVectorMemoryAcrossRegisterWork)
 {
     constexpr MicroReg base    = MicroReg::intReg(8);

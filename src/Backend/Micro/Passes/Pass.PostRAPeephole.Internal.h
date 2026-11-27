@@ -176,6 +176,7 @@ namespace PostRaPeephole
     bool tryNarrowCopyOf32BitResult(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldRepeatedZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryHoistNarrowZeroExtendAcrossUnary(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldByteSwapLoad(Context& ctx, MicroInstrRef swapRef, const MicroInstr& swapInst);
     bool tryRetargetNarrowZeroSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryRetargetNarrowAbsoluteDifference(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryRetargetNarrowSelectCascade(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

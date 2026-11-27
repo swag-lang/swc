@@ -775,7 +775,7 @@ SWC_MICRO_INSTR_DEF(
     OpBinaryRegAmcMem,
     MicroInstrDef{
         .regModes              = {MicroInstrRegMode::UseDef, MicroInstrRegMode::Use, MicroInstrRegMode::Use},
-        .special               = MicroInstrRegSpecial::None,
+        .special               = MicroInstrRegSpecial::OpBinaryRegMem,
         .microOpIndex          = 7,
         .callConvIndex         = 0,
         .flags                 = MicroInstrFlagsE::DefinesCpuFlags,

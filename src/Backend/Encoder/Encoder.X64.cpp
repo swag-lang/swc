@@ -2404,6 +2404,13 @@ namespace
                 emitCpuOp(store, op);
                 break;
 
+            case MicroOp::ByteSwap:
+                SWC_ASSERT(!mr && reg.isInt() && (opBitsReg == MicroOpBits::B32 || opBitsReg == MicroOpBits::B64));
+                emitCpuOp(store, 0x0F);
+                emitCpuOp(store, 0x38);
+                emitCpuOp(store, 0xF0);
+                break;
+
             case MicroOp::MoveSignExtend:
                 if (extendSrcBits == MicroOpBits::B8 || extendSrcBits == MicroOpBits::B16)
                 {
@@ -3359,6 +3366,18 @@ void X64Encoder::encodeOpBinaryRegMem(MicroReg regDst, MicroReg memReg, uint64_t
             emitCpuOp(store_, 0xAF);
             emitMemoryOperand(store_, memOffset, encodeReg(regDst), memReg);
         }
+    }
+
+    ///////////////////////////////////////////
+
+    else if (op == MicroOp::ByteSwap)
+    {
+        SWC_ASSERT(regDst.isInt() && (opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64));
+        emitRex(store_, opBits, regDst, memReg);
+        emitCpuOp(store_, 0x0F);
+        emitCpuOp(store_, 0x38);
+        emitCpuOp(store_, 0xF0);
+        emitMemoryOperand(store_, memOffset, encodeReg(regDst), memReg);
     }
 
     ///////////////////////////////////////////

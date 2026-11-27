@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Encoder/Encoder.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
@@ -2014,96 +2015,117 @@ namespace PostRaPeephole
         return true;
     }
 
-    struct IndexedLoad
+    struct IndexedAccess
     {
         MicroInstrRef     ref;
         MicroInstrOpcode  op;
-        MicroInstrOperand operands[7] = {};
+        MicroReg          result;
+        uint8_t           operandCount = 7;
+        MicroInstrOperand operands[8]  = {};
     };
 
-    static bool indexedLoad(IndexedLoad& out, const Context& ctx, const MicroInstr& load, const MicroReg address, const MicroReg base, const MicroReg index, const uint64_t scale, const uint64_t disp)
+    static bool indexedAccess(IndexedAccess& out, const Context& ctx, const MicroInstr& inst, const MicroReg address, const MicroReg base, const MicroReg index, const uint64_t scale, const uint64_t disp)
     {
-        const auto* loadOps = load.ops(*ctx.operands);
-        if (!loadOps)
+        const auto* ops = inst.ops(*ctx.operands);
+        if (!ops || inst.numOperands < 4)
             return false;
-        // Base + offset layouts: [dst, base, bits, offset] for a plain load,
-        // [dst, base, dstBits, srcBits, offset] for an extending one.
-        MicroInstrOpcode& indexedOp = out.op;
-        auto&             folded    = out.operands;
-        uint64_t          offset    = 0;
-        switch (load.op)
+
+        auto& folded = out.operands;
+        const bool store = inst.op == MicroInstrOpcode::StoreVecMemReg ||
+                           (inst.op == MicroInstrOpcode::LoadMemReg && ops[1].reg.isFloat());
+        uint64_t offset = 0;
+        if (store)
         {
-            case MicroInstrOpcode::LoadRegMem:
-                indexedOp        = MicroInstrOpcode::LoadAmcRegMem;
-                folded[3].opBits = loadOps[2].opBits;
-                folded[4].opBits = MicroOpBits::B64;
-                offset           = loadOps[3].valueU64;
-                break;
-            case MicroInstrOpcode::LoadZeroExtRegMem:
-                indexedOp        = MicroInstrOpcode::LoadZeroExtAmcRegMem;
-                folded[3].opBits = loadOps[2].opBits;
-                folded[4].opBits = loadOps[3].opBits;
-                offset           = loadOps[4].valueU64;
-                break;
-            case MicroInstrOpcode::LoadSignedExtRegMem:
-                indexedOp        = MicroInstrOpcode::LoadSignedExtAmcRegMem;
-                folded[3].opBits = loadOps[2].opBits;
-                folded[4].opBits = loadOps[3].opBits;
-                offset           = loadOps[4].valueU64;
-                break;
-            default:
+            if (ops[0].reg != address || !ops[1].reg.isFloat())
                 return false;
+            out.op           = MicroInstrOpcode::LoadAmcMemReg;
+            folded[0].reg    = base;
+            folded[1].reg    = index;
+            folded[2]        = ops[1];
+            folded[3].opBits = MicroOpBits::B64;
+            folded[4]        = ops[2];
+            offset           = ops[3].valueU64;
+        }
+        else
+        {
+            MicroOpBits sourceBits = MicroOpBits::B64;
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::LoadRegMem:
+                case MicroInstrOpcode::LoadVecRegMem:
+                    // A byte or word moved into the address register keeps the
+                    // high bits supplied by LEA. A dword replaces the whole register.
+                    if (ops[0].reg == address && getNumBits(ops[2].opBits) < 32)
+                        return false;
+                    out.op = MicroInstrOpcode::LoadAmcRegMem;
+                    offset = ops[3].valueU64;
+                    break;
+
+                case MicroInstrOpcode::VecUnaryRegMem:
+                    out.op           = MicroInstrOpcode::VecUnaryAmcRegMem;
+                    out.operandCount = 8;
+                    folded[7]        = ops[4];
+                    offset           = ops[3].valueU64;
+                    break;
+
+                case MicroInstrOpcode::LoadZeroExtRegMem:
+                case MicroInstrOpcode::LoadSignedExtRegMem:
+                {
+                    const bool sign = inst.op == MicroInstrOpcode::LoadSignedExtRegMem;
+                    if (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64)
+                        return false;
+                    const bool narrowSource = ops[3].opBits == MicroOpBits::B8 || ops[3].opBits == MicroOpBits::B16;
+                    const bool signedDouble = sign && ops[3].opBits == MicroOpBits::B32 && ops[2].opBits == MicroOpBits::B64;
+                    if (!narrowSource && !signedDouble)
+                        return false;
+                    out.op    = sign ? MicroInstrOpcode::LoadSignedExtAmcRegMem : MicroInstrOpcode::LoadZeroExtAmcRegMem;
+                    sourceBits = ops[3].opBits;
+                    offset     = ops[4].valueU64;
+                    break;
+                }
+
+                default:
+                    return false;
+            }
+
+            out.result = ops[0].reg;
+            const bool vector = inst.op == MicroInstrOpcode::LoadVecRegMem || inst.op == MicroInstrOpcode::VecUnaryRegMem;
+            if (ops[1].reg != address || (vector ? !out.result.isFloat() : !out.result.isInt() || ctx.isPrivateFrameBase(out.result)))
+                return false;
+            folded[0]        = ops[0];
+            folded[1].reg    = base;
+            folded[2].reg    = index;
+            folded[3]        = ops[2];
+            folded[4].opBits = sourceBits;
         }
 
-        // The indexed extending forms encode a byte or word source (and the
-        // sign-extending one a doubleword into 64 bits) into a 32- or 64-bit
-        // destination; the base + offset forms also carry the other widths.
-        if (indexedOp != MicroInstrOpcode::LoadAmcRegMem)
-        {
-            const MicroOpBits dstBits = folded[3].opBits;
-            const MicroOpBits srcBits = folded[4].opBits;
-            if (dstBits != MicroOpBits::B32 && dstBits != MicroOpBits::B64)
-                return false;
-            const bool narrowSource = srcBits == MicroOpBits::B8 || srcBits == MicroOpBits::B16;
-            const bool signedDouble = indexedOp == MicroInstrOpcode::LoadSignedExtAmcRegMem && srcBits == MicroOpBits::B32 && dstBits == MicroOpBits::B64;
-            if (!narrowSource && !signedDouble)
-                return false;
-        }
-
-        const MicroReg result = loadOps[0].reg;
-        if (loadOps[1].reg != address || !result.isInt() || ctx.isPrivateFrameBase(result))
+        const uint64_t displacement = disp + offset;
+        if (!X64Immediate::canEncodeSigned32(displacement))
             return false;
-        const int64_t displacement = static_cast<int64_t>(disp + offset);
-        if (displacement != static_cast<int64_t>(static_cast<int32_t>(displacement)))
-            return false;
-
-        folded[0].reg      = result;
-        folded[1].reg      = base;
-        folded[2].reg      = index;
         folded[5].valueU64 = scale;
-        folded[6].valueU64 = static_cast<uint64_t>(displacement);
+        folded[6].valueU64 = displacement;
+
         MicroInstr probe;
-        probe.op          = indexedOp;
-        probe.numOperands = 7;
+        probe.op          = out.op;
+        probe.numOperands = out.operandCount;
         MicroConformanceIssue issue;
         return !ctx.encoder->queryConformanceIssue(issue, probe, folded);
     }
 
-    // Eliminate a common LEA when every live read of its value is one of
-    // a small number of loads with the same untouched base and index.
-    // Changing a register, branching or using the pointer as a value ends
-    // the proof. Keep shared nonzero displacements to avoid code growth.
-    static bool foldAddressIntoLoads(Context& ctx, const MicroInstrRef addressRef, const MicroReg address, const MicroReg base, const MicroReg index, const uint64_t scale, const uint64_t disp, const bool multiple)
+    // Eliminate a common LEA when each live read of its value addresses an
+    // access with the same untouched base and index. Keep shared nonzero
+    // displacements to avoid duplicating their encoding.
+    static bool foldAddressIntoMemory(Context& ctx, const MicroInstrRef addressRef, const MicroReg address, const MicroReg base, const MicroReg index, const uint64_t scale, const uint64_t disp, const bool multiple)
     {
         if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
             return false;
 
-        constexpr uint32_t                 maxLoads      = 3;
-        const bool                         allowMultiple = multiple && address != base && address != index && disp == 0;
-        const uint32_t                     scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : 1;
-        SmallVector<IndexedLoad, maxLoads> loads;
-        SmallVector<MicroInstrRef, 16>     proof{addressRef};
-        MicroInstrRef                      ref = ctx.nextRef(addressRef);
+        constexpr uint32_t                    maxAccesses   = 3;
+        const bool                            allowMultiple = multiple && address != base && address != index && disp == 0;
+        const uint32_t                        scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : 1;
+        SmallVector<IndexedAccess, maxAccesses> accesses;
+        SmallVector<MicroInstrRef, 16>         proof{addressRef};
+        MicroInstrRef                        ref = ctx.nextRef(addressRef);
         for (uint32_t step = 1; ref.isValid() && step <= scanLength; ++step, ref = ctx.nextRef(ref))
         {
             const MicroInstr* inst = ctx.instruction(ref);
@@ -2111,29 +2133,29 @@ namespace PostRaPeephole
                 return false;
             proof.push_back(ref);
 
-            IndexedLoad load{.ref = ref};
-            if (indexedLoad(load, ctx, *inst, address, base, index, scale, disp))
+            IndexedAccess access{.ref = ref};
+            if (indexedAccess(access, ctx, *inst, address, base, index, scale, disp))
             {
-                const MicroReg result = load.operands[0].reg;
-                loads.push_back(load);
+                const MicroReg result = access.result;
+                accesses.push_back(access);
                 if (result == address || ctx.isRegDeadAfter(address, ctx.instructionIndex + step))
                 {
                     if (!ctx.claimAll(proof.span()))
                         return false;
-                    for (const IndexedLoad& folded : loads)
-                        ctx.emitRewrite(folded.ref, folded.op, folded.operands, true);
+                    for (const IndexedAccess& folded : accesses)
+                        ctx.emitRewrite(folded.ref, folded.op, std::span{folded.operands, folded.operandCount}, true);
                     ctx.emitErase(addressRef);
                     return true;
                 }
-                if (loads.size() == maxLoads || result == base || result == index)
+                if (accesses.size() == maxAccesses || result == base || result == index)
                     return false;
                 continue;
             }
-            if (loads.empty())
-                return false;
+
             const auto& info = MicroInstr::info(inst->op);
             if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                (accesses.empty() && (MicroPassHelpers::instructionReadsMemory(*inst) || info.flags.has(MicroInstrFlagsE::WritesMemory))))
                 return false;
             const auto useDef = inst->collectUseDef(*ctx.operands, ctx.encoder);
             if (std::ranges::contains(useDef.uses, address) || std::ranges::contains(useDef.defs, address) ||
@@ -2157,7 +2179,7 @@ namespace PostRaPeephole
             ctx.isPrivateFrameBase(address[0].reg) || ctx.isPrivateFrameBase(address[1].reg) ||
             ctx.isPrivateFrameBase(address[2].reg))
             return false;
-        return foldAddressIntoLoads(ctx, addressRef, address[0].reg, address[1].reg, address[2].reg, address[5].valueU64, address[6].valueU64, true);
+        return foldAddressIntoMemory(ctx, addressRef, address[0].reg, address[1].reg, address[2].reg, address[5].valueU64, address[6].valueU64, true);
     }
 
     // A pointer advanced in place by a register and then dereferenced once is
@@ -2187,7 +2209,7 @@ namespace PostRaPeephole
             base  = index;
             index = add[0].reg;
         }
-        return foldAddressIntoLoads(ctx, addRef, add[0].reg, base, index, 1, 0, false);
+        return foldAddressIntoMemory(ctx, addRef, add[0].reg, base, index, 1, 0, false);
     }
 
     // A field address advanced by a register is one indexed address:

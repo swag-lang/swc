@@ -1789,6 +1789,71 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsIndexedAddressIntoNextLoad)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_FoldsIndexedVectorMemoryAcrossRegisterWork)
+{
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    constexpr MicroReg index   = MicroReg::intReg(9);
+    constexpr MicroReg address = MicroReg::intReg(10);
+    constexpr MicroReg result  = MicroReg::floatReg(0);
+    constexpr MicroReg left    = MicroReg::floatReg(1);
+    constexpr MicroReg right   = MicroReg::floatReg(2);
+    const MicroReg     stack   = CallConv::get(CallConvKind::Swag).stackPointer;
+
+    for (const bool store : {false, true})
+        for (const bool clobber : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, 2, 0, MicroOpBits::B64);
+            builder.emitOpBinaryRegRegReg(result, left, right, MicroOp::VecSub16, MicroOpBits::B128);
+            if (clobber)
+                builder.emitOpBinaryRegImm(index, ApInt(16, 64), MicroOp::Add, MicroOpBits::B64);
+
+            if (store)
+                builder.emitLoadMemReg(address, 5, result, MicroOpBits::B64);
+            else
+            {
+                builder.emitVecUnaryRegMem(left, address, 5, MicroOp::VecWidenLoU8, MicroOpBits::B128);
+                builder.emitLoadMemReg(stack, 16, left, MicroOpBits::B128);
+                builder.emitLoadMemReg(stack, 32, result, MicroOpBits::B128);
+            }
+            if (clobber)
+                builder.emitLoadMemReg(stack, 48, index, MicroOpBits::B64);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+            const MicroInstrOpcode indexedOp = store ? MicroInstrOpcode::LoadAmcMemReg : MicroInstrOpcode::VecUnaryAmcRegMem;
+            if (Backend::Unittest::countOpcode(builder, indexedOp) != (clobber ? 0u : 1u) ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != (clobber ? 1u : 0u))
+                return Result::Error;
+        }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_KeepsIndexedAddressUnderNarrowLoad)
+{
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    constexpr MicroReg index   = MicroReg::intReg(9);
+    constexpr MicroReg address = MicroReg::intReg(10);
+    const MicroReg     stack   = CallConv::get(CallConvKind::Swag).stackPointer;
+
+    for (const MicroOpBits bits : {MicroOpBits::B8, MicroOpBits::B16})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, 2, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(address, address, 5, bits);
+        builder.emitLoadMemReg(stack, 16, address, MicroOpBits::B64);
+        builder.emitRet();
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != 1 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FoldsSharedIndexedAddressWhenInputsStayLive)
 {
     constexpr MicroReg base    = MicroReg::intReg(8);

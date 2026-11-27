@@ -75,6 +75,23 @@ coupling and rematrixing, complementing the multichannel fixture.
 - SHA-256: `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c`
 - License: same as this repository.
 
+`eac3-mono-32000.eac3` contains three independent mono frames encoded by FFmpeg 7.1.5
+at 96 kbit/s, with a synthetic mix of 337 Hz and 1,219 Hz sine waves at amplitudes
+0.16 and 0.05, plus a 2,993 Hz cosine at amplitude 0.03. The `.pcm` reference is
+interleaved PCM16 from FFmpeg 9.1.
+
+`eac3-mono-24000.eac3` uses the first three frames of a mono FFmpeg 7.1.5 stream
+encoded at 48 kHz and 128 kbit/s, with amplitudes 0.18, 0.07, and 0.03 for the same
+tones. Set `fscod=3` and `fscod2=0` to signal 24 kHz with six blocks per frame and
+recompute the trailing CRC-16 (polynomial 0x8005). The resulting first tone is
+168.5 Hz. Swag checks the reduced-rate geometry and tone. FFmpeg 9.1 does not
+decode this sample-rate mode.
+
+- `eac3-mono-32000.eac3` SHA-256: `54a220d56152b3e1ac5b55e7bd13941853a5b2d04a61092c29424261fb1ebbf1`
+- `eac3-mono-32000.pcm` SHA-256: `29afb98d5bc0b3a18861c8e7f23f027a00a3805786e96a01f0a56a4d46f4089e`
+- `eac3-mono-24000.eac3` SHA-256: `7e3b73b727097dfc5d8a2c59c03e4b1f0960a6d16137a909b62a6b28352386eb`
+- License: same as this repository.
+
 `flac-stereo-44100.flac` and `flac-5.1-48000.flac` are FLAC streams generated for this repository
 with PyAV 17.1 from mathematically generated sine waves, so they contain no third-party recording.
 The stereo file is one second of a 440 Hz left and 660 Hz right sine at 44.1 kHz; the multichannel
@@ -119,6 +136,26 @@ libFLAC uses mid/side on its first frame and the side needs all 33 bits.
 
 The fixtures share the repository license.
 
+`flac-4.0-20bit-250000.flac` has the same coded frames as `flac-quad-20bit-250000.flac`. Its
+Vorbis comment replaces the empty comment list with `TITLE=Deterministic four-channel ramp`
+and `waveformatextensible_channel_mask=0x0107`, keeping the original vendor string. The
+explicit layout uses front left, front right, front center, and back center. Its PCM16 bytes
+match the untagged quad fixture. FFmpeg 9.1 reports masks `0x0107` and `0x0033`, respectively.
+
+- SHA-256 `ad5dcba225ce70e8ecd967caf98dc7eaaab19e2af9fc5438ceea15e7a8258397`
+- License is the same as this repository.
+
+`flac-quad-20bit-250000.oga` and `flac-4.0-20bit-250000.oga` wrap the respective native
+FLAC fixture’s STREAMINFO, Vorbis comment, and three coded frames in an Ogg FLAC 1.0 stream.
+The Ogg serial number is `0x464C4143`. Both use a dedicated identification page and a final audio
+page whose granule position is 69. The tagged fixture adds a description field with 270 `x`
+characters before its other Vorbis comment fields, so its speaker mask is on the continuation
+page. Both files decode to the same PCM16 as the native fixtures in FFmpeg 9.1.
+
+- `flac-4.0-20bit-250000.oga` SHA-256 `eefbaf212e34f9429ce6cdd66f9d566861d2b3fe082adfd1dbeb9bcfac5576d3`
+- `flac-quad-20bit-250000.oga` SHA-256 `21937830c7845730fbbb262051666c0eb681d1ca50ee03478e42e70639ad4335`
+- License is the same as this repository.
+
 The ten `mp3-*.mp3` files are MPEG Layer III streams generated for this repository with
 libmp3lame through PyAV 17.1, from mathematically generated inputs, so they contain no third-party
 recording. There is one per sampling frequency of the three MPEG versions, because each frequency
@@ -161,6 +198,20 @@ fixtures and is not a build or runtime dependency.
 - `adpcm-ima-mono-11025.wav` SHA-256: `b1d255f10ec34b383493891d6843c6e9bf3d5eacbc38f206574914363deb2bbe`
 - License: same as this repository.
 
+The `wav-g711-*` files are synthetic stereo 8 kHz WAVE files with 256 frames. At frame
+`i` the channels carry the G.711 code bytes `i` and `255 - i`. The classic headers use
+tags `0x0006` (A-law) and `0x0007` (mu-law). The extensible headers use the corresponding
+subtype UUID and stereo mask `0x3`. Each `fact` chunk declares 256 frames. FFmpeg 9.1
+and 7.1.5 decode both headers to the same 1,024-byte interleaved PCM16 reference.
+
+- `wav-g711-alaw-extensible.wav` SHA-256: `4dc28fe778b1b51c73da84c2ce7ff51f0108dc1f2766e33eb900b1a8d37fe2c1`
+- `wav-g711-alaw.pcm` SHA-256: `7967cc01ed1d28560003f4b91de960ce72c2d960c863233d1d20d55d83fbacc7`
+- `wav-g711-alaw.wav` SHA-256: `34477e0e7f8993481f62c2099e5d2de6ec05eb3dd715777826bbc0a26860e3e5`
+- `wav-g711-mulaw-extensible.wav` SHA-256: `8fe141897fb4148d4568cc41bbc3464b10052a1041c759c74620f173199cc499`
+- `wav-g711-mulaw.pcm` SHA-256: `8ceb8b3749bf4a8d5bc598cf4de62e082b7681183c710425e8dbd806ebfa512f`
+- `wav-g711-mulaw.wav` SHA-256: `609eddd60c9b91cf9d84755365af26551ef6b5555a3d07b7abdd21376281e7d6`
+- License: same as this repository.
+
 `flac-stereo-44100.oga` is the same synthetic lossless track as the shared
 `flac-stereo-44100.flac`, remuxed into Ogg without re-encoding by PyAV 17.1.0
 and libavformat 62.12.101. It carries the same licence as the original fixture.
@@ -186,6 +237,17 @@ fixtures and are not build or runtime dependencies.
 - `vorbis-mono-48000.pcm` SHA-256: `b13c8faa41ee4613693560aeee8f8d25b9c192ebf1d786408462a1e4a555841f`
 - `vorbis-8ch-48000.ogg` SHA-256: `43294b77936f660cf900e7602b4b44e2030e23483b7b3a6806f7546c5f567292`
 - `vorbis-8ch-48000.pcm` SHA-256: `bf5fa675368e9731efbb088b827ab0ea417ff13c45638187df72d2d369769729`
+- License: same as this repository.
+
+
+`vorbis-6.1-continued-48000.ogg` contains 16,003 frames of synthetic, distinct speaker tones
+with short seeded noise bursts in 6.1 WAVE order. FFmpeg 7.1.5 and its `libvorbis` encoder
+produced the stream at quality 6. The first audio packet was then split across two Ogg
+pages without changing its data. The packet windows include short blocks and all four
+long-block window shapes. The accompanying `.pcm` stores 16-bit samples decoded by
+libvorbis 1.3.7 and reordered into WAVE speaker order.
+- `vorbis-6.1-continued-48000.ogg` SHA-256: `e3210b2183debc9d8f65f3c75463c30a766e72541e30f3bacd02fb4e68ae7a1d`
+- `vorbis-6.1-continued-48000.pcm` SHA-256: `bb99ddbd3fb2a6421e75ba8cbb14c209627bfb7f77d3751347c31be0b35bf05f`
 - License: same as this repository.
 
 

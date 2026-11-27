@@ -1,7 +1,7 @@
 //! Format: OpenEXR scanline decoder.
 //! Supported: Single-part and multipart RGB, RGBA, or Y scanline images with half/float channels and
-//!            no compression, ZIPS, or ZIP lossless compression.
-//! Not supported: Tiled, deep, subsampled, UINT, PIZ/PXR24/B44/DWA/HTJ2K data,
+//!            no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
+//! Not supported: Tiled, deep, subsampled, UINT, PXR24/B44/DWA/HTJ2K data,
 //!                or layered channel names.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
@@ -10,7 +10,19 @@
 using Core, Core.Errors, Core.Math
 
 const Magic = 20000630_u32
+const RleCompression   = 1_u8
 const ParallelZipBytes = 512_u64 * 1024
+
+#[Swag.Inline]
+func scanlinesPerChunk(compression: u8)->u64
+{
+    switch compression
+    {
+    case 3:  return 16
+    case PizCompression: return 32
+    default: return 1
+    }
+}
 
 struct Channel
 {
@@ -213,6 +225,49 @@ func undoZipPredictor(data: [..] u8, reordered: *Array!{u8})
     {
         reordered[offset * 2] = data[offset]
     }
+}
+
+private func decodeRleScanline(packed: const [..] u8, expected: u64, decoded: *Array!{u8}) fail
+{
+    decoded.grow(expected)
+    let output = decoded.storage()
+    var source, target: u64
+    while source < packed.count
+    {
+        let tag = cast(u64, packed[source])
+        source += 1
+        if tag >= 128
+        {
+            let count = 256 - tag
+            if count > packed.count - source or count > expected - target
+            {
+                fail InvalidFormatError{"OpenEXR RLE literal exceeds the scanline"}
+            }
+
+            Memory.copy(output + target, packed.buffer + source, count)
+            source += count
+            target += count
+        }
+        else
+        {
+            let count = tag + 1
+            if source == packed.count or count > expected - target
+            {
+                fail InvalidFormatError{"OpenEXR RLE repeat exceeds the scanline"}
+            }
+
+            Memory.set(output + target, packed[source], count)
+            source += 1
+            target += count
+        }
+    }
+
+    if target != expected
+    {
+        fail InvalidFormatError{"OpenEXR RLE scanline has an invalid decoded size"}
+    }
+
+    decoded.count = expected
 }
 
 func channelComponent(name: string)->s32
@@ -699,6 +754,7 @@ struct ScanlineCache
 struct ScanlineScratch
 {
     zlib:      Compress.ZLib
+    piz:       PizScratch
     unpacked:  Array!{u8}
     reordered: Array!{u8}
     smallCache, largeCache: ScanlineCache
@@ -807,9 +863,9 @@ impl Part
             fail UnsupportedFormatError{"OpenEXR parts require a name, chunk count, and scanline image type"}
         }
 
-        if result.compression != 0 and result.compression != 2 and result.compression != 3
+        if result.compression > PizCompression
         {
-            fail UnsupportedFormatError{"OpenEXR compression is not NONE, ZIPS, or ZIP"}
+            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, or PIZ"}
         }
 
         let width  = cast(s64, xMax) - xMin + 1
@@ -879,7 +935,7 @@ impl Part
         result.info.pixelFormat = format
         result.yMin             = yMin
         try options.checkImage(result.info.width, result.info.height, format)
-        let linesPerChunk = result.compression == 3 ? 16_u64 : 1_u64
+        let linesPerChunk = scanlinesPerChunk(result.compression)
         result.chunkCount = (cast(u64, height) + linesPerChunk - 1) / linesPerChunk
         if hasChunkCount and declaredChunks != result.chunkCount
         {
@@ -955,23 +1011,39 @@ impl Part
     {
         var pixels = chunk.pixels
 
-        // OpenEXR writes the original bytes when ZIP cannot make the block smaller.
+        // OpenEXR writes the original bytes when compression cannot make the block smaller.
         if .compression and pixels.count < chunk.expected
         {
-            scratch.unpacked.clear()
-            try scratch.zlib.decompress(&scratch.unpacked, pixels, chunk.expected, maxOutputSize: chunk.expected)
-            if scratch.unpacked.count != chunk.expected
+            if .compression == PizCompression
             {
-                fail InvalidFormatError{"OpenEXR ZIP chunk has an invalid decoded size"}
+                try decodePizScanlines(pixels, chunk.expected, cast(u64, .info.width), cast(u64, chunk.rows), .channels.toSlice(), &scratch.piz, &scratch.reordered)
+            }
+            else
+            {
+                scratch.unpacked.clear()
+                if .compression == RleCompression
+                {
+                    try decodeRleScanline(pixels, chunk.expected, &scratch.unpacked)
+                }
+                else
+                {
+                    try scratch.zlib.decompress(&scratch.unpacked, pixels, chunk.expected, maxOutputSize: chunk.expected)
+                    if scratch.unpacked.count != chunk.expected
+                    {
+                        fail InvalidFormatError{"OpenEXR ZIP chunk has an invalid decoded size"}
+                    }
+                }
+
+                // RLE and ZIP share the same byte-plane predictor.
+                if layout.grayHalf and image.pixelFormat == .GrayF16
+                {
+                    writeGrayZipHalfChunk(image, scratch.unpacked.toSlice(), chunk.relativeY, chunk.rows)
+                    return
+                }
+
+                undoZipPredictor(scratch.unpacked.toSlice(), &scratch.reordered)
             }
 
-            if layout.grayHalf and image.pixelFormat == .GrayF16
-            {
-                writeGrayZipHalfChunk(image, scratch.unpacked.toSlice(), chunk.relativeY, chunk.rows)
-                return
-            }
-
-            undoZipPredictor(scratch.unpacked.toSlice(), &scratch.reordered)
             pixels = scratch.reordered.toSlice()
         }
 
@@ -1253,7 +1325,7 @@ impl Part
             }
         }
 
-        let linesPerChunk = .compression == 3 ? 16_u64 : 1_u64
+        let linesPerChunk = scanlinesPerChunk(.compression)
         var seenRows: Array!{bool}
         seenRows.resize(cast(u64, .info.height))
         var layout: ScanlineLayout = {channelOffsets, grayBytes, alphaBytes, halfChannels, grayscale, grayHalf, halfColor, floatColor, alphaFirst}

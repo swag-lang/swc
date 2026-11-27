@@ -363,6 +363,28 @@ SWC_TEST_BEGIN(ABI_CReturnedNarrowIntegerIsExtended)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(ABI_MaterializesDwordReturnWithoutWidening)
+{
+    constexpr MicroReg value = MicroReg::virtualIntReg(100);
+    const ABITypeNormalize::NormalizedType ret{.isVoid = false, .isSigned = true, .numBits = 32};
+    for (const auto kind : {CallConvKind::Swag, CallConvKind::SystemVAMD64, CallConvKind::WindowsX64})
+        for (const bool address : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            ABICall::materializeValueToReturnRegs(builder, kind, value, address, ret);
+            const MicroInstr* inst = singleInstruction(builder);
+            if (!inst || inst->op != (address ? MicroInstrOpcode::LoadRegMem : MicroInstrOpcode::LoadRegReg))
+                return Result::Error;
+
+            const auto* ops = inst->ops(builder.operands());
+            if (ops[0].reg != CallConv::get(kind).intReturn || ops[1].reg != value || ops[2].opBits != MicroOpBits::B32)
+                return Result::Error;
+        }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A Swag callee canonicalizes its parameters, so the call site moves a narrow
 // argument as it is; a C callee gets it extended.
 SWC_TEST_BEGIN(ABI_NarrowArgumentExtendedForCCalleesOnly)

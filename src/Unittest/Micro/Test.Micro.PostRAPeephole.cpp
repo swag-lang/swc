@@ -190,6 +190,41 @@ SWC_TEST_BEGIN(PostRAPeephole_GrowingRewritePreservesAdjacentOperands)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_ReusesMemoryComparisonWithTwoFlagReaders)
+{
+    constexpr MicroReg base  = MicroReg::intReg(1);
+    constexpr MicroReg value = MicroReg::intReg(2);
+    constexpr MicroReg first = MicroReg::intReg(8);
+    constexpr MicroReg last  = MicroReg::intReg(9);
+    enum class Change : uint8_t
+    {
+        None,
+        Store,
+        Offset,
+        RightOperand,
+    };
+
+    for (const auto change : {Change::None, Change::Store, Change::Offset, Change::RightOperand})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitCmpMemReg(base, 16, value, MicroOpBits::B32);
+        builder.emitSetCondReg(first, MicroCond::Greater);
+        if (change == Change::Store)
+            builder.emitLoadMemReg(last, 0, value, MicroOpBits::B32);
+        if (change == Change::RightOperand)
+            builder.emitLoadRegReg(value, last, MicroOpBits::B64);
+        builder.emitCmpMemReg(base, change == Change::Offset ? 12 : 16, value, MicroOpBits::B32);
+        builder.emitSetCondReg(last, MicroCond::Less);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpMemReg) != (change == Change::None ? 1u : 2u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_CompareFlagsAcrossJump_Preserved)
 {
     constexpr MicroReg value = MicroReg::intReg(0);

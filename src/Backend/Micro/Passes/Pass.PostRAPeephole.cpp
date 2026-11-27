@@ -1447,6 +1447,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegReg, tryFactorCommonConditionalShiftNoCopy);
         r.add(MicroInstrOpcode::CmpRegReg, tryFactorCommonConditionalShiftBare);
         r.add(MicroInstrOpcode::CmpRegReg, tryEraseRepeatedCompare);
+        r.add(MicroInstrOpcode::CmpMemReg, tryEraseRepeatedCompare);
         for (const MicroInstrOpcode op : {MicroInstrOpcode::CmpRegReg, MicroInstrOpcode::CmpRegImm, MicroInstrOpcode::TestRegReg, MicroInstrOpcode::TestRegImm})
             r.add(op, tryEraseCompareAtJoin);
         r.add(MicroInstrOpcode::CmpRegReg, tryEraseDeadCompare);

@@ -222,8 +222,10 @@ namespace PostRaPeephole
     {
         if (ctx.isClaimed(cmpRef))
             return false;
-        const auto* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isAnyInt() || !cmp[1].reg.isAnyInt())
+        const auto* cmp        = cmpInst.ops(*ctx.operands);
+        const bool  memoryLeft = cmpInst.op == MicroInstrOpcode::CmpMemReg;
+        if (!cmp || !cmp[0].reg.isAnyInt() || !cmp[1].reg.isAnyInt() ||
+            (memoryLeft && cmp[0].reg.isInstructionPointer()))
             return false;
 
         using MicroOptimizationLimits::PostRAPeepholeFlags::K_REPEATED_COMPARE_WINDOW;
@@ -237,9 +239,10 @@ namespace PostRaPeephole
                 return false;
             window[step]                 = cursor;
             const auto* previousOperands = previous->ops(*ctx.operands);
-            if (previous->op == MicroInstrOpcode::CmpRegReg && previousOperands &&
+            if (previous->op == cmpInst.op && previousOperands &&
                 previousOperands[0].reg == cmp[0].reg && previousOperands[1].reg == cmp[1].reg &&
-                previousOperands[2].opBits == cmp[2].opBits)
+                previousOperands[2].opBits == cmp[2].opBits &&
+                (!memoryLeft || previousOperands[3].valueU64 == cmp[3].valueU64))
             {
                 if (!ctx.claimAll(std::span{window.data(), step + 1}))
                     return false;
@@ -253,6 +256,10 @@ namespace PostRaPeephole
                 MicroPassHelpers::instructionActuallyDefinesCpuFlags(*previous, previousOperands))
                 return false;
 
+            if (memoryLeft && (info.flags.has(MicroInstrFlagsE::WritesMemory) ||
+                               previous->op == MicroInstrOpcode::LoadVolatileRegMem ||
+                               previous->op == MicroInstrOpcode::Push || previous->op == MicroInstrOpcode::Pop))
+                return false;
             if (regTouch(ctx, *previous, cmp[0].reg).def ||
                 regTouch(ctx, *previous, cmp[1].reg).def)
                 return false;

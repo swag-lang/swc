@@ -131,8 +131,9 @@ func drawBoard(wnd: *Wnd, painter: *Painter)
     painter.fillRoundRect(board, 8, 8, wnd.themeColors().view_Bk)
     for tile, index in g_Board where tile != EmptyTile
     {
-        var dest = tileRect(board, cast(s32, index))
-        if index == g_SlideFrom
+        let boardIndex = cast(s32, index)
+        var dest = tileRect(board, boardIndex)
+        if boardIndex == g_SlideFrom
         {
             let end = tileRect(board, g_Empty)
             dest.x = Math.lerp(dest.x, end.x, g_SlideProgress)

@@ -49,7 +49,7 @@ const RepeatedTestBlockSize = 64 * 1024_u64
             payload[offset + byteIndex] = 0xA5
         }
 
-        payload[offset]     = cast(u8, blockIndex)
+        payload[offset]     = cast(u8, blockIndex & 0xFF)
         payload[offset + 1] = cast(u8, blockIndex >> 8)
     }
 

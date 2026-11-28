@@ -1056,7 +1056,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     var state = 42_u32
     for index in 65536
     {
-        state = state * 1664525_u32 + 1013904223_u32
+        state = cast(u32, (cast(u64, state) * 1_664_525_u64 + 1_013_904_223_u64) & 0xFFFF_FFFF_u64)
         samples[index] = cast(u8, state >> 24)
     }
 

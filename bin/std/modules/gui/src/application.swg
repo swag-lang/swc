@@ -1144,6 +1144,12 @@ private impl Application
                 cb(me)
             }
 
+            // A frame callback can destroy the modal surface while its loop is running.
+            if surface and not .surfaces.contains(surface)
+            {
+                break
+            }
+
             // A frame that answered the box has asked the loop to end: the box is leaving, not
             // waiting, so it is not watched any more.
             let watch = .modalWatch

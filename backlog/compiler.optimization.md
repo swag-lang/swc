@@ -666,3 +666,18 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: sum/min/max/bitwise reductions and an unknown-length byte loop vectorize under
   the supported target policy with scalar-equivalent results and profitable cost decisions.
 - Related: std.core.043, std.core.048.
+
+### compiler.optimization.139 — Reproduce the devmode failure in an inlined local function
+
+- Evidence: Windows devmode `painter.scanfill` crashes inside `addScanContour` when its local
+  `project` helper is marked `#[Swag.Inline]`; removing the attribute makes all eight tests pass.
+  Recomputing every local stack address in every inline context makes that test pass but breaks
+  `Format.toString("%", Guid128.random())` in the GUI consumer. Restricting recomputation to inline
+  local functions did not fix `painter.scanfill`. The broad codegen change is reverted and the
+  inline attribute remains removed while the storage owner and branch are traced.
+- Next: reproduce the guarded local-function case with `swc.dm` on Linux and add a minimal test,
+  then trace which storage address is first materialized in a branch. Fix the compiler narrowly
+  and keep regression coverage in `bin/unittests`.
+- Done when: the cause is fixed and covered by a compiler regression, or the evidence rules out a
+  compiler defect and explains the source-level failure.
+- Related: compiler.codegen.003, compiler.optimization.111.

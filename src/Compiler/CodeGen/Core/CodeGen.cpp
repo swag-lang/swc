@@ -1219,10 +1219,12 @@ MicroReg CodeGen::runtimeStorageAddressReg(AstNodeRef nodeRef)
     if (CodeGenFunctionHelpers::usesCallerReturnStorage(*this, *storageSym))
         return ensureCurrentFunctionIndirectReturnReg(function().callConvKind());
 
-    // Inline result temporaries have no declaration. Recompute their address:
-    // a return in one branch cannot supply a definition dominating other branches.
+    // Inline expansion storage can first be used in one branch and reused in a
+    // sibling branch. Recompute its address so the cached register definition
+    // is not limited to the first branch that materializes it.
     const bool               isInlineResult = frame().hasCurrentInlineContext() && frame().currentInlineContext().payload->resultVar == storageSym;
-    const CodeGenNodePayload storagePayload = resolveLocalStackPayload(*storageSym, !inDeferredEmission() && !isInlineResult);
+    const bool               mayCacheAddress = !inDeferredEmission() && !isInlineResult && !frame().hasCurrentInlineContext();
+    const CodeGenNodePayload storagePayload = resolveLocalStackPayload(*storageSym, mayCacheAddress);
     SWC_ASSERT(storagePayload.isAddress());
     return storagePayload.reg;
 }

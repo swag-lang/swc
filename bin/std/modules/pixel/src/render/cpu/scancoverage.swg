@@ -372,6 +372,7 @@ internal func roundScanAlpha4(scaled: Math.Simd.F32x4)->Math.Simd.U32x4
 
 internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32)
 {
+    #[Swag.Inline]
     func project(point: Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool)->Vector2
     {
         if uniform

@@ -72,13 +72,17 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Evidence: while compiling a Swag Capture journey with both a by-reference capture of a `let String` and an unqualified `.main` capture expression, `swc.exe` reported the source diagnostics but also raised `0xC0000005` during semantic parsing at the capture expression. Correcting the source removed the exception.
 - Evidence: Linux Release also faults in `buildClosureCaptureSymbols` while resolving
   `func|layout = .layout, target|` passed directly to the generic print worker. The closure
-  has only value captures. Binding `.layout` to a named local before capturing it avoids the fault.
+  has only value captures. A standalone native test reproduced the fault as an assertion on an
+  invalid capture type when `.value` was captured through an explicit alias in a generic callback.
+  Closure capture initializers now resolve in the enclosing function context before entering the
+  closure body; the regression passes in JIT and native execution with both DevMode and Release
+  compilers. Binding `.layout` to a named local before capturing it avoids the original fault.
 - Reductions: a by-reference capture of a `let string` and an unqualified `.main` capture
   initializer have standalone expected-diagnostic fixtures. Both report their intended error
   under Linux DevMode and both Windows compilers. A standalone closure with both forms also
   reports the `.main` diagnostic without a host exception.
-- Next: recover the original journey and reduce the print-worker call with its generic closure
-  parameter in place to exercise contextual argument resolution.
+- Next: recover the original Swag Capture journey and reduce its by-reference `let String` plus
+  unqualified `.main` capture to explain the remaining host exception.
 - Done when: both failures are explained and regression coverage verifies the resulting source
   diagnostics under both compiler executables.
 

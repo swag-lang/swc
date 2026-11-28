@@ -100,9 +100,11 @@ impl GlyphNames
 {
     mtd const count()->u64
     {
-        if let indices = .postIndices {
+        if let indices = .postIndices
+        {
             return indices.count / 2
         }
+
         return .entries.count
     }
 
@@ -110,15 +112,19 @@ impl GlyphNames
     {
         if let indices = .postIndices
         {
-            if glyphIndex >= indices.count / 2 {
+            if glyphIndex >= indices.count / 2
+            {
                 return null
             }
+
             return packedPostGlyphName(me, indices, glyphIndex)
         }
 
-        if glyphIndex >= .entries.count {
+        if glyphIndex >= .entries.count
+        {
             return null
         }
+
         let name = .entries[glyphIndex]
         return name.count ? name : null
     }
@@ -136,7 +142,8 @@ impl GlyphNames
         .byName.reserve(glyphCount * 2)
         for glyphIndex in glyphCount
         {
-            if let name = .nameOf(cast(u32, glyphIndex)) {
+            if let name = .nameOf(cast(u32, glyphIndex))
+            {
                 .byName.add(name, cast(u32, glyphIndex), updateValue: false)
             }
         }
@@ -146,14 +153,16 @@ impl GlyphNames
 
     mtd glyphIndex(name: string)->u32
     {
-        if not name.count or not .count() {
+        if not name.count or not .count()
+        {
             return 0
-
         }
+
         if not .ready.isRaised()
         {
             Sync.scopedLock(&.lock)
-            if not .ready.isRaised() {
+            if not .ready.isRaised()
+            {
                 .buildIndex()
             }
         }
@@ -245,7 +254,7 @@ struct FaceImpl
     fontData:               Array!{u8}
     fontSource:             FontSource
     tables:                 Array!{TableRecord}
-    sfntDirectory:          const [..] u8?    // Validated directory borrowed from the owned sfnt bytes.
+    sfntDirectory:          const [..] u8?     // Validated directory borrowed from the owned sfnt bytes.
     verticalMetrics:        *VerticalMetricTable?
     ownsVerticalMetrics:    bool
     glyphLocations:         const [..] u8?
@@ -298,7 +307,7 @@ struct FaceImpl
 
     // Mono strikes borrow the font bytes and use the size at which the slot was loaded.
     embeddedBitmapTables: EmbeddedBitmapTables
-    emptyOutlineSize:      u32
+    emptyOutlineSize:     u32
 
     // A single ordered legacy kerning subtable can stay packed. Unordered or merged
     // pairs use the hash table with `(leftGlyph << 16) | rightGlyph` as the key.
@@ -358,9 +367,11 @@ impl FaceImpl
 
     mtd const fontBytes()->const [..] u8
     {
-        if .fontData.count {
+        if .fontData.count
+        {
             return .fontData.toSlice()
         }
+
         return .fontSource.faceBytes()
     }
 
@@ -382,7 +393,8 @@ impl FaceImpl
     mtd loadType1(bytes: const [..] u8) fail
     {
         .sharedType1 = try .fontSource.cachedType1(bytes)
-        if not .sharedType1 {
+        if not .sharedType1
+        {
             .type1 = try parseType1Font(bytes)
         }
     }
@@ -403,10 +415,11 @@ impl FaceImpl
     // the last long advance. Bare PostScript faces supply their own charstring advances.
     mtd const glyphAdvance(glyphIndex: u32)->u16
     {
-        if not .numLongMetrics {
+        if not .numLongMetrics
+        {
             return .charstringTables().advances[glyphIndex]
-
         }
+
         let index = Math.min(glyphIndex, cast(u32, .numLongMetrics - 1))
         let entry = .horizontalMetrics.buffer + cast(u64, index) * 4
         return Math.make16(entry[0], entry[1])
@@ -417,9 +430,11 @@ impl FaceImpl
     mtd const glyphByteRange(glyphIndex: u32)->{ start: u32, stop: u32 }
     {
         let locations = .glyphLocations
-        if not locations {
+        if not locations
+        {
             return {0, 0}
         }
+
         if .indexToLocFormat == 0
         {
             let entry = locations.buffer + cast(u64, glyphIndex) * 2
@@ -454,10 +469,11 @@ impl FaceImpl
     // Returns the glyph name held at an index, or null when unavailable.
     mtd const glyphName(glyphIndex: u32)->string?
     {
-        if glyphIndex >= .face.glyphCount {
+        if glyphIndex >= .face.glyphCount
+        {
             return null
-
         }
+
         switch #complete .outlineSource
         {
         case .Cff:
@@ -466,12 +482,16 @@ impl FaceImpl
 
         case .Type1:
             let names = &.type1Font().glyphNames
-            if glyphIndex >= names.count {
+            if glyphIndex >= names.count
+            {
                 return null
             }
-            if not names[glyphIndex].count {
+
+            if not names[glyphIndex].count
+            {
                 return null
             }
+
             return names[glyphIndex]
 
         case .Glyf:
@@ -493,10 +513,11 @@ impl FaceImpl
     // Returns the character identifier map of a CID-keyed CFF, or nothing for another font.
     mtd glyphIndexByCid(cid: u32)->u32
     {
-        if .outlineSource != .Cff {
+        if .outlineSource != .Cff
+        {
             return 0
-
         }
+
         let font = .cffFont()
         return font.isCid ? font.glyphIndexByCid(cid) : 0
     }
@@ -504,9 +525,11 @@ impl FaceImpl
 
 func getFaceImpl(face: *Face?)->*FaceImpl fail
 {
-    if not face {
+    if not face
+    {
         try fault(0x23)
     }
+
     let safeFace = unwrap face
     return cast(*FaceImpl, cast(*void, safeFace))
 }
@@ -525,6 +548,7 @@ func findTable(faceData: const *FaceImpl, tag: u32)->TableRecord
             {
                 return {tag: tag, offset: Math.bigEndianToNative(entry[2]), length: Math.bigEndianToNative(entry[3])}
             }
+
             entry += 4
         }
 

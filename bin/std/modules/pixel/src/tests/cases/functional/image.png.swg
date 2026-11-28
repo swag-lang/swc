@@ -902,20 +902,20 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
 // Indexed reads use validated frame ranges, including split fdAT data and global metadata.
 #test
 {
-    const AnimationControl: [8] u8 = [0, 0, 0, 1, 0, 0, 0, 0]
-    const FrameControl: [26] u8 = [
+    const AnimationControl: [8] u8  = [0, 0, 0, 1, 0, 0, 0, 0]
+    const FrameControl:     [26] u8 = [
         0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 1, 0, 10, 0, 0]
-    const Palette: [6] u8 = [17, 34, 51, 85, 102, 119]
-    const Alpha: [2] u8 = [0, 255]
-    const Poster: [2] u8 = [0, 0x40]
-    const Frame: [2] u8 = [0, 0x80]
+    const Palette:  [6] u8 = [17, 34, 51, 85, 102, 119]
+    const Alpha:    [2] u8 = [0, 255]
+    const Poster:   [2] u8 = [0, 0x40]
+    const Frame:    [2] u8 = [0, 0x80]
     const Metadata: [9] u8 = ['T', 'i', 't', 'l', 'e', 0, 'P', 'N', 'G']
 
     var zlib: Compress.ZLib
     let compressed = expect zlib.compress(Frame)
-    let bytes = nnBytes(compressed.toSlice())
-    let split = bytes.count / 2
+    let bytes      = nnBytes(compressed.toSlice())
+    let split      = bytes.count / 2
 
     var encoded: ConcatBuffer
     addPngSignature(&encoded)
@@ -965,15 +965,15 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
 // A successful isolated read cannot hide a corrupt frame in an unvisited prefix.
 #test
 {
-    const Animation: [8] u8 = [0, 0, 0, 2, 0, 0, 0, 0]
-    const First: [26] u8 = [
+    const Animation: [8] u8  = [0, 0, 0, 2, 0, 0, 0, 0]
+    const First:     [26] u8 = [
         0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 10, 0, 100, 0, 0]
     const GoodRow: [4] u8 = [0, 47, 68, 109]
     var second = First
     second[3] = 1
 
-    var zlib: Compress.ZLib
+    var zlib:      Compress.ZLib
     let compressed = expect zlib.compress(GoodRow)
     var frameData: ConcatBuffer
     addPngU32Be(&frameData, 2)
@@ -990,7 +990,7 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     addPngChunk(&encoded, "IEND", "")
 
     var reader = expect ImageReader.decode("corrupt-prefix.apng", nnBytes(encoded.toSlice()))
-    let frame = expect reader.readFrame(1, composeAnimation: false)
+    let frame  = expect reader.readFrame(1, composeAnimation: false)
     Swag.require(frame.pixelColor(0, 0).r == 47)
     var rejected: Swag.Error
     discard catch reader.read(1) as rejected
@@ -1801,11 +1801,11 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 // Full one-bit palettes expand directly from packed rows, including the partial last byte.
 #test
 {
-    const Width = 515
-    const Height = 131
+    const Width           = 515
+    const Height          = 131
     const Palette: [6] u8 = [17, 59, 143, 237, 178, 71]
-    const Alpha: [1] u8 = [42]
-    const RowBytes = (Width + 7) / 8
+    const Alpha:   [1] u8 = [42]
+    const RowBytes        = (Width + 7) / 8
 
     var rows: ConcatBuffer
     for y in Height

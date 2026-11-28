@@ -48,8 +48,8 @@ func openImage(wnd: *Wnd)
     let surface = unwrap wnd.surface
     with var options: FileDlgOptions
     {
-        .mode              = .SelectFile
-        .title             = "Open Image"
+        .mode  = .SelectFile
+        .title = "Open Image"
         .confirmButtonText = "Open"
         .shortcuts.add({type: Env.SpecialDirectory.UserPictures, name: "Pictures"})
         .filters.add({name: "Images", extensions: ".png;.jpg;.jpeg;.bmp;.tga;.gif;.webp;.tiff"})

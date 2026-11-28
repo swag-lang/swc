@@ -58,7 +58,7 @@ private func sha512ExtendPair(schedule: [*] u64, index: u64)->Math.Simd.U64x2
     let sigma0   = Swag.ror(x, 1_u8) ^ Swag.ror(x, 8_u8) ^ (x >> 7)
     let sigma1   = Swag.ror(y, 19_u8) ^ Swag.ror(y, 61_u8) ^ (y >> 6)
     let expanded = loadSha512SchedulePair(schedule, index - 16) + sigma0 + loadSha512SchedulePair(schedule, index - 7) + sigma1
-    let offset = index & (Sha512ScheduleWords - 1)
+    let offset   = index & (Sha512ScheduleWords - 1)
 
     Simd.store(schedule + offset, expanded)
     Simd.store(schedule + offset + Sha512ScheduleWords, expanded)
@@ -227,6 +227,7 @@ impl Sha512Core
             {
                 Swag.memcpy(.data.buffer, data.buffer + consumed, .dataLength)
             }
+
             .finalizeBlocks()
         }
     }
@@ -280,6 +281,7 @@ impl Sha512Core
     private mtd transformBlocks(buf: const [*] u8, blockCount = 1_u64)
     {
         using Math
+
         // Mirror the window so an odd pair spanning its boundary stays contiguous.
         var words: [Sha512ScheduleWords * 2] u64
         let schedule = words.buffer
@@ -288,7 +290,7 @@ impl Sha512Core
             let input = cast(const [*] u64, buf + block * Sha512BlockSize)
             for pair in Sha512ScheduleWords / 2
             {
-                let index = pair * 2
+                let index     = pair * 2
                 let converted = Math.bigEndianToNative(Simd.load(input + index))
                 Simd.store(schedule + index, converted)
                 Simd.store(schedule + index + Sha512ScheduleWords, converted)
@@ -309,7 +311,7 @@ impl Sha512Core
             {
                 scope
                 {
-                    let pair0 = sha512SchedulePair!{Extend}(Index, schedule)
+                    let pair0  = sha512SchedulePair!{Extend}(Index, schedule)
                     let first0 = sha512RoundFirst(e, f, g, h, pair0[0])
                     d += first0
                     h = first0 + sha512RoundSecond(a, b, c)
@@ -317,7 +319,7 @@ impl Sha512Core
                     c += first1
                     g = first1 + sha512RoundSecond(h, a, b)
 
-                    let pair1 = sha512SchedulePair!{Extend}(Index + 2, schedule)
+                    let pair1  = sha512SchedulePair!{Extend}(Index + 2, schedule)
                     let first2 = sha512RoundFirst(c, d, e, f, pair1[0])
                     b += first2
                     f = first2 + sha512RoundSecond(g, h, a)
@@ -325,7 +327,7 @@ impl Sha512Core
                     a += first3
                     e = first3 + sha512RoundSecond(f, g, h)
 
-                    let pair2 = sha512SchedulePair!{Extend}(Index + 4, schedule)
+                    let pair2  = sha512SchedulePair!{Extend}(Index + 4, schedule)
                     let first4 = sha512RoundFirst(a, b, c, d, pair2[0])
                     h += first4
                     d = first4 + sha512RoundSecond(e, f, g)
@@ -333,7 +335,7 @@ impl Sha512Core
                     g += first5
                     c = first5 + sha512RoundSecond(d, e, f)
 
-                    let pair3 = sha512SchedulePair!{Extend}(Index + 6, schedule)
+                    let pair3  = sha512SchedulePair!{Extend}(Index + 6, schedule)
                     let first6 = sha512RoundFirst(g, h, a, b, pair3[0])
                     f += first6
                     b = first6 + sha512RoundSecond(c, d, e)

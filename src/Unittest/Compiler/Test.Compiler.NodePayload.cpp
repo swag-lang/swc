@@ -100,7 +100,7 @@ SWC_TEST_BEGIN(NodePayload_SideTablesPublishPointersDuringGrowth)
     std::atomic<size_t> published = 0;
     std::atomic<bool>   reading   = false;
     std::atomic<bool>   failed    = false;
-    std::jthread       reader([&] {
+    std::jthread        reader([&] {
         reading.store(true, std::memory_order_release);
         size_t count = 0;
         do

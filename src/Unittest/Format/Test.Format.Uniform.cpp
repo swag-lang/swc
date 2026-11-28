@@ -23,7 +23,7 @@ namespace
 SWC_TEST_BEGIN(FormatUniform_ChainBracesEveryBranchWhenOneNeedsIt)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a > 0\n"
@@ -64,7 +64,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatUniform_ChainKeepsBracesWhenEveryBranchIsOneStatement)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a > 0\n"
@@ -78,7 +78,7 @@ SWC_TEST_BEGIN(FormatUniform_ChainKeepsBracesWhenEveryBranchIsOneStatement)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a > 0\n"
@@ -103,7 +103,7 @@ SWC_TEST_BEGIN(FormatUniform_ChainKeepsBracesThatHoldAnElse)
 {
     // A failure handler owns its `else`, so the outer branch keeps its braces.
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a > 0\n"
@@ -138,7 +138,7 @@ SWC_TEST_BEGIN(FormatUniform_ChainKeepsDeclarationsInTheirScope)
     // `let` belongs to the scope its braces open: neither branch can change
     // form, so the chain stays as written.
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a > 0\n"
@@ -197,7 +197,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatUniform_GuardedBlocksUseOneLayout)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a == 0 {\n"
@@ -213,7 +213,7 @@ SWC_TEST_BEGIN(FormatUniform_GuardedBlocksUseOneLayout)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a == 0\n"
@@ -240,7 +240,7 @@ SWC_TEST_BEGIN(FormatUniform_GuardsKeepBracedBodies)
 {
     // Braced control bodies keep the style's canonical layout.
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a == 0 {\n"
@@ -434,7 +434,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatUniform_EveryFamilyCanBeTurnedOff)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func f(a: s32)\n"
         "{\n"
         "    if a > 0\n"

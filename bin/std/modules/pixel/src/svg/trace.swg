@@ -38,15 +38,14 @@ private impl TraceBounds
     {
         return {
             Math.min(.left, other.left), Math.min(.top, other.top),
-            Math.max(.right, other.right), Math.max(.bottom, other.bottom),
-        }
+            Math.max(.right, other.right), Math.max(.bottom, other.bottom)}
     }
 }
 
 private struct TraceColorStats
 {
     count, alphaSum: u64
-    bounds:          TraceBounds
+    bounds: TraceBounds
 }
 
 // Traces a flat-color raster image into a vector document.
@@ -77,7 +76,7 @@ func trace(image: const *Image, options: TraceOptions = {})->Document
         return result
     }
 
-    var colorStats: HashTable!{u32, TraceColorStats}
+    var colorStats:   HashTable!{u32, TraceColorStats}
     var sharedBounds: TraceBounds
     for y in image.height
     {

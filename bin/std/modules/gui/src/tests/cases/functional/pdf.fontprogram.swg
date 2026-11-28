@@ -135,10 +135,10 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     // The codes point to Inter's O and Omega glyphs by index.
     addStreamObject(&objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12])
 
-    let content   = "BT /F0 24 Tf 1 0 0 1 18 42 Tm <00020003> Tj ET"
-    let source    = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
-    var document  = #move expect Document.decode(source.toSlice())
-    let encoded   = expect document.encode()
+    let content  = "BT /F0 24 Tf 1 0 0 1 18 42 Tm <00020003> Tj ET"
+    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    var document = #move expect Document.decode(source.toSlice())
+    let encoded  = expect document.encode()
     Swag.require(Slice.findSubslice(encoded.toSlice(), packed.toSlice()) != Swag.U64.Max)
     let file = Testing.tempFilePath("pdf-save-cid-font-", ".pdf")
     defer discard catch File.delete(file)
@@ -224,7 +224,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     addObject(&objects, 7, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 8 0 R >>")
     addStreamObject(&objects, 8, "", FontBytes)
     let content = "BT /F0 20 Tf 10 20 Td (A) Tj /F1 20 Tf (B) Tj ET"
-    let source = singlePagePdf("/Font << /F0 5 0 R /F1 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let source  = singlePagePdf("/Font << /F0 5 0 R /F1 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
     expect File.writeAllBytes(file, source.toSlice())
 
     func laterPage(path: string)->Page

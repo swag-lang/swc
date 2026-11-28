@@ -104,7 +104,7 @@ public:
     }
 
     const SmallVector8<Symbol*>& symbols() const { return symbols_; }
-    bool                        mayHaveSymbolNamed(IdentifierRef idRef) const { return (symbolNames_ & nameBit(idRef)) != 0; }
+    bool                         mayHaveSymbolNamed(IdentifierRef idRef) const { return (symbolNames_ & nameBit(idRef)) != 0; }
 
     void addAutoMemberBinding(const AutoMemberBinding& binding)
     {
@@ -141,7 +141,7 @@ private:
     SmallVector8<SymbolMap*> usingSymMaps_;
 
     SmallVector8<Symbol*> symbols_;
-    uint64_t             symbolNames_ = 0;
+    uint64_t              symbolNames_ = 0;
 
     std::vector<AutoMemberBinding> autoMemberBindings_;
 

@@ -244,16 +244,16 @@ private struct RasterBatch
     late stencil: [*] u8     // Stencil plane of the target, one byte per pixel, top-down rows.
     overlapRows:  [*] OverlapRow?
 
-    solidPaint:         bool     // The paint multiplies by opaque white, which is the identity.
-    paint:              const *BrushBinding?
-    paintStops:         const [..] GradientStop = []
+    solidPaint:        bool     // The paint multiplies by opaque white, which is the identity.
+    paint:             const *BrushBinding?
+    paintStops:        const [..] GradientStop = []
     orderedPaintStops: bool
-    paintImage:  const *Image?          // Storage of a bound texture paint, resolved once.
-    paintPlanar: *CpuPlanarTexture?     // Source planes for video textures.
-    atlas:       const *GlyphAtlas?     // Glyph atlas of the bound font, resolved once.
-    subRect:     SubRectSampler
-    atlasMaxX:   s32
-    atlasMaxY:   s32
+    paintImage:        const *Image?          // Storage of a bound texture paint, resolved once.
+    paintPlanar:       *CpuPlanarTexture?     // Source planes for video textures.
+    atlas:             const *GlyphAtlas?     // Glyph atlas of the bound font, resolved once.
+    subRect:           SubRectSampler
+    atlasMaxX:         s32
+    atlasMaxY:         s32
 
     blurTaps:        const [*] BlurTap?     // Texture blur taps owned by the active draw call.
     blurTapCount:    u64
@@ -5194,10 +5194,16 @@ private impl RenderCpu
     mtd tryDrawGradientGroup(painter: *Painter, commands: const [..] Command, first, available: u64)->u64
     {
         if available < 2 or
-           .stencilOn or .stencilWrite or .overlapMode or .overlapPass or .alphaResolve or
-           .program != CpuProgram_Default and .program != CpuProgram_Simple or
+           .stencilOn or
+           .stencilWrite or
+           .overlapMode or
+           .overlapPass or
+           .alphaResolve or
+           .program != CpuProgram_Default and
+           .program != CpuProgram_Simple or
            .blendingMode != .Alpha or
-           not (.colorMask.r and .colorMask.g and .colorMask.b) or .colorMask.a
+           not (.colorMask.r and .colorMask.g and .colorMask.b) or
+           .colorMask.a
         {
             return 0
         }
@@ -5238,7 +5244,7 @@ private impl RenderCpu
         let transform = .deviceTransform()
         var plans: Array!{GradientWork}
         plans.reserve((end - first) / 2)
-        var top = image.height
+        var top   = image.height
         var bottom: s32
         var index = first
         while index < end
@@ -5264,10 +5270,10 @@ private impl RenderCpu
 
         if plans.count
         {
-            let bandRows = Math.max(16, (bottom - top - 1) / cast(s32, Math.min(available, 8_u64) * 4) + 1)
+            let bandRows  = Math.max(16, (bottom - top - 1) / cast(s32, Math.min(available, 8_u64) * 4) + 1)
             let bandCount = cast(u64, (bottom - top - 1) / bandRows + 1)
-            let work = plans.toSlice()
-            let renderer = me
+            let work      = plans.toSlice()
+            let renderer  = me
             parallel for |renderer, work, top, bottom, bandRows| job in bandCount
             {
                 let y    = top + cast(s32, job) * bandRows

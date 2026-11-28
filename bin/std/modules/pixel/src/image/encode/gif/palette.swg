@@ -145,9 +145,9 @@ impl Encoder
         {
         case 1:
             if not allMaskedSamplesEqual!
-            {
+                {
                 u8
-            }(pixels, count, 0xFF)
+                }(pixels, count, 0xFF)
             {
                 return false
             }
@@ -157,9 +157,9 @@ impl Encoder
             // GIF observes only the high alpha bit and discards fully hidden colors.
             let mask = transparent ? 0x8000_u16 : 0x80FF_u16
             if not allMaskedSamplesEqual!
-            {
+                {
                 u16
-            }(cast(const [*] u16, pixels), count, mask)
+                }(cast(const [*] u16, pixels), count, mask)
             {
                 return false
             }
@@ -179,9 +179,9 @@ impl Encoder
             {
                 let mask = transparent ? 0x80000000_u32 : 0x80FFFFFF_u32
                 if not allMaskedSamplesEqual!
-                {
+                    {
                     u32
-                }(words, count, mask)
+                    }(words, count, mask)
                 {
                     return false
                 }
@@ -542,9 +542,9 @@ impl Encoder
         let maxColors = MaxPaletteColors - (hasTransparent ? 1_u32 : 0_u32)
         while boxCount < maxColors and
               splitBox!
-        {
+            {
             T
-        }(&boxes, boxCount, histogram.storage())
+            }(&boxes, boxCount, histogram.storage())
         {
             boxCount += 1
         }

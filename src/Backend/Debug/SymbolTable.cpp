@@ -162,8 +162,8 @@ namespace
                 if (offset != K_ENTRY_SIZE)
                 {
                     const uint32_t delta = value - previous[field];
-                    previous[field] = value;
-                    value = (delta << 1) ^ (0u - (delta >> 31));
+                    previous[field]      = value;
+                    value                = (delta << 1) ^ (0u - (delta >> 31));
                 }
                 appendVarUInt(compact, value);
             }
@@ -216,7 +216,7 @@ ByteArray SymbolTable::packRuntimeSymbols(const ByteArray& table)
     packed.appendLe32(0);
     appendLz4Block(packed, table.span());
 
-    uint32_t count = 0;
+    uint32_t        count   = 0;
     const ByteArray compact = compactStackEntries(count, table);
     if (!compact.empty())
     {

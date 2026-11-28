@@ -193,7 +193,7 @@ impl Decoder
     mtd(CHANNELS: u32) writeOneBitPalette(result: *Image, packed: const [*] u8, rowBytes: u64)
     {
         const GroupPixels = 8
-        const GroupBytes = GroupPixels * CHANNELS
+        const GroupBytes  = GroupPixels * CHANNELS
         var colors: [2, CHANNELS] u8
         for index in 2
         {

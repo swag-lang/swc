@@ -1631,6 +1631,7 @@ private impl AacCodec
         for channel in 6
         {
             let input = .sourceChannel(cast(s32, channel))
+
             // The transform reads the full spectrum before storing any time samples.
             .synthesizeChannel(input, &.coefficients[input, 0])
         }

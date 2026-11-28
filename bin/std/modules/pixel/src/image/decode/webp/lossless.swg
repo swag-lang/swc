@@ -266,6 +266,19 @@ impl LosslessHuffmanTree
             try losslessTreeError()
         }
 
+        if codeLength == 0
+        {
+            let leaf = cast(u16, ((codeLength + 1) << LOSSLESS_LUT_SYMBOL_BITS) | symbol)
+            for i in .lut.count
+            {
+                .lut[i] = leaf
+            }
+
+            .nodes[0].children = LOSSLESS_LEAF_NODE
+            .nodes[0].symbol   = symbol
+            return
+        }
+
         var baseCode: u32
         if codeLength > LOSSLESS_LUT_BITS
         {
@@ -367,7 +380,10 @@ impl LosslessHuffmanTree
         var histogram: [LOSSLESS_MAX_CODE_LENGTH + 1] u32
         for length in codeLengths
         {
-            histogram[length] += 1
+            if length
+            {
+                histogram[length] += 1
+            }
         }
 
         var nextCodes:   [LOSSLESS_MAX_CODE_LENGTH + 1] u32
@@ -656,10 +672,10 @@ func losslessDecodeTransform(reader: *LosslessBitReader, transform: *LosslessTra
         var offset = 4_u64
         while offset < transform.pixels.count
         {
-            transform.pixels[offset + 0] = cast(u8, (cast(u32, transform.pixels[offset + 0]) + transform.pixels[offset - 4]))
-            transform.pixels[offset + 1] = cast(u8, (cast(u32, transform.pixels[offset + 1]) + transform.pixels[offset - 3]))
-            transform.pixels[offset + 2] = cast(u8, (cast(u32, transform.pixels[offset + 2]) + transform.pixels[offset - 2]))
-            transform.pixels[offset + 3] = cast(u8, (cast(u32, transform.pixels[offset + 3]) + transform.pixels[offset - 1]))
+            transform.pixels[offset + 0] = losslessWrap8(cast(s32, transform.pixels[offset + 0]) + cast(s32, transform.pixels[offset - 4]))
+            transform.pixels[offset + 1] = losslessWrap8(cast(s32, transform.pixels[offset + 1]) + cast(s32, transform.pixels[offset - 3]))
+            transform.pixels[offset + 2] = losslessWrap8(cast(s32, transform.pixels[offset + 2]) + cast(s32, transform.pixels[offset - 2]))
+            transform.pixels[offset + 3] = losslessWrap8(cast(s32, transform.pixels[offset + 3]) + cast(s32, transform.pixels[offset - 1]))
             offset += 4
         }
 

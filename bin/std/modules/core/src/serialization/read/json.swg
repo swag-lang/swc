@@ -145,6 +145,7 @@ public impl Json
         {
             result.clear()
         }
+
         while true
         {
             let bytes  = .stream.remainingBytes()
@@ -155,6 +156,7 @@ public impl Json
                 {
                     result.append(Swag.makeString(bytes.buffer, length))
                 }
+
                 .stream.advance(length)
             }
 

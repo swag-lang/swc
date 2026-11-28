@@ -628,7 +628,7 @@ impl Surface
             return
         }
 
-        var np      = .position
+        var np = .position
 
         if bottomRight
         {

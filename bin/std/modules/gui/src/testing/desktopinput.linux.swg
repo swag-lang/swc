@@ -88,6 +88,7 @@ impl DesktopInput
         discard .sync(display, 0)
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
+
         // The previous native window can have closed while this driver owned focus.
         catch LinuxDesktop.check(context, context.xcb_set_input_focus_checked(connection, 2, cast(u32, .priorFocus), 0))
         let close = expect LinuxDesktop.symbol!{Linux.XCloseDisplay_fn}(x11, "XCloseDisplay")
@@ -126,10 +127,15 @@ impl DesktopInput
     internal mtd requireNativePointerAt(screen: Math.Point)
     {
         let root = (expect LinuxDesktop.ensure()).screen
-        Swag.require(screen.x >= 0 and screen.x < root.width_in_pixels and
-                     screen.y >= 0 and screen.y < root.height_in_pixels,
+        Swag.require(screen.x >= 0 and
+                     screen.x < root.width_in_pixels and
+                     screen.y >= 0 and
+                     screen.y < root.height_in_pixels,
                      Format.toString("pointer point (%, %) is outside the % by % X11 desktop",
-                                     screen.x, screen.y, root.width_in_pixels, root.height_in_pixels))
+                                     screen.x,
+                                     screen.y,
+                                     root.width_in_pixels,
+                                     root.height_in_pixels))
         Swag.require(.app.surfaceAtNative(screen.x, screen.y) == .surface,
                      "another X11 window covers the pointer target")
     }

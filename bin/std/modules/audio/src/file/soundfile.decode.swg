@@ -207,7 +207,7 @@ impl SoundFile
         }
 
         let offset = firstFrame * .channelCount * #sizeof(s16)
-        let bytes = destination.count * #sizeof(s16)
+        let bytes  = destination.count * #sizeof(s16)
         if offset >= .dataSize or bytes > .dataSize - offset
         {
             fail InvalidFormatError{"sound payload is truncated"}
@@ -256,11 +256,13 @@ impl SoundFile
         {
             let frames = Math.min(remaining, chunkFrames)
             let bytes  = frames * bytesPerFrame
-            if offset >= .dataSize or bytes > .dataSize - offset or
+            if offset >= .dataSize or
+               bytes > .dataSize - offset or
                not (try stream.readExact(Swag.makeSlice(cast([*] u8, pcm.storage()), bytes)))
             {
                 fail InvalidFormatError{"sound payload is truncated"}
             }
+
             if not consumer(Swag.makeSlice(pcm.storage(), frames * .channelCount))
             {
                 return
@@ -801,6 +803,7 @@ private impl SoundFile
         {
             work.error.capture(Swag.err)
         }
+
         group.wait()
     }
 

@@ -617,7 +617,7 @@ private struct Floor
     amplitudeOffset: u32
     books:           Array!{u32}
     barkBands:       [2] Array!{BarkBand}     // Contiguous Bark bands for each block size.
-    barkHalf:        [2] u32                 // The half-block lengths represented by these bands.
+    barkHalf:        [2] u32     // The half-block lengths represented by these bands.
 
     // Type 1: a piecewise linear curve through posts on a fixed grid.
     partitions:      u32
@@ -654,7 +654,7 @@ private impl Floor
 
     mtd parseType0(reader: *BitReader, codebooks: u32) fail
     {
-        .barkHalf = [0_u32, 0_u32]
+        .barkHalf        = [0_u32, 0_u32]
         .order           = reader.read(8)
         .rate            = reader.read(16)
         .barkMapSize     = reader.read(16)
@@ -792,10 +792,10 @@ private impl Floor
 
         let bands = &.barkBands[which]
         bands.clear()
-        let nyquist = cast(f64, .rate) / 2.0
-        let scale   = cast(f64, .barkMapSize) / bark(nyquist)
-        let step    = nyquist / cast(f64, half)
-        let lastBin = cast(s64, .barkMapSize) - 1
+        let nyquist  = cast(f64, .rate) / 2.0
+        let scale    = cast(f64, .barkMapSize) / bark(nyquist)
+        let step     = nyquist / cast(f64, half)
+        let lastBin  = cast(s64, .barkMapSize) - 1
         var previous = -1_s64
         for line in half
         {

@@ -16,7 +16,6 @@ internal func(Words: u64) writeSha512HmacDigest(digest: const [*] u64, output: [
         let index = pair * 2
         Math.Simd.store(destination + index, Math.nativeToBigEndian(Math.Simd.load(digest + index)))
     }
-
 }
 
 #[Swag.Inline]

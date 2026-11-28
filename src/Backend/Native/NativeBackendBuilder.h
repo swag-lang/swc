@@ -79,12 +79,12 @@ struct NativeRuntimeDependency
 
 struct NativeRDataAllocationMapEntry
 {
-    uint32_t shardIndex    = 0;
-    uint32_t sourceOffset  = 0;
-    uint32_t size          = 0;
-    uint32_t align         = 1;
-    uint32_t emittedOffset = 0;
-    bool     zeroFilled    = false;
+    uint32_t                  shardIndex    = 0;
+    uint32_t                  sourceOffset  = 0;
+    uint32_t                  size          = 0;
+    uint32_t                  align         = 1;
+    uint32_t                  emittedOffset = 0;
+    bool                      zeroFilled    = false;
     DataSegmentAllocationKind kind          = DataSegmentAllocationKind::Constant;
 
     // Cached during archive partitioning, when relocations name each allocation.

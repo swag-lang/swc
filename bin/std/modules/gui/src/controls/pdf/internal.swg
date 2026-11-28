@@ -96,9 +96,9 @@ struct PdfParser
     // time. The pair is the key because a named color space is defined by the resources in
     // force, so the same object under different resources is not the same image.
     retainEncodedStreams: bool
-    imageCache:         HashTable!{u64, ImageReference}
-    deviceImageCache:   HashTable!{u32, ImageReference}
-    imageCacheBytes:    u64
+    imageCache:           HashTable!{u64, ImageReference}
+    deviceImageCache:     HashTable!{u32, ImageReference}
+    imageCacheBytes:      u64
 
     // Fonts keep per-object encoding and widths, and share the immutable program streams.
     fontCache:    HashTable!{u32, FontResource}

@@ -346,8 +346,8 @@ func isZeroScanline(source: const [*] u8, count: u64)->bool
 #[Swag.Inline]
 func paethPredictBytes(left, up, upLeft: Math.Simd.U8x16)->Math.Simd.U8x16
 {
-    let lowerLeft = Math.min(left, upLeft)
-    let lowerUp   = Math.min(up, upLeft)
+    let lowerLeft    = Math.min(left, upLeft)
+    let lowerUp      = Math.min(up, upLeft)
     let distanceLeft = Math.max(up, upLeft) - lowerUp
     let distanceUp   = Math.max(left, upLeft) - lowerLeft
     let nearest      = Math.min(distanceLeft, distanceUp)
@@ -450,7 +450,7 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
         return cast(const [*] u32, source)[0]
     }
 
-    var left = packPaethPixels(startingPaethPixel(output + 2 * pixelBytes, pixelBytes), startingPaethPixel(second + pixelBytes, pixelBytes), startingPaethPixel(third, pixelBytes), 0)
+    var left   = packPaethPixels(startingPaethPixel(output + 2 * pixelBytes, pixelBytes), startingPaethPixel(second + pixelBytes, pixelBytes), startingPaethPixel(third, pixelBytes), 0)
     var upLeft = packPaethPixels(startingPaethPixel(previous + 2 * pixelBytes, pixelBytes), startingPaethPixel(output + pixelBytes, pixelBytes), startingPaethPixel(second, pixelBytes), 0)
     var offset = 3 * pixelBytes
     while offset + 4 <= count
@@ -465,8 +465,8 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
         upLeft = above
 
         cast([*] u32, output + offset)[0] = left[0]
-        cast([*] u32, second + offset - pixelBytes)[0] = left[1]
-        cast([*] u32, third + offset - 2 * pixelBytes)[0] = left[2]
+        cast([*] u32, second + offset - pixelBytes)[0]     = left[1]
+        cast([*] u32, third + offset - 2 * pixelBytes)[0]  = left[2]
         cast([*] u32, fourth + offset - 3 * pixelBytes)[0] = left[3]
         offset += pixelBytes
     }
@@ -557,19 +557,22 @@ private func defilterRowsInto(height: u64, input: const [*] u8, output: [*] u8, 
         if filter == 4 and not copyPaeth and pairPaeth and row + 1 < height and src[rowBytes] == 4
         {
             let stride = rowBytes + 1
-            let zero = Math.Simd.splat(0_u8)
+            let zero   = Math.Simd.splat(0_u8)
+
             // Keep zero rows on the cheaper copy path when a batch starts
             // with no residuals in any of its following rows.
-            if rowBytes >= 24 and row + 3 < height and
-               src[2 * stride - 1] == 4 and src[3 * stride - 1] == 4 and
+            if rowBytes >= 24 and
+               row + 3 < height and
+               src[2 * stride - 1] == 4 and
+               src[3 * stride - 1] == 4 and
                Math.Simd.anyTrue(Math.Simd.load(src + stride) != zero) and
                Math.Simd.anyTrue(Math.Simd.load(src + 2 * stride) != zero) and
                Math.Simd.anyTrue(Math.Simd.load(src + 3 * stride) != zero)
             {
                 defilterPaethFourRows(src, up, dest, rowBytes, rowStep, filterOffset)
-                src  += 4 * rowBytes + 3
+                src += 4 * rowBytes + 3
                 let last = dest + 3 * rowStep
-                up = last
+                up   = last
                 dest = last + rowStep
                 row  += 4
                 continue

@@ -476,10 +476,14 @@ namespace
             return false;
 
         // The upper four bytes of each little-endian qword must all be zero.
-        const auto isZero = [](std::byte byte) { return byte == std::byte{0}; };
+        const auto isZero = [](std::byte byte) {
+            return byte == std::byte{0};
+        };
         if (!std::ranges::all_of(bytes.subspan(4, 4), isZero) || !std::ranges::all_of(bytes.subspan(12, 4), isZero))
             return false;
-        const auto isOnes = [](std::byte byte) { return byte == std::byte{0xFF}; };
+        const auto isOnes = [](std::byte byte) {
+            return byte == std::byte{0xFF};
+        };
         return !preservesAllLowBits ||
                (std::ranges::all_of(bytes.subspan(0, 4), isOnes) && std::ranges::all_of(bytes.subspan(8, 4), isOnes));
     }
@@ -572,7 +576,7 @@ namespace
         {
             if (laneType.payloadIntBits() == 64)
             {
-                const auto& node = codeGen.node(codeGen.curNodeRef()).cast<AstBinaryExpr>();
+                const auto&      node  = codeGen.node(codeGen.curNodeRef()).cast<AstBinaryExpr>();
                 const AstNodeRef left  = findU32MaskedVectorOperand(codeGen, node.nodeLeftRef);
                 const AstNodeRef right = findU32MaskedVectorOperand(codeGen, node.nodeRightRef);
                 if (left.isValid() && right.isValid())

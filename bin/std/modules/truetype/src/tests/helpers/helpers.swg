@@ -38,9 +38,9 @@ func writeBigU16(buffer: *Array!{u8}, offset: u64, value: u16)
 func readBigU16(buffer: *Array!{u8}, offset: u64)->u16 => cast(u16, buffer[offset]) << 8 | buffer[offset + 1]
 
 func readBigU32(buffer: *Array!{u8}, offset: u64)->u32 => cast(u32, buffer[offset]) << 24 |
-                                                        cast(u32, buffer[offset + 1]) << 16 |
-                                                        cast(u32, buffer[offset + 2]) << 8 |
-                                                        buffer[offset + 3]
+                                                          cast(u32, buffer[offset + 1]) << 16 |
+                                                          cast(u32, buffer[offset + 2]) << 8 |
+                                                          buffer[offset + 3]
 
 // Replaces the sfnt `post` table with a small synthetic name map for parser tests.
 func buildPostFormat2Font(sfnt: const [..] u8, firstGlyph, firstNameIndex: u16, secondGlyph, secondNameIndex: u16, customNames: const [..] string, truncate: bool = false)->Array!{u8} fail
@@ -78,15 +78,18 @@ func buildPostFormat2Font(sfnt: const [..] u8, firstGlyph, firstNameIndex: u16, 
         post.add(cast(const [..] u8, name))
     }
 
-    if truncate and post.count {
+    if truncate and post.count
+    {
         post.resize(post.count - 1)
-
     }
+
     var result: Array!{u8}
     result.add(sfnt)
-    while (result.count & 3) != 0 {
+    while (result.count & 3) != 0
+    {
         result.add(0)
     }
+
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
     writeBigU32(&result, postRecord + 8, postOffset)
@@ -104,13 +107,16 @@ func buildPostFormat25Font(sfnt: const [..] u8, glyphIndex: u16, standardNameInd
     {
         let record = 12_u64 + cast(u64, index) * 16
         let tag    = try readU32(sfnt, record)
-        if tag == imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32) {
+        if tag == imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32)
+        {
             postRecord = record
         }
-        else if tag == imageTag('m'_u32, 'a'_u32, 'x'_u32, 'p'_u32) {
+        else if tag == imageTag('m'_u32, 'a'_u32, 'x'_u32, 'p'_u32)
+        {
             maxpOffset = try readU32(sfnt, record + 8)
         }
-        else if tag == imageTag('h'_u32, 'h'_u32, 'e'_u32, 'a'_u32) {
+        else if tag == imageTag('h'_u32, 'h'_u32, 'e'_u32, 'a'_u32)
+        {
             hheaOffset = try readU32(sfnt, record + 8)
         }
     }
@@ -128,9 +134,11 @@ func buildPostFormat25Font(sfnt: const [..] u8, glyphIndex: u16, standardNameInd
     result.add(sfnt)
     writeBigU16(&result, maxpOffset + 4, 258)
     writeBigU16(&result, hheaOffset + 34, 258)
-    while (result.count & 3) != 0 {
+    while (result.count & 3) != 0
+    {
         result.add(0)
     }
+
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
     writeBigU32(&result, postRecord + 8, postOffset)
@@ -145,7 +153,8 @@ func buildPostFormat3Font(sfnt: const [..] u8)->Array!{u8} fail
     for index in tableCount
     {
         let record = 12_u64 + cast(u64, index) * 16
-        if try readU32(sfnt, record) == imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32) {
+        if try readU32(sfnt, record) == imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32)
+        {
             postRecord = record
         }
     }
@@ -157,9 +166,11 @@ func buildPostFormat3Font(sfnt: const [..] u8)->Array!{u8} fail
     writeBigU32(&post, 0, 0x00030000)
     var result: Array!{u8}
     result.add(sfnt)
-    while (result.count & 3) != 0 {
+    while (result.count & 3) != 0
+    {
         result.add(0)
     }
+
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
     writeBigU32(&result, postRecord + 8, postOffset)
@@ -192,13 +203,16 @@ func buildPostFormat1Font(sfnt: const [..] u8)->Array!{u8} fail
     {
         let record = 12_u64 + cast(u64, index) * 16
         let tag    = try readU32(sfnt, record)
-        if tag == imageTag('m'_u32, 'a'_u32, 'x'_u32, 'p'_u32) {
+        if tag == imageTag('m'_u32, 'a'_u32, 'x'_u32, 'p'_u32)
+        {
             maxpOffset = try readU32(sfnt, record + 8)
         }
-        else if tag == imageTag('h'_u32, 'h'_u32, 'e'_u32, 'a'_u32) {
+        else if tag == imageTag('h'_u32, 'h'_u32, 'e'_u32, 'a'_u32)
+        {
             hheaOffset = try readU32(sfnt, record + 8)
         }
-        else if tag == imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32) {
+        else if tag == imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32)
+        {
             postRecord = record
         }
     }
@@ -213,9 +227,11 @@ func buildPostFormat1Font(sfnt: const [..] u8)->Array!{u8} fail
     var post: Array!{u8}
     post.resize(32)
     writeBigU32(&post, 0, 0x00010000)
-    while (result.count & 3) != 0 {
+    while (result.count & 3) != 0
+    {
         result.add(0)
     }
+
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
     writeBigU32(&result, postRecord + 8, postOffset)
@@ -248,9 +264,11 @@ func buildWoffFont(sfnt: const [..] u8, reverseBlocks = false)->Array!{u8} fail
         let useCompressed = compressed.count < original.count
         let payload       = useCompressed ? compressed.toSlice() : original
 
-        while (result.count & 3) != 0 {
+        while (result.count & 3) != 0
+        {
             result.add(0)
         }
+
         let woffOffset = cast(u32, result.count)
         result.add(payload)
 
@@ -300,10 +318,11 @@ func buildFontCollection(fileNames: const [..] string)->Array!{u8}
     writeBigU32(&result, 0, imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32))
     writeBigU32(&result, 4, 0x0001_0000)
     writeBigU32(&result, 8, cast(u32, fileNames.count))
-    for offset, index in fontOffsets {
+    for offset, index in fontOffsets
+    {
         writeBigU32(&result, 12 + cast(u64, index) * 4, offset)
-
     }
+
     return result
 }
 
@@ -341,14 +360,16 @@ func getFaceData(face: *Face?)->*FaceImpl
 
 func countBitmapCoverage(bitmap: const *Bitmap)->u32
 {
-    if not bitmap.buffer {
+    if not bitmap.buffer
+    {
         return 0
-
     }
+
     var count = 0_u32
     for index in cast(u64, bitmap.width) * bitmap.rows
     {
-        if bitmap.buffer[index] != 0 {
+        if bitmap.buffer[index] != 0
+        {
             count += 1
         }
     }
@@ -362,7 +383,8 @@ func findPointWithNonZeroY(outline: const *Outline)->u32
     let pts = unwrap outline.points
     for index in cast(u32, outline.pointCount)
     {
-        if pts[index].y != 0 {
+        if pts[index].y != 0
+        {
             return index
         }
     }
@@ -460,9 +482,11 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
     var directory = Path.directoryName(loc.fileName)
     while directory != null
     {
-        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers" {
+        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers"
+        {
             return unwrap Path.directoryName(directory)
         }
+
         directory = Path.directoryName(directory)
     }
 

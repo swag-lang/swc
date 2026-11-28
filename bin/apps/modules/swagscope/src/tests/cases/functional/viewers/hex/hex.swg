@@ -776,7 +776,7 @@ internal func writeSampleFile()->String
     payload.resize(BlockSize * 2 + 7)
     for index in BlockSize
     {
-        payload[BlockSize + index] = cast(u8, index)
+        payload[BlockSize + index] = cast(u8, index & 0xFF)
     }
 
     expect File.writeAllBytes(fileName, payload.toSlice())

@@ -85,6 +85,7 @@ private func aesXtsCryptBlockSoftware(aes: *Aes, tweak: U8x16, input: const [*] 
     {
         try aes[].encryptBlock(block, result)
     }
+
     store(output, load(output) ^ tweak)
 }
 
@@ -156,6 +157,7 @@ func aesXtsCrypt(key, dataUnitNumber, input: const [..] u8, output: [..] u8, dec
             try aesXtsCryptBlockSoftware(&dataAes, whitening, input.buffer + byteOffset, output.buffer + byteOffset, decrypt)
             whitening = aesXtsMultiplyTweak(whitening)
         }
+
         store(&tweak[0], whitening)
     }
 

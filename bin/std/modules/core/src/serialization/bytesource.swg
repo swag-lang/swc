@@ -236,6 +236,7 @@ impl ByteSource
                 {
                     result.removeBack()
                 }
+
                 return result
             }
 
@@ -244,6 +245,7 @@ impl ByteSource
             {
                 fail InvalidFormatError{"byte source line exceeds its maximum length"}
             }
+
             result.append(Swag.makeString(bytes.buffer, span))
             consumed += span
         }
@@ -282,6 +284,7 @@ impl ByteSource
         {
             try .fillWindow(needed)
         }
+
         let offset = .cursor - .windowStart
         return Swag.makeSlice(.window.storage() + offset, .windowCount - offset)
     }
@@ -306,10 +309,12 @@ impl ByteSource
         {
             try .stream.seek(.Begin, .cursor)
         }
+
         if not (try .stream.readExact(buffer))
         {
             fail InvalidFormatError{"byte source ends before the requested bytes"}
         }
+
         .filePosition = .cursor + buffer.count
     }
 }

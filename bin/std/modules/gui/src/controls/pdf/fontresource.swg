@@ -33,9 +33,9 @@ struct FontProgram
 // A font a decoded page refers to, with everything needed to lay its text out again.
 struct FontResource
 {
-    objectId: u32
-    name:     String
-    baseName: String
+    objectId:    u32
+    name:        String
+    baseName:    String
     program:     FontProgramKind
     programData: FontProgram
 
@@ -445,7 +445,7 @@ private func readFontProgram(parser: *PdfParser, font: *FontResource, descriptor
     if file2 != InvalidNode
     {
         font.programData = #move try decodeEmbeddedProgram(parser, file2)
-        font.program = .TrueType
+        font.program     = .TrueType
         return
     }
 
@@ -466,7 +466,7 @@ private func readFontProgram(parser: *PdfParser, font: *FontResource, descriptor
     if file1 != InvalidNode
     {
         font.programData = #move try decodeEmbeddedProgram(parser, file1)
-        font.program = .Type1
+        font.program     = .Type1
     }
 }
 
@@ -482,7 +482,7 @@ private func decodeEmbeddedProgram(parser: *PdfParser, streamId: u32)->FontProgr
     var result: #returntype
     if bytes.count
     {
-        result.key   = Format.toString("pdf-font-%{X08}", Hash.Crc32.compute(bytes.toSlice()))
+        result.key = Format.toString("pdf-font-%{X08}", Hash.Crc32.compute(bytes.toSlice()))
         if parser.retainEncodedStreams and
            bytes.count >= 4 and
            isSingleTrueTypeProgram(bytes.toSlice()) and

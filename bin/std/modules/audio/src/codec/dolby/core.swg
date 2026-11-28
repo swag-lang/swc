@@ -226,10 +226,10 @@ private struct Imdct
 }
 
 private var g_MonoWindow: [SamplesPerBlock] f64
-private var g_LongCos:  [128] f64
-private var g_LongSin:  [128] f64
-private var g_ShortCos: [64] f64
-private var g_ShortSin: [64] f64
+private var g_LongCos:    [128] f64
+private var g_LongSin:    [128] f64
+private var g_ShortCos:   [64] f64
+private var g_ShortSin:   [64] f64
 
 // The 64- and 128-point transforms share all FFT stages up through length 64.
 private var g_FftReverse:     [128] u8
@@ -470,9 +470,11 @@ private func imdctLong(coefficients: const [*] f64, output: [*] s16, stride: u32
         delay[highOdd]  = -highReal * WINDOW[lowEven]
     }
 }
+
 private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: [*] f64)
 {
     var real, imaginary: [128] f64
+
     // Rotate two bins together, then place their first butterflies in FFT order.
     const Even = cast(Simd.U64x2, [0_u64, 2])
     const Odd  = cast(Simd.U64x2, [1_u64, 3])
@@ -509,10 +511,10 @@ private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: 
     for pair in 64
     {
         let bin = 2 * pair
-        let r = Simd.load(&real[bin])
-        let i = Simd.load(&imaginary[bin])
-        let c = Simd.load(&g_LongCos[bin])
-        let s = Simd.load(&g_LongSin[bin])
+        let r   = Simd.load(&real[bin])
+        let i   = Simd.load(&imaginary[bin])
+        let c   = Simd.load(&g_LongCos[bin])
+        let s   = Simd.load(&g_LongSin[bin])
         Simd.store(&real[bin], r * c - i * s)
         Simd.store(&imaginary[bin], i * c + r * s)
     }
@@ -1155,10 +1157,10 @@ private func bitAllocation(rateIndex: u32, start, end: s32, exponents: const [*]
     {
         let last = Math.min(BNDTAB[band] + BNDSZ[band], end) - start
         var sum  = 3072 - (exponents[index] << 7)
-        index   += 1
+        index += 1
         while index < last
         {
-            sum    = logarithmicAdd(sum, 3072 - (exponents[index] << 7))
+            sum   = logarithmicAdd(sum, 3072 - (exponents[index] << 7))
             index += 1
         }
 

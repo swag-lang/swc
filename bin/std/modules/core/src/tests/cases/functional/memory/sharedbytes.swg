@@ -9,8 +9,9 @@ struct SharedBytesTestAllocator
 
 impl Swag.IAllocator for SharedBytesTestAllocator
 {
-    mtd impl alloc(request: *Swag.AllocatorRequest) => .backing.alloc(request)
+    mtd impl alloc(request: *Swag.AllocatorRequest)   => .backing.alloc(request)
     mtd impl realloc(request: *Swag.AllocatorRequest) => .backing.realloc(request)
+
     mtd impl free(request: *Swag.AllocatorRequest)
     {
         .frees += 1
@@ -29,7 +30,7 @@ impl Swag.IAllocator for SharedBytesTestAllocator
     defer context.allocator = before
     scope
     {
-        var bytes: Array!{u8} = [1, 6, 24, 90]
+        var bytes:    Array!{u8} = [1, 6, 24, 90]
         let address = bytes.toSlice().buffer
         var retained: SharedBytes
         scope

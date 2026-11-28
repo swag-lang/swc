@@ -846,6 +846,7 @@ private impl Eac3Codec
                                   previousStart != .block.couplingStart or
                                   previousEnd != .block.couplingEndMantissa
             try .readAllocation(&reader, &bsi, &frame, blockIndex, &previousChannelEnd, couplingChanged)
+
             // Check the logical limit at the end of a block before synthesis.
             if not reader.overrun
             {
@@ -856,6 +857,7 @@ private impl Eac3Codec
             {
                 readPreparedMantissas!{true, true}(&reader, &.block, bsi.nfchans, bsi.lfeon, &.coefficients[0, 0], &.mantissaGains, &.dither)
             }
+
             if reader.overrun
             {
                 fail InvalidFormatError{"E-AC-3 audio block is truncated"}

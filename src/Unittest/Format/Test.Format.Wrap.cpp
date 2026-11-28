@@ -708,7 +708,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_ForceSingleLineLogicalExpressions)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -720,7 +720,7 @@ SWC_TEST_BEGIN(FormatWrap_ForceSingleLineLogicalExpressions)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and b or c and d {\n"
@@ -743,7 +743,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_SourceSelectsSingleLineLogicalExpressions)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and b or\n"
@@ -753,7 +753,7 @@ SWC_TEST_BEGIN(FormatWrap_SourceSelectsSingleLineLogicalExpressions)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and b or c and d {\n"
@@ -775,7 +775,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_LogicalOperatorsAfter)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -785,7 +785,7 @@ SWC_TEST_BEGIN(FormatWrap_LogicalOperatorsAfter)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -808,7 +808,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_LogicalOperatorsBefore)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -818,7 +818,7 @@ SWC_TEST_BEGIN(FormatWrap_LogicalOperatorsBefore)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a\n"
@@ -841,7 +841,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_LogicalOperandsOnePerLine)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -851,7 +851,7 @@ SWC_TEST_BEGIN(FormatWrap_LogicalOperandsOnePerLine)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -874,7 +874,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_LogicalHangingIndent)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -884,7 +884,7 @@ SWC_TEST_BEGIN(FormatWrap_LogicalHangingIndent)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -907,7 +907,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_LogicalOperandsPack)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -919,7 +919,7 @@ SWC_TEST_BEGIN(FormatWrap_LogicalOperandsPack)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and\n"
@@ -940,7 +940,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_FormatterSelectsLogicalExpressionLineMode)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test()\n"
         "{\n"
         "    if true and\n"
@@ -954,7 +954,7 @@ SWC_TEST_BEGIN(FormatWrap_FormatterSelectsLogicalExpressionLineMode)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test()\n"
         "{\n"
         "    if true and false {\n"
@@ -979,7 +979,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_NestedLogicalExpressions)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and (b or c or\n"
@@ -989,7 +989,7 @@ SWC_TEST_BEGIN(FormatWrap_NestedLogicalExpressions)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c, d: bool)\n"
         "{\n"
         "    if a and (b or c or d) or e {\n"
@@ -1065,7 +1065,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_NormalizesAdversarialLogicalExpression)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func test(a,b,c:bool)\n"
         "{\n"
         " if a\n"
@@ -1076,7 +1076,7 @@ SWC_TEST_BEGIN(FormatWrap_NormalizesAdversarialLogicalExpression)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func test(a, b, c: bool)\n"
         "{\n"
         "    if a and\n"
@@ -1146,7 +1146,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_ClosureCapturesStayInsideArgument)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func run()\n"
         "{\n"
         " call(surface, func|host = &host, frames = select(&count, 1)|(app)\n"
@@ -1159,7 +1159,7 @@ SWC_TEST_BEGIN(FormatWrap_ClosureCapturesStayInsideArgument)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func run()\n"
         "{\n"
         "    call(surface,\n"

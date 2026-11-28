@@ -553,29 +553,29 @@ private struct Parser
     // Shapes defined inside `defs`, by id, instantiated by `use` elements. The
     // ranges index the drawing's shape array: defs shapes are parsed in place and
     // withheld from painting. These lookup tables borrow identifiers from the source.
-    defs:            HashTable!{string, { first: u64, count: u64 }}
-    clipPaths:       HashTable!{string, { first: u64, count: u64 }}
-    lastClip:        ClipPlacement
-    symbols:         HashTable!{string, SymbolViewport}
-    markers:         HashTable!{string, MarkerDefinition}
-    gradients:       HashTable!{string, Gradient}
-    referenceIds:    HashTable!{string, u64}
-    referenceNames:  Array!{string}
-    patterns:        HashTable!{u64, Pattern}
-    filters:         HashTable!{u64, SvgFilter}
-    styles:          StyleSheet
-    dashPatterns:    HashTable!{string, ParsedDashPattern}
-    lastDashScaling: DashScaling
-    lastSolidStroke: u64
-    embeddedImages:  HashTable!{string, u64}     // Raster indices plus one, keyed by the authored URI.
+    defs:              HashTable!{string, { first: u64, count: u64 }}
+    clipPaths:         HashTable!{string, { first: u64, count: u64 }}
+    lastClip:          ClipPlacement
+    symbols:           HashTable!{string, SymbolViewport}
+    markers:           HashTable!{string, MarkerDefinition}
+    gradients:         HashTable!{string, Gradient}
+    referenceIds:      HashTable!{string, u64}
+    referenceNames:    Array!{string}
+    patterns:          HashTable!{u64, Pattern}
+    filters:           HashTable!{u64, SvgFilter}
+    styles:            StyleSheet
+    dashPatterns:      HashTable!{string, ParsedDashPattern}
+    lastDashScaling:   DashScaling
+    lastSolidStroke:   u64
+    embeddedImages:    HashTable!{string, u64}     // Raster indices plus one, keyed by the authored URI.
     lastEmbeddedHref:  string = ""
     lastEmbeddedIndex: u64
-    externalImages:  HashTable!{string, CachedExternalRaster}     // Encoded bytes and raster indices for small files.
-    options:         ParseOptions
-    typeFaces:       [FontFamilyKind.count] (*TypeFace?)
-    svgDepth:        u32
-    inDefs:          bool     // Whether parsing currently sits inside a `defs` element.
-    dimensionsOnly:  bool
+    externalImages:    HashTable!{string, CachedExternalRaster}     // Encoded bytes and raster indices for small files.
+    options:           ParseOptions
+    typeFaces:         [FontFamilyKind.count] (*TypeFace?)
+    svgDepth:          u32
+    inDefs:            bool     // Whether parsing currently sits inside a `defs` element.
+    dimensionsOnly:    bool
 
     paintTransforms: Array!{Math.Transform2}             // Element transforms used to resolve paint references.
     instanceBounds:  HashTable!{u64, InstanceBounds}     // Bounds of reused definitions before placement.
@@ -764,9 +764,9 @@ private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: 
         align = Tokenize.prefixToWhitespace(text)
     }
 
-    let mode = Latin1.trim(text[align.count to])
+    let mode     = Latin1.trim(text[align.count to])
     var fraction = Vector2{0.5, 0.5}
-    var slice = mode == "slice"
+    var slice    = mode == "slice"
     if mode == "" or mode == "meet" or slice
     {
         switch align
@@ -1271,7 +1271,7 @@ private func scanTextReference(text: string, pos: *u64)->rune
     if offset < rest.count and rest[offset] == 'x'
     {
         offset += 1
-        radix   = 16
+        radix  = 16
     }
 
     let first = offset
@@ -1300,7 +1300,9 @@ private func scanTextReference(text: string, pos: *u64)->rune
     }
 
     // XML 1.0 Char allows only TAB, LF and CR below U+0020 and skips surrogates.
-    if not (value == 0x9 or value == 0xA or value == 0xD or
+    if not (value == 0x9 or
+            value == 0xA or
+            value == 0xD or
             (0x20 <= value and value <= 0xD7FF) or
             (0xE000 <= value and value <= 0xFFFD) or
             value >= 0x10000)
@@ -1322,7 +1324,7 @@ private func normalizedText(value: string)->String
         let byte = value[pos]
         pos += 1
         let reference = byte == '&' ? scanTextReference(value, &pos) : cast(rune, 0)
-        let c = reference ? reference : cast(rune, byte)
+        let c         = reference ? reference : cast(rune, byte)
         if c == ' ' or c == '\t' or c == '\r' or c == '\n'
         {
             pendingSpace = not result.isEmpty()
@@ -4123,7 +4125,7 @@ private impl Parser
             if href.count == previous.count
             {
                 let tail = href.count - Math.min(href.count, 64_u64)
-                if href[tail to] == previous[tail to] and (not tail or href[until tail] == previous[until tail])
+                if href[tail to ] == previous[tail to ] and (not tail or href[until tail] == previous[until tail])
                 {
                     return .lastEmbeddedIndex
                 }

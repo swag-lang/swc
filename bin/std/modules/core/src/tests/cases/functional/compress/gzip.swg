@@ -9,8 +9,7 @@ const ReferenceMember: [?] u8 = [
     0x02, 0x00, 0x41, 0x42, 0x73, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x00, 0x63, 0x6F, 0x6D,
     0x6D, 0x65, 0x6E, 0x74, 0x00, 0x2F, 0x54, 0x0B, 0x72, 0x73, 0x56, 0x30, 0xB4, 0x34,
     0x35, 0x52, 0x28, 0x49, 0x2D, 0x2E, 0x51, 0x28, 0x48, 0xAC, 0xCC, 0xC9, 0x4F, 0x4C,
-    0xE1, 0x02, 0x00, 0x25, 0xC0, 0x7B, 0x57, 0x16, 0x00, 0x00, 0x00,
-]
+    0xE1, 0x02, 0x00, 0x25, 0xC0, 0x7B, 0x57, 0x16, 0x00, 0x00, 0x00]
 
 const ReferenceText = "RFC 1952 test payload\n"
 
@@ -30,9 +29,10 @@ const ReferenceText = "RFC 1952 test payload\n"
 
 #test
 {
-    var gzip: Gzip
+    var gzip:   Gzip
     var member: Array!{u8}
     member.add(ReferenceMember)
+
     // Corrupt the magic, method, reserved flags, header CRC, content CRC, and ISIZE.
     for index in [1_u64, 2, 3, 33, ReferenceMember.count - 8, ReferenceMember.count - 4]
     {
@@ -46,7 +46,7 @@ const ReferenceText = "RFC 1952 test payload\n"
 
 #test
 {
-    var gzip: Gzip
+    var gzip:    Gzip
     let empty = expect gzip.compress("", .NoCompression)
     let last  = expect gzip.compress("tail", .BestSpeed)
     var members: Array!{u8}
@@ -59,7 +59,7 @@ const ReferenceText = "RFC 1952 test payload\n"
     output[0] = 79
     output[output.count - 1] = 93
     let destination = output[1 until output.count - 1]
-    let written = expect gzip.decompressInto(destination, members.toSlice())
+    let written     = expect gzip.decompressInto(destination, members.toSlice())
     Swag.require(written == Expected.count)
     Swag.require(Slice.equals(destination, cast(const [..] u8, Expected)))
     Swag.require(output[0] == 79 and output[output.count - 1] == 93)
@@ -74,7 +74,7 @@ const ReferenceText = "RFC 1952 test payload\n"
 
 #test
 {
-    var gzip: Gzip
+    var gzip:    Gzip
     let compressed = expect gzip.compress(ReferenceText)
     var members: Array!{u8}
     members.add(compressed.toSlice())

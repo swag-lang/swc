@@ -61,6 +61,7 @@ func rasterizeTrace(image: const *Image)->Image
     const Width  = 32
     const Height = 16
     var pixels: [Width * Height * 4] u8
+
     func paint(pixels: [..] u8, left, top, width, height: s32, color: Color)
     {
         for dy in height

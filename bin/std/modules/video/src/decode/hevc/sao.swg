@@ -473,10 +473,10 @@ impl Decoder
         let address = cast(u64, block.ry) * columns + cast(u64, block.rx)
         for side in 2
         {
-            let dx = cast(s32, SaoEdgeHPos[eoClass, side])
-            let dy = cast(s32, SaoEdgeVPos[eoClass, side])
-            let nx = block.rx + dx
-            let ny = block.ry + dy
+            let dx        = cast(s32, SaoEdgeHPos[eoClass, side])
+            let dy        = cast(s32, SaoEdgeVPos[eoClass, side])
+            let nx        = block.rx + dx
+            let ny        = block.ry + dy
             let hasColumn = dx and nx >= 0 and nx < cast(s32, sps.widthInCtbs)
             let hasRow    = dy and ny >= 0 and ny < cast(s32, sps.heightInCtbs)
             let edgeX     = cast(u64, (dx > 0 ? block.width - 1 : 0))
@@ -501,7 +501,9 @@ impl Decoder
                 Memory.copy(block.destination + offset, block.source + offset, cast(u64, (endX - firstX)) * #sizeof(u16))
             }
 
-            if hasColumn and hasRow and not .canFilterAcrossBlocks(address, cast(u64, ny) * columns + cast(u64, nx))
+            if hasColumn and
+               hasRow and
+               not .canFilterAcrossBlocks(address, cast(u64, ny) * columns + cast(u64, nx))
             {
                 let corner = edgeY * block.stride + edgeX
                 block.destination[corner] = block.source[corner]

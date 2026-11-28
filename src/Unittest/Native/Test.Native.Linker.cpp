@@ -2169,7 +2169,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Linker_LinuxFunctionCacheReusesAndInvalidatesNativeObj
     Swag.print("cache-ok-{}\n")
 }}
 )",
-                              expected, second, blankLines + 5, marker);
+                                             expected, second, blankLines + 5, marker);
         return directory.write("program.swg", source);
     };
     const std::vector<Utf8> arguments = {

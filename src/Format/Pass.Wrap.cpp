@@ -1574,11 +1574,11 @@ namespace
             if (rangeEnd == INVALID_PIECE || rangeEnd <= item)
                 return;
 
-            const uint32_t tabWidth        = std::max(options_->tabWidth, 1u);
-            const uint32_t itemCols        = FormatModel::textColumns(model_->lineIndentOf(item), tabWidth);
-            const uint32_t itemDepth       = model_->piece(item).depth;
-            const bool     bracketItem     = model_->piece(value).is(TokenId::SymLeftBracket) || model_->piece(value).is(TokenId::SymLeftCurly);
-            int32_t        lastDelta       = 0;
+            const uint32_t tabWidth    = std::max(options_->tabWidth, 1u);
+            const uint32_t itemCols    = FormatModel::textColumns(model_->lineIndentOf(item), tabWidth);
+            const uint32_t itemDepth   = model_->piece(item).depth;
+            const bool     bracketItem = model_->piece(value).is(TokenId::SymLeftBracket) || model_->piece(value).is(TokenId::SymLeftCurly);
+            int32_t        lastDelta   = 0;
 
             for (uint32_t lineStart = model_->nextPiece(item); lineStart != INVALID_PIECE && lineStart <= rangeEnd; lineStart = model_->nextPiece(lineStart))
             {
@@ -1597,10 +1597,10 @@ namespace
                         (piece.is(TokenId::SymRightParen) || piece.is(TokenId::SymRightBracket) || piece.is(TokenId::SymRightCurly)))
                         structuralDepth = model_->piece(piece.match).depth;
 
-                    const uint32_t bracketDepth     = structuralDepth > itemDepth ? structuralDepth - itemDepth : 0;
+                    const uint32_t bracketDepth  = structuralDepth > itemDepth ? structuralDepth - itemDepth : 0;
                     const uint32_t relativeDepth = bracketDepth;
-                    targetCols                      = itemCols + relativeDepth * std::max(options_->indentWidth, 1u);
-                    lastDelta                       = static_cast<int32_t>(targetCols) - static_cast<int32_t>(current);
+                    targetCols                   = itemCols + relativeDepth * std::max(options_->indentWidth, 1u);
+                    lastDelta                    = static_cast<int32_t>(targetCols) - static_cast<int32_t>(current);
                 }
                 else
                 {

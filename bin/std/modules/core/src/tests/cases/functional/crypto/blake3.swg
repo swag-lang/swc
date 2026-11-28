@@ -214,7 +214,7 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
         {split: 7168_u64, expected: "a003fc7a51754a9b3c7fae0367ab3d782dccf28855a03d435f8cfe74605e7817"}]
     {
         let split = fixture.split
-        var hash = Hash.Blake3.create()
+        var hash  = Hash.Blake3.create()
         hash.update(data[until split])
         hash.update(data[split until split + 1])
         var actual: [32] u8

@@ -1329,7 +1329,7 @@ SWC_TEST_BEGIN(PostRALoopRotate_DeadInductionBecomesCountdown)
 {
     constexpr MicroReg index = MicroReg::intReg(9);
     constexpr MicroReg bound = MicroReg::intReg(8);
-    constexpr MicroReg base = MicroReg::intReg(10);
+    constexpr MicroReg base  = MicroReg::intReg(10);
     constexpr MicroReg value = MicroReg::intReg(11);
     enum class Observed
     {

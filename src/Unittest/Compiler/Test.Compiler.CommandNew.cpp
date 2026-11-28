@@ -269,10 +269,14 @@ var Phase: s32
     SWC_RESULT(CompilerTestFile::writeText(source, SOURCE));
 
     const std::vector<Utf8> commonArgs{
-        "-bc", "release",
-        "--num-cores", Utf8(std::to_string(Unittest::compilerWorkerCount(ctx))),
-        "--work-dir", Utf8(directory.path() / "work"),
-        "--out-dir", Utf8(directory.path() / "output"),
+        "-bc",
+        "release",
+        "--num-cores",
+        Utf8(std::to_string(Unittest::compilerWorkerCount(ctx))),
+        "--work-dir",
+        Utf8(directory.path() / "work"),
+        "--out-dir",
+        Utf8(directory.path() / "output"),
     };
     std::vector<Utf8> smokeArgs{"smoke", "--file", Utf8(source), "--run-timeout", "5"};
     smokeArgs.insert(smokeArgs.end(), commonArgs.begin(), commonArgs.end());

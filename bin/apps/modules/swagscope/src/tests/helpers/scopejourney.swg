@@ -23,6 +23,7 @@ impl ScopeJourney
         .app.setStatePath(Path.combine(.root, "settings.scc"))
         registerAppStrings(&.app.resources)
         .surface = expect .app.createSurface(40, 40, 1100, 790, surfaceId: "scope-test-journey")
+
         // Native clicks and full-window pixel readback need the entire surface on the desktop.
         let work     = Env.monitorForPoint({40, 40}).physicalWorkArea
         let position = .surface.position
@@ -84,8 +85,7 @@ impl ScopeJourney
             }
 
             Swag.require(watch.elapsedMilliseconds() < 30_000,
-                         Format.toString("Scope journey timed out at % while waiting for %", stage,
-                                         stateReady ? "native presentation" : "application state"))
+                         Format.toString("Scope journey timed out at % while waiting for %", stage, stateReady ? "native presentation" : "application state"))
         }
     }
 

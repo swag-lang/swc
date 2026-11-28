@@ -10,6 +10,7 @@ public func decibelsToLinearGain(decibels: f32)->f32
     {
         return decibels
     }
+
     if decibels <= -100
     {
         return 0.0
@@ -27,6 +28,7 @@ public func linearGainToDecibels(gain: f32)->f32
     {
         return gain
     }
+
     if gain <= 0.0
     {
         return -100.0

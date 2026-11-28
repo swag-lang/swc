@@ -1,6 +1,6 @@
 #include "pch.h"
-#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/Passes/Pass.LoopUnroll.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
@@ -1068,7 +1068,7 @@ namespace
             emitJump(MicroCond::AboveOrEqual, wideId);
 
             builder.placeLabel(builder.createLabel());
-            entryRef = storage.lastInstructionRef();
+            entryRef                               = storage.lastInstructionRef();
             storage.ptr(entryRef)->debugSourceInfo = storage.ptr(headerRef)->debugSourceInfo;
             emitLabel(wideId);
         }
@@ -1672,11 +1672,11 @@ namespace
         limitCopy[0].reg               = limit;
         limitCopy[1].reg               = bound;
         limitCopy[2].opBits            = MicroOpBits::B64;
-        const auto groupEntry = storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, limitCopy);
-        MicroInstrOperand limitSub[4] = {};
-        limitSub[0].reg               = limit;
-        limitSub[1].opBits            = MicroOpBits::B64;
-        limitSub[2].microOp           = MicroOp::Subtract;
+        const auto        groupEntry   = storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, limitCopy);
+        MicroInstrOperand limitSub[4]  = {};
+        limitSub[0].reg                = limit;
+        limitSub[1].opBits             = MicroOpBits::B64;
+        limitSub[2].microOp            = MicroOp::Subtract;
         limitSub[3].setImmediateValue(ApInt(limits.partialFactor - 1, 64));
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::OpBinaryRegImm, limitSub);
         MicroInstrOperand groupLabel[1] = {};

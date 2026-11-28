@@ -84,6 +84,7 @@ impl Json
                 {
                     .output.addBytes(bytes[until plain], contiguous: false)
                 }
+
                 if plain == bytes.count
                 {
                     break

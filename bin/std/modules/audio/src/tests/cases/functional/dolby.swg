@@ -55,6 +55,7 @@ private func ac3TestFrameWithBandwidth(bandwidth, exponentStrategy: u32, invalid
         {
             ac3TestAppendBits(&frame, &bits, groupCode, 7)
         }
+
         ac3TestAppendBits(&frame, &bits, 0, 2)     // Gain range.
     }
 
@@ -613,12 +614,12 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 {
     for rate in [12_000_u32, 22_050, 24_000]
     {
-        let channels = rate == 22_050 ? 2_u32 : 1
-        let layout   = channels == 2 ? "stereo" : "mono"
-        let fixture  = Format.toString("ac3-%-%", layout, rate)
-        let stream   = Format.toString("%.ac3", fixture.toString())
+        let channels  = rate == 22_050 ? 2_u32 : 1
+        let layout    = channels == 2 ? "stereo" : "mono"
+        let fixture   = Format.toString("ac3-%-%", layout, rate)
+        let stream    = Format.toString("%.ac3", fixture.toString())
         let reference = Format.toString("%.pcm", fixture.toString())
-        let samples  = decodeDolbyFixture(stream.toString(), .Ac3, rate, channels, 4)
+        let samples   = decodeDolbyFixture(stream.toString(), .Ac3, rate, channels, 4)
         requireDolbyPcmRms(samples.toSlice(), reference.toString(), 0.018)
     }
 }
@@ -633,8 +634,8 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 // Reduced-rate E-AC-3 uses six blocks per frame and selects the rate through fscod2.
 #test
 {
-    let samples = decodeDolbyFixture("eac3-mono-24000.eac3", .Eac3, 24_000, 1)
-    let tone = dolbyTonePower(samples.storage(), 512, 2048, 1, 0, 168.5, 24_000.0)
+    let samples   = decodeDolbyFixture("eac3-mono-24000.eac3", .Eac3, 24_000, 1)
+    let tone      = dolbyTonePower(samples.storage(), 512, 2048, 1, 0, 168.5, 24_000.0)
     let unrelated = dolbyTonePower(samples.storage(), 512, 2048, 1, 0, 275.0, 24_000.0)
     Swag.require(tone > 8.0 * unrelated and tone > 1_000_000.0)
 }

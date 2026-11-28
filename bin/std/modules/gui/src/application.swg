@@ -166,7 +166,7 @@ struct Application
     frameEvents:              Array!{*Wnd}                    // Windows asking for a per-frame event.
     modalSurfaces:            Array!{*Surface}                // Surface stack of the nested modal loops.
     modalWatch:               (func||(*Surface)->String)?     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
-    toDelete:                 Array!{{ ptr: *void?, type: const *Swag.TypeInfo } }     // Deferred deletions.
+    toDelete:                 Array!{{ ptr: *void?, type: const *Swag.TypeInfo }}     // Deferred deletions.
     systemReducedMotion:      bool                            // Platform client-area-animation preference.
     systemPrefersLight:       bool                            // Whether the platform asks applications for a light theme.
     inClockFrame:             bool                            // Whether a clock frame runs inside a desktop loop.

@@ -27,7 +27,7 @@ private impl X25519Product
     mtd addProduct(left, right: u64)
     {
         var high: u64
-        .low = Swag.mulWide(left, right, .low, 0, &high)
+        .low  = Swag.mulWide(left, right, .low, 0, &high)
         .high += high
     }
 

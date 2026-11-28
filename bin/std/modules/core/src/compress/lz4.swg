@@ -127,12 +127,14 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
         {
             literalLength = try readExtendedLength(buffer, &offset)
         }
+
         if literalLength > buffer.count - offset or literalLength > output.count - written
         {
             if not ExactSize and limited and literalLength <= buffer.count - offset
             {
                 fail UnsupportedFormatError{"LZ4 output exceeds the configured limit"}
             }
+
             fail InvalidFormatError{"LZ4 literals exceed the input or output size"}
         }
 
@@ -140,6 +142,7 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
         {
             Memory.copy(output.buffer + written, buffer.buffer + offset, literalLength)
         }
+
         offset  += literalLength
         written += literalLength
 
@@ -150,6 +153,7 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
             {
                 fail InvalidFormatError{"LZ4 final literals disagree with the output size or block ending"}
             }
+
             return written - history
         }
 
@@ -160,6 +164,7 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
             {
                 fail UnsupportedFormatError{"LZ4 output exceeds the configured limit"}
             }
+
             fail InvalidFormatError{"LZ4 block ends inside a match"}
         }
 
@@ -174,17 +179,20 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
         {
             matchLength = try readExtendedLength(buffer, &offset)
         }
+
         if matchLength > remaining - 4
         {
             if not ExactSize and limited
             {
                 fail UnsupportedFormatError{"LZ4 output exceeds the configured limit"}
             }
+
             fail InvalidFormatError{"LZ4 match exceeds the output size"}
         }
+
         Compress.copyLzMatch!{true}(output.buffer + written, distance, matchLength + 4)
         latestMatch = ExactSize ? 1 : written + 1
-        written    += matchLength + 4
+        written     += matchLength + 4
     }
 
     fail InvalidFormatError{"LZ4 block is missing its final literal sequence"}
@@ -243,6 +251,7 @@ private func readExtendedLength(buffer: const [..] u8, offset: *u64)->u64 fail
         {
             fail InvalidFormatError{"LZ4 length overflows 64 bits"}
         }
+
         length += extra
         if extra < 255
         {

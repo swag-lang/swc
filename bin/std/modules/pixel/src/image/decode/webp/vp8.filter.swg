@@ -121,9 +121,9 @@ func(INNER: bool) vp8FilterHorizontalLuma(edge: [*] u8, stride, level, iLevel, h
     }
 
     if not vp8FilterByteSamples!
-    {
+        {
         INNER
-    }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+        }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
         return
     }
@@ -148,9 +148,9 @@ func(INNER: bool) vp8FilterHorizontalChroma(cb, cr: [*] u8, stride, level, iLeve
     }
 
     if not vp8FilterByteSamples!
-    {
+        {
         INNER
-    }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+        }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
         return
     }
@@ -251,9 +251,9 @@ private func(INNER: bool) vp8FilterVerticalPair(top, bottom: [*] u8, stride, lev
     var samples: [8] U8x16
     vp8LoadVerticalBytes(first, second, stride, &samples[0])
     if vp8FilterByteSamples!
-    {
+        {
         INNER
-    }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+        }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
         vp8StoreVerticalBytes(first, second, stride, &samples[0])
     }

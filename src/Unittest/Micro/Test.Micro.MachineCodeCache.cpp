@@ -425,8 +425,8 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(MachineCodeCache_FingerprintsPointerSentinels)
 {
-    const auto* function = makeCacheFunction(ctx, "cachePointerSentinels");
-    const auto  reg      = MicroReg::virtualIntReg(0);
+    const auto*  function = makeCacheFunction(ctx, "cachePointerSentinels");
+    const auto   reg      = MicroReg::virtualIntReg(0);
     MicroBuilder byteAligned(ctx), wordAligned(ctx), processAddress(ctx);
     byteAligned.emitLoadRegPtrImm(reg, 1);
     wordAligned.emitLoadRegPtrImm(reg, 8);
@@ -587,11 +587,11 @@ SWC_FILESYSTEM_TEST_BEGIN(MachineCodeCache_RebindsConstantRootAfterPointeeEdit)
     ModuleCacheFixture consumer(ctx, "cacheConstantGraph");
 
     const auto makeRoot = [](TaskContext& buildCtx, const uint32_t shard, const uint64_t value) {
-        DataSegment& segment = buildCtx.cstMgr().shardDataSegment(shard);
+        DataSegment& segment          = buildCtx.cstMgr().shardDataSegment(shard);
         const auto [leafOffset, leaf] = segment.reserve<uint64_t>();
         const auto [rootOffset, root] = segment.reserve<uint64_t>();
-        *leaf = value;
-        *root = reinterpret_cast<uint64_t>(leaf);
+        *leaf                         = value;
+        *root                         = reinterpret_cast<uint64_t>(leaf);
         segment.addRelocation(rootOffset, leafOffset);
         return rootOffset;
     };
@@ -624,10 +624,10 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(MachineCodeCache_PreservesConstantRefSharing)
 {
-    auto* caller = makeCacheFunction(ctx, "cacheConstantRefCaller");
+    auto*          caller = makeCacheFunction(ctx, "cacheConstantRefCaller");
     const uint32_t offset = ctx.cstMgr().shardDataSegment(0).addString("same allocation").second;
-    MicroBuilder shared(ctx);
-    MicroBuilder distinct(ctx);
+    MicroBuilder   shared(ctx);
+    MicroBuilder   distinct(ctx);
     for (MicroBuilder* builder : {&shared, &distinct})
     {
         emitConstantLoad(ctx, *builder, 0, 0, offset);

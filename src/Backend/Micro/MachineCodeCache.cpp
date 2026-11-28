@@ -27,14 +27,14 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    constexpr uint64_t K_MAGIC                = 0x3845444f434d5753; // SWMCODE8
-    constexpr uint32_t K_CHECKSUM_OFFSET      = 56;
-    constexpr uint32_t K_HEADER_SIZE          = K_CHECKSUM_OFFSET + 32;
-    constexpr uint32_t K_RELOCATION_SIZE      = 28;
-    constexpr uint32_t K_SOURCE_SIZE          = 12;
-    constexpr uint32_t K_MAX_IMAGE_SIZE       = 64 * 1024 * 1024;
-    constexpr uint32_t K_GENERATED_CONSTANT   = 1u << 31;
-    constexpr uint32_t K_CONSTANT_HEADER_SIZE = 12;
+    constexpr uint64_t K_MAGIC                  = 0x3845444f434d5753; // SWMCODE8
+    constexpr uint32_t K_CHECKSUM_OFFSET        = 56;
+    constexpr uint32_t K_HEADER_SIZE            = K_CHECKSUM_OFFSET + 32;
+    constexpr uint32_t K_RELOCATION_SIZE        = 28;
+    constexpr uint32_t K_SOURCE_SIZE            = 12;
+    constexpr uint32_t K_MAX_IMAGE_SIZE         = 64 * 1024 * 1024;
+    constexpr uint32_t K_GENERATED_CONSTANT     = 1u << 31;
+    constexpr uint32_t K_CONSTANT_HEADER_SIZE   = 12;
     constexpr uint64_t K_POINTER_SENTINEL_LIMIT = 4096;
 
     void appendString(ByteArray& out, const std::string_view text)
@@ -211,11 +211,11 @@ namespace
     struct InputIdentity
     {
         TaskContext*                                        ctx = nullptr;
-        FlatKeyMap<uint32_t, uint64_t>                       allocations;
-        FlatKeyMap<uint32_t>                                 constantRefs;
-        std::unordered_map<const SymbolFunction*, uint32_t>  functions;
-        FlatKeyMap<uint32_t, uint64_t>                       sources;
-        std::unordered_map<uint64_t, uint32_t>               globals;
+        FlatKeyMap<uint32_t, uint64_t>                      allocations;
+        FlatKeyMap<uint32_t>                                constantRefs;
+        std::unordered_map<const SymbolFunction*, uint32_t> functions;
+        FlatKeyMap<uint32_t, uint64_t>                      sources;
+        std::unordered_map<uint64_t, uint32_t>              globals;
         // Valid source refs cannot pack to the all-ones sentinel.
         uint64_t lastSourceBinding = std::numeric_limits<uint64_t>::max();
         uint32_t lastSourceIndex   = 0;

@@ -219,7 +219,7 @@ namespace
                 if (!resolveConstantAddress(base, context, reg, def.instRef, depth - 1))
                     return false;
                 const uint64_t value = ops[2].microOp == MicroOp::Add ? base.address + ops[3].valueU64 : base.address - ops[3].valueU64;
-                outAddress = {value, base.origin};
+                outAddress           = {value, base.origin};
                 return true;
             }
 

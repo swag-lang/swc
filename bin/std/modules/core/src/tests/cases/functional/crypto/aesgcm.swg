@@ -260,6 +260,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     {
         aad[index] = cast(u8, (index * 29 + 7) & 0xFF)
     }
+
     for index in payload.count
     {
         payload[index] = cast(u8, (index * 73 + 11) & 0xFF)

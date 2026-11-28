@@ -672,12 +672,12 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(ConstantFolding_ConstantReadRespectsRelocatedPointerSlotAndSourceBounds)
 {
-    DataSegment& segment = ctx.cstMgr().shardDataSegment(0);
+    DataSegment& segment          = ctx.cstMgr().shardDataSegment(0);
     const auto [rootOffset, root] = segment.reserve<std::array<uint64_t, 2>>();
     const auto [nextOffset, next] = segment.reserve<uint64_t>();
-    (*root)[0] = reinterpret_cast<uint64_t>(next);
-    (*root)[1] = 0x1234;
-    *next      = 0x5678;
+    (*root)[0]                    = reinterpret_cast<uint64_t>(next);
+    (*root)[1]                    = 0x1234;
+    *next                         = 0x5678;
     segment.addRelocation(rootOffset, nextOffset);
 
     constexpr MicroReg base  = MicroReg::virtualIntReg(1);

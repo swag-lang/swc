@@ -76,8 +76,11 @@ impl Gzip
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: const [..] u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
-        if buffer.count and result.buffer and result.capacity and
-           buffer.buffer < result.buffer + result.capacity and result.buffer < buffer.buffer + buffer.count
+        if buffer.count and
+           result.buffer and
+           result.capacity and
+           buffer.buffer < result.buffer + result.capacity and
+           result.buffer < buffer.buffer + buffer.count
         {
             fail BadParameterError{}
         }
@@ -102,8 +105,8 @@ impl Gzip
         var offset = 0_u64
         while offset < buffer.count
         {
-            let member = buffer[offset to]
-            let headerSize = try readGzipHeader(member)
+            let member       = buffer[offset to]
+            let headerSize   = try readGzipHeader(member)
             let decodedStart = result.count
             try .decoder.decompress(result, member[headerSize to], maxOutputSize: maxOutputSize - (decodedStart - start))
 
@@ -116,7 +119,7 @@ impl Gzip
                 fail InvalidFormatError{"truncated gzip trailer"}
             }
 
-            let fields = cast(const [*] u32, member.buffer + trailer)
+            let fields  = cast(const [*] u32, member.buffer + trailer)
             let decoded = result.toSlice()[decodedStart to]
             if Math.littleEndianToNative(fields[1]) != cast #wrap (u32, decoded.count) or
                Math.littleEndianToNative(fields[0]) != Hash.Crc32.compute(decoded)

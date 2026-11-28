@@ -44,6 +44,7 @@ private func updateAdlerBlocks64(input: const [*] u8, count: u64, byteSum, weigh
         prefixes += sum
         sum      += Simd.absoluteDifferences(first, zero) + Simd.absoluteDifferences(second, zero) +
                     Simd.absoluteDifferences(third, zero) + Simd.absoluteDifferences(fourth, zero)
+
         // Each signed pair total lies between -22,950 and 23,970.
         let highPairs = Simd.mulAddPairs(first, Weights32) + Simd.mulAddPairs(second, AdlerWeights16)
         let lowPairs  = Simd.mulAddPairs(third, Weights0) + Simd.mulAddPairs(fourth, WeightsMinus16)
@@ -51,6 +52,7 @@ private func updateAdlerBlocks64(input: const [*] u8, count: u64, byteSum, weigh
     }
 
     let blockBytes = cast(u32, Simd.sum(sum))
+
     // Restore the 32 removed from each byte's weight.
     let blockWeights = Simd.sum(weighted) + cast(s32, 32 * blockBytes)
     weightedSum[] += 64 * (cast(u32, count) * byteSum[] + cast(u32, Simd.sum(prefixes))) +
@@ -104,8 +106,8 @@ private impl Adler32
     {
         // Tile checksums start from the Adler identity A = 1.
         const TileLength = cast(u32, TileBytes % Modulus)
-        let prefixSum = ((previous & 0xFFFF) + Modulus - 1) % Modulus
-        let byteSum = (prefixSum + (tile & 0xFFFF)) % Modulus
+        let prefixSum   = ((previous & 0xFFFF) + Modulus - 1) % Modulus
+        let byteSum     = (prefixSum + (tile & 0xFFFF)) % Modulus
         let weightedSum = ((previous >> 16) + (tile >> 16) + TileLength * prefixSum) % Modulus
         return byteSum | (weightedSum << 16)
     }
@@ -118,7 +120,7 @@ private impl Adler32
         var results: [MaxTiles] u32
         while byteCount - offset >= TileBytes
         {
-            let tiles = Swag.min((byteCount - offset) / TileBytes, MaxTiles)
+            let tiles  = Swag.min((byteCount - offset) / TileBytes, MaxTiles)
             let source = input + offset
             parallel for |source, &results| tile in tiles
             {
@@ -126,10 +128,12 @@ private impl Adler32
                 local.updateLarge(source + tile * TileBytes, TileBytes)
                 results[tile] = local.currentValue
             }
+
             for tile in tiles
             {
                 checksum = mergeTile(checksum, results[tile])
             }
+
             offset += tiles * TileBytes
         }
 

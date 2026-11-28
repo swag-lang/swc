@@ -278,6 +278,7 @@ impl Mdct
 
         let cosine = .twiddleCos.storage()
         let sine   = .twiddleSin.storage()
+
         // Fold and rotate each complex point directly into its bit-reversed FFT position.
         for point in quarter
         {

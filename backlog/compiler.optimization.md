@@ -666,3 +666,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: sum/min/max/bitwise reductions and an unknown-length byte loop vectorize under
   the supported target policy with scalar-equivalent results and profitable cost decisions.
 - Related: std.core.043, std.core.048.
+
+### compiler.optimization.139 — Reproduce the devmode failure in an inlined local function
+
+- Evidence: the Windows devmode `painter.scanfill` test crashed inside `addScanContour` while
+  calling its local `project` helper marked `#[Swag.Inline]`; removing that attribute made all
+  eight tests in the file pass. Release had passed this path. This points to an inlining-triggered
+  failure, but does not yet establish whether the compiler or source-level inlining contract is at
+  fault.
+- Next: reproduce the crash with the attribute restored on Linux and with a minimal local-function
+  case, then trace the generated Micro/native code to the responsible inlining or ABI stage. Fix
+  the compiler if confirmed and keep a regression test in `bin/unittests`.
+- Done when: the cause is fixed and covered by a compiler regression, or the evidence rules out a
+  compiler defect and explains the source-level failure.
+- Related: compiler.codegen.003, compiler.optimization.111.

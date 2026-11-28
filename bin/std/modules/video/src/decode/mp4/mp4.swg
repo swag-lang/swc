@@ -738,9 +738,9 @@ impl Layout
                 }
 
                 if (try source.readBigEndian!
-                {
+                    {
                     u32
-                }()) != 0x0100_0000
+                    }()) != 0x0100_0000
                 {
                     fail UnsupportedFormatError{"MP4 fragment decode-time version is unsupported"}
                 }
@@ -760,9 +760,9 @@ impl Layout
                 }
 
                 if (try source.readBigEndian!
-                {
+                    {
                     u32
-                }()) != 0x0100_0F01
+                    }()) != 0x0100_0F01
                 {
                     fail UnsupportedFormatError{"MP4 fragment sample fields are unsupported"}
                 }

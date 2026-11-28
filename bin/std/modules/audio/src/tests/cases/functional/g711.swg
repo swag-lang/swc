@@ -13,16 +13,18 @@ using Swag, Core
     for name in ["alaw", "mulaw"]
     {
         let encoding = name == "alaw" ? SoundFileEncoding.ALaw : SoundFileEncoding.MuLaw
-        let wanted = expect File.readAllBytes(audioGetTestDataPath(Format.toString("wav-g711-%.pcm", name)))
+        let wanted   = expect File.readAllBytes(audioGetTestDataPath(Format.toString("wav-g711-%.pcm", name)))
         for extensible in [false, true]
         {
             let pattern = extensible ? "wav-g711-%-extensible.wav" : "wav-g711-%.wav"
-            let path = audioGetTestDataPath(Format.toString(pattern, name))
+            let path    = audioGetTestDataPath(Format.toString(pattern, name))
             for preload in [false, true]
             {
                 let sound = expect SoundFile.load(path, preloadData: preload)
                 Swag.require(sound.sampleEncoding() == encoding and sound.isDataPreloaded() == preload)
-                Swag.require(sound.sampleFrameCount() == 256 and sound.numChannels() == 2 and sound.sampleRateHz() == 8000)
+                Swag.require(sound.sampleFrameCount() == 256 and
+                             sound.numChannels() == 2 and
+                             sound.sampleRateHz() == 8000)
                 var decoded: Array!{s16}
                 expect sound.decodePcm16(func|&decoded|(part)
                 {
@@ -45,13 +47,13 @@ using Swag, Core
 #test
 {
     const Repeats = 520
-    const First = 211_u64
-    const Frames = 132_000_u64
-    let fixture = audioGetTestDataPath("wav-g711-alaw.wav")
-    let metadata = expect SoundFile.load(fixture, preloadData: false)
-    let original = expect File.readAllBytes(fixture)
+    const First   = 211_u64
+    const Frames  = 132_000_u64
+    let fixture   = audioGetTestDataPath("wav-g711-alaw.wav")
+    let metadata  = expect SoundFile.load(fixture, preloadData: false)
+    let original  = expect File.readAllBytes(fixture)
     let reference = expect File.readAllBytes(audioGetTestDataPath("wav-g711-alaw.pcm"))
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-range-%.wav", Guid128.random()))
+    let path      = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-range-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
@@ -71,9 +73,9 @@ using Swag, Core
     writer.writeLittleEndian(cast(u32, metadata.payloadSize() * Repeats))
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
-    let sound = expect SoundFile.load(path, preloadData: false)
+    let sound    = expect SoundFile.load(path, preloadData: false)
     let expected = reference.toSlice()
-    var next = First * 4
+    var next     = First * 4
     var calls: u64
     expect sound.decodePcm16(First, Frames, func|&next, &calls, expected|(part)
     {
@@ -84,6 +86,7 @@ using Swag, Core
             Swag.require(sample == expected[next % expected.count])
             next += 1
         }
+
         calls += 1
         return true
     })
@@ -94,11 +97,11 @@ using Swag, Core
 #test
 {
     let bytes = expect File.readAllBytes(audioGetTestDataPath("wav-g711-mulaw.wav"))
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-alignment-%.wav", Guid128.random()))
+    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-alignment-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
 
     var invalid = bytes
-    var writer = ByteStream.openWrite(&invalid)
+    var writer  = ByteStream.openWrite(&invalid)
     writer.setPosition(32)
     writer.writeLittleEndian(1_u16)
     discard expect File.writeAllBytes(path, invalid.toSlice())

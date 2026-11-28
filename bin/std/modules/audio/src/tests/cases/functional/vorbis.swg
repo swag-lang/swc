@@ -67,7 +67,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // Seven distinct speaker tones cross a continued Ogg packet, short/long windows and an EOS cut.
 #test
 {
-    const Name = "vorbis-6.1-continued-48000"
+    const Name     = "vorbis-6.1-continued-48000"
     const Channels = 7_u64
     let sound = expect SoundFile.load(audioGetTestDataPath("vorbis-6.1-continued-48000.ogg"))
     Swag.require(sound.numChannels() == Channels and sound.speakerChannelMask() == 0x070F)
@@ -76,7 +76,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     vorbisAssertCloseTo(Name, 48_000, 7)
 
     let reference = expect File.readAllBytes(audioGetTestDataPath("vorbis-6.1-continued-48000.pcm"))
-    let samples = cast(const [*] s16, reference.storage())
+    let samples   = cast(const [*] s16, reference.storage())
     const Ranges = [(128_u64, 289_u64), (1_171_u64, 773_u64), (15_929_u64, 74_u64)]
     for range in Ranges
     {

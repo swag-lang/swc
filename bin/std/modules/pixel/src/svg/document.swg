@@ -141,7 +141,10 @@ impl Document
         let width  = coordinateText(.width)
         let height = coordinateText(.height)
         result.appendFormat("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 % %\" width=\"%\" height=\"%\"",
-                            width, height, width, height)
+                            width,
+                            height,
+                            width,
+                            height)
         if .title.isEmpty()
         {
             result += " aria-hidden=\"true\">\n"

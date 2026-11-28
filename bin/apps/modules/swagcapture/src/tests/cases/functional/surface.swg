@@ -830,9 +830,9 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
     {
         if item.wnd is Gui.IconButton as button where button.flags.has(.Radio) and
                                                       enumFromUserData!
-        {
+            {
             InPlaceEditMode
-        }(button.userData) == .Pixelate
+            }(button.userData) == .Pixelate
         {
             pixelate = button
         }

@@ -600,7 +600,7 @@ func wideGifPaletteFixture(withTransparency, invalidIndex: bool, width: u8 = 33,
     Swag.require(canvasError.value() is Errors.InvalidFormatError)
 }
 
-func gifPalette32Fixture(withAlpha: bool, invalidOffset: s32 = -1)->Array!{u8}
+func gifPalette32Fixture(withAlpha: bool, invalidOffset: u64 = 0xFFFF_FFFF_FFFF_FFFF_u64)->Array!{u8}
 {
     const Header:  [13] u8 = ['G', 'I', 'F', '8', '9', 'a', 79, 0, 4, 0, 0x84, 0, 0]
     const Control: [8] u8  = [0x21, 0xF9, 4, 1, 0, 0, 17, 0]

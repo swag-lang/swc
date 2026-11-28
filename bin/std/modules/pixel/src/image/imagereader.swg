@@ -545,6 +545,7 @@ public impl ImageReader
                 replay = decoder.replayFrame(target, next)
             }
         }
+
         if reset
         {
             let format = .animationCanvasFormat()

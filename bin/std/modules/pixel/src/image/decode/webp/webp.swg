@@ -439,7 +439,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         for y in height - 1
         {
             let row = cast(u64, (y + 1)) * width
-            data[row] = losslessWrap8(data[row] + data[row - width])
+            data[row] = losslessWrap8(cast(s32, data[row]) + cast(s32, data[row - width]))
             undoHorizontal(data + row, width)
         }
     }

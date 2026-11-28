@@ -837,9 +837,9 @@ private:
 
     SemaScopeArena            scopeArena_;
     std::vector<SemaScopePtr> scopes_;
-    SymbolMap*                 startSymMap_         = nullptr;
-    SemaScope*                 curScope_            = nullptr;
-    const Runtime::BuildCfg*   buildConfigOverride_ = nullptr;
+    SymbolMap*                startSymMap_         = nullptr;
+    SemaScope*                curScope_            = nullptr;
+    const Runtime::BuildCfg*  buildConfigOverride_ = nullptr;
 
     bool declPass_              = false;
     bool rootVisitDone_         = false;

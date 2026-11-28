@@ -300,6 +300,7 @@ private func(Clear: bool) p256FieldInverse(value: P256Field)->P256Field
         Crypto.secureClear(powers)
         Crypto.secureClear(Swag.makeSlice(&prefix, 1))
     }
+
     return result
 }
 
@@ -757,7 +758,7 @@ private const P256GeneratorCombEntries = 1 << (P256GeneratorCombColumns - 1)
 // last column is positive, and negating the point covers the other signs.
 private func buildP256GeneratorComb()->[P256GeneratorCombStripes][P256GeneratorCombEntries] P256AffinePoint
 {
-    let one = P256Field{limbs: P256MontgomeryOne}
+    let one   = P256Field{limbs: P256MontgomeryOne}
     var point = P256HomogeneousPoint{
         x: P256Field{limbs: [0x79E730D418A9143C, 0x75BA95FC5FEDB601, 0x79FB732B77622510, 0x18905F76A53755C6]},
         y: P256Field{limbs: [0xDDF25357CE95560A, 0x8B4AB8E4BA19E45C, 0xD2E88688DD21F325, 0x8571FF1825885D85]},
@@ -775,7 +776,7 @@ private func buildP256GeneratorComb()->[P256GeneratorCombStripes][P256GeneratorC
         }
     }
 
-    var points: [P256GeneratorCombStripes][P256GeneratorCombEntries] P256HomogeneousPoint
+    var points:   [P256GeneratorCombStripes][P256GeneratorCombEntries] P256HomogeneousPoint
     var prefixes: [P256GeneratorCombStripes][P256GeneratorCombEntries] P256Field
     var product = one
     for stripe in P256GeneratorCombStripes
@@ -790,10 +791,11 @@ private func buildP256GeneratorComb()->[P256GeneratorCombStripes][P256GeneratorC
                 {
                     term.y = p256FieldSubtract(P256Field{}, term.y)
                 }
+
                 value = p256HomogeneousAddProjective(value, term)
             }
 
-            points[stripe][entry] = value
+            points[stripe][entry]   = value
             prefixes[stripe][entry] = product
             product = p256FieldMultiply(product, value.z)
         }
@@ -847,7 +849,13 @@ private func p256MultiplyGenerator(scalar: const *P256Field)->P256Point
             let low3  = (adjusted.limbs[3] >> shift) & 1
             let high3 = (adjusted.limbs[3] >> (shift + 32)) & 1
 
-            let digit  = low0 | (high0 << 1) | (low1 << 2) | (high1 << 3) | (low2 << 4) | (high2 << 5) | (low3 << 6)
+            let digit = low0 |
+                        (high0 << 1) |
+                        (low1 << 2) |
+                        (high1 << 3) |
+                        (low2 << 4) |
+                        (high2 << 5) |
+                        (low3 << 6)
             let negate = 0_u64 - (high3 ^ 1)
             let entry  = digit ^ (negate & (P256GeneratorCombEntries - 1))
 

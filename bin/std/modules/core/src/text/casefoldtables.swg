@@ -313,8 +313,7 @@ const TableCaseFold: [?] CaseFoldRange = [
     CaseFoldRange{0x118A0, 0x118BF, 32, 0, 0, false},
     CaseFoldRange{0x16E40, 0x16E5F, 32, 0, 0, false},
     CaseFoldRange{0x16EA0, 0x16EB8, 27, 0, 0, false},
-    CaseFoldRange{0x1E900, 0x1E921, 34, 0, 0, false},
-]
+    CaseFoldRange{0x1E900, 0x1E921, 34, 0, 0, false}]
 
 const TableCaseFoldExpansions: [?] CaseFoldExpansion = [
     CaseFoldExpansion{[0x0131, 0x0000, 0x0000], 1},
@@ -391,5 +390,4 @@ const TableCaseFoldExpansions: [?] CaseFoldExpansion = [
     CaseFoldExpansion{[0x0574, 0x0565, 0x0000], 2},
     CaseFoldExpansion{[0x0574, 0x056B, 0x0000], 2},
     CaseFoldExpansion{[0x057E, 0x0576, 0x0000], 2},
-    CaseFoldExpansion{[0x0574, 0x056D, 0x0000], 2},
-]
+    CaseFoldExpansion{[0x0574, 0x056D, 0x0000], 2}]

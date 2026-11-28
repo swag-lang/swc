@@ -18,6 +18,7 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
             {
                 return length + Math.trailingZeros(special)
             }
+
             length += VectorSize
         }
     }
@@ -29,6 +30,7 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
         {
             break
         }
+
         length += 1
     }
 

@@ -45,14 +45,14 @@ func multiplyAccumulate(left, right, first, second: u64, high: *u64)->u64 =>
     Swag.require(pureSum == 0 and high == 1)
 
     var aliasOutput = Swag.U64.Max
-    let aliasLow = Swag.mulWide(aliasOutput, 2, aliasOutput, 3, &aliasOutput)
+    let aliasLow    = Swag.mulWide(aliasOutput, 2, aliasOutput, 3, &aliasOutput)
     Swag.require(aliasLow == 0 and aliasOutput == 3)
 }
 
 #test
 {
     // Cover each compile-time zero addend and aliasing with the high half.
-    var value = Swag.U64.Max
+    var value     = Swag.U64.Max
     var high: u64
     let firstOnly = Swag.mulWide(value, 2, 3, 0, &high)
     Swag.require(firstOnly == 1 and high == 2)

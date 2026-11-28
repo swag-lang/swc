@@ -325,7 +325,7 @@ namespace
         const PreparedCallStackAdjust stackAdjust = computePreparedCallStackAdjust(callConvKind, preparedCall);
         const CallConv&               conv        = CallConv::get(callConvKind);
 
-        const auto& targetFunction       = targetSymbol->cast<SymbolFunction>();
+        const auto& targetFunction        = targetSymbol->cast<SymbolFunction>();
         const bool  fixedSystemVPrototype = conv.isSystemVAMD64 && targetFunction.isSemaCompleted() && !targetFunction.hasVariadicParam();
 
         emitCallStackAdjust(builder, conv, stackAdjust.before, MicroOp::Subtract);

@@ -110,7 +110,7 @@ func fillAdlerPattern(buffer: [..] u8)
 #[Swag.TestTag("stress")]
 #test
 {
-    const TileBytes = 512 * 1024
+    const TileBytes   = 512 * 1024
     const PrefixBytes = 37
     const Sizes       = [4 * TileBytes - 1, 4 * TileBytes, 4 * TileBytes + 1,
                          4 * TileBytes + 79, 4 * TileBytes + 80, 33 * TileBytes + 15]

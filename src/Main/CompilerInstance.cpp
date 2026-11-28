@@ -1528,7 +1528,7 @@ bool CompilerInstance::registerReportedDiagnostic(bool& outExpected, const TaskC
 
     // Identical display text can come from different source files with their own expectations.
     const SourceFile& ownerFile = file(diagnostic.fileOwner());
-    outExpected                = ownerFile.unitTest().verifyExpected(ctx, diagnostic);
+    outExpected                 = ownerFile.unitTest().verifyExpected(ctx, diagnostic);
 
     std::unordered_set verifiedFiles = {&ownerFile};
     for (const std::shared_ptr<DiagnosticElement>& element : diagnostic.elements())

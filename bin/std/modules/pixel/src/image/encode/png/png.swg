@@ -321,7 +321,6 @@ impl Encoder
     }
 }
 
-
 impl Encoder
 {
     #[Swag.Inline]
@@ -381,11 +380,11 @@ impl Encoder
     {
         var encoder: Encoder
         encoder.userOptions = options
-        encoder.ihdr = {width: cast(u32, area.width),
-                        height: cast(u32, area.height),
-                        bitDepth: image.pixelFormat.bitDepth(),
-                        colorType: .AlphaColor,
-                        interlaceMethod: options.interlace ? 1 : 0}
+        encoder.ihdr        = {width: cast(u32, area.width),
+                               height: cast(u32, area.height),
+                               bitDepth: image.pixelFormat.bitDepth(),
+                               colorType: .AlphaColor,
+                               interlaceMethod: options.interlace ? 1 : 0}
         encoder.swapRB = image.pixelFormat == .BGRA8
         try encoder.encodeScanlines(image, area.x, area.y)
         return try compressor.compress(encoder.bufferToCompress.toSlice(), options.compressionLevel)

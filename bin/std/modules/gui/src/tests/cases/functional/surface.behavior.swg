@@ -23,7 +23,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
         return
     }
 
-    let large  = Math.Rectangle{bounds.x, bounds.y, bounds.width + 100, bounds.height + 100}
+    let large = Math.Rectangle{bounds.x, bounds.y, bounds.width + 100, bounds.height + 100}
     host.surface.setPosition(large)
     host.surface.constrainPositionToScreen(margin: 10)
     Swag.require(host.surface.position == {bounds.x + 10, bounds.y + 10, large.width, large.height})

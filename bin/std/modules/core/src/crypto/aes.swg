@@ -321,7 +321,7 @@ public impl Aes
         if key.count == 24
         {
             const RotateLast192Word = cast(U8x16, [5_u8, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4])
-            let tail = cast(const [*] u64, key.buffer + AesBlockSize)[0]
+            let tail  = cast(const [*] u64, key.buffer + AesBlockSize)[0]
             var right = cast #bit (U8x16, cast(U64x2, [tail, 0_u64]))
             .clear()
             store(output, left)
@@ -331,7 +331,7 @@ public impl Aes
             for group in 1 until 9
             {
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[group - 1]))
-                let substituted = Swag.vecAesEncryptLastRound(shuffle(right, RotateLast192Word), roundConstant)
+                let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotateLast192Word), roundConstant)
                 left = nextKey(left, substituted)
                 let block = output + group * 24
                 store(block, left)

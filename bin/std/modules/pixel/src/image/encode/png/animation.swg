@@ -26,8 +26,8 @@ public struct AnimationOptions
 {
     public
     {
-        loopCount:   u32               // Times the animation plays. Zero repeats indefinitely.
-        png:         EncodeOptions     // Filtering, compression, and interlacing used for every frame.
+        loopCount:   u32     // Times the animation plays. Zero repeats indefinitely.
+        png:         EncodeOptions            // Filtering, compression, and interlacing used for every frame.
         pixelFormat: PixelFormat = .RGBA8     // Canvas sample format, either RGBA8 or RGBA16.
     }
 }
@@ -123,8 +123,10 @@ public impl AnimationWriter
             fail BadParameterError{"PNG animation frame delay denominator is zero"}
         }
 
-        if not image.isValid() or image.pixels.count != image.byteCount or
-           image.width != .width or image.height != .height
+        if not image.isValid() or
+           image.pixels.count != image.byteCount or
+           image.width != .width or
+           image.height != .height
         {
             fail InvalidFormatError{"invalid PNG animation frame size or pixels"}
         }
@@ -181,7 +183,7 @@ public impl AnimationWriter
         try .writeChunk(TypeIEnd, "")
         try .sink.close()
         .previous = {}
-        .isEnded = true
+        .isEnded  = true
     }
 }
 
@@ -237,12 +239,13 @@ private impl AnimationWriter
     mtd encodeFrame(image: Image, duration, ticksPerSecond: u16) fail
     {
         let sameFormat = .previous.isValid() and .previous.pixelFormat == image.pixelFormat
-        var area = FrameRectangle{width: .width, height: .height}
+        var area       = FrameRectangle{width: .width, height: .height}
         if sameFormat
         {
             area = image.bytesPerPixel == 8 ? changedRectangle!{u64}(.previous, image) :
-                                              changedRectangle!{u32}(.previous, image)
+                   changedRectangle!{u32}(.previous, image)
         }
+
         let compressed = try Encoder.encodeAnimationFrame(image, area, .options.png, &.compressor)
         try .writeFrame(compressed.toSlice(), area, duration, ticksPerSecond)
 
@@ -258,10 +261,10 @@ private impl AnimationWriter
             return
         }
 
-        let pixelBytes = image.bytesPerPixel
-        let start      = (cast(u64, .height - area.y - 1) * .previous.rowStride) + cast(u64, area.x) * pixelBytes
-        let copyBytes  = cast(u64, area.width) * pixelBytes
-        let source = image.pixels.storage() + start
+        let pixelBytes  = image.bytesPerPixel
+        let start       = (cast(u64, .height - area.y - 1) * .previous.rowStride) + cast(u64, area.x) * pixelBytes
+        let copyBytes   = cast(u64, area.width) * pixelBytes
+        let source      = image.pixels.storage() + start
         let destination = .previous.pixels.storage() + start
         for row in area.height
         {
@@ -273,11 +276,11 @@ private impl AnimationWriter
     func(PixelWord) changedRectangle(before, after: Image)->FrameRectangle
     {
         const PixelBytes = cast(s32, #sizeof(PixelWord))
-        let width  = after.width
-        let height = after.height
-        let first  = before.pixels.storage()
-        let second = after.pixels.storage()
-        let topRow = cast(u64, height - 1) * after.rowStride
+        let width       = after.width
+        let height      = after.height
+        let first       = before.pixels.storage()
+        let second      = after.pixels.storage()
+        let topRow      = cast(u64, height - 1) * after.rowStride
         let rightColumn = cast(u64, width - 1) * PixelBytes
         if cast(const [*] PixelWord, first + topRow)[0] != cast(const [*] PixelWord, second + topRow)[0] and
            cast(const [*] PixelWord, first + rightColumn)[0] != cast(const [*] PixelWord, second + rightColumn)[0]
@@ -289,7 +292,7 @@ private impl AnimationWriter
         var right, top, bottom = -1
         for y in height
         {
-            let offset = cast(u64, height - 1 - y) * after.rowStride
+            let offset  = cast(u64, height - 1 - y) * after.rowStride
             let changed = PackedPixel.changedPackedRow(first + offset, second + offset, after.rowStride, false)
             if changed.right < 0
             {
@@ -302,8 +305,8 @@ private impl AnimationWriter
             }
 
             bottom = y
-            left = Math.min(left, changed.left / PixelBytes)
-            right = Math.max(right, changed.right / PixelBytes)
+            left   = Math.min(left, changed.left / PixelBytes)
+            right  = Math.max(right, changed.right / PixelBytes)
         }
 
         if top < 0

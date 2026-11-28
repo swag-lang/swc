@@ -283,7 +283,7 @@ namespace FormatSiblings
         if (branch.openPiece == INVALID_PIECE)
             return shape;
 
-        shape.braced = true;
+        shape.braced         = true;
         const uint32_t intro = branch.openPiece;
         shape.first          = model.nextPiece(branch.openPiece);
         shape.last           = model.prevPiece(branch.lastPiece);

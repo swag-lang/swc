@@ -3137,7 +3137,7 @@ struct WorkspaceModuleLink
     std::unique_ptr<CommandLine>          cmdLine;
     std::unique_ptr<CompilerInstance>     compiler;
     std::unique_ptr<NativeBackendBuilder> builder;
-    bool                                  writeManifest = false;
+    bool                                  writeManifest  = false;
     size_t                                warningsBefore = 0;
     WorkspaceArtifactManifest             manifest;
     fs::path                              manifestPath;
@@ -4274,9 +4274,9 @@ Result CompilerInstance::collectModuleSetupLoadedFiles(TaskContext& ctx, const s
 Result CompilerInstance::captureModuleSetupSnapshot(const TaskContext& ctx, const CommandLine& setupCmdLine, ModuleSetupSnapshot& outSnapshot) const
 {
     SWC_UNUSED(ctx);
-    outSnapshot                = {};
-    outSnapshot.inputsReadTime = fs::file_time_type::clock::now();
-    const size_t warningsBefore = Stats::get().numWarnings.load(std::memory_order_relaxed);
+    outSnapshot                     = {};
+    outSnapshot.inputsReadTime      = fs::file_time_type::clock::now();
+    const size_t     warningsBefore = Stats::get().numWarnings.load(std::memory_order_relaxed);
     CompilerInstance setupCompiler(global(), setupCmdLine);
     setupCompiler.moduleSetupMode_ = true;
     struct ConstCallCacheResetGuard
@@ -4319,7 +4319,7 @@ Result CompilerInstance::captureModuleSetupSnapshot(const TaskContext& ctx, cons
         outSnapshot.imports            = setupCompiler.moduleSetupImports();
         outSnapshot.loadedFiles        = setupCompiler.moduleSetupLoadedFiles();
         outSnapshot.compilerInputFiles = setupCompiler.compilerInputFiles();
-        outSnapshot.cacheable = Stats::get().numWarnings.load(std::memory_order_relaxed) == warningsBefore;
+        outSnapshot.cacheable          = Stats::get().numWarnings.load(std::memory_order_relaxed) == warningsBefore;
         ownBuildCfgStrings(outSnapshot.buildCfg, outSnapshot.ownedStrings);
     };
 

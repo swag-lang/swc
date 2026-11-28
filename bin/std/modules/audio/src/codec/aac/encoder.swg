@@ -652,6 +652,7 @@ impl Encoder
                         .writeBits(pair & 0xFFFF, pair >> 16)
                         line += 2
                     }
+
                     #static if Limited
                     {
                         // Leave the packet empty when the initial rate trial cannot fit.
@@ -661,7 +662,6 @@ impl Encoder
                             return
                         }
                     }
-
                 }
             }
 
@@ -695,8 +695,7 @@ impl Encoder
 }
 
 #[Swag.Inline]
-private func collectEncoderBandPeaks(spectrum: const [*] f32, offsets: const [..] u16,
-                                    bandCount: u64, peaks: [*] f32)->f32
+private func collectEncoderBandPeaks(spectrum: const [*] f32, offsets: const [..] u16, bandCount: u64, peaks: [*] f32)->f32
 {
     var bandMaximum = 0_f32
     for band in bandCount
@@ -787,6 +786,7 @@ private impl Encoder
                         let bBits = cast #bit(u32, spectrum[pair * 2 + 1]) & 0x7FFF_FFFF
                         let a     = 2.0 * cast(f64, cast #bit(f32, aBits))
                         let b     = 2.0 * cast(f64, cast #bit(f32, bBits))
+
                         // A union below the first cutoff proves both magnitudes are zero.
                         if (aBits | bBits) < thresholds[1]
                         {

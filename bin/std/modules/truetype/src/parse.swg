@@ -676,7 +676,7 @@ func buildVerticalGlyphMetrics(faceData: *FaceImpl) fail
         try fault(0x98)
     }
 
-    let vhea      = try getSlice(faceData.fontBytes(), vheaRecord.offset, vheaRecord.length)
+    let vhea = try getSlice(faceData.fontBytes(), vheaRecord.offset, vheaRecord.length)
     if vhea.count < 36
     {
         try fault(0x98)

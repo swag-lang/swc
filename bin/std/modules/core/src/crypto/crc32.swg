@@ -391,14 +391,15 @@ private
         {
             factor = advanceBit(factor)
         }
+
         return factor
     }
 
     func mergeTile(previous, tile: u32)->u32
     {
         // Multiply by x^(8 * Crc32TileBytes) in the reflected polynomial basis.
-        var crc = tile
-        var term = previous
+        var crc    = tile
+        var term   = previous
         var factor = Crc32TileAdvance
         while factor
         {
@@ -406,9 +407,11 @@ private
             {
                 crc ^= term
             }
-            term = advanceBit(term)
+
+            term   = advanceBit(term)
             factor <<= 1
         }
+
         return crc
     }
 
@@ -420,18 +423,21 @@ private
         var results: [Crc32MaxTiles] u32
         while offset < length
         {
-            let tiles = Swag.min((length - offset) / Crc32TileBytes, Crc32MaxTiles)
+            let tiles  = Swag.min((length - offset) / Crc32TileBytes, Crc32MaxTiles)
             let source = bytes + offset
             parallel for |source, &results| tile in tiles
             {
                 results[tile] = foldClmul(0, source + tile * Crc32TileBytes, Crc32TileBytes)
             }
+
             for tile in tiles
             {
                 checksum = mergeTile(checksum, results[tile])
             }
+
             offset += tiles * Crc32TileBytes
         }
+
         return checksum
     }
 
@@ -441,17 +447,20 @@ private
         if length >= 8 * Crc32TileBytes and not Swag.jit() and Swag.workerCount() > 1
         {
             var complete = length & ~(Crc32TileBytes - 1)
-            let tail = length - complete
+            let tail     = length - complete
+
             // Keep at least one whole block in the serial remainder when it is nonempty.
             if tail != 0 and tail < 80
             {
                 complete -= Crc32TileBytes
             }
+
             let checksum = foldParallel(crcReg, buffer, complete)
             if complete == length
             {
                 return checksum
             }
+
             return foldClmul(checksum, buffer + complete, length - complete)
         }
 

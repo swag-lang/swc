@@ -212,9 +212,9 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 {
     let fontPath = getTestDataPath("segoeui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
-    const Pattern = "<svg width='1280' height='32'><text x='4' y='24' font-size='16' fill='white'>Intro % end</text></svg>"
+    const Pattern   = "<svg width='1280' height='32'><text x='4' y='24' font-size='16' fill='white'>Intro % end</text></svg>"
     const Malformed = "&#0; &#xD800; &#65534; &#x110000; &#x; &#xQ; &#65 &swag; &#X41; &"
-    const Escaped = "&amp;#0; &amp;#xD800; &amp;#65534; &amp;#x110000; &amp;#x; &amp;#xQ; &amp;#65 &amp;swag; &amp;#X41; &amp;"
+    const Escaped   = "&amp;#0; &amp;#xD800; &amp;#65534; &amp;#x110000; &amp;#x; &amp;#xQ; &amp;#65 &amp;swag; &amp;#X41; &amp;"
     let source   = Format.toString(Pattern, Malformed)
     let plain    = Format.toString(Pattern, Escaped)
     let drawing  = expect Svg.Drawing.parse(source, options)

@@ -1193,7 +1193,7 @@ std::pair<uint32_t, Runtime::TypeInfo*> TypeGen::allocateTypeInfoPayload(DataSeg
         case LayoutKind::Invalid:
         default:
         {
-            const auto res = storage.reserve<Runtime::TypeInfo>(DataSegmentAllocationKind::TypeMetadata);
+            const auto res   = storage.reserve<Runtime::TypeInfo>(DataSegmentAllocationKind::TypeMetadata);
             res.second->kind = kind;
             return res;
         }

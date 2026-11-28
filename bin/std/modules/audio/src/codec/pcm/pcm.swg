@@ -16,12 +16,13 @@ private const ALawSamples: [256] s16 = #run
     var result: [256] s16
     for index in result.count
     {
-        let code = cast(u32, index) ^ 0x55
-        let segment = (code >> 4) & 7
+        let code      = cast(u32, index) ^ 0x55
+        let segment   = (code >> 4) & 7
         let quantized = cast(s32, code & 15) << 4
         let magnitude = segment == 0 ? quantized + 8 : (quantized + 264) << (segment - 1)
         result[index] = cast(s16, code & 0x80 ? magnitude : -magnitude)
     }
+
     return result
 }
 
@@ -30,11 +31,12 @@ private const MuLawSamples: [256] s16 = #run
     var result: [256] s16
     for index in result.count
     {
-        let code = cast(u32, index) ^ 0xFF
-        let segment = (code >> 4) & 7
+        let code      = cast(u32, index) ^ 0xFF
+        let segment   = (code >> 4) & 7
         let magnitude = (((cast(s32, code & 15) << 3) + 132) << segment) - 132
         result[index] = cast(s16, code & 0x80 ? -magnitude : magnitude)
     }
+
     return result
 }
 

@@ -421,6 +421,60 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_DocExamplesNestTableOfContentsLists)
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_DocExamplesFilteredChildIsRoot)
+{
+    static constexpr std::string_view SOURCE = R"(/**
+## Example heading
+*/
+)";
+
+    ScopedDocTestDirectory directory("examples-filtered-child");
+    if (!directory.ready())
+        return Result::Error;
+
+    const fs::path modulePath = directory.root() / "module.swg";
+    const fs::path childPath  = directory.root() / "008_005_memory_and_atomic_intrinsics.swg";
+
+    CommandLine cmdLine;
+    cmdLine.command        = CommandKind::Doc;
+    cmdLine.name           = "compiler_doc_filtered_child_test";
+    cmdLine.docOutputDir   = directory.root();
+    cmdLine.moduleFilePath = modulePath;
+    cmdLine.modulePath     = directory.root();
+    cmdLine.files.insert(childPath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    FileSystem::IoErrorInfo moduleIoError;
+    SWC_RESULT(FileSystem::writeBinaryFile(modulePath, nullptr, 0, moduleIoError));
+
+    CompilerInstance compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, childPath, SOURCE);
+    Command::sema(compiler);
+
+    Runtime::BuildCfgGenDoc& genDoc = compiler.buildCfg().genDoc;
+    genDoc.kind                     = Runtime::BuildCfgDocKind::Examples;
+    genDoc.outputName               = runtimeString("examples-filtered-child");
+
+    TaskContext                  compilerCtx(compiler);
+    DocGenerator::GenerateResult generated;
+    SWC_RESULT(DocGenerator(compilerCtx).generate(generated));
+
+    std::string             content;
+    FileSystem::IoErrorInfo ioError;
+    SWC_RESULT(FileSystem::readTextFile(directory.root() / "examples-filtered-child.html", content, ioError));
+    const size_t tocItem = content.find("<li><a href=\"#_008_005_memory_and_atomic_intrinsics_swg\">");
+    if (tocItem == std::string::npos)
+        return Result::Error;
+
+    const size_t tocItemEnd = content.find("</li>", tocItem);
+    if (tocItemEnd == std::string::npos || content.substr(tocItem, tocItemEnd - tocItem).contains("<ul>"))
+        return Result::Error;
+
+    if (!content.contains("<h2 id=\"_008_005_memory_and_atomic_intrinsics_swg\">Memory and Atomic Intrinsics</h2>"))
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_DocRuntimeExcludesPrivateDeclarations)
 {
     const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", "DocRuntimeExcludesPrivateDeclarations");

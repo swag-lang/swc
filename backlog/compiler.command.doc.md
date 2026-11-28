@@ -69,17 +69,6 @@ not the discovery.
   remaining cost is left to compiler.build.119 and compiler.build.003.
 - Related: compiler.build.119, compiler.build.003
 
-### compiler.command.doc.009 — Filtering to a child reference page asserts while building the table of contents
-
-- Evidence: `swc.dm doc --workspace bin/reference --workspace-module language --file-filter
-  008_005_memory_and_atomic_intrinsics --num-cores 6` asserts `hasOpenItem` in
-  `DocGenerator.cpp:229`. `generateExamples` opens a nested list for the first selected
-  level-two file before any parent item exists. Generating the full language page succeeds.
-- Next: define table-of-contents handling for a filtered child without its chapter source and
-  cover the focused `doc` command at the command boundary.
-- Done when: an isolated child source generates valid HTML without an assertion or malformed
-  list nesting, and the complete reference keeps its chapter hierarchy.
-
 ### compiler.command.doc.010 — There is no serializable documentation model
 
 - Evidence: the pipeline collects `DocItem`/`DocOverload` ([DocTypes.h](../src/Doc/DocTypes.h))

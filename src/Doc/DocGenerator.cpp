@@ -194,6 +194,7 @@ namespace
 
         uint32_t currentLevel = 1;
         bool     hasOpenItem  = false;
+        Utf8     currentChapter;
         for (const SourceFile* file : moduleSourceFiles(ctx.compiler()))
         {
             Utf8 stem = file->path().stem().string();
@@ -208,7 +209,14 @@ namespace
                 stem[7] != '_')
                 continue;
 
-            const uint32_t level = stem.substr(4, 3) == "000" ? 1 : 2;
+            const uint32_t sourceLevel = stem.substr(4, 3) == "000" ? 1 : 2;
+            const Utf8     chapter     = stem.substr(0, 3);
+            if (sourceLevel == 1)
+                currentChapter = chapter;
+
+            // A filtered child may survive without its chapter source. Render
+            // that child as a root item instead of opening a missing parent list.
+            const uint32_t level = sourceLevel == 2 && currentChapter != chapter ? 1 : sourceLevel;
             if (currentLevel < level)
             {
                 SWC_ASSERT(hasOpenItem);

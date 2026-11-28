@@ -196,6 +196,18 @@ func isActive(state: NamedText)->bool
     }
 }
 
+enum NullableStringCase: string? { Absent = null, Ready = "ready", Other = "other" }
+
+func nullableStringCaseRank(state: NullableStringCase)->s32
+{
+    switch state
+    {
+    case .Absent: return 0
+    case .Ready:  return 1
+    default:      return 2
+    }
+}
+
 #test
 {
     var unnamedNumber: NonZeroState
@@ -210,4 +222,7 @@ func isActive(state: NamedText)->bool
     Swag.require(not isNamed(unnamedText))
     Swag.require(isEmpty(namedEmpty))
     Swag.require(isActive(NamedText.Active))
+    Swag.require(nullableStringCaseRank(NullableStringCase.Absent) == 0)
+    Swag.require(nullableStringCaseRank(NullableStringCase.Ready) == 1)
+    Swag.require(nullableStringCaseRank(NullableStringCase.Other) == 2)
 }

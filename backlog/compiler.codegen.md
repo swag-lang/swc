@@ -37,19 +37,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   module's wall time at 16 workers, without a measurable loss in WebP decoding speed.
 - Related: compiler.build.069
 
-### compiler.codegen.004 — A null-valued string enum case aborts code generation
-
-- Evidence: with `enum State: string? { Absent = null, Ready = "ready" }`, a runtime
-  `switch state` with `case .Absent` and an explicit `default` aborts in
-  `CodeGen::emitConstant`, which asserts `isStruct()` on the case constant.
-  The failure predates implicit enum exhaustiveness.
-- Next: reduce enum constant lowering for a nullable string to one source fixture. Trace
-  the null representation from the enum constant to case comparison and preserve its
-  storage type through lowering.
-- Done when: matching a null-valued enum case reaches code generation without an
-  assertion, and JIT and native tests exercise the declared case, a present value,
-  and the explicit fallback with the documented string comparison rules.
-
 ### compiler.codegen.005 — Keep hot SIMD values out of the frame
 
 - Evidence: `Video.H264.mcChroma`, `Hevc.Decoder.filterLumaEdge`, and `Hevc.Decoder.interpolateLuma` have had frame traffic in their hot loops. Previous measurements predate the split allocator and are no longer a current baseline.

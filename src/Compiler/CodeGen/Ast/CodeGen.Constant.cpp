@@ -639,7 +639,13 @@ namespace
             }
 
             case ConstantKind::EnumValue:
-                return emitConstantToPayload(codeGen, payload, cst.getEnumValue(), codeGen.cstMgr().get(cst.getEnumValue()), targetTypeRef);
+            {
+                TypeRef storageTypeRef = targetTypeRef;
+                if (storageTypeRef.isValid())
+                    storageTypeRef = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), storageTypeRef).typeRef();
+
+                return emitConstantToPayload(codeGen, payload, cst.getEnumValue(), codeGen.cstMgr().get(cst.getEnumValue()), storageTypeRef);
+            }
 
             case ConstantKind::Struct:
             {

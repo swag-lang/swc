@@ -52,6 +52,12 @@ func runLocalRecursion(value: s32)->s32
     return factorial(value)
 }
 
+func(Base: u64) runLocalGenericFunction()->u64
+{
+    func(InnerDelta: u64) inner()->u64 => Base + InnerDelta
+    return inner!{7}()
+}
+
 #test
 {
     Swag.require(runLocalDirectCall() == 42)
@@ -70,4 +76,9 @@ func runLocalRecursion(value: s32)->s32
 #test
 {
     Swag.require(runLocalRecursion(6) == 720)
+}
+
+#test
+{
+    Swag.require(runLocalGenericFunction!{9}() == 16)
 }

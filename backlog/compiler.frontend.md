@@ -77,14 +77,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   Closure capture initializers now resolve in the enclosing function context before entering the
   closure body; the regression passes in JIT and native execution with both DevMode and Release
   compilers. Binding `.layout` to a named local before capturing it avoids the original fault.
-- Reductions: a by-reference capture of a `let string` and an unqualified `.main` capture
-  initializer have standalone expected-diagnostic fixtures. Both report their intended error
-  under Linux DevMode and both Windows compilers. A standalone closure with both forms also
-  reports the `.main` diagnostic without a host exception.
-- Next: recover the original Swag Capture journey and reduce its by-reference `let String` plus
-  unqualified `.main` capture to explain the remaining host exception.
-- Done when: both failures are explained and regression coverage verifies the resulting source
-  diagnostics under both compiler executables.
+- Reductions: the by-reference capture of a `let string` remains an expected-diagnostic fixture.
+  Resolving closure capture initializers in the enclosing scope makes the former `.main` negative
+  case valid; it now runs as a positive native regression beside the generic `.value` capture.
+- Next: recover the original Swag Capture journey and reduce its by-reference `let String` capture
+  to explain the remaining host exception.
+- Done when: the remaining by-reference failure is explained and regression coverage verifies its
+  intended behavior under both compiler executables.
 
 ### compiler.frontend.006 — Verify runtime fault evidence across Windows run modes
 

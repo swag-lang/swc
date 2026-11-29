@@ -2965,7 +2965,7 @@ impl MainWnd
             with let picture = section.addPicture(name)
             {
                 .run   = func|main = me, index|() { main.openRecent(index) }
-                .paint = func|item = unwrap item|(painter, rect) { paintLensRecent(painter, rect, item.preview) }
+                .paint = func|preview = item.preview|(painter, rect) { paintLensRecent(painter, rect, preview) }
             }
         }
 

@@ -89,7 +89,6 @@ namespace
             addFolderEntry(entries, "Modules", cmdLine.workspacePath / "modules");
             addFolderEntry(entries, "Build outputs", WorkspaceLayout::workspaceOutputDirectory(cmdLine.workspacePath) / module);
             addFolderEntry(entries, "Intermediate files", WorkspaceLayout::workspaceWorkDirectory(cmdLine.workspacePath) / module);
-            addFolderEntry(entries, "Dependency copies", WorkspaceLayout::workspaceDependencyDirectory(cmdLine.workspacePath));
         }
         else if (!cmdLine.modulePath.empty())
         {

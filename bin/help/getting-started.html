@@ -69,7 +69,7 @@ swc run --workspace hello --workspace-module hello</span></div>
 <tbody>
 <tr><td><span class="code-inline">.output/</span></td><td>Native artifacts and exported module APIs, grouped by configuration</td></tr>
 <tr><td><span class="code-inline">.tmp/</span></td><td>Intermediate compiler and native-tool files</td></tr>
-<tr><td><span class="code-inline">.dep/</span></td><td>Materialized APIs and native artifacts for dependencies outside the workspace</td></tr>
+<tr><td>Global dependency cache</td><td>Immutable, content-addressed API and native artifacts shared by workspaces</td></tr>
 </tbody>
 </table>
 <p>Add another module without replacing the workspace:</p>

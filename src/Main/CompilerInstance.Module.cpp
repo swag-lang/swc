@@ -222,113 +222,6 @@ namespace
         return path == "." || path == "..";
     }
 
-    Utf8 describeStatAnswer(const std::string_view what, const std::error_code& ec)
-    {
-        return std::format("{} answered '{}' (code {})", what, FileSystem::normalizeSystemMessage(ec).c_str(), ec.value());
-    }
-
-    // Answers whether the mirror at `dstPath` has to be refreshed from `srcPath`, and fills
-    // `outReason` with the check that asked for the copy. The reason is kept because a copy can
-    // later prove needless — the replace in copyWorkspaceDependencyFile loses its race while the
-    // destination matches the source anyway — and by then these stats cannot be replayed.
-    bool shouldCopyWorkspaceDependencyFile(Utf8& outReason, const fs::path& srcPath, const fs::path& dstPath)
-    {
-        outReason.clear();
-
-        std::error_code ec;
-        const bool      dstExists = fs::exists(dstPath, ec);
-        if (ec)
-        {
-            outReason = describeStatAnswer("testing the destination presence", ec);
-            return true;
-        }
-
-        if (!dstExists)
-        {
-            outReason = "the destination does not exist";
-            return true;
-        }
-
-        ec.clear();
-        const bool dstRegular = fs::is_regular_file(dstPath, ec);
-        if (ec)
-        {
-            outReason = describeStatAnswer("testing the destination kind", ec);
-            return true;
-        }
-
-        if (!dstRegular)
-        {
-            outReason = "the destination is not a regular file";
-            return true;
-        }
-
-        ec.clear();
-        const uintmax_t srcSize = fs::file_size(srcPath, ec);
-        if (ec)
-        {
-            outReason = describeStatAnswer("reading the source size", ec);
-            return true;
-        }
-
-        ec.clear();
-        const uintmax_t dstSize = fs::file_size(dstPath, ec);
-        if (ec)
-        {
-            outReason = describeStatAnswer("reading the destination size", ec);
-            return true;
-        }
-
-        if (srcSize != dstSize)
-        {
-            outReason = std::format("sizes differ (source {}, destination {})", srcSize, dstSize);
-            return true;
-        }
-
-        ec.clear();
-        const auto srcTime = fs::last_write_time(srcPath, ec);
-        if (ec)
-        {
-            outReason = describeStatAnswer("reading the source time", ec);
-            return true;
-        }
-
-        ec.clear();
-        const auto dstTime = fs::last_write_time(dstPath, ec);
-        if (ec)
-        {
-            outReason = describeStatAnswer("reading the destination time", ec);
-            return true;
-        }
-
-        // Matching size and modification time is a strong, cheap signal that the file is unchanged
-        // (the sync copies preserve the source mtime, so an unchanged dependency reproduces it
-        // exactly). Reading both files in full just to byte-compare them on every run defeats the
-        // purpose of the timestamp check and dominated script-mode setup time, so trust it here.
-        if (srcTime == dstTime)
-            return false;
-
-        outReason = std::format("modification times differ (source {}, destination {})", srcTime.time_since_epoch().count(), dstTime.time_since_epoch().count());
-        return true;
-    }
-
-    Result ensureWorkspaceDependencyDirectory(TaskContext& ctx, std::unordered_set<fs::path>& ensuredDirs, const fs::path& dir)
-    {
-        if (dir.empty())
-            return Result::Continue;
-
-        const fs::path normalizedDir = dir.lexically_normal();
-        if (!ensuredDirs.insert(normalizedDir).second)
-            return Result::Continue;
-
-        std::error_code ec;
-        fs::create_directories(normalizedDir, ec);
-        if (ec)
-            return reportWorkspaceDependencySyncFailure(ctx, normalizedDir, FileSystem::normalizeSystemMessage(ec));
-
-        return Result::Continue;
-    }
-
     bool tryFindDependencyArtifactStem(Utf8& outStem, const fs::path& dir, std::string_view preferredStem, std::string_view extension, const bool caseSensitive)
     {
         outStem.clear();
@@ -414,174 +307,6 @@ namespace
     bool isWorkspaceDependencyTempPath(const fs::path& path)
     {
         return path.extension() == K_WORKSPACE_DEPENDENCY_TEMP_EXTENSION;
-    }
-
-    // Copies one dependency file so that the destination path never names a partial one.
-    //
-    // Two compilers can mirror the same dependency at the same time — two scripts sharing a set of
-    // imports share their mirror — and a reader of a half-written file has no way to tell. So the
-    // copy lands beside its destination under a name only this process uses, takes the source
-    // modification time there (it is what the next run compares), and is moved into place by a
-    // rename, which either happened or did not.
-    Result copyWorkspaceDependencyFile(TaskContext& ctx, const fs::path& srcPath, const fs::path& dstPath, const Utf8& copyReason)
-    {
-        fs::path tempPath = dstPath;
-        tempPath += std::format(".{}{}", Os::currentProcessId(), K_WORKSPACE_DEPENDENCY_TEMP_EXTENSION);
-
-        std::error_code ec;
-        fs::copy_file(srcPath, tempPath, fs::copy_options::overwrite_existing, ec);
-        if (ec)
-            return reportWorkspaceDependencySyncFailure(ctx, tempPath, FileSystem::normalizeSystemMessage(ec));
-
-        ec.clear();
-        const auto srcTime = fs::last_write_time(srcPath, ec);
-        if (!ec)
-        {
-            ec.clear();
-            fs::last_write_time(tempPath, srcTime, ec);
-        }
-
-        FileSystem::IoErrorInfo renameError;
-        if (!ec && FileSystem::renameOverFile(tempPath, dstPath, renameError) != Result::Continue)
-            ec = std::make_error_code(std::errc::permission_denied);
-
-        if (ec)
-        {
-            std::error_code removeEc;
-            fs::remove(tempPath, removeEc);
-
-            // The replace can lose a race it did not need to win. This process maps the previous
-            // copy for JIT execution while a background link still reads beside it, and the copy
-            // being installed may carry the very bytes the destination already holds. A mirror
-            // whose destination matches the source is correct however the rename fared, so only
-            // a real difference is worth an error.
-            Utf8 recheckReason;
-            if (!shouldCopyWorkspaceDependencyFile(recheckReason, srcPath, dstPath))
-            {
-                // The needless copy is harmless, but it is also the whole mystery: the compare
-                // had matched this very pair moments before it asked for the copy, and neither
-                // answer can be replayed post-mortem. So the trace is written now, where the
-                // race actually happened.
-                Logger::print(ctx, std::format("[sync] '{}' was mirrored while it already matched its source; the copy fired because {}; the replace answered '{}'\n", Utf8(dstPath).c_str(), copyReason.c_str(), FileSystem::normalizeSystemMessage(ec).c_str()));
-                return Result::Continue;
-            }
-
-            return reportWorkspaceDependencySyncFailure(ctx, dstPath, FileSystem::normalizeSystemMessage(ec));
-        }
-
-        return Result::Continue;
-    }
-
-    Result syncWorkspaceDependencyDirectory(TaskContext& ctx, const fs::path& srcDir, const fs::path& dstDir, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
-    {
-        if (srcDir.empty() || dstDir.empty())
-            return Result::Continue;
-
-        const fs::path normalizedSrcDir = FileSystem::normalizePath(srcDir);
-        const fs::path normalizedDstDir = FileSystem::normalizePath(dstDir);
-        if (FileSystem::pathEquals(normalizedSrcDir, normalizedDstDir))
-            return Result::Continue;
-
-        Utf8     because;
-        fs::path resolvedSrcDir = normalizedSrcDir;
-        if (FileSystem::resolveExistingFolder(resolvedSrcDir, because) != Result::Continue)
-            return reportWorkspaceDependencySyncFailure(ctx, resolvedSrcDir, because);
-
-        std::error_code              ec;
-        std::unordered_set<fs::path> ensuredDirs;
-        SWC_RESULT(ensureWorkspaceDependencyDirectory(ctx, ensuredDirs, normalizedDstDir));
-
-        for (fs::recursive_directory_iterator it(resolvedSrcDir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec))
-        {
-            if (ec)
-                return reportWorkspaceDependencySyncFailure(ctx, resolvedSrcDir, FileSystem::normalizeSystemMessage(ec));
-
-            const fs::path relativePath = it->path().lexically_relative(resolvedSrcDir);
-            if (relativePath.empty())
-                continue;
-            if (apiSnapshot && (ModuleApi::isPublishedFile(relativePath) || relativePath == ".swc-api-incomplete"))
-                continue;
-            if (isWorkspaceDependencyTempPath(it->path()) || FileSystem::isMovedAsidePath(it->path()))
-                continue;
-
-            fs::path dstPath = (normalizedDstDir / relativePath).lexically_normal();
-            ec.clear();
-            if (it->is_directory(ec))
-            {
-                SWC_RESULT(ensureWorkspaceDependencyDirectory(ctx, ensuredDirs, dstPath));
-                continue;
-            }
-
-            if (ec)
-                return reportWorkspaceDependencySyncFailure(ctx, it->path(), FileSystem::normalizeSystemMessage(ec));
-
-            ec.clear();
-            if (!it->is_regular_file(ec))
-            {
-                if (ec)
-                    return reportWorkspaceDependencySyncFailure(ctx, it->path(), FileSystem::normalizeSystemMessage(ec));
-                continue;
-            }
-
-            Utf8 copyReason;
-            if (!shouldCopyWorkspaceDependencyFile(copyReason, it->path(), dstPath))
-                continue;
-
-            const fs::path dstParent = dstPath.parent_path();
-            if (!dstParent.empty())
-                SWC_RESULT(ensureWorkspaceDependencyDirectory(ctx, ensuredDirs, dstParent));
-
-            SWC_RESULT(copyWorkspaceDependencyFile(ctx, it->path(), dstPath, copyReason));
-        }
-
-        std::vector<fs::path> stalePaths;
-        for (fs::recursive_directory_iterator it(normalizedDstDir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec))
-        {
-            if (ec)
-                return reportWorkspaceDependencySyncFailure(ctx, normalizedDstDir, FileSystem::normalizeSystemMessage(ec));
-
-            const fs::path relativePath = it->path().lexically_relative(normalizedDstDir);
-            if (relativePath.empty() || pathIsCurrentOrParentDirectory(relativePath))
-                continue;
-            if (isWorkspaceDependencyTempPath(it->path()))
-                continue;
-            if (FileSystem::isMovedAsidePath(it->path()))
-            {
-                // Removable once the compiler that mapped it has ended; left alone otherwise.
-                std::error_code removeEc;
-                fs::remove(it->path(), removeEc);
-                continue;
-            }
-            // The API publisher owns this marker until every copy and stale-file removal
-            // succeeds. Removing it here would make an interrupted mirror look complete.
-            if (relativePath == ".swc-api-incomplete")
-                continue;
-            if (apiSnapshot && ModuleApi::isPublishedFile(relativePath))
-                continue;
-
-            const fs::path srcPath = (resolvedSrcDir / relativePath).lexically_normal();
-            ec.clear();
-            if (!fs::exists(srcPath, ec))
-            {
-                if (ec)
-                    return reportWorkspaceDependencySyncFailure(ctx, srcPath, FileSystem::normalizeSystemMessage(ec));
-                stalePaths.push_back(it->path());
-            }
-        }
-
-        std::ranges::sort(stalePaths, std::ranges::greater{}, pathNativeLength);
-        stalePaths.erase(std::ranges::unique(stalePaths).begin(), stalePaths.end());
-        for (const fs::path& stalePath : stalePaths)
-        {
-            ec.clear();
-            fs::remove_all(stalePath, ec);
-            if (ec)
-                return reportWorkspaceDependencySyncFailure(ctx, stalePath, FileSystem::normalizeSystemMessage(ec));
-        }
-
-        if (apiSnapshot)
-            SWC_RESULT(ModuleApi::writeSnapshot(ctx, *apiSnapshot, normalizedSrcDir, normalizedDstDir));
-        return Result::Continue;
     }
 
     Utf8 dependencyConfigurationLabel(const CommandLine& cmdLine)
@@ -2057,9 +1782,8 @@ namespace
         return Result::Continue;
     }
 
-    // Native artifacts retain their size-and-time identity. Imported API bytes are already
-    // captured under publication access: include their digest so a restored timestamp cannot
-    // select an entry holding a different source generation.
+    // Cache identity describes the bytes and their paths, not where one workspace happened to
+    // build them or when it did so.
     bool tryCollectDependencyCacheSignature(Utf8& outSignature, const fs::path& srcDir, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
     {
         std::vector<Utf8> entries;
@@ -2070,22 +1794,20 @@ namespace
                 return false;
             if (apiSnapshot && (ModuleApi::isPublishedFile(it->path()) || it->path().filename() == ".swc-api-incomplete"))
                 continue;
+            if (isWorkspaceDependencyTempPath(it->path()) || FileSystem::isMovedAsidePath(it->path()))
+                continue;
 
             ec.clear();
             if (!it->is_regular_file(ec) || ec)
                 continue;
 
-            ec.clear();
-            const uintmax_t fileSize = it->file_size(ec);
-            if (ec)
+            std::vector<char> content;
+            FileSystem::IoErrorInfo ioError;
+            if (FileSystem::readBinaryFile(it->path(), content, ioError) != Result::Continue)
                 return false;
 
-            ec.clear();
-            const auto writeTime = it->last_write_time(ec);
-            if (ec)
-                return false;
-
-            entries.emplace_back(std::format("{}\t{}\t{}", Utf8(it->path().lexically_relative(srcDir)).c_str(), fileSize, writeTime.time_since_epoch().count()));
+            const auto digest = sha256(std::as_bytes(std::span{content.data(), content.size()}));
+            entries.emplace_back(std::format("{}\t{}\t{}", Utf8(it->path().lexically_relative(srcDir)).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
         }
 
         if (apiSnapshot)
@@ -2094,7 +1816,7 @@ namespace
             {
                 const std::string_view content = file.content->view();
                 const auto             digest  = sha256(std::span{reinterpret_cast<const std::byte*>(content.data()), content.size()});
-                entries.emplace_back(std::format("{}\t{}\t{}\t{}", Utf8(file.path.lexically_relative(srcDir)).c_str(), content.size(), file.writeTime.time_since_epoch().count(), Utf8Helper::toLowerHex(digest).c_str()));
+                entries.emplace_back(std::format("{}\t{}\t{}", Utf8(file.path.lexically_relative(srcDir)).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
             }
         }
 
@@ -2104,13 +1826,12 @@ namespace
         return true;
     }
 
-    fs::path dependencyCacheEntryDirectory(const fs::path& srcDir, const Utf8& signature)
+    fs::path dependencyCacheEntryDirectory(const fs::path& relativePath, const Utf8& signature)
     {
-        // The source path belongs in the name: two dependencies can hold the same bytes and still
-        // be different answers to where a module comes from, which is what a diagnostic naming the
-        // copy has to stay able to say.
-        Utf8 identity = "version=1\nsource=";
-        identity += Utf8(srcDir);
+        // Keep the module/configuration layout in the key while allowing identical builds from
+        // different workspace roots to share the same immutable entry.
+        Utf8 identity = "version=2\nrelative=";
+        identity += Utf8(relativePath);
         identity += '\n';
         identity += signature;
 
@@ -2190,6 +1911,8 @@ namespace
             if (relativePath.empty())
                 continue;
             if (apiSnapshot && (ModuleApi::isPublishedFile(relativePath) || relativePath == ".swc-api-incomplete"))
+                continue;
+            if (isWorkspaceDependencyTempPath(it->path()) || FileSystem::isMovedAsidePath(it->path()))
                 continue;
 
             const fs::path dstPath = (dstDir / relativePath).lexically_normal();
@@ -2283,7 +2006,7 @@ namespace
         if (!tryCollectDependencyCacheSignature(signature, srcDir, apiSnapshot))
             return reportWorkspaceDependencySyncFailure(ctx, srcDir, "cannot read what the dependency holds");
 
-        const fs::path  entryDir = dependencyCacheEntryDirectory(srcDir, signature);
+        const fs::path  entryDir = dependencyCacheEntryDirectory(relativePath, signature);
         std::error_code ec;
         if (!fs::is_directory(entryDir, ec))
             SWC_RESULT(publishDependencyCacheEntry(ctx, entryDir, srcDir, relativePath, apiSnapshot));
@@ -2304,8 +2027,6 @@ struct DependencyPlanBuilder
     Result resolveLinkAndSharedDirs(CompilerInstance::ResolvedDependencyPaths& outPaths, const fs::path& dependencyRoot, const CompilerInstance::ModuleSetupImport& importRequest) const;
     bool   mirrorsDependencies() const;
     Result mirrorDependencyDir(fs::path& ioDir, const fs::path& sourceDependencyRoot, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot = nullptr);
-    Result mirrorWorkspaceDependencyDir(fs::path& ioDir, const fs::path& sourceDependencyRoot, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot);
-    Result mirrorScriptDependencyDir(fs::path& ioDir, const fs::path& sourceDependencyRoot, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot);
     bool   tryResolveDependencyApiDir(CompilerInstance::ResolvedDependencyPaths& outPaths, Utf8& outBecause, const fs::path& dependencyRoot, const CompilerInstance::ModuleSetupImport& importRequest) const;
     Result resolveDependencyImportDir(CompilerInstance::ResolvedDependencyPaths& outPaths, const CompilerInstance::ModuleSetupImport& importRequest, const fs::path* preferredDependencyRoot);
     Result captureDependencyImportSnapshot(const fs::path& depsFile, CompilerInstance::ModuleSetupSnapshot& outSnapshot) const;
@@ -2330,9 +2051,7 @@ struct DependencyPlanBuilder
     CompilerInstance*                                                          compiler = nullptr;
     TaskContext*                                                               ctx      = nullptr;
     fs::path                                                                   workspaceOutputRoot;
-    fs::path                                                                   workspaceDependencyRoot;
-    std::unordered_set<Utf8>                                                   mirroredDependencyDirs;
-    std::unordered_map<Utf8, fs::path>                                         scriptDependencyEntries;
+    std::unordered_map<Utf8, fs::path>                                         dependencyCacheEntries;
     std::unordered_map<Utf8, size_t>                                           nodeIndices;
     std::unordered_map<Utf8, std::vector<CompilerInstance::ModuleSetupImport>> dependencyImportsCache;
 };
@@ -2377,7 +2096,6 @@ DependencyPlanBuilder::DependencyPlanBuilder(CompilerInstance& compilerInstance,
     if (!instance().cmdLine().workspacePath.empty())
     {
         workspaceOutputRoot     = FileSystem::normalizePath(WorkspaceLayout::workspaceOutputDirectory(instance().cmdLine().workspacePath));
-        workspaceDependencyRoot = FileSystem::normalizePath(WorkspaceLayout::workspaceDependencyDirectory(instance().cmdLine().workspacePath));
     }
 }
 
@@ -2610,69 +2328,24 @@ Result DependencyPlanBuilder::resolveLinkAndSharedDirs(CompilerInstance::Resolve
     return Result::Continue;
 }
 
-// Whether the compiler reads its dependencies from a copy instead of from where they were built.
-//
-// A workspace vendors them into a '.dep' directory it owns. A script has no directory of its own
-// and shares the content-addressed cache. Everything else reads them where they are: only these
-// two run a program whose libraries may be rebuilt underneath it by the very run that loaded them.
+// Workspace and script builds read external dependencies from immutable global cache entries.
 bool DependencyPlanBuilder::mirrorsDependencies() const
 {
-    return !workspaceDependencyRoot.empty() || instance().cmdLine().scriptMode;
+    return !instance().cmdLine().workspacePath.empty() || instance().cmdLine().scriptMode;
 }
 
 Result DependencyPlanBuilder::mirrorDependencyDir(fs::path& ioDir, const fs::path& sourceDependencyRoot, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
 {
     if (ioDir.empty())
         return Result::Continue;
-    if (!workspaceDependencyRoot.empty())
-        return mirrorWorkspaceDependencyDir(ioDir, sourceDependencyRoot, apiSnapshot);
-    return mirrorScriptDependencyDir(ioDir, sourceDependencyRoot, apiSnapshot);
-}
+    const fs::path normalizedSourceDir = FileSystem::normalizePath(ioDir);
 
-Result DependencyPlanBuilder::mirrorWorkspaceDependencyDir(fs::path& ioDir, const fs::path& sourceDependencyRoot, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
-{
-    const fs::path normalizedSourceDir  = FileSystem::normalizePath(ioDir);
-    const fs::path normalizedSourceRoot = FileSystem::normalizePath(sourceDependencyRoot);
-    if (FileSystem::pathEquals(normalizedSourceRoot, workspaceOutputRoot) || FileSystem::pathEquals(normalizedSourceRoot, workspaceDependencyRoot))
+    // Dependencies built in this workspace already belong to its output tree.
+    if (!workspaceOutputRoot.empty() && FileSystem::pathEquals(FileSystem::normalizePath(sourceDependencyRoot), workspaceOutputRoot))
     {
         ioDir = normalizedSourceDir;
         return Result::Continue;
     }
-
-    fs::path relativePath;
-    SWC_RESULT(resolveDependencyMirrorRelativePath(relativePath, taskCtx(), normalizedSourceDir, normalizedSourceRoot));
-
-    fs::path   destinationDir = (workspaceDependencyRoot / relativePath).lexically_normal();
-    const Utf8 mirrorKey      = std::format("{}|{}", Utf8(normalizedSourceDir).c_str(), Utf8(destinationDir).c_str());
-    if (mirroredDependencyDirs.insert(mirrorKey).second)
-    {
-        std::vector<ModuleApi::SourceSnapshot> capturedApi;
-        SWC_RESULT(captureMissingApiSnapshot(taskCtx(), apiSnapshot, capturedApi, normalizedSourceDir));
-
-        ModuleApi::DirectoryAccess publication;
-        Utf8                       because;
-        if (apiSnapshot)
-        {
-            std::error_code ec;
-            fs::create_directories(destinationDir, ec);
-            if (ec)
-                return reportWorkspaceDependencySyncFailure(taskCtx(), destinationDir, FileSystem::normalizeSystemMessage(ec));
-            if (publication.beginPublication(because, destinationDir) != Result::Continue)
-                return reportWorkspaceDependencySyncFailure(taskCtx(), destinationDir, because);
-        }
-
-        SWC_RESULT(syncWorkspaceDependencyDirectory(taskCtx(), normalizedSourceDir, destinationDir, apiSnapshot));
-        if (apiSnapshot && publication.completePublication(because) != Result::Continue)
-            return reportWorkspaceDependencySyncFailure(taskCtx(), destinationDir, because);
-    }
-
-    ioDir = std::move(destinationDir);
-    return Result::Continue;
-}
-
-Result DependencyPlanBuilder::mirrorScriptDependencyDir(fs::path& ioDir, const fs::path& sourceDependencyRoot, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
-{
-    const fs::path normalizedSourceDir = FileSystem::normalizePath(ioDir);
 
     // What already lives in the cache is never copied into it again.
     if (FileSystem::pathStartsWith(normalizedSourceDir, FileSystem::normalizePath(WorkspaceLayout::dependencyCacheRoot())))
@@ -2685,8 +2358,8 @@ Result DependencyPlanBuilder::mirrorScriptDependencyDir(fs::path& ioDir, const f
     // the link directory, a module two others import — and reading what it holds is the expensive
     // half of the answer.
     const auto entryKey = Utf8(normalizedSourceDir);
-    const auto it       = scriptDependencyEntries.find(entryKey);
-    if (it != scriptDependencyEntries.end())
+    const auto it       = dependencyCacheEntries.find(entryKey);
+    if (it != dependencyCacheEntries.end())
     {
         ioDir = it->second;
         return Result::Continue;
@@ -2700,7 +2373,7 @@ Result DependencyPlanBuilder::mirrorScriptDependencyDir(fs::path& ioDir, const f
 
     fs::path mirroredDir;
     SWC_RESULT(resolveDependencyCacheEntry(mirroredDir, taskCtx(), normalizedSourceDir, relativePath, apiSnapshot));
-    scriptDependencyEntries.emplace(entryKey, mirroredDir);
+    dependencyCacheEntries.emplace(entryKey, mirroredDir);
     ioDir = std::move(mirroredDir);
     return Result::Continue;
 }

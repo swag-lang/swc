@@ -1053,6 +1053,20 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_ScriptCacheDistinguishesEqualSizeAndTimestam
     if (firstPath == source || firstContent != API_SOURCE)
         return Result::Error;
 
+    ApiPublicationTestDirectory identicalDirectory("ScriptCacheIdenticalOtherRoot");
+    const fs::path              identicalSource = identicalDirectory.apiDirectory() / "value.swg";
+    const fs::path              identicalScript = identicalDirectory.path() / "consumer.swgs";
+    SWC_RESULT(CompilerTestFile::writeText(identicalSource, API_SOURCE));
+    SWC_RESULT(CompilerTestFile::writeText(identicalScript, "#import(\"dep\", location: \".\")\n#main {}\n"));
+    fs::path    identicalPath;
+    std::string identicalContent;
+    SWC_RESULT(loadScriptCachedApi(identicalPath, identicalContent, ctx, identicalScript));
+    if (identicalPath != firstPath || identicalContent != API_SOURCE)
+    {
+        std::println(stderr, "identical dependencies from different roots did not share a cache entry");
+        return Result::Error;
+    }
+
     constexpr std::string_view newContent = "#global public\nconst PublicationValue = 43\n";
     static_assert(newContent.size() == API_SOURCE.size());
     {
@@ -1329,10 +1343,20 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
     std::string output;
     SWC_RESULT(CompilerTestFile::writeText(testFile, "#global if #command == Swag.CompilerCommand.Test\n#test { Swag.print(\"CACHE_TEST_ONE\\n\") }\n"));
     SWC_RESULT(test(output));
+    if (fs::exists(directory.path() / ".dep"))
+    {
+        std::println(stderr, "workspace build created a .dep directory instead of using the global cache");
+        return Result::Error;
+    }
 
     SWC_RESULT(CompilerTestFile::writeText(testFile, "#global if #command == Swag.CompilerCommand.Test\n#test { Swag.print(\"CACHE_TEST_TWO\\n\") }\n"));
     output.clear();
     SWC_RESULT(test(output));
+    if (fs::exists(directory.path() / ".dep"))
+    {
+        std::println(stderr, "workspace build created a .dep directory instead of using the global cache");
+        return Result::Error;
+    }
     if (output.find("module up-to-date: provider") == std::string::npos || output.find("module up-to-date: consumer") == std::string::npos || output.find("CACHE_TEST_TWO") == std::string::npos || output.find("CACHE_TEST_ONE") != std::string::npos || output.find("build ok:") == std::string::npos)
     {
         std::println(stderr, "guarded test edit rebuilt production or missed the edited native test:\n{}", output);

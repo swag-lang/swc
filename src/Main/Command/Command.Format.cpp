@@ -111,8 +111,7 @@ namespace Command
             if (file->isRuntime())
                 continue;
 
-            // Generated caches (`.dep`, ...) hold compiler-produced sources
-            // that must never be reformatted.
+            // Generated caches hold compiler-produced sources that must never be reformatted.
             if (!isVisibleFormatPath(ctx.cmdLine(), file->path()))
                 continue;
 

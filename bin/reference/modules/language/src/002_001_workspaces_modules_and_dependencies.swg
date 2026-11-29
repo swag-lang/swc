@@ -77,14 +77,17 @@ question the others cannot:
 | Directory | Holds |
 |---|---|
 | '<workspace>/.output/<module>' | what building that module produced and what modules in the same workspace consume |
-| '<workspace>/.dep/<module>' | the copy the workspace consumes for a dependency imported from outside itself |
+| 'global dependency cache' | immutable, content-addressed copies of dependencies imported from outside the workspace |
 | beside the executable | the shared libraries a program still imports at run time |
 
 Modules in the same workspace compile and link directly against their producer's
-'.output' artifacts. The '.dep' copy exists only for external dependencies because
-compile-time execution loads a dependency's shared library and holds it open, and
-a held file cannot be replaced: reading an external workspace's original would
-stop a build that has to rewrite it.
+'.output' artifacts. External dependencies use the global content-addressed cache, so
+workspaces share a copy when its module layout and files are identical. The cache entry is
+published atomically and is never rewritten while a compiler may have it loaded.
+
+The cache keeps entries immutable because compile-time execution can hold a dependency's shared
+library open for the lifetime of the compiler process. A rebuilt module therefore publishes a new
+entry while existing compiler processes keep reading the previous one.
 */
 
 /**

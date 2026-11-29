@@ -79,7 +79,7 @@ Compilation owns three generated directories at the workspace root:
 |---|---|
 | `.output/` | Native artifacts and exported module APIs, grouped by configuration |
 | `.tmp/` | Intermediate compiler and native-tool files |
-| `.dep/` | Materialized APIs and native artifacts for dependencies outside the workspace |
+| Global dependency cache | Immutable, content-addressed API and native artifacts shared by workspaces |
 
 Add another module without replacing the workspace:
 

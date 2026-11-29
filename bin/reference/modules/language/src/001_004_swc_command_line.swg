@@ -148,10 +148,10 @@ so it still answers on a tree that no longer builds.
 
 | Option | Removes |
 |---|---|
-| '--workspace PATH' | The '.output', '.tmp', and '.dep' directories of that workspace |
-| '--workspace-module NAME' | That module's artifacts alone, keeping the '.dep' directory the workspace shares |
+| '--workspace PATH' | The '.output' and '.tmp' directories of that workspace |
+| '--workspace-module NAME' | That module's artifacts and intermediate files |
 | '--module PATH' | The '.output' directory under that module root, and '--out-dir' and '--work-dir' when they are set |
-| '--cache' | Every dependency copy a script filled outside a workspace |
+| '--cache' | The global dependency cache and machine-code cache |
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |
 
 ```text

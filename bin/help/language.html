@@ -498,10 +498,10 @@ swc format -mf &lt;workspace&gt;/modules/app --dry-run</span></div>
 <tr><th>Option</th><th>Removes</th></tr>
 </thead>
 <tbody>
-<tr><td>'--workspace PATH'</td><td>The <span class="code-inline">.output</span>, <span class="code-inline">.tmp</span>, and <span class="code-inline">.dep</span> directories of that workspace</td></tr>
-<tr><td>'--workspace-module NAME'</td><td>That module's artifacts alone, keeping the <span class="code-inline">.dep</span> directory the workspace shares</td></tr>
+<tr><td>'--workspace PATH'</td><td>The <span class="code-inline">.output</span> and <span class="code-inline">.tmp</span> directories of that workspace</td></tr>
+<tr><td>'--workspace-module NAME'</td><td>That module's artifacts and intermediate files</td></tr>
 <tr><td>'--module PATH'</td><td>The <span class="code-inline">.output</span> directory under that module root, and <span class="code-inline">--out-dir</span> and <span class="code-inline">--work-dir</span> when they are set</td></tr>
-<tr><td><span class="code-inline">--cache</span></td><td>Every dependency copy a script filled outside a workspace</td></tr>
+<tr><td><span class="code-inline">--cache</span></td><td>The global dependency cache and machine-code cache</td></tr>
 <tr><td>'--cache-days N'</td><td>With <span class="code-inline">--cache</span>, only the copies unused for at least N days</td></tr>
 </tbody>
 </table>
@@ -611,11 +611,12 @@ indent-style = spaces</span></div>
 </thead>
 <tbody>
 <tr><td><span class="code-inline">&lt;workspace&gt;/.output/&lt;module&gt;</span></td><td>what building that module produced and what modules in the same workspace consume</td></tr>
-<tr><td><span class="code-inline">&lt;workspace&gt;/.dep/&lt;module&gt;</span></td><td>the copy the workspace consumes for a dependency imported from outside itself</td></tr>
+<tr><td>'global dependency cache'</td><td>immutable, content-addressed copies of dependencies imported from outside the workspace</td></tr>
 <tr><td>beside the executable</td><td>the shared libraries a program still imports at run time</td></tr>
 </tbody>
 </table>
-<p>Modules in the same workspace compile and link directly against their producer's <span class="code-inline">.output</span> artifacts. The <span class="code-inline">.dep</span> copy exists only for external dependencies because compile-time execution loads a dependency's shared library and holds it open, and a held file cannot be replaced: reading an external workspace's original would stop a build that has to rewrite it.</p>
+<p>Modules in the same workspace compile and link directly against their producer's <span class="code-inline">.output</span> artifacts. External dependencies use the global content-addressed cache, so workspaces share a copy when its module layout and files are identical. The cache entry is published atomically and is never rewritten while a compiler may have it loaded.</p>
+<p>The cache keeps entries immutable because compile-time execution can hold a dependency's shared library open for the lifetime of the compiler process. A rebuilt module therefore publishes a new entry while existing compiler processes keep reading the previous one.</p>
 <h3 id="_002_001_workspaces_modules_and_dependencies_swg_How_a_Dependency_Is_Taken_In">How a Dependency Is Taken In</h3>
 <p>A module that builds a library publishes its code twice, from one compilation:</p>
 <table class="table-markdown">

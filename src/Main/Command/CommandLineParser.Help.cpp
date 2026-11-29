@@ -210,8 +210,8 @@ void CommandLineParser::printHelp(const TaskContext& ctx, const Utf8& command)
     if (command == "clean")
     {
         entries.clear();
-        addInfoEntry(entries, "--workspace", "Remove the .output, .tmp, and .dep directories of that workspace");
-        addInfoEntry(entries, "--workspace-module", "Restrict the removal to one module, keeping the .dep directory the workspace shares");
+        addInfoEntry(entries, "--workspace", "Remove the .output and .tmp directories of that workspace");
+        addInfoEntry(entries, "--workspace-module", "Restrict artifact and intermediate removal to one module");
         addInfoEntry(entries, "--module", "Remove the .output and .tmp directories under that module root, and --out-dir and --work-dir when they are set");
         addInfoEntry(entries, "--cache", "Remove dependency copies and binary compiler caches kept outside workspaces");
         addInfoEntry(entries, "--cache-days", "Keep the copies a run has used within that many days");

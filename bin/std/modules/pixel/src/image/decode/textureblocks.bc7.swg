@@ -149,6 +149,7 @@ private func decodeBc7Mode6(low, high: u64, output: [*] u32)
     store(output + 12, interpolateBc7(left, right, widenHigh(second8)))
 }
 
+#[Swag.NoInline]
 func decodeBc7Block(source: const [*] u8, pixels: *[16] u32)
 {
     var bits = Bc7Bits{loadAlphaBits(source), loadAlphaBits(source + 8)}

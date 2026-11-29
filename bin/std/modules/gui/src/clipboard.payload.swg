@@ -41,5 +41,6 @@ impl TypedPayload
         return result
     }
 
+    #[Swag.NoInline]
     mtd const matches(type: typeinfo?)->bool => not type or .crc == type.crc
 }

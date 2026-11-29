@@ -68,12 +68,12 @@ private func __linuxUnsigned(bytes: const [..] u8, offset: *u64)->(u64, bool)
         }
 
         let number = cast(u64, digit - 48)
-        if value > (Swag.U64.Max - number) / 10
+        if value > (Swag.U64.Max - number) / 10_u64
         {
             return (0, false)
         }
 
-        value    = value * 10 + number
+        value    = value * 10_u64 + number
         offset[] += 1
     }
 
@@ -116,7 +116,7 @@ func __hostWorkPressure()->Swag.WorkPressure
         {
             let ticksPerSecond    = cast(u64, frequency)
             let wholeSecondsTicks = cast(u64, process.seconds) * ticksPerSecond
-            let subsecondTicks    = cast(u64, process.nanoseconds) * ticksPerSecond / 1_000_000_000
+            let subsecondTicks    = cast(u64, process.nanoseconds) * ticksPerSecond / 1_000_000_000_u64
             result.processTicks = wholeSecondsTicks + subsecondTicks
             result.cpuValid     = true
         }

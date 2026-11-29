@@ -5,7 +5,7 @@
 using Math.Simd
 
 // AES-KW and AES-KWP integrity check size in bytes.
-public const AesKeyWrapIntegritySize = 8
+public const AesKeyWrapIntegritySize = 8_u64
 
 private const AesKeyWrapIv: [AesKeyWrapIntegritySize] u8 = [
     0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6]

@@ -45,7 +45,7 @@ impl ComplementaryMultiplyWithCarry4096
         }
 
         .index = (.index + 1) & 4095
-        let t = a * .state[.index] + .carry
+        let t = a * cast(u64, .state[.index]) + cast(u64, .carry)
         .carry = cast(u32, (t >> 32))
         var x = cast(u32, t) + .carry
         if x < .carry

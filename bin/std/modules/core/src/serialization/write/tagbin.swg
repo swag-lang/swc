@@ -9,7 +9,7 @@ using Swag, Core.Errors
 // This is the only supported TagBin generation. It deliberately differs from every
 // historical marker, so obsolete data stops at the header instead of being interpreted
 // with another layout.
-const TagBinVersion1 = 0xFAFAFAFC
+const TagBinVersion1 = 0xFAFAFAFC_u32
 
 // Header flags of a version 1 stream.
 //

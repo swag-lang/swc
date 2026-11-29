@@ -59,8 +59,8 @@ impl BackgroundBudget
             // Keep an eighth of physical/commit capacity free. One additional body needs
             // 256 MiB of headroom; this is admission guidance, not an allocation guarantee.
             const PerBodyBytes = 256_u64 * 1024 * 1024
-            let physicalReserve = sample.physicalBytes / 8
-            let commitReserve   = sample.commitBytes / 8
+            let physicalReserve = sample.physicalBytes / 8_u64
+            let commitReserve   = sample.commitBytes / 8_u64
             let physical        = sample.availableBytes > physicalReserve ? sample.availableBytes - physicalReserve : 0
             let commit          = sample.availableCommitBytes > commitReserve ? sample.availableCommitBytes - commitReserve : 0
             let headroom        = physical < commit ? physical : commit
@@ -86,9 +86,9 @@ impl BackgroundBudget
         }
 
         // Recover gradually; a single idle sample must not release the entire backlog at once.
-        if target > .limit + 2
+        if target > .limit + 2_u32
         {
-            target = .limit + 2
+            target = .limit + 2_u32
         }
 
         if target > workers and workers != 0

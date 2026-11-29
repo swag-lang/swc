@@ -483,7 +483,7 @@ Result AstBinaryLiteral::semaPreNode(Sema& sema) const
     }
 
     value.setUnsigned(true);
-    const auto val = ConstantValue::makeIntUnsized(ctx, value, TypeInfo::Sign::Unsigned);
+    const auto val = ConstantValue::makeIntUnsized(ctx, value, TypeInfo::Sign::Unknown);
     sema.setConstant(sema.curNodeRef(), sema.cstMgr().addConstant(ctx, val));
 
     return Result::SkipChildren;
@@ -523,7 +523,7 @@ Result AstHexaLiteral::semaPreNode(Sema& sema) const
     }
 
     value.setUnsigned(true);
-    const auto val = ConstantValue::makeIntUnsized(ctx, value, TypeInfo::Sign::Unsigned);
+    const auto val = ConstantValue::makeIntUnsized(ctx, value, TypeInfo::Sign::Unknown);
     sema.setConstant(sema.curNodeRef(), sema.cstMgr().addConstant(ctx, val));
 
     return Result::SkipChildren;

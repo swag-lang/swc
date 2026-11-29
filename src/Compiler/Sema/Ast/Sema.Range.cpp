@@ -83,7 +83,7 @@ Result AstRangeExpr::semaPostNode(Sema& sema)
 
     if (nodeDownView.typeRef().isValid() && nodeUpView.typeRef().isValid() && !isEnumRangeBound(sema, nodeDownView))
     {
-        SWC_RESULT(Cast::castPromote(sema, nodeDownView, nodeUpView, CastKind::Implicit));
+        SWC_RESULT(Cast::castPromote(sema, nodeDownView, nodeUpView, CastKind::Implicit, nodeExprDownRef, nodeExprUpRef));
         typeRef = nodeDownView.typeRef();
     }
 

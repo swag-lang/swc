@@ -513,7 +513,7 @@ private func(Seal: bool) chacha20XorBatches(key, nonce: const [..] u8, counter: 
 
                 for block in 1 to 3
                 {
-                    let offset = (block - 1) * ChaCha20BlockSize + group * RowSize
+                    let offset = cast(u64, block - 1) * ChaCha20BlockSize + cast(u64, group) * RowSize
                     if offset < payloadSize
                     {
                         let remaining = payloadSize - offset

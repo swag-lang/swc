@@ -222,13 +222,13 @@ impl IAllocator for ScratchAllocator
         let requestAlignment = request.alignment != 0 ? request.alignment : cast(u32, #sizeof(*void))
         let alignment        = Swag.max(requestAlignment, headerAlignment)
         let overhead         = #sizeof(LeakHeader) + alignment - 1
-        if request.size > Swag.U64.Max - overhead
+        if request.size > Swag.U64.Max - cast(u64, overhead)
         {
             request.address = null
             return
         }
 
-        let totalSize  = request.size + overhead
+        let totalSize  = request.size + cast(u64, overhead)
         let allocation = cast([*] u8?, .alloc(totalSize, alignment))
         if not allocation
         {

@@ -78,7 +78,7 @@ func compactMutationFor(text: string)->u64
 
         for span.num
         {
-            total      += blockIndex * span.what
+            total      += blockIndex * cast(u64, span.what)
             blockIndex += 1
         }
     }
@@ -156,7 +156,7 @@ func compactMutationWhile(text: string)->u64
 
         for span.num
         {
-            total      += blockIndex * span.what
+            total      += blockIndex * cast(u64, span.what)
             blockIndex += 1
         }
     }

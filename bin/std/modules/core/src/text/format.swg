@@ -26,7 +26,7 @@ func checkFormat(fct: string, fmt: string, values: ...)
 func countPercent(fmt: string)->u32
 {
     var placeholderCount = 0_u32
-    for var byteIndex = 0; byteIndex < fmt.count; byteIndex += 1
+    for var byteIndex = 0_u64; byteIndex < fmt.count; byteIndex += 1_u64
     {
         if fmt[byteIndex] != '%'_u8
         {

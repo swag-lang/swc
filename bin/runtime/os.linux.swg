@@ -86,7 +86,7 @@ func __hostMonotonicTicks()->u64
 {
     var value: __LinuxRT.Timespec
     discard __LinuxRT.clock_gettime(__LinuxRT.ClockMonotonic, &value)
-    return cast(u64, value.seconds) * 1_000_000_000 + cast(u64, value.nanoseconds)
+    return cast(u64, value.seconds) * 1_000_000_000_u64 + cast(u64, value.nanoseconds)
 }
 
 func __hostMonotonicFrequency()->u64 => 1_000_000_000
@@ -181,7 +181,7 @@ func __hostTryLockShared(lock: *(*void?))->bool
             return false
         }
 
-        let previous = Swag.atomicCompareExchange(state, observed, observed + 1)
+        let previous = Swag.atomicCompareExchange(state, observed, observed + 1_u32)
         if previous == observed
         {
             return true
@@ -245,7 +245,7 @@ func __hostConditionWait(condition: *(*void?), lock: *(*void?), milliseconds: u3
     let sequence = cast(*u32, condition)
     let observed = Swag.atomicLoad(sequence)
     let finite   = milliseconds != Swag.InfiniteWait
-    let deadline = finite ? __hostMonotonicTicks() + cast(u64, milliseconds) * 1_000_000 : 0_u64
+    let deadline = finite ? __hostMonotonicTicks() + cast(u64, milliseconds) * 1_000_000_u64 : 0_u64
     __hostUnlockExclusive(lock)
     defer __hostLockExclusive(lock)
 

@@ -295,11 +295,12 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
         Swag.require(Crypto.constantTimeEqual(tag, expected[tail]))
 
         // Feed a partial block before a call that spans several blocks and another tail.
-        for split in 0 to Crypto.Poly1305BlockSize
+        for split in 0_u64 to Crypto.Poly1305BlockSize
         {
-            var mac = expect Crypto.Poly1305.create(key)
-            mac.update(message[until split])
-            mac.update(message[split until message.count])
+            let splitIndex = cast(u64, split)
+            var mac        = expect Crypto.Poly1305.create(key)
+            mac.update(message[until splitIndex])
+            mac.update(message[splitIndex until message.count])
             let streamed = mac.finalize()
             Swag.require(Crypto.constantTimeEqual(streamed, expected[tail]))
         }

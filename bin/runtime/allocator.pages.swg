@@ -353,7 +353,7 @@ impl AllocatorPage
         var inverse = odd
         for 5
         {
-            inverse *= 2 - odd * inverse
+            inverse *= 2_u32 - odd * inverse
         }
 
         .blockInv = inverse
@@ -449,7 +449,7 @@ impl AllocatorPage
         }
 
         let needed = .carved + cast(u64, .blockSize)
-        let target = Swag.min(pageEnd, (needed + AllocatorPageSize - 1) & ~(AllocatorPageSize - 1))
+        let target = Swag.min(pageEnd, (needed + AllocatorPageSize - 1_u64) & ~(AllocatorPageSize - 1_u64))
         if not allocatorOsCommit(current, target - current)
         {
             return false
@@ -900,7 +900,7 @@ impl AllocatorSegment
 // Charges 'size' bytes to the idle budget, or reports that the budget has no room for them.
 func allocatorReserveIdle(size: u64)->bool
 {
-    let budget  = Swag.max(atomicGet(&g_AllocatorCommittedBytes) / 4, AllocatorIdleMinBytes)
+    let budget  = Swag.max(atomicGet(&g_AllocatorCommittedBytes) / 4_u64, AllocatorIdleMinBytes)
     var current = atomicGet(&g_AllocatorIdleBytes)
     while true
     {
@@ -939,7 +939,7 @@ private func allocatorAddArena()->bool
 
     let arena = &g_AllocatorArenas[g_AllocatorArenaCount]
     arena.reserveBase = reserved
-    arena.base        = (cast(u64, reserved) + AllocatorSegmentSize - 1) & ~(AllocatorSegmentSize - 1)
+    arena.base        = (cast(u64, reserved) + AllocatorSegmentSize - 1_u64) & ~(AllocatorSegmentSize - 1_u64)
     arena.usedSize    = 0
 
     // Publish the arena only once its bounds are readable, so a concurrent lookup never sees a

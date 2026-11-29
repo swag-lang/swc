@@ -207,8 +207,8 @@ func __hostTestInstallHardwareFilter()->*void
     linuxTestFilter = LinuxTestFilter{}
     const Page = 4096_u64
     let recommended = __LinuxRT.sysconf(250)     // _SC_SIGSTKSZ includes extended CPU-state storage.
-    let usable      = (Swag.max(65536_u64, recommended > 0 ? cast(u64, recommended) : 0) + Page - 1) & ~(Page - 1)
-    let size        = usable + 2 * Page
+    let usable      = (Swag.max(65536_u64, recommended > 0 ? cast(u64, recommended) : 0) + Page - 1_u64) & ~(Page - 1_u64)
+    let size        = usable + 2_u64 * Page
     let mapping     = __LinuxRT.mmap(null, size, 0, __LinuxRT.MapPrivateAnonymous, -1, 0)
     if cast(s64, mapping) == -1
     {
@@ -245,7 +245,7 @@ func __hostTestInstallHardwareFilter()->*void
 
         var action = linuxTestFilter.previous[index]
         action.handler = cast(*void, &__linuxTestSignal)
-        action.flags   = LinuxSignalInfo | LinuxSignalOnStack | (action.flags & 0x50000000)     // NODEFER, RESTART
+        action.flags   = LinuxSignalInfo | LinuxSignalOnStack | (action.flags & 0x50000000_u32)     // NODEFER, RESTART
         if __LinuxRT.sigaction(LinuxFaultSignals[index], &action, null) != 0
         {
             __hostTestRestoreHardwareFilter(token)
@@ -263,7 +263,7 @@ func __hostTestInstallHardwareFilter()->*void
 // entire storage while the captured frame is live; no C++ frame is crossed by native recovery.
 const HostResumeStorageSize = 200 + 7
 
-private func __linuxResumeStorage(storage: *u8)->*void => cast(*void, (cast(u64, storage) + 7) & ~7_u64)
+private func __linuxResumeStorage(storage: *u8)->*void => cast(*void, (cast(u64, storage) + 7_u64) & ~7_u64)
 
 #[Swag.Optimize(false)]
 func __hostCatchCall(storage: *u8, resumed: *bool, fn: func||())

@@ -84,7 +84,7 @@ struct Cast
 
     static Result cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind castKind, CastFlags castFlags = CastFlagsE::Zero, const CastCallSite* callSite = nullptr);
     static Result castIfNeeded(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind castKind, CastFlags castFlags = CastFlagsE::Zero, const CastCallSite* callSite = nullptr);
-    static Result castPromote(Sema& sema, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView, CastKind castKind = CastKind::Promotion);
+    static Result castPromote(Sema& sema, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView, CastKind castKind = CastKind::Promotion, AstNodeRef leftSourceRef = AstNodeRef::invalid(), AstNodeRef rightSourceRef = AstNodeRef::invalid());
 
     static Result              emitCastFailure(Sema& sema, const CastFailure& f);
     static DiagnosticArguments callSiteErrorArguments(const TaskContext& ctx, const CastCallSite& callSite);

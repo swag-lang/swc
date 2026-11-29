@@ -876,7 +876,7 @@ namespace
                                          (scalarReferencePayloadType(sema, nodeLeftView) ||
                                           scalarReferencePayloadType(sema, nodeRightView));
         if (!readScalarReference)
-            SWC_RESULT(Cast::castPromote(sema, nodeLeftView, nodeRightView, CastKind::Promotion));
+            SWC_RESULT(Cast::castPromote(sema, nodeLeftView, nodeRightView, CastKind::Promotion, node.nodeLeftRef, node.nodeRightRef));
 
         if (orderedCompare && nodeLeftView.typeRef() == nodeRightView.typeRef())
         {

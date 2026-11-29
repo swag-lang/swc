@@ -127,6 +127,7 @@ public:
     TypeRef unwrapNonStrictAlias(TypeRef typeRef) const;
 
     TypeRef         promote(TypeRef lhs, TypeRef rhs, bool force32BitInts) const;
+    bool            hasCommonIntegerType(TypeRef lhs, TypeRef rhs) const;
     static uint32_t chooseConcreteScalarWidth(uint32_t minRequiredBits, bool& overflow);
 
     // Strip aliases while preserving enum wrappers and invalid references.

@@ -245,7 +245,13 @@ namespace
             {
                 TypeInfo::Sign sign = typeInfo.isIntUnsized() ? typeInfo.payloadIntSign() : cstType.payloadIntSign();
                 if (sign == TypeInfo::Sign::Unknown)
-                    sign = TypeInfo::Sign::Signed;
+                {
+                    ApsInt signedValue = cst.getIntLike();
+                    signedValue.setSigned(true);
+                    bool overflow = false;
+                    TypeManager::chooseConcreteScalarWidth(signedValue.minBits(), overflow);
+                    sign = overflow ? TypeInfo::Sign::Unsigned : TypeInfo::Sign::Signed;
+                }
 
                 bool           overflow = false;
                 const uint32_t destBits = TypeManager::chooseConcreteScalarWidth(cst.getIntLike().minBits(), overflow);

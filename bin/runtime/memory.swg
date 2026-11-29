@@ -92,7 +92,7 @@ func memset(dst: [*] void, value: u8, size: u64)
     let target = cast([*] u8, dst)
     var offset = 0_u64
 
-    let word   = cast(u64, value) * 0x0101_0101_0101_0101
+    let word   = cast(u64, value) * 0x0101_0101_0101_0101_u64
     let vector = Swag.vecSplat(word)
     while size - offset >= 4 * MemoryVectorSize
     {

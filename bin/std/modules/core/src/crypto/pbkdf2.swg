@@ -155,9 +155,9 @@ private func(DigestSize: u64) repeatPbkdf2Sha2(inner, outer: const *[8] u32, fir
         return
     }
 
-    const ShaBlockSize = 64
+    const ShaBlockSize = 64_u64
     const DigestWords  = DigestSize / #sizeof(u32)
-    const FinalLength  = (ShaBlockSize + DigestSize) * 8
+    const FinalLength  = (ShaBlockSize + DigestSize) * 8_u64
 
     var block: [ShaBlockSize] u8
     defer secureClear(block)
@@ -200,7 +200,7 @@ private func(DigestSize: u64, Accumulate: bool) pbkdf2Sha512Encode(words: const 
 // Both SHA-384 and SHA-512 fit their repeated HMAC digest in one final block.
 private func(DigestSize: u64) repeatPbkdf2Sha512(inner, outer: const *[8] u64, first: const *[DigestSize] u8, result: *[DigestSize] u8, rounds: u32)
 {
-    const FinalLength = (Hash.Sha512BlockSize + DigestSize) * 8
+    const FinalLength = (cast(u64, Hash.Sha512BlockSize) + DigestSize) * 8_u64
     var block: [Hash.Sha512BlockSize] u8
     defer secureClear(block)
     Swag.memcpy(block.buffer, first[].buffer, DigestSize)

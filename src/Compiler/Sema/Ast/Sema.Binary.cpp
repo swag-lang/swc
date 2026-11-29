@@ -148,7 +148,7 @@ namespace
         // A concrete shift operates and folds at the left operand's exact width.
         // Unsized operands retain the usual constant-promotion path.
         const bool isShift               = op == TokenId::SymLowerLower || op == TokenId::SymGreaterGreater;
-        const bool preserveShiftLeftType = isShift && leftType.isInt() && !leftType.isIntUnsized();
+        const bool preserveShiftLeftType = isShift && leftType.isIntLike() && !leftType.isIntUnsized();
         if (!keepEnumRes && !hasAliasOperand && !preserveShiftLeftType)
         {
             if (!leftType.isScalarNumeric() || !rightType.isScalarNumeric())
@@ -202,11 +202,11 @@ namespace
                 val1.setSigned(true);
                 val2.setSigned(true);
             }
-            else if (isShift && storageType.isInt())
+            else if (isShift && storageType.isIntLike() && !storageType.isIntUnsized())
             {
                 // Shift direction and result width belong to the left operand;
                 // the count keeps its independent width and signedness.
-                val1.setSigned(storageType.payloadIntSign() == TypeInfo::Sign::Signed);
+                val1.setSigned(!storageType.isIntLikeUnsigned());
             }
 
             Math::FoldBinaryOp foldOp;
@@ -221,7 +221,7 @@ namespace
 
             // A sized value shifts by an amount below its width only; an unsized constant has
             // no width to exceed.
-            if (isShift && storageType.isInt() && !storageType.isIntUnsized())
+            if (isShift && storageType.isIntLike() && !storageType.isIntUnsized())
                 foldOptions.shiftBitWidth = storageType.payloadIntLikeBits();
 
             ApsInt           foldedValue;
@@ -471,7 +471,7 @@ namespace
                      op != TokenId::SymGreaterGreater &&
                      op != TokenId::SymLowerLower)
             {
-                SWC_RESULT(Cast::castPromote(sema, nodeLeftView, nodeRightView, CastKind::Promotion));
+                SWC_RESULT(Cast::castPromote(sema, nodeLeftView, nodeRightView, CastKind::Promotion, node.nodeLeftRef, node.nodeRightRef));
                 resultTypeRef = nodeLeftView.typeRef();
             }
             else

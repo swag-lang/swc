@@ -98,7 +98,7 @@ impl Array
     #[Inline]
     mtd const opIndexPtr(index: u64)->const *T
     {
-        Debug.safetyBoundCheck(index < .count, "index out of range")
+        Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
         return unwrap .buffer + index
     }
 
@@ -115,7 +115,7 @@ impl Array
     mtd opIndexSet(index: u64, value: T)
         where Reflection.canCopy(T)
     {
-        Debug.safetyBoundCheck(index < .count, "index out of range")
+        Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
         .buffer![index] = value
     }
 
@@ -677,7 +677,7 @@ impl Array
 
         #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = 0; idx < sourceCount; idx += 1
+            for var idx = 0_u64; idx < sourceCount; idx += 1_u64
             {
                 buffer[index + idx] = #nodrop values[idx]
             }
@@ -731,7 +731,7 @@ impl Array
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = 0; idx < sourceCount; idx += 1
+            for var idx = 0_u64; idx < sourceCount; idx += 1_u64
             {
                 buffer[index + idx] = #nodrop #move values[idx]
             }

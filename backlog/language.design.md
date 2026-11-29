@@ -94,7 +94,6 @@ in its module backlog; a general request for better names is not a missing langu
   arrays, and custom iterators rather than extrapolating from three small literals.
 - Done when: a measured policy decision retains or changes these rules and compiler and
   reference tests cover each selected boundary.
-- Related: language.design.046.
 
 ### language.design.029 — '.buffer' answers a non-null pointer for a payload that can be absent
 
@@ -167,85 +166,6 @@ with exactly one language and keeps deliberately.
   sources, and pointer-valued payloads before choosing syntax.
 - Done when: the binding type and mutation rules are explicit in the reference and JIT/native tests,
   and the example can compare a scalar without an unexplained dereference.
-
-### language.design.046 — Mixing a signed and an unsigned operand of the same width converts the signed one
-
-- Evidence: when two integer operands have the same width and differ in signedness, "the
-  unsigned type wins"
-  ([003_006_operators.swg](../bin/reference/modules/language/src/003_006_operators.swg)).
-  Because Swag deliberately does *not* promote 8- and 16-bit operands to 32 bits the way C does,
-  that rule has no wider type to escape into: `s8 + u8` is computed in `u8`, so a negative
-  signed operand first converts to an unsigned value before addition. The expression includes a guarded
-  conversion, and the guard is a `release`-time no-op.
-- Evidence: a constant `-1's8 + 1'u8` is rejected at compile time ("cannot cast '-1' to 'u8' …
-  value is negative, but the target type is unsigned"). The same expression through runtime
-  variables panics in `devmode`. A runtime `s8` value of −2 plus a `u8` value of 1 instead
-  yields 255 in `release`, where the conversion guard is off.
-- Elsewhere: Go requires explicit conversions between distinct numeric types in expressions
-  ([Go numeric types](https://go.dev/ref/spec#Numeric_types)). This is one alternative to Swag
-  choosing a common integer type.
-- Proposed contract: Choose a common numeric type only when it can represent both runtime operand domains.
-  For example, s8/u8 could widen to s16; s64/u64 needs an explicit policy because no ordinary
-  integer covers both. Comparison need not share arithmetic lowering, but must compare mathematical
-  values rather than reinterpret a negative operand as unsigned. Constant adaptation is separate
-  from runtime promotion. This is not a request to add existing explicit casts.
-- Next: Compare lossless common-type promotion with rejection of all mixed signedness on actual
-  bin/ callers. Cover arithmetic, ordering, bitwise operators and compound assignment separately;
-  specify the destination check for compound assignment. Coordinate literal defaulting with
-  language.design.047 and language.design.022.
-- Done when: one promotion/comparison table is selected and tested at constant, JIT, guarded native
-  and release boundaries, without configuration-dependent changes to signedness meaning.
-
-### language.design.047 — The base a number is written in decides its signedness
-
-- Evidence: a decimal literal is an unsized constant of *unknown* sign, and a hexadecimal or
-  binary one is an unsized constant of *unsigned* sign. Both adapt to an imposed type, so the
-  difference is invisible wherever the target is written down — and it becomes the constant's real
-  type the moment nobody writes one. `const Mask = 0xF0` is a `u32`, `const Mask = 240` is an `s32`,
-  and from there the difference travels into every expression the constant enters, where language.design.046's
-  "the unsigned type wins" rule applies it to the other operand. The reference documents the
-  defaulting ("hexadecimal or binary literals default to type `u32`"
-  ([003_002_number_literals.swg](../bin/reference/modules/language/src/003_002_number_literals.swg)))
-  alongside the signed decimal default. The remaining question is whether that deliberate
-  base-dependent default should change.
-- Evidence: `Sema.Literal.cpp` builds a decimal literal with `TypeInfo::Sign::Unknown`
-  ([Sema.Literal.cpp](../src/Compiler/Sema/Ast/Sema.Literal.cpp)) and a hex or binary one
-  with `Sign::Unsigned`
-  ([Sema.Literal.cpp](../src/Compiler/Sema/Ast/Sema.Literal.cpp),
-  [Sema.Literal.cpp](../src/Compiler/Sema/Ast/Sema.Literal.cpp)). A historical isolated probe,
-  `swc test -d <dir>`, prints two types for one value:
-
-  ```swag
-  const Mask    = 0xF0
-  const DecMask = 240
-  var value: s32 = 0x7F
-  Swag.print(#nameof(#typeof(value & Mask)))       // u32
-  Swag.print(#nameof(#typeof(value & DecMask)))    // s32
-  ```
-
-  A `let bound = 0xF0` behaves like the `const`. The boundary is worth stating exactly, because it
-  is what makes the rule hard to see: a *bare* literal still adapts, so `x | 0b0001` on an `s32`
-  compiles and yields `s32`. The signedness only survives once the literal has been named — a
-  `const`, or a `let` with no annotation — and from then on it is the constant's type, not a
-  literal's default. The reference's operators page writes `x = x | cast(s32, 0b0001)`
-  ([003_006_operators.swg](../bin/reference/modules/language/src/003_006_operators.swg))
-  where the plain form compiles, which is some evidence that the boundary is not obvious even to the
-  page documenting the operators.
-- Elsewhere: Go integer literals remain untyped constants until context or defaulting supplies a type
-  ([Go constants](https://go.dev/ref/spec#Constants)). The spelling base does not choose an
-  unsigned default for a small hexadecimal value.
-- Proposed contract: Equal integer values should infer the same unsuffixed type regardless of decimal,
-  hex or binary spelling. Contextual adaptation already exists; keep it. Explicit signed/unsigned
-  suffixes remain the way to request a representation. Name binding must not preserve a hidden
-  base-dependent signedness that the same bare literal would lose.
-- Next: Prototype Sign::Unknown for hex/binary constants and compare current bin/ inferred
-  declarations and overload choices. Specify the default width and behavior above the signed
-  maximum, including bit masks and enum values. Coordinate with language.design.046 so changing
-  the default does not merely move a surprising promotion to a different boundary.
-- Done when: equal unsuffixed values share a base-independent default policy, explicit suffixes stay
-  stable, and named constants, bare contextual literals, masks and boundary values are tested.
-- Related: [language.design.046](language.design.md#compilerai005--mixing-a-signed-and-an-unsigned-operand-of-the-same-width-converts-the-signed-one)
-  is what turns the difference into arithmetic.
 
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 

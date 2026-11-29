@@ -124,7 +124,7 @@ const EXPORTED_ADD_TYPE    = assume cast(const *Swag.TypeInfoFunc?, EXPORTED_ADD
 const EXPORTED_SCALED_TYPE = assume cast(const *Swag.TypeInfoFunc?, EXPORTED_SCALED_INFO.pointedType)
 const EXPORTED_SCORE_TYPE  = assume cast(const *Swag.TypeInfoFunc?, EXPORTED_SCORE_INFO.pointedType)
 
-func hasExpectedMethodReflection(type: typeinfo, expectedCount: s32, expectedName: string)->bool
+func hasExpectedMethodReflection(type: typeinfo, expectedCount: u64, expectedName: string)->bool
 {
     let info = assume cast(const *Swag.TypeInfoStruct, type)
     if info.methods.count != expectedCount

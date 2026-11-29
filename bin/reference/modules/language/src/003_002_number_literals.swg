@@ -38,41 +38,43 @@ readability. Separators do not affect the numeric value.
 /**
 # Default Integer Types
 
-In Swag, hexadecimal or binary literals default to type 'u32' if the value fits
-within 32 bits. If the literal exceeds 32 bits, it is automatically inferred as 'u64'.
-Decimal literals prefer a signed integer type when no surrounding type is imposed.
+Without a suffix or an imposed type, an integer literal uses the same default type
+regardless of whether it is written in decimal, hexadecimal, or binary. Values that fit
+in 's32' use 's32'; larger values through 's64' use 's64'; values that do not fit in
+'s64' use 'u64' when they fit there. A value outside 'u64' is rejected.
 
-A bare literal can still adapt to the type required by its context. Once a 'const' or
-'let' declaration infers its type, using that name uses the inferred type: an unsigned
-hexadecimal constant can therefore change the common type of a later arithmetic or bitwise
-expression, even when a decimal constant with the same value would not.
+A bare literal can still adapt to the type required by its context. A 'const' or 'let'
+name has the type inferred by its declaration. Compile-time integer constants can adapt
+to an expression's peer type when their value fits. Add a suffix when a specific signed
+or unsigned representation matters.
 */
 #test
 {
-    const a = 0xFF     // Fits in 32 bits → inferred as 'u32'
-    #assert(#typeof(a) == u32)
+    const a = 0xFF
+    const b = 255
+    const c = 0b11111111
+    #assert(#typeof(a) == s32)
+    #assert(#typeof(b) == s32)
+    #assert(#typeof(c) == s32)
 
-    const b = 0xF_FFFFF_FFFFFF     // Exceeds 32 bits → inferred as 'u64'
-    #assert(#typeof(b) == u64)
+    const d = 0x80000000
+    const e = 2147483648
+    #assert(#typeof(d) == s64)
+    #assert(#typeof(e) == s64)
 
-    const c = 0b00000001     // Within 32 bits → inferred as 'u32'
-    #assert(#typeof(c) == u32)
+    const f = 0x8000000000000000
+    const g = 9223372036854775808
+    #assert(#typeof(f) == u64)
+    #assert(#typeof(g) == u64)
 
-    const d = 0b00000001_00000001_00000001_00000001_00000001     // Exceeds 32 bits → 'u64'
-    #assert(#typeof(d) == u64)
-}
-
-#test
-{
-    const hexMask     = 0xF0
-    const decimalMask = 240
-    var value: s32 = 0x7F
-
-    #assert(#typeof(hexMask) == u32)
-    #assert(#typeof(decimalMask) == s32)
-    #assert(#typeof(value & hexMask) == u32)
-    #assert(#typeof(value & decimalMask) == s32)
-    #assert(#typeof(value & 0xF0) == s32)
+    const h = 0x7FFFFFFFFFFFFFFF
+    const i = 9223372036854775807
+    const j = 0xFFFFFFFFFFFFFFFF
+    const k = 18446744073709551615
+    #assert(#typeof(h) == s64)
+    #assert(#typeof(i) == s64)
+    #assert(#typeof(j) == u64)
+    #assert(#typeof(k) == u64)
 }
 
 /**

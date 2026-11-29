@@ -64,7 +64,7 @@ public impl MersenneTwister64
 
         while k
         {
-            .state[i] = (.state[i] ^ ((.state[i - 1] ^ (.state[i - 1] >> 62)) * 3935559000370003845)) + seed[j] + j
+            .state[i] = (.state[i] ^ ((.state[i - 1] ^ (.state[i - 1] >> 62)) * 3935559000370003845_u64)) + seed[j] + cast(u64, j)
             i, j      += 1
             if i >= StateSize
             {
@@ -72,7 +72,7 @@ public impl MersenneTwister64
                 i         = 1
             }
 
-            if j >= keyLength
+            if cast(u64, j) >= keyLength
             {
                 j = 0
             }
@@ -83,7 +83,7 @@ public impl MersenneTwister64
         k = StateSize - 1
         while k != 0
         {
-            .state[i] = (.state[i] ^ ((.state[i - 1] ^ (.state[i - 1] >> 62)) * 2862933555777941757)) - i
+            .state[i] = (.state[i] ^ ((.state[i - 1] ^ (.state[i - 1] >> 62)) * 2862933555777941757_u64)) - cast(u64, i)
             i         += 1
             if i >= StateSize
             {

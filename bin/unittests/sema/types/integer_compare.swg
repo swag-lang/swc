@@ -68,11 +68,9 @@
 #assert(255_u8 == 255_u16)
 #assert(32767_s16 == 32767_s32)
 #assert(65535_u16 == 65535_u32)
-#assert(1_s8 == 1_u64)
 #assert(0_s8 == 0_u8)
 #assert(0_s16 == 0_u16)
 #assert(0_s32 == 0_u32)
-#assert(0_s64 == 0_u64)
 
 #assert(1 != 2)
 
@@ -115,7 +113,6 @@
 #assert(0_u8 == 0_s8)
 #assert(0_u16 == 0_s16)
 #assert(0_u32 == 0_s32)
-#assert(0_u64 == 0_s64)
 #assert(cast(s16, -1_s8) != cast(s16, 1_u8))
 #assert((1_s8 <=> -1_s8) == 1)
 #assert((-1_s8 <=> 1_s8) == -1)

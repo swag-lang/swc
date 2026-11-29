@@ -63,7 +63,7 @@ const SnappyBlock: [?] u8 = [50, 8, 'a', 'b', 'c', 166, 3, 0, 16, '1', '2', '3',
         checkRoundTrip(data.toSlice()[until size])
     }
 
-    for distance in 1 to 17
+    for distance in 1_u64 to 17_u64
     {
         for index in data.count
         {

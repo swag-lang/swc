@@ -227,7 +227,7 @@ private func readU32(buffer: const [..] u8, offset: u64)->u32
     var result: u32
     for i in 4
     {
-        result |= cast(u32, buffer[offset + i]) << (i * 8)
+        result |= cast(u32, buffer[offset + cast(u64, i)]) << (i * 8)
     }
 
     return result
@@ -642,7 +642,7 @@ impl Reader
             var result: u64
             for i in 8
             {
-                result |= cast(u64, buffer[offset + i]) << (i * 8)
+                result |= cast(u64, buffer[offset + cast(u64, i)]) << (i * 8)
             }
 
             return result

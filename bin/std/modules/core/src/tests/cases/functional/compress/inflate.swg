@@ -280,7 +280,7 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel)
 // copies in whole words, including matches that end right at the buffer.
 #test
 {
-    for distance in 1 to 12
+    for distance in 1_u64 to 12_u64
     {
         var buffer: Array!{u8}
         for i in 64

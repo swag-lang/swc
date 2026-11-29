@@ -127,7 +127,7 @@ private func valueBorrowLock(lock: *u64)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
-private func valueBorrowPageIndex(page: u64)->u64 => (page ^ (page >> 6) ^ (page >> 12)) & (ValueBorrowShardCount - 1)
+private func valueBorrowPageIndex(page: u64)->u64 => (page ^ (page >> 6) ^ (page >> 12)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
 private func valueBorrowShardIndex(start, last: u64)->u64
@@ -139,7 +139,7 @@ private func valueBorrowShardIndex(start, last: u64)->u64
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
 private func valueBorrowSequence(registry: *ValueBorrowRegistry, thread: u64)->*u64
 {
-    let index = (thread ^ (thread >> 2) ^ (thread >> 8)) & (ValueBorrowShardCount - 1)
+    let index = (thread ^ (thread >> 2) ^ (thread >> 8)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
     return &registry.sequences[index].next
 }
 
@@ -152,7 +152,7 @@ private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, en
     defer Swag.atomicStore(&registry.extentLock, 0)
     let extent    = valueBorrowExtent()
     let published = Swag.atomicLoad(&registry.published)
-    let bit       = index == ValueBorrowWideShard ? 0_u64 : 1_u64 << index
+    let bit       = index == cast(u64, ValueBorrowWideShard) ? 0_u64 : 1_u64 << index
     let oldLow    = Swag.atomicLoad(&extent.low)
     let oldHigh   = Swag.atomicLoad(&extent.high)
     let low       = oldHigh == 0 ? start : Swag.min(oldLow, start)
@@ -176,7 +176,7 @@ private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, en
 // A counting filter lets unrelated writes avoid the shard lock. Hash collisions
 // only request the exact overlap check. Large or wrapping ranges always take that check.
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
-private func valueBorrowCell(block: u64)->u64 => (block ^ (block >> 12) ^ (block >> 24)) & (ValueBorrowCellCount - 1)
+private func valueBorrowCell(block: u64)->u64 => (block ^ (block >> 12) ^ (block >> 24)) & (cast(u64, ValueBorrowCellCount) - 1_u64)
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowFilterChange(shard: *ValueBorrowShard, address: *void, size, delta: u64)
@@ -191,15 +191,15 @@ private func valueBorrowFilterChange(shard: *ValueBorrowShard, address: *void, s
     let epoch = Swag.atomicLoad(&shard.epoch)
     Swag.atomicStore(&shard.epoch, epoch + 1)
     let start = cast(u64, address)
-    if size - 1 > ~start or ((start + size - 1) >> 6) - (start >> 6) >= 8
+    if size - 1_u64 > ~start or ((start + size - 1_u64) >> 6) - (start >> 6) >= 8_u64
     {
         Swag.atomicStore(&shard.wide, Swag.atomicLoad(&shard.wide) + delta)
         Swag.atomicStore(&shard.epoch, epoch + 2)
         return
     }
 
-    let last = (start + size - 1) >> 6
-    for var block = start >> 6; block <= last; block += 1
+    let last = (start + size - 1_u64) >> 6
+    for var block = start >> 6; block <= last; block += 1_u64
     {
         let cell = &shard.cells[valueBorrowCell(block)]
         Swag.atomicStore(cell, Swag.atomicLoad(cell) + delta)
@@ -213,19 +213,19 @@ private func valueBorrowFilterMiss(shard: *ValueBorrowShard, start, size: u64)->
 {
     // A stable even epoch makes the lock-free reads one consistent filter snapshot.
     let epoch = Swag.atomicLoad(&shard.epoch)
-    if epoch & 1 != 0 or Swag.atomicLoad(&shard.wide) != 0 or size - 1 > ~start
+    if epoch & 1 != 0 or Swag.atomicLoad(&shard.wide) != 0 or size - 1_u64 > ~start
     {
         return false
     }
 
     let first = start >> 6
-    let last  = (start + size - 1) >> 6
-    if last - first >= 8
+    let last  = (start + size - 1_u64) >> 6
+    if last - first >= 8_u64
     {
         return false
     }
 
-    for var block = first; block <= last; block += 1
+    for var block = first; block <= last; block += 1_u64
     {
         if Swag.atomicLoad(&shard.cells[valueBorrowCell(block)]) != 0
         {
@@ -271,7 +271,7 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, _: const *Sou
 
     // An extent that wraps the address space ends at its top.
     let start = cast(u64, address)
-    let last  = size - 1 > ~start ? ~0_u64 : start + (size - 1)
+    let last  = size - 1_u64 > ~start ? ~0_u64 : start + (size - 1_u64)
     let index = valueBorrowShardIndex(start, last)
     let shard = &registry.shards[index]
     valueBorrowLock(&shard.lock)
@@ -312,7 +312,7 @@ func __valueBorrowLeave(storage: *void)
 
     let registry = valueBorrowRegistry()
     let start    = cast(u64, record.address)
-    let last     = record.size - 1 > ~start ? ~0_u64 : start + (record.size - 1)
+    let last     = record.size - 1_u64 > ~start ? ~0_u64 : start + (record.size - 1_u64)
     let shard    = &registry.shards[valueBorrowShardIndex(start, last)]
     valueBorrowLock(&shard.lock)
     valueBorrowRemove(shard, record)
@@ -401,14 +401,14 @@ private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64)->bo
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowCandidates(start, size, published: u64)->u64
 {
-    if size - 1 > ~start
+    if size - 1_u64 > ~start
     {
         return published
     }
 
     let first = start >> ValueBorrowPageShift
-    let last  = (start + size - 1) >> ValueBorrowPageShift
-    if last - first >= ValueBorrowShardCount
+    let last  = (start + size - 1_u64) >> ValueBorrowPageShift
+    if last - first >= cast(u64, ValueBorrowShardCount)
     {
         return published
     }

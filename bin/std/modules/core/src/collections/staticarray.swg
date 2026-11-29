@@ -378,7 +378,7 @@ impl StaticArray
         #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
         {
             let vals = unwrap values
-            for var idx = 0; idx < sliceCount; idx += 1
+            for var idx = 0_u64; idx < sliceCount; idx += 1_u64
             {
                 .buffer[index + idx] = #nodrop vals[idx]
             }
@@ -437,7 +437,7 @@ impl StaticArray
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = 0; idx < sliceCount; idx += 1
+            for var idx = 0_u64; idx < sliceCount; idx += 1_u64
             {
                 .buffer[index + idx] = #nodrop #move values[idx]
             }

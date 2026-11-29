@@ -53,7 +53,7 @@ func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targe
     while input < sourceSize
     {
         let token = source[input]
-        input += 1
+        input += 1_u64
         var literals = cast(u64, token >> 4)
         if not readLength(source, sourceSize, &input, &literals) or
            literals > sourceSize - input or
@@ -74,23 +74,23 @@ func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targe
             return output == targetSize
         }
 
-        if sourceSize - input < 2
+        if sourceSize - input < 2_u64
         {
             return false
         }
 
         let distance = cast(u64, source[input]) | (cast(u64, source[input + 1]) << 8)
-        input += 2
+        input += 2_u64
         var match = cast(u64, token & 15)
         if not distance or
            distance > output or
            not readLength(source, sourceSize, &input, &match) or
-           match + 4 > targetSize - output
+           match + 4_u64 > targetSize - output
         {
             return false
         }
 
-        match += 4
+        match += 4_u64
 
         // A match can repeat bytes produced by the same sequence.
         if distance >= match
@@ -171,7 +171,7 @@ impl SwagDebugTableBlock
             return false
         }
 
-        let stringsOffset = 16 + .entryCount * 20
+        let stringsOffset = 16_u64 + .entryCount * 20_u64
         var fields: [5] u32
         for entry in .entryCount
         {
@@ -190,12 +190,12 @@ impl SwagDebugTableBlock
                 else
                 {
                     let delta = (encoded >> 1) ^ ((encoded & 1) * Swag.U32.Max)
-                    fields[column] = cast(u32, (cast(u64, fields[column]) + delta) & Swag.U32.Max)
+                    fields[column] = cast(u32, (cast(u64, fields[column]) + cast(u64, delta)) & cast(u64, Swag.U32.Max))
                 }
             }
 
-            let offset = 16 + entry * 20
-            if offset + 20 > cursor
+            let offset = 16_u64 + entry * 20_u64
+            if offset + 20_u64 > cursor
             {
                 return false
             }
@@ -253,7 +253,7 @@ func readCompressedDebugTable(section: [*] u8, sectionSize: u64)->SwagDebugTable
 
     if format == 4
     {
-        if decodedSize > payloadSize * 255
+        if decodedSize > payloadSize * 255_u64
         {
             return {}
         }
@@ -264,15 +264,15 @@ func readCompressedDebugTable(section: [*] u8, sectionSize: u64)->SwagDebugTable
     let compactSize = cast(u64, __dbgU32(section, 16))
     let entryCount  = cast(u64, __dbgU32(section, 20))
     if not entryCount or
-       entryCount > (decodedSize - 16) / 20 or
+       entryCount > (decodedSize - 16_u64) / 20_u64 or
        compactSize > decodedSize or
-       compactSize > payloadSize * 255
+       compactSize > payloadSize * 255_u64
     {
         return {}
     }
 
-    let stringsSize = decodedSize - 16 - entryCount * 20
-    if compactSize < stringsSize + entryCount * 5
+    let stringsSize = decodedSize - 16_u64 - entryCount * 20_u64
+    if compactSize < stringsSize + entryCount * 5_u64
     {
         return {}
     }
@@ -319,7 +319,7 @@ func validateDebugSection(section: [*] u8, size: u64)->bool
     let count         = cast(u64, __dbgU32(section, 8))
     let stringsOffset = __dbgU32(section, 12)
     let entriesStart  = 16_u64
-    let entriesSize   = count * 20
+    let entriesSize   = count * 20_u64
     if entriesSize > size - entriesStart or
        cast(u64, stringsOffset) < entriesStart + entriesSize or
        cast(u64, stringsOffset) > size
@@ -329,16 +329,16 @@ func validateDebugSection(section: [*] u8, size: u64)->bool
 
     for index in count
     {
-        let entry  = entriesStart + index * 20
+        let entry  = entriesStart + index * 20_u64
         let start  = cast(u64, __dbgU32(section, entry))
-        let length = cast(u64, __dbgU32(section, entry + 4))
+        let length = cast(u64, __dbgU32(section, entry + 4_u64))
         if start + length > 0x1_0000_0000
         {
             return false
         }
 
-        let nameOffset = __dbgU32(section, entry + 8)
-        let fileOffset = __dbgU32(section, entry + 12)
+        let nameOffset = __dbgU32(section, entry + 8_u64)
+        let fileOffset = __dbgU32(section, entry + 12_u64)
         if (nameOffset and (nameOffset < stringsOffset or cast(u64, nameOffset) >= size)) or
            (fileOffset and (fileOffset < stringsOffset or cast(u64, fileOffset) >= size))
         {

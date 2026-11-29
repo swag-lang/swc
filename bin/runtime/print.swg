@@ -52,8 +52,8 @@ func __utoa(result: [*] u8, value: u64)->[*] u8
     for
     {
         let tmpValue = orgValue
-        orgValue /= 10
-        ptr[]    = conv[35 + (tmpValue - (orgValue * 10))]
+        orgValue /= 10_u64
+        ptr[]    = conv[35_u64 + (tmpValue - (orgValue * 10_u64))]
         ptr      += 1
         if not orgValue
         {

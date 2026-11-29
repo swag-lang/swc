@@ -36,12 +36,12 @@ internal func __bootstrapRoundedSize(size: u64, alignment: u32)->u64
     }
 
     let total = size + overhead
-    if total > Swag.U64.Max - (AllocatorHostCommitGranularity - 1)
+    if total > Swag.U64.Max - (AllocatorHostCommitGranularity - 1_u64)
     {
         return 0
     }
 
-    return (total + AllocatorHostCommitGranularity - 1) & ~(AllocatorHostCommitGranularity - 1)
+    return (total + AllocatorHostCommitGranularity - 1_u64) & ~(AllocatorHostCommitGranularity - 1_u64)
 }
 
 internal func __bootstrapAllocAligned(size: u64, alignment: u32)->[*] void?
@@ -71,9 +71,9 @@ internal func __bootstrapAllocAligned(size: u64, alignment: u32)->[*] void?
     }
 
     let alignment64 = cast(u64, effectiveAlignment)
-    let unalignedUserAddress = cast(u64, base) + BootstrapAllocationHeaderSize
-    let userAddress = (unalignedUserAddress + alignment64 - 1) & ~(alignment64 - 1)
-    let header      = cast(*BootstrapAllocationHeader, userAddress - BootstrapAllocationHeaderSize)
+    let unalignedUserAddress = cast(u64, base) + cast(u64, BootstrapAllocationHeaderSize)
+    let userAddress = (unalignedUserAddress + alignment64 - 1_u64) & ~(alignment64 - 1_u64)
+    let header      = cast(*BootstrapAllocationHeader, userAddress - cast(u64, BootstrapAllocationHeaderSize))
     header.base         = base
     header.reservedSize = reservedSize
     return cast([*] void, userAddress)
@@ -88,6 +88,6 @@ internal func __bootstrapFree(ptr: [*] void?)
         return
     }
 
-    let header = cast(*BootstrapAllocationHeader, (cast(u64, ptr) - BootstrapAllocationHeaderSize))
+    let header = cast(*BootstrapAllocationHeader, (cast(u64, ptr) - cast(u64, BootstrapAllocationHeaderSize)))
     __hostPageRelease(header.base, header.reservedSize)
 }

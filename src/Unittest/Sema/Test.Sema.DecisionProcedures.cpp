@@ -712,6 +712,8 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(Sema_PromotionTableKeepsNumericPairs)
 {
     TypeManager& typeMgr = ctx.typeMgr();
+    const std::array integerTypes = {typeMgr.typeS8(), typeMgr.typeS16(), typeMgr.typeS32(), typeMgr.typeS64(),
+                                     typeMgr.typeU8(), typeMgr.typeU16(), typeMgr.typeU32(), typeMgr.typeU64()};
     struct TestCase
     {
         TypeRef lhs;
@@ -723,7 +725,7 @@ SWC_TEST_BEGIN(Sema_PromotionTableKeepsNumericPairs)
         TestCase{typeMgr.typeU32(), typeMgr.typeU64(), typeMgr.typeU64()},
         TestCase{typeMgr.typeS8(), typeMgr.typeS16(), typeMgr.typeS16()},
         TestCase{typeMgr.typeS32(), typeMgr.typeS64(), typeMgr.typeS64()},
-        TestCase{typeMgr.typeU64(), typeMgr.typeS32(), typeMgr.typeU64()},
+        TestCase{typeMgr.typeU64(), typeMgr.typeS32(), typeMgr.typeS64()},
         TestCase{typeMgr.typeS64(), typeMgr.typeU16(), typeMgr.typeS64()},
         TestCase{typeMgr.typeF32(), typeMgr.typeU64(), typeMgr.typeF64()},
         TestCase{typeMgr.typeF32(), typeMgr.typeU8(), typeMgr.typeF32()},
@@ -739,6 +741,36 @@ SWC_TEST_BEGIN(Sema_PromotionTableKeepsNumericPairs)
         if (typeMgr.promote(test.lhs, test.rhs, false) != test.expected ||
             typeMgr.promote(test.rhs, test.lhs, false) != test.expected)
             return Result::Error;
+    }
+
+    for (const TypeRef lhs : integerTypes)
+    {
+        for (const TypeRef rhs : integerTypes)
+        {
+            const TypeInfo& lhsType = typeMgr.get(lhs);
+            const TypeInfo& rhsType = typeMgr.get(rhs);
+            const bool      lhsUnsigned = lhsType.isIntUnsigned();
+            const bool      rhsUnsigned = rhsType.isIntUnsigned();
+            const uint32_t  lhsBits = lhsType.payloadIntBits();
+            const uint32_t  rhsBits = rhsType.payloadIntBits();
+
+            TypeRef expected;
+            if (lhsUnsigned == rhsUnsigned)
+                expected = lhsBits >= rhsBits ? lhs : rhs;
+            else
+            {
+                const uint32_t unsignedBits = lhsUnsigned ? lhsBits : rhsBits;
+                const uint32_t signedBits = lhsUnsigned ? rhsBits : lhsBits;
+                const uint32_t resultBits = signedBits > unsignedBits ? signedBits : unsignedBits < 16 ? 16 : unsignedBits < 32 ? 32 : 64;
+                expected = typeMgr.typeInt(resultBits, TypeInfo::Sign::Signed);
+            }
+
+            const bool hasCommonType = !(lhsUnsigned != rhsUnsigned && std::max(lhsBits, rhsBits) == 64 &&
+                                         (lhsUnsigned ? lhsBits : rhsBits) == 64);
+            if (typeMgr.promote(lhs, rhs, false) != expected || typeMgr.promote(rhs, lhs, false) != expected ||
+                typeMgr.hasCommonIntegerType(lhs, rhs) != hasCommonType || typeMgr.hasCommonIntegerType(rhs, lhs) != hasCommonType)
+                return Result::Error;
+        }
     }
     if (typeMgr.promote(typeMgr.typeS8(), typeMgr.typeS16(), true) != typeMgr.typeS32() ||
         typeMgr.promote(typeMgr.typeU8(), typeMgr.typeU16(), true) != typeMgr.typeU32() ||

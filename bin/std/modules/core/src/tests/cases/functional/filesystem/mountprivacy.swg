@@ -37,6 +37,7 @@
 }
 
 // A separate native process discovers the same publication through the filesystem path.
+#[Swag.TestTag("native.only")]
 #test
 {
     Swag.require(not Swag.jit(), "run the mount policy peer with --no-test-jit")

@@ -175,7 +175,7 @@ func __captureStack(skip: u32, wh: [..] (*void?))->u32
 {
     var frames: [128] (*void?)
     let captured = __LinuxRT.backtrace(&frames[0], cast(s32, frames.count))
-    if captured <= 0 or cast(u64, skip) + 1 >= cast(u64, captured)
+    if captured <= 0 or cast(u64, skip) + 1_u64 >= cast(u64, captured)
     {
         return 0
     }

@@ -671,7 +671,7 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
         for index in 1 until multiples.count
         {
             let candidate = multiples[index]
-            let matched   = index == nibble
+            let matched   = cast(u64, index) == nibble
             selected.x = p256FieldSelect(selected.x, candidate.x, matched)
             selected.y = p256FieldSelect(selected.y, candidate.y, matched)
             selected.z = p256FieldSelect(selected.z, candidate.z, matched)
@@ -787,7 +787,7 @@ private func buildP256GeneratorComb()->[P256GeneratorCombStripes][P256GeneratorC
             for column in P256GeneratorCombColumns - 1
             {
                 var term = columns[stripe][column]
-                if not (entry & (1_u64 << column))
+                if not (cast(u64, entry) & (1_u64 << cast(u64, column)))
                 {
                     term.y = p256FieldSubtract(P256Field{}, term.y)
                 }

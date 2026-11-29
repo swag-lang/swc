@@ -520,9 +520,9 @@ impl Allocator
         }
 
         let value  = size - 1
-        let bucket = 63 - cast(u32, Swag.leadingZeros(value))
+        let bucket = 63_u32 - cast(u32, Swag.leadingZeros(value))
         let step   = cast(u32, ((value >> (bucket - 2)) & 3))
-        return 9 + (bucket - 7) * 4 + step
+        return 9_u32 + (bucket - 7_u32) * 4_u32 + step
     }
 
     // A block starts at its page's block area, which is aligned on the commit granularity, plus a multiple of its class size.
@@ -534,7 +534,7 @@ impl Allocator
         var candidate = index
         while candidate < AllocatorClassCount
         {
-            if (classSize(candidate) & (cast(u64, alignment) - 1)) == 0
+            if (classSize(candidate) & (cast(u64, alignment) - 1_u64)) == 0
             {
                 return candidate
             }
@@ -549,7 +549,7 @@ impl Allocator
 
     func memAlign(value: u64, alignment: u32)->u64
     {
-        let toAlign = cast(u64, (alignment != 0 ? alignment : cast(u32, #sizeof(*void)))) - 1
+        let toAlign = cast(u64, (alignment != 0 ? alignment : cast(u32, #sizeof(*void)))) - 1_u64
         if value > Swag.U64.Max - toAlign
         {
             return 0
@@ -1594,12 +1594,12 @@ impl Allocator
         .mutex.lock()
         defer .mutex.unlock()
 
-        let limit = size > Swag.U64.Max / 2 ? Swag.U64.Max : size * 2
+        let limit = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
         var best  = .cachedBlockCount
 
         // An undersized block wraps past the allowed slack. One comparison therefore
         // rejects it, enforces the reuse limit, and keeps the closest fit.
-        var bestSlack = limit - size + 1
+        var bestSlack = limit - size + 1_u64
         for i in .cachedBlockCount
         {
             let slack = .cachedBlocks[i].reserved - size
@@ -1722,9 +1722,9 @@ impl Allocator
     #[Swag.Safety(.Overflow, false)]
     mtd popFrontBlock(heap: *AllocatorThreadHeap, size: u64, blockSize: *u64, commitSize: *u64)->[*] u8?
     {
-        let limit     = size > Swag.U64.Max / 2 ? Swag.U64.Max : size * 2
+        let limit     = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
         var best      = heap.frontCount
-        var bestSlack = limit - size + 1
+        var bestSlack = limit - size + 1_u64
         for i in heap.frontCount
         {
             let slack = heap.front[i].reserved - size
@@ -1822,7 +1822,7 @@ impl Allocator
             if base
             {
                 reserveSize = allocSize + AllocatorCommitGranularity
-                userAddr    = (cast(u64, base) + allocSize - request.size) & ~(cast(u64, alignment) - 1)
+                userAddr    = (cast(u64, base) + allocSize - request.size) & ~(cast(u64, alignment) - 1_u64)
             }
         }
         else
@@ -1929,7 +1929,7 @@ impl Allocator
                 tracking.loc        = request.callerLoc
                 tracking.hint       = request.hint
                 tracking.stackCount = .captureAllocStack ? __captureStack(2, Swag.makeSlice(&tracking.stack[0], tracking.stack.count)) : 0
-                tracking.allocId    = Swag.atomicAdd(&.nextId, 1) + 1
+                tracking.allocId    = Swag.atomicAdd(&.nextId, 1_u32) + 1_u32
                 #[Swag.Safety(.Assert, true)]
                 {
                     if tracking.allocId == .breakOnAllocId
@@ -2072,7 +2072,7 @@ impl Allocator
             return 0
         }
 
-        if size - 1 >= AllocatorMaxClassSize
+        if size - 1_u64 >= AllocatorMaxClassSize
         {
             return 0
         }
@@ -2356,7 +2356,7 @@ impl Allocator
         if oldPage and
            request.size <= oldBlockSize and
            request.alignment <= AllocatorPageAlignmentMax and
-           (request.alignment == 0 or (oldAddress & (cast(u64, request.alignment) - 1)) == 0) and
+           (request.alignment == 0 or (oldAddress & (cast(u64, request.alignment) - 1_u64)) == 0) and
            not .diagnosticMode()
         {
             #static if AllocatorHasSafety

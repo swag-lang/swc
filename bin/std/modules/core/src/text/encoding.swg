@@ -116,7 +116,7 @@ private func isValidUtf8Prefix(bytes: const [..] u8)->bool
     }
 
     let count = bytes.count
-    for back in 1 to 4 where back <= count
+    for back in 1_u64 to 4_u64 where back <= count
     {
         let start = count - back
         let lead  = bytes[start]

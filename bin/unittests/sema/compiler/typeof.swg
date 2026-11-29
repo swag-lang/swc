@@ -16,13 +16,13 @@ const A: s32 = 10
 #assert(#typeof(10_u32) == u32)
 #assert(#typeof(10_u64) == u64)
 
-#assert(#typeof(0xFF) == u32)
-#assert(#typeof(0xFFFFFFFF) == u32)
-#assert(#typeof(0x1_0000_0000) == u64)
-#assert(#typeof(0xFFFFFFFFF) == u64)
-#assert(#typeof(0b1111) == u32)
-#assert(#typeof(0b1111_1111_1111_1111_1111_1111_1111_1111) == u32)
-#assert(#typeof(0b1_0000_0000_0000_0000_0000_0000_0000_0000_0000) == u64)
+#assert(#typeof(0xFF) == s32)
+#assert(#typeof(0xFFFFFFFF) == s64)
+#assert(#typeof(0x1_0000_0000) == s64)
+#assert(#typeof(0xFFFFFFFFF) == s64)
+#assert(#typeof(0b1111) == s32)
+#assert(#typeof(0b1111_1111_1111_1111_1111_1111_1111_1111) == s64)
+#assert(#typeof(0b1_0000_0000_0000_0000_0000_0000_0000_0000_0000) == s64)
 
 #assert(#typeof(1.0) == f32)
 #assert(#typeof(-1.0) == f32)
@@ -49,26 +49,21 @@ const A: s32 = 10
 #assert(#typeof(10_u16 + 20_u64) == u64)
 #assert(#typeof(10_u32 + 20_u64) == u64)
 
-#assert(#typeof(10_u8 + 20_s8) == u8)
-#assert(#typeof(10_u16 + 20_s16) == u16)
-#assert(#typeof(10_u32 + 20_s32) == u32)
-#assert(#typeof(10_u64 + 20_s64) == u64)
+#assert(#typeof(10_u8 + 20_s8) == s16)
+#assert(#typeof(10_u16 + 20_s16) == s32)
+#assert(#typeof(10_u32 + 20_s32) == s64)
 
 #assert(#typeof(10_u8 + 20_s16) == s16)
 #assert(#typeof(10_u8 + 20_s32) == s32)
 #assert(#typeof(10_u8 + 20_s64) == s64)
 
-#assert(#typeof(10_u16 + 20_s8) == u16)
+#assert(#typeof(10_u16 + 20_s8) == s32)
 #assert(#typeof(10_u16 + 20_s32) == s32)
 #assert(#typeof(10_u16 + 20_s64) == s64)
 
-#assert(#typeof(10_u32 + 20_s8) == u32)
-#assert(#typeof(10_u32 + 20_s16) == u32)
+#assert(#typeof(10_u32 + 20_s8) == s64)
+#assert(#typeof(10_u32 + 20_s16) == s64)
 #assert(#typeof(10_u32 + 20_s64) == s64)
-
-#assert(#typeof(10_u64 + 20_s8) == u64)
-#assert(#typeof(10_u64 + 20_s16) == u64)
-#assert(#typeof(10_u64 + 20_s32) == u64)
 
 #assert(#typeof(10_s8 + 20_s16) == s16)
 #assert(#typeof(10_s8 + 20_s32) == s32)

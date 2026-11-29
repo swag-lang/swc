@@ -606,6 +606,24 @@ TypeRef TypeManager::promote(TypeRef lhs, TypeRef rhs, bool force32BitInts) cons
     return typeInt(32, t.isIntUnsigned() ? TypeInfo::Sign::Unsigned : TypeInfo::Sign::Signed);
 }
 
+bool TypeManager::hasCommonIntegerType(TypeRef lhsRef, TypeRef rhsRef) const
+{
+    const TypeInfo& lhs = get(lhsRef);
+    const TypeInfo& rhs = get(rhsRef);
+
+    if (!lhs.isInt() || !rhs.isInt())
+        return true;
+
+    if (lhs.isIntUnsigned() == rhs.isIntUnsigned())
+        return true;
+
+    const TypeInfo& unsignedType = lhs.isIntUnsigned() ? lhs : rhs;
+
+    // Every unsigned width below 64 has a wider signed builtin type. No
+    // builtin signed type can represent the complete u64 range plus negatives.
+    return unsignedType.payloadIntBits() < 64;
+}
+
 uint32_t TypeManager::chooseConcreteScalarWidth(uint32_t minRequiredBits, bool& overflow)
 {
     constexpr uint32_t minBits = 32;
@@ -683,6 +701,11 @@ TypeRef TypeManager::computePromotion(TypeRef lhsRef, TypeRef rhsRef) const
     const TypeInfo& lhs = get(lhsRef);
     const TypeInfo& rhs = get(rhsRef);
 
+    if (lhs.isIntUnsized() && rhs.isInt())
+        return rhsRef;
+    if (rhs.isIntUnsized() && lhs.isInt())
+        return lhsRef;
+
     const bool lhsFloat = lhs.isFloat();
     const bool rhsFloat = rhs.isFloat();
 
@@ -722,17 +745,19 @@ TypeRef TypeManager::computePromotion(TypeRef lhsRef, TypeRef rhsRef) const
     if (lhsUnsigned == rhsUnsigned)
         return (lhsBits >= rhsBits) ? lhsRef : rhsRef;
 
-    // Mixed signedness:
-    const TypeRef unsignedRef = lhsUnsigned ? lhsRef : rhsRef;
+    // Mixed signedness: use a signed type only when it can represent the
+    // complete range of both operands. The operator checker rejects the one
+    // case with no builtin common type (sN with u64).
     const TypeRef signedRef   = lhsUnsigned ? rhsRef : lhsRef;
 
     const uint32_t uBits = lhsUnsigned ? lhsBits : rhsBits;
     const uint32_t sBits = lhsUnsigned ? rhsBits : lhsBits;
 
-    if (uBits >= sBits)
-        return unsignedRef;
+    if (sBits > uBits)
+        return signedRef;
 
-    return signedRef;
+    const uint32_t promotedBits = uBits < 16 ? 16 : uBits < 32 ? 32 : 64;
+    return typeInt(promotedBits, TypeInfo::Sign::Signed);
 }
 
 void TypeManager::buildPromoteTable()

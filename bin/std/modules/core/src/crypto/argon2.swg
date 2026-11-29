@@ -234,7 +234,7 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     let firstSlice = not pass and not slice
     let sliceStart = slice * segmentLength
     let laneStart  = lane * laneLength
-    let firstStep  = firstSlice ? 2 : 0
+    let firstStep  = firstSlice ? 2_u64 : 0_u64
     if firstSlice
     {
         nextAddresses(addresses.buffer, input.buffer, zero.buffer, scratch.buffer)
@@ -452,7 +452,7 @@ public func argon2id(password, salt, secret, associatedData: const [..] u8, para
     defer secureClear(final)
     for i in Argon2Words
     {
-        final[i] = blocks[((lanes - 1) * laneLength + laneLength - 1) * Argon2Words + i]
+        final[i] = blocks[((lanes - 1) * laneLength + laneLength - 1) * Argon2Words + cast(u64, i)]
     }
 
     for lane in lanes - 1
@@ -460,7 +460,7 @@ public func argon2id(password, salt, secret, associatedData: const [..] u8, para
         let last = (lane * laneLength + laneLength - 1) * Argon2Words
         for i in Argon2Words
         {
-            final[i] ^= blocks[last + i]
+            final[i] ^= blocks[last + cast(u64, i)]
         }
     }
 

@@ -142,7 +142,7 @@ func __isTestFileSelected(path: string)->bool
         }
 
         hasFilter = true
-        let filterCount = arg.count - prefix.count
+        let filterCount = cast(u64, arg.count - prefix.count)
         if filterCount > path.count
         {
             continue

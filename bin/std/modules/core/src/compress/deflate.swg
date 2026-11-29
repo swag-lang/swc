@@ -120,7 +120,7 @@ internal
     const ForceAllStaticBlocks    = 0x40000
 
     const HuffmanOnly   = 0
-    const MaxProbesMask = 0xFFF
+    const MaxProbesMask = 0xFFF_u32
 
     struct SymFreq
     {

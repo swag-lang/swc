@@ -17,7 +17,7 @@ const V0 = 1
 const V1 = 1.0
 #assert(#typeof(V1) == f32)
 const V2 = 0x1FFFFFFFF
-#assert(#typeof(V2) == u64)
+#assert(#typeof(V2) == s64)
 const V3 = 10000000000000000000.0
 #assert(#typeof(V3) == f64)
 

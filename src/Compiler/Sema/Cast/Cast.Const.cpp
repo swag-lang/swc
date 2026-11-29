@@ -679,6 +679,7 @@ bool Cast::concretizeConstant(Sema& sema, ConstantRef& result, ConstantRef cstRe
         TypeInfo::Sign sign = ty.payloadIntSign();
         if (sign == TypeInfo::Sign::Unknown)
             sign = hintSign;
+        const bool allowUnsignedDefault = sign == TypeInfo::Sign::Unknown;
         if (sign == TypeInfo::Sign::Unknown)
             sign = TypeInfo::Sign::Signed;
 
@@ -686,7 +687,13 @@ bool Cast::concretizeConstant(Sema& sema, ConstantRef& result, ConstantRef cstRe
         value.setSigned(sign == TypeInfo::Sign::Signed);
 
         bool           overflow = false;
-        const uint32_t destBits = TypeManager::chooseConcreteScalarWidth(value.minBits(), overflow);
+        uint32_t       destBits = TypeManager::chooseConcreteScalarWidth(value.minBits(), overflow);
+        if (overflow && allowUnsignedDefault && sign == TypeInfo::Sign::Signed && !srcCst.getIntLike().isNegative())
+        {
+            sign = TypeInfo::Sign::Unsigned;
+            value.setUnsigned(true);
+            destBits = TypeManager::chooseConcreteScalarWidth(value.minBits(), overflow);
+        }
         if (overflow)
             return false;
 

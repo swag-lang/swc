@@ -367,8 +367,13 @@ and the ternary already expresses it:
 
 Unlike C, Swag does not automatically promote small integer types (8-bit or
 16-bit) to 32 bits. When operands differ in type, promotion follows the wider
-type. If a signed and an unsigned integer have the same width, the unsigned
-type wins.
+type when both have the same signedness. For mixed signed and unsigned operands,
+Swag chooses a signed type that can represent both complete value ranges. For example,
+'s8 + u8' is computed as 's16', and 's32 + u32' as 's64'. If no builtin integer type
+can represent both ranges, such as 's32 + u64', the expression is rejected. Relational
+operators use the same promotion, so negative signed values compare as negative values.
+Compound assignments keep their destination type, and a compile-time integer RHS must fit
+that type before the update.
 */
 #test
 {
@@ -376,13 +381,20 @@ type wins.
     #assert(#typeof(0_u8 + 1_u16) == u16)
     #assert(#typeof(0_u8 + 1_u32) == u32)
     #assert(#typeof(0_u8 + 1_u64) == u64)
-    #assert(#typeof(0_u8 + 1_s8) == u8)
+    #assert(#typeof(0_u8 + 1_s8) == s16)
     #assert(#typeof(0_u8 + 1_s16) == s16)
     #assert(#typeof(0_u8 + 1_s32) == s32)
     #assert(#typeof(0_u8 + 1_s64) == s64)
     #assert(#typeof(0_u8 + 1_f32) == f32)
     #assert(#typeof(0_u8 + 1_f64) == f64)
-    #assert(#typeof(0_s8 + 1_u16) == u16)
+    #assert(#typeof(0_s8 + 1_u16) == s32)
+    #assert(#typeof(0_s16 + 1_u8) == s16)
+    #assert(#typeof(0_s32 + 1_u32) == s64)
+    #assert(#typeof(0_s64 + 1_u32) == s64)
+    #assert(#typeof(0xF0) == #typeof(240))
+    #assert(#typeof(0b11110000) == #typeof(240))
+    #assert((-2_s8 + 1_u8) == -1_s16)
+    #assert((-2_s8 < 1_u8) == true)
 }
 
 /**

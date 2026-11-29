@@ -266,7 +266,7 @@ func(T) parse(st: *T, args: const [..] string, options = ParseOptions{})->Result
     let typeInfo      = #typeof(T)
     let argumentCount = tokens.count
     var seenOption    = false
-    for var argumentIndex = 0; argumentIndex < argumentCount; argumentIndex += 1
+    for var argumentIndex = 0_u64; argumentIndex < argumentCount; argumentIndex += 1_u64
     {
         var argument = tokens[argumentIndex].value
         if not isOption(argument, options)

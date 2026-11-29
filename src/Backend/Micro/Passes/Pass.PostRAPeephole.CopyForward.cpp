@@ -1260,6 +1260,56 @@ namespace PostRaPeephole
         return true;
     }
 
+    // MOVBE reads exactly the original dword or qword and preserves flags.
+    // Keep the memory access at the load so its ordering and fault behavior stay the same.
+    bool tryFoldByteSwapLoad(Context& ctx, const MicroInstrRef swapRef, const MicroInstr& swapInst)
+    {
+        const auto* swap = swapInst.ops(*ctx.operands);
+        if (!ctx.encoder || !swap || swap[2].microOp != MicroOp::ByteSwap || !swap[0].reg.isInt() ||
+            (swap[1].opBits != MicroOpBits::B32 && swap[1].opBits != MicroOpBits::B64))
+            return false;
+
+        const auto  loadRef = ctx.previousRef(swapRef);
+        const auto* load    = ctx.instruction(loadRef);
+        if (!load || (load->op != MicroInstrOpcode::LoadRegMem && load->op != MicroInstrOpcode::LoadAmcRegMem))
+            return false;
+        const auto* ops = load->ops(*ctx.operands);
+        if (!ops || ops[0].reg != swap[0].reg || !ops[1].reg.isInt())
+            return false;
+
+        MicroInstrOperand folded[8] = {};
+        folded[0]                   = ops[0];
+        folded[1]                   = ops[1];
+        MicroInstr probe;
+        if (load->op == MicroInstrOpcode::LoadAmcRegMem)
+        {
+            if (!ops[2].reg.isInt() || ops[3].opBits != swap[1].opBits || ops[4].opBits != MicroOpBits::B64)
+                return false;
+            std::copy_n(ops + 2, 5, folded + 2);
+            folded[7]        = swap[2];
+            probe.op         = MicroInstrOpcode::OpBinaryRegAmcMem;
+            probe.numOperands = 8;
+        }
+        else
+        {
+            if (ops[2].opBits != swap[1].opBits)
+                return false;
+            folded[2]         = ops[2];
+            folded[3]         = swap[2];
+            folded[4]         = ops[3];
+            probe.op          = MicroInstrOpcode::OpBinaryRegMem;
+            probe.numOperands = 5;
+        }
+
+        MicroConformanceIssue issue;
+        if (ctx.encoder->queryConformanceIssue(issue, probe, folded) || !ctx.claimAll({loadRef, swapRef}))
+            return false;
+
+        ctx.emitRewrite(loadRef, probe.op, std::span{folded, probe.numOperands}, true);
+        ctx.emitErase(swapRef);
+        return true;
+    }
+
     // Keep a narrow subtraction in its original register and select zero into
     // it on borrow. Zero-extending the first load makes the final extension
     // redundant even though the subtraction itself remains byte/word sized.

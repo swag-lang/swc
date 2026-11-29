@@ -220,6 +220,49 @@ namespace
         return Result::Continue;
     }
 
+    bool tryEmitKnownStringCompare(CodeGen& codeGen, TypeRef resultTypeRef, TokenId tokId, const AstRelationalExpr& node, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload)
+    {
+        auto     text      = CodeGenCompareHelpers::knownStringText(codeGen, node.nodeRightRef);
+        MicroReg stringReg = leftPayload.reg;
+        if (!text.has_value())
+        {
+            text      = CodeGenCompareHelpers::knownStringText(codeGen, node.nodeLeftRef);
+            stringReg = rightPayload.reg;
+        }
+        if (!text.has_value() || text->size() > CodeGenCompareHelpers::K_MAX_INLINE_STRING_COMPARE_LENGTH || !stringReg.isValid())
+            return false;
+
+        MicroBuilder& builder = codeGen.builder();
+        const MicroReg result = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef).reg;
+        const MicroReg length = codeGen.nextVirtualIntRegister();
+        const bool     equal  = tokId == TokenId::SymEqualEqual;
+
+        builder.emitLoadRegMem(length, stringReg, offsetof(Runtime::String, length), MicroOpBits::B64);
+        if (text->empty())
+        {
+            builder.emitCmpRegImm(length, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitSetCondReg(result, equal ? MicroCond::Equal : MicroCond::NotEqual);
+            builder.emitLoadZeroExtendRegReg(result, result, MicroOpBits::B32, MicroOpBits::B8);
+            return true;
+        }
+
+        const MicroLabelRef done = builder.createLabel();
+        builder.emitLoadRegImm(result, ApInt(equal ? 0 : 1, 32), MicroOpBits::B32);
+        builder.emitCmpRegImm(length, ApInt(text->size(), 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, done);
+
+        // Match the runtime's null-data check and read only the proven length.
+        const MicroReg data = codeGen.nextVirtualIntRegister();
+        builder.emitLoadRegMem(data, stringReg, offsetof(Runtime::String, ptr), MicroOpBits::B64);
+        builder.emitCmpRegImm(data, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, done);
+        CodeGenCompareHelpers::emitKnownStringBytesMismatchJump(codeGen, data, *text, done);
+
+        builder.emitLoadRegImm(result, ApInt(equal ? 1 : 0, 32), MicroOpBits::B32);
+        builder.placeLabel(done);
+        return true;
+    }
+
     Result emitStringCompareBool(CodeGen& codeGen, SymbolFunction& stringCmpFunction, TypeRef resultTypeRef, TokenId tokId, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload)
     {
         const auto    callInfo = CodeGenBinaryValueCall::emit(codeGen, stringCmpFunction, leftPayload, rightPayload);
@@ -897,7 +940,11 @@ namespace
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isString())
         {
             if (SymbolFunction* compareFunction = preparedRuntimeContentCompare(codeGen))
+            {
+                if (tryEmitKnownStringCompare(codeGen, resultTypeRef, tokId, node, leftPayload, rightPayload))
+                    return Result::Continue;
                 return emitStringCompareBool(codeGen, *compareFunction, resultTypeRef, tokId, leftPayload, rightPayload);
+            }
         }
 
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isSlice())

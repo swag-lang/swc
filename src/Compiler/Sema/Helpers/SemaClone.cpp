@@ -36,6 +36,7 @@ namespace
     void inheritCloneContextOptions(SemaClone::CloneContext& outContext, const SemaClone::CloneContext& sourceContext)
     {
         outContext.preserveResolvedSymbols              = sourceContext.preserveResolvedSymbols;
+        outContext.implicitFieldReceiver                = sourceContext.implicitFieldReceiver;
         outContext.resolveBindingExprWithParentBindings = sourceContext.resolveBindingExprWithParentBindings;
         outContext.suppressedImplicitCastSubstituteRef  = sourceContext.suppressedImplicitCastSubstituteRef;
         outContext.nestedCallableDepth                  = sourceContext.nestedCallableDepth;
@@ -183,6 +184,40 @@ namespace
 
         SWC_ASSERT(&sourceFile->ast() == sourceAst);
         return sourceFile->nodePayloadContext().viewStored(sema.ctx(), sourceRef);
+    }
+
+    AstNodeRef resolvedImplicitReceiverField(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, const SymbolVariable& receiver)
+    {
+        AstNodeRef resolved = AstNodeRef::invalid();
+        if (&sourceAst == &sema.ast())
+            resolved = sema.resolvedNodeRef(nodeRef);
+        else if (const auto* source = sourceAst.sourceFile())
+            resolved = source->nodePayloadContext().resolvedNodeRef(nodeRef);
+        if (resolved.isInvalid())
+            return AstNodeRef::invalid();
+
+        const auto* access = sourceAst.node(resolved).safeCast<AstMemberAccessExpr>();
+        if (!access || !sourceAst.node(access->nodeLeftRef).is(AstNodeId::Identifier) ||
+            !sourceAst.node(access->nodeRightRef).is(AstNodeId::Identifier))
+            return AstNodeRef::invalid();
+
+        const auto base = sourceStoredView(sema, &sourceAst, access->nodeLeftRef);
+        if (!base || base->sym != &receiver)
+            return AstNodeRef::invalid();
+
+        const auto selected = sourceStoredView(sema, &sourceAst, access->nodeRightRef);
+        if (!selected || !selected->sym || !selected->sym->isVariable())
+            return AstNodeRef::invalid();
+        const auto* owner = selected->sym->ownerSymMap();
+        if (!owner || !owner->isStruct())
+            return AstNodeRef::invalid();
+
+        // Keep enum, nullable and aggregate fields on the existing path until
+        // their contextual lookup, refinements and borrow state can be preserved.
+        const TypeInfo& type = selected->sym->cast<SymbolVariable>().type(sema.ctx()).unwrapAliasTypeOrSelf(sema.ctx());
+        if (!type.isScalarNumeric() && !type.isBool())
+            return AstNodeRef::invalid();
+        return resolved;
     }
 
     SemaClone::CloneContext cloneContextWithoutReplacements(const SemaClone::CloneContext& cloneContext)
@@ -1523,6 +1558,28 @@ namespace
     }
 }
 
+bool SemaClone::canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, const SymbolVariable& receiver)
+{
+    SmallVector<AstNodeRef> pending{bodyRef};
+    while (!pending.empty())
+    {
+        const AstNodeRef ref = pending.back();
+        pending.pop_back();
+        if (ref.isInvalid())
+            continue;
+
+        const auto& node = sourceAst.node(ref);
+        if (node.is(AstNodeId::AutoMemberAccessExpr))
+        {
+            if (resolvedImplicitReceiverField(sema, sourceAst, ref, receiver).isInvalid())
+                return false;
+            continue;
+        }
+        node.collectChildrenFromAst(pending, sourceAst);
+    }
+    return true;
+}
+
 AstNodeRef SemaClone::cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext)
 {
     SWC_ASSERT(nodeRef.isValid());
@@ -1530,6 +1587,15 @@ AstNodeRef SemaClone::cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContex
     SWC_ASSERT(sourceAst != nullptr);
     if (!sourceAst)
         return AstNodeRef::invalid();
+
+    // Clone 'me.field' with its parameter binding in place of contextual '.field'.
+    // Looking up the dot again could pick up a with subject or enum from the caller.
+    if (cloneContext.implicitFieldReceiver && sourceAst->node(nodeRef).is(AstNodeId::AutoMemberAccessExpr))
+    {
+        const AstNodeRef qualified = resolvedImplicitReceiverField(sema, *sourceAst, nodeRef, *cloneContext.implicitFieldReceiver);
+        if (qualified.isValid())
+            nodeRef = qualified;
+    }
 
     auto&             node           = const_cast<AstNode&>(sourceAst->node(nodeRef));
     const SourceView* nodeSourceView = resolveCloneSourceView(sema, *sourceAst, node);

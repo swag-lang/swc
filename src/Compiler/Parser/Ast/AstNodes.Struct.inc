@@ -269,8 +269,9 @@ struct AstFunctionDecl : AstNamedNodeT<AstNodeId::FunctionDecl, AstFunctionFlags
     bool ownsStaticStorage = false;
 
     // Immutable parser facts used by module-wide automatic inlining.
-    bool autoInlineHasNotNull   = false;
-    bool autoInlineRepeatedCall = false;
+    bool autoInlineHasNotNull         = false;
+    bool autoInlineRepeatedCall       = false;
+    bool autoInlineHasImplicitMembers = false;
 
     uint32_t autoInlineCost = UINT32_MAX;
 

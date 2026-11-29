@@ -459,6 +459,11 @@ bool MicroPassHelpers::instructionActuallyDefinesCpuFlags(const MicroInstr& inst
             // XORPS/XORPD clear an XMM value without changing integer flags.
             return !ops[0].reg.isAnyFloat();
         case MicroInstrOpcode::OpUnaryReg:
+            // A word byte swap is ROL r16, 8 and changes CF. BSWAP itself
+            // and the memory form MOVBE preserve the flags.
+            if (ops[2].microOp == MicroOp::ByteSwap && ops[1].opBits == MicroOpBits::B16)
+                return true;
+            [[fallthrough]];
         case MicroInstrOpcode::OpUnaryMem:
         case MicroInstrOpcode::OpBinaryRegImm:
         case MicroInstrOpcode::OpBinaryMemImm:
@@ -528,9 +533,11 @@ bool MicroPassHelpers::instructionOverwritesCpuFlags(const MicroInstr& inst, con
 
     switch (op)
     {
+        case MicroOp::ByteSwap:
         case MicroOp::RotateLeft:
         case MicroOp::RotateRight:
-            // Rotates preserve ZF, SF and PF regardless of the count.
+            // The flag-writing 16-bit byte swap is a rotate. Rotates
+            // preserve ZF, SF and PF regardless of the count.
             return false;
         case MicroOp::ShiftLeft:
         case MicroOp::ShiftArithmeticLeft:

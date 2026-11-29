@@ -156,6 +156,7 @@ namespace PostRaPeephole
     bool tryFoldConditionalBitwiseNot(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldConditionalAddSubtract(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldFloatReturnXorCopyChain(Context& ctx, MicroInstrRef firstCopyRef, const MicroInstr& firstCopyInst);
+    bool tryFoldSignedAddOverflow(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst);
     bool tryReuseAddFlagsForUnsignedWrap(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryReuseFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryReuseMemoryFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
@@ -176,6 +177,7 @@ namespace PostRaPeephole
     bool tryNarrowCopyOf32BitResult(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldRepeatedZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryHoistNarrowZeroExtendAcrossUnary(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldByteSwapLoad(Context& ctx, MicroInstrRef swapRef, const MicroInstr& swapInst);
     bool tryRetargetNarrowZeroSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryRetargetNarrowAbsoluteDifference(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryRetargetNarrowSelectCascade(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
@@ -242,6 +244,7 @@ namespace PostRaPeephole
     bool tryEraseStoreOfReloadedValue(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryMoveSpillReloadBeforeSourceOverwrite(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryForwardStoredValueToReload(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
+    bool tryForwardStoredValueToIntegerOperand(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
 
     // Proves that a later definition overwrites every materialized bit without
     // an intervening read. Byte/word definitions retain other integer bits.

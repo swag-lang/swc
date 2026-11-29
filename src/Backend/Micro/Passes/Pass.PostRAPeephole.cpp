@@ -1439,6 +1439,7 @@ namespace
         r.add(MicroInstrOpcode::CmpMemImm, tryReuseMemoryFlagsForCompare);
         r.add(MicroInstrOpcode::TestMemReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestMemImm, tryEraseDeadCompare);
+        r.add(MicroInstrOpcode::TestRegReg, tryFoldSignedAddOverflow);
         r.add(MicroInstrOpcode::TestRegReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryFoldCanonicalMaskTest);
@@ -1447,6 +1448,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegReg, tryFactorCommonConditionalShiftNoCopy);
         r.add(MicroInstrOpcode::CmpRegReg, tryFactorCommonConditionalShiftBare);
         r.add(MicroInstrOpcode::CmpRegReg, tryEraseRepeatedCompare);
+        r.add(MicroInstrOpcode::CmpMemReg, tryEraseRepeatedCompare);
         for (const MicroInstrOpcode op : {MicroInstrOpcode::CmpRegReg, MicroInstrOpcode::CmpRegImm, MicroInstrOpcode::TestRegReg, MicroInstrOpcode::TestRegImm})
             r.add(op, tryEraseCompareAtJoin);
         r.add(MicroInstrOpcode::CmpRegReg, tryEraseDeadCompare);
@@ -1529,10 +1531,12 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryEraseStoreOfReloadedValue);
         r.add(MicroInstrOpcode::LoadMemReg, tryMoveSpillReloadBeforeSourceOverwrite);
         r.add(MicroInstrOpcode::LoadMemReg, tryForwardStoredValueToReload);
+        r.add(MicroInstrOpcode::LoadMemReg, tryForwardStoredValueToIntegerOperand);
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryUseSelfOperandForFloatBinary);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldCopyIntoFloatBinary);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldCopyIntoIntegerMultiply);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldCopyIntoRotateImm);
+        r.add(MicroInstrOpcode::OpUnaryReg, tryFoldByteSwapLoad);
         r.add(MicroInstrOpcode::OpUnaryReg, tryFoldNotIntoAndNot);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldMultiplyShiftResultCopy);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldMultiplyIntoResultCopy);

@@ -432,6 +432,10 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound memory scans used to prove post-RA stores redundant or reusable.
         inline constexpr uint32_t K_MAX_STORE_SCAN_WINDOW = 32;
 
+        // [analysis-budget] Inspect at most four straight-line instructions after a scalar store
+        // to find an arithmetic reader while its stored register is still available.
+        inline constexpr uint32_t K_MAX_STORE_ARITHMETIC_SCAN = 4;
+
         // [analysis-budget] Bound each straight-line search for reloads of a value also stored in a local. Later reloads keep their spill home.
         inline constexpr uint32_t K_SPILL_RELOAD_WINDOW = 512;
     }

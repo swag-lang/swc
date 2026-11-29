@@ -31,7 +31,8 @@ namespace SemaClone
         // Preserve resolved symbols on same-AST clones, as cross-AST cloning already does.
         // Callee helpers/globals/constants keep their original symbols when inlined;
         // preserveSyntheticSymbol excludes locals/parameters so they can be rebound.
-        bool     preserveResolvedSymbols = false;
+        bool                  preserveResolvedSymbols = false;
+        const SymbolVariable* implicitFieldReceiver   = nullptr;
         uint32_t breakableDepth          = 0;
 
         // Nested callables have independent frames and cannot read expressions
@@ -52,6 +53,7 @@ namespace SemaClone
         }
     };
 
+    bool canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, const SymbolVariable& receiver);
     AstNodeRef cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
     AstNodeRef cloneAstPreservingResolvedIdentifierSymbols(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
     AstNodeRef cloneDetachedExpr(Sema& sema, AstNodeRef nodeRef, bool* needsReanalysis = nullptr);

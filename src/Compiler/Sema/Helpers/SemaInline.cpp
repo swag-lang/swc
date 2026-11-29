@@ -1503,7 +1503,7 @@ namespace
             return false;
 
         const AstNode& node = sema.node(nodeRef);
-        if (node.is(AstNodeId::MemberAccessExpr) || node.is(AstNodeId::Identifier))
+        if (node.is(AstNodeId::MemberAccessExpr) || node.is(AstNodeId::AutoMemberAccessExpr) || node.is(AstNodeId::Identifier))
         {
             const SemaNodeView resolvedView = sema.viewType(nodeRef);
             if (const TypeInfo* resolvedType = resolvedView.type())
@@ -1746,6 +1746,26 @@ namespace
         }
 
         return false;
+    }
+
+    bool inlineBindingDependsOnErrorContext(Sema& sema, AstNodeRef nodeRef)
+    {
+        bool dependsOnErrorContext = false;
+        Ast::visit(sema.ast(), nodeRef, [&](AstNodeRef ref, const AstNode& node) {
+            if (node.is(AstNodeId::ErrorManagementExpr) || node.is(AstNodeId::ErrorManagementStmt))
+                dependsOnErrorContext = true;
+            else if (node.is(AstNodeId::CallExpr) || node.is(AstNodeId::IntrinsicCallExpr))
+            {
+                const Symbol* called = sema.viewStored(ref, SemaNodeViewPartE::Symbol).singleSymbol();
+                dependsOnErrorContext = called && called->isFunction() && called->cast<SymbolFunction>().isFallible();
+            }
+
+            const auto* lowering = sema.loweringPayload<CodeGenLoweringPayload>(ref);
+            if (lowering && lowering->fallibleDynamicCast)
+                dependsOnErrorContext = true;
+            return dependsOnErrorContext ? Ast::VisitResult::Stop : Ast::VisitResult::Continue;
+        });
+        return dependsOnErrorContext;
     }
 
     // The identifiers an inline body declares or captures. Collected once per expansion,
@@ -2765,9 +2785,8 @@ namespace
                 continue;
 
             // `me` is the method receiver, not an aggregate value copied into the inline body.
-            // Ordinary inline materialization already binds its address explicitly (including
-            // indexed/rvalue receivers), and parse-time eligibility rejects implicit `.member`
-            // accesses whose contextual receiver could otherwise change after cloning.
+            // Ordinary inline materialization binds its address, including indexed and rvalue
+            // receivers. Any implicit body members must resolve to that receiver.
             if (param->idRef() == sema.idMgr().predefined(IdentifierManager::PredefinedName::Me))
                 continue;
 
@@ -3079,6 +3098,31 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     if ((isCrossAstInline || isAutoSelected) && isOrdinaryInline)
         SWC_RESULT(sema.waitSemaCompleted(&fn, sema.node(callRef).codeRef()));
 
+    const SymbolVariable* implicitFieldReceiver = nullptr;
+    if (isAutoSelected && decl->autoInlineHasImplicitMembers)
+    {
+        // The newly qualified body must not replay a receiver projection whose
+        // type depends on a caller-only narrowing fact.
+        if (narrowedReceiver || inlineBindingDependsOnNarrowFact(sema, ufcsArg))
+            return Result::Continue;
+
+        // A cloned binding would be analyzed outside its caller's error context.
+        if (inlineBindingDependsOnErrorContext(sema, ufcsArg))
+            return Result::Continue;
+        for (const AstNodeRef sourceArgRef : sourceArgs)
+        {
+            if (inlineBindingDependsOnErrorContext(sema, sourceArgRef))
+                return Result::Continue;
+        }
+
+        if (fn.parameters().empty())
+            return Result::Continue;
+        implicitFieldReceiver = fn.parameters().front();
+        if (!implicitFieldReceiver || implicitFieldReceiver->idRef() != sema.idMgr().predefined(IdentifierManager::PredefinedName::Me) ||
+            !SemaClone::canQualifyImplicitReceiverFields(sema, *declAst, decl->nodeBodyRef, *implicitFieldReceiver))
+            return Result::Continue;
+    }
+
     const InlineArgumentMapContext context{
         .callRef      = callRef,
         .fn           = &fn,
@@ -3142,6 +3186,7 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     // references by name in the caller. Marked / macro / mixin inlines keep their established
     // (re-resolving) behavior to avoid regressing intrinsic-argument and overload handling.
     cloneContext.preserveResolvedSymbols = isAutoSelected;
+    cloneContext.implicitFieldReceiver   = implicitFieldReceiver;
     const AstNodeRef inlineRootRef       = isMixin
                                                ? bodyRefForInline<AstNodeId::FunctionBody>(sema, *decl, cloneContext, materializedBindings.span())
                                                : bodyRefForInline<AstNodeId::EmbeddedBlock>(sema, *decl, cloneContext, materializedBindings.span());

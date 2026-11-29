@@ -887,6 +887,17 @@ void ABICall::materializeValueToReturnRegs(MicroBuilder& builder, CallConvKind c
         return;
     }
 
+    // A 32-bit integer result occupies EAX under both x64 C ABIs. Swag
+    // callers also extend the declared result width after the call.
+    if (ret.numBits == 32)
+    {
+        if (valueIsLValue)
+            builder.emitLoadRegMem(conv.intReturn, valueReg, 0, MicroOpBits::B32);
+        else
+            builder.emitLoadRegReg(conv.intReturn, valueReg, MicroOpBits::B32);
+        return;
+    }
+
     if (valueIsLValue)
     {
         loadCanonicalIntFromMemToReg(builder, conv.intReturn, valueReg, 0, ret.numBits, ret.isSigned);

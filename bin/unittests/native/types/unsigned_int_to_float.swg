@@ -25,3 +25,26 @@ func castUnsignedToDouble(value: u64)->f64 => cast(f64, value)
         Swag.require(cast #bit (u64, castUnsignedToDouble(values[i])) == bits[i])
     }
 }
+
+#[Swag.NoInline]
+func castShiftedToFloat(value: u32)->f32 => cast(f32, (value >> 8))
+
+#[Swag.NoInline]
+func castHighClearedToFloat(value: u64)->f32 => cast(f32, (value >> 1))
+
+#[Swag.NoInline]
+func castMaskedToDouble(value: u64)->f64 => cast(f64, (value & 0x7FFF_FFFF_FFFF_FFFF))
+
+#[Swag.NoInline]
+func castVariableShiftToDouble(value, count: u64)->f64 => cast(f64, (value >> count))
+
+#test
+{
+    Swag.require(castShiftedToFloat(Swag.U32.Max) == 16_777_215)
+    Swag.require(castMaskedToDouble(Swag.U64.Max) == 0x8000_0000_0000_0000)
+    Swag.require(castVariableShiftToDouble(Swag.U64.Max, 0) == 18_446_744_073_709_551_616.0)
+
+    // The shifted integer is one above an f32 midpoint. The intermediate f64 rounds to the tie.
+    let aboveMidpoint = 0x8000_0080_0000_0002_u64
+    Swag.require(cast #bit (u32, castHighClearedToFloat(aboveMidpoint)) == 0x5E80_0000)
+}

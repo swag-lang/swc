@@ -180,7 +180,8 @@ inline std::array<MicroInstrRegMode, 4> MicroInstrDef::resolvedRegModes(const Mi
             }
             break;
         case MicroInstrRegSpecial::OpBinaryRegMem:
-            if (ops[microOpIndex].microOp == MicroOp::FloatSqrt)
+            if (ops[microOpIndex].microOp == MicroOp::FloatSqrt ||
+                ops[microOpIndex].microOp == MicroOp::ByteSwap)
                 modes[0] = MicroInstrRegMode::Def;
             break;
         case MicroInstrRegSpecial::OpBinaryMemReg:

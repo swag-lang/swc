@@ -1026,6 +1026,70 @@ namespace PostRaPeephole
         return true;
     }
 
+    static bool tryShareLoadWithNarrowExtract(Context& ctx, MicroInstrRef firstRef, const MicroInstrOperand* first)
+    {
+        const auto result = first[0].reg;
+        const auto base   = first[1].reg;
+        if (result == base)
+            return false;
+
+        const MicroInstrRef extractRef = ctx.nextRef(firstRef);
+        const auto* extract = ctx.instruction(extractRef);
+        if (!extract || extract->op != MicroInstrOpcode::LoadZeroExtRegReg || ctx.isClaimed(extractRef))
+            return false;
+
+        const auto* extension = extract->ops(*ctx.operands);
+        if (extension[0].reg != result || extension[1].reg != result ||
+            getNumBits(extension[3].opBits) >= getNumBits(first[2].opBits))
+            return false;
+
+        using MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_MEMORY_DESTINATION_SCAN;
+        SmallVector<MicroInstrRef, K_MEMORY_DESTINATION_SCAN + 2> proof{firstRef, extractRef};
+        auto it = MicroStorage::Iterator{ctx.storage, extractRef};
+        ++it;
+        for (uint32_t step = 0; step < K_MEMORY_DESTINATION_SCAN && it.current.isValid(); ++step, ++it)
+        {
+            const MicroInstrRef ref  = it.current;
+            const auto&         inst = *it;
+            if (ctx.isClaimed(ref))
+                return false;
+
+            if (inst.op == MicroInstrOpcode::LoadRegMem)
+            {
+                const auto* reload = inst.ops(*ctx.operands);
+                const auto  wide   = reload[0].reg;
+                if (!wide.isInt() || wide == result || wide == base || ctx.isPrivateFrameBase(wide) ||
+                    reload[1].reg != base || reload[2].opBits != first[2].opBits || reload[3].valueU64 != first[3].valueU64)
+                    return false;
+
+                for (const auto between : proof.span().subspan(2))
+                    if (regTouch(ctx, *ctx.instruction(between), wide).any())
+                        return false;
+
+                const std::array<MicroInstrOperand, 4> rewritten = {extension[0], reload[0], extension[2], extension[3]};
+                proof.push_back(ref);
+                if (!encoderAcceptsAsIs(ctx, extract->op, rewritten) || !ctx.claimAll(proof.span()))
+                    return false;
+
+                // Keep the original full-width access, which can forward from
+                // a recent store. The extract and the second reader share it.
+                ctx.emitRewrite(firstRef, inst.op, std::span{reload, 4});
+                ctx.emitRewrite(extractRef, extract->op, rewritten);
+                ctx.emitErase(ref);
+                return true;
+            }
+
+            const auto flags = MicroInstr::info(inst.op).flags;
+            if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                flags.has(MicroInstrFlagsE::WritesMemory) || MicroPassHelpers::instructionReadsMemory(inst) ||
+                regTouch(ctx, inst, base).def)
+                return false;
+            proof.push_back(ref);
+        }
+        return false;
+    }
+
     bool tryFoldLoadIntoNarrowExtract(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref) || !ctx.encoder)
@@ -1035,6 +1099,9 @@ namespace PostRaPeephole
             load[1].reg.isInstructionPointer() || ctx.isPrivateFrameBase(load[0].reg) ||
             (load[2].opBits != MicroOpBits::B32 && load[2].opBits != MicroOpBits::B64))
             return false;
+
+        if (tryShareLoadWithNarrowExtract(ctx, ref, load))
+            return true;
 
         auto scanIt = MicroStorage::Iterator{ctx.storage, ref};
         ++scanIt;
@@ -1515,7 +1582,7 @@ namespace PostRaPeephole
             if ((op == MicroOp::FloatMultiply || op == MicroOp::VecMulF32 || op == MicroOp::VecMulF64) && mayContractFollowingAccumulation(ctx, opRef))
                 return false;
             const bool commute        = !fused && consumerOps[leftIndex].reg == loaded;
-            const bool integerCommute = op == MicroOp::VecAdd32 || op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
+            const bool integerCommute = isPackedIntegerAddMicroOp(op) || op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
             if (commute && !integerCommute && ((op != MicroOp::FloatAdd && op != MicroOp::FloatMultiply && op != MicroOp::VecAddF32 && op != MicroOp::VecAddF64 && op != MicroOp::VecMulF32 && op != MicroOp::VecMulF64) || !ctx.builder || !ctx.builder->backendBuildCfg().math.noNaN || !areFloatUpperLanesDeadAfter(ctx, opRef, consumerOps[0].reg, opBits)))
                 return false;
             if (consumerOps[0].reg != loaded && floatLanesReadAfter(ctx, opRef, loaded))
@@ -1721,6 +1788,55 @@ namespace PostRaPeephole
             if (ops[0].reg.isFloat())
                 tryFoldLoadIntoBinaryForm(ctx, it.current, *it, true);
         }
+    }
+
+    bool tryForwardStoredValueToIntegerOperand(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
+    {
+        if (!ctx.encoder || ctx.isClaimed(storeRef))
+            return false;
+        const auto* store = storeInst.ops(*ctx.operands);
+        const auto  base  = store[0].reg;
+        const auto  value = store[1].reg;
+        const auto  bits  = store[2].opBits;
+        if (!base.isInt() || !value.isInt() || !isStandardIntBits(bits))
+            return false;
+
+        using MicroOptimizationLimits::PostRAPeepholeCommon::K_MAX_STORE_ARITHMETIC_SCAN;
+        SmallVector<MicroInstrRef, K_MAX_STORE_ARITHMETIC_SCAN + 1> proof{storeRef};
+        auto it = MicroStorage::Iterator{ctx.storage, storeRef};
+        ++it;
+        for (uint32_t step = 0; step < K_MAX_STORE_ARITHMETIC_SCAN && it.current.isValid(); ++step, ++it)
+        {
+            const auto  ref  = it.current;
+            const auto& inst = *it;
+            const auto* ops  = inst.ops(*ctx.operands);
+            if (ctx.isClaimed(ref))
+                return false;
+            proof.push_back(ref);
+
+            if (inst.op == MicroInstrOpcode::OpBinaryRegMem && ops[0].reg.isInt() &&
+                ops[1].reg == base && ops[2].opBits == bits && ops[4].valueU64 == store[3].valueU64 &&
+                hasIntegerMemoryOperandForm(ops[3].microOp, bits))
+            {
+                const std::array<MicroInstrOperand, 4> replacement = {ops[0], store[1], ops[2], ops[3]};
+                if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpBinaryRegReg, replacement) || !ctx.claimAll(proof.span()))
+                    return false;
+                ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, replacement);
+                return true;
+            }
+
+            const auto flags = MicroInstr::info(inst.op).flags;
+            if (flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                flags.has(MicroInstrFlagsE::WritesMemory) ||
+                inst.op == MicroInstrOpcode::Label || inst.op == MicroInstrOpcode::LoadVolatileRegMem ||
+                inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop ||
+                MicroPassHelpers::regTouch(inst, *ctx.operands, base, ctx.encoder, value).def)
+                return false;
+        }
+
+        return false;
     }
 
     // `x * x` reads the same slot twice: once to load the destination, once as

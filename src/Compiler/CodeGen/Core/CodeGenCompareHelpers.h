@@ -8,6 +8,11 @@ SWC_BEGIN_NAMESPACE();
 
 namespace CodeGenCompareHelpers
 {
+    constexpr size_t K_MAX_INLINE_STRING_COMPARE_LENGTH = 16;
+
+    std::optional<std::string_view> knownStringText(CodeGen& codeGen, AstNodeRef nodeRef);
+    void emitKnownStringBytesMismatchJump(CodeGen& codeGen, MicroReg dataReg, std::string_view text, MicroLabelRef mismatchLabel);
+
     inline MicroCond lessCond(bool useUnsignedCond)
     {
         return useUnsignedCond ? MicroCond::Below : MicroCond::Less;

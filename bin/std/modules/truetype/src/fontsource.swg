@@ -60,6 +60,7 @@ impl FontSourceStorage
         {
             Memory.delete(table, .allocator)
         }
+
         for entry in .postNames
         {
             Memory.delete(entry.names, .allocator)

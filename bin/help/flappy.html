@@ -42,6 +42,7 @@
 <p>Flappy imports <span class="code-inline">gui</span> for the application and window layer, and <span class="code-inline">audio</span> for playback. Their transitive dependencies provide Core utilities and Pixel drawing, but application code should still import every module it uses directly when it owns a normal workspace module.</p>
 <div class="code-block"><span class="SCde"><span class="SCmt">// 'swag@std' resolves 'gui' from the standard workspace under SWAG_PATH.</span>
 <span class="SCmp">#import</span>(<span class="SStr">"gui"</span>, location: <span class="SStr">"swag@std"</span>)
+<span class="SCmp">#load</span>(<span class="SStr">"surface.swg"</span>)
 
 <span class="SCmt">// Import Audio from the same standard workspace.</span>
 <span class="SCmp">#import</span>(<span class="SStr">"audio"</span>, location: <span class="SStr">"swag@std"</span>)
@@ -83,7 +84,7 @@
     <span class="SCmt">// Create one application surface and dispatch its events to 'onEvent'.</span>
     <span class="SCmt">// A smoke run exits after a bounded frame count,</span>
     <span class="SCmt">// which keeps automated example tests non-interactive.</span>
-    <span class="SCst">Application</span>.<span class="SFct">runSurface</span>(<span class="SNum">100</span>, <span class="SNum">100</span>, <span class="SNum">254</span>, <span class="SNum">481</span>, title: <span class="SStr">"Flappy Bird"</span>, hook: &amp;onEvent)
+    <span class="SKwd">try</span> <span class="SFct">runExample</span>(<span class="SNum">254</span>, <span class="SNum">481</span>, title: <span class="SStr">"Flappy Bird"</span>, hook: &amp;onEvent, canSize: <span class="SKwd">false</span>)
 }</span></div>
 <h3 id="Global_definitions">Global definitions</h3>
 <h4 id="Constants">Constants</h4>
@@ -94,8 +95,8 @@
 <span class="SKwd">const</span> <span class="SCst">BirdImpulseY</span> = <span class="SNum">350</span>     <span class="SCmt">// An unsuffixed integer literal defaults to 's32'.</span></span></div>
 <h4 id="Variables">Variables</h4>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> g_Bird: <span class="SCst">Bird</span>     <span class="SCmt">// 'Bird' is declared later; global order does not matter.</span></span></div>
-<p><span class="code-inline">g_Pipes</span> owns a growable Core array of <span class="code-inline">Pipe</span> values. Swag writes the generic argument with an apostrophe: <span class="code-inline">Array'Pipe</span>. The file-scope 'using Core' avoids the fully qualified <span class="code-inline">Core.Array'Pipe</span>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">var</span> g_Pipes: <span class="SFct">Array</span>'<span class="SCst">Pipe</span></span></div>
+<p><span class="code-inline">g_Pipes</span> owns a growable Core array of <span class="code-inline">Pipe</span> values. Swag writes the generic argument with an apostrophe: <span class="code-inline">Array!{Pipe}</span>. The file-scope 'using Core' avoids the fully qualified <span class="code-inline">Core.Array!{Pipe}</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">var</span> g_Pipes: <span class="SCst">Array</span>!{<span class="SCst">Pipe</span>}</span></div>
 <p><span class="code-inline">Math</span> is a namespace inside Core. Keeping the prefix makes geometry and numeric helpers recognizable without importing every Math name.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> g_Rect: <span class="SCst">Math</span>.<span class="SCst">Rectangle</span></span></div>
 <p>These global scalars use their type defaults: zero for numbers and <span class="code-inline">false</span> for booleans.</p>
@@ -443,7 +444,7 @@
 }</span></div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1180</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1181</div>
 </footer>
 </section>
 </main>

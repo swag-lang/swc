@@ -39,16 +39,16 @@ func foldWhileLive(keep: Vector, result: *Product, input: const *Input, factors:
         0x9A, 0x5B, 0x9C, 0x3C, 0x9F, 0xEA, 0x61, 0x64, 0x72, 0x47, 0x01, 0xAE, 0x7E, 0xA4, 0x85, 0xA1,
         0xF7, 0xD2, 0xF5, 0x56, 0x1E, 0x44, 0xB3, 0x25, 0xF6, 0x77, 0xC4, 0x50, 0x89, 0x0B, 0x73, 0x9A,
         0xDB, 0x42, 0xC0, 0x3F
-    ]
+        ]
     let shuffle = cast(Mask, [0x95_u8, 0x61, 0x02, 0x6F, 0x86, 0x02, 0x02, 0x28, 0x09, 0xF0, 0x29, 0x51, 0xBD, 0xE0, 0x7A, 0x01])
     let expected: Product = [0x846152B14F38AA50, 0xF2AA0EB885275B71, 0x16F181E8D803DACE, 0x3E40BC9D4A503454]
-    let keep = cast(Vector, [0x1234_5678_9ABC_DEF0_u64, 0xFEDC_BA98_7654_3210])
+    let keep    = cast(Vector, [0x1234_5678_9ABC_DEF0_u64, 0xFEDC_BA98_7654_3210])
 
     // Every pointer is unaligned. The result overlaps both source ranges.
-    var bytes = initial
-    let result = cast(*Product, bytes.buffer + 3)
-    let input = cast(const *Input, bytes.buffer + 1)
-    let factors = cast(const *Factors, bytes.buffer + 3)
+    var bytes    = initial
+    let result   = cast(*Product, bytes.buffer + 3)
+    let input    = cast(const *Input, bytes.buffer + 1)
+    let factors  = cast(const *Factors, bytes.buffer + 3)
     let retained = foldWhileLive(keep, result, input, factors, shuffle)
     var actual: Product
     Swag.memcpy(cast([*] void, &actual), cast(const [*] void, result), 32)

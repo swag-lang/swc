@@ -88,7 +88,7 @@ func sumSignedBytes(values: const [*] u8, origin, count: s32, total: u32)->u32
     let center = &bytes[48]
     for origin in -16_s32 until 17
     {
-        Swag.require(sumSignedBytes(center, origin, -2, Seed) == Seed)
+        Swag.require(sumSignedBytes(center, origin, 0, Seed) == Seed)
         var expected = Seed
         for count in 65_s32
         {

@@ -1042,11 +1042,11 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let original     = expect SoundFile.load(originalPath, preloadData: false)
 
     var pageOffset = 0_u64
-    var page = expect Ogg.readPageHeader(source.toSlice(), pageOffset)
+    var page       = expect Ogg.readPageHeader(source.toSlice(), pageOffset)
     while (page.flags & Ogg.LastPage) == 0
     {
         pageOffset += page.totalBytes()
-        page = expect Ogg.readPageHeader(source.toSlice(), pageOffset)
+        page       = expect Ogg.readPageHeader(source.toSlice(), pageOffset)
     }
 
     Swag.require(pageOffset + page.totalBytes() == source.count)
@@ -1144,8 +1144,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
                                                         packets.toSlice(),
                                                         original.decoderConfig.toSlice())
         callbacks = 0
-        expect indexed.decodePcm16(frames + 1, frames * (packetCount - 1) - 2,
-                                   func|&callbacks, expected, channels, packetCount|(part)
+        expect indexed.decodePcm16(frames + 1, frames * (packetCount - 1) - 2, func|&callbacks, expected, channels, packetCount|(part)
         {
             let first = callbacks == 0 ? cast(u64, channels) : 0
             let last  = callbacks + 2 == packetCount ? expected.count - channels : expected.count

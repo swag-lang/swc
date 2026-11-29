@@ -92,6 +92,7 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: cons
     Swag.require(reader.frameCount() == 12)
     var picture:  PlanarFrame
     var rejected: Swag.Error
+
     // The final coded access unit is a B picture displayed before the final P picture.
     discard catch reader.decodeFramePlanesInto(&picture, 10) as rejected
     Swag.require(rejected.value() is InvalidFormatError)

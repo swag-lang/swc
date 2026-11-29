@@ -108,25 +108,25 @@ internal struct Decoder
 
     private
     {
-        decOptions:    DecodeOptions          // Options the caller asked for.
-        stream:        Compress.BitStream     // Bit cursor over the compressed data.
-        header:        Header                 // Image header of the stream.
-        inChannels:    s32                    // Channels present in the source.
-        outChannels:   s32                    // Channels written to the destination.
-        dcmpBuf:       Array!{u8}             // Decompressed scanlines before defiltering.
-        dstPixels:     [*] u8?                // Destination pixel buffer.
-        dstPixelsSize: u64                    // Size of the destination buffer, in bytes.
-        chunkTRNS:     DecodeChunk            // Transparency chunk, when the stream carries one.
-        palette:       [256] u32              // Palette entries of an indexed stream.
-        paletteCount:  s32                    // Number of valid palette entries.
-        seenTRSN:      bool                   // Whether a transparency chunk was seen.
-        seenBKGD:      bool                   // Whether a background chunk was seen.
-        seenPLTE:      bool                   // Whether a palette chunk was seen.
-        input:         const [..] u8?
-        animation:     ImageSetInfo
-        defaultData:   FramePayload
-        frameData:     Array!{FramePayload}
-        metadata:      Array!{ImageMetadata}
+        decOptions:       DecodeOptions          // Options the caller asked for.
+        stream:           Compress.BitStream     // Bit cursor over the compressed data.
+        header:           Header                 // Image header of the stream.
+        inChannels:       s32                    // Channels present in the source.
+        outChannels:      s32                    // Channels written to the destination.
+        dcmpBuf:          Array!{u8}             // Decompressed scanlines before defiltering.
+        dstPixels:        [*] u8?                // Destination pixel buffer.
+        dstPixelsSize:    u64                    // Size of the destination buffer, in bytes.
+        chunkTRNS:        DecodeChunk            // Transparency chunk, when the stream carries one.
+        palette:          [256] u32              // Palette entries of an indexed stream.
+        paletteCount:     s32                    // Number of valid palette entries.
+        seenTRSN:         bool                   // Whether a transparency chunk was seen.
+        seenBKGD:         bool                   // Whether a background chunk was seen.
+        seenPLTE:         bool                   // Whether a palette chunk was seen.
+        input:            const [..] u8?
+        animation:        ImageSetInfo
+        defaultData:      FramePayload
+        frameData:        Array!{FramePayload}
+        metadata:         Array!{ImageMetadata}
         validatedThrough: s32 = -1
     }
 }
@@ -173,12 +173,9 @@ private impl FramePayload
             let type   = Swag.byteSwap(Decoder.read32Be(chunk + 4))
             switch type
             {
-            case cast(u32, ChunkType.IDAT):
-                joined.add(Swag.makeSlice(chunk + 8, length))
-            case cast(u32, ChunkType.FDAT):
-                joined.add(Swag.makeSlice(chunk + 12, length - 4))
-            default:
-                break
+            case cast(u32, ChunkType.IDAT): joined.add(Swag.makeSlice(chunk + 8, length))
+            case cast(u32, ChunkType.FDAT): joined.add(Swag.makeSlice(chunk + 12, length - 4))
+            default: break
             }
 
             chunk += cast(u64, length) + 12
@@ -967,9 +964,12 @@ impl Decoder
         while index > next
         {
             let frame = &.animation.frames[index]
-            if frame.disposal != .Previous and frame.blend == .Replace and
-               frame.x == 0 and frame.y == 0 and
-               frame.width == .animation.canvasWidth and frame.height == .animation.canvasHeight
+            if frame.disposal != .Previous and
+               frame.blend == .Replace and
+               frame.x == 0 and
+               frame.y == 0 and
+               frame.width == .animation.canvasWidth and
+               frame.height == .animation.canvasHeight
             {
                 return index
             }
@@ -983,6 +983,7 @@ impl Decoder
     mtd renderPixels(result: *Image, compressed: const [..] u8) fail
     {
         let is16Bit = .header.bitDepth == 16
+
         // Native-depth rows can be defiltered in the final pixel buffer. For 16-bit samples,
         // swap byte order once the filters no longer need the encoded byte order.
         let bytesPerSample = .header.bitDepth == 16 ? 2_u64 : 1_u64
@@ -994,7 +995,7 @@ impl Decoder
             .dstPixels = null
         }
 
-        let intoResult = .header.bitDepth >= 8 and .inChannels == .outChannels
+        let intoResult    = .header.bitDepth >= 8 and .inChannels == .outChannels
         let oneBitPalette = .header.bitDepth == 1 and
                             .header.colorType & .Paletted and
                             .header.interlaceMethod == .None and

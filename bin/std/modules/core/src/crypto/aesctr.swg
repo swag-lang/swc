@@ -47,6 +47,7 @@ internal func aesGcmCounterBlock(initial: U64x2, index: u64)->U8x16
     {
         words[3] = Swag.byteSwap(cast(u32, index + 2))
     }
+
     return cast #bit (U8x16, words)
 }
 

@@ -85,12 +85,13 @@ impl ImageReference
 
     mtd opDrop()
     {
-        if let shared = .resource where Atomic.add(&shared.references, -1) == 1
-        {
-            Memory.delete(shared, shared.allocator)
-        }
-
+        let shared = .resource
         .resource = null
+        if let resource = shared where Atomic.add(&resource.references, -1) == 1
+        {
+            let allocator = resource.allocator
+            Memory.delete(resource, allocator)
+        }
     }
 
     mtd const value()->const *Image? => .resource ? &.resource.image : null

@@ -326,7 +326,7 @@
 <span class="SFct">#test</span>
 {
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">tourClamp</span>(<span class="SNum">12</span>, <span class="SNum">0</span>, <span class="SNum">10</span>) == <span class="SNum">10</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">tourClamp</span>(<span class="SNum">0.25</span>'<span class="STpe">f32</span>, <span class="SNum">0.0</span>, <span class="SNum">1.0</span>) == <span class="SNum">0.25</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">tourClamp</span>(<span class="SNum">0.25_</span><span class="STpe">f32</span>, <span class="SNum">0.0</span>, <span class="SNum">1.0</span>) == <span class="SNum">0.25</span>)
 }</span></div>
 <h3 id="_001_002_language_tour_swg_Recoverable_Errors">Recoverable Errors</h3>
 <p>A function marked <span class="code-inline">fail</span> may return an error instead of its normal result. <span class="code-inline">try</span> propagates that error, while <span class="code-inline">catch</span> handles it locally: a failure yields the default value of the result type, or the value named with <span class="code-inline">orelse</span>. Inside a handler, <span class="code-inline">Swag.err</span> is the error; a declared <span class="code-inline">Swag.Error</span> retains it for later with 'as saved'.</p>
@@ -353,7 +353,7 @@
 <p>Swag uses the same language during compilation. <span class="code-inline">#run</span> evaluates an expression at compile time; <span class="code-inline">#assert</span> then verifies the resulting constant before code generation starts.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tourBuildMask</span>(bits: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span>
 {
-    <span class="SLgc">return</span> (<span class="SNum">1</span>'<span class="STpe">u32</span> &lt;&lt; bits) - <span class="SNum">1</span>
+    <span class="SLgc">return</span> (<span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; bits) - <span class="SNum">1</span>
 }
 
 <span class="SKwd">const</span> <span class="SCst">TourLowByteMask</span> = <span class="SFct">#run</span> <span class="SFct">tourBuildMask</span>(<span class="SNum">8</span>)
@@ -680,7 +680,7 @@ indent-style = spaces</span></div>
 <span class="SCmt">// which is also not yet declared or defined.</span>
 <span class="SKwd">const</span> <span class="SCst">B</span> = <span class="SCst">C</span>
 
-<span class="SCmt">// Finally, we declare and define 'C' as a constant of type 'u64'</span>
+<span class="SCmt">// Finally, we declare and define 'C' as a constant of type '_u64'</span>
 <span class="SCmt">// (an unsigned 64-bit integer) with a value of 1.</span>
 <span class="SCmt">// This retroactively assigns values to both 'A' and 'B'</span>
 <span class="SCmt">// based on the earlier assignments.</span>
@@ -722,7 +722,7 @@ indent-style = spaces</span></div>
 }</span></div>
 <h3 id="_002_004_comments_swg_Comments_as_Native_Documentation">Comments as Native Documentation</h3>
 <p>Ordinary <span class="code-inline">//</span> comments also document declarations when 'swc doc' generates an API reference. No special <span class="code-inline">///</span> prefix or <span class="code-inline">@param</span> tags are needed. Put the comment immediately before the declaration, or after a field or enum value on the same line.</p>
-<p><span class="code-inline">//!</span> opts source-file prose into the module's <b>File documentation</b> section. The numbered examples mode used by this reference renders '/*<i> ... </i>/' blocks as prose and the surrounding code as examples.</p>
+<p><span class="code-inline">//!</span> opts source-file prose into the module&lt;s&gt; <b>File documentation</b> section. The numbered examples mode used by this reference renders '/*<i> ... </i>/' blocks as prose and the surrounding code as examples.</p>
 <p>See <a href="#_002_011_native_documentation_swg">Native documentation</a> for placement, Markdown, symbol links, module guides, and generation commands.</p>
 <h3 id="_002_005_semicolons_swg">Semicolons</h3>
 <h3 id="_002_005_semicolons_swg_Statement_Termination_in_Swag">Statement Termination in Swag</h3>
@@ -784,7 +784,7 @@ indent-style = spaces</span></div>
 <p>Examples of intrinsic functions:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">2</span>, <span class="SNum">5</span>)
 <span class="SNsp">Swag</span>.<span class="SFct">max</span>(<span class="SNum">2</span>, <span class="SNum">5</span>)
-<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">4.0</span>'<span class="STpe">f32</span>)
+<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">4.0_</span><span class="STpe">f32</span>)
 <span class="SNsp">Swag</span>.<span class="SFct">print</span>(<span class="SStr">"Hello\n"</span>)</span></div>
 <h3 id="_002_007_keywords_swg">Keywords</h3>
 <h3 id="_002_007_keywords_swg_Language_Keyword_Index">Language Keyword Index</h3>
@@ -842,20 +842,28 @@ indent-style = spaces</span></div>
 <p>Math and bit intrinsics:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.abs  <span class="SNsp">Swag</span>.acos  <span class="SNsp">Swag</span>.asin  <span class="SNsp">Swag</span>.atan  <span class="SNsp">Swag</span>.atan2  <span class="SNsp">Swag</span>.byteSwap  <span class="SNsp">Swag</span>.ceil  <span class="SNsp">Swag</span>.cos
 <span class="SNsp">Swag</span>.cosh  <span class="SNsp">Swag</span>.countOnes  <span class="SNsp">Swag</span>.exp  <span class="SNsp">Swag</span>.exp2  <span class="SNsp">Swag</span>.floor  <span class="SNsp">Swag</span>.leadingZeros  <span class="SNsp">Swag</span>.log
-<span class="SNsp">Swag</span>.log10  <span class="SNsp">Swag</span>.log2  <span class="SNsp">Swag</span>.max  <span class="SNsp">Swag</span>.min  <span class="SNsp">Swag</span>.mulAdd  <span class="SNsp">Swag</span>.pow  <span class="SNsp">Swag</span>.rol  <span class="SNsp">Swag</span>.ror  <span class="SNsp">Swag</span>.round
+<span class="SNsp">Swag</span>.log10  <span class="SNsp">Swag</span>.log2  <span class="SNsp">Swag</span>.max  <span class="SNsp">Swag</span>.min  <span class="SNsp">Swag</span>.mulAdd  <span class="SNsp">Swag</span>.mulWide  <span class="SNsp">Swag</span>.pow
+<span class="SNsp">Swag</span>.rol  <span class="SNsp">Swag</span>.ror  <span class="SNsp">Swag</span>.round
 <span class="SNsp">Swag</span>.sin  <span class="SNsp">Swag</span>.sinh  <span class="SNsp">Swag</span>.sqrt  <span class="SNsp">Swag</span>.tan  <span class="SNsp">Swag</span>.tanh  <span class="SNsp">Swag</span>.trailingZeros  <span class="SNsp">Swag</span>.trunc</span></div>
 <p>Memory and atomic intrinsics:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.atomicAdd  <span class="SNsp">Swag</span>.atomicAnd  <span class="SNsp">Swag</span>.atomicCompareExchange  <span class="SNsp">Swag</span>.atomicExchange  <span class="SNsp">Swag</span>.atomicLoad
 <span class="SNsp">Swag</span>.atomicOr  <span class="SNsp">Swag</span>.atomicStore  <span class="SNsp">Swag</span>.atomicXor
 <span class="SNsp">Swag</span>.memcmp  <span class="SNsp">Swag</span>.memcpy  <span class="SNsp">Swag</span>.memmove  <span class="SNsp">Swag</span>.memset  <span class="SNsp">Swag</span>.prefetch</span></div>
 <p>Packed vector intrinsics:</p>
-<div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.vecAlign  <span class="SNsp">Swag</span>.vecAll  <span class="SNsp">Swag</span>.vecAny  <span class="SNsp">Swag</span>.vecAvgRound  <span class="SNsp">Swag</span>.vecCarrylessMul
-<span class="SNsp">Swag</span>.vecCarrylessProductSum16  <span class="SNsp">Swag</span>.vecGather
+<div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.vecAesDecryptLastRound  <span class="SNsp">Swag</span>.vecAesDecryptRound  <span class="SNsp">Swag</span>.vecAesEncryptLastRound
+<span class="SNsp">Swag</span>.vecAesEncryptRound  <span class="SNsp">Swag</span>.vecAesInverseMixColumns
+<span class="SNsp">Swag</span>.vecAlign  <span class="SNsp">Swag</span>.vecAll  <span class="SNsp">Swag</span>.vecAny  <span class="SNsp">Swag</span>.vecAvgRound  <span class="SNsp">Swag</span>.vecCarrylessMul
+<span class="SNsp">Swag</span>.vecCarrylessMul2XorPair  <span class="SNsp">Swag</span>.vecCarrylessMul2XorQuad  <span class="SNsp">Swag</span>.vecCarrylessProductSum16
+<span class="SNsp">Swag</span>.vecGather
+<span class="SNsp">Swag</span>.vecMultiplyAdd52High  <span class="SNsp">Swag</span>.vecMultiplyAdd52Low
 <span class="SNsp">Swag</span>.vecInterleaveHi  <span class="SNsp">Swag</span>.vecInterleaveLo  <span class="SNsp">Swag</span>.vecMask  <span class="SNsp">Swag</span>.vecMulAddPairs
 <span class="SNsp">Swag</span>.vecMulAddPairsSat  <span class="SNsp">Swag</span>.vecMulHigh  <span class="SNsp">Swag</span>.vecNarrowSatS  <span class="SNsp">Swag</span>.vecNarrowSatU  <span class="SNsp">Swag</span>.vecPermute
 <span class="SNsp">Swag</span>.vecReduceAdd  <span class="SNsp">Swag</span>.vecReduceAnd  <span class="SNsp">Swag</span>.vecReduceMax  <span class="SNsp">Swag</span>.vecReduceMin  <span class="SNsp">Swag</span>.vecReduceOr
 <span class="SNsp">Swag</span>.vecReduceXor  <span class="SNsp">Swag</span>.vecSatAdd  <span class="SNsp">Swag</span>.vecSatSub  <span class="SNsp">Swag</span>.vecSelect  <span class="SNsp">Swag</span>.vecShuffle  <span class="SNsp">Swag</span>.vecShuffle2
+<span class="SNsp">Swag</span>.vecSha1NextE  <span class="SNsp">Swag</span>.vecSha1Rounds4  <span class="SNsp">Swag</span>.vecSha1Schedule1  <span class="SNsp">Swag</span>.vecSha1Schedule2
+<span class="SNsp">Swag</span>.vecSha256Rounds2  <span class="SNsp">Swag</span>.vecSha256Schedule1  <span class="SNsp">Swag</span>.vecSha256Schedule2
 <span class="SNsp">Swag</span>.vecSplat  <span class="SNsp">Swag</span>.vecSumAbsDiff  <span class="SNsp">Swag</span>.vecTruncToS32  <span class="SNsp">Swag</span>.vecWidenHi  <span class="SNsp">Swag</span>.vecWidenLo</span></div>
+<p>An instruction family outside the target baseline needs a runtime guard. Use <a href="swag.runtime.html#Swag_hasCpuFeature">Swag.hasCpuFeature</a> before calling an operation that requires one of the optional features in <a href="swag.runtime.html#Swag_CpuFeature">Swag.CpuFeature</a>.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
 <p><span class="code-inline">#</span>-prefixed names belong to compiler syntax. Intrinsics use qualified names in <span class="code-inline">Swag</span>, so <span class="code-inline">min</span> and <span class="code-inline">print</span> remain available as user identifiers. The next section explains the distinction.</p>
@@ -920,7 +928,7 @@ indent-style = spaces</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(data[<span class="SNum">1</span>] == <span class="SNum">20</span>)
 
     <span class="SCmt">// The same intrinsic can be evaluated by the compiler in a constant context.</span>
-    <span class="SKwd">const</span> <span class="SCst">Minimum</span> = <span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">7</span>'<span class="STpe">s32</span>, <span class="SNum">3</span>'<span class="STpe">s32</span>)
+    <span class="SKwd">const</span> <span class="SCst">Minimum</span> = <span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">7_</span><span class="STpe">s32</span>, <span class="SNum">3_</span><span class="STpe">s32</span>)
     <span class="SCmp">#assert</span>(<span class="SCst">Minimum</span> == <span class="SNum">3</span>)
 }</span></div>
 <h3 id="_002_008_sigils_swg_Related_Names_with_Different_Semantics">Related Names with Different Semantics</h3>
@@ -962,13 +970,13 @@ indent-style = spaces</span></div>
 <p>These change one operation rather than producing a value:</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> byte = <span class="SNum">255</span>'<span class="STpe">u8</span>
-    byte += <span class="SItr">#wrap</span> <span class="SNum">1</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> byte = <span class="SNum">255_</span><span class="STpe">u8</span>
+    byte += <span class="SItr">#wrap</span> <span class="SNum">1_</span><span class="STpe">u8</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(byte == <span class="SNum">0</span>)
 
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">255</span>'<span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1</span>'<span class="STpe">u8</span>) == <span class="STpe">u32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u32</span>)
 
-    <span class="SKwd">let</span> bits = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="STpe">u32</span>, <span class="SNum">1.0</span>'<span class="STpe">f32</span>)
+    <span class="SKwd">let</span> bits = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="STpe">u32</span>, <span class="SNum">1.0_</span><span class="STpe">f32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(bits == <span class="SNum">0x3F800000</span>)
 }</span></div>
 <p><span class="code-inline">#bit</span> and <span class="code-inline">#unconst</span> select a variant of the <span class="code-inline">cast</span> they sit in; neither is a type qualifier, and neither can be written in a type position. <span class="code-inline">#unconst</span> removes a const qualifier only where the language permits that explicit escape.</p>
@@ -1002,11 +1010,11 @@ indent-style = spaces</span></div>
 <span class="SLgc">for</span> value <span class="SLgc">in</span> values.<span class="SFct">reversed</span>() {}</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> a = <span class="SNum">250</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> a = <span class="SNum">250_</span><span class="STpe">u8</span>
 
     <span class="SCmt">// Order between modifiers carries no meaning.</span>
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a + <span class="SItr">#wrap</span> <span class="SItr">#prom</span> <span class="SNum">1</span>'<span class="STpe">u8</span>) == <span class="STpe">u32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a + <span class="SItr">#prom</span> <span class="SItr">#wrap</span> <span class="SNum">1</span>'<span class="STpe">u8</span>) == <span class="STpe">u32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a + <span class="SItr">#wrap</span> <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a + <span class="SItr">#prom</span> <span class="SItr">#wrap</span> <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u32</span>)
 }</span></div>
 <h3 id="_002_008_sigils_swg_Choosing_the_Narrowest_Scope">Choosing the Narrowest Scope</h3>
 <p><span class="code-inline">#wrap</span> opts one arithmetic operation into wrapping behavior. Broader runtime guard policy uses <span class="code-inline">Swag.Safety</span> on a scope, and module defaults live in <span class="code-inline">Swag.Build.Config</span>:</p>
@@ -1305,7 +1313,7 @@ indent-style = spaces</span></div>
 <p>For a workspace containing a module named <span class="code-inline">messages</span>:</p>
 <div class="code-block"><span class="SCde">swc doc -w path/to/workspace -m messages --doc-output-dir path/to/docs
 swc test -w path/to/workspace -m messages</span></div>
-<p><span class="code-inline">doc</span> checks the source and renders pages; <span class="code-inline">test</span> executes the examples. One does not replace the other. The documentation command also generates the public runtime API page. <span class="code-inline">genDoc.outputName</span> sets the module page's base name, while <span class="code-inline">genDoc.titleContent</span> sets its displayed title.</p>
+<p><span class="code-inline">doc</span> checks the source and renders pages; <span class="code-inline">test</span> executes the examples. One does not replace the other. The documentation command also generates the public runtime API page. <span class="code-inline">genDoc.outputName</span> sets the module page!{s} base name, while <span class="code-inline">genDoc.titleContent</span> sets its displayed title.</p>
 <p>Open the generated HTML and check the module overview, chapter or symbol index, code blocks, lists, tables, callouts, and links. An API review should also confirm that all intended public declarations appear and that private or deliberately excluded declarations do not.</p>
 <h2 id="_003_000_fundamentals_swg">Fundamentals</h2>
 <p>This chapter establishes the value model: built-in scalar types, literals, strings, constants, variables, operators, conversions, and aliases. Later chapters build aggregates and generic abstractions from these rules.</p>
@@ -1330,7 +1338,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is an 's64' â 8 bytes</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Unsigned_Integers">Unsigned Integers</h3>
-<p>Swag also supports unsigned integer types: <span class="code-inline">u8</span>, <span class="code-inline">u16</span>, <span class="code-inline">u32</span>, and <span class="code-inline">u64</span>. These types can only represent non-negative values, making them ideal for counting, indexing, and other operations where negative numbers are not applicable.</p>
+<p>Swag also supports unsigned integer types: <span class="code-inline">u8</span>, <span class="code-inline">_u16</span>, <span class="code-inline">_u32</span>, and <span class="code-inline">_u64</span>. These types can only represent non-negative values, making them ideal for counting, indexing, and other operations where negative numbers are not applicable.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> a: <span class="STpe">u8</span>  = <span class="SNum">1</span>     <span class="SCmt">// 8-bit unsigned integer, range: 0 to 255</span>
@@ -1343,10 +1351,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == <span class="SNum">3</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(d == <span class="SNum">4</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'a' is a 'u8' â 1 byte</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">2</span>)     <span class="SCmt">// 'b' is a 'u16' â 2 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(c) == <span class="SNum">4</span>)     <span class="SCmt">// 'c' is a 'u32' â 4 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is a 'u64' â 8 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'a' is a '_u8' â 1 byte</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">2</span>)     <span class="SCmt">// 'b' is a '_u16' â 2 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(c) == <span class="SNum">4</span>)     <span class="SCmt">// 'c' is a '_u32' â 4 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is a '_u64' â 8 bytes</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Floating-Point_Types">Floating-Point Types</h3>
 <p>Swag supports floating-point types <span class="code-inline">f32</span> and <span class="code-inline">f64</span>. These represent single- and double-precision floating-point numbers, suitable for calculations requiring fractional values or higher precision.</p>
@@ -1516,19 +1524,19 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(rounded) == <span class="STpe">f32</span>)
 }</span></div>
 <h3 id="_003_002_number_literals_swg_Literal_Suffix">Literal Suffix</h3>
-<p>You can specify the type of a literal explicitly by adding a <b>suffix</b> to it. This is useful when a specific type is required, such as <span class="code-inline">f64</span> or <span class="code-inline">u8</span>.</p>
+<p>You can specify the type of a literal explicitly by adding a <b>suffix</b> to it. This is useful when a specific type is required, such as <span class="code-inline">f64</span> or <span class="code-inline">_u8</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> a = <span class="SNum">1.5</span>'<span class="STpe">f64</span>     <span class="SCmt">// Explicitly declare 'a' as 'f64'</span>
+    <span class="SKwd">let</span> a = <span class="SNum">1.5_</span><span class="STpe">f64</span>     <span class="SCmt">// Explicitly declare 'a' as 'f64'</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">1.5</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">1.5</span>'<span class="STpe">f64</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">1.5_</span><span class="STpe">f64</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a) == <span class="STpe">f64</span>)
 
-    <span class="SKwd">let</span> b = <span class="SNum">10</span>'<span class="STpe">u8</span>     <span class="SCmt">// Declare 'b' as 'u8'</span>
+    <span class="SKwd">let</span> b = <span class="SNum">10_</span><span class="STpe">u8</span>     <span class="SCmt">// Declare 'b' as '_u8'</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">10</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(b) == <span class="STpe">u8</span>)
 
-    <span class="SKwd">let</span> c = <span class="SNum">1</span>'<span class="STpe">u32</span>     <span class="SCmt">// Explicitly typed as 'u32'</span>
+    <span class="SKwd">let</span> c = <span class="SNum">1_</span><span class="STpe">u32</span>     <span class="SCmt">// Explicitly typed as 'u32'</span>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(c) == <span class="STpe">u32</span>)
 }</span></div>
 <h3 id="_003_003_string_swg">String</h3>
@@ -1610,17 +1618,17 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Character literals are enclosed in quotes and can represent any Unicode character, not just ASCII.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
-<p>The quote is shared with the suffix and generic-argument syntax, so the lexer reads it from what comes before: right after an identifier or a literal it opens a suffix or a generic argument list, anywhere else it opens a character literal. Only meaningful tokens count, so blanks and comments never change the reading and <span class="code-inline">5</span>s32' and '5 <span class="code-inline">s32</span> are the same suffixed literal.</p>
+<p>Apostrophes always delimit character literals. Literal suffixes use an underscore, as in <span class="code-inline">5_s32</span>, while generic arguments use <span class="code-inline">!{...}</span>.</p>
 </div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> char0 = '<span class="SFct">a</span>'
     <span class="SKwd">let</span> char1 = '我'
-    <span class="SKwd">let</span> value = <span class="SNum">5</span>'<span class="STpe">s32</span>     <span class="SCmt">// Type suffix example</span>
+    <span class="SKwd">let</span> value = <span class="SNum">5_</span><span class="STpe">s32</span>     <span class="SCmt">// Type suffix example</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(char0 != char1)
 
     <span class="SCmt">// The same literal, with the blank the lexer ignores.</span>
-    <span class="SKwd">let</span> spaced = <span class="SNum">5</span> '<span class="STpe">s32</span>
+    <span class="SKwd">let</span> spaced = <span class="SNum">5_</span><span class="STpe">s32</span>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(spaced) == <span class="STpe">s32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(spaced == value)
 }</span></div>
@@ -1649,32 +1657,32 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_003_003_string_swg_Specifying_Character_Literal_Types">Specifying Character Literal Types</h3>
 <p>Character literals remain adaptable until their context selects a concrete type. To select one explicitly, place an unsigned integer type or <span class="code-inline">rune</span> directly after the closing quote. The literal is already closed by that quote, so it is the quote that separates the literal from its suffix and the suffix follows it immediately.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">let</span> letter = '<span class="SNum">0</span>'<span class="STpe">u8</span>      <span class="SCmt">// a 'u8'</span>
-<span class="SKwd">let</span> space  = ' '<span class="STpe">u32</span>     <span class="SCmt">// the literal is a space, the suffix still follows the quote</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> letter = '<span class="SNum">0</span>'_u8      <span class="SCmt">// a '_u8'</span>
+<span class="SKwd">let</span> space  = ' '_u32     <span class="SCmt">// the literal is a space, the suffix still follows the quote</span></span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> a = '<span class="SNum">0</span>'<span class="STpe">u8</span>
+    <span class="SKwd">let</span> a = '<span class="SNum">0</span>'_u8
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">48</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(a) == <span class="STpe">u8</span>)
 
-    <span class="SKwd">let</span> b = '<span class="SNum">1</span>'<span class="STpe">u16</span>
+    <span class="SKwd">let</span> b = '<span class="SNum">1</span>'_u16
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">49</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(b) == <span class="STpe">u16</span>)
 
-    <span class="SKwd">let</span> c = '<span class="SNum">2</span>'<span class="STpe">u32</span>
+    <span class="SKwd">let</span> c = '<span class="SNum">2</span>'_u32
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == <span class="SNum">50</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(c) == <span class="STpe">u32</span>)
 
-    <span class="SKwd">let</span> d = '<span class="SNum">3</span>'<span class="STpe">u64</span>
+    <span class="SKwd">let</span> d = '<span class="SNum">3</span>'_u64
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(d == <span class="SNum">51</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(d) == <span class="STpe">u64</span>)
 
-    <span class="SKwd">let</span> e = '<span class="SNum">4</span>'<span class="STpe">rune</span>
+    <span class="SKwd">let</span> e = '<span class="SNum">4</span>'_rune
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(e == <span class="SNum">52</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(e) == <span class="STpe">rune</span>)
 
     <span class="SCmt">// The literal itself can be a space: the closing quote still ends it.</span>
-    <span class="SKwd">let</span> f = ' '<span class="STpe">u32</span>
+    <span class="SKwd">let</span> f = ' '_u32
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(f == <span class="SNum">32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(f) == <span class="STpe">u32</span>)
 }</span></div>
@@ -1709,7 +1717,7 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SCmp">#assert</span>(<span class="SStr">"\x7F"</span>.count == <span class="SNum">1</span>)
         <span class="SCmp">#assert</span>(<span class="SStr">"\u00FF"</span> == <span class="SStr">"Ã¿"</span>)
         <span class="SCmp">#assert</span>(<span class="SStr">"\u00FF"</span>.count == <span class="SNum">2</span>)
-        <span class="SCmp">#assert</span>('\<span class="SFct">xFF</span>'<span class="STpe">u8</span> == <span class="SNum">255</span>)
+        <span class="SCmp">#assert</span>('\<span class="SFct">xFF</span>'_u8 == <span class="SNum">255</span>)
     }
 
     <span class="SLgc">scope</span>
@@ -1894,7 +1902,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SStr">"string"</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(b) == <span class="STpe">string</span>)
 
-    <span class="SKwd">let</span> c = <span class="SNum">1.5</span>'<span class="STpe">f64</span>
+    <span class="SKwd">let</span> c = <span class="SNum">1.5_</span><span class="STpe">f64</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == <span class="SNum">1.5</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(c) == <span class="STpe">f64</span>)
 }</span></div>
@@ -1976,7 +1984,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">var</span> x: <span class="STpe">s32</span> = <span class="SNum">10</span>
 
     x = x ^ <span class="SNum">2</span>                     <span class="SCmt">// XOR</span>
-    x = x &amp; <span class="SNum">0b0000_0001</span>'<span class="STpe">s32</span>       <span class="SCmt">// AND</span>
+    x = x &amp; <span class="SNum">0b0000_0001_</span><span class="STpe">s32</span>       <span class="SCmt">// AND</span>
     x = x | <span class="SKwd">cast</span>(<span class="STpe">s32</span>, <span class="SNum">0b0001</span>)     <span class="SCmt">// OR</span>
     x = x &lt;&lt; <span class="SNum">1</span>                    <span class="SCmt">// Shift left</span>
     x = x &gt;&gt; <span class="SNum">1</span>                    <span class="SCmt">// Shift right</span>
@@ -1989,11 +1997,11 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">let</span> count: <span class="STpe">u64</span> = <span class="SNum">7</span>
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNum">0x81</span>'<span class="STpe">u8</span> &lt;&lt; <span class="SNum">1</span> == <span class="SNum">0x02</span>'<span class="STpe">u8</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNum">0x81</span>'<span class="STpe">u8</span> &lt;&lt; count == <span class="SNum">0x80</span>'<span class="STpe">u8</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNum">0x81</span>'<span class="STpe">u8</span> &gt;&gt; count == <span class="SNum">0x01</span>'<span class="STpe">u8</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(-<span class="SNum">128</span>'<span class="STpe">s8</span> &gt;&gt; count == -<span class="SNum">1</span>'<span class="STpe">s8</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">1</span>'<span class="STpe">u8</span> &lt;&lt; count) == <span class="STpe">u8</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNum">0x81_</span><span class="STpe">u8</span> &lt;&lt; <span class="SNum">1</span> == <span class="SNum">0x02_</span><span class="STpe">u8</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNum">0x81_</span><span class="STpe">u8</span> &lt;&lt; count == <span class="SNum">0x80_</span><span class="STpe">u8</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNum">0x81_</span><span class="STpe">u8</span> &gt;&gt; count == <span class="SNum">0x01_</span><span class="STpe">u8</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(-<span class="SNum">128_</span><span class="STpe">s8</span> &gt;&gt; count == -<span class="SNum">1_</span><span class="STpe">s8</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">1_</span><span class="STpe">u8</span> &lt;&lt; count) == <span class="STpe">u8</span>)
 }</span></div>
 <h3 id="_003_006_operators_swg_Assignment_Operators">Assignment Operators</h3>
 <p>Assignment operators perform an operation and immediately assign the result to the left operand, creating concise expressions.</p>
@@ -2017,7 +2025,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> x = <span class="SKwd">true</span>
-    <span class="SKwd">var</span> y = <span class="SNum">0b0000_0001</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> y = <span class="SNum">0b0000_0001_</span><span class="STpe">u8</span>
     <span class="SKwd">var</span> z = <span class="SNum">1</span>
 
     x = <span class="SLgc">not</span> x     <span class="SCmt">// Logical NOT</span>
@@ -2192,23 +2200,23 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Unlike C, Swag does not automatically promote small integer types (8-bit or 16-bit) to 32 bits. When operands differ in type, promotion follows the wider type. If a signed and an unsigned integer have the same width, the unsigned type wins.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">u8</span>) == <span class="STpe">u8</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">u16</span>) == <span class="STpe">u16</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">u32</span>) == <span class="STpe">u32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">u64</span>) == <span class="STpe">u64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">s8</span>) == <span class="STpe">u8</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">s16</span>) == <span class="STpe">s16</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">s32</span>) == <span class="STpe">s32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">s64</span>) == <span class="STpe">s64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">f32</span>) == <span class="STpe">f32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">u8</span> + <span class="SNum">1</span>'<span class="STpe">f64</span>) == <span class="STpe">f64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0</span>'<span class="STpe">s8</span> + <span class="SNum">1</span>'<span class="STpe">u16</span>) == <span class="STpe">u16</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u8</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u16</span>) == <span class="STpe">u16</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u32</span>) == <span class="STpe">u32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u64</span>) == <span class="STpe">u64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s8</span>) == <span class="STpe">u8</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s16</span>) == <span class="STpe">s16</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s32</span>) == <span class="STpe">s32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s64</span>) == <span class="STpe">s64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">f32</span>) == <span class="STpe">f32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">f64</span>) == <span class="STpe">f64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">s8</span> + <span class="SNum">1_</span><span class="STpe">u16</span>) == <span class="STpe">u16</span>)
 }</span></div>
 <p>To prevent overflow during small integer operations, you can apply the <span class="code-inline">#prom</span> modifier to promote operands to at least 32 bits before the operation.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">255</span>'<span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1</span>'<span class="STpe">u8</span>) == <span class="STpe">u32</span>)
-    <span class="SCmp">#assert</span>(<span class="SNum">255</span>'<span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1</span>'<span class="STpe">u8</span> == <span class="SNum">256</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u32</span>)
+    <span class="SCmp">#assert</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span> == <span class="SNum">256</span>)
 }</span></div>
 <h3 id="_003_006_operators_swg_Operator_Precedence">Operator Precedence</h3>
 <p>Precedence runs from tightest (top) to loosest (bottom). Operators listed on the same line share a level.</p>
@@ -2252,7 +2260,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Prefix operators bind tighter than any binary operator.</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>((<span class="SLgc">not</span> <span class="SKwd">false</span> == <span class="SKwd">true</span>) == <span class="SKwd">true</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(-<span class="SNum">2</span> * <span class="SNum">3</span> == -<span class="SNum">6</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(~<span class="SNum">0</span>'<span class="STpe">u8</span> == <span class="SNum">255</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(~<span class="SNum">0_</span><span class="STpe">u8</span> == <span class="SNum">255</span>)
 
     <span class="SCmt">// 'orelse' and the ternary sit at the loosest level and group to the right.</span>
     <span class="SKwd">let</span> a: <span class="STpe">string</span>? = <span class="SKwd">null</span>
@@ -2287,8 +2295,8 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> severity:    <span class="SCst">CastSeverity</span>   = <span class="SKwd">cast</span>(<span class="SCst">CastSeverity</span>, <span class="SNum">4</span>'<span class="STpe">s32</span>)
-    <span class="SKwd">let</span> permissions: <span class="SCst">CastPermission</span> = <span class="SKwd">cast</span>(<span class="SCst">CastPermission</span>, <span class="SNum">3</span>'<span class="STpe">u32</span>)
+    <span class="SKwd">let</span> severity:    <span class="SCst">CastSeverity</span>   = <span class="SKwd">cast</span>(<span class="SCst">CastSeverity</span>, <span class="SNum">4_</span><span class="STpe">s32</span>)
+    <span class="SKwd">let</span> permissions: <span class="SCst">CastPermission</span> = <span class="SKwd">cast</span>(<span class="SCst">CastPermission</span>, <span class="SNum">3_</span><span class="STpe">u32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(severity == .<span class="SCst">High</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(permissions == (<span class="SCst">CastPermission</span>.<span class="SCst">Read</span> | <span class="SCst">CastPermission</span>.<span class="SCst">Write</span>))
 }</span></div>
@@ -2389,7 +2397,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">assume cast(T, boxed)</span> extracts a value when its type is an invariant. For a pointer or interface destination, it produces the corresponding borrowed view. Neither mode extends the lifetime of the boxed value or its pointee.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> boxed: <span class="STpe">any</span> = <span class="SNum">42</span>'<span class="STpe">s32</span>
+    <span class="SKwd">var</span> boxed: <span class="STpe">any</span> = <span class="SNum">42_</span><span class="STpe">s32</span>
     <span class="SLgc">if</span> boxed <span class="SLgc">is</span> <span class="STpe">s32</span> <span class="SLgc">as</span> value
     {
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value[] == <span class="SNum">42</span>)
@@ -2424,7 +2432,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">supportsCounterType</span>(<span class="SCst">Counter</span>))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SLgc">not</span> <span class="SFct">supportsCounterType</span>(<span class="STpe">s32</span>))
 
-    <span class="SKwd">var</span> value = <span class="SNum">42</span>'<span class="STpe">s32</span>
+    <span class="SKwd">var</span> value = <span class="SNum">42_</span><span class="STpe">s32</span>
     <span class="SKwd">let</span> target: <span class="STpe">typeinfo</span> = <span class="STpe">s32</span>
     <span class="SKwd">let</span> view  = <span class="SKwd">expect</span> <span class="SKwd">cast</span>(target, &amp;value)
     <span class="SLgc">if</span> view <span class="SLgc">is</span> <span class="STpe">s32</span> <span class="SLgc">as</span> number
@@ -2454,7 +2462,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> field           = <span class="SCst">CastCount</span>{value: <span class="SKwd">cast</span>(<span class="STpe">u16</span>, count)}
     <span class="SKwd">let</span> values: [<span class="SNum">2</span>] <span class="STpe">u16</span> = [<span class="SKwd">cast</span>(<span class="STpe">u16</span>, count), <span class="SKwd">cast</span>(<span class="STpe">u16</span>, count)]
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(field.value == <span class="SNum">42</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values == [<span class="SNum">42</span>'<span class="STpe">u16</span>, <span class="SNum">42</span>'<span class="STpe">u16</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values == [<span class="SNum">42_</span><span class="STpe">u16</span>, <span class="SNum">42_</span><span class="STpe">u16</span>])
 }</span></div>
 <h3 id="_003_007_cast_swg_Bit_Cast">Bit Cast</h3>
 <p>The <span class="code-inline">#bit</span> cast mode performs a <b>bit-level reinterpretation</b> of a value’s type without altering its underlying bit pattern. Source and destination types must have the same size.</p>
@@ -2487,17 +2495,17 @@ swc test -w path/to/workspace -m messages</span></div>
 </ol>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> x: <span class="STpe">s16</span> = <span class="SNum">1</span>'<span class="STpe">s8</span>
-    <span class="SKwd">let</span> y: <span class="STpe">s32</span> = <span class="SNum">1</span>'<span class="STpe">s16</span>
-    <span class="SKwd">let</span> z: <span class="STpe">s64</span> = <span class="SNum">1</span>'<span class="STpe">s32</span>
+    <span class="SKwd">let</span> x: <span class="STpe">s16</span> = <span class="SNum">1_</span><span class="STpe">s8</span>
+    <span class="SKwd">let</span> y: <span class="STpe">s32</span> = <span class="SNum">1_</span><span class="STpe">s16</span>
+    <span class="SKwd">let</span> z: <span class="STpe">s64</span> = <span class="SNum">1_</span><span class="STpe">s32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(x == <span class="SNum">1</span> <span class="SLgc">and</span> y == <span class="SNum">1</span> <span class="SLgc">and</span> z == <span class="SNum">1</span>)
 
-    <span class="SKwd">let</span> a: <span class="STpe">u16</span> = <span class="SNum">255</span>'<span class="STpe">u8</span>
-    <span class="SKwd">let</span> b: <span class="STpe">u32</span> = <span class="SNum">65535</span>'<span class="STpe">u16</span>
-    <span class="SKwd">let</span> c: <span class="STpe">u64</span> = <span class="SNum">4294967295</span>'<span class="STpe">u32</span>
+    <span class="SKwd">let</span> a: <span class="STpe">u16</span> = <span class="SNum">255_</span><span class="STpe">u8</span>
+    <span class="SKwd">let</span> b: <span class="STpe">u32</span> = <span class="SNum">65535_</span><span class="STpe">u16</span>
+    <span class="SKwd">let</span> c: <span class="STpe">u64</span> = <span class="SNum">4294967295_</span><span class="STpe">u32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">255</span> <span class="SLgc">and</span> b == <span class="SNum">65535</span> <span class="SLgc">and</span> c == <span class="SNum">4294967295</span>)
 
-    <span class="SKwd">let</span> d: <span class="STpe">f64</span> = <span class="SNum">1.23</span>'<span class="STpe">f32</span>
+    <span class="SKwd">let</span> d: <span class="STpe">f64</span> = <span class="SNum">1.23_</span><span class="STpe">f32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(d &gt; <span class="SNum">1.22</span> <span class="SLgc">and</span> d &lt; <span class="SNum">1.24</span>)
 }</span></div>
 <h3 id="_003_007_cast_swg_Disallowed_Implicit_Casts">Disallowed Implicit Casts</h3>
@@ -2537,9 +2545,9 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(<span class="STpe">s64</span>, base) == <span class="SKwd">cast</span>(<span class="STpe">s64</span>, address))
 
     <span class="SCmt">// A narrower integer needs no second step towards a pointer.</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">0xBEEF</span>'<span class="STpe">u16</span>) == <span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">0xBEEF</span>'<span class="STpe">u64</span>))
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SCst">CastPointerTag</span>.<span class="SCst">First</span>) == <span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">7</span>'<span class="STpe">u64</span>))
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(<span class="SCst">CastPointerTag</span>, <span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">9</span>'<span class="STpe">u64</span>)) == <span class="SCst">CastPointerTag</span>.<span class="SCst">Second</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">0xBEEF_</span><span class="STpe">u16</span>) == <span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">0xBEEF_</span><span class="STpe">u64</span>))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SCst">CastPointerTag</span>.<span class="SCst">First</span>) == <span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">7_</span><span class="STpe">u64</span>))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(<span class="SCst">CastPointerTag</span>, <span class="SKwd">cast</span>(*<span class="STpe">void</span>, <span class="SNum">9_</span><span class="STpe">u64</span>)) == <span class="SCst">CastPointerTag</span>.<span class="SCst">Second</span>)
 
     <span class="SCmt">// 'cast(u32, base)' is refused. Widen the address first, then narrow that value with</span>
     <span class="SCmt">// '#wrap' to say that dropping its high half is intended.</span>
@@ -2689,10 +2697,10 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_001_array_swg_Type_Inference_from_Array_Literals">Type Inference from Array Literals</h3>
 <p>If no explicit type is specified, Swag infers one element type that fits every element, following the usual promotion rules. It is not simply the type of the first element: a later element widens the result, and an explicit suffix on the first one does not pin it down.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">let</span> widened = [<span class="SNum">1</span>'<span class="STpe">s32</span>, <span class="SNum">2.75</span>, <span class="SNum">3</span>]     <span class="SCmt">// a '[3] f32', not a '[3] s32'</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> widened = [<span class="SNum">1_</span><span class="STpe">s32</span>, <span class="SNum">2.75</span>, <span class="SNum">3</span>]     <span class="SCmt">// a '[3] f32', not a '[3] s32'</span></span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> arr = [<span class="SNum">1</span>'<span class="STpe">f64</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
+    <span class="SKwd">var</span> arr = [<span class="SNum">1_</span><span class="STpe">f64</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
     <span class="SCmp">#assert</span>(arr.count == <span class="SNum">4</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(arr) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">f64</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(arr[<span class="SNum">3</span>] == <span class="SNum">4.0</span>)
@@ -3552,7 +3560,7 @@ swc test -w path/to/workspace -m messages</span></div>
         ptr: *<span class="STpe">u8</span>
     }
 
-    <span class="SKwd">var</span> value           = <span class="SNum">42</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> value           = <span class="SNum">42_</span><span class="STpe">u8</span>
     <span class="SKwd">var</span> values          = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>]
     <span class="SKwd">let</span> ptr:   *<span class="STpe">u8</span>      = &amp;value
     <span class="SKwd">let</span> text:  <span class="STpe">string</span>   = <span class="SStr">"value"</span>
@@ -3815,11 +3823,11 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Cast the pointer, then dereference it: <span class="code-inline">(cast(*T, expr))[]</span> reads or writes the same storage through a pointer to <span class="code-inline">T</span>. This changes the view of the bytes; it does not perform a numeric conversion. Use <span class="code-inline">const *T</span> for a read-only view. The caller is responsible for providing storage large enough for the requested type.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> f = <span class="SNum">1.0</span>'<span class="STpe">f32</span>
+    <span class="SKwd">var</span> f = <span class="SNum">1.0_</span><span class="STpe">f32</span>
     <span class="SKwd">let</span> p = &amp;f
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>(<span class="SKwd">const</span> *<span class="STpe">u32</span>, p)[] == <span class="SNum">0x3F80_0000</span>)     <span class="SCmt">// The float's bit pattern, not a conversion</span>
 
-    <span class="SKwd">var</span> value = <span class="SNum">0</span>'<span class="STpe">s32</span>
+    <span class="SKwd">var</span> value = <span class="SNum">0_</span><span class="STpe">s32</span>
     <span class="SKwd">let</span> vp    = &amp;value
     <span class="SKwd">cast</span>(*<span class="STpe">u32</span>, vp)[] = <span class="SNum">0xFFFF_FFFF</span>     <span class="SCmt">// Writes through the reinterpreted place</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == -<span class="SNum">1</span>)
@@ -4024,7 +4032,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SKwd">using</span> <span class="SCst">Swag</span></span></div>
 <h3 id="_004_009_simd_swg_Simd_Vectors">Simd Vectors</h3>
-<p>The <span class="code-inline">#simd</span> modifier turns a one-dimensional fixed-size array shape into a packed vector: one 16-byte value whose lanes compute element-wise, in a single machine register. The shape must total exactly 16 bytes, and the lanes must be a sized native numeric type: <span class="code-inline">u8</span>, <span class="code-inline">s8</span>, <span class="code-inline">u16</span>, <span class="code-inline">s16</span>, <span class="code-inline">u32</span>, <span class="code-inline">s32</span>, <span class="code-inline">u64</span>, <span class="code-inline">s64</span>, <span class="code-inline">f32</span> or <span class="code-inline">f64</span>.</p>
+<p>The <span class="code-inline">#simd</span> modifier turns a one-dimensional fixed-size array shape into a packed vector: one 16-byte value whose lanes compute element-wise, in a single machine register. The shape must total exactly 16 bytes, and the lanes must be a sized native numeric type: <span class="code-inline">u8</span>, <span class="code-inline">s8</span>, <span class="code-inline">_u16</span>, <span class="code-inline">s16</span>, <span class="code-inline">_u32</span>, <span class="code-inline">s32</span>, <span class="code-inline">u64</span>, <span class="code-inline">s64</span>, <span class="code-inline">f32</span> or <span class="code-inline">f64</span>.</p>
 <p>A vector has value semantics like a scalar: it copies in one move, passes and returns through one register in the Swag calling convention, and its size and alignment are both 16 bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -4041,12 +4049,12 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> lanes: <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
-    <span class="SKwd">let</span> fours = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">4</span>'<span class="STpe">s32</span>)
+    <span class="SKwd">let</span> fours = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">4_</span><span class="STpe">s32</span>)
     <span class="SKwd">let</span> sum   = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, (lanes + fours))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum[<span class="SNum">0</span>] == <span class="SNum">5</span> <span class="SLgc">and</span> sum[<span class="SNum">3</span>] == <span class="SNum">8</span>)
 
     <span class="SCmt">// A broadcast of a constant is a constant.</span>
-    <span class="SKwd">const</span> <span class="SCst">Ones</span>     = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">1</span>'<span class="STpe">u8</span>)
+    <span class="SKwd">const</span> <span class="SCst">Ones</span>     = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">1_</span><span class="STpe">u8</span>)
     <span class="SKwd">const</span> <span class="SCst">OneLanes</span> = <span class="SKwd">cast</span>([<span class="SNum">16</span>] <span class="STpe">u8</span>, <span class="SCst">Ones</span>)
     <span class="SCmp">#assert</span>(<span class="SCst">OneLanes</span>[<span class="SNum">0</span>] == <span class="SNum">1</span> <span class="SLgc">and</span> <span class="SCst">OneLanes</span>[<span class="SNum">15</span>] == <span class="SNum">1</span>)
 
@@ -4086,8 +4094,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(products[<span class="SNum">0</span>] == <span class="SNum">0xFFFF_FFFF_FFFF_FFFE</span> <span class="SLgc">and</span> products[<span class="SNum">1</span>] == <span class="SNum">0x2_0000_0001</span>)
 
     <span class="SCmt">// Lanes wrap by definition.</span>
-    <span class="SKwd">let</span> big  = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">2_147_483_647</span>'<span class="STpe">s32</span>)
-    <span class="SKwd">let</span> wrap = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, (big + <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">1</span>'<span class="STpe">s32</span>)))
+    <span class="SKwd">let</span> big  = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">2_147_483_647_</span><span class="STpe">s32</span>)
+    <span class="SKwd">let</span> wrap = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, (big + <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">1_</span><span class="STpe">s32</span>)))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(wrap[<span class="SNum">0</span>] == -<span class="SNum">2_147_483_648</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Comparisons_And_Masks">Comparisons And Masks</h3>
@@ -4118,11 +4126,11 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v[i] == <span class="SNum">99</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Packed_Intrinsics">Packed Intrinsics</h3>
-<p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums the absolute byte differences of each half, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
+<p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums the absolute byte differences of each half, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">_u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> a = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">200</span>'<span class="STpe">u8</span>)
-    <span class="SKwd">let</span> b = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">100</span>'<span class="STpe">u8</span>)
+    <span class="SKwd">let</span> a = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">200_</span><span class="STpe">u8</span>)
+    <span class="SKwd">let</span> b = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">100_</span><span class="STpe">u8</span>)
     <span class="SKwd">let</span> r = <span class="SKwd">cast</span>([<span class="SNum">16</span>] <span class="STpe">u8</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecSatAdd</span>(a, b))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(r[<span class="SNum">0</span>] == <span class="SNum">255</span>)
 
@@ -4171,19 +4179,50 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> unsignedHigh = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecMulHigh</span>(<span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u16</span>, x), <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u16</span>, y)))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(unsignedHigh[<span class="SNum">2</span>] == <span class="SNum">0x03C9</span>)
 }</span></div>
+<h3 id="_004_009_simd_swg_Carry-less_Products_Across_Lanes">Carry-less Products Across Lanes</h3>
+<p>The two-lane unsigned multiply-add instructions multiply the low 52 bits of each factor. <span class="code-inline">Swag.vecMultiplyAdd52Low</span> adds the low 52 product bits to each 64-bit accumulator lane. <span class="code-inline">Swag.vecMultiplyAdd52High</span> adds the next 52 product bits. Guard both with <span class="code-inline">Swag.hasCpuFeature(.MultiplyAdd52)</span>.</p>
+<p><span class="code-inline">Swag.vecCarrylessMul2XorPair</span> selects halves of two 32-byte inputs and computes two carry-less products per 128-bit lane. Each lane is updated with both products and the matching lane of the addend combined by XOR. Use the runtime <span class="code-inline">.WideCarrylessMultiply</span> feature check before calling it.</p>
+<p><span class="code-inline">Swag.vecCarrylessMul2XorQuad</span> works on four lanes in 64 bytes. Guard it with <span class="code-inline">.CarrylessMultiply512</span>, which includes the operating system's support for saving the 512-bit register state.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">WideCarrylessMultiply</span>)
+    {
+        <span class="SKwd">var</span> value:  [<span class="SNum">4</span>] <span class="STpe">u64</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">4</span>, <span class="SNum">8</span>]
+        <span class="SKwd">let</span> factor: [<span class="SNum">4</span>] <span class="STpe">u64</span> = [<span class="SNum">4</span>, <span class="SNum">8</span>, <span class="SNum">16</span>, <span class="SNum">32</span>]
+        <span class="SKwd">let</span> addend: [<span class="SNum">4</span>] <span class="STpe">u64</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
+        <span class="SNsp">Swag</span>.<span class="SFct">vecCarrylessMul2XorPair</span>(&amp;value, &amp;factor, &amp;addend, <span class="SNum">0x00</span>, <span class="SNum">0x11</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value[<span class="SNum">0</span>] == (<span class="SNum">1</span> ^ <span class="SNum">4</span> ^ <span class="SNum">16</span>) <span class="SLgc">and</span> value[<span class="SNum">1</span>] == <span class="SNum">2</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value[<span class="SNum">2</span>] == (<span class="SNum">3</span> ^ <span class="SNum">64</span> ^ <span class="SNum">256</span>) <span class="SLgc">and</span> value[<span class="SNum">3</span>] == <span class="SNum">4</span>)
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">CarrylessMultiply512</span>)
+    {
+        <span class="SKwd">var</span> value:  [<span class="SNum">8</span>] <span class="STpe">u64</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">2</span>, <span class="SNum">4</span>, <span class="SNum">4</span>, <span class="SNum">8</span>, <span class="SNum">8</span>, <span class="SNum">16</span>]
+        <span class="SKwd">let</span> factor: [<span class="SNum">8</span>] <span class="STpe">u64</span> = [<span class="SNum">2</span>, <span class="SNum">4</span>, <span class="SNum">2</span>, <span class="SNum">4</span>, <span class="SNum">2</span>, <span class="SNum">4</span>, <span class="SNum">2</span>, <span class="SNum">4</span>]
+        <span class="SKwd">let</span> addend: [<span class="SNum">8</span>] <span class="STpe">u64</span> = [<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>]
+        <span class="SNsp">Swag</span>.<span class="SFct">vecCarrylessMul2XorQuad</span>(&amp;value, &amp;factor, &amp;addend, <span class="SNum">0x00</span>, <span class="SNum">0x11</span>)
+        <span class="SLgc">for</span> lane <span class="SLgc">in</span> <span class="SNum">4</span>
+        {
+            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value[lane * <span class="SNum">2</span>] == (<span class="SNum">10_</span><span class="STpe">u64</span> &lt;&lt; lane) <span class="SLgc">and</span> value[lane * <span class="SNum">2</span> + <span class="SNum">1</span>] == <span class="SNum">0</span>)
+        }
+    }
+}</span></div>
 <p><span class="code-inline">Swag.vecCarrylessProductSum16</span> multiplies sixteen pairs of 128-bit polynomials and XORs their full products into one 256-bit value. For each 16-byte input lane, the low four bits of each shuffle byte select an input byte and its high bit selects zero. The first shuffled lane is XORed with the low two words of the destination before multiplication. Input, factor, and result ranges may overlap. Guard it with <span class="code-inline">.CarrylessMultiply512</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">CarrylessMultiply512</span>)
     {
-        <span class="SKwd">var</span> input: [<span class="SNum">256</span>] <span class="STpe">u8</span>
+        <span class="SKwd">var</span> input:   [<span class="SNum">256</span>] <span class="STpe">u8</span>
         <span class="SKwd">var</span> factors: [<span class="SNum">32</span>] <span class="STpe">u64</span>
-        <span class="SKwd">var</span> result: [<span class="SNum">4</span>] <span class="STpe">u64</span> = [<span class="SNum">5</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>]
+        <span class="SKwd">var</span> result:  [<span class="SNum">4</span>] <span class="STpe">u64</span> = [<span class="SNum">5</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>]
         <span class="SKwd">let</span> shuffle = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>, [<span class="SNum">0_</span><span class="STpe">u8</span>, <span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>, <span class="SNum">9</span>, <span class="SNum">10</span>, <span class="SNum">11</span>, <span class="SNum">12</span>, <span class="SNum">13</span>, <span class="SNum">14</span>, <span class="SNum">15</span>])
 
-        input[<span class="SNum">0</span>] = <span class="SNum">2</span>
-        input[<span class="SNum">240</span>] = <span class="SNum">8</span>
-        factors[<span class="SNum">0</span>] = <span class="SNum">4</span>
+        input[<span class="SNum">0</span>]    = <span class="SNum">2</span>
+        input[<span class="SNum">240</span>]  = <span class="SNum">8</span>
+        factors[<span class="SNum">0</span>]  = <span class="SNum">4</span>
         factors[<span class="SNum">30</span>] = <span class="SNum">2</span>
         <span class="SNsp">Swag</span>.<span class="SFct">vecCarrylessProductSum16</span>(&amp;result, &amp;input, &amp;factors, shuffle)
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(result[<span class="SNum">0</span>] == (((<span class="SNum">5</span> ^ <span class="SNum">2</span>) &lt;&lt; <span class="SNum">2</span>) ^ (<span class="SNum">8</span> &lt;&lt; <span class="SNum">1</span>)))
@@ -4279,6 +4318,46 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> magnitude = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">f32</span>, <span class="SNsp">Swag</span>.<span class="SFct">abs</span>(<span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">f32</span>, [-<span class="SNum">1.5</span>, <span class="SNum">2.5</span>, -<span class="SNum">0.0</span>, -<span class="SNum">8.25</span>])))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(magnitude[<span class="SNum">0</span>] == <span class="SNum">1.5</span> <span class="SLgc">and</span> magnitude[<span class="SNum">3</span>] == <span class="SNum">8.25</span>)
 }</span></div>
+<h3 id="_004_009_simd_swg_AES_Rounds">AES Rounds</h3>
+<p>The AES intrinsics operate on sixteen bytes in AES column order. Check <span class="code-inline">Swag.hasCpuFeature(.Aes)</span> before executing them. <span class="code-inline">Swag.vecAesEncryptRound</span> and <span class="code-inline">Swag.vecAesDecryptRound</span> take a state and a round key. Decryption uses <span class="code-inline">Swag.vecAesInverseMixColumns</span> to transform the intermediate round keys. <span class="code-inline">Swag.vecAesEncryptLastRound</span> and <span class="code-inline">Swag.vecAesDecryptLastRound</span> omit MixColumns and take the corresponding untransformed round key.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SLgc">not</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">Aes</span>)
+    {
+        <span class="SLgc">return</span>
+    }
+
+    <span class="SKwd">let</span> state    = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>, [<span class="SNum">0x00</span>, <span class="SNum">0x10</span>, <span class="SNum">0x20</span>, <span class="SNum">0x30</span>, <span class="SNum">0x40</span>, <span class="SNum">0x50</span>, <span class="SNum">0x60</span>, <span class="SNum">0x70</span>, <span class="SNum">0x80</span>, <span class="SNum">0x90</span>, <span class="SNum">0xA0</span>, <span class="SNum">0xB0</span>, <span class="SNum">0xC0</span>, <span class="SNum">0xD0</span>, <span class="SNum">0xE0</span>, <span class="SNum">0xF0</span>])
+    <span class="SKwd">let</span> roundKey = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>, [<span class="SNum">0xD6</span>, <span class="SNum">0xAA</span>, <span class="SNum">0x74</span>, <span class="SNum">0xFD</span>, <span class="SNum">0xD2</span>, <span class="SNum">0xAF</span>, <span class="SNum">0x72</span>, <span class="SNum">0xFA</span>, <span class="SNum">0xDA</span>, <span class="SNum">0xA6</span>, <span class="SNum">0x78</span>, <span class="SNum">0xF1</span>, <span class="SNum">0xD6</span>, <span class="SNum">0xAB</span>, <span class="SNum">0x76</span>, <span class="SNum">0xFE</span>])
+    <span class="SKwd">let</span> expected: [<span class="SNum">16</span>] <span class="STpe">u8</span> = [<span class="SNum">0x89</span>, <span class="SNum">0xD8</span>, <span class="SNum">0x10</span>, <span class="SNum">0xE8</span>, <span class="SNum">0x85</span>, <span class="SNum">0x5A</span>, <span class="SNum">0xCE</span>, <span class="SNum">0x68</span>, <span class="SNum">0x2D</span>, <span class="SNum">0x18</span>, <span class="SNum">0x43</span>, <span class="SNum">0xD8</span>, <span class="SNum">0xCB</span>, <span class="SNum">0x12</span>, <span class="SNum">0x8F</span>, <span class="SNum">0xE4</span>]
+    <span class="SKwd">let</span> round    = <span class="SKwd">cast</span>([<span class="SNum">16</span>] <span class="STpe">u8</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAesEncryptRound</span>(state, roundKey))
+    <span class="SLgc">for</span> index <span class="SLgc">in</span> expected.count
+    {
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(round[index] == expected[index])
+    }
+}</span></div>
+<h3 id="_004_009_simd_swg_SHA_Rounds">SHA Rounds</h3>
+<p>The SHA extensions process SHA-1 and SHA-256 state in four-word vectors. Call the operations only when <span class="code-inline">Swag.hasCpuFeature(.Sha)</span> succeeds. <span class="code-inline">Swag.vecSha1Rounds4</span> takes a constant phase number and executes four rounds. The SHA-1 message word for the earliest round occupies the highest lane. <span class="code-inline">Swag.vecSha256Rounds2</span> takes two packed state halves and a message vector. Its two lowest lanes hold the message words with their round constants added.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SLgc">not</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">Sha</span>)
+    {
+        <span class="SLgc">return</span>
+    }
+
+    <span class="SKwd">let</span> abcd  = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">0x10325476</span>, <span class="SNum">0x98BADCFE</span>, <span class="SNum">0xEFCDAB89</span>, <span class="SNum">0x67452301</span>])
+    <span class="SKwd">let</span> first = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0xC3D2E1F0</span>])
+    <span class="SKwd">let</span> sha1  = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">u32</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecSha1Rounds4</span>(abcd, first, <span class="SNum">0</span>))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sha1[<span class="SNum">0</span>] == <span class="SNum">0xE7ED262C</span> <span class="SLgc">and</span> sha1[<span class="SNum">1</span>] == <span class="SNum">0x1750F8E0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sha1[<span class="SNum">2</span>] == <span class="SNum">0x158D3162</span> <span class="SLgc">and</span> sha1[<span class="SNum">3</span>] == <span class="SNum">0xCDED3AFD</span>)
+
+    <span class="SKwd">let</span> cdgh   = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">0x5BE0CD19</span>, <span class="SNum">0x1F83D9AB</span>, <span class="SNum">0xA54FF53A</span>, <span class="SNum">0x3C6EF372</span>])
+    <span class="SKwd">let</span> abef   = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">0x9B05688C</span>, <span class="SNum">0x510E527F</span>, <span class="SNum">0xBB67AE85</span>, <span class="SNum">0x6A09E667</span>])
+    <span class="SKwd">let</span> rounds = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">0x428A2F98</span>, <span class="SNum">0x71374491</span>, <span class="SNum">0</span>, <span class="SNum">0</span>])
+    <span class="SKwd">let</span> sha256 = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">u32</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecSha256Rounds2</span>(cdgh, abef, rounds))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sha256[<span class="SNum">0</span>] == <span class="SNum">0x98C7E2A2</span> <span class="SLgc">and</span> sha256[<span class="SNum">1</span>] == <span class="SNum">0x9DF1B216</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sha256[<span class="SNum">2</span>] == <span class="SNum">0xFC08884D</span> <span class="SLgc">and</span> sha256[<span class="SNum">3</span>] == <span class="SNum">0x7AD96290</span>)
+}</span></div>
 <h3 id="_004_009_simd_swg_Boundaries">Boundaries</h3>
 <p>A vector crosses module boundaries in the Swag calling convention only: a <span class="code-inline">#[Swag.Foreign]</span> declaration with a C calling convention does not accept a simd parameter or return type. Inside Swag code a vector behaves like any value: struct fields, arrays of vectors, and compile-time execution all work.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -4289,7 +4368,7 @@ swc test -w path/to/workspace -m messages</span></div>
     }
 
     <span class="SKwd">var</span> p: <span class="SCst">Pixels</span>
-    p.row = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">7</span>'<span class="STpe">u8</span>)
+    p.row = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">7_</span><span class="STpe">u8</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(p.row[<span class="SNum">15</span>] == <span class="SNum">7</span>)
 }</span></div>
 <h2 id="_005_000_control_flow_swg">Control Flow</h2>
@@ -4440,7 +4519,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>An optional <span class="code-inline">where</span> guard runs only after a match. The binding is visible in that guard and the successful body, but not in <span class="code-inline">else if</span>, <span class="code-inline">else</span>, or after the statement. A false guard continues to the next branch. <span class="code-inline">else if</span> accepts the same binding form.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> value: <span class="SKwd">const</span> <span class="STpe">any</span> = <span class="SNum">42</span>'<span class="STpe">s32</span>
+    <span class="SKwd">let</span> value: <span class="SKwd">const</span> <span class="STpe">any</span> = <span class="SNum">42_</span><span class="STpe">s32</span>
     <span class="SLgc">if</span> value <span class="SLgc">is</span> <span class="STpe">s32</span> <span class="SLgc">as</span> number <span class="SLgc">where</span> number[] &gt; <span class="SNum">0</span>
     {
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(number[] == <span class="SNum">42</span>)
@@ -4473,7 +4552,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Bind the loop index by naming it before <span class="code-inline">in</span>. In a counted loop that name is the current iteration, starting from 0. A loop that never reads its index does not have to name one.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> cpt = <span class="SNum">0</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> cpt = <span class="SNum">0_</span><span class="STpe">u64</span>
 
     <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">5</span>
     {
@@ -4485,7 +4564,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Each loop names its own index, so a nested loop reads the one it named rather than the nearest one.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> pairs = <span class="SNum">0</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> pairs = <span class="SNum">0_</span><span class="STpe">u64</span>
 
     <span class="SLgc">for</span> row <span class="SLgc">in</span> <span class="SNum">3</span>
     {
@@ -4498,8 +4577,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pairs == <span class="SNum">63</span>)
 }</span></div>
 <h3 id="_005_002_for_swg_The_Index_Type">The Index Type</h3>
-<p>A counted loop uses the count expression's integer type. An unsized integer constant is concretized with an unsigned preference, so 'for index in 3' gives <span class="code-inline">u32</span>. A runtime <span class="code-inline">s32</span> count keeps <span class="code-inline">s32</span>. A range loop uses the common integer type of its bounds, so 'for index in 0 to 2' gives <span class="code-inline">s32</span>. An explicit suffix or annotation controls those types.</p>
-<p>An element loop's separate index binding normally has type <span class="code-inline">u64</span>. An enum-indexed array instead supplies its enum index type, and an <span class="code-inline">opVisit</span> implementation defines the bindings of its custom iterator.</p>
+<p>A counted loop uses the count expression's integer type. An unsized integer constant is concretized with an unsigned preference, so 'for index in 3' gives <span class="code-inline">_u32</span>. A runtime <span class="code-inline">s32</span> count keeps <span class="code-inline">s32</span>. A range loop uses the common integer type of its bounds, so 'for index in 0 to 2' gives <span class="code-inline">s32</span>. An explicit suffix or annotation controls those types.</p>
+<p>An element loop's separate index binding normally has type <span class="code-inline">_u64</span>. An enum-indexed array instead supplies its enum index type, and an <span class="code-inline">opVisit</span> implementation defines the bindings of its custom iterator.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">3</span>
@@ -4513,7 +4592,7 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(index) == <span class="STpe">s32</span>)
     }
 
-    <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">3</span>'<span class="STpe">u64</span>
+    <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">3_</span><span class="STpe">u64</span>
     {
         <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(index) == <span class="STpe">u64</span>)
     }
@@ -4822,7 +4901,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>The variable declared in the initialization section is the only counter this form has, and the loop is free to start it anywhere and step it by anything.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> cpt = <span class="SNum">0</span>'<span class="STpe">u32</span>
+    <span class="SKwd">var</span> cpt = <span class="SNum">0_</span><span class="STpe">u32</span>
 
     <span class="SLgc">for</span> <span class="SKwd">var</span> i: <span class="STpe">u32</span> = <span class="SNum">10</span>; i &lt; <span class="SNum">15</span>; i += <span class="SNum">1</span>
     {
@@ -4912,7 +4991,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Use <span class="code-inline">_</span> for the discarded element and put the index in the second binding: <span class="code-inline">for _, index in collection</span>. A counted loop has no element binding, so it simply uses <span class="code-inline">for index in 3</span>. <span class="code-inline">_</span> stands for a <b>position</b>, not for the first one: it discards whichever value sits there, and every position after it keeps its place.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> sum = <span class="SNum">0</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> sum = <span class="SNum">0_</span><span class="STpe">u64</span>
 
     <span class="SLgc">for</span> <span class="SKwd">_</span>, index <span class="SLgc">in</span> <span class="SStr">"ABC"</span>
     {
@@ -5224,7 +5303,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SLgc">default</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">false</span>)
     }
 
-    <span class="SKwd">let</span> ch = '<span class="SFct">A</span>'<span class="STpe">rune</span>
+    <span class="SKwd">let</span> ch = '<span class="SFct">A</span>'_rune
 
     <span class="SLgc">switch</span> ch
     {
@@ -5632,7 +5711,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">&amp;name</span> captures the variable itself, so the body reads and writes the original storage; a bare name captures a copy of its value. Independent destinations -- one array element per index, one row per index -- need no synchronization, because no two iterations touch the same storage.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> factor = <span class="SNum">3</span>'<span class="STpe">u64</span>
+    <span class="SKwd">let</span> factor = <span class="SNum">3_</span><span class="STpe">u64</span>
     <span class="SKwd">var</span> values: [<span class="SNum">8</span>] <span class="STpe">u64</span>
 
     <span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;values, factor| index <span class="SLgc">in</span> <span class="SNum">8</span>
@@ -5646,7 +5725,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Like an ordinary <span class="code-inline">for</span>, the loop names its index only when the body reads it: 'parallel for |...| 8' runs eight iterations that do not need to know which one they are.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> started = <span class="SNum">0</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> started = <span class="SNum">0_</span><span class="STpe">u64</span>
 
     <span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;started| <span class="SNum">8</span>
     {
@@ -5737,12 +5816,12 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>A request to stop the work that runs the loop -- a cancelled <a href="swag.runtime.html#Swag_Task">Swag.Task</a>, a cancelled <a href="swag.runtime.html#Swag_TaskGroup">Swag.TaskGroup</a> -- reaches every partition: <a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a> answers for the loop's body as it does for the code around it. The request does not stop the loop by itself. A body that asks can skip its remaining work; the loop still runs every index and joins every partition.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> task: <span class="SNsp">Swag</span>.<span class="SFct">Task</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> task: <span class="SNsp">Swag</span>.<span class="SCst">Task</span>!{<span class="STpe">u64</span>}
     <span class="SKwd">let</span> self = &amp;task
     task.<span class="SFct">submit</span>(<span class="SKwd">func</span>|self|()-&gt;<span class="STpe">u64</span>
     {
         self.<span class="SFct">cancel</span>()
-        <span class="SKwd">var</span> skipped: <span class="SNsp">Swag</span>.<span class="SFct">AtomicValue</span>'<span class="STpe">u64</span>
+        <span class="SKwd">var</span> skipped: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">u64</span>}
         <span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;skipped| <span class="SNum">8</span>
         {
             <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">isCancelled</span>()
@@ -5761,7 +5840,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>An accumulator every index writes is shared storage, so it goes through <a href="swag.runtime.html#Swag_AtomicValue">Swag.AtomicValue</a> rather than an ordinary variable.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> total: <span class="SNsp">Swag</span>.<span class="SFct">AtomicValue</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> total: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">u64</span>}
 
     <span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;total| index <span class="SLgc">in</span> <span class="SNum">100</span>
     {
@@ -6512,7 +6591,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> v: <span class="SCst">Struct</span> = <span class="SNum">4</span>'<span class="STpe">s32</span>
+    <span class="SKwd">let</span> v: <span class="SCst">Struct</span> = <span class="SNum">4_</span><span class="STpe">s32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.x == <span class="SNum">4</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.y == <span class="SNum">4</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.z == <span class="SNum">666</span>)
@@ -6541,7 +6620,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> v: <span class="SCst">Struct</span> = <span class="SNum">2</span>'<span class="STpe">u64</span>
+    <span class="SKwd">let</span> v: <span class="SCst">Struct</span> = <span class="SNum">2_</span><span class="STpe">u64</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.x == <span class="SNum">2</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.y == <span class="SNum">2</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.z == <span class="SNum">2</span>)
@@ -6565,10 +6644,10 @@ swc test -w path/to/workspace -m messages</span></div>
     }
 
     <span class="SCmt">// Explicit cast triggers 'opSet(s32)'</span>
-    <span class="SFct">takesExplicit</span>(<span class="SKwd">cast</span>(<span class="SCst">Struct</span>, <span class="SNum">5</span>'<span class="STpe">s32</span>))
+    <span class="SFct">takesExplicit</span>(<span class="SKwd">cast</span>(<span class="SCst">Struct</span>, <span class="SNum">5_</span><span class="STpe">s32</span>))
 
     <span class="SCmt">// Implicit conversion via 'opSet(u16)'</span>
-    <span class="SFct">takesImplicit</span>(<span class="SNum">5</span>'<span class="STpe">u16</span>)
+    <span class="SFct">takesImplicit</span>(<span class="SNum">5_</span><span class="STpe">u16</span>)
 }</span></div>
 <h3 id="_006_006_custom_assignment_swg_Using__opSet__in_Constant_Expressions">Using <span class="code-inline">opSet</span> in Constant Expressions</h3>
 <p>To allow compile-time initialization through <span class="code-inline">opSet</span>, mark it with <span class="code-inline">#[Swag.ConstExpr]</span>.</p>
@@ -6598,7 +6677,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">impl</span> <span class="SCst">MyStruct</span>
 {
     <span class="SCmt">// Return the number of iterations for loops using this struct</span>
-    <span class="SKwd">mtd</span> <span class="SFct">opCount</span>() =&gt; <span class="SNum">4</span>'<span class="STpe">u64</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opCount</span>() =&gt; <span class="SNum">4_</span><span class="STpe">u64</span>
 }</span></div>
 <p>With <span class="code-inline">opCount</span> defined, an instance of <span class="code-inline">MyStruct</span> can be used in loops just like arrays or other iterable types. The loop executes the number of times returned by <span class="code-inline">opCount</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -6682,9 +6761,9 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">mtd</span>(ptr: <span class="STpe">bool</span>) <span class="SKwd">const</span> <span class="SFct">opVisit</span>(stmt: <span class="SItr">#code</span>(item: <span class="STpe">s32</span>, index: <span class="STpe">u64</span>))
         <span class="SLgc">where</span> <span class="SLgc">not</span> ptr
     {
-        <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.z, index = <span class="SNum">2</span>'<span class="STpe">u64</span>)
-        <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.y, index = <span class="SNum">1</span>'<span class="STpe">u64</span>)
-        <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.x, index = <span class="SNum">0</span>'<span class="STpe">u64</span>)
+        <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.z, index = <span class="SNum">2_</span><span class="STpe">u64</span>)
+        <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.y, index = <span class="SNum">1_</span><span class="STpe">u64</span>)
+        <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.x, index = <span class="SNum">0_</span><span class="STpe">u64</span>)
     }
 }
 
@@ -6888,8 +6967,8 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SKwd">var</span> a: <span class="SCst">Owner</span>
 <span class="SKwd">var</span> b = a           <span class="SCmt">// error: 'Owner' owns what its 'opDrop' releases</span>
 <span class="SKwd">var</span> c = <span class="SItr">#move</span> a     <span class="SCmt">// the transfer is accepted</span></span></div>
-<p>Declaring <span class="code-inline">opPostCopy</span> beside it opts the copy back in, because it is where the type says what a duplicate owns. The rule reaches through members: a struct holding a value that owns a release owns one too, and states no copy either, unless the member's type declares its own <span class="code-inline">opPostCopy</span>. <span class="code-inline">#[Swag.NoCopy]</span> remains the way to refuse a copy for any other reason.</p>
-<p>A generic type decides per instantiation, by declaring the operation inside a '#static if'. That is how the standard containers hold elements they cannot duplicate: <span class="code-inline">Array'T</span>, <span class="code-inline">ArrayPtr'T</span> and <span class="code-inline">HashTable'(K, V)</span> offer a copy only when their elements can be copied, and are otherwise handed over with <span class="code-inline">#move</span>.</p>
+<p>Declaring <span class="code-inline">opPostCopy</span> beside it opts the copy back in, because it is where the type says what a duplicate owns. The rule reaches through members: a struct holding a value that owns a release owns one too, and states no copy either, unless the member!{s} type declares its own <span class="code-inline">opPostCopy</span>.. <span class="code-inline">#[Swag.NoCopy]</span> remains the way to refuse a copy for any other reason.</p>
+<p>A generic type decides per instantiation, by declaring the operation inside a '#static if'. That is how the standard containers hold elements they cannot duplicate: <span class="code-inline">Array!{T}</span>, <span class="code-inline">ArrayPtr!{T}</span> and <span class="code-inline">HashTable!{K, V}</span> offer a copy only when their elements can be copied, and are otherwise handed over with <span class="code-inline">#move</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">impl</span> <span class="SCst">Bag</span>
 {
     <span class="SKwd">mtd</span> <span class="SFct">opDrop</span>() { <span class="SCmt">/* releases every element */</span> }
@@ -6957,9 +7036,9 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_006_010_custom_literals_swg">Custom Literals</h3>
 <h3 id="_006_010_custom_literals_swg_User-Defined_Literals">User-Defined Literals</h3>
-<p>User-defined literals extend literal meaning so custom types can be initialized directly with unit-like suffixes (e.g., <span class="code-inline">4</span>ms'). This example defines a <span class="code-inline">Duration</span> type that stores seconds and accepts seconds, milliseconds, minutes, and hours.</p>
+<p>User-defined literals extend literal meaning so custom types can be initialized directly with unit-like suffixes (e.g., <span class="code-inline">4_ms</span>). This example defines a <span class="code-inline">Duration</span> type that stores seconds and accepts seconds, milliseconds, minutes, and hours.</p>
 <h3 id="_006_010_custom_literals_swg_Literal_Suffixes">Literal Suffixes</h3>
-<p>A literal suffix immediately follows a numeric literal to indicate a unit or type, e.g., <span class="code-inline">4'ms</span> means 4 milliseconds.</p>
+<p>A literal suffix follows a numeric literal after an underscore to indicate a unit or type, e.g., <span class="code-inline">4_ms</span> means 4 milliseconds. Built-in numeric types use the same form: <span class="code-inline">4_u32</span>.</p>
 <p>To support user-defined literals, provide:</p>
 <ol>
 <li>A type, such as <span class="code-inline">Duration</span>.</li>
@@ -6973,7 +7052,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Use the operator overload hook <span class="code-inline">opSetLiteral</span> to convert a value plus suffix.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">impl</span> <span class="SCst">Duration</span>
 {
-    <span class="SCmt">// Handle literals like '5's', '500'ms', '2'min', '1'h'</span>
+    <span class="SCmt">// Handle literals like `5_s`, `500_ms`, `2_min`, `1_h`.</span>
     <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">ConstExpr, </span><span class="SNsp">Swag</span>.<span class="SAtr">Implicit, </span><span class="SNsp">Swag</span>.<span class="SAtr">Inline]</span>
     <span class="SKwd">mtd</span>(suffix: <span class="STpe">string</span>) <span class="SFct">opSetLiteral</span>(value: <span class="STpe">s32</span>)
     {
@@ -6992,10 +7071,10 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> delaySeconds:      <span class="SCst">Duration</span> = <span class="SNum">5</span>'s
-    <span class="SKwd">let</span> delayMilliseconds: <span class="SCst">Duration</span> = <span class="SNum">500</span>'ms
-    <span class="SKwd">let</span> delayMinutes:      <span class="SCst">Duration</span> = <span class="SNum">2</span>'min
-    <span class="SKwd">let</span> delayHours:        <span class="SCst">Duration</span> = <span class="SNum">1</span>'h
+    <span class="SKwd">let</span> delaySeconds:      <span class="SCst">Duration</span> = <span class="SNum">5_</span>s
+    <span class="SKwd">let</span> delayMilliseconds: <span class="SCst">Duration</span> = <span class="SNum">500_</span>ms
+    <span class="SKwd">let</span> delayMinutes:      <span class="SCst">Duration</span> = <span class="SNum">2_</span>min
+    <span class="SKwd">let</span> delayHours:        <span class="SCst">Duration</span> = <span class="SNum">1_</span>h
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(delaySeconds.timeInSeconds == <span class="SNum">5.0</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(delayMilliseconds.timeInSeconds == <span class="SNum">0.5</span>)
@@ -7003,8 +7082,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(delayHours.timeInSeconds == <span class="SNum">3600.0</span>)
 
     <span class="SCmt">// Use the 'Duration' type in functions</span>
-    <span class="SFct">toto</span>(<span class="SNum">5</span>'ms)
-    <span class="SFct">toto</span>(<span class="SNum">1</span>'h)
+    <span class="SFct">toto</span>(<span class="SNum">5_</span>ms)
+    <span class="SFct">toto</span>(<span class="SNum">1_</span>h)
 }</span></div>
 <h3 id="_006_011_interface_swg">Interface</h3>
 <p>Interfaces in Swag are virtual tables (lists of function pointers) that can be associated with a struct.</p>
@@ -7596,7 +7675,7 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SNsp">Swag</span>.<span class="SFct">assert</span>(<span class="SNsp">Swag</span>.<span class="SFct">kindOf</span>(parameters[<span class="SNum">2</span>]) == <span class="STpe">f32</span>)
     }
 
-    <span class="SFct">myFunction</span>(<span class="SNum">4</span>, <span class="SStr">"true"</span>, <span class="SNum">5.6</span>'<span class="STpe">f32</span>)
+    <span class="SFct">myFunction</span>(<span class="SNum">4</span>, <span class="SStr">"true"</span>, <span class="SNum">5.6_</span><span class="STpe">f32</span>)
 }</span></div>
 <h3 id="_007_004_variadic_parameters_swg_Forcing_Variadic_Parameters_to_a_Specific_Type">Forcing Variadic Parameters to a Specific Type</h3>
 <p>When all arguments are of the same type, you can enforce it using type annotations. This prevents parameters from defaulting to <span class="code-inline">any</span>.</p>
@@ -7832,7 +7911,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">_</span> is the same placeholder wherever a binding is declared: a loop position, a destructuring position, or a <span class="code-inline">#code</span> binder. It is not a name, so it can appear several times in one declaration, and reading it is an error.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> total = <span class="SNum">0</span>'<span class="STpe">u64</span>
+    <span class="SKwd">var</span> total = <span class="SNum">0_</span><span class="STpe">u64</span>
     <span class="SLgc">for</span> <span class="SKwd">_</span>, index <span class="SLgc">in</span> [<span class="SNum">10</span>, <span class="SNum">20</span>, <span class="SNum">30</span>]
     {
         total += index
@@ -7965,7 +8044,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Every intrinsic is spelled in camelCase, like the rest of the language, and named after what it computes rather than after a processor instruction. The four memory operations keep their C names: <span class="code-inline">Swag.memcpy</span>, <span class="code-inline">Swag.memmove</span>, <span class="code-inline">Swag.memset</span> and <span class="code-inline">Swag.memcmp</span>.</p>
 <h3 id="_008_000_intrinsics_swg_Compile_Time_and_Runtime">Compile Time and Runtime</h3>
 <p>Many pure intrinsics accept constant operands and are evaluated by the compiler. The same call can also execute at runtime when an operand is dynamic.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IntrinsicCompileTimeMinimum</span> = <span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">12</span>'<span class="STpe">s32</span>, <span class="SNum">7</span>'<span class="STpe">s32</span>)
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IntrinsicCompileTimeMinimum</span> = <span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">12_</span><span class="STpe">s32</span>, <span class="SNum">7_</span><span class="STpe">s32</span>)
 <span class="SCmp">#assert</span>(<span class="SCst">IntrinsicCompileTimeMinimum</span> == <span class="SNum">7</span>)
 
 <span class="SFct">#test</span>
@@ -8028,7 +8107,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Reinitialize a variable with a custom value instead of its default.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> x = <span class="SNum">666</span>'<span class="STpe">f32</span>
+    <span class="SKwd">var</span> x = <span class="SNum">666_</span><span class="STpe">f32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">init</span>(x)(<span class="SNum">3.14</span>)     <span class="SCmt">// Initialize variable 'x' with 3.14 instead of 0</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(x == <span class="SNum">3.14</span>)
 }</span></div>
@@ -8159,7 +8238,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>'Swag.makeSlice(pointer, count)' and 'Swag.makeString(pointer, byteCount)' pair existing storage with a length. They do not copy or retain that storage, so the result must not outlive its backing memory.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> bytes = ['<span class="SFct">S</span>'<span class="STpe">u8</span>, '<span class="SFct">w</span>'<span class="STpe">u8</span>, '<span class="SFct">a</span>'<span class="STpe">u8</span>, '<span class="SFct">g</span>'<span class="STpe">u8</span>]
+    <span class="SKwd">var</span> bytes = ['<span class="SFct">S</span>'_u8, '<span class="SFct">w</span>'_u8, '<span class="SFct">a</span>'_u8, '<span class="SFct">g</span>'_u8]
 
     <span class="SKwd">let</span> slice = <span class="SNsp">Swag</span>.<span class="SFct">makeSlice</span>(&amp;bytes[<span class="SNum">0</span>], bytes.count)
     <span class="SKwd">let</span> text  = <span class="SNsp">Swag</span>.<span class="SFct">makeString</span>(&amp;bytes[<span class="SNum">0</span>], bytes.count)
@@ -8184,41 +8263,54 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>With a runtime type descriptor, <span class="code-inline">Swag.makeInterface</span> returns a nullable interface: it is absent when the concrete type does not implement the requested interface. Presence is determined by the method table. The instance pointer may be null when the methods only return static metadata and do not access instance storage.</p>
 <h3 id="_008_004_math_and_bit_intrinsics_swg">Math and Bit Intrinsics</h3>
 <h3 id="_008_004_math_and_bit_intrinsics_swg_Integer_Helpers">Integer Helpers</h3>
-<p><span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, and <span class="code-inline">Swag.abs</span> preserve the operand type. Bit intrinsics operate on unsigned widths from <span class="code-inline">u8</span> through <span class="code-inline">u64</span>.</p>
+<p><span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, and <span class="code-inline">Swag.abs</span> preserve the operand type. Bit intrinsics operate on unsigned widths from <span class="code-inline">u8</span> through <span class="code-inline">_u64</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">4</span>'<span class="STpe">s32</span>, <span class="SNum">9</span>'<span class="STpe">s32</span>) == <span class="SNum">4</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">max</span>(<span class="SNum">4</span>'<span class="STpe">s32</span>, <span class="SNum">9</span>'<span class="STpe">s32</span>) == <span class="SNum">9</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">abs</span>(-<span class="SNum">7</span>'<span class="STpe">s32</span>) == <span class="SNum">7</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">4_</span><span class="STpe">s32</span>, <span class="SNum">9_</span><span class="STpe">s32</span>) == <span class="SNum">4</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">max</span>(<span class="SNum">4_</span><span class="STpe">s32</span>, <span class="SNum">9_</span><span class="STpe">s32</span>) == <span class="SNum">9</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">abs</span>(-<span class="SNum">7_</span><span class="STpe">s32</span>) == <span class="SNum">7</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">countOnes</span>(<span class="SNum">0b1011</span>'<span class="STpe">u8</span>) == <span class="SNum">3</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">leadingZeros</span>(<span class="SNum">1</span>'<span class="STpe">u32</span>) == <span class="SNum">31</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">trailingZeros</span>(<span class="SNum">0x10</span>'<span class="STpe">u32</span>) == <span class="SNum">4</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">countOnes</span>(<span class="SNum">0b1011_</span><span class="STpe">u8</span>) == <span class="SNum">3</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">leadingZeros</span>(<span class="SNum">1_</span><span class="STpe">u32</span>) == <span class="SNum">31</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">trailingZeros</span>(<span class="SNum">0x10_</span><span class="STpe">u32</span>) == <span class="SNum">4</span>)
+}</span></div>
+<h3 id="_008_004_math_and_bit_intrinsics_swg_Wide_Unsigned_Multiplication">Wide Unsigned Multiplication</h3>
+<p><span class="code-inline">Swag.mulWide</span> computes the exact product of two <span class="code-inline">u64</span> values. It returns the low 64 bits and writes the high 64 bits through the provided pointer. An overload adds two unsigned 64-bit words to the product before splitting it into halves.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> high: <span class="STpe">u64</span>
+    <span class="SKwd">let</span> low = <span class="SNsp">Swag</span>.<span class="SFct">mulWide</span>(<span class="SNum">0x8000000000000000_</span><span class="STpe">u64</span>, <span class="SNum">3_</span><span class="STpe">u64</span>, &amp;high)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(low == <span class="SNum">0x8000000000000000_</span><span class="STpe">u64</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(high == <span class="SNum">1</span>)
+
+    <span class="SKwd">const</span> <span class="SCst">Max</span> = <span class="SNsp">Swag</span>.<span class="SCst">U64</span>.<span class="SCst">Max</span>
+    <span class="SKwd">let</span> accumulated = <span class="SNsp">Swag</span>.<span class="SFct">mulWide</span>(<span class="SCst">Max</span>, <span class="SCst">Max</span>, <span class="SCst">Max</span>, <span class="SCst">Max</span>, &amp;high)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(accumulated == <span class="SCst">Max</span> <span class="SLgc">and</span> high == <span class="SCst">Max</span>)
 }</span></div>
 <h3 id="_008_004_math_and_bit_intrinsics_swg_Byte_Order_and_Rotation">Byte Order and Rotation</h3>
 <p><span class="code-inline">Swag.byteSwap</span> reverses bytes within an integer. <span class="code-inline">Swag.rol</span> and <span class="code-inline">Swag.ror</span> rotate bits without discarding those shifted past an edge.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SNum">0x01020304</span>'<span class="STpe">u32</span>
+    <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SNum">0x01020304_</span><span class="STpe">u32</span>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">byteSwap</span>(<span class="SCst">Value</span>) == <span class="SNum">0x04030201</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">rol</span>(<span class="SNum">0x80000001</span>'<span class="STpe">u32</span>, <span class="SNum">1</span>) == <span class="SNum">0x00000003</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">ror</span>(<span class="SNum">0x80000001</span>'<span class="STpe">u32</span>, <span class="SNum">1</span>) == <span class="SNum">0xC0000000</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">rol</span>(<span class="SNum">0x80000001_</span><span class="STpe">u32</span>, <span class="SNum">1</span>) == <span class="SNum">0x00000003</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">ror</span>(<span class="SNum">0x80000001_</span><span class="STpe">u32</span>, <span class="SNum">1</span>) == <span class="SNum">0xC0000000</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">ror</span>(<span class="SNsp">Swag</span>.<span class="SFct">rol</span>(<span class="SCst">Value</span>, <span class="SNum">7</span>), <span class="SNum">7</span>) == <span class="SCst">Value</span>)
 }</span></div>
 <h3 id="_008_004_math_and_bit_intrinsics_swg_Floating-Point_Math">Floating-Point Math</h3>
 <p>The compiler provides trigonometric, hyperbolic, exponential, logarithmic, and rounding operations for <span class="code-inline">f32</span> and <span class="code-inline">f64</span>. Results keep the input precision.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">9.0</span>'<span class="STpe">f32</span>)) == <span class="STpe">f32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">9.0</span>'<span class="STpe">f64</span>)) == <span class="STpe">f64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">9.0_</span><span class="STpe">f32</span>)) == <span class="STpe">f32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">9.0_</span><span class="STpe">f64</span>)) == <span class="STpe">f64</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">9.0</span>'<span class="STpe">f32</span>) == <span class="SNum">3.0</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">pow</span>(<span class="SNum">2.0</span>'<span class="STpe">f32</span>, <span class="SNum">3.0</span>'<span class="STpe">f32</span>) == <span class="SNum">8.0</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">floor</span>(<span class="SNum">3.75</span>'<span class="STpe">f32</span>) == <span class="SNum">3.0</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">ceil</span>(<span class="SNum">3.25</span>'<span class="STpe">f32</span>) == <span class="SNum">4.0</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">round</span>(<span class="SNum">3.5</span>'<span class="STpe">f32</span>) == <span class="SNum">4.0</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">sin</span>(<span class="SNum">0.0</span>'<span class="STpe">f32</span>) == <span class="SNum">0.0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">sqrt</span>(<span class="SNum">9.0_</span><span class="STpe">f32</span>) == <span class="SNum">3.0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">pow</span>(<span class="SNum">2.0_</span><span class="STpe">f32</span>, <span class="SNum">3.0_</span><span class="STpe">f32</span>) == <span class="SNum">8.0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">floor</span>(<span class="SNum">3.75_</span><span class="STpe">f32</span>) == <span class="SNum">3.0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">ceil</span>(<span class="SNum">3.25_</span><span class="STpe">f32</span>) == <span class="SNum">4.0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">round</span>(<span class="SNum">3.5_</span><span class="STpe">f32</span>) == <span class="SNum">4.0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">sin</span>(<span class="SNum">0.0_</span><span class="STpe">f32</span>) == <span class="SNum">0.0</span>)
 }</span></div>
 <p>The complete family is indexed in the keyword chapter. Domain checks such as a negative square root depend on the active safety and sanity configuration.</p>
 <h3 id="_008_005_memory_and_atomic_intrinsics_swg">Memory and Atomic Intrinsics</h3>
@@ -8226,8 +8318,8 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">Swag.memcpy</span> copies non-overlapping bytes, <span class="code-inline">Swag.memmove</span> supports overlap, <span class="code-inline">Swag.memset</span> writes one byte value repeatedly, and <span class="code-inline">Swag.memcmp</span> compares byte sequences. Counts are expressed in bytes. All block pointers must be non-null, including when the count is zero.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> source      = [<span class="SNum">1</span>'<span class="STpe">u8</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
-    <span class="SKwd">var</span> destination = [<span class="SNum">0</span>'<span class="STpe">u8</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>]
+    <span class="SKwd">var</span> source      = [<span class="SNum">1_</span><span class="STpe">u8</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
+    <span class="SKwd">var</span> destination = [<span class="SNum">0_</span><span class="STpe">u8</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>]
 
     <span class="SNsp">Swag</span>.<span class="SFct">memcpy</span>(&amp;destination[<span class="SNum">0</span>], &amp;source[<span class="SNum">0</span>], source.count)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">memcmp</span>(&amp;destination[<span class="SNum">0</span>], &amp;source[<span class="SNum">0</span>], source.count) == <span class="SNum">0</span>)
@@ -8236,7 +8328,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(destination[<span class="SNum">0</span>] == <span class="SNum">1</span> <span class="SLgc">and</span> destination[<span class="SNum">1</span>] == <span class="SNum">1</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(destination[<span class="SNum">2</span>] == <span class="SNum">2</span> <span class="SLgc">and</span> destination[<span class="SNum">3</span>] == <span class="SNum">3</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">memset</span>(&amp;destination[<span class="SNum">0</span>], <span class="SNum">0</span>'<span class="STpe">u8</span>, destination.count)
+    <span class="SNsp">Swag</span>.<span class="SFct">memset</span>(&amp;destination[<span class="SNum">0</span>], <span class="SNum">0_</span><span class="STpe">u8</span>, destination.count)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(destination[<span class="SNum">0</span>] == <span class="SNum">0</span> <span class="SLgc">and</span> destination[<span class="SNum">1</span>] == <span class="SNum">0</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(destination[<span class="SNum">2</span>] == <span class="SNum">0</span> <span class="SLgc">and</span> destination[<span class="SNum">3</span>] == <span class="SNum">0</span>)
 }</span></div>
@@ -8244,7 +8336,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Atomic intrinsics update an integer through a pointer and return its <b>previous</b> value. The family includes add, bitwise and/or/xor, exchange, and compare- exchange.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> counter = <span class="SNum">10</span>'<span class="STpe">s32</span>
+    <span class="SKwd">var</span> counter = <span class="SNum">10_</span><span class="STpe">s32</span>
 
     <span class="SKwd">let</span> beforeAdd = <span class="SNsp">Swag</span>.<span class="SFct">atomicAdd</span>(&amp;counter, <span class="SNum">5</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(beforeAdd == <span class="SNum">10</span> <span class="SLgc">and</span> counter == <span class="SNum">15</span>)
@@ -8259,7 +8351,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">Swag.atomicLoad</span> reads an integer through a pointer as one atomic access. It is a plain load on x86-64, so it takes no bus lock, and the compiler never hoists, merges, or drops it: a loop polling a value that another thread publishes reads memory on every iteration.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> flag = <span class="SNum">0</span>'<span class="STpe">u32</span>
+    <span class="SKwd">var</span> flag = <span class="SNum">0_</span><span class="STpe">u32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">atomicLoad</span>(&amp;flag) == <span class="SNum">0</span>)
 
     <span class="SKwd">discard</span> <span class="SNsp">Swag</span>.<span class="SFct">atomicExchange</span>(&amp;flag, <span class="SNum">1</span>)
@@ -8269,7 +8361,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">Swag.atomicStore</span> writes an integer through a pointer as one atomic access, and returns nothing. It is a plain store on x86-64, where <span class="code-inline">Swag.atomicExchange</span> takes a bus lock, and the compiler never drops it, merges it, or moves another access across it. What a thread wrote before it is visible to a thread whose <span class="code-inline">Swag.atomicLoad</span> reads the value. The memory model states what that write does not order.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> flag = <span class="SNum">0</span>'<span class="STpe">u32</span>
+    <span class="SKwd">var</span> flag = <span class="SNum">0_</span><span class="STpe">u32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">atomicStore</span>(&amp;flag, <span class="SNum">1</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">atomicLoad</span>(&amp;flag) == <span class="SNum">1</span>)
 }</span></div>
@@ -8280,7 +8372,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">const</span> <span class="SCst">Width</span> = <span class="SNum">64</span>
     <span class="SKwd">var</span> pixels: [<span class="SNum">4</span> * <span class="SCst">Width</span>] <span class="STpe">u8</span>
-    <span class="SKwd">var</span> sum = <span class="SNum">0</span>'<span class="STpe">u32</span>
+    <span class="SKwd">var</span> sum = <span class="SNum">0_</span><span class="STpe">u32</span>
     <span class="SLgc">for</span> row <span class="SLgc">in</span> <span class="SNum">0</span> <span class="SLgc">until</span> <span class="SNum">4</span>
     {
         <span class="SCmt">// Ask for the next row while this one is summed. The last hint points one past</span>
@@ -8345,7 +8437,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> data:  <span class="STpe">u64</span>
-    <span class="SKwd">var</span> ready: <span class="SNsp">Swag</span>.<span class="SFct">AtomicValue</span>'<span class="STpe">u32</span>
+    <span class="SKwd">var</span> ready: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">u32</span>}
     <span class="SKwd">var</span> task:  <span class="SNsp">Swag</span>.<span class="SCst">Task</span>
 
     task.<span class="SFct">submit</span>(<span class="SKwd">func</span>|&amp;data, &amp;ready|()
@@ -8371,7 +8463,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>While other threads may reach a location, every access to it must be atomic. Before it is shared, and after every thread that shared it has been joined, it is ordinary storage again: initializing a <span class="code-inline">Swag.AtomicValue</span> in its declaration, or reading it after a join, needs no atomic operation.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> visited: <span class="SNsp">Swag</span>.<span class="SFct">AtomicValue</span>'<span class="STpe">u32</span>
+    <span class="SKwd">var</span> visited: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">u32</span>}
 
     <span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;visited| <span class="SNum">16</span>
     {
@@ -8382,6 +8474,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h2 id="_009_000_generics_swg">Generics</h2>
 <p>Generics accept types and compile-time values. Swag specializes a generic when it is used, then applies <span class="code-inline">where</span> constraints to decide whether the candidate is valid. Prefer constraints that describe required capabilities rather than testing a concrete type name.</p>
+<p>Write explicit generic arguments in braces after <span class="code-inline">!</span>, as in <span class="code-inline">readValue!{ConstantValue}(&amp;value)</span>. The delimiter keeps type and value arguments visually separate from character literals; numeric literal suffixes use <span class="code-inline">_</span>, as in <span class="code-inline">42_u32</span>.</p>
 <h3 id="_009_001_functions_swg">Functions</h3>
 <h3 id="_009_001_functions_swg_Generic_Functions">Generic Functions</h3>
 <p>Generic parameters appear between <span class="code-inline">func</span> and the function name. 'var T' declares a type parameter; 'const N: s32' declares a compile-time value parameter.</p>
@@ -8393,11 +8486,11 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericTwice</span>(<span class="SNum">21</span>'<span class="STpe">s32</span>) == <span class="SNum">42</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericTwice</span>(<span class="SNum">1.5</span>'<span class="STpe">f32</span>) == <span class="SNum">3.0</span>'<span class="STpe">f32</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericTwice</span>(<span class="SNum">21_</span><span class="STpe">s32</span>) == <span class="SNum">42</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericTwice</span>(<span class="SNum">1.5_</span><span class="STpe">f32</span>) == <span class="SNum">3.0_</span><span class="STpe">f32</span>)
 
     <span class="SCmt">// An apostrophe supplies generic arguments explicitly.</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericTwice</span>'<span class="STpe">s64</span>(<span class="SNum">12</span>) == <span class="SNum">24</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(genericTwice!{<span class="STpe">s64</span>}(<span class="SNum">12</span>) == <span class="SNum">24</span>)
 }</span></div>
 <h3 id="_009_001_functions_swg_Multiple_and_Explicit_Arguments">Multiple and Explicit Arguments</h3>
 <p>Use parentheses after the apostrophe when a specialization has more than one generic argument.</p>
@@ -8409,8 +8502,8 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericSelect</span>(<span class="SNum">7</span>'<span class="STpe">u32</span>, <span class="SStr">"seven"</span>) == <span class="SStr">"seven"</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericSelect</span>'(<span class="STpe">u32</span>, <span class="STpe">bool</span>)(<span class="SNum">7</span>, <span class="SKwd">true</span>))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericSelect</span>(<span class="SNum">7_</span><span class="STpe">u32</span>, <span class="SStr">"seven"</span>) == <span class="SStr">"seven"</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(genericSelect!{<span class="STpe">u32</span>, <span class="STpe">bool</span>}(<span class="SNum">7</span>, <span class="SKwd">true</span>))
 }</span></div>
 <h3 id="_009_001_functions_swg_Defaults">Defaults</h3>
 <p>A generic default is used when deduction and explicit arguments do not provide that parameter.</p>
@@ -8422,8 +8515,8 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SFct">#test</span>
 {
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SFct">genericZero</span>()) == <span class="STpe">s32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SFct">genericZero</span>'<span class="STpe">f64</span>()) == <span class="STpe">f64</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">genericZero</span>'<span class="STpe">f64</span>() == <span class="SNum">0.0</span>'<span class="STpe">f64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(genericZero!{<span class="STpe">f64</span>}()) == <span class="STpe">f64</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(genericZero!{<span class="STpe">f64</span>}() == <span class="SNum">0.0_</span><span class="STpe">f64</span>)
 }</span></div>
 <h3 id="_009_001_functions_swg_Compile-Time_Value_Parameters">Compile-Time Value Parameters</h3>
 <p>Value parameters can shape types and declarations. They are constants inside the specialization.</p>
@@ -8441,14 +8534,14 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> values = <span class="SFct">genericRepeat</span>'(<span class="STpe">s32</span>, <span class="SNum">3</span>)(<span class="SNum">9</span>)
+    <span class="SKwd">let</span> values = genericRepeat!{<span class="STpe">s32</span>, <span class="SNum">3</span>}(<span class="SNum">9</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(values) == <span class="SItr">#type</span> [<span class="SNum">3</span>] <span class="STpe">s32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>] == <span class="SNum">9</span> <span class="SLgc">and</span> values[<span class="SNum">1</span>] == <span class="SNum">9</span> <span class="SLgc">and</span> values[<span class="SNum">2</span>] == <span class="SNum">9</span>)
 }</span></div>
 <p>When the role is unambiguous, Swag also accepts the shorter forms <span class="code-inline">T</span> for a type parameter and 'N: s32' for a value parameter. Both spellings mean the same thing; this reference uses the explicit <span class="code-inline">var</span> and <span class="code-inline">const</span> forms wherever it states a contract, and the short form in introductory examples.</p>
 <h3 id="_009_001_functions_swg_Specialization_Aliases">Specialization Aliases</h3>
 <p>An alias can capture some or all generic arguments:</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">RepeatFourBytes</span> = <span class="SFct">genericRepeat</span>'(<span class="STpe">u8</span>, <span class="SNum">4</span>)
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">RepeatFourBytes</span> = genericRepeat!{<span class="STpe">u8</span>, <span class="SNum">4</span>}
 
 <span class="SFct">#test</span>
 {
@@ -8467,10 +8560,10 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> integer = <span class="SFct">GenericBox</span>'<span class="STpe">s32</span>{value: <span class="SNum">42</span>}
-    <span class="SKwd">let</span> text    = <span class="SFct">GenericBox</span>'<span class="STpe">string</span>{value: <span class="SStr">"answer"</span>}
+    <span class="SKwd">let</span> integer = <span class="SCst">GenericBox</span>!{<span class="STpe">s32</span>}{value: <span class="SNum">42</span>}
+    <span class="SKwd">let</span> text    = <span class="SCst">GenericBox</span>!{<span class="STpe">string</span>}{value: <span class="SStr">"answer"</span>}
 
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(integer) == <span class="SFct">GenericBox</span>'<span class="STpe">s32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(integer) == <span class="SCst">GenericBox</span>!{<span class="STpe">s32</span>})
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(integer.value) == <span class="STpe">s32</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(text.value) == <span class="STpe">string</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(integer.value == <span class="SNum">42</span>)
@@ -8486,7 +8579,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> flags: <span class="SFct">GenericBuffer</span>'(<span class="STpe">bool</span>, <span class="SNum">3</span>) = {values: [<span class="SKwd">true</span>, <span class="SKwd">false</span>, <span class="SKwd">true</span>]}
+    <span class="SKwd">let</span> flags: <span class="SCst">GenericBuffer</span>!{<span class="STpe">bool</span>, <span class="SNum">3</span>} = {values: [<span class="SKwd">true</span>, <span class="SKwd">false</span>, <span class="SKwd">true</span>]}
 
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(flags.values) == <span class="SItr">#type</span> [<span class="SNum">3</span>] <span class="STpe">bool</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(flags.values[<span class="SNum">0</span>] <span class="SLgc">and</span> <span class="SLgc">not</span> flags.values[<span class="SNum">1</span>] <span class="SLgc">and</span> flags.values[<span class="SNum">2</span>])
@@ -8508,7 +8601,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> box  = <span class="SFct">GenericBox</span>'<span class="STpe">u16</span>{value: <span class="SNum">12</span>}
+    <span class="SKwd">let</span> box  = <span class="SCst">GenericBox</span>!{<span class="STpe">u16</span>}{value: <span class="SNum">12</span>}
     <span class="SKwd">let</span> pair = box.<span class="SFct">pair</span>(<span class="SStr">"items"</span>)
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(box.<span class="SFct">get</span>() == <span class="SNum">12</span>)
@@ -8524,8 +8617,8 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> defaultCounter: <span class="SCst">GenericCounter</span>     = {value: <span class="SNum">1</span>}
-    <span class="SKwd">let</span> wideCounter:    <span class="SFct">GenericCounter</span>'<span class="STpe">u64</span> = {value: <span class="SNum">2</span>}
+    <span class="SKwd">let</span> defaultCounter: <span class="SCst">GenericCounter</span>       = {value: <span class="SNum">1</span>}
+    <span class="SKwd">let</span> wideCounter:    <span class="SCst">GenericCounter</span>!{<span class="STpe">u64</span>} = {value: <span class="SNum">2</span>}
 
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(defaultCounter.value) == <span class="STpe">s32</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(wideCounter.value) == <span class="STpe">u64</span>)
@@ -8550,8 +8643,8 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SLgc">return</span> <span class="SNum">2</span>
     }
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">classify</span>(<span class="SNum">1</span>'<span class="STpe">s32</span>) == <span class="SNum">1</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">classify</span>(<span class="SNum">1.5</span>'<span class="STpe">f32</span>) == <span class="SNum">2</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">classify</span>(<span class="SNum">1_</span><span class="STpe">s32</span>) == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">classify</span>(<span class="SNum">1.5_</span><span class="STpe">f32</span>) == <span class="SNum">2</span>)
 }</span></div>
 <h3 id="_009_003_where_constraints_swg_Interface_Requirements">Interface Requirements</h3>
 <p>An interface requirement uses the same compatibility test as a value: <span class="code-inline">where T is IValue</span>. When the operand denotes a type, the compiler checks whether that type can be viewed through the requested contract. The result is a compile-time boolean. This does not construct an object or perform a runtime check.</p>
@@ -8582,7 +8675,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">var</span> value: <span class="SCst">ConstantValue</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">readValue</span>(&amp;value) == <span class="SNum">42</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">readValue</span>'<span class="SFct">ConstantValue</span>(&amp;value) == <span class="SNum">42</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(readValue!{<span class="SCst">ConstantValue</span>}(&amp;value) == <span class="SNum">42</span>)
 }</span></div>
 <h3 id="_009_003_where_constraints_swg_Block-based_Constraints">Block-based Constraints</h3>
 <p><span class="code-inline">where</span> can also be a block returning a compile-time <span class="code-inline">bool</span>. This is useful when the constraint is clearer as ordinary control flow.</p>
@@ -8602,8 +8695,8 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SLgc">return</span> right
     }
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sameTypePair</span>(<span class="SNum">10</span>'<span class="STpe">s32</span>, <span class="SNum">20</span>'<span class="STpe">s32</span>) == <span class="SNum">20</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sameTypePair</span>'(<span class="STpe">f64</span>)(<span class="SNum">1.0</span>'<span class="STpe">f64</span>, <span class="SNum">2.0</span>'<span class="STpe">f64</span>) == <span class="SNum">2.0</span>'<span class="STpe">f64</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sameTypePair</span>(<span class="SNum">10_</span><span class="STpe">s32</span>, <span class="SNum">20_</span><span class="STpe">s32</span>) == <span class="SNum">20</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sameTypePair!{<span class="STpe">f64</span>}(<span class="SNum">1.0_</span><span class="STpe">f64</span>, <span class="SNum">2.0_</span><span class="STpe">f64</span>) == <span class="SNum">2.0_</span><span class="STpe">f64</span>)
 }</span></div>
 <h3 id="_009_003_where_constraints_swg_Generic_Struct_Constraints">Generic Struct Constraints</h3>
 <p>Generic structs can also be constrained. The condition is checked as soon as the compiler tries to instantiate the type.</p>
@@ -8624,8 +8717,8 @@ swc test -w path/to/workspace -m messages</span></div>
         data: [<span class="SCst">Rows</span> * <span class="SCst">Cols</span>] <span class="SCst">T</span>
     }
 
-    <span class="SKwd">let</span> point:  <span class="SFct">FloatPoint</span>'<span class="STpe">f64</span>        = {x: <span class="SNum">1.5</span>, y: <span class="SNum">2.5</span>}
-    <span class="SKwd">let</span> matrix: <span class="SFct">SquareMatrix</span>'(<span class="STpe">f32</span>, <span class="SNum">2</span>) = {data: [<span class="SNum">1.0</span>'<span class="STpe">f32</span>, <span class="SNum">2.0</span>, <span class="SNum">3.0</span>, <span class="SNum">4.0</span>]}
+    <span class="SKwd">let</span> point:  <span class="SCst">FloatPoint</span>!{<span class="STpe">f64</span>}      = {x: <span class="SNum">1.5</span>, y: <span class="SNum">2.5</span>}
+    <span class="SKwd">let</span> matrix: <span class="SCst">SquareMatrix</span>!{<span class="STpe">f32</span>, <span class="SNum">2</span>} = {data: [<span class="SNum">1.0_</span><span class="STpe">f32</span>, <span class="SNum">2.0</span>, <span class="SNum">3.0</span>, <span class="SNum">4.0</span>]}
 
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(point.x) == <span class="STpe">f64</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(matrix.data) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">f32</span>)
@@ -8656,11 +8749,11 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> floatWindow: <span class="SFct">RefWindow</span>'(<span class="STpe">f32</span>, <span class="SNum">3</span>) = {values: [<span class="SNum">10.0</span>'<span class="STpe">f32</span>, <span class="SNum">20.0</span>, <span class="SNum">30.0</span>]}
+    <span class="SKwd">let</span> floatWindow: <span class="SCst">RefWindow</span>!{<span class="STpe">f32</span>, <span class="SNum">3</span>} = {values: [<span class="SNum">10.0_</span><span class="STpe">f32</span>, <span class="SNum">20.0</span>, <span class="SNum">30.0</span>]}
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(floatWindow.<span class="SFct">at</span>'<span class="SNum">1</span>() == <span class="SNum">20.0</span>'<span class="STpe">f32</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(floatWindow.<span class="SFct">sameSample</span>(<span class="SNum">99.0</span>'<span class="STpe">f32</span>) == <span class="SNum">99.0</span>'<span class="STpe">f32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(floatWindow.<span class="SFct">sameSample</span>(<span class="SNum">1.5</span>'<span class="STpe">f32</span>)) == <span class="STpe">f32</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(floatWindow.at!{<span class="SNum">1</span>}() == <span class="SNum">20.0_</span><span class="STpe">f32</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(floatWindow.<span class="SFct">sameSample</span>(<span class="SNum">99.0_</span><span class="STpe">f32</span>) == <span class="SNum">99.0_</span><span class="STpe">f32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(floatWindow.<span class="SFct">sameSample</span>(<span class="SNum">1.5_</span><span class="STpe">f32</span>)) == <span class="STpe">f32</span>)
 }</span></div>
 <h3 id="_009_004_erased_parameters_swg">Erased Parameters</h3>
 <h3 id="_009_004_erased_parameters_swg_Erased_Type_Parameters">Erased Type Parameters</h3>
@@ -8944,7 +9037,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SKwd">struct</span> <span class="SCst">AttrWidget</span>
 {
-    sigPressed: <span class="SFct">AttrSignal</span>'<span class="SKwd">func</span>||(*<span class="SCst">AttrWidget</span>)
+    sigPressed: <span class="SCst">AttrSignal</span>!{<span class="SKwd">func</span>||(*<span class="SCst">AttrWidget</span>)}
 }
 
 <span class="SKwd">impl</span> <span class="SCst">AttrWidget</span>
@@ -10130,7 +10223,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Operators that can overflow include <span class="code-inline">+ - *</span> and compound forms <span class="code-inline">+= -= *=</span>. A left shift truncates the bits it discards, which is not an overflow; overflow safety guards a shift's amount only.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> x = <span class="SNum">255</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> x = <span class="SNum">255_</span><span class="STpe">u8</span>
     <span class="SKwd">discard</span> x
 
     <span class="SCmt">// x += 1  // Uncomment to see overflow panic</span>
@@ -10139,7 +10232,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Use <span class="code-inline">#wrap</span> on the operation if overflow is expected and should not panic. It is unnecessary for shifts, whose discarded bits already truncate normally.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> x = <span class="SNum">255</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> x = <span class="SNum">255_</span><span class="STpe">u8</span>
     x += <span class="SItr">#wrap</span> <span class="SNum">1</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(x == <span class="SNum">0</span>)
 }</span></div>
@@ -10148,7 +10241,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Safety(.Overflow, false)]</span>
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> x = <span class="SNum">255</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> x = <span class="SNum">255_</span><span class="STpe">u8</span>
     x += <span class="SNum">1</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(x == <span class="SNum">0</span>)
 }</span></div>
@@ -10156,7 +10249,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>For 8/16-bit operations, use <span class="code-inline">#prom</span> to promote to 32-bit and avoid overflow.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> x = <span class="SNum">255</span>'<span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1</span>
+    <span class="SKwd">let</span> x = <span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(x == <span class="SNum">256</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(x) == <span class="STpe">u32</span>)
 }</span></div>
@@ -10164,14 +10257,14 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Swag checks casts for potential information loss between integer types.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> x1 = <span class="SNum">255</span>'<span class="STpe">u8</span>
+    <span class="SKwd">let</span> x1 = <span class="SNum">255_</span><span class="STpe">u8</span>
 
     <span class="SCmt">// var y0 = cast(s8, x1)  // Would panic: 255 not representable as s8</span>
 
     <span class="SKwd">let</span> y1 = <span class="SKwd">cast</span> <span class="SItr">#wrap</span> (<span class="STpe">s8</span>, x1)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(y1 == -<span class="SNum">1</span>)
 
-    <span class="SKwd">let</span> x2 = -<span class="SNum">1</span>'<span class="STpe">s8</span>
+    <span class="SKwd">let</span> x2 = -<span class="SNum">1_</span><span class="STpe">s8</span>
 
     <span class="SCmt">// var y2 = cast(u8, x2)  // Would panic: negative to unsigned</span>
     <span class="SKwd">let</span> y2 = <span class="SKwd">cast</span> <span class="SItr">#wrap</span> (<span class="STpe">u8</span>, x2)
@@ -10182,7 +10275,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Safety(.Overflow, false)]</span>
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> x = <span class="SNum">255</span>'<span class="STpe">u8</span>
+    <span class="SKwd">var</span> x = <span class="SNum">255_</span><span class="STpe">u8</span>
     x += <span class="SNum">255</span>     <span class="SCmt">// -&gt; 254 (wrap)</span>
     x += <span class="SNum">1</span>       <span class="SCmt">// -&gt; 255</span>
     x &gt;&gt;= <span class="SNum">1</span>      <span class="SCmt">// -&gt; 127</span>
@@ -10275,8 +10368,8 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>A divisor the compiler can fold to zero is rejected at compile time by the static half instead (<span class="code-inline">#[Swag.Sanity(.Math)]</span>), which is what covers a build with the dynamic guards off. The two never both report: the guard lowers to a test of the divisor, and past that test the divisor is no longer provably zero, so whichever layer is enabled is the one that speaks.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> value   = <span class="SNum">10</span>'<span class="STpe">s32</span>
-    <span class="SKwd">var</span> divisor = <span class="SNum">2</span>'<span class="STpe">s32</span>
+    <span class="SKwd">var</span> value   = <span class="SNum">10_</span><span class="STpe">s32</span>
+    <span class="SKwd">var</span> divisor = <span class="SNum">2_</span><span class="STpe">s32</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value / divisor == <span class="SNum">5</span>)
 
     <span class="SCmt">// divisor = 0</span>
@@ -10287,12 +10380,12 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SCmt">// Swag.abs(-128)        // Invalid for abs on this target</span>
-    <span class="SCmt">// Swag.log(-2'f32)      // Invalid: log of negative</span>
-    <span class="SCmt">// Swag.log2(-2'f32)     // Invalid: log2 of negative</span>
-    <span class="SCmt">// Swag.log10(2'f64)     // Example: implementation-specific constraints</span>
-    <span class="SCmt">// Swag.sqrt(-2'f32)     // Invalid: sqrt of negative</span>
-    <span class="SCmt">// Swag.asin(-2'f32)     // Invalid: asin out of range</span>
-    <span class="SCmt">// Swag.acos(2'f32)      // Invalid: acos out of range</span>
+    <span class="SCmt">// Swag.log(-2_f32)      // Invalid: log of negative</span>
+    <span class="SCmt">// Swag.log2(-2_f32)     // Invalid: log2 of negative</span>
+    <span class="SCmt">// Swag.log10(2_f64)     // Example: implementation-specific constraints</span>
+    <span class="SCmt">// Swag.sqrt(-2_f32)     // Invalid: sqrt of negative</span>
+    <span class="SCmt">// Swag.asin(-2_f32)     // Invalid: asin out of range</span>
+    <span class="SCmt">// Swag.acos(2_f32)      // Invalid: acos out of range</span>
 }</span></div>
 <h3 id="_013_002_safety_swg_Switch_Safety">Switch Safety</h3>
 <p>Example:</p>
@@ -10512,7 +10605,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_013_004_borrowing_swg_Arguments_a_Callee_Keeps">Arguments a Callee Keeps</h3>
 <p>A callee that stores its parameter into storage outliving the call makes any borrowed argument escape, whatever happens to the call result. Storing one parameter into storage reachable from ANOTHER — <span class="code-inline">container.add(&amp;item)</span> — is summarized as a pair, and the call site errors whenever the container provably outlives what was stored in it: a global container, or a local container declared in a shallower scope than the borrowed source.</p>
 <p>Reaching into a container counts even when it goes through the container's own heap buffer. A '[*] T' held by a value with an owning lifecycle addresses memory that value frees when it dies, so a store through it — directly, through a local, or through an accessor method — is a store into the container. That is what makes filling a collection of views from a per-iteration owner an error:</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">var</span> set: <span class="SFct">HashSet</span>'(<span class="STpe">string</span>)
+<div class="code-block"><span class="SCde"><span class="SKwd">var</span> set: <span class="SCst">HashSet</span>!{<span class="STpe">string</span>}
 <span class="SLgc">for</span> line <span class="SLgc">in</span> lines
 {
     <span class="SKwd">var</span> key: <span class="SCst">String</span> = <span class="SFct">build</span>(line)
@@ -10731,7 +10824,7 @@ text.<span class="SFct">append</span>(<span class="SStr">" world"</span>)       
 <div class="code-block"><span class="SCde"><span class="SCmt">// Example: sum without 'ConstExpr'</span>
 <span class="SKwd">func</span> <span class="SFct">sum</span>(values: <span class="STpe">s32</span>...)-&gt;<span class="STpe">s32</span>
 {
-    <span class="SKwd">var</span> result = <span class="SNum">0</span>'<span class="STpe">s32</span>
+    <span class="SKwd">var</span> result = <span class="SNum">0_</span><span class="STpe">s32</span>
     <span class="SLgc">for</span> v <span class="SLgc">in</span> values
     {
         result += v
@@ -10752,7 +10845,7 @@ text.<span class="SFct">append</span>(<span class="SStr">" world"</span>)       
 
 <span class="SFct">#run</span>
 {
-    <span class="SKwd">var</span> value = <span class="SNum">1</span>'<span class="STpe">f32</span>
+    <span class="SKwd">var</span> value = <span class="SNum">1_</span><span class="STpe">f32</span>
     <span class="SLgc">for</span> i <span class="SLgc">in</span> <span class="SCst">G</span>.count
     {
         <span class="SCst">G</span>[i]  = value
@@ -11462,12 +11555,12 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
         z: <span class="STpe">string</span>?
     }
 
-    <span class="SKwd">let</span> v: <span class="SFct">MyStruct</span>'<span class="STpe">bool</span>
+    <span class="SKwd">let</span> v: <span class="SCst">MyStruct</span>!{<span class="STpe">bool</span>}
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v.x) == <span class="STpe">bool</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v.y) == <span class="STpe">bool</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v.z) == <span class="STpe">string</span>?)
 
-    <span class="SKwd">let</span> v1: <span class="SFct">MyStruct</span>'<span class="STpe">f64</span>
+    <span class="SKwd">let</span> v1: <span class="SCst">MyStruct</span>!{<span class="STpe">f64</span>}
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v1.x) == <span class="STpe">f64</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v1.y) == <span class="STpe">f64</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v1.z) == <span class="STpe">string</span>?)
@@ -11631,7 +11724,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 <span class="SKwd">func</span> <span class="SFct">snprintf</span>(buffer: [*] <span class="STpe">u8</span>, size: <span class="STpe">u64</span>, format: <span class="SKwd">const</span> [*] <span class="STpe">u8</span>, args: ...)-&gt;<span class="STpe">s32</span>
 
 <span class="SKwd">var</span> text: [<span class="SNum">64</span>] <span class="STpe">u8</span>
-<span class="SKwd">let</span> count = <span class="SFct">snprintf</span>(&amp;text[<span class="SNum">0</span>], text.count, <span class="SStr">"%.2f"</span>.buffer, <span class="SNum">1.25</span>'<span class="STpe">f32</span>)
+<span class="SKwd">let</span> count = <span class="SFct">snprintf</span>(&amp;text[<span class="SNum">0</span>], text.count, <span class="SStr">"%.2f"</span>.buffer, <span class="SNum">1.25_</span><span class="STpe">f32</span>)
 <span class="SNsp">Swag</span>.<span class="SFct">assert</span>(count == <span class="SNum">4</span>)</span></div>
 <p>The example uses glibc on Linux. Match every argument to the native function's contract, including pointer types and format specifiers. A Swag <span class="code-inline">string</span> is not a C string pointer; pass zero-terminated storage explicitly. Swag-convention variadic calls continue to use their ordinary packed argument slices.</p>
 <h3 id="_016_002_c_abi_data_swg">C Abi Data</h3>
@@ -11642,12 +11735,12 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
     <span class="SKwd">let</span> literal = <span class="SStr">"Swag"</span>
     <span class="SKwd">let</span> text    = <span class="SKwd">cast</span>(<span class="SKwd">const</span> <span class="STpe">cstring</span>, literal.buffer)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text.count == <span class="SNum">4</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">0</span>] == '<span class="SFct">S</span>'<span class="STpe">u8</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">3</span>] == '<span class="SFct">g</span>'<span class="STpe">u8</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">0</span>] == '<span class="SFct">S</span>'_u8)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">3</span>] == '<span class="SFct">g</span>'_u8)
 }</span></div>
 <p>For other data:</p>
 <ul>
-<li>Prefer <span class="code-inline">s8</span> through <span class="code-inline">s64</span> and <span class="code-inline">u8</span> through <span class="code-inline">u64</span> over platform-dependent C spellings.</li>
+<li>Prefer <span class="code-inline">s8</span> through <span class="code-inline">s64</span> and <span class="code-inline">_u8</span> through <span class="code-inline">_u64</span> over platform-dependent C spellings.</li>
 <li>Represent optional C pointers with <span class="code-inline">*T?</span> or <span class="code-inline">const *T?</span>.</li>
 <li>Match aggregate packing and alignment with <span class="code-inline">#[Swag.Pack]</span> and <span class="code-inline">#[Swag.Align]</span> only when the external ABI requires it.</li>
 <li>State who owns returned memory and which function releases it.</li>
@@ -11655,7 +11748,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1180</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1181</div>
 </footer>
 </section>
 </main>
@@ -12210,9 +12303,12 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Lane Access|_004_009_simd_swg_Lane_Access|",
 "h|Packed Intrinsics|_004_009_simd_swg_Packed_Intrinsics|",
 "h|The Other Half Of A Product|_004_009_simd_swg_The_Other_Half_Of_A_Product|",
+"h|Carry-less Products Across Lanes|_004_009_simd_swg_Carry-less_Products_Across_Lanes|",
 "h|Lane Permutation|_004_009_simd_swg_Lane_Permutation|",
 "h|Horizontal Reductions|_004_009_simd_swg_Horizontal_Reductions|",
 "h|Packed Bit Operations|_004_009_simd_swg_Packed_Bit_Operations|",
+"h|AES Rounds|_004_009_simd_swg_AES_Rounds|",
+"h|SHA Rounds|_004_009_simd_swg_SHA_Rounds|",
 "h|Boundaries|_004_009_simd_swg_Boundaries|",
 "h|Control Flow|_005_000_control_flow_swg|",
 "h|If|_005_001_if_swg|",
@@ -12435,6 +12531,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Constructing and Inspecting any|_008_003_value_and_type_intrinsics_swg_Constructing_and_Inspecting__any_|",
 "h|Math and Bit Intrinsics|_008_004_math_and_bit_intrinsics_swg|",
 "h|Integer Helpers|_008_004_math_and_bit_intrinsics_swg_Integer_Helpers|",
+"h|Wide Unsigned Multiplication|_008_004_math_and_bit_intrinsics_swg_Wide_Unsigned_Multiplication|",
 "h|Byte Order and Rotation|_008_004_math_and_bit_intrinsics_swg_Byte_Order_and_Rotation|",
 "h|Floating-Point Math|_008_004_math_and_bit_intrinsics_swg_Floating-Point_Math|",
 "h|Memory and Atomic Intrinsics|_008_005_memory_and_atomic_intrinsics_swg|",

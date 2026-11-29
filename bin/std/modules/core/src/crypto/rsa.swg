@@ -449,7 +449,7 @@ private func rsa52Unpack(input: const *Rsa52Digits, count, targetWords: u64)->[6
 private func rsa52Accumulate(low, high: [*] u64, factor: const [*] u64, digit, count: u64)
 {
     let broadcast = Simd.splat(digit)
-    var column = 0_u64
+    var column    = 0_u64
     while column < count
     {
         let operands = Simd.load(factor + column)
@@ -461,8 +461,7 @@ private func rsa52Accumulate(low, high: [*] u64, factor: const [*] u64, digit, c
     }
 }
 
-private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const *Rsa52Digits, context: const *Rsa52Context,
-                          temporary: *Rsa52Temporary)
+private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const *Rsa52Digits, context: const *Rsa52Context, temporary: *Rsa52Temporary)
 {
     let count     = context[].words
     let pairWords = (count + 1) & ~1_u64
@@ -485,7 +484,7 @@ private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const
 
         for index in count * 2
         {
-            low[index] <<= 1
+            low[index]  <<= 1
             high[index] <<= 1
         }
 
@@ -493,7 +492,7 @@ private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const
         {
             var upper: u64
             let bottom = Swag.mulWide(left[][index], left[][index], &upper)
-            low[2 * index] += bottom & Rsa52Mask
+            low[2 * index]      += bottom & Rsa52Mask
             high[2 * index + 1] += (bottom >> Rsa52Bits) | (upper << (64 - Rsa52Bits))
         }
     }
@@ -504,6 +503,7 @@ private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const
         {
             rsa52Accumulate(low + index, high + index + 1, left[].buffer, right[][index], pairWords)
         }
+
         let reduction = ((low[index] + high[index]) * context[].inverse) & Rsa52Mask
         rsa52Accumulate(low + index, high + index + 1, context[].modulus.buffer, reduction, pairWords)
         low[index + 1] += (low[index] + high[index]) >> Rsa52Bits
@@ -518,7 +518,7 @@ private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const
         let word = value & Rsa52Mask
         output[][index] = word
         let difference = word - context[].modulus[index] - borrow
-        borrow = difference >> 63
+        borrow     = difference >> 63
         low[index] = difference & Rsa52Mask
     }
 
@@ -558,7 +558,7 @@ private func rsa52Initialize(result: *Rsa52Context, source: const *RsaMontgomery
     let bits    = cast(u64, source[].byteCount) * 8
     let count   = (bits + Rsa52Bits - 1) / Rsa52Bits
     let padding = count * Rsa52Bits - bits
-    result[].words = count
+    result[].words   = count
     result[].inverse = source[].n0Inverse & Rsa52Mask
     rsa52Pack(&source[].modulus, source[].limbCount, &result[].modulus, count)
 
@@ -604,8 +604,7 @@ private struct Rsa52PrivateStorage
     selection: Rsa52Digits
 }
 
-private func rsa52PrivatePower(input: const *[64] u64, exponent: const [..] u8,
-                              source: const *RsaMontgomery)->[64] u64
+private func rsa52PrivatePower(input: const *[64] u64, exponent: const [..] u8, source: const *RsaMontgomery)->[64] u64
 {
     var context: Rsa52Context
     var scratch: Rsa52PrivateStorage

@@ -80,7 +80,7 @@ SWC_TEST_BEGIN(CallClobbers_SystemVFixedPrototypesDoNotUseTheVectorCount)
 
     for (const SymbolFunction* callee : {fixed, variadic, unresolved})
     {
-        MicroBuilder builder(ctx);
+        MicroBuilder          builder(ctx);
         ABICall::PreparedCall prepared{.stackAdjust = 0, .stackAlreadyAdjusted = true};
         prepared.floatArgMask.setWidth(0, 64);
         ABICall::callLocal(builder, convention, callee, prepared);

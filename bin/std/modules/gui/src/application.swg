@@ -166,7 +166,7 @@ struct Application
     frameEvents:              Array!{*Wnd}                    // Windows asking for a per-frame event.
     modalSurfaces:            Array!{*Surface}                // Surface stack of the nested modal loops.
     modalWatch:               (func||(*Surface)->String)?     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
-    toDelete:                 Array!{{ ptr: *void?, type: const *Swag.TypeInfo } }     // Deferred deletions.
+    toDelete:                 Array!{{ ptr: *void?, type: const *Swag.TypeInfo }}     // Deferred deletions.
     systemReducedMotion:      bool                            // Platform client-area-animation preference.
     systemPrefersLight:       bool                            // Whether the platform asks applications for a light theme.
     inClockFrame:             bool                            // Whether a clock frame runs inside a desktop loop.
@@ -570,11 +570,14 @@ private impl Application
     mtd sendKeyboardEvents()
     {
         .keyboard.update()
-        if .nativeKeyboardEvents
+        if not .nativeKeyboardEvents
         {
-            return
+            .dispatchKeyboardChanges()
         }
+    }
 
+    internal mtd dispatchKeyboardChanges()
+    {
         // Polling sees other applications' keys as well. Only the confirmed native surface may
         // receive physical transitions from this snapshot.
         let source = .nativeFocusSurface
@@ -1139,6 +1142,12 @@ private impl Application
             if cb
             {
                 cb(me)
+            }
+
+            // A frame callback can destroy the modal surface while its loop is running.
+            if surface and not .surfaces.contains(surface)
+            {
+                break
             }
 
             // A frame that answered the box has asked the loop to end: the box is leaving, not

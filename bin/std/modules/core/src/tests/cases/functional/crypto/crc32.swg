@@ -131,7 +131,7 @@ func fillCrc32Pattern(buffer: [..] u8)
 #[Swag.TestTag("stress")]
 #test
 {
-    const TileBytes = 512 * 1024
+    const TileBytes   = 512 * 1024
     const PrefixBytes = 37
     const Sizes       = [8 * TileBytes - 1, 8 * TileBytes, 8 * TileBytes + 1,
                          8 * TileBytes + 79, 8 * TileBytes + 80, 33 * TileBytes + 15]

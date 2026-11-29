@@ -82,7 +82,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatFile_CatchHandlerAlignsAndIndents)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func run(flag: bool)\n"
         "{\n"
         " if flag {\n"
@@ -94,7 +94,7 @@ SWC_TEST_BEGIN(FormatFile_CatchHandlerAlignsAndIndents)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func run(flag: bool)\n"
         "{\n"
         "    if flag {\n"
@@ -115,7 +115,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatFile_InlineDestructuringIsNotABlock)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func run(point: {x, y: s32})\n"
         "{\n"
         " var first: s32\n"
@@ -132,7 +132,7 @@ SWC_TEST_BEGIN(FormatFile_InlineDestructuringIsNotABlock)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func run(point: {x, y: s32})\n"
         "{\n"
         "    var first: s32\n"
@@ -238,7 +238,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatFile_AlignOperandsOnWrappedCondition)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(a, b: bool)\n"
         "{\n"
         "    if a and\n"
@@ -248,7 +248,7 @@ SWC_TEST_BEGIN(FormatFile_AlignOperandsOnWrappedCondition)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(a, b: bool)\n"
         "{\n"
         "    if a and\n"
@@ -492,7 +492,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatFile_ElseBeforeNestedIfAligns)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(a: s32)\n"
         "{\n"
         "    if a == 1 {\n"
@@ -504,7 +504,7 @@ SWC_TEST_BEGIN(FormatFile_ElseBeforeNestedIfAligns)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(a: s32)\n"
         "{\n"
         "    if a == 1 {\n"

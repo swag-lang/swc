@@ -89,9 +89,9 @@ private func(CHANNELS: u64, SWAP: bool) writeUniformChunks(result: *ConcatBuffer
 
     let pixel = readPixel!{CHANNELS, SWAP}(pixels)
     if readPixel!
-    {
+        {
         CHANNELS, SWAP
-    }(pixels + CHANNELS) != pixel or
+        }(pixels + CHANNELS) != pixel or
        readPixel!{CHANNELS, SWAP}(pixels + (count - 1) * CHANNELS) != pixel
     {
         return false
@@ -145,9 +145,9 @@ private func(CHANNELS: u64, SWAP: bool) writeChunks(result: *ConcatBuffer, image
     let height = cast(u64, image.height)
     let pixels = image.pixels.storage()
     if writeUniformChunks!
-    {
+        {
         CHANNELS, SWAP
-    }(result, pixels, width * height)
+        }(result, pixels, width * height)
     {
         return
     }

@@ -1228,8 +1228,8 @@ namespace
         }
     };
 
-    // One input of a setup, dated the way the artifact manifest dates its inputs: by write time,
-    // plus the size so a rewrite that lands on the same tick still misses.
+    // One input of a setup, dated by write time and size, with a digest so equal-size rewrites
+    // that preserve their timestamp still invalidate the cached result.
     bool stampModuleSetupInput(ModuleSetupCacheWriter& writer, const fs::path& path, const fs::file_time_type inputsReadTime)
     {
         std::error_code    ec;
@@ -1240,9 +1240,16 @@ namespace
         if (ec)
             return false;
 
+        std::vector<char>       contents;
+        FileSystem::IoErrorInfo ioError;
+        if (FileSystem::readBinaryFile(path, contents, ioError) != Result::Continue)
+            return false;
+        const auto digest = sha256(std::span{reinterpret_cast<const std::byte*>(contents.data()), contents.size()});
+
         writer.path(path);
         writer.u64(static_cast<uint64_t>(writeTime.time_since_epoch().count()));
         writer.u64(static_cast<uint64_t>(size));
+        writer.blob(digest.data(), digest.size());
         return true;
     }
 
@@ -1254,12 +1261,24 @@ namespace
         if (reader.failed)
             return false;
 
+        const std::string_view storedDigest = reader.str();
+        if (reader.failed || storedDigest.size() != 32)
+            return false;
+
         std::error_code          ec;
         const fs::file_time_type writeTime = fs::last_write_time(outPath, ec);
         if (ec || static_cast<uint64_t>(writeTime.time_since_epoch().count()) != writeCount)
             return false;
         const uintmax_t size = fs::file_size(outPath, ec);
-        return !ec && static_cast<uint64_t>(size) == storedSize;
+        if (ec || static_cast<uint64_t>(size) != storedSize)
+            return false;
+
+        std::vector<char>       contents;
+        FileSystem::IoErrorInfo ioError;
+        if (FileSystem::readBinaryFile(outPath, contents, ioError) != Result::Continue)
+            return false;
+        const auto digest = sha256(std::span{reinterpret_cast<const std::byte*>(contents.data()), contents.size()});
+        return std::memcmp(storedDigest.data(), digest.data(), digest.size()) == 0;
     }
 
     // Where a module keeps what the compiler cached about it between runs. A workspace gives every
@@ -3118,7 +3137,8 @@ struct WorkspaceModuleLink
     std::unique_ptr<CommandLine>          cmdLine;
     std::unique_ptr<CompilerInstance>     compiler;
     std::unique_ptr<NativeBackendBuilder> builder;
-    bool                                  writeManifest = false;
+    bool                                  writeManifest  = false;
+    size_t                                warningsBefore = 0;
     WorkspaceArtifactManifest             manifest;
     fs::path                              manifestPath;
     fs::path                              outDir;
@@ -3165,7 +3185,7 @@ namespace
 
         SWC_RESULT(link.builder->finishDeferredLink());
 
-        if (link.writeManifest)
+        if (link.writeManifest && Stats::get().numWarnings.load(std::memory_order_relaxed) == link.warningsBefore)
         {
             const LinkJob& linkJob = link.builder->deferredToolRun();
             if (linkJob.incrementalCachePublished)
@@ -3936,7 +3956,8 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
         }
     }
 
-    const uint64_t errorsBefore = Stats::getNumErrors();
+    const uint64_t errorsBefore   = Stats::getNumErrors();
+    const size_t   warningsBefore = Stats::get().numWarnings.load(std::memory_order_relaxed);
 
     // The compiler outlives this call when its link is deferred (the builder holds a pointer to it,
     // and the compiler holds a pointer to the CommandLine), so both are heap-owned and handed to the
@@ -3963,6 +3984,10 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             return Result::Error;
         moduleStage.setStat(formatWorkspaceModuleStageStat(moduleCtx, *moduleCompiler, moduleStage.delta()));
         const bool commandFailed = Stats::getNumErrors() != errorsBefore;
+        // An artifact hit skips semantic analysis, so a build that reported warnings
+        // needs to run that phase again on the next invocation.
+        const bool canWriteManifest = Stats::get().numWarnings.load(std::memory_order_relaxed) == warningsBefore &&
+                                      shouldWriteWorkspaceArtifactManifest(*moduleCompiler);
 
         deferredBuilder = moduleCompiler->takeDeferredBuilder();
         if (!deferredBuilder)
@@ -3972,7 +3997,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             // A test executable is a successful build even when running it reports a failing
             // test. Persist that build manifest so the next test run reuses and re-executes the
             // same artifact, exactly as `run` reuses an executable whose program returned nonzero.
-            if (shouldWriteWorkspaceArtifactManifest(*moduleCompiler) && (!commandFailed || moduleCompiler->nativeArtifactBuilt()))
+            if (canWriteManifest && (!commandFailed || moduleCompiler->nativeArtifactBuilt()))
             {
                 WorkspaceArtifactManifest manifest;
                 manifest.inputsReadTime       = moduleBuild.setup.inputsReadTime;
@@ -4001,11 +4026,12 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
 
         // Capture the manifest inputs now, while the compiler state is fully available; the artifact
         // list and the manifest write happen once the background link finishes (finalizeWorkspaceModuleLink).
-        auto link           = std::make_unique<WorkspaceModuleLink>();
-        link->moduleName    = moduleBuild.name;
-        link->outDir        = moduleCmdLine.outDir;
-        link->manifestPath  = workspaceArtifactManifestPath(moduleCmdLine.outDir, moduleCmdLine);
-        link->writeManifest = shouldWriteWorkspaceArtifactManifest(*moduleCompiler);
+        auto link            = std::make_unique<WorkspaceModuleLink>();
+        link->moduleName     = moduleBuild.name;
+        link->outDir         = moduleCmdLine.outDir;
+        link->manifestPath   = workspaceArtifactManifestPath(moduleCmdLine.outDir, moduleCmdLine);
+        link->writeManifest  = canWriteManifest;
+        link->warningsBefore = warningsBefore;
         if (link->writeManifest)
         {
             link->manifest.inputsReadTime       = moduleBuild.setup.inputsReadTime;
@@ -4248,8 +4274,9 @@ Result CompilerInstance::collectModuleSetupLoadedFiles(TaskContext& ctx, const s
 Result CompilerInstance::captureModuleSetupSnapshot(const TaskContext& ctx, const CommandLine& setupCmdLine, ModuleSetupSnapshot& outSnapshot) const
 {
     SWC_UNUSED(ctx);
-    outSnapshot                = {};
-    outSnapshot.inputsReadTime = fs::file_time_type::clock::now();
+    outSnapshot                     = {};
+    outSnapshot.inputsReadTime      = fs::file_time_type::clock::now();
+    const size_t     warningsBefore = Stats::get().numWarnings.load(std::memory_order_relaxed);
     CompilerInstance setupCompiler(global(), setupCmdLine);
     setupCompiler.moduleSetupMode_ = true;
     struct ConstCallCacheResetGuard
@@ -4292,6 +4319,7 @@ Result CompilerInstance::captureModuleSetupSnapshot(const TaskContext& ctx, cons
         outSnapshot.imports            = setupCompiler.moduleSetupImports();
         outSnapshot.loadedFiles        = setupCompiler.moduleSetupLoadedFiles();
         outSnapshot.compilerInputFiles = setupCompiler.compilerInputFiles();
+        outSnapshot.cacheable          = Stats::get().numWarnings.load(std::memory_order_relaxed) == warningsBefore;
         ownBuildCfgStrings(outSnapshot.buildCfg, outSnapshot.ownedStrings);
     };
 
@@ -4390,7 +4418,8 @@ Result CompilerInstance::resolveModuleSetupSnapshot(const TaskContext& ctx, cons
     }
 
     SWC_RESULT(captureModuleSetupSnapshot(ctx, setupCmdLine, outSnapshot));
-    writeModuleSetupCache(cachePath, fingerprint, moduleFile, outSnapshot.buildCfg, outSnapshot.imports, outSnapshot.loadedFiles, outSnapshot.compilerInputFiles, outSnapshot.inputsReadTime);
+    if (outSnapshot.cacheable)
+        writeModuleSetupCache(cachePath, fingerprint, moduleFile, outSnapshot.buildCfg, outSnapshot.imports, outSnapshot.loadedFiles, outSnapshot.compilerInputFiles, outSnapshot.inputsReadTime);
     return Result::Continue;
 }
 

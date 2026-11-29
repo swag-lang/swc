@@ -8,7 +8,8 @@ func metadataTableRecord(bytes: *Array!{u8}, tag: u32)->u64
     for index in readBigU16(bytes, 4)
     {
         let record = 12_u64 + cast(u64, index) * 16
-        if readBigU32(bytes, record) == tag {
+        if readBigU32(bytes, record) == tag
+        {
             return record
         }
     }
@@ -202,10 +203,12 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
     {
         let nameId = table + 6 + cast(u64, index) * 12 + 6
         let value  = readBigU16(&bytes, nameId)
-        if value == 1 {
+        if value == 1
+        {
             writeMetadataU16(&bytes, nameId, 16)
         }
-        else if value == 2 {
+        else if value == 2
+        {
             writeMetadataU16(&bytes, nameId, 17)
         }
     }
@@ -236,7 +239,8 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
     {
         let base   = table + 6 + cast(u64, index) * 12
         let nameId = readBigU16(&bytes, base + 6)
-        if nameId == 1 or nameId == 2 {
+        if nameId == 1 or nameId == 2
+        {
             writeMetadataU16(&bytes, base + 8, 0xFFFF)
         }
     }

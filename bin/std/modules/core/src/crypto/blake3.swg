@@ -246,9 +246,7 @@ private func blake3MixChunk(a, b, c, d: *Blake3Vector, x, y: Blake3Vector)
 }
 
 #[Swag.Mixin]
-private func(Round: u64) blake3MixChunkRound(a0, a1, a2, a3, b0, b1, b2, b3,
-                                            c0, c1, c2, c3, d0, d1, d2, d3: *Blake3Vector,
-                                            message: const *[16] Blake3Vector)
+private func(Round: u64) blake3MixChunkRound(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3: *Blake3Vector, message: const *[16] Blake3Vector)
 {
     scope
     {
@@ -304,6 +302,7 @@ private func(Parent: bool, Chunks: u64) blake3BatchCvs(input: const [*] u8, firs
             const WordStride = InputStride / #sizeof(u32)
             const LastChunk  = Chunks - 1
             const ThirdChunk = Chunks == 2 ? LastChunk : 2
+
             // Unused lanes load the last complete chunk and their outputs are discarded.
             var rows: [4] Blake3Vector = [
                 Math.Simd.load(bytes), Math.Simd.load(bytes + WordStride),
@@ -333,11 +332,13 @@ private func(Parent: bool, Chunks: u64) blake3BatchCvs(input: const [*] u8, firs
             {
                 blockFlags |= Blake3ChunkStart
             }
+
             if blockIndex == Blake3BlocksPerChunk - 1
             {
                 blockFlags |= Blake3ChunkEnd
             }
         }
+
         // Keep the round state in separate vector locals so mixes can reuse registers.
         var a0 = cv[0]
         var a1 = cv[1]
@@ -359,7 +360,7 @@ private func(Parent: bool, Chunks: u64) blake3BatchCvs(input: const [*] u8, firs
         blake3MixChunkRounds(&a0, &a1, &a2, &a3, &b0, &b1, &b2, &b3, &c0, &c1, &c2, &c3, &d0, &d1, &d2, &d3, &message)
 
         var next: [8] Blake3Vector = [a0 ^ c0, a1 ^ c1, a2 ^ c2, a3 ^ c3,
-                                       b0 ^ d0, b1 ^ d1, b2 ^ d2, b3 ^ d3]
+                                      b0 ^ d0, b1 ^ d1, b2 ^ d2, b3 ^ d3]
         if not Parent and keepLastInput and blockIndex == Blake3BlocksPerChunk - 1
         {
             const RetainLast = cast(Blake3Vector, [0_u32, Chunks == 2 ? Swag.U32.Max : 0,
@@ -475,6 +476,7 @@ private func blake3HashCompleteSubtree(input: const [*] u8, firstChunk: u64, key
                                                                firstChunk + batch * Blake3ChunksPerBatch, key, flags)
         Swag.memcpy(&leaves[batch * Blake3ChunksPerBatch][0], &cvs[0][0], #sizeof(cvs))
     }
+
     return blake3EightChunkSubtreeCv(&leaves[0][0], key, flags)
 }
 
@@ -493,7 +495,7 @@ private func blake3HashSubtrees(input: const [*] u8, output: [*] u32, subtrees, 
     parallel for |input, output, firstChunk, key, flags| subtree in subtrees
     {
         let chunk = subtree * Blake3SubtreeChunks
-        let cv = blake3HashCompleteSubtree(input + chunk * Blake3ChunkSize, firstChunk + chunk, key, flags)
+        let cv    = blake3HashCompleteSubtree(input + chunk * Blake3ChunkSize, firstChunk + chunk, key, flags)
         Swag.memcpy(output + subtree * Blake3WordsPerCv, &cv[0], #sizeof(cv))
     }
 }
@@ -625,6 +627,7 @@ public impl Blake3
                     .pushLeafBatch!{2}(input + offset, remaining)
                     offset += PairBytes
                 }
+
                 continue
             }
 
@@ -765,7 +768,7 @@ public impl Blake3
     #[Swag.Inline]
     private mtd(Chunks: u64) pushLeafBatch(input: const [*] u8, remaining: u64)
     {
-        const BatchBytes   = Chunks * Blake3ChunkSize
+        const BatchBytes = Chunks * Blake3ChunkSize
         let retainLast     = remaining == BatchBytes
         let cvs            = blake3BatchCvs!{false, Chunks}(input, .chunkCounter, .key, .flags, retainLast)
         let completeChunks = retainLast ? Chunks - 1 : Chunks
@@ -800,6 +803,7 @@ public impl Blake3
                 .pushSubtreeCv(cv, .chunkCounter / Blake3SubtreeChunks + 1)
                 .chunkCounter += Blake3SubtreeChunks
             }
+
             if batches % 2 != 0
             {
                 let cvs = blake3BatchCvs!{false, Blake3ChunksPerBatch}(input + subtrees * Blake3SubtreeChunks * Blake3ChunkSize,
@@ -810,6 +814,7 @@ public impl Blake3
                     .chunkCounter += 1
                 }
             }
+
             return
         }
 

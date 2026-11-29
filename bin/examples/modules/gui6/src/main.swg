@@ -654,7 +654,8 @@ func onRootEvent(_: *Wnd, evt: IEvent)->bool
             previousPage()
 
         default:
-            if not processMenuCommand(cmd.id) {
+            if not processMenuCommand(cmd.id)
+            {
                 return false
             }
         }

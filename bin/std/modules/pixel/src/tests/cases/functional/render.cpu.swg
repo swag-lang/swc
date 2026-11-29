@@ -1046,9 +1046,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         else
         {
             index += 1
-            pairs  = 0
+            pairs = 0
         }
     }
+
     Swag.require(longest == 37)
 
     Swag.setWorkerCount(1)

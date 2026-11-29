@@ -619,7 +619,7 @@ namespace
         input.contribution = alignTo(output.size, alignment);
         if (input.name == ".text" && output.size < input.contribution)
             textPadding_.emplace_back(output.size, input.contribution);
-        output.size        = input.contribution + input.size;
+        output.size = input.contribution + input.size;
         if (output.size > UINT32_MAX)
             return fail("ELF output section exceeds the image size limit");
         if (input.type != ELF::SHT_NOBITS)

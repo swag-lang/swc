@@ -94,7 +94,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     payload.resize(512)
     for index in payload.count
     {
-        payload[index] = cast(u8, index)
+        payload[index] = cast(u8, index & 0xFF)
     }
 
     payload[0] = 0x00

@@ -943,14 +943,17 @@ func msdfChannelDistances(segs: const [..] MsdfSeg, px, py: f64, seed: *MsdfSeed
     {
         best.fold(&segs[r], r, px, py)
     }
+
     if g >= 0 and g != r
     {
         best.fold(&segs[g], g, px, py)
     }
+
     if b >= 0 and b != r and b != g
     {
         best.fold(&segs[b], b, px, py)
     }
+
     if nearest >= 0 and nearest != r and nearest != g and nearest != b
     {
         best.fold(&segs[nearest], nearest, px, py)

@@ -73,9 +73,9 @@ impl FragmentedIndex
 
         try result.source.seek(size - 16)
         if try result.source.readBigEndian!
-        {
+            {
             u32
-        }() != 16 or
+            }() != 16 or
            try result.source.readBigEndian!{u32}() != IndexOffsetId or
            try result.source.readBigEndian!{u32}() != 0
         {

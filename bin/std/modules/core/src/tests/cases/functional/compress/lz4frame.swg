@@ -9,10 +9,9 @@ const LinkedFrame: [?] u8 = [
     0x04, 0x22, 0x4D, 0x18, 0x54, 0x40, 0xAE, 0x10, 0x00, 0x00, 0x80, 0x61, 0x62, 0x63,
     0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x62,
     0x8B, 0x2D, 0x9D, 0x09, 0x00, 0x00, 0x00, 0x0C, 0x10, 0x00, 0x50, 0x74, 0x61, 0x69,
-    0x6C, 0x21, 0xD0, 0x13, 0x07, 0xE6, 0x00, 0x00, 0x00, 0x00, 0x8A, 0x33, 0x1C, 0x7B,
-]
+    0x6C, 0x21, 0xD0, 0x13, 0x07, 0xE6, 0x00, 0x00, 0x00, 0x00, 0x8A, 0x33, 0x1C, 0x7B]
 
-const LinkedText = "abcdefghijklmnopabcdefghijklmnoptail!"
+const LinkedText        = "abcdefghijklmnopabcdefghijklmnoptail!"
 const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 
 #test
@@ -64,7 +63,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     output[0] = 13
     output[output.count - 1] = 31
     let destination = output[1 until output.count - 1]
-    let written = expect Lz4Frame.decompressInto(destination, frames.toSlice())
+    let written     = expect Lz4Frame.decompressInto(destination, frames.toSlice())
     Swag.require(written == Expected.count and Slice.equals(destination, Expected))
     Swag.require(output[0] == 13 and output[output.count - 1] == 31)
 
@@ -90,9 +89,9 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     var random = 17_u32
     for index in BlockSize
     {
-        random ^= random << 13
-        random ^= random >> 17
-        random ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         data[index] = Math.byteAt(random, 0)
     }
 

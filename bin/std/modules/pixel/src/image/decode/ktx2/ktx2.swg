@@ -1,6 +1,6 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC5 blocks; and optional per-level Zstandard or ZLIB supercompression.
+//!            BC1 through BC5 and BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
 //! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
@@ -27,34 +27,56 @@ func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)
 {
     switch vk
     {
-    case 9, 15:    format[] = .Gray8
-    case 16, 22:   format[] = .GrayAlpha8
-    case 23, 29:   format[] = .RGB8
-    case 30, 36:   format[] = .BGR8
+    case 9, 15:  format[] = .Gray8
+    case 16, 22: format[] = .GrayAlpha8
+    case 23, 29: format[] = .RGB8
+    case 30, 36: format[] = .BGR8
+
     // A8B8G8R8 packed words use RGBA byte order in the little-endian file.
-    case 37, 43, 51, 57: format[] = .RGBA8
-    case 44, 50:   format[] = .BGRA8
-    case 70:       format[] = .Gray16
-    case 76:       format[] = .GrayF16
-    case 77:       format[] = .GrayAlpha16
-    case 83:       format[] = .GrayAlphaF16
-    case 84:       format[] = .RGB16
-    case 90:       format[] = .RGBF16
-    case 91:       format[] = .RGBA16
-    case 97:       format[] = .RGBAF16
-    case 100:      format[] = .GrayF32
-    case 103:      format[] = .GrayAlphaF32
-    case 106:      format[] = .RGBF32
-    case 109:      format[] = .RGBAF32
+    case 37, 43, 51, 57:     format[] = .RGBA8
+    case 44, 50:             format[] = .BGRA8
+    case 70:                 format[] = .Gray16
+    case 76:                 format[] = .GrayF16
+    case 77:                 format[] = .GrayAlpha16
+    case 83:                 format[] = .GrayAlphaF16
+    case 84:                 format[] = .RGB16
+    case 90:                 format[] = .RGBF16
+    case 91:                 format[] = .RGBA16
+    case 97:                 format[] = .RGBAF16
+    case 100:                format[] = .GrayF32
+    case 103:                format[] = .GrayAlphaF32
+    case 106:                format[] = .RGBF32
+    case 109:                format[] = .RGBAF32
     case 131, 132, 133, 134: blocks[] = .BC1
-    case 135, 136: blocks[] = .BC2
-    case 137, 138: blocks[] = .BC3
-    case 139:      blocks[] = .BC4
-    case 141:      blocks[] = .BC5
-    default:       return false
+    case 135, 136:           blocks[] = .BC2
+    case 137, 138:           blocks[] = .BC3
+    case 139:                blocks[] = .BC4
+    case 141:                blocks[] = .BC5
+    case 145, 146:           blocks[] = .BC7
+    default:                 return false
     }
 
     return true
+}
+
+// Four narrow scanlines occupy one vector. Keep a scalar tail for odd heights.
+#[Swag.NoInline]
+private func flipWordRows(target: [*] u32, source: const [*] u32, rows: u64)
+{
+    using Math.Simd
+
+    const Reverse = cast(U32x4, [3_u32, 2, 1, 0])
+    var loaded: u64
+    while rows - loaded >= 4
+    {
+        store(target + rows - loaded - 4, permute(load(source + loaded), Reverse))
+        loaded += 4
+    }
+
+    for row in loaded until rows
+    {
+        target[rows - row - 1] = source[row]
+    }
 }
 
 func copyRows(image: *Image, source: const [..] u8, sourceTopDown: bool) fail
@@ -73,6 +95,12 @@ func copyRows(image: *Image, source: const [..] u8, sourceTopDown: bool) fail
     }
 
     let stride = cast(u64, image.rowStride)
+    if stride == 4 and image.height >= 16
+    {
+        flipWordRows(cast([*] u32, pixels), cast(const [*] u32, source.buffer), cast(u64, image.height))
+        return
+    }
+
     for y in image.height
     {
         let targetY = image.height - y - 1
@@ -189,6 +217,7 @@ impl Decoder
                 if key == "KTXorientation"
                 {
                     let expectedLength = baseHeight ? (depth ? 3_u64 : 2_u64) : 1_u64
+
                     // KTX strings include a terminating NUL. Older files may omit it.
                     let terminated = valueLength == expectedLength + 1 and not buffer[valueOffset + expectedLength]
                     if valueLength != expectedLength and not terminated
@@ -294,6 +323,7 @@ impl Decoder
                 var zlib: Compress.ZLib
                 inflated = #move try zlib.decompress(level, rawLength, rawLength)
             }
+
             if inflated.count != rawLength
             {
                 fail InvalidFormatError{"KTX2 compressed level has an invalid decoded size"}

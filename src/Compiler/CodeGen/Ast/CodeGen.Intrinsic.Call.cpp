@@ -752,13 +752,13 @@ namespace
         SWC_RESULT(SemaCheck::isConstant(codeGen.sema(), children[4]));
         const SemaNodeView firstView  = codeGen.viewTypeConstant(children[3]);
         const SemaNodeView secondView = codeGen.viewTypeConstant(children[4]);
-        const auto first             = static_cast<uint8_t>(firstView.cst()->getIntLike().as64());
-        const auto second            = static_cast<uint8_t>(secondView.cst()->getIntLike().as64());
+        const auto         first      = static_cast<uint8_t>(firstView.cst()->getIntLike().as64());
+        const auto         second     = static_cast<uint8_t>(secondView.cst()->getIntLike().as64());
 
         const MicroReg value  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
         const MicroReg factor = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
         const MicroReg addend = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
-        const bool quad = node.intrinsicId == TokenId::IntrinsicVecClmul2XorQuad;
+        const bool     quad   = node.intrinsicId == TokenId::IntrinsicVecClmul2XorQuad;
         SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, value, (quad ? 8 : 4) * sizeof(uint64_t)));
         codeGen.builder().emitVecClmulXor(value, factor, addend, first, second, quad);
         return Result::Continue;
@@ -781,9 +781,9 @@ namespace
 
     Result codeGenX64ReadXcr0(CodeGen& codeGen)
     {
-        constexpr MicroReg eax = MicroReg::intReg(0);
-        constexpr MicroReg ecx = MicroReg::intReg(2);
-        MicroBuilder& builder  = codeGen.builder();
+        constexpr MicroReg eax     = MicroReg::intReg(0);
+        constexpr MicroReg ecx     = MicroReg::intReg(2);
+        MicroBuilder&      builder = codeGen.builder();
         builder.emitLoadRegImm(ecx, ApInt(uint64_t{0}, 32), MicroOpBits::B32);
         builder.emitXGetBv();
 
@@ -798,16 +798,16 @@ namespace
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
         SWC_ASSERT(children.size() == 3);
 
-        const MicroReg output = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
-        const MicroReg leaf = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B32);
+        const MicroReg output  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
+        const MicroReg leaf    = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B32);
         const MicroReg subleaf = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B32);
         SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, output, 4 * sizeof(uint32_t)));
 
-        constexpr MicroReg eax = MicroReg::intReg(0);
-        constexpr MicroReg ebx = MicroReg::intReg(1);
-        constexpr MicroReg ecx = MicroReg::intReg(2);
-        constexpr MicroReg edx = MicroReg::intReg(3);
-        MicroBuilder& builder = codeGen.builder();
+        constexpr MicroReg eax     = MicroReg::intReg(0);
+        constexpr MicroReg ebx     = MicroReg::intReg(1);
+        constexpr MicroReg ecx     = MicroReg::intReg(2);
+        constexpr MicroReg edx     = MicroReg::intReg(3);
+        MicroBuilder&      builder = codeGen.builder();
         builder.emitLoadRegReg(eax, leaf, MicroOpBits::B32);
         builder.emitLoadRegReg(ecx, subleaf, MicroOpBits::B32);
         builder.emitCpuId();
@@ -823,10 +823,10 @@ namespace
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
         SWC_ASSERT(children.size() == 3 || children.size() == 5);
 
-        const size_t   addendCount = children.size() - 3;
-        const MicroReg left        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
-        const MicroReg right       = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
-        const MicroReg high        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2 + addendCount]), MicroOpBits::B64);
+        const size_t            addendCount = children.size() - 3;
+        const MicroReg          left        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
+        const MicroReg          right       = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
+        const MicroReg          high        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2 + addendCount]), MicroOpBits::B64);
         std::array<MicroReg, 2> addends;
         size_t                  added = 0;
         for (size_t index = 0; index < addendCount; ++index)
@@ -2494,7 +2494,7 @@ namespace
                 MicroOp shaOp;
                 switch (tokId)
                 {
-                    case TokenId::IntrinsicVecSha1NextE:     shaOp = MicroOp::VecSha1NextE; break;
+                    case TokenId::IntrinsicVecSha1NextE: shaOp = MicroOp::VecSha1NextE; break;
                     case TokenId::IntrinsicVecSha1Schedule1: shaOp = MicroOp::VecSha1Schedule1; break;
                     case TokenId::IntrinsicVecSha1Schedule2: shaOp = MicroOp::VecSha1Schedule2; break;
                     case TokenId::IntrinsicVecSha256Schedule1: shaOp = MicroOp::VecSha256Schedule1; break;
@@ -2505,7 +2505,7 @@ namespace
                         SWC_RESULT(SemaCheck::isConstant(codeGen.sema(), children[2]));
                         const SemaNodeView phaseView = codeGen.viewTypeConstant(children[2]);
                         const uint8_t      phase     = static_cast<uint8_t>(phaseView.cst()->getIntLike().as64()) & 3;
-                        shaOp = static_cast<MicroOp>(static_cast<uint8_t>(MicroOp::VecSha1Rounds4Phase0) + phase);
+                        shaOp                        = static_cast<MicroOp>(static_cast<uint8_t>(MicroOp::VecSha1Rounds4Phase0) + phase);
                         break;
                     }
                     default: SWC_UNREACHABLE();
@@ -2591,7 +2591,7 @@ namespace
             case TokenId::IntrinsicVecMultiplyAdd52Low:
             case TokenId::IntrinsicVecMultiplyAdd52High:
                 SWC_ASSERT(laneBits == 64 && laneCount == 2 && !floatLanes);
-                op = tokId == TokenId::IntrinsicVecMultiplyAdd52Low ? MicroOp::VecMultiplyAdd52Low : MicroOp::VecMultiplyAdd52High;
+                op       = tokId == TokenId::IntrinsicVecMultiplyAdd52Low ? MicroOp::VecMultiplyAdd52Low : MicroOp::VecMultiplyAdd52High;
                 isMulAdd = true;
                 break;
 

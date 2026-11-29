@@ -879,7 +879,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatBraces_MultiLineBlockContentLeavesBraceLines)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(x: bool)\n"
         "{\n"
         "    #static if SOME {\n"
@@ -895,7 +895,7 @@ SWC_TEST_BEGIN(FormatBraces_MultiLineBlockContentLeavesBraceLines)
         "func b() {}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(x: bool)\n"
         "{\n"
         "    #static if SOME\n"
@@ -1068,7 +1068,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatStatements_RemoveConditionParentheses)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(x: bool)\n"
         "{\n"
         "    if (x) {\n"
@@ -1080,7 +1080,7 @@ SWC_TEST_BEGIN(FormatStatements_RemoveConditionParentheses)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(x: bool)\n"
         "{\n"
         "    if x {\n"

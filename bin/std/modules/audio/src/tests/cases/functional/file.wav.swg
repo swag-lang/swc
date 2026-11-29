@@ -347,11 +347,11 @@ using Swag, Core
 #test
 {
     let source = expect File.readAllBytes(audioGetTestDataPath("pcm24_extensible_stereo.wav"))
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pcm24-truncated-%.wav", Guid128.random()))
+    let path   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pcm24-truncated-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, source.toSlice())
 
-    let sound = expect SoundFile.load(path, preloadData: false)
+    let sound         = expect SoundFile.load(path, preloadData: false)
     let truncatedSize = sound.dataOffset + sound.payloadSize() - 1
     discard expect File.writeAllBytes(path, source.toSlice()[until truncatedSize])
     var calls = 0_u64

@@ -146,9 +146,10 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                nextCode + 2 < mask and
                expected - output >= MinPairOutput
             {
-                let codes  = cast(u32, (reader.bits >> (reader.available - pairWidth)))
-                let first  = (codes >> width) & mask
-                let second = codes & mask
+                let pairMask = cast(u64, mask | (mask << width))
+                let codes    = cast(u32, (reader.bits >> (reader.available - pairWidth)) & pairMask)
+                let first    = (codes >> width) & mask
+                let second   = codes & mask
                 #static if MODE == LzwMode.LiteralPairs
                 {
                     if (first | second) < LZW_CLEAR_CODE
@@ -180,8 +181,8 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                             let firstLength    = left >> ShortLengthShift
                             let secondLength   = right >> ShortLengthShift
                             let previousLength = previousWord >> ShortLengthShift
-                            cast(*u32, (dst + output))[] = cast(u32, left)
-                            cast(*u32, (dst + output + firstLength))[] = cast(u32, right)
+                            cast(*u32, (dst + output))[] = cast(u32, (left & 0xFFFF_FFFF_u64))
+                            cast(*u32, (dst + output + firstLength))[] = cast(u32, (right & 0xFFFF_FFFF_u64))
                             words[nextCode]     = (previousWord + ShortLengthStep) | ((left & FirstByteMask) << (previousLength * 8))
                             words[nextCode + 1] = (left + ShortLengthStep) | ((right & FirstByteMask) << (firstLength * 8))
                             previousWord        = right
@@ -236,24 +237,25 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
             let target = dst + output
             if wordLength <= ShortWordBytes
             {
+                let shortPayload = phrase & 0xFFFF_FFFF_u64
                 if remaining >= 4
                 {
                     // Later words replace any extra bytes within the strip.
-                    cast(*u32, target)[] = cast(u32, phrase)
+                    cast(*u32, target)[] = cast(u32, shortPayload)
                 }
                 else
                 {
                     switch wordLength
                     {
                     case 1:
-                        target[0] = cast(u8, phrase)
+                        target[0] = cast(u8, (shortPayload & 0xFF))
 
                     case 2:
-                        cast(*u16, target)[] = cast(u16, phrase)
+                        cast(*u16, target)[] = cast(u16, (shortPayload & 0xFFFF))
 
                     case 3:
-                        cast(*u16, target)[] = cast(u16, phrase)
-                        target[2] = cast(u8, (phrase >> 16))
+                        cast(*u16, target)[] = cast(u16, (shortPayload & 0xFFFF))
+                        target[2] = cast(u8, ((shortPayload >> 16) & 0xFF))
                     }
                 }
             }

@@ -55,7 +55,7 @@ private func(DigestWords: u64) pbkdf2Sha2PadHigh(digest: Math.Simd.U32x4)->Math.
     else
     {
         const Keep: Math.Simd.U32x4 = [0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF, 0]
-        const Pad: Math.Simd.U32x4  = [0, 0, 0, 0x8000_0000]
+        const Pad:  Math.Simd.U32x4 = [0, 0, 0, 0x8000_0000]
         return (digest & Keep) | Pad
     }
 }
@@ -72,19 +72,19 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
 {
     using Math
 
-    const DigestWords = DigestSize / #sizeof(u32)
-    const Abef: Simd.U32x4 = [5, 4, 1, 0]
-    const Cdgh: Simd.U32x4 = [7, 6, 3, 2]
-    const Abcd: Simd.U32x4 = [3, 2, 7, 6]
-    const Efgh: Simd.U32x4 = [1, 0, 5, 4]
+    const DigestWords        = DigestSize / #sizeof(u32)
+    const Abef:   Simd.U32x4 = [5, 4, 1, 0]
+    const Cdgh:   Simd.U32x4 = [7, 6, 3, 2]
+    const Abcd:   Simd.U32x4 = [3, 2, 7, 6]
+    const Efgh:   Simd.U32x4 = [1, 0, 5, 4]
     const Words2: Simd.U32x4 = [DigestWords == 8 ? 0x8000_0000 : 0, 0, 0, 0]
     const Words3: Simd.U32x4 = [0, 0, 0, (64 + DigestSize) * 8]
 
     var scratch: struct
     {
         innerAbef, innerCdgh, outerAbef, outerCdgh: Simd.U32x4
-        digestLow, digestHigh:                    Simd.U32x4
-        resultLow, resultHigh:                    Simd.U32x4
+        digestLow, digestHigh: Simd.U32x4
+        resultLow, resultHigh: Simd.U32x4
     }
     defer secureClear(Swag.makeSlice(&scratch, 1))
 
@@ -109,6 +109,7 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
         let firstHigh: Simd.U32x4 = [words[4], words[5], words[6], 0]
         scratch.digestHigh = Math.byteSwap(firstHigh)
     }
+
     scratch.resultLow  = scratch.digestLow
     scratch.resultHigh = scratch.digestHigh
 
@@ -117,15 +118,13 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
         // The round output words already have SHA's native numeric order.
         var abef = scratch.innerAbef
         var cdgh = scratch.innerCdgh
-        Hash.Sha256.compressShaWords(&abef, &cdgh, scratch.digestLow,
-                                    pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
+        Hash.Sha256.compressShaWords(&abef, &cdgh, scratch.digestLow, pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
         scratch.digestLow  = Simd.permute2(abef, cdgh, Abcd)
         scratch.digestHigh = Simd.permute2(abef, cdgh, Efgh)
 
         abef = scratch.outerAbef
         cdgh = scratch.outerCdgh
-        Hash.Sha256.compressShaWords(&abef, &cdgh, scratch.digestLow,
-                                    pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
+        Hash.Sha256.compressShaWords(&abef, &cdgh, scratch.digestLow, pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
         scratch.digestLow  = Simd.permute2(abef, cdgh, Abcd)
         scratch.digestHigh = Simd.permute2(abef, cdgh, Efgh)
         accumulateSha2Digest(&scratch.resultLow, &scratch.resultHigh, &scratch.digestLow, &scratch.digestHigh)

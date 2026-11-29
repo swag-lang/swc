@@ -122,6 +122,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [.
         try chacha20Xor(key, nonce, plaintext, ciphertext, 1)
         computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     }
+
     Swag.memcpy(tag.buffer, &computed[0], ChaCha20Poly1305TagSize)
     secureClear(computed)
 }

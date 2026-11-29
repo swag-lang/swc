@@ -398,8 +398,8 @@ func replaceProductOperand(value: *#simd [2] u64)->#simd [2] u64
     Swag.require((cast([2] u64, operand))[1] == 3)
 
     const Partial: #simd [2] u64 = [0xFF, 0xFFFF]
-    let source = cast(#simd [2] u64, [0xABCD_0000_0001_2345, 0xEF00_0000_0003_012C])
-    let factor = cast(#simd [2] u64, [0xBCDE_0000_0000_000D, 0xFED0_0000_0000_0011])
+    let source  = cast(#simd [2] u64, [0xABCD_0000_0001_2345, 0xEF00_0000_0003_012C])
+    let factor  = cast(#simd [2] u64, [0xBCDE_0000_0000_000D, 0xFED0_0000_0000_0011])
     let partial = cast([2] u64, ((Partial & source) * (factor & LowWords)))
     Swag.require(partial[0] == 897 and partial[1] == 5100)
 }

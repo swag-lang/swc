@@ -338,14 +338,10 @@ public impl Blake2b
         for round in 12
         {
             let schedule = Sigma.buffer + round * 16
-            mixPair(&v, 0, 4, 8, 12, 1, 5, 9, 13,
-                    m[schedule[0]], m[schedule[1]], m[schedule[2]], m[schedule[3]])
-            mixPair(&v, 2, 6, 10, 14, 3, 7, 11, 15,
-                    m[schedule[4]], m[schedule[5]], m[schedule[6]], m[schedule[7]])
-            mixPair(&v, 0, 5, 10, 15, 1, 6, 11, 12,
-                    m[schedule[8]], m[schedule[9]], m[schedule[10]], m[schedule[11]])
-            mixPair(&v, 2, 7, 8, 13, 3, 4, 9, 14,
-                    m[schedule[12]], m[schedule[13]], m[schedule[14]], m[schedule[15]])
+            mixPair(&v, 0, 4, 8, 12, 1, 5, 9, 13, m[schedule[0]], m[schedule[1]], m[schedule[2]], m[schedule[3]])
+            mixPair(&v, 2, 6, 10, 14, 3, 7, 11, 15, m[schedule[4]], m[schedule[5]], m[schedule[6]], m[schedule[7]])
+            mixPair(&v, 0, 5, 10, 15, 1, 6, 11, 12, m[schedule[8]], m[schedule[9]], m[schedule[10]], m[schedule[11]])
+            mixPair(&v, 2, 7, 8, 13, 3, 4, 9, 14, m[schedule[12]], m[schedule[13]], m[schedule[14]], m[schedule[15]])
         }
 
         for group in 8 / WordsPerVector

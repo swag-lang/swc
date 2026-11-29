@@ -120,7 +120,7 @@ struct TagBin
         freeSections: ArrayPtr!{TagBinSection}     // Pool of reusable section structures.
         sections:     ArrayPtr!{TagBinSection}     // Stack of currently active sections.
         outStack:     Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
-        elemStack:    Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? } }     // Element stack.
+        elemStack:    Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
         freeTmpBuf:   Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
     }
 }
@@ -326,6 +326,7 @@ impl TagBin
         {
             .releaseTmpBuf(element.tmpBuf)
         }
+
         .elemStack.clear()
         .sections.clear()
     }

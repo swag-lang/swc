@@ -52,8 +52,8 @@ impl SaoPicture
 
     mtd enableEdge(block: u32, kind: u8)
     {
-        .decoder.sao[block].typeIdx[0]   = 2
-        .decoder.sao[block].eoClass[0]   = kind
+        .decoder.sao[block].typeIdx[0]    = 2
+        .decoder.sao[block].eoClass[0]    = kind
         .decoder.sao[block].offsets[0, 2] = 2
         .decoder.sao[block].offsets[0, 3] = -2
     }
@@ -66,12 +66,12 @@ impl SaoPicture
     {
         var picture: SaoPicture
         picture.initialize()
-        picture.pps.tilesEnabled = true
+        picture.pps.tilesEnabled          = true
         picture.pps.loopFilterAcrossTiles = acrossTiles
-        picture.decoder.ctbRsToTs[1] = 2
-        picture.decoder.ctbRsToTs[2] = 1
-        picture.decoder.tileId[2]    = 1
-        picture.decoder.tileId[3]    = 1
+        picture.decoder.ctbRsToTs[1]      = 2
+        picture.decoder.ctbRsToTs[2]      = 1
+        picture.decoder.tileId[2]         = 1
+        picture.decoder.tileId[3]         = 1
         picture.enableEdge(0, 0)
         picture.enableEdge(1, 0)
 
@@ -153,13 +153,14 @@ func requireSaoReferencePlane(actual: const [..] u8, expected: const [*] u8, mai
     const Chroma = Luma / 4
     for main10 in [false, true]
     {
-        let stem     = main10 ? "ffmpeg-hevc-sao-boundary-main10" : "ffmpeg-hevc-sao-boundary-main"
-        let expected = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
+        let stem           = main10 ? "ffmpeg-hevc-sao-boundary-main10" : "ffmpeg-hevc-sao-boundary-main"
+        let expected       = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
         let bytesPerSample = main10 ? 2_u64 : 1
         for extension in ["hevc", "mp4"]
         {
             var reader = expect Reader.open(videoFixturePath(Format.toString("%.%",
-                     stem, extension).toString()))
+                                                                             stem,
+                                                                             extension).toString()))
             Swag.require(reader.width() == 96 and reader.height() == 64)
             Swag.require(reader.frameCount() == 5 and expected.count == 5 * (Luma + 2 * Chroma) * bytesPerSample)
             var picture: PlanarFrame
@@ -212,7 +213,7 @@ func requireNativeSaoFrame(picture: *Hevc.Frame, expected: const [..] u8, index:
     expect scanner.open(&source)
 
     var decoder: Hevc.Decoder
-    var unit: AnnexBNal
+    var unit:    AnnexBNal
     var index = 0_u64
     while expect scanner.next(&source, &unit)
     {

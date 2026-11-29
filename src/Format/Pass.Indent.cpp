@@ -52,7 +52,6 @@ namespace
             sortedBlocks_ = model_->blocks();
             std::ranges::sort(sortedBlocks_, [](const FormatBlock& a, const FormatBlock& b) { return a.openPiece < b.openPiece; });
 
-
             std::vector<uint32_t> lineStarts;
             model_->collectLineStarts(lineStarts);
 
@@ -98,7 +97,6 @@ namespace
                 blockStack_.push_back({sortedBlocks_[nextBlock_++], false});
             while (!blockStack_.empty() && blockStack_.back().block.closePiece < lineStart)
                 blockStack_.pop_back();
-
         }
 
         // `where` clauses and the braces of their block bodies sit
@@ -278,7 +276,6 @@ namespace
                 depth += blockContribution(block);
             }
 
-
             // A case label opens the body region of its owning switch.
             if (piece.hasRole(FormatRoleE::CaseLabel))
             {
@@ -419,12 +416,12 @@ namespace
         FormatModel*         model_;
         const FormatOptions* options_;
 
-        std::vector<FormatBlock>      sortedBlocks_;
-        std::vector<StackEntry>       blockStack_;
-        std::vector<OpenBracket>      parenStack_;
-        std::vector<PendingComment>   pendingComments_;
+        std::vector<FormatBlock>    sortedBlocks_;
+        std::vector<StackEntry>     blockStack_;
+        std::vector<OpenBracket>    parenStack_;
+        std::vector<PendingComment> pendingComments_;
 
-        size_t nextBlock_      = 0;
+        size_t nextBlock_ = 0;
 
         uint32_t lastStmtOldCols_      = 0;
         uint32_t lastStmtNewCols_      = 0;

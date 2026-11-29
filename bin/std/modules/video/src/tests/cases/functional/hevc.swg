@@ -275,7 +275,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 #test
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
-    var decoder: Mp4.Decoder
+    var decoder:  Mp4.Decoder
     let idecoder: IDecoder = &decoder
     discard expect idecoder.open(&source)
 

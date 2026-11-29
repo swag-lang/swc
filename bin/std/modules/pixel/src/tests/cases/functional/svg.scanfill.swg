@@ -395,7 +395,6 @@ using Core
     Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
 }
 
-
 // Four-lane compositing matches scalar tiles for fractional, transparent and opaque pixels.
 #test
 {
@@ -406,7 +405,7 @@ using Core
           <path fill-opacity='.37' d='M.625 2.375h18l8 8h-18z'/>
           <path d='M6.25 4.75h16.5v5.25h-16.5z'/>
         </svg>""", {preferScanFills: true})
-    var cpu: RenderCpu
+    var cpu:      RenderCpu
     let renderer: IRenderer = &cpu
     renderer.init()
     defer renderer.end()

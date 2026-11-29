@@ -10,7 +10,7 @@ public const AesGcmNonceSize = 12
 // AES-GCM authentication tag size in bytes.
 public const AesGcmTagSize = 16
 
-private const AesGcmParallelThreshold = 64 * 1024
+private const AesGcmParallelThreshold  = 64 * 1024
 private const AesGcmWideGhashThreshold = 3 * 1024
 private const AesGcmWideGhashBytes     = 256
 private const AesGcmWideSealThreshold  = 8 * 1024
@@ -254,6 +254,7 @@ private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: const [*] u8
         store(&factors[(15 - index) * 2], power)
         power = aesGcmGhashMultiply(power, key)
     }
+
     store(&factors[0], power)
 
     var wideAccumulator = accumulator
@@ -263,8 +264,9 @@ private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: const [*] u8
         store(&product[0], wideAccumulator)
         Swag.vecCarrylessProductSum16(&product, cast(const *[AesGcmWideGhashBytes] u8, source + wideOffset), &factors, Reverse)
         wideAccumulator = aesGcmGhashReduce(load(&product[0]), load(&product[2]))
-        wideOffset += AesGcmWideGhashBytes
+        wideOffset      += AesGcmWideGhashBytes
     }
+
     return wideAccumulator
 }
 
@@ -293,9 +295,10 @@ private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: const [..]
             var offset      = 0_u64
             if fullBlockBytes >= AesGcmWideGhashThreshold and Swag.hasCpuFeature(.CarrylessMultiply512)
             {
-                offset = fullBlockBytes & ~cast(u64, AesGcmWideGhashBytes - 1)
+                offset      = fullBlockBytes & ~cast(u64, AesGcmWideGhashBytes - 1)
                 accumulator = aesGcmGhashWideBlocks(accumulator, key, source, offset)
             }
+
             if fullBlockBytes - offset >= 128
             {
                 // Expand four steps of the recurrence so the products share one reduction.
@@ -365,10 +368,10 @@ private func aesGcmDeriveMasks(aes: *Aes, prefix: U64x2, hashKey, tagMask: *[16]
 
     if aes[].usesHardwareRounds()
     {
-        let rounds = aes[].hardwareRoundCount()
+        let rounds  = aes[].hardwareRoundCount()
         let initial = aes[].roundKey(0)
-        var hash = initial
-        var mask = initial ^ counter
+        var hash    = initial
+        var mask    = initial ^ counter
         for round in 1 until rounds
         {
             let roundKey = aes[].roundKey(round)

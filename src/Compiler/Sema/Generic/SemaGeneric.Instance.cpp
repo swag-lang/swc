@@ -429,7 +429,9 @@ namespace SemaGeneric
             if (auto* instance = storage.findNoLock(keys.span()))
                 return instance;
 
-            const SemaClone::CloneContext cloneContext{bindings};
+            // Keep generic parameters on nested local functions; instance creation clears the
+            // cloned root's own parameters after cloning.
+            const SemaClone::CloneContext cloneContext{bindings, {}, true};
             const AstNodeRef              cloneRef = SemaClone::cloneAst(sema, genericDeclNodeRef(root), cloneContext);
             Symbol*                       created  = createGenericInstanceSymbol(sema, root, cloneRef, origin);
 

@@ -16,7 +16,9 @@ using Swag, Core
         {
             let sound = expect SoundFile.load(audioGetTestDataPath(name), preloadData: preload)
             Swag.require(sound.sampleEncoding() == .Float64 and sound.isDataPreloaded() == preload)
-            Swag.require(sound.sampleFrameCount() == 8 and sound.numChannels() == 2 and sound.sampleRateHz() == 48_000)
+            Swag.require(sound.sampleFrameCount() == 8 and
+                         sound.numChannels() == 2 and
+                         sound.sampleRateHz() == 48_000)
 
             var decoded: [16] s16
             expect sound.decodePcm16(0, decoded)

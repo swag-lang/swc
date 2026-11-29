@@ -43,7 +43,7 @@ uint32_t X64DwarfFrame::registerNumber(const MicroReg reg)
 void X64DwarfFrame::reset()
 {
     instructions_.clear();
-    codeOffset_  = 0;
+    codeOffset_ = 0;
     savedCfa_.clear();
     cfaReg_    = 7;
     cfaOffset_ = 8;

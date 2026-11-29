@@ -124,8 +124,8 @@ namespace
             {
                 for (size_t i = 0; i < current_->capacity; ++i)
                 {
-                    const Slot&  old = current_->slots[i];
-                    const auto   key = old.key.load(std::memory_order_relaxed);
+                    const Slot& old = current_->slots[i];
+                    const auto  key = old.key.load(std::memory_order_relaxed);
                     if (key != INVALID_REF)
                         next->findSlot(key).first->publish(key, old.payload.load(std::memory_order_relaxed));
                 }

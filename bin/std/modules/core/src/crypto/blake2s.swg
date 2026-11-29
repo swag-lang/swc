@@ -94,6 +94,7 @@ private func blake2sRounds(message: const [*] u32, state: *[4] Blake2sVector)
     {
         let schedule = Blake2sSchedule.buffer + round * 4
         mix(gatherWords(words, schedule[0]), gatherWords(words, schedule[1]))
+
         // Rotate the diagonal lane order so the preceding mix's last result stays in place.
         a = Swag.vecShuffle(a, Right)
         c = Swag.vecShuffle(c, Left)
@@ -300,8 +301,8 @@ public impl Blake2s
 
         .counter += count
         let lastFlag = last ? Swag.U32.Max : 0
-        let flags = cast(Blake2sVector, [cast(u32, .counter), cast(u32, .counter >> 32), lastFlag, 0])
-        var work = [
+        let flags    = cast(Blake2sVector, [cast(u32, .counter), cast(u32, .counter >> 32), lastFlag, 0])
+        var work     = [
             Simd.load(.state.buffer),
             Simd.load(.state.buffer + 4),
             Simd.load(Blake2sIv.buffer),

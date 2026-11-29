@@ -165,10 +165,10 @@ internal
 
         // Inserted links are overwritten before each valid search. The bucket
         // heads and the final unindexed position are reset for every stream.
-        next:  [LzDictSize * 2] u16 // Previous position with the same four-byte hash.
-        hash:  [LzHashSize] u16     // Most recent position of each four-byte hash.
-        hash3: [LzHashSize] u16     // Most recent position of each three-byte sequence.
-        prev3: [LzDictSize] u16     // Position that held a three-byte sequence before this one.
+        next:  [LzDictSize * 2] u16     // Previous position with the same four-byte hash.
+        hash:  [LzHashSize] u16         // Most recent position of each four-byte hash.
+        hash3: [LzHashSize] u16         // Most recent position of each three-byte sequence.
+        prev3: [LzDictSize] u16         // Position that held a three-byte sequence before this one.
     }
 
     #assert(Reflection.isPod(Compressor))
@@ -328,13 +328,13 @@ impl Deflate
         }
 
         // The sixteen-byte loads include one leading byte before the first candidate.
-        let oldest  = current - distance
-        let ending  = Simd.load(oldest + length - 1)
-        let before  = Simd.load(oldest + length - 2)
-        let pair    = Math.littleEndianToNative(boundary)
-        let last    = cast(u8, pair & 255)
+        let oldest     = current - distance
+        let ending     = Simd.load(oldest + length - 1)
+        let before     = Simd.load(oldest + length - 2)
+        let pair       = Math.littleEndianToNative(boundary)
+        let last       = cast(u8, pair & 255)
         let nextBeyond = cast(u8, pair >> 8)
-        let matches = (ending == Simd.splat(nextBeyond)) & (before == Simd.splat(last))
+        let matches    = (ending == Simd.splat(nextBeyond)) & (before == Simd.splat(last))
         return (Simd.bitmask(matches) & 0xFFFE) == 0
     }
 
@@ -357,6 +357,7 @@ impl Deflate
             let position = maxMatchLen >= 4 ? laPos : laPos - LzDictSize
             probePos = cast(u16, position)
         }
+
         var numProbesLeft = d.maxProbes[matchLen >= 32 ? 1 : 0]
 
         // An improving match must include both bytes at the current boundary.
@@ -404,7 +405,8 @@ impl Deflate
 
                 // A candidate accepted above bypasses the batch check. Long
                 // chains of failures can advance several groups at once.
-                while DETECT_RUNS and numProbesLeft > 5 and
+                while DETECT_RUNS and
+                      numProbesLeft > 5 and
                       .canSkipConsecutiveProbes(current, probePos, laPos, maxDist, matchLen, boundary)
                 {
                     probePos      -= 15
@@ -1347,7 +1349,7 @@ impl Deflate
         {
             // The final three-byte position has no window or prior ring entry.
             let tail = source.count - 3
-            d.next[tail] = 0
+            d.next[tail]  = 0
             d.next[tail + LzDictSize] = 0
             d.prev3[tail] = 0
         }
@@ -1358,8 +1360,8 @@ impl Deflate
         let d         = unwrap .state
         let input     = source.buffer
         let inputSize = cast(u32, source.count)
-        var origin:     u32
-        var position:   u32
+        var origin:   u32
+        var position: u32
 
         while origin < inputSize
         {
@@ -1367,7 +1369,8 @@ impl Deflate
             let lookahead = Math.min(inputSize - origin, MaxMatchLen)
             let history   = Math.min(origin, LzDictSize - lookahead)
             let limit     = Math.max(origin + lookahead, 3_u32) - 3
-            if DETECT_RUNS and limit - position >= MinBulkRunBytes and
+            if DETECT_RUNS and
+               limit - position >= MinBulkRunBytes and
                Deflate.allBytesMatch(input + position, limit - position + 3, input[position])
             {
                 .linkRepeatedWindows(position, limit - position, input[position])
@@ -1380,14 +1383,15 @@ impl Deflate
                 let hash   = (window * LzHashMultiplier) >> LzHashDiscard
                 let hash3  = ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
                 let slot   = position & LzDictSizeMask
+
                 // The scalar search follows full 16-bit positions directly. The
                 // repeated-run search keeps the narrower ring used by its SIMD batches.
-                let linkSlot  = DETECT_RUNS ? slot : cast(u32, cast(u16, position))
+                let linkSlot = DETECT_RUNS ? slot : cast(u32, cast(u16, position))
                 d.next[linkSlot] = d.hash[hash]
-                d.prev3[slot] = d.hash3[hash3]
-                d.hash[hash]   = cast(u16, position)
-                d.hash3[hash3] = cast(u16, position)
-                position      += 1
+                d.prev3[slot]    = d.hash3[hash3]
+                d.hash[hash]     = cast(u16, position)
+                d.hash3[hash3]   = cast(u16, position)
+                position         += 1
             }
 
             // Find a match at the current position.
@@ -1555,7 +1559,7 @@ public impl Deflate
             .state = cast(*Compressor, Memory.alloc(#sizeof(Compressor), alignment: #alignof(Compressor), hint: #stringof(Compressor)))
         }
 
-        let d = .state
+        let d     = .state
         let bytes = cast([*] u8, &d.next[0]) - cast([*] u8, d)
         Memory.clear(d, cast(u64, bytes))
         .setup(createCompFlagsFromZipParams(level, strategy))
@@ -1594,8 +1598,8 @@ public impl Deflate
         else
         {
             let d = unwrap .state
-            d.result     = result
-            d.outBufOfs  = result.count
+            d.result    = result
+            d.outBufOfs = result.count
             .prepareMatchIndex(source)
 
             if Deflate.hasRepeatedRuns(source)

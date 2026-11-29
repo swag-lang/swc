@@ -4,17 +4,17 @@ using Core.Errors
 
 private
 {
-    const FrameMagic       = 0x184D2204_u32
-    const SkippableMagic   = 0x184D2A50_u32
-    const SkippableMask    = 0xFFFFFFF0_u32
-    const Independent      = 0x20_u8
-    const BlockChecksum    = 0x10_u8
-    const ContentSize      = 0x08_u8
-    const ContentChecksum  = 0x04_u8
-    const DictionaryId     = 0x01_u8
-    const StoredBlock      = 0x80000000_u32
-    const BlockSizeCode    = 5_u8
-    const EncodeBlockSize  = 256_u64 * 1024
+    const FrameMagic      = 0x184D2204_u32
+    const SkippableMagic  = 0x184D2A50_u32
+    const SkippableMask   = 0xFFFFFFF0_u32
+    const Independent     = 0x20_u8
+    const BlockChecksum   = 0x10_u8
+    const ContentSize     = 0x08_u8
+    const ContentChecksum = 0x04_u8
+    const DictionaryId    = 0x01_u8
+    const StoredBlock     = 0x80000000_u32
+    const BlockSizeCode   = 5_u8
+    const EncodeBlockSize = 256_u64 * 1024
 
     struct FrameDescriptor
     {
@@ -41,16 +41,16 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
     var result: #returntype
     let header = result.emplaceAddress(15)
     cast([*] u32, header)[0]     = Math.nativeToLittleEndian(FrameMagic)
-    header[4]                   = Flags
-    header[5]                   = BlockSizeCode << 4
+    header[4]                    = Flags
+    header[5]                    = BlockSizeCode << 4
     cast([*] u64, header + 6)[0] = Math.nativeToLittleEndian(buffer.count)
-    header[14]                  = headerChecksum(Swag.makeSlice(header + 4, 10))
+    header[14]                   = headerChecksum(Swag.makeSlice(header + 4, 10))
 
     var offset = 0_u64
     while offset < buffer.count
     {
-        let size = Math.min(EncodeBlockSize, buffer.count - offset)
-        let block = buffer[offset until offset + size]
+        let size   = Math.min(EncodeBlockSize, buffer.count - offset)
+        let block  = buffer[offset until offset + size]
         let packed = try Lz4.compress(block)
         let stored = packed.count >= size
         let data: const [..] u8 = stored ? block : packed.toSlice()
@@ -124,11 +124,13 @@ private func decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64
             {
                 fail InvalidFormatError{"truncated LZ4 skippable frame header"}
             }
+
             let size = cast(u64, readU32(frame.buffer + 4))
             if size > frame.count - 8
             {
                 fail InvalidFormatError{"truncated LZ4 skippable frame"}
             }
+
             offset += 8 + size
         }
         else
@@ -151,16 +153,16 @@ private func readDescriptor(frame: const [..] u8)->FrameDescriptor fail
         fail UnsupportedFormatError{"unsupported LZ4 frame version"}
     }
 
-    let block = frame[5]
+    let block    = frame[5]
     let sizeCode = (block >> 4) & 7
     if (flags & 2) or (block & 0x8F) or sizeCode < 4
     {
         fail InvalidFormatError{"invalid LZ4 frame descriptor flags"}
     }
 
-    let hasSize = (flags & ContentSize) != 0
+    let hasSize       = (flags & ContentSize) != 0
     let hasDictionary = (flags & DictionaryId) != 0
-    let body = 7_u64 + (hasSize ? 8 : 0) + (hasDictionary ? 4 : 0)
+    let body          = 7_u64 + (hasSize ? 8 : 0) + (hasDictionary ? 4 : 0)
     if frame.count < body
     {
         fail InvalidFormatError{"truncated LZ4 frame descriptor"}
@@ -170,6 +172,7 @@ private func readDescriptor(frame: const [..] u8)->FrameDescriptor fail
     {
         fail InvalidFormatError{"LZ4 frame header checksum mismatch"}
     }
+
     if hasDictionary
     {
         fail UnsupportedFormatError{"LZ4 frame requires an external dictionary"}
@@ -181,7 +184,7 @@ private func readDescriptor(frame: const [..] u8)->FrameDescriptor fail
 
 private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
 {
-    let desc = try readDescriptor(frame)
+    let desc  = try readDescriptor(frame)
     let start = result.count
     if (desc.flags & ContentSize) and desc.size > limit - start
     {
@@ -195,6 +198,7 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
         {
             fail InvalidFormatError{"truncated LZ4 frame block header"}
         }
+
         let field = readU32(frame.buffer + offset)
         offset += 4
         if not field
@@ -207,6 +211,7 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
         {
             fail InvalidFormatError{"LZ4 frame block exceeds its declared or available size"}
         }
+
         let block = frame[offset until offset + size]
         offset += size
         if desc.flags & BlockChecksum
@@ -215,18 +220,20 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
         }
 
         let frameOutput = result.count - start
-        let permitted = Math.min(desc.blockSize, desc.size - frameOutput)
-        let available = limit - result.count
+        let permitted   = Math.min(desc.blockSize, desc.size - frameOutput)
+        let available   = limit - result.count
         if field & StoredBlock
         {
             if size > permitted
             {
                 fail InvalidFormatError{"LZ4 stored block exceeds the declared decoded size"}
             }
+
             if size > available
             {
                 fail UnsupportedFormatError{"LZ4 output exceeds the configured limit"}
             }
+
             result.add(block)
         }
         else
@@ -246,10 +253,12 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     {
         fail InvalidFormatError{"LZ4 frame decoded size mismatch"}
     }
+
     if desc.flags & ContentChecksum
     {
         offset = try checkDigest(frame, offset, result.toSlice()[start to])
     }
+
     return offset
 }
 
@@ -259,10 +268,12 @@ private func checkDigest(frame: const [..] u8, offset: u64, bytes: const [..] u8
     {
         fail InvalidFormatError{"truncated LZ4 frame checksum"}
     }
+
     if readU32(frame.buffer + offset) != checksum(bytes)
     {
         fail InvalidFormatError{"LZ4 frame checksum mismatch"}
     }
+
     return offset + 4
 }
 
@@ -292,21 +303,23 @@ private func checksum(bytes: const [..] u8)->u32
         while bytes.count - offset >= 16
         {
             let input = bytes.buffer + offset
-            lane0 = Swag.rol(lane0 + readU32(input) * Prime2, 13) * Prime1
-            lane1 = Swag.rol(lane1 + readU32(input + 4) * Prime2, 13) * Prime1
-            lane2 = Swag.rol(lane2 + readU32(input + 8) * Prime2, 13) * Prime1
-            lane3 = Swag.rol(lane3 + readU32(input + 12) * Prime2, 13) * Prime1
+            lane0  = Swag.rol(lane0 + readU32(input) * Prime2, 13) * Prime1
+            lane1  = Swag.rol(lane1 + readU32(input + 4) * Prime2, 13) * Prime1
+            lane2  = Swag.rol(lane2 + readU32(input + 8) * Prime2, 13) * Prime1
+            lane3  = Swag.rol(lane3 + readU32(input + 12) * Prime2, 13) * Prime1
             offset += 16
         }
+
         hash = Swag.rol(lane0, 1) + Swag.rol(lane1, 7) + Swag.rol(lane2, 12) + Swag.rol(lane3, 18)
     }
 
     hash += cast #wrap (u32, bytes.count)
     while bytes.count - offset >= 4
     {
-        hash = Swag.rol(hash + readU32(bytes.buffer + offset) * Prime3, 17) * Prime4
+        hash   = Swag.rol(hash + readU32(bytes.buffer + offset) * Prime3, 17) * Prime4
         offset += 4
     }
+
     for index in offset until bytes.count
     {
         hash = Swag.rol(hash + cast(u32, bytes[index]) * Prime5, 11) * Prime1

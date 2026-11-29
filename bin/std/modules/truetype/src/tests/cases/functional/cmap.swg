@@ -761,10 +761,11 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     const Expected: [7] rune = ['B', 'C', cast(rune, 0xD7FF), cast(rune, 0xE000),
                                 cast(rune, 0xE001), cast(rune, 0x1F600), cast(rune, 0x1F601)]
     Swag.require(Slice.equals(characters.toSlice(), cast(const [..] rune, Expected)))
-    for character, index in characters {
+    for character, index in characters
+    {
         Swag.require(glyphs[index] == faceData.face.glyphIndex(character))
-
     }
+
     var visited = 0_u32
     faceData.face.visitCharacters(0xD800, func|&visited|(character: rune, glyphIndex: u32)->bool
     {
@@ -836,7 +837,8 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         for code in 0x42_u32 to 0x45
         {
             let character = cast(rune, code)
-            if faceData.face.glyphIndex(character) {
+            if faceData.face.glyphIndex(character)
+            {
                 expected.add(character)
             }
         }

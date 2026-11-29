@@ -1484,8 +1484,10 @@ private impl Codec
                 else
                 {
                     // Older muxers can write an empty packet after the last FLAC frame.
-                    if start == at and .oggFrame.isEmpty() and
-                       index + 1 == page.segments and (page.flags & Ogg.LastPage) != 0
+                    if start == at and
+                       .oggFrame.isEmpty() and
+                       index + 1 == page.segments and
+                       (page.flags & Ogg.LastPage) != 0
                     {
                         break
                     }

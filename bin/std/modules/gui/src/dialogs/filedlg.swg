@@ -42,8 +42,8 @@ struct FileDlgOptions
         showLocationsPane              = true           // Whether to show the places row above the path field.
         showDrives                     = true           // Whether the places include mounted drives under More Places.
         mode:              FileDlgMode = SelectFile     // Accepted selection kind.
-        filters:           Array!{{ name: string, extensions: string } }     // Named extension filters; empty means all files.
-        shortcuts:         Array!{{ type: Core.Env.SpecialDirectory, name: string } }     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
+        filters:           Array!{{ name: string, extensions: string }}     // Named extension filters; empty means all files.
+        shortcuts:         Array!{{ type: Core.Env.SpecialDirectory, name: string }}     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
         state:             *FileDlgState?               // Optional borrowed state captured when the modal closes and on destruction.
     }
 }

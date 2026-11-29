@@ -556,6 +556,7 @@ public impl Face
         {
             return &metrics.entries()[glyphIndex]
         }
+
         return null
     }
 

@@ -428,6 +428,7 @@ impl Encoder
             {
                 result.truncate(start)
             }
+
             #static if T == Write.Xml
             {
                 .serializer.abortWrite()

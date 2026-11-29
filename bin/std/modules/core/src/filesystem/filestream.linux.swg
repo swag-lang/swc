@@ -97,6 +97,7 @@ internal impl FileStream
             {
                 return false
             }
+
             if count < 0
             {
                 let error = Linux.errno()
@@ -104,6 +105,7 @@ internal impl FileStream
                 {
                     try Errors.failLinuxError(error, .name)
                 }
+
                 continue
             }
 
@@ -127,6 +129,7 @@ internal impl FileStream
             {
                 fail Swag.SystemError{"file write stopped before all bytes were written"}
             }
+
             if written < 0
             {
                 let error = Linux.errno()
@@ -134,6 +137,7 @@ internal impl FileStream
                 {
                     try Errors.failLinuxError(error, .name)
                 }
+
                 continue
             }
 

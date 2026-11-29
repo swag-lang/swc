@@ -31,7 +31,7 @@ struct PagedStore::ReversePageTable
 
     struct Bucket
     {
-        std::atomic<uintptr_t>    key{K_FREE};
+        std::atomic<uintptr_t>   key{K_FREE};
         std::atomic<const Page*> first{nullptr};
         std::atomic<const Page*> second{nullptr};
     };

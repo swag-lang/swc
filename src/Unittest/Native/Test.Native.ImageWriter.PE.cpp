@@ -451,7 +451,7 @@ SWC_TEST_BEGIN(PeWriter_PreservesEmbeddedDebugTable)
     if (!unpackedWriter.writeImage(unpackedPe, pdbBytes, diag, image, noDebugInfo, fs::path{}))
         return Result::Error;
 
-    PeSectionView unpackedData;
+    PeSectionView  unpackedData;
     const uint32_t savedBytes = Math::alignUpU32(originalDebugSize, 0x200) - debugView.rawSize;
     if (!findPeSection(unpackedData, unpackedPe, ".data") ||
         dataView.rva != unpackedData.rva ||

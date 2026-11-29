@@ -119,10 +119,14 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
             {
                 #static if DENSE_RGB
                 {
-                    if width - x >= 4 and input + 15 <= chunkLimit and
-                       source[input + 3] == 0xFE and source[input + 7] == 0xFE and source[input + 11] == 0xFE
+                    if width - x >= 4 and
+                       input + 15 <= chunkLimit and
+                       source[input + 3] == 0xFE and
+                       source[input + 7] == 0xFE and
+                       source[input + 11] == 0xFE
                     {
                         using Math.Simd
+
                         // Strip the tags, and keep the preceding alpha in the index.
                         const RgbaWords = cast(U8x16, [0_u8, 1, 2, 0x80, 4, 5, 6, 0x80, 8, 9, 10, 0x80, 12, 13, 14, 0x80])
                         const RgbBytes  = cast(U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80])

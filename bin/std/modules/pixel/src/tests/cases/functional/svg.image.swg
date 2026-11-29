@@ -94,7 +94,11 @@ using Swag, Core
         <image x='4' width='2' height='1' href='data:image/qoi;base64,%'/>\
         <image x='6' width='2' height='1' href='data:image/qoi;base64,%'/>\
         <image x='8' width='2' height='1' href='data:image/qoi;base64,%'/></svg>""",
-        redData, redData, blueData, redData, blueData)
+                                 redData,
+                                 redData,
+                                 blueData,
+                                 redData,
+                                 blueData)
 
     let drawing = expect Svg.Drawing.parse(source.toString())
     let image   = drawing.rasterize(10, 1, 1)

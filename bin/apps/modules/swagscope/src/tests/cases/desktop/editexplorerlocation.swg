@@ -9,6 +9,7 @@ func editExplorerLocation(journey: *ScopeJourney)
 {
     let first = Path.combine(journey.root, "First")
     let next  = Path.combine(journey.root, "Next folder")
+    let typedNext = expect Path.absolute(Path.combine(first, "../Next folder"))
     expect Directory.create(first)
     expect Directory.create(next)
     journey.window.openExplorer(first)
@@ -41,7 +42,7 @@ func editExplorerLocation(journey: *ScopeJourney)
     Swag.require(Path.equals(explorer.listing.path, first))
     address.edit.setText("../Next folder")
     input.shortcut(.Return, .None)
-    journey.waitFor("edited folder", func|explorer, next = next.toString()|()->bool => not explorer.load.started and Path.equals(explorer.listing.path, next))
+    journey.waitFor("edited folder", func|explorer, next = typedNext.toString()|()->bool => not explorer.load.started and Path.equals(explorer.listing.path, next))
     Swag.require(not address.edit.isLocallyVisible())
 }
 

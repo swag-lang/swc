@@ -1,6 +1,6 @@
 #include "pch.h"
-#include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
@@ -10,8 +10,8 @@
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Constant/ConstantStorageLayout.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
-#include "Compiler/Sema/Symbol/Symbol.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Symbol/Symbol.h"
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
@@ -480,7 +480,7 @@ void MicroBuilder::emitVecCarrylessProductSum16(MicroReg result, MicroReg input,
 void MicroBuilder::emitVecClmulXor(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool quad)
 {
     const auto& inst = addInstruction(quad ? MicroInstrOpcode::VecClmulXorQuad : MicroInstrOpcode::VecClmulXorPair, 5);
-    auto* ops        = inst.ops(operands_);
+    auto*       ops  = inst.ops(operands_);
     ops[0].reg       = value;
     ops[1].reg       = factor;
     ops[2].reg       = addend;

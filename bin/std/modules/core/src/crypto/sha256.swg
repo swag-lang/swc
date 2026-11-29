@@ -114,10 +114,10 @@ impl Sha256
 
         let savedAbef = abef[]
         let savedCdgh = cdgh[]
-        var w0 = first
-        var w1 = second
-        var w2 = third
-        var w3 = fourth
+        var w0        = first
+        var w1        = second
+        var w2        = third
+        var w3        = fourth
 
         rounds(w0, Simd.load(K.buffer), abef, cdgh)
         rounds(w1, Simd.load(K.buffer + 4), abef, cdgh)

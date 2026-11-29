@@ -78,7 +78,7 @@ impl ViewerPrivacy
             return
         }
 
-        let owner     = .window.workspace?.primary orelse .window
+        let owner     = .window.isWorkspacePrimary() ? .window : .window.workspace!.primary
         let indicator = &owner.privacy
         let caption   = indicator.caption
         if not caption

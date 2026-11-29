@@ -24,12 +24,15 @@ impl FontInput
 {
     mtd readAt(offset: u64, buffer: [..] u8) fail
     {
-        if offset > .length or buffer.count > .length - offset {
+        if offset > .length or buffer.count > .length - offset
+        {
             try fault(0x03)
         }
+
         if let stream = .stream
         {
-            if (try readFontRange(stream, offset, buffer)) != buffer.count {
+            if (try readFontRange(stream, offset, buffer)) != buffer.count
+            {
                 try fault(0x03)
             }
         }
@@ -47,10 +50,11 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: const [.
     let trueType      = isTrueTypeSfnt(try readU32(header, 0))
     let tableCount    = try readU16(header, 4)
     let directorySize = header.count + cast(u64, tableCount) * 16
-    if directorySize == header.count or directorySize >= source.length {
+    if directorySize == header.count or directorySize >= source.length
+    {
         return {}
-
     }
+
     var result: #returntype
     result.add(header)
     result.resize(directorySize)
@@ -65,12 +69,14 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: const [.
         let record = cast(u32, header.count) + cast(u32, tableIndex) * 16
         let offset = try readU32(result.toSlice(), record + 8)
         var length = try readU32(result.toSlice(), record + 12)
-        if offset > source.length or length > source.length - offset {
+        if offset > source.length or length > source.length - offset
+        {
             try fault(0x03)
 
-        // The default instance reads its outlines from glyf. Preserve the directory
-        // and its range validation while omitting the unused glyph variation data.
+            // The default instance reads its outlines from glyf. Preserve the directory
+            // and its range validation while omitting the unused glyph variation data.
         }
+
         if trueType and
            length and
            (collection or length >= MinFontCompactionSize) and
@@ -99,16 +105,19 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: const [.
     var target = directorySize
     for table in tables
     {
-        if table.length {
+        if table.length
+        {
             try source.readAt(table.sourceOffset, Swag.makeSlice(bytes + target, table.length))
-
         }
+
         let encodedOffset = Math.nativeToBigEndian(cast(u32, target))
         Memory.copy(bytes + table.directoryOffset + 8, &encodedOffset, 4)
         let padding = (4 - (table.length & 3)) & 3
-        if padding {
+        if padding
+        {
             Memory.clear(bytes + target + table.length, padding)
         }
+
         target += cast(u64, table.length) + padding
     }
 
@@ -118,10 +127,11 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: const [.
 
 private func readCollectionMember(source: *FontInput, faceIndex, faceCount: u32)->Array!{u8} fail
 {
-    if faceIndex >= faceCount {
+    if faceIndex >= faceCount
+    {
         try fault(0x0F)
-
     }
+
     var memberAddress: [4] u8
     try source.readAt(12 + cast(u64, faceIndex) * 4, memberAddress)
     let memberOffset = cast(u64, try readU32(memberAddress, 0))
@@ -144,13 +154,17 @@ func readFontFile(path: string, faceIndex: u32)->{ bytes: Array!{u8}, faceIndex:
             let signature = try readU32(header, 0)
             var source    = FontInput{length: length, stream: &stream}
             var member: Array!{u8}
-            if signature == TAG_TTCF {
+            if signature == TAG_TTCF
+            {
                 member = try readCollectionMember(&source, faceIndex, try readU32(header, 8))
             }
-            else if not faceIndex and isTrueTypeSfnt(signature) {
+            else if not faceIndex and isTrueTypeSfnt(signature)
+            {
                 member = try compactSfnt(&source, 0, header, collection: false)
             }
-            if not member.isEmpty() {
+
+            if not member.isEmpty()
+            {
                 return {bytes: #move member, faceIndex: 0}
             }
         }
@@ -171,10 +185,11 @@ func readFontSnapshot(path: string)->Array!{u8} fail
 private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8} fail
 {
     var result: #returntype
-    if not length {
+    if not length
+    {
         return result
-
     }
+
     result.reserve(length)
     let buffer = Swag.makeSlice(unwrap result.buffer, length)
     result.count = try readFontRange(stream, 0, buffer, cursorAtOffset: true)
@@ -184,17 +199,23 @@ private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8}
 // Compacts a member when the caller already holds the collection bytes.
 func copyFontMember(bytes: const [..] u8, faceIndex: u32)->Array!{u8} fail
 {
-    if bytes.count < MinFontCompactionSize {
+    if bytes.count < MinFontCompactionSize
+    {
         return {}
     }
+
     let signature = try readU32(bytes, 0)
     var source    = FontInput{length: bytes.count, bytes: bytes}
-    if signature == TAG_TTCF {
+    if signature == TAG_TTCF
+    {
         return try readCollectionMember(&source, faceIndex, try readU32(bytes, 8))
     }
-    if not faceIndex and isTrueTypeSfnt(signature) {
+
+    if not faceIndex and isTrueTypeSfnt(signature)
+    {
         return try compactSfnt(&source, 0, try getSlice(bytes, 0, 12), collection: false)
     }
+
     return {}
 }
 
@@ -206,14 +227,17 @@ private func readFontRange(stream: *File.FileStream, offset: u64, buffer: [..] u
         if workers > 1
         {
             let parallelRead = try readParallelFontRange(stream, offset, buffer, workers)
-            if parallelRead.ok {
+            if parallelRead.ok
+            {
                 return parallelRead.count
             }
         }
     }
 
-    if not cursorAtOffset {
+    if not cursorAtOffset
+    {
         try stream.seek(.Begin, offset)
     }
+
     return try stream.read(buffer)
 }

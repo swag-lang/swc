@@ -12,15 +12,15 @@ class X64DwarfFrame
 public:
     static uint32_t registerNumber(MicroReg reg);
 
-    void reset();
-    void advance(uint32_t codeOffset);
+    void        reset();
+    void        advance(uint32_t codeOffset);
     static void appendAdvance(ByteArray& instructions, uint32_t delta);
-    void defineCfa(uint32_t reg, uint32_t offset);
-    void saveRegister(uint32_t reg, int32_t cfaOffset);
-    void restoreRegister(uint32_t reg);
-    void rememberState();
-    void restoreState();
-    void build(ByteArray& outFrame, uint32_t codeSize) const;
+    void        defineCfa(uint32_t reg, uint32_t offset);
+    void        saveRegister(uint32_t reg, int32_t cfaOffset);
+    void        restoreRegister(uint32_t reg);
+    void        rememberState();
+    void        restoreState();
+    void        build(ByteArray& outFrame, uint32_t codeSize) const;
 
     // Recognizes the compiler's relocation-free, PC-relative CIE record.
     static bool isObjectCie(std::span<const std::byte> bytes);
@@ -35,7 +35,7 @@ public:
     static bool relocate(ByteArray& frame, uintptr_t codeAddress, uint32_t codeSize);
 
 private:
-    ByteArray instructions_;
+    ByteArray                                     instructions_;
     SmallVector<std::pair<uint32_t, uint32_t>, 2> savedCfa_;
     uint32_t                                      codeOffset_ = 0;
     uint32_t                                      cfaReg_     = 7;

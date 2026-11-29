@@ -7,7 +7,8 @@ func parseTestTableRecord(bytes: *Array!{u8}, tag: u32)->u64
     for index in readBigU16(bytes, 4)
     {
         let record = 12_u64 + cast(u64, index) * 16
-        if readBigU32(bytes, record) == tag {
+        if readBigU32(bytes, record) == tag
+        {
             return record
         }
     }
@@ -159,10 +160,11 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
         bytes.resize(3 + Offsets.count * width + 7)
         writeBigU16(&bytes, 0, Offsets.count - 1)
         bytes[2] = width
-        for offset, index in Offsets {
+        for offset, index in Offsets
+        {
             bytes[2 + (index + 1) * width] = offset
-
         }
+
         let index = expect readCffIndex(bytes.toSlice(), 0)
         Swag.require(index.count() == Offsets.count - 1)
         Swag.require(index.end == bytes.count and index.item(0).count == 0 and index.item(3).count == 2)
@@ -887,10 +889,11 @@ private func lookupCffName(thread: const *Threading.Thread)
         task.submit(func|source = &source, ready = &ready|()->*Face?
         {
             discard Atomic.add(ready, 1)
-            while Atomic.get(ready) != 2 {
+            while Atomic.get(ready) != 2
+            {
                 Threading.Thread.yield()
-
             }
+
             return expect source.loadFace()
         },
                     executor: &workers[index])
@@ -916,9 +919,11 @@ func(width: u8) checkPackedOffsetBoundaries()
 {
     const OffsetCount = 20_u32
     var bytes: [OffsetCount * width] u8
-    for offset in OffsetCount {
+    for offset in OffsetCount
+    {
         bytes[offset * width + width - 1] = cast(u8, offset)
     }
+
     Swag.require(expect validatePackedOffsets!{width}(&bytes[0], OffsetCount - 1) == OffsetCount - 1)
 
     // The first two SIMD blocks each ascend internally. The pair between them descends.
@@ -965,4 +970,36 @@ func(width: u8) checkPackedOffsetBoundaries()
     var rejected: Swag.Error
     catch buildGlyphLocations(&truncated) as rejected
     Swag.require(not rejected.isEmpty())
+}
+
+#test
+{
+    var bytes  = loadFontBytes("arial.ttf")
+    let tables = readBigU16(&bytes, 4)
+    Swag.require(tables == 25)
+
+    // These optional tables exercise both SIMD lanes and the scalar tail.
+    for table in [0_u64, 1, 24]
+    {
+        let record = 12 + table * 16
+        let offset = readBigU32(&bytes, record + 8)
+        let length = readBigU32(&bytes, record + 12)
+        writeBigU32(&bytes, record + 8, 0xFFFF_FFF8)
+        writeBigU32(&bytes, record + 12, 16)
+
+        var overflowed: Swag.Error
+        catch checkFaceLoad(bytes.toSlice()) as overflowed
+        Swag.require(overflowed.value() != null)
+
+        writeBigU32(&bytes, record + 8, cast(u32, bytes.count))
+        writeBigU32(&bytes, record + 12, 1)
+        var truncated: Swag.Error
+        catch checkFaceLoad(bytes.toSlice()) as truncated
+        Swag.require(truncated.value() != null)
+
+        writeBigU32(&bytes, record + 12, 0)
+        expect checkFaceLoad(bytes.toSlice())
+        writeBigU32(&bytes, record + 8, offset)
+        writeBigU32(&bytes, record + 12, length)
+    }
 }

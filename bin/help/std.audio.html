@@ -49,7 +49,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">28</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">30</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Audio_Aac_Encoder">Aac.Encoder</a></li>
@@ -60,6 +60,8 @@
 <li><a href="#Audio_CaptureAacTrack">Audio.CaptureAacTrack</a></li>
 <li><a href="#Audio_CaptureBlock">Audio.CaptureBlock</a></li>
 <li><a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a></li>
+<li><a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a></li>
+<li><a href="#Audio_CaptureOutputLoopback">Audio.CaptureOutputLoopback</a></li>
 <li><a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a></li>
 <li><a href="#Audio_CaptureQueue">Audio.CaptureQueue</a></li>
 <li><a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a></li>
@@ -104,7 +106,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">179</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">195</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Audio_activeDriverKind">Audio.activeDriverKind</a></li>
@@ -143,6 +145,20 @@
 <li><a href="#Audio_CaptureClockDrift_inputClockDriftPpm">CaptureClockDrift.inputClockDriftPpm</a></li>
 <li><a href="#Audio_CaptureClockDrift_observe">CaptureClockDrift.observe</a></li>
 <li><a href="#Audio_CaptureClockDrift_reset">CaptureClockDrift.reset</a></li>
+<li><a href="#Audio_CaptureMicrophone_clockEstimateIsReady">CaptureMicrophone.clockEstimateIsReady</a></li>
+<li><a href="#Audio_CaptureMicrophone_close">CaptureMicrophone.close</a></li>
+<li><a href="#Audio_CaptureMicrophone_describeDefault">CaptureMicrophone.describeDefault</a></li>
+<li><a href="#Audio_CaptureMicrophone_inputClockDriftPpm">CaptureMicrophone.inputClockDriftPpm</a></li>
+<li><a href="#Audio_CaptureMicrophone_mixFormat">CaptureMicrophone.mixFormat</a></li>
+<li><a href="#Audio_CaptureMicrophone_openDefault">CaptureMicrophone.openDefault</a></li>
+<li><a href="#Audio_CaptureMicrophone_pump">CaptureMicrophone.pump</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_clockEstimateIsReady">CaptureOutputLoopback.clockEstimateIsReady</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_close">CaptureOutputLoopback.close</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_describeDefault">CaptureOutputLoopback.describeDefault</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_inputClockDriftPpm">CaptureOutputLoopback.inputClockDriftPpm</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_mixFormat">CaptureOutputLoopback.mixFormat</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_openDefault">CaptureOutputLoopback.openDefault</a></li>
+<li><a href="#Audio_CaptureOutputLoopback_pump">CaptureOutputLoopback.pump</a></li>
 <li><a href="#Audio_CapturePcmFeeder_create">CapturePcmFeeder.create</a></li>
 <li><a href="#Audio_CapturePcmFeeder_pushFloat32">CapturePcmFeeder.pushFloat32</a></li>
 <li><a href="#Audio_CapturePcmFeeder_pushPcm16">CapturePcmFeeder.pushPcm16</a></li>
@@ -242,6 +258,8 @@
 <li><a href="#Audio_SoundTags_read">SoundTags.read</a></li>
 <li><a href="#Audio_Aac_StreamEncoder_channelCount">StreamEncoder.channelCount</a></li>
 <li><a href="#Audio_Aac_StreamEncoder_create">StreamEncoder.create</a></li>
+<li><a href="#Audio_Aac_StreamEncoder_createAdaptive">StreamEncoder.createAdaptive</a></li>
+<li><a href="#Audio_Aac_StreamEncoder_createRateLimited">StreamEncoder.createRateLimited</a></li>
 <li><a href="#Audio_Aac_StreamEncoder_decoderConfig">StreamEncoder.decoderConfig</a></li>
 <li><a href="#Audio_Aac_StreamEncoder_encoderDelayFrames">StreamEncoder.encoderDelayFrames</a></li>
 <li><a href="#Audio_Aac_StreamEncoder_finish">StreamEncoder.finish</a></li>
@@ -291,7 +309,7 @@
 </nav></aside>
 <section class="right"><article class="right-page" id="content">
 <section class="module-overview"><h1 id="overview">Audio</h1>
-<p>Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point, and ADPCM <span class="code-inline">.wav</span>, <span class="code-inline">.flac</span>, <span class="code-inline">.mp3</span>, <span class="code-inline">.aac</span>, <span class="code-inline">.ac3</span>, <span class="code-inline">.eac3</span>, <span class="code-inline">.dts</span>, <span class="code-inline">.ogg</span>, <span class="code-inline">.oga</span>, and <span class="code-inline">.opus</span> files directly. The Ogg reader plays Vorbis, Opus, and FLAC. Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer III, Vorbis, and Opus access units or scattered PCM chunks without copying their media payload. A compressed file is indexed, never loaded: opening one walks its frame headers and the audio stays on disk. The compressed decoders are implemented in Swag and add no platform codec dependency.</p>
+<p>Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point, G.711 A-law and mu-law, and ADPCM WAVE. It also reads <span class="code-inline">.flac</span>, <span class="code-inline">.mp3</span>, <span class="code-inline">.aac</span>, <span class="code-inline">.ac3</span>, <span class="code-inline">.eac3</span>, <span class="code-inline">.dts</span>, <span class="code-inline">.ogg</span>, <span class="code-inline">.oga</span>, and <span class="code-inline">.opus</span> files directly. The Ogg reader plays Vorbis, Opus, and FLAC. Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer III, Vorbis, and Opus access units or scattered PCM chunks without copying their media payload. Opening a packet format walks its frame headers and the audio stays on disk. The compressed decoders are implemented in Swag and add no platform codec dependency.</p>
 <p>DTS-HD access units play through their backward-compatible Core prefix. The decoder does not reconstruct the lossless extension substream.</p>
 <p>The high-level API revolves around three objects: <a href="#Audio_SoundFile">Audio.SoundFile</a> describes decoded or streamable source data, <a href="#Audio_Voice">Audio.Voice</a> controls one playback instance, and <a href="#Audio_Bus">Audio.Bus</a> groups voices for shared volume and routing. The default Windows backend is XAudio2; Linux uses FAudio through the SDL audio device driver. <a href="#Audio_Wav_Writer">Audio.Wav.Writer</a> writes mono or stereo PCM16 recordings in bounded memory, updates a playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an interruption. <a href="#Audio_Flac_Writer">Audio.Flac.Writer</a> compresses PCM16 recordings into resumable native FLAC files. <a href="#Audio_Resampler">Audio.Resampler</a> converts streaming PCM between sample rates and adjusts its ratio for clock drift. <a href="#Audio_Aac_Encoder">Audio.Aac.Encoder</a> encodes mono or stereo PCM16 to AAC-LC packets in full or voice bandwidth. <a href="#Audio_Aac_StreamEncoder">Audio.Aac.StreamEncoder</a> buffers arbitrary PCM16 chunks into packets and reports the 1024-frame priming delay. <a href="#Audio_Aac_SilenceEncoder">Audio.Aac.SilenceEncoder</a> supplies AAC-LC silence packets during a lost capture source. <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a> transfers timestamped PCM blocks from a capture backend in bounded memory, reporting gaps, overflows, and source restoration. <a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a> converts native PCM16, float32, and silent packets into that queue. <a href="#Audio_CaptureResampledFeeder">Audio.CaptureResampledFeeder</a> converts 8-192 kHz input to a 44.1/48 kHz recording clock and adjusts its resampler from the device's timestamped sample positions. On Windows, <span class="code-inline">CaptureMicrophone</span> opens the default input and <span class="code-inline">CaptureOutputLoopback</span> reads the system output mix through native shared-mode WASAPI; device execution still needs validation on a Windows machine. The loopback path emits bounded silence when the output is inactive. <a href="#Audio_CaptureAacTrack">Audio.CaptureAacTrack</a> turns those blocks and missing intervals into timestamped AAC-LC packets with bounded memory and reports encoder priming for a container timeline. <a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a> measures a source's sample-clock drift from raw frame positions and monotonic timestamps, then applies its estimate to a streaming resampler. <a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a> schedules device reopen attempts while preserving an outage as a sample gap. Linux requires <span class="code-inline">libFAudio.so.0</span> and its SDL dependencies; device acquisition failures are reported. The Linux backend accepts one through eight source or bus channels, including mono/stereo conversion and multiple or nested bus routes. Source sample rates range from 1000 to 200000 Hz, and frequency ratios from 1/1024 through 2. Values outside these ranges fail explicitly. <a href="#Audio_DriverKind_NoSound">Audio.DriverKind.NoSound</a> provides the same lifecycle without opening an audio device.</p>
 <p>Create the engine before creating voices or buses. Destroying the engine stops and releases any remaining playback objects. A fire-and-forget voice created by <a href="#Audio_Voice_play">Audio.Voice.play</a> destroys itself at the end of playback.</p>
@@ -331,7 +349,8 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <p><a href="#Audio_destroyEngine">Audio.destroyEngine</a> stops and releases any remaining voices and buses before closing the backend. Pointers to those objects are invalid afterward.</p>
 </section>
 <section class="api-guide"><h2 id="guide_Loading__streaming__and_voices">Loading, streaming, and voices</h2>
-<p><a href="#Audio_SoundFile_load">Audio.SoundFile.load</a> always reads and validates the file header. With the default <span class="code-inline">preloadData: true</span>, it also keeps the payload of a PCM WAV file in memory. Pass <span class="code-inline">preloadData: false</span> for long sounds that should be read from disk while they play; a compressed file, ADPCM WAV included, is always indexed and read while it plays.</p>
+<p><a href="#Audio_SoundFile_load">Audio.SoundFile.load</a> always reads and validates the file header. With the default <span class="code-inline">preloadData: true</span>, it also keeps the payload of a PCM, float, or G.711 WAVE file in memory. Pass <span class="code-inline">preloadData: false</span> for long sounds that should be read from disk while they play. Packet formats, including ADPCM WAVE, are always indexed and streamed.</p>
+<p>Converting a Float64 WAVE sample to PCM16 scales it by 32,768, truncates toward zero, and saturates to the signed 16-bit range. NaN samples produce silence.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> music = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Audio">Audio</a></span>.<span class="SCst"><a href="#Audio_SoundFile">SoundFile</a></span>.<span class="SFct">load</span>(<span class="SStr">"assets/music.wav"</span>, preloadData: <span class="SKwd">false</span>)
 <span class="SKwd">let</span> voice = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Audio">Audio</a></span>.<span class="SCst"><a href="#Audio_Voice">Voice</a></span>.<span class="SFct">create</span>(&amp;music)
 <span class="SLgc">defer</span> voice.<span class="SFct">destroy</span>()
@@ -408,6 +427,8 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <p>Format: FLAC (Free Lossless Audio Codec). Supported: Subset, verbatim, fixed, and linear predictive subframes, every Rice partition order, left/right/mid side stereo, one to eight channels, and four to thirty-two bits a sample. Not supported: Sample widths above sixteen bits keep their range but are reduced to PCM16. Role: This file owns FLAC frame syntax, subframe prediction, residual decoding, and PCM output.</p>
 <h3 id="file_src_codec_mdct_swg"><code>src/codec/mdct.swg</code></h3>
 <p>Format: Forward and inverse modified discrete cosine transforms. Supported: Power-of-two lengths from sixteen up, computed through a quarter-length complex FFT. Not supported: The composite lengths a CELT frame uses. Role: This file owns the lapped transform the transform codecs share and the tables it needs.</p>
+<h3 id="file_src_codec_mp3_chunkdecoder_swg"><code>src/codec/mp3/chunkdecoder.swg</code></h3>
+<p>MPEG Layer III audio ranges with independent, reservoir-seeded decode lanes.</p>
 <h3 id="file_src_codec_mp3_mp3_swg"><code>src/codec/mp3/mp3.swg</code></h3>
 <p>Format: MPEG-1, MPEG-2, and MPEG-2.5 Layer III packet decoder component. Supported: Layer III at every sampling frequency and bit rate of the three versions, mono, dual channel, joint stereo with mid/side and intensity coupling, long, short and mixed blocks, and the bit reservoir. Not supported: Layer I and Layer II, free-format streams, and the CRC the frame header may carry. Role: This file owns frame headers, side information, the bit reservoir, scalefactors, entropy decoding, requantization, stereo, and PCM output.</p>
 <h3 id="file_src_codec_mp3_synthesis_swg"><code>src/codec/mp3/synthesis.swg</code></h3>
@@ -427,7 +448,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <h3 id="file_src_codec_opus_silktables_swg"><code>src/codec/opus/silktables.swg</code></h3>
 <p>Format: SILK normative tables. Supported: Every probability, codebook, filter, and pitch table the SILK decoder reads. Not supported: Nothing else of the format lives here. Role: This file owns the tables of the SILK decoder that are stated by the reference implementation rather than computed.</p>
 <h3 id="file_src_codec_pcm_pcm_swg"><code>src/codec/pcm/pcm.swg</code></h3>
-<p>Format: Pulse-code modulation conversion codec. Supported: Little-endian unsigned PCM8, signed PCM16/24/32, and IEEE Float32 input converted incrementally to interleaved PCM16. Not supported: Big-endian PCM, Float64, compressed audio, channel remixing, and sample-rate conversion. Role: This file owns SIMD/scalar sample conversion and streaming progress accounting.</p>
+<p>Format: Pulse-code modulation conversion codec. Supported: Unsigned PCM8, signed little-endian PCM16/24/32, IEEE Float32/64, and G.711 converted to interleaved PCM16. Not supported: Big-endian PCM, packet codecs, channel remixing, and sample-rate conversion. Role: This file owns SIMD/scalar sample conversion and streaming progress accounting.</p>
 <h3 id="file_src_codec_vorbis_tables_swg"><code>src/codec/vorbis/tables.swg</code></h3>
 <p>Format: Vorbis I normative floor table. Supported: The 256-entry inverse decibel table floor type 1 renders its curve through. Not supported: Nothing else of the format lives here. Role: This file owns the one table of the Vorbis decoder that is stated rather than computed.</p>
 <h3 id="file_src_codec_vorbis_vorbis_swg"><code>src/codec/vorbis/vorbis.swg</code></h3>
@@ -441,19 +462,19 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <h3 id="file_src_file_flac_flac_swg"><code>src/file/flac/flac.swg</code></h3>
 <p>Format: FLAC (Free Lossless Audio Codec). Supported: Native FLAC files: the stream marker, the metadata prologue, a frame index checked by header and frame checksums, and committed writer prefixes. Not supported: Ogg-encapsulated FLAC, and seek tables, which this reader does not need because it indexes every frame. Role: This file owns native FLAC file traversal and the streamed packet sound it builds.</p>
 <h3 id="file_src_file_flac_writer_swg"><code>src/file/flac/writer.swg</code></h3>
-<p>Format: Native FLAC PCM16 streaming writer. Supported: One to eight channels, independent variable-block frames, constant, verbatim, and first-order fixed subframes. Role: This file writes bounded PCM blocks and keeps every flushed file prefix playable.</p>
+<p>Format: Native FLAC PCM16 streaming writer. Supported: One to eight channels, variable-block frames, constant, verbatim, and fixed subframes of orders one through four. Role: This file writes bounded PCM blocks and keeps every flushed file prefix playable.</p>
 <h3 id="file_src_file_mp3_mp3_swg"><code>src/file/mp3/mp3.swg</code></h3>
 <p>Format: MPEG-1, MPEG-2, and MPEG-2.5 Layer III sound file. Supported: Native <span class="code-inline">.mp3</span> files: ID3v2 prologues, an encoder information frame, the LAME encoder delay, and a frame index built by walking the frame headers. Not supported: Free-format streams, ID3v1 trailers as metadata, and writing MP3. Role: This file owns native MP3 file traversal and the streamed packet sound it builds.</p>
 <h3 id="file_src_file_ogg_ogg_swg"><code>src/file/ogg/ogg.swg</code></h3>
 <p>Format: Ogg transport of Vorbis, Opus, and FLAC sound. Supported: Page checksums, packets spanning pages, multiplexed streams, and indexed page runs. Not supported: Chained streams beyond the first link, Speex, Theora, and writing Ogg. Role: This file owns Ogg page syntax, file traversal, and the streamed packet sound it builds; the codecs assemble packets from the pages they are handed.</p>
 <h3 id="file_src_file_soundfile_decode_swg"><code>src/file/soundfile.decode.swg</code></h3>
-<p>Format: Sequential sound-file decoding. Supported: PCM16 decoding in bounded input windows and sample-frame ranges, with direct PCM/AAC positioning. Not supported: Channel remixing, sample-rate conversion, and retaining callback slices. Role: This file owns device-independent decoding for analysis and export consumers.</p>
+<p>Format: Sequential sound-file decoding. Supported: PCM16 decoding in bounded input windows and sample-frame ranges, with direct positioning for fixed-width sources and selected packet codecs. Not supported: Channel remixing, sample-rate conversion, and retaining callback slices. Role: This file owns device-independent decoding for analysis and export consumers.</p>
 <h3 id="file_src_file_soundfile_swg"><code>src/file/soundfile.swg</code></h3>
 <p>Format: Format-neutral sound-file model. Supported: Describing decoded PCM and indexed packet streams, validated metadata fields, and source ownership. Not supported: This file does not parse or write a concrete sound container. Role: This file owns the shared sound-file metadata and storage contracts used by container subfolders.</p>
 <h3 id="file_src_file_tags_swg"><code>src/file/tags.swg</code></h3>
 <p>Format: Descriptive tags of sound files. Supported: ID3v2.2, v2.3, and v2.4 text and picture frames at the head of an MP3 file, and the Vorbis comment and picture blocks of a FLAC file. Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg and MP4 comments, linked pictures, and writing tags. Role: This file owns reading the title, artist, album artist, album, year and embedded picture a sound file declares.</p>
 <h3 id="file_src_file_wav_wav_swg"><code>src/file/wav/wav.swg</code></h3>
-<p>Format: RIFF/WAVE sound-file decoder. Supported: PCM8/16/24/32 and IEEE Float32 in classic or WAVE_FORMAT_EXTENSIBLE <span class="code-inline">fmt </span> chunks, including speaker masks and streamed <span class="code-inline">data</span> chunks, and Microsoft or IMA ADPCM blocks indexed as a streamed packet sound. Not supported: Other compressed WAVE codecs, IEEE Float64, RF64/WAVE64, big-endian RIFX, and multiple data segments. Role: This file owns RIFF chunk traversal, WAVE format validation, metadata, and SoundFile construction.</p>
+<p>Format: RIFF/WAVE sound-file decoder. Supported: PCM8/16/24/32, IEEE Float32/64, and G.711 A-law and mu-law in classic and extensible headers. Microsoft and IMA ADPCM blocks are indexed as packets. Not supported: Other compressed WAVE codecs, RF64/WAVE64, big-endian RIFX, and multiple data segments. Role: This file owns RIFF chunk traversal, WAVE format validation, metadata, and SoundFile construction.</p>
 <h3 id="file_src_file_wav_writer_swg"><code>src/file/wav/writer.swg</code></h3>
 <p>Format: RIFF/WAVE PCM16 streaming writer. Supported: Mono and stereo interleaved signed 16-bit PCM with a playable flushed prefix. Not supported: RF64, more than two channels, compressed samples, and files over the RIFF size limit. Role: This file writes a sound-only recording without retaining its samples in memory.</p>
 </section>
@@ -489,6 +510,10 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_CaptureBlock">Audio.CaptureBlock</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one captured PCM16 block returned by <a href="#Audio_CaptureQueue_pop">Audio.CaptureQueue.pop</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Measures a capture device's rate against the recording's monotonic clock.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Pumps the default Windows microphone into a timestamped PCM16 capture queue.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback">Audio.CaptureOutputLoopback</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Captures the Windows system output mix through native WASAPI loopback.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Copies a native capture packet into <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a> in bounded PCM16 blocks.</p>
 </td></tr>
@@ -540,7 +565,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_DriverKind">Audio.DriverKind</a></td><td><p>Selects the engine backend.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Audio_SoundFileEncoding">Audio.SoundFileEncoding</a></td><td><p>Describes the in-memory encoding of sound samples.</p>
+<tr><td class="code-type"><a href="#Audio_SoundFileEncoding">Audio.SoundFileEncoding</a></td><td><p>Describes how a sound stores its samples or encoded packets.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_SoundFileFields">Audio.SoundFileFields</a></td><td><p>Identifies which sound-file properties were discovered while loading.</p>
 </td></tr>
@@ -637,6 +662,34 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_observe">CaptureClockDrift.observe</a></td><td><p>Observes the first sample of another continuous captured block.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_reset">CaptureClockDrift.reset</a></td><td><p>Clears the estimate and anchors a continuous source run at one sample timestamp.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_clockEstimateIsReady">CaptureMicrophone.clockEstimateIsReady</a></td><td><p>Returns whether the source clock has been measured against monotonic QPC time.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_close">CaptureMicrophone.close</a></td><td><p>Stops capture and releases native endpoint, event, and COM apartment resources.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_describeDefault">CaptureMicrophone.describeDefault</a></td><td><p>Inspects the current default endpoint's mix format before constructing a capture queue.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_inputClockDriftPpm">CaptureMicrophone.inputClockDriftPpm</a></td><td><p>Returns the last measured source-clock offset in parts per million.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_mixFormat">CaptureMicrophone.mixFormat</a></td><td><p>Returns the microphone's PCM source rate and mono/stereo channel count.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_openDefault">CaptureMicrophone.openDefault</a></td><td><p>Opens the current default input endpoint and starts event-driven capture.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_pump">CaptureMicrophone.pump</a></td><td><p>Waits for a capture event and drains every currently available source packet.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_clockEstimateIsReady">CaptureOutputLoopback.clockEstimateIsReady</a></td><td><p>Returns whether the render endpoint's sample clock has been measured against QPC time.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_close">CaptureOutputLoopback.close</a></td><td><p>Stops loopback and releases the endpoint, event, and COM apartment resources.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_describeDefault">CaptureOutputLoopback.describeDefault</a></td><td><p>Inspects the default system output mix before constructing its capture queue.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_inputClockDriftPpm">CaptureOutputLoopback.inputClockDriftPpm</a></td><td><p>Returns the latest measured render-clock offset in parts per million.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_mixFormat">CaptureOutputLoopback.mixFormat</a></td><td><p>Returns the system output mix format read when the endpoint opened.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_openDefault">CaptureOutputLoopback.openDefault</a></td><td><p>Starts event-driven loopback capture on the current default render endpoint.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_pump">CaptureOutputLoopback.pump</a></td><td><p>Waits up to <span class="code-inline">timeoutMs</span> for output packets and copies all available data to the queue.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CapturePcmFeeder_create">CapturePcmFeeder.create</a></td><td><p>Creates an adapter for a timestamped capture queue.</p>
 </td></tr>
@@ -836,6 +889,10 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_create">StreamEncoder.create</a></td><td><p>Creates a bounded AAC stream encoder with the selected spectral bandwidth.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_createAdaptive">StreamEncoder.createAdaptive</a></td><td><p>Creates an AAC stream that switches to short windows around detected attacks.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_createRateLimited">StreamEncoder.createRateLimited</a></td><td><p>Creates an AAC encoder with a bounded payload rate across coded audio.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_decoderConfig">StreamEncoder.decoderConfig</a></td><td><p>Returns the AAC-LC AudioSpecificConfig to place in a container track.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_encoderDelayFrames">StreamEncoder.encoderDelayFrames</a></td><td><p>Returns the AAC priming delay, which a container or playback timeline must remove.</p>
@@ -955,6 +1012,10 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Measures a capture device's rate against the recording's monotonic clock.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Pumps the default Windows microphone into a timestamped PCM16 capture queue.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback">Audio.CaptureOutputLoopback</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Captures the Windows system output mix through native WASAPI loopback.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Copies a native capture packet into <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a> in bounded PCM16 blocks.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureQueue">Audio.CaptureQueue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Transfers timestamped PCM16 from a capture callback to a recorder in bounded memory.</p>
@@ -999,7 +1060,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tbody>
 <tr><td class="code-type"><a href="#Audio_DriverKind">Audio.DriverKind</a></td><td><p>Selects the engine backend.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Audio_SoundFileEncoding">Audio.SoundFileEncoding</a></td><td><p>Describes the in-memory encoding of sound samples.</p>
+<tr><td class="code-type"><a href="#Audio_SoundFileEncoding">Audio.SoundFileEncoding</a></td><td><p>Describes how a sound stores its samples or encoded packets.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_SoundFileFields">Audio.SoundFileFields</a></td><td><p>Identifies which sound-file properties were discovered while loading.</p>
 </td></tr>
@@ -1100,7 +1161,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </section>
 <h3 id="types">Types</h3>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_Aac_Encoder" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Aac.Encoder</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L75">src</a></div>
+<div class="api-item api-item-struct"><span id="Audio_Aac_Encoder" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Aac.Encoder</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L313">src</a></div>
 <p>Encodes interleaved PCM16 into bounded AAC-LC access units.</p>
 <p>The full profile encodes all 1024 MDCT lines; the voice profile keeps 176 lines, ending near 4 kHz. Both use long sine windows, independent channels and bounded per-band scalefactors, without transient window switching. Each call accepts exactly 1024 frames and replaces <span class="code-inline">packet</span> with one raw access unit. The encoder holds the previous input block for AAC overlap; the caller supplies timestamps.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
@@ -1153,7 +1214,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Audio_Aac_StreamEncoder" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Aac.StreamEncoder</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L19">src</a></div>
 <p>Buffers live PCM16 input into 1024-frame AAC-LC access units in bounded memory.</p>
-<p><span class="code-inline">push</span> consumes at most the samples needed for one packet, and returns the number of input frames consumed. A nonempty <span class="code-inline">packet</span> is ready for the caller to write before calling <span class="code-inline">push</span> again. <span class="code-inline">finish</span> emits a zero-padded partial packet, then a drain packet for the transform overlap. <span class="code-inline">lastPacketStartSample</span> and <span class="code-inline">lastPacketValidFrames</span> describe the input assigned to each packet. AAC decoding has a 1024-frame priming delay; the container must compensate it for sample-accurate sync. The caller owns and may reuse each output packet array.</p>
+<p><span class="code-inline">push</span> consumes at most the samples needed for one packet, and returns the number of input frames consumed. A nonempty <span class="code-inline">packet</span> is ready for the caller to write before calling <span class="code-inline">push</span> again. <span class="code-inline">finish</span> emits any queued input, zero-pads the last partial block and drains the transform overlap. <span class="code-inline">lastPacketStartSample</span> and <span class="code-inline">lastPacketValidFrames</span> describe the input assigned to each packet. AAC decoding has a 1024-frame priming delay; the container must compensate it for sample-accurate sync. The caller owns and may reuse each output packet array.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">StreamEncoder</span></span></div>
 </section>
@@ -1164,6 +1225,10 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_channelCount">channelCount</a></td><td><p>Returns the number of PCM channels accepted by <span class="code-inline">push</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_create">create</a></td><td><p>Creates a bounded AAC stream encoder with the selected spectral bandwidth.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_createAdaptive">createAdaptive</a></td><td><p>Creates an AAC stream that switches to short windows around detected attacks.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_createRateLimited">createRateLimited</a></td><td><p>Creates an AAC encoder with a bounded payload rate across coded audio.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_Aac_StreamEncoder_decoderConfig">decoderConfig</a></td><td><p>Returns the AAC-LC AudioSpecificConfig to place in a container track.</p>
 </td></tr>
@@ -1310,6 +1375,60 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_observe">observe</a></td><td><p>Observes the first sample of another continuous captured block.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_reset">reset</a></td><td><p>Clears the estimate and anchors a continuous source run at one sample timestamp.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Audio_CaptureMicrophone" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.CaptureMicrophone</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L15">src</a></div>
+<p>Pumps the default Windows microphone into a timestamped PCM16 capture queue.</p>
+<p>This adapter uses native shared-mode WASAPI with an event handle and no codec library. The queue must use mono/stereo at 44.1/48 kHz and a 10 MHz timestamp clock. Source rates from 8-192 kHz are resampled and corrected for measured device-clock drift. Call <span class="code-inline">pump</span> and <span class="code-inline">close</span> on the same COM thread that opened the microphone. If a device failure is reported, mark the queue lost, close this adapter, and reopen the default endpoint with the same queue after <a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a> permits a retry.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">CaptureMicrophone</span></span></div>
+</section>
+<h3 id="Audio_CaptureMicrophone_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_clockEstimateIsReady">clockEstimateIsReady</a></td><td><p>Returns whether the source clock has been measured against monotonic QPC time.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_close">close</a></td><td><p>Stops capture and releases native endpoint, event, and COM apartment resources.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_describeDefault">describeDefault</a></td><td><p>Inspects the current default endpoint's mix format before constructing a capture queue.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_inputClockDriftPpm">inputClockDriftPpm</a></td><td><p>Returns the last measured source-clock offset in parts per million.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_mixFormat">mixFormat</a></td><td><p>Returns the microphone's PCM source rate and mono/stereo channel count.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_openDefault">openDefault</a></td><td><p>Opens the current default input endpoint and starts event-driven capture.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_pump">pump</a></td><td><p>Waits for a capture event and drains every currently available source packet.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Audio_CaptureOutputLoopback" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.CaptureOutputLoopback</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L16">src</a></div>
+<p>Captures the Windows system output mix through native WASAPI loopback.</p>
+<p>This source reads the default render endpoint, so it includes sound from all applications routed to that endpoint. It uses the same 100-nanosecond monotonic clock as <a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a> and copies packets into a caller-owned <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a>. The queue uses mono/stereo 44.1/48 kHz output, and source rates from 8-192 kHz are resampled. A surround endpoint or Windows version without event-driven loopback returns an open error. Call <span class="code-inline">pump</span> and <span class="code-inline">close</span> on the opening COM thread. After device loss, close and reopen with the same queue when <a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a> allows a retry.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">CaptureOutputLoopback</span></span></div>
+</section>
+<h3 id="Audio_CaptureOutputLoopback_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_clockEstimateIsReady">clockEstimateIsReady</a></td><td><p>Returns whether the render endpoint's sample clock has been measured against QPC time.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_close">close</a></td><td><p>Stops loopback and releases the endpoint, event, and COM apartment resources.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_describeDefault">describeDefault</a></td><td><p>Inspects the default system output mix before constructing its capture queue.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_inputClockDriftPpm">inputClockDriftPpm</a></td><td><p>Returns the latest measured render-clock offset in parts per million.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_mixFormat">mixFormat</a></td><td><p>Returns the system output mix format read when the endpoint opened.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_openDefault">openDefault</a></td><td><p>Starts event-driven loopback capture on the current default render endpoint.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_pump">pump</a></td><td><p>Waits up to <span class="code-inline">timeoutMs</span> for output packets and copies all available data to the queue.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1526,7 +1645,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_PacketStreamOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.PacketStreamOptions</span> <a class="api-item-permalink" href="#Audio_PacketStreamOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L108">src</a></div>
+<div class="api-item api-item-struct"><span id="Audio_PacketStreamOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.PacketStreamOptions</span> <a class="api-item-permalink" href="#Audio_PacketStreamOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L111">src</a></div>
 <p>Configures an indexed compressed sound stream.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PacketStreamOptions</span></span></div>
 </section>
@@ -1615,7 +1734,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_SoundFile" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.SoundFile</span> <a class="api-item-permalink" href="#Audio_SoundFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L143">src</a></div>
+<div class="api-item api-item-struct"><span id="Audio_SoundFile" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.SoundFile</span> <a class="api-item-permalink" href="#Audio_SoundFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L146">src</a></div>
 <p>Describes a validated sound source that may be prefetched or streamed.</p>
 <p>The value owns the bytes exposed by <a href="#Audio_SoundFile_preloadedData">Audio.SoundFile.preloadedData</a>. When the payload is not prefetched, voices reopen the source path and read the payload on demand. Keep this value alive while any voice borrows it.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
@@ -1680,7 +1799,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_SoundPacket" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.SoundPacket</span> <a class="api-item-permalink" href="#Audio_SoundPacket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L127">src</a></div>
+<div class="api-item api-item-struct"><span id="Audio_SoundPacket" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.SoundPacket</span> <a class="api-item-permalink" href="#Audio_SoundPacket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L130">src</a></div>
 <p>Locates one indexed packet or chunk in a source file.</p>
 <p>Payloads need not be contiguous. <span class="code-inline">sampleFrameCount</span> is the number of decoded sample frames contributed by the packet, across all interleaved channels. Packet order is playback order. A packet without payload is that many frames of silence: a container states one where its timestamps leave a gap in the sound.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SoundPacket</span></span></div>
@@ -1700,7 +1819,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-alias"><span id="Audio_SoundPcm16Consumer" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Audio.SoundPcm16Consumer</span> <a class="api-item-permalink" href="#Audio_SoundPcm16Consumer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.decode.swg#L17">src</a></div>
 <p>Receives one borrowed chunk of interleaved PCM16 samples.</p>
-<p>The slice remains valid only for the duration of the call. PCM sources are read in complete sample frames with a 256 KiB input window, enlarged when one frame is larger. Packet codecs deliver one decoded packet per call. Return <span class="code-inline">true</span> to continue or <span class="code-inline">false</span> to stop successfully.</p>
+<p>The slice remains valid only for the duration of the call. Fixed-width sources are read in complete sample frames with a 256 KiB input window, enlarged when one frame is larger. Packet codecs deliver one decoded packet per call. Return <span class="code-inline">true</span> to continue or <span class="code-inline">false</span> to stop successfully.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">SoundPcm16Consumer</span> = <span class="SKwd">func</span>||(<span class="SKwd">const</span> [..] <span class="STpe">s16</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
@@ -1723,7 +1842,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td id="Audio_SoundTags_genre" class="code-type">genre</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Genre named in words; a bare numeric ID3v1 reference is left out.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Audio_SoundTags_picture">picture</a></td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>'(u8)</td><td><p>Encoded bytes of the picture the file embeds, its front cover when it names one, and</p>
+<tr><td class="code-type"><a href="#Audio_SoundTags_picture">picture</a></td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{u8}</td><td><p>Encoded bytes of the picture the file embeds, its front cover when it names one, and</p>
 </td></tr>
 <tr><td id="Audio_SoundTags_pictureExtension" class="code-type">pictureExtension</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>File extension of the embedded picture, including its leading dot.</p>
 </td></tr>
@@ -1815,9 +1934,9 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_Flac_Writer" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Flac.Writer</span> <a class="api-item-permalink" href="#Audio_Flac_Writer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L21">src</a></div>
+<div class="api-item api-item-struct"><span id="Audio_Flac_Writer" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Flac.Writer</span> <a class="api-item-permalink" href="#Audio_Flac_Writer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L52">src</a></div>
 <p>Writes signed PCM16 frames to a native FLAC file without retaining the recording.</p>
-<p>The writer buffers at most 4096 sample frames and one encoded frame. A flush completes a partial frame, updates STREAMINFO (including its PCM MD5), and makes the prefix playable. Input samples are interleaved and owned by the caller. Each channel chooses constant, first-order fixed/Rice, or verbatim coding for each block.</p>
+<p>The writer buffers at most 4096 sample frames and one encoded frame. A flush completes a partial frame, updates STREAMINFO (including its PCM MD5), and makes the prefix playable. Frames with duplicated stereo use mid/side coding. Input samples are interleaved and owned by the caller. Each channel chooses constant, fixed prediction of orders one to four with partitioned Rice coding, or verbatim coding. Shared trailing zero bits let a channel use a narrower width.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">Writer</span></span></div>
 </section>
@@ -1872,7 +1991,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </table>
 <h3 id="enumerations">Enumerations</h3>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Audio_Aac_Bandwidth" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Aac.Bandwidth</span> <a class="api-item-permalink" href="#Audio_Aac_Bandwidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L58">src</a></div>
+<div class="api-item api-item-enum"><span id="Audio_Aac_Bandwidth" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Aac.Bandwidth</span> <a class="api-item-permalink" href="#Audio_Aac_Bandwidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L296">src</a></div>
 <p>Selects the MDCT bandwidth of the software AAC encoder.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Bandwidth</span></span></div>
 </section>
@@ -1907,7 +2026,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </table>
 <section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Audio_SoundFileEncoding" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Audio.SoundFileEncoding</span> <a class="api-item-permalink" href="#Audio_SoundFileEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L87">src</a></div>
-<p>Describes the in-memory encoding of sound samples.</p>
+<p>Describes how a sound stores its samples or encoded packets.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">SoundFileEncoding</span></span></div>
 </section>
 <h3>Cases</h3>
@@ -1922,6 +2041,8 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td id="Audio_SoundFileEncoding_AdpcmMs" class="code-type">AdpcmMs</td><td><p>Microsoft ADPCM blocks of a WAVE file.</p>
 </td></tr>
+<tr><td id="Audio_SoundFileEncoding_ALaw" class="code-type">ALaw</td><td><p>G.711 A-law, one companded byte per sample.</p>
+</td></tr>
 <tr><td id="Audio_SoundFileEncoding_Dts" class="code-type">Dts</td><td><p>DTS Coherent Acoustics Core frames.</p>
 </td></tr>
 <tr><td id="Audio_SoundFileEncoding_Eac3" class="code-type">Eac3</td><td><p>Dolby Digital Plus E-AC-3 sync frames.</p>
@@ -1930,7 +2051,11 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td id="Audio_SoundFileEncoding_Float32" class="code-type">Float32</td><td><p>Uncompressed 32-bit IEEE floating-point samples.</p>
 </td></tr>
+<tr><td id="Audio_SoundFileEncoding_Float64" class="code-type">Float64</td><td><p>IEEE 64-bit floating-point samples.</p>
+</td></tr>
 <tr><td id="Audio_SoundFileEncoding_Mp3" class="code-type">Mp3</td><td><p>MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.</p>
+</td></tr>
+<tr><td id="Audio_SoundFileEncoding_MuLaw" class="code-type">MuLaw</td><td><p>G.711 mu-law, one companded byte per sample.</p>
 </td></tr>
 <tr><td id="Audio_SoundFileEncoding_Opus" class="code-type">Opus</td><td><p>Opus packets, raw or inside Ogg pages.</p>
 </td></tr>
@@ -2022,7 +2147,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Audio_Voice_DecodedBufferSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Voice.DecodedBufferSize</span> <a class="api-item-permalink" href="#Audio_Voice_DecodedBufferSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/voice.swg#L72">src</a></div>
 <p>Least capacity in bytes of each decoded streaming buffer.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DecodedBufferSize</span> = <span class="SNum">65536</span>'<span class="STpe">u64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DecodedBufferSize</span> = <span class="SNum">65536_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Audio_Voice_NumDecodedBuffers" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Voice.NumDecodedBuffers</span> <a class="api-item-permalink" href="#Audio_Voice_NumDecodedBuffers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/voice.swg#L71">src</a></div>
@@ -2032,7 +2157,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Audio_Voice_StreamBufferSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Voice.StreamBufferSize</span> <a class="api-item-permalink" href="#Audio_Voice_StreamBufferSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/voice.swg#L70">src</a></div>
 <p>Number of encoded bytes read per streaming step.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">StreamBufferSize</span>  = <span class="SNum">16</span> * <span class="SNum">1024</span>'<span class="STpe">u64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">StreamBufferSize</span>  = <span class="SNum">16</span> * <span class="SNum">1024_</span><span class="STpe">u64</span></span></div>
 </section>
 <h3 id="functions">Functions</h3>
 <section class="api-symbol">
@@ -2072,11 +2197,11 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_isPacketEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Audio.isPacketEncoding</span> <a class="api-item-permalink" href="#Audio_isPacketEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/codec.swg#L60">src</a></div>
 <p>Returns whether <span class="code-inline">encoding</span> names packets a packet codec decodes.</p>
-<p>A packetized sound is one whose payload is a sequence of independently indexed compressed access units; the uncompressed encodings are chunked instead, and go through the PCM path.</p>
+<p>A packetized sound is one whose payload is a sequence of independently indexed compressed access units. Fixed-width sample encodings are chunked and go through the PCM conversion path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isPacketEncoding</span>(encoding: <span class="SCst"><a href="#Audio_SoundFileEncoding">SoundFileEncoding</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_linearGainToDecibels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Audio.linearGainToDecibels</span> <a class="api-item-permalink" href="#Audio_linearGainToDecibels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/helpers.swg#L20">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_linearGainToDecibels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Audio.linearGainToDecibels</span> <a class="api-item-permalink" href="#Audio_linearGainToDecibels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/helpers.swg#L25">src</a></div>
 <p>Converts a linear amplitude ratio to decibels.</p>
 <p>Zero and negative inputs map to <span class="code-inline">-100 dB</span>. NaN remains NaN.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">linearGainToDecibels</span>(gain: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
@@ -2187,7 +2312,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_CaptureAacTrack_finish" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureAacTrack.finish</span> <a class="api-item-permalink" href="#Audio_CaptureAacTrack_finish" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/aac_track.swg#L107">src</a></div>
 <p>Completes queued input, padding the final packet and draining AAC's transform overlap.</p>
 <p>Stop the capture producer first. Call repeatedly until false; each successful call returns one packet. Repeated calls after completion return false with empty outputs.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finish</span>(packet: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">u8</span>, info: *<span class="SCst"><a href="#Audio_CaptureAacPacket">CaptureAacPacket</a></span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finish</span>(packet: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}, info: *<span class="SCst"><a href="#Audio_CaptureAacPacket">CaptureAacPacket</a></span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_CaptureAacTrack_inputFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureAacTrack.inputFrameCount</span> <a class="api-item-permalink" href="#Audio_CaptureAacTrack_inputFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/aac_track.swg#L81">src</a></div>
@@ -2198,7 +2323,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_CaptureAacTrack_nextPacket" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureAacTrack.nextPacket</span> <a class="api-item-permalink" href="#Audio_CaptureAacTrack_nextPacket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/aac_track.swg#L87">src</a></div>
 <p>Produces one AAC access unit from currently available capture blocks or source-loss time.</p>
 <p>Returns false with empty outputs when no complete unit is ready. A later call may succeed after the producer submits another block or advances the lost-source timeline.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">nextPacket</span>(packet: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">u8</span>, info: *<span class="SCst"><a href="#Audio_CaptureAacPacket">CaptureAacPacket</a></span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">nextPacket</span>(packet: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}, info: *<span class="SCst"><a href="#Audio_CaptureAacPacket">CaptureAacPacket</a></span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_CaptureAacTrack_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureAacTrack.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_CaptureAacTrack_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/aac_track.swg#L75">src</a></div>
@@ -2238,6 +2363,79 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_CaptureClockDrift_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureClockDrift.reset</span> <a class="api-item-permalink" href="#Audio_CaptureClockDrift_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/clock_drift.swg#L57">src</a></div>
 <p>Clears the estimate and anchors a continuous source run at one sample timestamp.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>(firstTick: <span class="STpe">u64</span>, sourceFrame: <span class="STpe">u64</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_clockEstimateIsReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.clockEstimateIsReady</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_clockEstimateIsReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L72">src</a></div>
+<p>Returns whether the source clock has been measured against monotonic QPC time.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">clockEstimateIsReady</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.close</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L145">src</a></div>
+<p>Stops capture and releases native endpoint, event, and COM apartment resources.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_describeDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.describeDefault</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_describeDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L35">src</a></div>
+<p>Inspects the current default endpoint's mix format before constructing a capture queue.</p>
+<p>This opens the endpoint briefly and returns its sample rate and channel count. The output queue may use a different rate and mono/stereo channel layout.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">describeDefault</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_inputClockDriftPpm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.inputClockDriftPpm</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_inputClockDriftPpm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L75">src</a></div>
+<p>Returns the last measured source-clock offset in parts per million.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">inputClockDriftPpm</span>()-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_mixFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.mixFormat</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_mixFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L69">src</a></div>
+<p>Returns the microphone's PCM source rate and mono/stereo channel count.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mixFormat</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_openDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.openDefault</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_openDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L47">src</a></div>
+<p>Opens the current default input endpoint and starts event-driven capture.</p>
+<p>Use <a href="std.win32.html#Win32_wasapiCaptureNow100ns">Win32.wasapiCaptureNow100ns</a> for the queue's origin tick when picture and sound should share a monotonic start. The queue outputs 44.1/48 kHz mono/stereo; 8-192 kHz native PCM16 or float32 is converted to that rate on the producer's COM thread.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openDefault</span>(queue: *<span class="SCst"><a href="#Audio_CaptureQueue">CaptureQueue</a></span>)-&gt;<span class="SCst"><a href="#Audio_CaptureMicrophone">CaptureMicrophone</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_pump" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.pump</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_pump" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L81">src</a></div>
+<p>Waits for a capture event and drains every currently available source packet.</p>
+<p>Returns the number of packets, including those skipped for an invalid hardware timestamp. <span class="code-inline">timeoutMs</span> can be zero for polling. Each packet is released before the next is borrowed.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pump</span>(timeoutMs: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_clockEstimateIsReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.clockEstimateIsReady</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_clockEstimateIsReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L43">src</a></div>
+<p>Returns whether the render endpoint's sample clock has been measured against QPC time.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">clockEstimateIsReady</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.close</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L52">src</a></div>
+<p>Stops loopback and releases the endpoint, event, and COM apartment resources.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_describeDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.describeDefault</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_describeDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L24">src</a></div>
+<p>Inspects the default system output mix before constructing its capture queue.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">describeDefault</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_inputClockDriftPpm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.inputClockDriftPpm</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_inputClockDriftPpm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L46">src</a></div>
+<p>Returns the latest measured render-clock offset in parts per million.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">inputClockDriftPpm</span>()-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_mixFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.mixFormat</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_mixFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L40">src</a></div>
+<p>Returns the system output mix format read when the endpoint opened.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mixFormat</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_openDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.openDefault</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_openDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L32">src</a></div>
+<p>Starts event-driven loopback capture on the current default render endpoint.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openDefault</span>(queue: *<span class="SCst"><a href="#Audio_CaptureQueue">CaptureQueue</a></span>)-&gt;<span class="SCst"><a href="#Audio_CaptureOutputLoopback">CaptureOutputLoopback</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_pump" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.pump</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_pump" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L49">src</a></div>
+<p>Waits up to <span class="code-inline">timeoutMs</span> for output packets and copies all available data to the queue.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pump</span>(timeoutMs: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_CapturePcmFeeder_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CapturePcmFeeder.create</span> <a class="api-item-permalink" href="#Audio_CapturePcmFeeder_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/pcm_feeder.swg#L33">src</a></div>
@@ -2316,7 +2514,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_CaptureQueue_pop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureQueue.pop</span> <a class="api-item-permalink" href="#Audio_CaptureQueue_pop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/queue.swg#L252">src</a></div>
 <p>Copies the oldest captured block to <span class="code-inline">samples</span> and returns its timing metadata.</p>
 <p>Both outputs are reset when the queue is empty. On success <span class="code-inline">samples</span> contains exactly <span class="code-inline">info.frameCount * channelCount</span> interleaved samples. <span class="code-inline">gapFrames</span> covers missing source samples and blocks dropped because the queue filled. The caller may reuse both outputs.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pop</span>(samples: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">s16</span>, info: *<span class="SCst"><a href="#Audio_CaptureBlock">CaptureBlock</a></span>)-&gt;<span class="STpe">bool</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pop</span>(samples: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">s16</span>}, info: *<span class="SCst"><a href="#Audio_CaptureBlock">CaptureBlock</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_CaptureQueue_push" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureQueue.push</span> <a class="api-item-permalink" href="#Audio_CaptureQueue_push" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/queue.swg#L180">src</a></div>
@@ -2427,38 +2625,38 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">suspendForIdle</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_channelCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.channelCount</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_channelCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L127">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_channelCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.channelCount</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_channelCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L368">src</a></div>
 <p>Returns the configured channel count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">channelCount</span>()-&gt;<span class="STpe">u16</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.create</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L96">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.create</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L337">src</a></div>
 <p>Creates a full-band or voice-band software encoder for mono or stereo PCM16.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(sampleRate: <span class="STpe">u32</span>, channels: <span class="STpe">u16</span>, bandwidth: <span class="SCst"><a href="#Audio_Aac_Bandwidth">Bandwidth</a></span> = .<span class="SCst"><a href="#Audio_Aac_Bandwidth_Full">Full</a></span>)-&gt;<span class="SCst"><a href="#Audio_Aac_Encoder">Encoder</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_decoderConfig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.decoderConfig</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_decoderConfig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L121">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_decoderConfig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.decoderConfig</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_decoderConfig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L362">src</a></div>
 <p>Returns the two-byte AAC-LC AudioSpecificConfig.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decoderConfig</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.encode</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L139">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.encode</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L380">src</a></div>
 <p>Encodes exactly 1024 interleaved PCM16 frames into one raw AAC-LC access unit.</p>
 <p>An invalid input count leaves the encoder state unchanged. <span class="code-inline">packet</span> may be reused by the caller and is cleared before encoding. Do not alias it with internal encoder storage.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">encode</span>(samples: <span class="SKwd">const</span> [..] <span class="STpe">s16</span>, packet: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">u8</span>) <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">encode</span>(samples: <span class="SKwd">const</span> [..] <span class="STpe">s16</span>, packet: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_packetFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.packetFrames</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_packetFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L124">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_packetFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.packetFrames</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_packetFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L365">src</a></div>
 <p>Returns the input and output frame count of each packet.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">packetFrames</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L130">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L371">src</a></div>
 <p>Returns the configured sample rate in frames per second.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleRateHz</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_upperFrequencyHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.upperFrequencyHz</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_upperFrequencyHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L133">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_Encoder_upperFrequencyHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.upperFrequencyHz</span> <a class="api-item-permalink" href="#Audio_Aac_Encoder_upperFrequencyHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/encoder.swg#L374">src</a></div>
 <p>Returns the approximate upper frequency retained by the selected MDCT band.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">upperFrequencyHz</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
@@ -2524,7 +2722,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_Resampler_addFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Resampler.addFrames</span> <a class="api-item-permalink" href="#Audio_Resampler_addFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/resampler.swg#L124">src</a></div>
 <p>Appends every output frame made available by these complete interleaved input frames.</p>
 <p>The caller owns <span class="code-inline">output</span> and may reuse its array after consuming the appended frames. Up to 48 future input frames are retained before an output frame can be emitted. Input and output must not alias. An empty input is valid and emits nothing.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addFrames</span>(input: <span class="SKwd">const</span> [..] <span class="STpe">f32</span>, output: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">f32</span>) <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addFrames</span>(input: <span class="SKwd">const</span> [..] <span class="STpe">f32</span>, output: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">f32</span>}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_Resampler_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Resampler.create</span> <a class="api-item-permalink" href="#Audio_Resampler_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/resampler.swg#L43">src</a></div>
@@ -2536,7 +2734,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_Resampler_end" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Resampler.end</span> <a class="api-item-permalink" href="#Audio_Resampler_end" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/resampler.swg#L162">src</a></div>
 <p>Emits the delayed tail, extending the last input frame across the right filter boundary.</p>
 <p>The number of emitted frames follows the accumulated rate ratio. Repeated calls do nothing.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">end</span>(output: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">f32</span>) <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">end</span>(output: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">f32</span>}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_Resampler_restart" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Resampler.restart</span> <a class="api-item-permalink" href="#Audio_Resampler_restart" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/resampler.swg#L110">src</a></div>
@@ -2610,75 +2808,78 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleRateHz</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.canLoad</span> <a class="api-item-permalink" href="#Audio_SoundFile_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L196">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.canLoad</span> <a class="api-item-permalink" href="#Audio_SoundFile_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L199">src</a></div>
 <p>Returns whether <a href="#Audio_SoundFile_load">Audio.SoundFile.load</a> accepts the extension of <span class="code-inline">fileName</span>.</p>
 <p>The comparison is case-insensitive and does not open the file or validate its contents. An empty name or a name without an extension returns <span class="code-inline">false</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">canLoad</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_decodableExtensions" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.decodableExtensions</span> <a class="api-item-permalink" href="#Audio_SoundFile_decodableExtensions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L180">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_decodableExtensions" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.decodableExtensions</span> <a class="api-item-permalink" href="#Audio_SoundFile_decodableExtensions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L183">src</a></div>
 <p>Returns the filename extensions accepted by <a href="#Audio_SoundFile_load">Audio.SoundFile.load</a>.</p>
 <p>Entries are lowercase and dot-prefixed. The returned array is owned by the caller and can be used to build file-dialog filters or format-viewer registries.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodableExtensions</span>()-&gt;<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodableExtensions</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_SoundFile_decodePcm16" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.decodePcm16</span> <a class="api-item-permalink" href="#Audio_SoundFile_decodePcm16" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.decode.swg#L29">src</a></div>
 <p>Decodes this sound sequentially to interleaved PCM16 chunks.</p>
-<p>Compressed packets are decoded in playback order with codec priming and padding omitted. The delivered frame count matches <a href="#Audio_SoundFile_sampleFrameCount">Audio.SoundFile.sampleFrameCount</a>. PCM sources are converted without requiring an audio engine; their input reads target 256 KiB and contain whole frames, except that a frame larger than the window is read in full. Packet-codec callback sizes follow the decoded packet size. <span class="code-inline">consumer</span> borrows each chunk only until it returns; returning <span class="code-inline">false</span> cancels the remaining work without failure.</p>
+<p>Compressed packets are decoded in playback order with codec priming and padding omitted. The delivered frame count matches <a href="#Audio_SoundFile_sampleFrameCount">Audio.SoundFile.sampleFrameCount</a>. Fixed-width sources are converted without requiring an audio engine; their input reads target 256 KiB and contain whole frames, except that a frame larger than the window is read in full. Packet-codec callback sizes follow the decoded packet size. <span class="code-inline">consumer</span> borrows each chunk only until it returns; returning <span class="code-inline">false</span> cancels the remaining work without failure.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decodePcm16</span>(consumer: <span class="SCst"><a href="#Audio_SoundPcm16Consumer">SoundPcm16Consumer</a></span>)-&gt;<span class="STpe">void</span> <span class="SKwd">fail</span></span></div>
 <p>Decodes a selected audible sample-frame range to interleaved PCM16 chunks.</p>
-<p><span class="code-inline">firstFrame</span> and <span class="code-inline">frameCount</span> exclude codec priming and padding and must fit <a href="#Audio_SoundFile_sampleFrameCount">Audio.SoundFile.sampleFrameCount</a>. An empty range makes no callback. PCM seeks directly; indexed AAC starts one transform-preroll packet before the selected packet. Other packet codecs decode their preceding history for correctness. No audio engine is needed.</p>
+<p><span class="code-inline">firstFrame</span> and <span class="code-inline">frameCount</span> exclude codec priming and padding and must fit <a href="#Audio_SoundFile_sampleFrameCount">Audio.SoundFile.sampleFrameCount</a>. An empty range makes no callback. Fixed-width samples seek directly. Built-in FLAC starts at the containing packet, and indexed AAC starts one packet earlier for transform preroll. Other packet codecs decode preceding history as needed. No audio engine is needed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">try</span> sound.<span class="SFct">decodePcm16</span>(<span class="SNum">48_000</span>, <span class="SNum">96_000</span>, <span class="SKwd">func</span>(part: <span class="SKwd">const</span> [..] <span class="STpe">s16</span>)-&gt;<span class="STpe">bool</span>
 {
     <span class="SCst">Core</span>.<span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(part.count)
     <span class="SLgc">return</span> <span class="SKwd">true</span>
 })</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decodePcm16</span>(firstFrame, frameCount: <span class="STpe">u64</span>, consumer: <span class="SCst"><a href="#Audio_SoundPcm16Consumer">SoundPcm16Consumer</a></span>) <span class="SKwd">fail</span></span></div>
+<p>Decodes a selected range to a caller-owned buffer of interleaved PCM16 samples.</p>
+<p>The length of <span class="code-inline">destination</span> must be a multiple of <a href="#Audio_SoundFile_numChannels">Audio.SoundFile.numChannels</a> and selects the number of audible sample frames starting at <span class="code-inline">firstFrame</span>. The range must fit <a href="#Audio_SoundFile_sampleFrameCount">Audio.SoundFile.sampleFrameCount</a>. An empty slice writes nothing. A decode failure may leave part of <span class="code-inline">destination</span> written.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decodePcm16</span>(firstFrame: <span class="STpe">u64</span>, destination: [..] <span class="STpe">s16</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_displayName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.displayName</span> <a class="api-item-permalink" href="#Audio_SoundFile_displayName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L345">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_displayName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.displayName</span> <a class="api-item-permalink" href="#Audio_SoundFile_displayName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L352">src</a></div>
 <p>Returns the human-readable track name supplied by the containing media, or an empty string.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">displayName</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_durationInSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.durationInSeconds</span> <a class="api-item-permalink" href="#Audio_SoundFile_durationInSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L335">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_durationInSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.durationInSeconds</span> <a class="api-item-permalink" href="#Audio_SoundFile_durationInSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L342">src</a></div>
 <p>Returns the playback duration in seconds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">durationInSeconds</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_hasField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.hasField</span> <a class="api-item-permalink" href="#Audio_SoundFile_hasField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L351">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_hasField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.hasField</span> <a class="api-item-permalink" href="#Audio_SoundFile_hasField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L358">src</a></div>
 <p>Returns whether the loader validated the requested property.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">hasField</span>(field: <span class="SCst"><a href="#Audio_SoundFileFields">SoundFileFields</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_isDataPreloaded" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.isDataPreloaded</span> <a class="api-item-permalink" href="#Audio_SoundFile_isDataPreloaded" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L208">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_isDataPreloaded" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.isDataPreloaded</span> <a class="api-item-permalink" href="#Audio_SoundFile_isDataPreloaded" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L211">src</a></div>
 <p>Returns whether the complete payload is retained in memory.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isDataPreloaded</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_isPacketStream" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.isPacketStream</span> <a class="api-item-permalink" href="#Audio_SoundFile_isPacketStream" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L211">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_isPacketStream" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.isPacketStream</span> <a class="api-item-permalink" href="#Audio_SoundFile_isPacketStream" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L214">src</a></div>
 <p>Returns whether this source is made of independently indexed packets.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isPacketStream</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_language" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.language</span> <a class="api-item-permalink" href="#Audio_SoundFile_language" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L348">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_language" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.language</span> <a class="api-item-permalink" href="#Audio_SoundFile_language" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L355">src</a></div>
 <p>Returns the language code supplied by the containing media, or an empty string.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">language</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.load</span> <a class="api-item-permalink" href="#Audio_SoundFile_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L360">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.load</span> <a class="api-item-permalink" href="#Audio_SoundFile_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L366">src</a></div>
 <p>Loads and validates a sound file.</p>
-<p><span class="code-inline">preloadData</span> keeps the complete payload in memory; otherwise voices stream it from <span class="code-inline">path</span>. A compressed file is always streamed — keeping it in memory would keep the wrong bytes — so <span class="code-inline">preloadData</span> applies to PCM WAV alone; an ADPCM WAV is indexed and streamed like any other compressed source. Unsupported extensions, encodings, and malformed files fail.</p>
+<p><span class="code-inline">preloadData</span> keeps the complete PCM, float, or G.711 WAVE payload in memory. Otherwise, voices stream it from <span class="code-inline">path</span>. Packet formats, including ADPCM WAVE, are always streamed. Unsupported extensions, encodings, and malformed files fail.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Propagate">Propagate</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">load</span>(path: <span class="STpe">string</span>, preloadData = <span class="SKwd">true</span>)-&gt;<span class="SCst"><a href="#Audio_SoundFile">SoundFile</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_numChannels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.numChannels</span> <a class="api-item-permalink" href="#Audio_SoundFile_numChannels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L323">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_numChannels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.numChannels</span> <a class="api-item-permalink" href="#Audio_SoundFile_numChannels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L330">src</a></div>
 <p>Returns the number of interleaved channels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">numChannels</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_openPacketStream" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.openPacketStream</span> <a class="api-item-permalink" href="#Audio_SoundFile_openPacketStream" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L391">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_openPacketStream" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.openPacketStream</span> <a class="api-item-permalink" href="#Audio_SoundFile_openPacketStream" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L397">src</a></div>
 <p>Creates a streamed compressed sound from a container's packet index.</p>
 <p>The packet table and decoder configuration are copied, while media bytes stay in <span class="code-inline">path</span> and are read only as playback reaches them. Memory holds the compact packet index, never the compressed media payload. <span class="code-inline">frameCount</span> is validated against the sum of packet durations. <span class="code-inline">options.timelineStartSeconds</span> locates frame zero on an enclosing media timeline; voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS support up to six channels; MP3, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis support up to eight. The optional display name and language are copied from <span class="code-inline">options</span> and remain valid for this value's lifetime.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openPacketStream</span>(path: <span class="STpe">string</span>,
@@ -2691,7 +2892,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
                       options: <span class="SCst"><a href="#Audio_PacketStreamOptions">PacketStreamOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Audio_SoundFile">SoundFile</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_openPcmPacketStream" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.openPcmPacketStream</span> <a class="api-item-permalink" href="#Audio_SoundFile_openPcmPacketStream" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L549">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_openPcmPacketStream" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.openPcmPacketStream</span> <a class="api-item-permalink" href="#Audio_SoundFile_openPcmPacketStream" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L555">src</a></div>
 <p>Creates a streamed PCM sound from a container's chunk index.</p>
 <p>The chunk table is copied, while sample bytes stay in <span class="code-inline">path</span> and are read only as playback reaches them. Every chunk must hold complete interleaved sample frames in playback order. Supported encodings are 8-, 16-, 24-, and 32-bit integer PCM.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openPcmPacketStream</span>(path: <span class="STpe">string</span>,
@@ -2701,69 +2902,69 @@ voice.<span class="SFct">destroy</span>()</span></div>
                          packets: <span class="SKwd">const</span> [..] <span class="SCst"><a href="#Audio_SoundPacket">SoundPacket</a></span>)-&gt;<span class="SCst"><a href="#Audio_SoundFile">SoundFile</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_packet" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.packet</span> <a class="api-item-permalink" href="#Audio_SoundFile_packet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L241">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_packet" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.packet</span> <a class="api-item-permalink" href="#Audio_SoundFile_packet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L244">src</a></div>
 <p>Returns packet <span class="code-inline">index</span> in playback order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">packet</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Audio_SoundPacket">SoundPacket</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_packetCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.packetCount</span> <a class="api-item-permalink" href="#Audio_SoundFile_packetCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L238">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_packetCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.packetCount</span> <a class="api-item-permalink" href="#Audio_SoundFile_packetCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L241">src</a></div>
 <p>Returns the number of indexed packets or chunks in this source.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">packetCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_payloadSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.payloadSize</span> <a class="api-item-permalink" href="#Audio_SoundFile_payloadSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L317">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_payloadSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.payloadSize</span> <a class="api-item-permalink" href="#Audio_SoundFile_payloadSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L324">src</a></div>
 <p>Returns the payload size in bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">payloadSize</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_preloadedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.preloadedData</span> <a class="api-item-permalink" href="#Audio_SoundFile_preloadedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L205">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_preloadedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.preloadedData</span> <a class="api-item-permalink" href="#Audio_SoundFile_preloadedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L208">src</a></div>
 <p>Returns the payload bytes retained in memory.</p>
 <p>The slice is empty when loading used <span class="code-inline">preloadData: false</span> and remains valid only while this sound file remains alive and unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">preloadedData</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_readPayload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.readPayload</span> <a class="api-item-permalink" href="#Audio_SoundFile_readPayload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L257">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_readPayload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.readPayload</span> <a class="api-item-permalink" href="#Audio_SoundFile_readPayload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L260">src</a></div>
 <p>Reads an owned range of the validated audio payload.</p>
 <p><span class="code-inline">offset</span> is relative to the first payload byte. The range is clamped at the payload end, and an offset at or beyond that end returns an empty array. A prefetched sound copies from memory; a streamed sound opens its own <a href="std.core.html#Core_ByteSource">Core.ByteSource</a> on the file and can therefore be sampled independently of any voice reading the same file.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">readPayload</span>(offset, count: <span class="STpe">u64</span>)-&gt;<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">u8</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">readPayload</span>(offset, count: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleEncoding</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L311">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleEncoding</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L318">src</a></div>
 <p>Returns the validated payload encoding.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleEncoding</span>()-&gt;<span class="SCst"><a href="#Audio_SoundFileEncoding">SoundFileEncoding</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleFrameCount</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L314">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleFrameCount</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L321">src</a></div>
 <p>Returns the number of sample frames across all channels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleFrameCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L320">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L327">src</a></div>
 <p>Returns the sample rate in hertz.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleRateHz</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleStorageBits" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleStorageBits</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleStorageBits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L329">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleStorageBits" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleStorageBits</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleStorageBits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L336">src</a></div>
 <p>Returns the storage width of one channel sample, in bits.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleStorageBits</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleValidBits" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleValidBits</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleValidBits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L332">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_sampleValidBits" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sampleValidBits</span> <a class="api-item-permalink" href="#Audio_SoundFile_sampleValidBits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L339">src</a></div>
 <p>Returns the significant width of one sample, in bits.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleValidBits</span>()-&gt;<span class="STpe">u16</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_sourcePath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sourcePath</span> <a class="api-item-permalink" href="#Audio_SoundFile_sourcePath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L199">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_sourcePath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.sourcePath</span> <a class="api-item-permalink" href="#Audio_SoundFile_sourcePath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L202">src</a></div>
 <p>Returns the source path used to load this sound.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sourcePath</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_speakerChannelMask" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.speakerChannelMask</span> <a class="api-item-permalink" href="#Audio_SoundFile_speakerChannelMask" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L326">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_speakerChannelMask" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.speakerChannelMask</span> <a class="api-item-permalink" href="#Audio_SoundFile_speakerChannelMask" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L333">src</a></div>
 <p>Returns the speaker-position mask, or zero when the source omits it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">speakerChannelMask</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_SoundFile_timelineStartSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.timelineStartSeconds</span> <a class="api-item-permalink" href="#Audio_SoundFile_timelineStartSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L342">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_SoundFile_timelineStartSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SoundFile.timelineStartSeconds</span> <a class="api-item-permalink" href="#Audio_SoundFile_timelineStartSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/soundfile.swg#L349">src</a></div>
 <p>Returns the position of frame zero on the containing media timeline, in seconds.</p>
 <p>Standalone sounds and complete container tracks start at zero. A container may expose a bounded packet window with a later origin so a player can seek without indexing the entire media file first.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">timelineStartSeconds</span>()-&gt;<span class="STpe">f64</span></span></div>
@@ -2780,65 +2981,77 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">read</span>(fileName: <span class="STpe">string</span>, withPicture = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="#Audio_SoundTags">SoundTags</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_channelCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.channelCount</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_channelCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L52">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_channelCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.channelCount</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_channelCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L91">src</a></div>
 <p>Returns the number of PCM channels accepted by <span class="code-inline">push</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">channelCount</span>()-&gt;<span class="STpe">u16</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.create</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L40">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.create</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L46">src</a></div>
 <p>Creates a bounded AAC stream encoder with the selected spectral bandwidth.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(sampleRate: <span class="STpe">u32</span>, channels: <span class="STpe">u16</span>, bandwidth: <span class="SCst"><a href="#Audio_Aac_Bandwidth">Bandwidth</a></span> = .<span class="SCst"><a href="#Audio_Aac_Bandwidth_Full">Full</a></span>)-&gt;<span class="SCst"><a href="#Audio_Aac_StreamEncoder">StreamEncoder</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_decoderConfig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.decoderConfig</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_decoderConfig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L49">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_createAdaptive" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.createAdaptive</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_createAdaptive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L60">src</a></div>
+<p>Creates an AAC stream that switches to short windows around detected attacks.</p>
+<p>One block of 1024 input frames is retained for lookahead. The first complete input block produces no packet. Subsequent packets describe the oldest buffered input. Call <a href="#Audio_Aac_StreamEncoder_finish">Audio.Aac.StreamEncoder.finish</a> until it returns false to drain the stream. The coded priming delay remains 1024 frames.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createAdaptive</span>(sampleRate: <span class="STpe">u32</span>, channels: <span class="STpe">u16</span>, bandwidth: <span class="SCst"><a href="#Audio_Aac_Bandwidth">Bandwidth</a></span> = .<span class="SCst"><a href="#Audio_Aac_Bandwidth_Full">Full</a></span>)-&gt;<span class="SCst"><a href="#Audio_Aac_StreamEncoder">StreamEncoder</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_createRateLimited" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.createRateLimited</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_createRateLimited" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L74">src</a></div>
+<p>Creates an AAC encoder with a bounded payload rate across coded audio.</p>
+<p>The ceiling is rounded down to whole payload bytes per 1024 coded frames. Unused bytes carry forward up to three access units' worth. The budget includes packets used for priming and draining. The caller accounts for container headers. A ceiling below the minimum access unit size fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createRateLimited</span>(sampleRate: <span class="STpe">u32</span>, channels: <span class="STpe">u16</span>, bitsPerSecond: <span class="STpe">u32</span>, bandwidth: <span class="SCst"><a href="#Audio_Aac_Bandwidth">Bandwidth</a></span> = .<span class="SCst"><a href="#Audio_Aac_Bandwidth_Full">Full</a></span>)-&gt;<span class="SCst"><a href="#Audio_Aac_StreamEncoder">StreamEncoder</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_decoderConfig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.decoderConfig</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_decoderConfig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L88">src</a></div>
 <p>Returns the AAC-LC AudioSpecificConfig to place in a container track.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decoderConfig</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_encoderDelayFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.encoderDelayFrames</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_encoderDelayFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L61">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_encoderDelayFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.encoderDelayFrames</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_encoderDelayFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L100">src</a></div>
 <p>Returns the AAC priming delay, which a container or playback timeline must remove.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">encoderDelayFrames</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_finish" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.finish</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_finish" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L122">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_finish" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.finish</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_finish" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L168">src</a></div>
 <p>Emits any padded final packet and one transform drain packet, one packet per call.</p>
 <p>Returns true while a packet was produced. Call until false before closing the recording; repeated calls after completion return false and clear <span class="code-inline">packet</span>. An empty stream emits none.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finish</span>(packet: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finish</span>(packet: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>})-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_inputFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.inputFrameCount</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_inputFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L64">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_inputFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.inputFrameCount</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_inputFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L103">src</a></div>
 <p>Returns the number of complete input frames consumed so far.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">inputFrameCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_lastPacketStartSample" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.lastPacketStartSample</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_lastPacketStartSample" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L70">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_lastPacketStartSample" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.lastPacketStartSample</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_lastPacketStartSample" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L109">src</a></div>
 <p>Returns the sample-clock start of the most recently produced access unit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">lastPacketStartSample</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_lastPacketValidFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.lastPacketValidFrames</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_lastPacketValidFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L75">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_lastPacketValidFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.lastPacketValidFrames</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_lastPacketValidFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L114">src</a></div>
 <p>Returns the number of non-padding input frames in the last access unit.</p>
 <p>A drain packet has zero valid input frames; a partial final packet has fewer than 1024.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">lastPacketValidFrames</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_packetCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.packetCount</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_packetCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L67">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_packetCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.packetCount</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_packetCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L106">src</a></div>
 <p>Returns the number of AAC access units produced so far, including the drain packet.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">packetCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_push" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.push</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_push" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L83">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_push" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.push</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_push" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L122">src</a></div>
 <p>Consumes up to one AAC packet's worth of complete interleaved PCM16 frames.</p>
 <p>Returns input frames consumed, which can be less than the supplied count. A nonempty <span class="code-inline">packet</span> contains one access unit. Keep calling with the unconsumed suffix until all input is accepted. No input is accepted after <a href="#Audio_Aac_StreamEncoder_finish">Audio.Aac.StreamEncoder.finish</a> begins. Invalid input leaves the stream and the caller's packet unchanged.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">push</span>(samples: <span class="SKwd">const</span> [..] <span class="STpe">s16</span>, packet: *<span class="SFct"><a href="std.core.html#Core_Array">Array</a></span>'<span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">push</span>(samples: <span class="SKwd">const</span> [..] <span class="STpe">s16</span>, packet: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>})-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L55">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_sampleRateHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.sampleRateHz</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_sampleRateHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L94">src</a></div>
 <p>Returns the configured sample rate in frames per second.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleRateHz</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_upperFrequencyHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.upperFrequencyHz</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_upperFrequencyHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L58">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Aac_StreamEncoder_upperFrequencyHz" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StreamEncoder.upperFrequencyHz</span> <a class="api-item-permalink" href="#Audio_Aac_StreamEncoder_upperFrequencyHz" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/codec/aac/streaming.swg#L97">src</a></div>
 <p>Returns the upper frequency retained by the selected bandwidth profile.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">upperFrequencyHz</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
@@ -2953,7 +3166,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">volumeDb</span>()-&gt;<span class="STpe">f32</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_addFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.addFrames</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_addFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L251">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_addFrames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.addFrames</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_addFrames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L288">src</a></div>
 <p>Adds complete interleaved PCM16 sample frames.</p>
 <p>Input is copied or encoded before returning. The 36-bit FLAC sample count is checked before appending; a malformed input leaves the file and writer state unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addFrames</span>(samples: <span class="SKwd">const</span> [..] <span class="STpe">s16</span>) <span class="SKwd">fail</span></span></div>
@@ -2971,7 +3184,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addSilence</span>(count: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.create</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L48">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.create</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L81">src</a></div>
 <p>Creates a native PCM16 FLAC file, replacing any file at <span class="code-inline">fileName</span>.</p>
 <p><span class="code-inline">channels</span> must be between one and eight and <span class="code-inline">sampleRate</span> must fit FLAC's 20-bit field. A newly created file has no audio frame; add samples and flush or end it to make it playable.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(fileName: <span class="STpe">string</span>, channels: <span class="STpe">u16</span>, sampleRate: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Audio_Flac_Writer">Writer</a></span> <span class="SKwd">fail</span></span></div>
@@ -2983,28 +3196,28 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(fileName: <span class="STpe">string</span>, channels: <span class="STpe">u16</span>, sampleRate: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Audio_Wav_Writer">Writer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_end" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.end</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_end" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L326">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_end" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.end</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_end" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L363">src</a></div>
 <p>Finishes the file and closes its sink; repeated calls do nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">end</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Wav_Writer_end" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.end</span> <a class="api-item-permalink" href="#Audio_Wav_Writer_end" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/wav/writer.swg#L216">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Wav_Writer_end" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.end</span> <a class="api-item-permalink" href="#Audio_Wav_Writer_end" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/wav/writer.swg#L221">src</a></div>
 <p>Finalizes the lengths and closes the file; repeated calls do nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">end</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_flush" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.flush</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_flush" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L308">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_flush" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.flush</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_flush" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L345">src</a></div>
 <p>Completes a partial frame and updates a playable file prefix.</p>
 <p>The current sample count and PCM checksum are written into STREAMINFO. A subsequent <span class="code-inline">addFrames</span> starts a new independent frame and can therefore resume after this prefix.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">flush</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Wav_Writer_flush" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.flush</span> <a class="api-item-permalink" href="#Audio_Wav_Writer_flush" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/wav/writer.swg#L200">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Wav_Writer_flush" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.flush</span> <a class="api-item-permalink" href="#Audio_Wav_Writer_flush" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/wav/writer.swg#L205">src</a></div>
 <p>Updates the RIFF and data lengths and flushes a playable prefix to the file.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">flush</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_resume" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.resume</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_resume" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L74">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_resume" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.resume</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_resume" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L107">src</a></div>
 <p>Continues a stopped file after its last flushed sample frame.</p>
 <p>The writer's APPLICATION checkpoint marks the complete prefix. Its frames and PCM MD5 are validated with bounded buffers before any trailing bytes are removed. A partial or unflushed tail is discarded. Resuming scans and decodes the committed prefix once so the streaming checksum can continue; an I/O failure after truncation may leave that prefix.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resume</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Audio_Flac_Writer">Writer</a></span> <span class="SKwd">fail</span></span></div>
@@ -3016,7 +3229,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resume</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Audio_Wav_Writer">Writer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_sampleFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.sampleFrameCount</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_sampleFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L242">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_sampleFrameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.sampleFrameCount</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_sampleFrameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L279">src</a></div>
 <p>Returns the submitted sample-frame count, including a partial buffered block.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleFrameCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -3026,7 +3239,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">sampleFrameCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_Flac_Writer_writtenByteCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.writtenByteCount</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_writtenByteCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L245">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_Flac_Writer_writtenByteCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.writtenByteCount</span> <a class="api-item-permalink" href="#Audio_Flac_Writer_writtenByteCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/file/flac/writer.swg#L282">src</a></div>
 <p>Returns the accepted file byte count, excluding a partial unencoded block.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">writtenByteCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -3037,7 +3250,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1180</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1181</div>
 </footer>
 </section>
 </main>
@@ -3321,6 +3534,8 @@ voice.<span class="SFct">destroy</span>()</span></div>
 "v|Audio.CaptureBlock.sourceInterrupted|Audio_CaptureBlock_sourceInterrupted|A source loss occurred since the previous returned block.",
 "v|Audio.CaptureBlock.startSample|Audio_CaptureBlock_startSample|First retained sample frame on the recording timeline.",
 "s|Audio.CaptureClockDrift|Audio_CaptureClockDrift|Measures a capture device's rate against the recording's monotonic clock.",
+"s|Audio.CaptureMicrophone|Audio_CaptureMicrophone|Pumps the default Windows microphone into a timestamped PCM16 capture queue.",
+"s|Audio.CaptureOutputLoopback|Audio_CaptureOutputLoopback|Captures the Windows system output mix through native WASAPI loopback.",
 "s|Audio.CapturePcmFeeder|Audio_CapturePcmFeeder|Copies a native capture packet into Audio.CaptureQueue in bounded PCM16 blocks.",
 "s|Audio.CaptureQueue|Audio_CaptureQueue|Transfers timestamped PCM16 from a capture callback to a recorder in bounded memory.",
 "s|Audio.CaptureRecovery|Audio_CaptureRecovery|Coordinates capture-device loss and reopen attempts with a timestamped PCM queue.",
@@ -3379,16 +3594,19 @@ voice.<span class="SFct">destroy</span>()</span></div>
 "k|Audio.DriverKind.FAudio|Audio_DriverKind_FAudio|Uses the Linux FAudio/SDL audio backend and fails where it is unavailable.",
 "k|Audio.DriverKind.NoSound|Audio_DriverKind_NoSound|Preserves audio state and validation without producing sound.",
 "k|Audio.DriverKind.XAudio2|Audio_DriverKind_XAudio2|Uses the Windows XAudio2 backend and fails where it is unavailable.",
-"e|Audio.SoundFileEncoding|Audio_SoundFileEncoding|Describes the in-memory encoding of sound samples.",
+"e|Audio.SoundFileEncoding|Audio_SoundFileEncoding|Describes how a sound stores its samples or encoded packets.",
 "k|Audio.SoundFileEncoding.AacLc|Audio_SoundFileEncoding_AacLc|MPEG-4 AAC Low Complexity access units.",
 "k|Audio.SoundFileEncoding.Ac3|Audio_SoundFileEncoding_Ac3|Dolby Digital AC-3 sync frames.",
 "k|Audio.SoundFileEncoding.AdpcmIma|Audio_SoundFileEncoding_AdpcmIma|IMA ADPCM blocks of a WAVE file.",
 "k|Audio.SoundFileEncoding.AdpcmMs|Audio_SoundFileEncoding_AdpcmMs|Microsoft ADPCM blocks of a WAVE file.",
+"k|Audio.SoundFileEncoding.ALaw|Audio_SoundFileEncoding_ALaw|G.711 A-law, one companded byte per sample.",
 "k|Audio.SoundFileEncoding.Dts|Audio_SoundFileEncoding_Dts|DTS Coherent Acoustics Core frames.",
 "k|Audio.SoundFileEncoding.Eac3|Audio_SoundFileEncoding_Eac3|Dolby Digital Plus E-AC-3 sync frames.",
 "k|Audio.SoundFileEncoding.Flac|Audio_SoundFileEncoding_Flac|Free Lossless Audio Codec frames, raw or inside Ogg pages.",
 "k|Audio.SoundFileEncoding.Float32|Audio_SoundFileEncoding_Float32|Uncompressed 32-bit IEEE floating-point samples.",
+"k|Audio.SoundFileEncoding.Float64|Audio_SoundFileEncoding_Float64|IEEE 64-bit floating-point samples.",
 "k|Audio.SoundFileEncoding.Mp3|Audio_SoundFileEncoding_Mp3|MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.",
+"k|Audio.SoundFileEncoding.MuLaw|Audio_SoundFileEncoding_MuLaw|G.711 mu-law, one companded byte per sample.",
 "k|Audio.SoundFileEncoding.Opus|Audio_SoundFileEncoding_Opus|Opus packets, raw or inside Ogg pages.",
 "k|Audio.SoundFileEncoding.Pcm16|Audio_SoundFileEncoding_Pcm16|Signed, uncompressed 16-bit PCM.",
 "k|Audio.SoundFileEncoding.Pcm24|Audio_SoundFileEncoding_Pcm24|Signed, uncompressed 24-bit PCM.",
@@ -3463,6 +3681,20 @@ voice.<span class="SFct">destroy</span>()</span></div>
 "f|Audio.CaptureClockDrift.inputClockDriftPpm|Audio_CaptureClockDrift_inputClockDriftPpm|Returns the latest measured input-clock offset in parts per million.",
 "f|Audio.CaptureClockDrift.observe|Audio_CaptureClockDrift_observe|Observes the first sample of another continuous captured block.",
 "f|Audio.CaptureClockDrift.reset|Audio_CaptureClockDrift_reset|Clears the estimate and anchors a continuous source run at one sample timestamp.",
+"f|Audio.CaptureMicrophone.clockEstimateIsReady|Audio_CaptureMicrophone_clockEstimateIsReady|Returns whether the source clock has been measured against monotonic QPC time.",
+"f|Audio.CaptureMicrophone.close|Audio_CaptureMicrophone_close|Stops capture and releases native endpoint, event, and COM apartment resources.",
+"f|Audio.CaptureMicrophone.describeDefault|Audio_CaptureMicrophone_describeDefault|Inspects the current default endpoint's mix format before constructing a capture queue.",
+"f|Audio.CaptureMicrophone.inputClockDriftPpm|Audio_CaptureMicrophone_inputClockDriftPpm|Returns the last measured source-clock offset in parts per million.",
+"f|Audio.CaptureMicrophone.mixFormat|Audio_CaptureMicrophone_mixFormat|Returns the microphone's PCM source rate and mono/stereo channel count.",
+"f|Audio.CaptureMicrophone.openDefault|Audio_CaptureMicrophone_openDefault|Opens the current default input endpoint and starts event-driven capture.",
+"f|Audio.CaptureMicrophone.pump|Audio_CaptureMicrophone_pump|Waits for a capture event and drains every currently available source packet.",
+"f|Audio.CaptureOutputLoopback.clockEstimateIsReady|Audio_CaptureOutputLoopback_clockEstimateIsReady|Returns whether the render endpoint's sample clock has been measured against QPC time.",
+"f|Audio.CaptureOutputLoopback.close|Audio_CaptureOutputLoopback_close|Stops loopback and releases the endpoint, event, and COM apartment resources.",
+"f|Audio.CaptureOutputLoopback.describeDefault|Audio_CaptureOutputLoopback_describeDefault|Inspects the default system output mix before constructing its capture queue.",
+"f|Audio.CaptureOutputLoopback.inputClockDriftPpm|Audio_CaptureOutputLoopback_inputClockDriftPpm|Returns the latest measured render-clock offset in parts per million.",
+"f|Audio.CaptureOutputLoopback.mixFormat|Audio_CaptureOutputLoopback_mixFormat|Returns the system output mix format read when the endpoint opened.",
+"f|Audio.CaptureOutputLoopback.openDefault|Audio_CaptureOutputLoopback_openDefault|Starts event-driven loopback capture on the current default render endpoint.",
+"f|Audio.CaptureOutputLoopback.pump|Audio_CaptureOutputLoopback_pump|Waits up to timeoutMs for output packets and copies all available data to the queue.",
 "f|Audio.CapturePcmFeeder.create|Audio_CapturePcmFeeder_create|Creates an adapter for a timestamped capture queue.",
 "f|Audio.CapturePcmFeeder.pushFloat32|Audio_CapturePcmFeeder_pushFloat32|Submits one interleaved 32-bit floating-point source packet.",
 "f|Audio.CapturePcmFeeder.pushPcm16|Audio_CapturePcmFeeder_pushPcm16|Submits one interleaved signed 16-bit source packet.",
@@ -3530,6 +3762,8 @@ voice.<span class="SFct">destroy</span>()</span></div>
 "f|Audio.Aac.SilenceEncoder.sampleRateHz|Audio_Aac_SilenceEncoder_sampleRateHz|Returns this source's sample rate in frames per second.",
 "f|Audio.Aac.StreamEncoder.channelCount|Audio_Aac_StreamEncoder_channelCount|Returns the number of PCM channels accepted by push.",
 "f|Audio.Aac.StreamEncoder.create|Audio_Aac_StreamEncoder_create|Creates a bounded AAC stream encoder with the selected spectral bandwidth.",
+"f|Audio.Aac.StreamEncoder.createAdaptive|Audio_Aac_StreamEncoder_createAdaptive|Creates an AAC stream that switches to short windows around detected attacks.",
+"f|Audio.Aac.StreamEncoder.createRateLimited|Audio_Aac_StreamEncoder_createRateLimited|Creates an AAC encoder with a bounded payload rate across coded audio.",
 "f|Audio.Aac.StreamEncoder.decoderConfig|Audio_Aac_StreamEncoder_decoderConfig|Returns the AAC-LC AudioSpecificConfig to place in a container track.",
 "f|Audio.Aac.StreamEncoder.encoderDelayFrames|Audio_Aac_StreamEncoder_encoderDelayFrames|Returns the AAC priming delay, which a container or playback timeline must remove.",
 "f|Audio.Aac.StreamEncoder.finish|Audio_Aac_StreamEncoder_finish|Emits any padded final packet and one transform drain packet, one packet per call.",

@@ -714,15 +714,15 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(PagedStore_ReadersKeepReferencesAcrossPageGrowth)
 {
-    constexpr uint32_t                 pageCount = 256;
-    constexpr uint32_t                 pageSize = PagedStore::K_DEFAULT_PAGE_SIZE;
-    PagedStore                         store(pageSize);
-    std::array<Ref, pageCount>         refs{};
+    constexpr uint32_t                      pageCount = 256;
+    constexpr uint32_t                      pageSize  = PagedStore::K_DEFAULT_PAGE_SIZE;
+    PagedStore                              store(pageSize);
+    std::array<Ref, pageCount>              refs{};
     std::array<const std::byte*, pageCount> addresses{};
-    std::atomic<uint32_t>              published{0};
-    std::atomic<bool>                  done{false};
-    std::atomic<bool>                  failed{false};
-    std::latch                         ready(2);
+    std::atomic<uint32_t>                   published{0};
+    std::atomic<bool>                       done{false};
+    std::atomic<bool>                       failed{false};
+    std::latch                              ready(2);
 
     auto readPages = [&] {
         ready.count_down();
@@ -754,11 +754,11 @@ SWC_TEST_BEGIN(PagedStore_ReadersKeepReferencesAcrossPageGrowth)
     ready.wait();
     for (uint32_t index = 0; index < pageCount; ++index)
     {
-        const auto [bytes, ref]      = store.reserveSpan(pageSize);
-        store.at<uint32_t>(ref)      = index;
+        const auto [bytes, ref]                               = store.reserveSpan(pageSize);
+        store.at<uint32_t>(ref)                               = index;
         store.at<uint32_t>(ref + pageSize - sizeof(uint32_t)) = ~index;
-        refs[index]                  = ref;
-        addresses[index]             = bytes.data();
+        refs[index]                                           = ref;
+        addresses[index]                                      = bytes.data();
         published.store(index + 1, std::memory_order_release);
     }
     done.store(true, std::memory_order_release);

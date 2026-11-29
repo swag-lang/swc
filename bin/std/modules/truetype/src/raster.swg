@@ -267,10 +267,13 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
     if safeSlot.outline.pointCount <= 0
     {
-        if allowEmbeddedBitmap and not faceData.embeddedBitmapTables.disabled and faceData.outlineSource == .Glyf
+        if allowEmbeddedBitmap and
+           not faceData.embeddedBitmapTables.disabled and
+           faceData.outlineSource == .Glyf
         {
             renderEmbeddedBitmap(faceData, safeSlot)
         }
+
         return
     }
 

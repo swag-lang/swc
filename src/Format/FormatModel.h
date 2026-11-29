@@ -186,8 +186,8 @@ public:
     std::vector<FormatPiece>&       pieces() { return pieces_; }
     const std::vector<FormatPiece>& pieces() const { return pieces_; }
 
-    std::vector<FormatBlock>&            blocks() { return blocks_; }
-    const std::vector<FormatBlock>&      blocks() const { return blocks_; }
+    std::vector<FormatBlock>&       blocks() { return blocks_; }
+    const std::vector<FormatBlock>& blocks() const { return blocks_; }
 
     std::vector<FormatBinaryExpression>&       logicalExpressions() { return logicalExpressions_; }
     const std::vector<FormatBinaryExpression>& logicalExpressions() const { return logicalExpressions_; }

@@ -504,7 +504,7 @@ namespace
     // Detached copies reuse the completed source function; first entry declares
     // a new function symbol and installs its body frame.
     template<typename T>
-    const SymbolFunction* enterFunctionExpr(Sema& sema, const T& node, std::string_view namePrefix)
+    const SymbolFunction* declareFunctionExpr(Sema& sema, const T& node, std::string_view namePrefix)
     {
         const SymbolFunction* inherited = sema.enteringState() ? inheritedFunctionExprSymbol(sema) : nullptr;
         if (inherited)
@@ -531,10 +531,20 @@ namespace
             SemaHelpers::addCurrentFunctionCallDependency(sema, sym);
         }
 
+        return inherited;
+    }
+
+    template<typename T>
+    const SymbolFunction* enterFunctionExpr(Sema& sema, const T& node, std::string_view namePrefix)
+    {
+        const SymbolFunction* inherited = declareFunctionExpr(sema, node, namePrefix);
+        if (inherited)
+            return inherited;
+
         auto& sym = sema.curViewSymbol().sym()->cast<SymbolFunction>();
         pushFunctionBodyFrame(sema, sema.frame(), sym);
 
-        return inherited;
+        return nullptr;
     }
 }
 
@@ -708,7 +718,8 @@ Result AstFunctionExpr::semaPreNode(Sema& sema) const
 
 Result AstClosureExpr::semaPreNode(Sema& sema) const
 {
-    enterFunctionExpr(sema, *this, "__closure");
+    // Analyze captures in the enclosing scope first so shorthand `.member` uses its outer receiver.
+    declareFunctionExpr(sema, *this, "__closure");
     return Result::Continue;
 }
 
@@ -1458,7 +1469,10 @@ namespace
                     sourceVar = &sourceSym->cast<SymbolVariable>();
 
                 typeRef = sema.viewType(captureArg.nodeIdentifierRef).typeRef();
-                SWC_ASSERT(typeRef.isValid());
+                if (!typeRef.isValid() && sourceVar)
+                    typeRef = sourceVar->typeRef();
+                if (!typeRef.isValid())
+                    return SemaError::raise(sema, DiagnosticId::sema_err_closure_capture_invalid, captureArg.nodeIdentifierRef);
             }
             else
             {
@@ -1796,6 +1810,7 @@ Result AstClosureExpr::semaPreNodeChild(Sema& sema, const AstNodeRef& childRef) 
     if (childRef != nodeBodyRef)
         return Result::Continue;
 
+    pushFunctionBodyFrame(sema, sema.frame(), sym);
     SWC_RESULT(prepareFunctionExprSignature(sema, *this, sym));
     SWC_RESULT(buildClosureCaptureSymbols(sema, *this, sym));
 

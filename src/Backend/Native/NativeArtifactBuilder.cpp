@@ -859,8 +859,8 @@ Result NativeArtifactBuilder::partitionObjects() const
     // Give the executable the same granularity so its type graph can share them.
     const CompilerInstance& compiler   = builder_->compiler();
     const bool              splitRData = compiler.cmdLine().targetOs == Runtime::TargetOs::Linux &&
-                                        compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
-                                        !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
+                            compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
+                            !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
     const auto objectCount = numJobs + (splitRData ? static_cast<uint32_t>(builder_->rdataAllocations.size()) : 0);
     builder_->objectDescriptions.resize(objectCount);
 
@@ -875,11 +875,11 @@ Result NativeArtifactBuilder::partitionObjects() const
     const size_t extraFunctions     = functionCount % numJobs;
     for (uint32_t i = 0; i < numJobs; ++i)
     {
-        builder_->objectDescriptions[i].index                 = i;
-        builder_->objectDescriptions[i].includeData           = i == 0;
+        builder_->objectDescriptions[i].index                = i;
+        builder_->objectDescriptions[i].includeData          = i == 0;
         builder_->objectDescriptions[i].includeMergedRData   = i == 0 && !splitRData;
         builder_->objectDescriptions[i].splitRDataReferences = splitRData;
-        builder_->objectDescriptions[i].objPath               = std::move(paths.objectPaths[i]);
+        builder_->objectDescriptions[i].objPath              = std::move(paths.objectPaths[i]);
         builder_->objectDescriptions[i].functions.reserve(functionsPerObject + (i < extraFunctions ? 1 : 0));
     }
 

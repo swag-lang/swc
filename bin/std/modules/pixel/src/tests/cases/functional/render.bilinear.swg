@@ -124,7 +124,7 @@ func blend(first, second: Color, weight: u32)->Color
     let b = cast(Math.Simd.U8x16, B)
     for weight in 65_537_u32
     {
-        let packed = Math.Simd.splat(cast #bit(s16, cast(u16, weight)))
+        let packed = Math.Simd.splat(cast #bit(s16, cast(u16, weight & 0xFFFF)))
         let result = RenderCpu.lerpBgra8x4(a, b, packed, weight >= 32768)
         for channel in 16
         {

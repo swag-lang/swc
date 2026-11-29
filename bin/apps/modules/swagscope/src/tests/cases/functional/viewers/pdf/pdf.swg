@@ -562,7 +562,8 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
         window.applyLayout()
         window.toggleInformation()
 
-        let view     = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
+        let view = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
+        completeViewerBackgroundLoad(&host, &view.load)
         var attempts = 0
         while not view.pdfView.textCoverage().complete and attempts < 5_000
         {

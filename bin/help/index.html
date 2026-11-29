@@ -55,7 +55,7 @@
 
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">buildMask</span>(bitCount: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span>
 {
-    <span class="SLgc">return</span> (<span class="SNum">1</span>'<span class="STpe">u32</span> &lt;&lt; bitCount) - <span class="SNum">1</span>
+    <span class="SLgc">return</span> (<span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; bitCount) - <span class="SNum">1</span>
 }
 
 <span class="SKwd">const</span> <span class="SCst">LowByteMask</span> = <span class="SFct">#run</span> <span class="SFct">buildMask</span>(<span class="SNum">8</span>)
@@ -106,7 +106,7 @@
 </div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1180</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1181</div>
 </footer>
 </section>
 </main>

@@ -40,17 +40,17 @@ impl Reader
         }
 
         if try result.source.readLittleEndian!
-        {
+            {
             u64
-        }() != Magic
+            }() != Magic
         {
             fail Errors.InvalidFormatError{}
         }
 
         if try result.source.readLittleEndian!
-        {
+            {
             u32
-        }() != Version
+            }() != Version
         {
             fail Errors.InvalidFormatError{}
         }
@@ -180,9 +180,9 @@ impl Reader
     {
         try .source.seek(.entryAt(record).offset)
         if try .source.readLittleEndian!
-        {
+            {
             u32
-        }() != RecordTag
+            }() != RecordTag
         {
             fail Errors.InvalidFormatError{}
         }
@@ -239,9 +239,9 @@ impl Reader
         let indexOffset = try .source.readLittleEndian!{u64}()
         let endTime     = try .source.readLittleEndian!{u64}()
         if try .source.readLittleEndian!
-        {
+            {
             u64
-        }() != EndMagic
+            }() != EndMagic
         {
             return false
         }
@@ -253,9 +253,9 @@ impl Reader
 
         try .source.seek(indexOffset)
         if try .source.readLittleEndian!
-        {
+            {
             u32
-        }() != IndexTag
+            }() != IndexTag
         {
             return false
         }
@@ -288,9 +288,9 @@ impl Reader
         {
             try .source.seek(offset)
             if try .source.readLittleEndian!
-            {
+                {
                 u32
-            }() != RecordTag
+                }() != RecordTag
             {
                 break
             }

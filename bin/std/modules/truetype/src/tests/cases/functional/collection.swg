@@ -124,17 +124,19 @@ using Swag, Core
         task.submit(func|source = &source, ready = &ready, index|()->bool
         {
             discard Atomic.add(ready, 1)
-            while Atomic.get(ready) != 2 {
+            while Atomic.get(ready) != 2
+            {
                 Threading.Thread.yield()
-
             }
+
             for 4
             {
                 let face = expect source.loadFace(cast(u32, index))
                 defer face.destroy()
                 expect face.setPixelSize(0, 20)
                 expect face.loadChar('A', .Render)
-                if face.isBold() != (index == 1) or not face.glyph.bitmap.rows {
+                if face.isBold() != (index == 1) or not face.glyph.bitmap.rows
+                {
                     return false
                 }
             }
@@ -144,7 +146,8 @@ using Swag, Core
                     executor: &workers[index])
     }
 
-    for &task in tasks {
+    for &task in tasks
+    {
         Swag.require(expect task.take())
     }
 }
@@ -187,7 +190,8 @@ using Swag, Core
         expect face.loadChar('A', .Render)
         Swag.require(face.glyph.advance.x == expected.glyph.advance.x)
         Swag.require(face.glyph.bitmap.rows == expected.glyph.bitmap.rows and face.glyph.bitmap.rows > 0)
-        for row in face.glyph.bitmap.rows {
+        for row in face.glyph.bitmap.rows
+        {
             Swag.require(Slice.equals(expect face.glyph.bitmap.row(row), expect expected.glyph.bitmap.row(row)))
         }
     }
@@ -221,10 +225,11 @@ using Swag, Core
     expect face.loadChar('A', .Render)
     Swag.require(face.glyph.advance.x == original.glyph.advance.x)
     Swag.require(face.glyph.bitmap.rows == original.glyph.bitmap.rows and face.glyph.bitmap.rows > 0)
-    for row in face.glyph.bitmap.rows {
+    for row in face.glyph.bitmap.rows
+    {
         Swag.require(Slice.equals(expect face.glyph.bitmap.row(row), expect original.glyph.bitmap.row(row)))
-
     }
+
     writeBigU32(&bytes, record + 12, cast(u32, MinFontCompactionSize + 1))
     discard expect File.writeAllBytes(path, bytes.toSlice())
     var invalidFile:   Swag.Error

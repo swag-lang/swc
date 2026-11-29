@@ -930,9 +930,9 @@ SWC_TEST_BEGIN(EncodeX64_XGetBvTracksImplicitRegisters)
     MicroBuilder builder(ctx);
     builder.emitXGetBv();
 
-    X64Encoder encoder(ctx);
-    const auto* inst = builder.instructions().ptr(builder.instructions().lastInstructionRef());
-    const auto useDef = inst->collectUseDef(builder.operands(), &encoder);
+    X64Encoder  encoder(ctx);
+    const auto* inst   = builder.instructions().ptr(builder.instructions().lastInstructionRef());
+    const auto  useDef = inst->collectUseDef(builder.operands(), &encoder);
     if (useDef.uses.size() != 1 || useDef.uses[0] != RCX ||
         useDef.defs.size() != 2 ||
         std::ranges::find(useDef.defs, RAX) == useDef.defs.end() ||

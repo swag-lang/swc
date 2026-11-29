@@ -536,14 +536,14 @@ const std::byte* DataSegment::findLargeBlockPtr(const Ref ref, const uint32_t si
     // Published bytes keep their addresses for the lifetime of the segment. Cache
     // only the range already allocated so a growing block is looked up on demand.
     thread_local std::array<CachedBlock, 256> cache;
-    const uint64_t                          key    = (id_ << 32) | (ref / PagedStore::K_DEFAULT_PAGE_SIZE);
-    CachedBlock&                            cached = cache[FlatTable::slotIndex(key, cache.size() - 1)];
-    const uint64_t                          end    = static_cast<uint64_t>(ref) + size;
+    const uint64_t                            key    = (id_ << 32) | (ref / PagedStore::K_DEFAULT_PAGE_SIZE);
+    CachedBlock&                              cached = cache[FlatTable::slotIndex(key, cache.size() - 1)];
+    const uint64_t                            end    = static_cast<uint64_t>(ref) + size;
     if (cached.segmentId == id_ && ref >= cached.offset && end <= static_cast<uint64_t>(cached.offset) + cached.size)
         return cached.storage + (ref - cached.offset);
 
     const std::shared_lock lock(mutex_);
-    const auto             it    = std::ranges::upper_bound(largeBlocks_, ref, {}, &LargeBlock::offset);
+    const auto             it = std::ranges::upper_bound(largeBlocks_, ref, {}, &LargeBlock::offset);
     SWC_ASSERT(it != largeBlocks_.begin());
     const LargeBlock& block = *std::prev(it);
     SWC_ASSERT(end <= static_cast<uint64_t>(block.offset) + block.size);
@@ -586,9 +586,12 @@ void DataSegment::rebuildRelocationsByOffsetLocked() const
 void DataSegment::recordRelocationIndexLocked(uint32_t index)
 {
     SWC_ASSERT(index + 1 == relocations_.size());
-    relocationVersion_.fetch_add(1, std::memory_order_release);
-
     const RelocationIndexEntry entry{.offset = relocations_[index].offset, .index = index};
+    const uint32_t             region = entry.offset / K_RELOCATION_REGION_SIZE;
+    // The relocation lock serializes writers to both counters.
+    const uint64_t version = relocationVersion_.load(std::memory_order_relaxed) + 1;
+    relocationRegionVersions_[region % K_RELOCATION_REGION_COUNT].store(version, std::memory_order_release);
+    relocationVersion_.store(version, std::memory_order_release);
 
     // Common case: relocations arrive in non-decreasing offset order (bump allocation), so the new one
     // simply extends the sorted index in O(1).

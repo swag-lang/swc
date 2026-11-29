@@ -50,7 +50,7 @@ func fillText(buffer: [..] u8)
     fillText(bytes.toSlice()[45000 until 51000])
 
     let original = bytes
-    let end = bytes.count
+    let end      = bytes.count
     var deflater: Compress.Deflate
     deflater.init(.Default)
     expect deflater.compress(&bytes, bytes.toSlice()[7 until end - 3])
@@ -81,7 +81,7 @@ func fillText(buffer: [..] u8)
         let start = output.count
         output.reserve(start + size)
         let capacity = output.capacity
-        let source = output.storage() + start
+        let source   = output.storage() + start
         Memory.copy(source, original.storage(), size)
 
         var deflater: Compress.Deflate
@@ -94,7 +94,7 @@ func fillText(buffer: [..] u8)
         }
 
         var inflater: Compress.Inflate
-        var decoded: Array!{u8}
+        var decoded:  Array!{u8}
         expect inflater.decompress(&decoded, output.toSlice()[start to])
         Swag.require(Slice.equals(decoded.toSlice(), original.toSlice()))
 
@@ -131,6 +131,7 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, s
         {
             data[index] = value
         }
+
         for level in [Compress.Deflate.CompressionLevel.BestSpeed, .Default, .BestCompression]
         {
             Swag.require(roundTrip(data.toSlice(), level, .Default))
@@ -218,7 +219,7 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, s
         Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
 
         var inflater: Compress.Inflate
-        var decoded: Array!{u8}
+        var decoded:  Array!{u8}
         expect inflater.decompress(&decoded, actual.toSlice())
         Swag.require(Slice.equals(decoded.toSlice(), source))
     }

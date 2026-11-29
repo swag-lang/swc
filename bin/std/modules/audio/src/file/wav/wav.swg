@@ -376,10 +376,10 @@ private func readLayout(stream: *File.FileStream)->Layout fail
 
     var result: #returntype
     var stage:  Stage = FindRiff
-    let fileBytes = try stream.size()
-    var riffEnd   = fileBytes
-    var nextOffset = 0_u64
-    var streamOffset = 0_u64
+    let fileBytes     = try stream.size()
+    var riffEnd       = fileBytes
+    var nextOffset    = 0_u64
+    var streamOffset  = 0_u64
 
     for
     {
@@ -405,7 +405,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
             fail InvalidFormatError{"invalid wav"}
         }
 
-        let header = try decodeChunkHeader(rawHeader)
+        let header        = try decodeChunkHeader(rawHeader)
         let payloadOffset = nextOffset + rawHeader.count
         streamOffset = payloadOffset
         if stage == .FindRiff and header.chunkID == .SND_WAV_FOURCC_RIFF
@@ -426,10 +426,10 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 fail InvalidFormatError{"not a wav"}
             }
 
-            riffEnd = payloadOffset + cast(u64, header.chunkSize)
+            riffEnd      = payloadOffset + cast(u64, header.chunkSize)
             streamOffset += #sizeof(fileType)
-            nextOffset = streamOffset
-            stage = .FindFmt
+            nextOffset   = streamOffset
+            stage        = .FindFmt
             continue
         }
 
@@ -459,8 +459,8 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 }
 
                 result.format = try parseFormat(bytes.toSlice())
-                streamOffset += header.chunkSize
-                stage = .FindData
+                streamOffset  += header.chunkSize
+                stage         = .FindData
             }
 
         case .SND_WAV_FOURCC_fact:
@@ -473,7 +473,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 }
 
                 result.factFrames = try decodeFactFrameCount(rawFrameCount)
-                streamOffset += rawFrameCount.count
+                streamOffset      += rawFrameCount.count
             }
 
         case .SND_WAV_FOURCC_data:

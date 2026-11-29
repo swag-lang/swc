@@ -574,7 +574,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatBlanks_BeforeCommentBlockKeepsInlineBodyStart)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(ready: bool)\n"
         "{\n"
         "    if ready {\n"
@@ -585,7 +585,7 @@ SWC_TEST_BEGIN(FormatBlanks_BeforeCommentBlockKeepsInlineBodyStart)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(ready: bool)\n"
         "{\n"
         "    if ready {\n"

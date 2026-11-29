@@ -9,12 +9,12 @@
 
 using Core, Gui, Pixel, Core.Math
 
-var Palette:      [9] Color
+var Palette:         [9] Color
 var newDrop = true
 var counter = 0
-var currentColor: Color
-var drops:        Array!{*Drop}
-var lastPos:      Vector2
+var currentColor:    Color
+var drops:           Array!{*Drop}
+var lastPos:         Vector2
 late var g_HintFont: *Font
 
 #init

@@ -80,7 +80,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatAlign_AssignmentsBreakOnIndentation)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(index: s32)\n"
         "{\n"
         "    if index != 0 {\n"
@@ -91,7 +91,7 @@ SWC_TEST_BEGIN(FormatAlign_AssignmentsBreakOnIndentation)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(index: s32)\n"
         "{\n"
         "    if index != 0 {\n"
@@ -334,7 +334,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatAlign_TrailingCommentsBreakOnIndentation)
 {
     static constexpr std::string_view SOURCE =
-        
+
         "func foo(x: bool)\n"
         "{\n"
         "    if x {\n"
@@ -345,7 +345,7 @@ SWC_TEST_BEGIN(FormatAlign_TrailingCommentsBreakOnIndentation)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        
+
         "func foo(x: bool)\n"
         "{\n"
         "    if x {\n"

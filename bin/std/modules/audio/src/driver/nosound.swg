@@ -48,8 +48,9 @@ impl Voice
         switch file.encoding
         {
         case .AacLc, .ALaw, .MuLaw, .Float64: voice.requestedEncoding = .Pcm16
-        default:                  voice.requestedEncoding = file.encoding
+        default: voice.requestedEncoding = file.encoding
         }
+
         if not voice.handle
         {
             fail BadParameterError{"cannot create no-sound voice"}

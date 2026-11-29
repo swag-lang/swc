@@ -226,10 +226,10 @@ private struct Imdct
 }
 
 private var g_MonoWindow: [SamplesPerBlock] f64
-private var g_LongCos:  [128] f64
-private var g_LongSin:  [128] f64
-private var g_ShortCos: [64] f64
-private var g_ShortSin: [64] f64
+private var g_LongCos:    [128] f64
+private var g_LongSin:    [128] f64
+private var g_ShortCos:   [64] f64
+private var g_ShortSin:   [64] f64
 
 // The 64- and 128-point transforms share all FFT stages up through length 64.
 private var g_FftReverse:     [128] u8
@@ -470,9 +470,11 @@ private func imdctLong(coefficients: const [*] f64, output: [*] s16, stride: u32
         delay[highOdd]  = -highReal * WINDOW[lowEven]
     }
 }
+
 private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: [*] f64)
 {
     var real, imaginary: [128] f64
+
     // Rotate two bins together, then place their first butterflies in FFT order.
     const Even = cast(Simd.U64x2, [0_u64, 2])
     const Odd  = cast(Simd.U64x2, [1_u64, 3])
@@ -509,10 +511,10 @@ private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: 
     for pair in 64
     {
         let bin = 2 * pair
-        let r = Simd.load(&real[bin])
-        let i = Simd.load(&imaginary[bin])
-        let c = Simd.load(&g_LongCos[bin])
-        let s = Simd.load(&g_LongSin[bin])
+        let r   = Simd.load(&real[bin])
+        let i   = Simd.load(&imaginary[bin])
+        let c   = Simd.load(&g_LongCos[bin])
+        let s   = Simd.load(&g_LongSin[bin])
         Simd.store(&real[bin], r * c - i * s)
         Simd.store(&imaginary[bin], i * c + r * s)
     }
@@ -1114,7 +1116,25 @@ private const PreparedMantissaAddress: [64] u32 = #run
 private func psychoacousticMask(psd, excitation, knee, hearingThreshold: s32)->s32
     => Math.max(excitation + (Math.max(knee - psd, 0) >> 2), hearingThreshold)
 
-private func bitAllocation(fscod: u32, start, end: s32, exponents: const [*] s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: const *DeltaAllocation?, result: [*] s32, gains: [*] f64) fail
+// Legacy AC-3 bitstream identifiers 9 and 10 divide the sample rate by two and four.
+private const AllocationHearingThresholds: [9, 50] s32 = #run
+{
+    var result: [9, 50] s32
+    for shift in 3
+    {
+        for rate in 3
+        {
+            for band in 50
+            {
+                result[3 * shift + rate, band] = HTH[rate, band >> shift]
+            }
+        }
+    }
+
+    return result
+}
+
+private func bitAllocation(rateIndex: u32, start, end: s32, exponents: const [*] s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: const *DeltaAllocation?, result: [*] s32, gains: [*] f64) fail
 {
     if start < 0 or end <= start or end > 253
     {
@@ -1137,10 +1157,10 @@ private func bitAllocation(fscod: u32, start, end: s32, exponents: const [*] s32
     {
         let last = Math.min(BNDTAB[band] + BNDSZ[band], end) - start
         var sum  = 3072 - (exponents[index] << 7)
-        index   += 1
+        index += 1
         while index < last
         {
-            sum    = logarithmicAdd(sum, 3072 - (exponents[index] << 7))
+            sum   = logarithmicAdd(sum, 3072 - (exponents[index] << 7))
             index += 1
         }
 
@@ -1153,9 +1173,9 @@ private func bitAllocation(fscod: u32, start, end: s32, exponents: const [*] s32
     if not bandStart
     {
         lowComp = lowCompensation(lowComp, bandPsd[0], bandPsd[1], 0)
-        mask[0] = psychoacousticMask(bandPsd[0], bandPsd[0] - fastGain - lowComp, dbKnee, HTH[fscod, 0])
+        mask[0] = psychoacousticMask(bandPsd[0], bandPsd[0] - fastGain - lowComp, dbKnee, AllocationHearingThresholds[rateIndex, 0])
         lowComp = lowCompensation(lowComp, bandPsd[1], bandPsd[2], 1)
-        mask[1] = psychoacousticMask(bandPsd[1], bandPsd[1] - fastGain - lowComp, dbKnee, HTH[fscod, 1])
+        mask[1] = psychoacousticMask(bandPsd[1], bandPsd[1] - fastGain - lowComp, dbKnee, AllocationHearingThresholds[rateIndex, 1])
         begin   = 7
         var current = 2_s32
         while current < 7
@@ -1167,7 +1187,7 @@ private func bitAllocation(fscod: u32, start, end: s32, exponents: const [*] s32
 
             currentFastLeak = bandPsd[current] - fastGain
             currentSlowLeak = bandPsd[current] - slowGain
-            mask[current]   = psychoacousticMask(bandPsd[current], currentFastLeak - lowComp, dbKnee, HTH[fscod, current])
+            mask[current]   = psychoacousticMask(bandPsd[current], currentFastLeak - lowComp, dbKnee, AllocationHearingThresholds[rateIndex, current])
             if (bandEnd != 7 or current != 6) and bandPsd[current] <= bandPsd[current + 1]
             {
                 begin = current + 1
@@ -1187,7 +1207,7 @@ private func bitAllocation(fscod: u32, start, end: s32, exponents: const [*] s32
 
             currentFastLeak = Math.max(currentFastLeak - fastDecay, bandPsd[current] - fastGain)
             currentSlowLeak = Math.max(currentSlowLeak - slowDecay, bandPsd[current] - slowGain)
-            mask[current]   = psychoacousticMask(bandPsd[current], Math.max(currentFastLeak - lowComp, currentSlowLeak), dbKnee, HTH[fscod, current])
+            mask[current]   = psychoacousticMask(bandPsd[current], Math.max(currentFastLeak - lowComp, currentSlowLeak), dbKnee, AllocationHearingThresholds[rateIndex, current])
             current         += 1
         }
 
@@ -1199,7 +1219,7 @@ private func bitAllocation(fscod: u32, start, end: s32, exponents: const [*] s32
     {
         currentFastLeak = Math.max(currentFastLeak - fastDecay, bandPsd[current] - fastGain)
         currentSlowLeak = Math.max(currentSlowLeak - slowDecay, bandPsd[current] - slowGain)
-        mask[current]   = psychoacousticMask(bandPsd[current], Math.max(currentFastLeak, currentSlowLeak), dbKnee, HTH[fscod, current])
+        mask[current]   = psychoacousticMask(bandPsd[current], Math.max(currentFastLeak, currentSlowLeak), dbKnee, AllocationHearingThresholds[rateIndex, current])
         current         += 1
     }
 

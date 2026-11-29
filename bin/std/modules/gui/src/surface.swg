@@ -609,10 +609,11 @@ impl Surface
         .setPosition(pos)
     }
 
-    // Moves the surface inside the closest monitor's bounds.
+    // Moves the selected surface edges inside the closest monitor's bounds.
     //
     // `topLeft` and `bottomRight` select which corners are constrained. `margin` keeps the
-    // selected edges that many physical pixels away from the monitor boundary.
+    // selected edges that many physical pixels away from the monitor boundary. If both corners
+    // are selected and the surface is too large, the top left takes priority.
     mtd constrainPositionToScreen(topLeft = true, bottomRight = true, margin = 0_f32)
     {
         if .isMaximized or .isMinimized
@@ -622,7 +623,18 @@ impl Surface
 
         // The surface position and the constraint work in physical desktop pixels.
         let monitor = Env.monitorForPoint(Math.Point{.position.x, .position.y})
-        var np      = .position
+        if monitor.physicalBounds.width <= 0 or monitor.physicalBounds.height <= 0
+        {
+            return
+        }
+
+        var np = .position
+
+        if bottomRight
+        {
+            np.x = Math.min(np.x, monitor.physicalBounds.right() - margin - .position.width)
+            np.y = Math.min(np.y, monitor.physicalBounds.bottom() - margin - .position.height)
+        }
 
         if topLeft
         {
@@ -630,12 +642,6 @@ impl Surface
             np.x = Math.min(np.x, monitor.physicalBounds.right() - margin)
             np.y = Math.max(np.y, monitor.physicalBounds.y + margin)
             np.y = Math.min(np.y, monitor.physicalBounds.bottom() - margin)
-        }
-
-        if bottomRight
-        {
-            np.x = Math.min(np.x, monitor.physicalBounds.right() - margin - .position.width)
-            np.y = Math.min(np.y, monitor.physicalBounds.bottom() - margin - .position.height)
         }
 
         .setPosition(np)

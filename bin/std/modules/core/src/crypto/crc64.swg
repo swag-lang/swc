@@ -338,13 +338,13 @@ private impl Crc64
             var consumed      = 256_u64
             while consumed < offset
             {
-                let groups = Swag.min((offset - consumed) / 256, PrepareGroups)
-                var source   = bytes + consumed
+                let groups    = Swag.min((offset - consumed) / 256, PrepareGroups)
+                var source    = bytes + consumed
                 let sourceEnd = source + groups * 256
-                var target   = preparedWords
+                var target    = preparedWords
                 while source != sourceEnd
                 {
-                    Simd.store(target,     readFoldBlock!{false}(source))
+                    Simd.store(target, readFoldBlock!{false}(source))
                     Simd.store(target + 2, readFoldBlock!{false}(source + 16))
                     Simd.store(target + 4, readFoldBlock!{false}(source + 32))
                     Simd.store(target + 6, readFoldBlock!{false}(source + 48))

@@ -151,7 +151,7 @@ func makeTrianglePath()->LinePath
     var text: String
     scope
     {
-        let culture = Globalization.currentCulture()
+        let culture  = Globalization.currentCulture()
         let previous = culture.numberFormat
         defer culture.numberFormat = previous
         culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat

@@ -16,12 +16,12 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
 // OpenSSL ciphertext and tags for the short-message path and its first fallback.
 #test
 {
-    let key = rangeBytes(32, 0x53)
-    let nonce = rangeBytes(12, 0xA1)
+    let key       = rangeBytes(32, 0x53)
+    let nonce     = rangeBytes(12, 0xA1)
     let plaintext = rangeBytes(65, 0x31)
     const Associated = "short record"
-    const Lengths: [10] u64 = [1, 15, 16, 31, 32, 47, 48, 63, 64, 65]
-    const Ciphertext: [65] u8 = [
+    const Lengths:    [10] u64 = [1, 15, 16, 31, 32, 47, 48, 63, 64, 65]
+    const Ciphertext: [65] u8  = [
         0x90, 0xDB, 0xD7, 0xB5, 0xB9, 0x71, 0x02, 0xBB, 0xCD, 0xC0, 0x42, 0x95,
         0xB9, 0x34, 0x13, 0xE0, 0xD9, 0xBD, 0x35, 0x03, 0x6A, 0x70, 0xE2, 0xF4,
         0x1B, 0x17, 0x8D, 0x31, 0x4A, 0x0E, 0x5B, 0xEF, 0xD8, 0xA2, 0x91, 0x9C,
@@ -103,7 +103,7 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
 // With r = 1, the sum of these two blocks straddles 2^130 - 5.
 #test
 {
-    var key: [Crypto.Poly1305KeySize] u8
+    var key:  [Crypto.Poly1305KeySize] u8
     var data: [2 * Crypto.Poly1305BlockSize] u8
     key[0] = 1
     Swag.memset(data.buffer, 0xFF, data.count)
@@ -129,7 +129,7 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
 // OpenSSL tags around the four-stream Poly1305 cutoff and a preceding update.
 #test
 {
-    var key: [Crypto.Poly1305KeySize] u8
+    var key:  [Crypto.Poly1305KeySize] u8
     var data: [4097] u8
     Swag.memset(key.buffer, 0xFF, key.count)
     Swag.memset(data.buffer, 0xFF, data.count)
@@ -146,7 +146,7 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
     for length, index in Lengths
     {
         let message = data[until length]
-        let direct = expect Crypto.Poly1305.compute(key, message)
+        let direct  = expect Crypto.Poly1305.compute(key, message)
         Swag.require(Crypto.constantTimeEqual(direct, Tags[index]))
 
         var mac = expect Crypto.Poly1305.create(key)
@@ -159,12 +159,12 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
 // OpenSSL tags on both sides of the packed short-sealing boundaries.
 #test
 {
-    let key = rangeBytes(32, 0x53)
-    let nonce = rangeBytes(12, 0xB1)
+    let key    = rangeBytes(32, 0x53)
+    let nonce  = rangeBytes(12, 0xB1)
     let source = rangeBytes(193, 0x31)
-    const Associated = "packed short record"
+    const Associated       = "packed short record"
     const Lengths: [7] u64 = [63, 64, 65, 128, 129, 192, 193]
-    const Tags: [7] Crypto.Poly1305Tag = [
+    const Tags:    [7] Crypto.Poly1305Tag = [
         [0xA8, 0x76, 0x90, 0x52, 0xE6, 0x97, 0x45, 0x6B, 0x7E, 0x01, 0x31, 0xEA, 0x6C, 0xEE, 0xCB, 0xFD],
         [0xD4, 0x4C, 0xCB, 0x37, 0x79, 0x07, 0x1E, 0x66, 0x8B, 0xD3, 0xB2, 0x43, 0xB1, 0x61, 0x7A, 0x9F],
         [0x07, 0x53, 0x57, 0xB1, 0xE9, 0xA2, 0x17, 0x58, 0x8E, 0xD1, 0x1A, 0xCD, 0x3B, 0x9D, 0xD3, 0x41],
@@ -175,7 +175,7 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
 
     for length, index in Lengths
     {
-        let input = source.toSlice()[until length]
+        let input  = source.toSlice()[until length]
         var expected, storage: [193] u8
         var output = storage[until length]
         expect Crypto.chacha20Xor(key.toSlice(), nonce.toSlice(), input, expected[until length], 1)
@@ -364,7 +364,7 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
     Swag.memset(key.buffer, 0xFF, key.count)
     Swag.memset(data.buffer, 0xFF, data.count)
 
-    let lengths: [19] u64 = [127, 128, 129, 159, 160, 161, 255, 256, 319, 320, 321, 335, 336, 337, 351, 352, 353, 1023, 4097]
+    let lengths:  [19] u64 = [127, 128, 129, 159, 160, 161, 255, 256, 319, 320, 321, 335, 336, 337, 351, 352, 353, 1023, 4097]
     let expected: [19] Crypto.Poly1305Tag = [
         [0xFD, 0xAA, 0xCA, 0xF2, 0x15, 0x6C, 0x73, 0x08, 0xA7, 0xE5, 0x9C, 0x44, 0xF4, 0x80, 0x96, 0x8A],
         [0xF8, 0xAA, 0xA2, 0x24, 0x0C, 0x6C, 0x4B, 0x3A, 0x9D, 0xE5, 0x74, 0x76, 0xEA, 0x80, 0x6E, 0xB4],

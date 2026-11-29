@@ -271,9 +271,9 @@ struct FormatOptions
     // -----------------------------------------------------------------------
     // Bodies read as a pattern when their siblings share one shape. Each option
     // names a family of siblings; the grouping modes are the alignment ones.
-    FormatAlignMode     uniformGuardBodies    = FormatAlignMode::Preserve; // Align consecutive `if` blocks without `else`
-    FormatAlignMode     uniformClosureBodies  = FormatAlignMode::Preserve; // Give sibling closures one body layout: all on one line, or all expanded
-    FormatAlignMode     uniformFunctionBodies = FormatAlignMode::Preserve; // Put sibling single-statement functions on one line when some already are
+    FormatAlignMode uniformGuardBodies    = FormatAlignMode::Preserve; // Align consecutive `if` blocks without `else`
+    FormatAlignMode uniformClosureBodies  = FormatAlignMode::Preserve; // Give sibling closures one body layout: all on one line, or all expanded
+    FormatAlignMode uniformFunctionBodies = FormatAlignMode::Preserve; // Put sibling single-statement functions on one line when some already are
 
     // -----------------------------------------------------------------------
     // Statements

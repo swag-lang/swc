@@ -669,15 +669,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.139 — Reproduce the devmode failure in an inlined local function
 
-- Evidence: Windows devmode `painter.scanfill` crashes inside `addScanContour` when its local
-  `project` helper is marked `#[Swag.Inline]`; removing the attribute makes all eight tests pass.
-  Recomputing every local stack address in every inline context makes that test pass but breaks
-  `Format.toString("%", Guid128.random())` in the GUI consumer. Restricting recomputation to inline
-  local functions did not fix `painter.scanfill`. The broad codegen change is reverted and the
-  inline attribute remains removed while the storage owner and branch are traced.
-- Next: reproduce the guarded local-function case with `swc.dm` on Linux and add a minimal test,
-  then trace which storage address is first materialized in a branch. Fix the compiler narrowly
-  and keep regression coverage in `bin/unittests`.
-- Done when: the cause is fixed and covered by a compiler regression, or the evidence rules out a
-  compiler defect and explains the source-level failure.
+- Evidence: a runtime local first reached through an inline body was cached at an address created
+  in one branch, then reused in its sibling. `local_inline_branch_repro.swg` covers both branches;
+  its JIT and native runs pass with address caching disabled for inline bodies. The full campaigns
+  currently stop at a separate auto-inline semantic collision in Pixel's BC7 decoder (`colors` is
+  declared twice while `decodeBc7Block` is inlined).
+- Next: resolve the BC7 auto-inline symbol collision, then run `painter.scanfill` and the full
+  functional and unittest campaigns with the runtime-storage fix.
+- Done when: the minimal regression and `painter.scanfill` pass, followed by green full functional
+  and unittest campaigns.
 - Related: compiler.codegen.003, compiler.optimization.111.

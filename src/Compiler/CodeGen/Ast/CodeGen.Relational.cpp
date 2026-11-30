@@ -232,10 +232,10 @@ namespace
         if (!text.has_value() || text->size() > CodeGenCompareHelpers::K_MAX_INLINE_STRING_COMPARE_LENGTH || !stringReg.isValid())
             return false;
 
-        MicroBuilder& builder = codeGen.builder();
-        const MicroReg result = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef).reg;
-        const MicroReg length = codeGen.nextVirtualIntRegister();
-        const bool     equal  = tokId == TokenId::SymEqualEqual;
+        MicroBuilder&  builder = codeGen.builder();
+        const MicroReg result  = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef).reg;
+        const MicroReg length  = codeGen.nextVirtualIntRegister();
+        const bool     equal   = tokId == TokenId::SymEqualEqual;
 
         builder.emitLoadRegMem(length, stringReg, offsetof(Runtime::String, length), MicroOpBits::B64);
         if (text->empty())

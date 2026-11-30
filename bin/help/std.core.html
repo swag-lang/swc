@@ -19570,7 +19570,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Core_Crypto_AesKeyWrapIntegritySize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Crypto.AesKeyWrapIntegritySize</span> <a class="api-item-permalink" href="#Core_Crypto_AesKeyWrapIntegritySize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/aeskeywrap.swg#L8">src</a></div>
 <p>AES-KW and AES-KWP integrity check size in bytes.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AesKeyWrapIntegritySize</span> = <span class="SNum">8</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AesKeyWrapIntegritySize</span> = <span class="SNum">8_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Core_Crypto_AesMaxKeySize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Crypto.AesMaxKeySize</span> <a class="api-item-permalink" href="#Core_Crypto_AesMaxKeySize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/aes.swg#L11">src</a></div>
@@ -20419,7 +20419,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="api-item api-item-const"><span id="Core_Serialization_Write_TagBinVersion1" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Write.TagBinVersion1</span> <a class="api-item-permalink" href="#Core_Serialization_Write_TagBinVersion1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/serialization/write/tagbin.swg#L12">src</a></div>
 <p>Version mark written after the root signature.</p>
 <p>This is the only supported TagBin generation. It deliberately differs from every historical marker, so obsolete data stops at the header instead of being interpreted with another layout.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">TagBinVersion1</span> = <span class="SNum">0xFAFAFAFC</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">TagBinVersion1</span> = <span class="SNum">0xFAFAFAFC_</span><span class="STpe">u32</span></span></div>
 </section>
 <h3 id="functions">Functions</h3>
 <section class="api-symbol">
@@ -32834,7 +32834,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1181</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1182</div>
 </footer>
 </section>
 </main>

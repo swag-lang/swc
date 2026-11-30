@@ -30,7 +30,7 @@ func day5A()
     let dataPath = Path.combine(Path.directoryName(#file), "5.txt")
     var line     = expect File.readAllText(dataPath)
 
-    var idx = 0
+    var idx = 0_u64
     while idx < line.length - 1
     {
         while Latin1.isLower(line[idx]) != Latin1.isLower(line[idx + 1]) and

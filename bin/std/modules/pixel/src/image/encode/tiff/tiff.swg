@@ -120,7 +120,7 @@ private func encodeFileRows(image: Image, output: [*] u8, rowBytes: u64)
     let pixels = image.pixels.storage()
     for fileY in image.height
     {
-        let source      = pixels + cast(u64, image.height - fileY - 1) * image.rowStride
+        let source      = pixels + cast(u64, image.height - fileY - 1) * cast(u64, image.rowStride)
         let destination = output + cast(u64, fileY) * rowBytes
         switch image.pixelFormat
         {
@@ -143,7 +143,7 @@ private func encodePackBitsRows(output: *Array!{u8}, image: Image, rowBytes: u64
     let pixels = image.pixels.storage()
     for fileY in image.height
     {
-        let source = pixels + cast(u64, image.height - fileY - 1) * image.rowStride
+        let source = pixels + cast(u64, image.height - fileY - 1) * cast(u64, image.rowStride)
         if swizzled
         {
             let destination = converted.storage()

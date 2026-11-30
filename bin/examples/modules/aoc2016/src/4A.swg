@@ -45,7 +45,8 @@ func day4A()
             var valid = true
             for c in l[idx + 1 to idx + 5]
             {
-                var max, maxi = 0_u64
+                var max  = 0_s32
+                var maxi = 0_u64
                 for i in count.count where count[i] > max
                 {
                     max  = count[i]

@@ -62,7 +62,7 @@ func day10A()
         Slice.reverse(tmp.toSlice())
         for v, i in tmp
         {
-            arr[(cur + i) % 256] = v
+            arr[(cur + cast(s32, i)) % 256] = v
         }
 
         cur  = (cur + n + skip) % 256

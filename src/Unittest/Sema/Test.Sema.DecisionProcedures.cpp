@@ -711,7 +711,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(Sema_PromotionTableKeepsNumericPairs)
 {
-    TypeManager& typeMgr = ctx.typeMgr();
+    TypeManager&     typeMgr      = ctx.typeMgr();
     const std::array integerTypes = {typeMgr.typeS8(), typeMgr.typeS16(), typeMgr.typeS32(), typeMgr.typeS64(),
                                      typeMgr.typeU8(), typeMgr.typeU16(), typeMgr.typeU32(), typeMgr.typeU64()};
     struct TestCase
@@ -747,12 +747,12 @@ SWC_TEST_BEGIN(Sema_PromotionTableKeepsNumericPairs)
     {
         for (const TypeRef rhs : integerTypes)
         {
-            const TypeInfo& lhsType = typeMgr.get(lhs);
-            const TypeInfo& rhsType = typeMgr.get(rhs);
+            const TypeInfo& lhsType     = typeMgr.get(lhs);
+            const TypeInfo& rhsType     = typeMgr.get(rhs);
             const bool      lhsUnsigned = lhsType.isIntUnsigned();
             const bool      rhsUnsigned = rhsType.isIntUnsigned();
-            const uint32_t  lhsBits = lhsType.payloadIntBits();
-            const uint32_t  rhsBits = rhsType.payloadIntBits();
+            const uint32_t  lhsBits     = lhsType.payloadIntBits();
+            const uint32_t  rhsBits     = rhsType.payloadIntBits();
 
             TypeRef expected;
             if (lhsUnsigned == rhsUnsigned)
@@ -760,9 +760,11 @@ SWC_TEST_BEGIN(Sema_PromotionTableKeepsNumericPairs)
             else
             {
                 const uint32_t unsignedBits = lhsUnsigned ? lhsBits : rhsBits;
-                const uint32_t signedBits = lhsUnsigned ? rhsBits : lhsBits;
-                const uint32_t resultBits = signedBits > unsignedBits ? signedBits : unsignedBits < 16 ? 16 : unsignedBits < 32 ? 32 : 64;
-                expected = typeMgr.typeInt(resultBits, TypeInfo::Sign::Signed);
+                const uint32_t signedBits   = lhsUnsigned ? rhsBits : lhsBits;
+                const uint32_t resultBits   = signedBits > unsignedBits ? signedBits : unsignedBits < 16 ? 16
+                                                                                   : unsignedBits < 32   ? 32
+                                                                                                         : 64;
+                expected                    = typeMgr.typeInt(resultBits, TypeInfo::Sign::Signed);
             }
 
             const bool hasCommonType = !(lhsUnsigned != rhsUnsigned && std::max(lhsBits, rhsBits) == 64 &&

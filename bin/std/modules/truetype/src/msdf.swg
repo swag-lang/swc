@@ -1164,8 +1164,9 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
         return
     }
 
+    let samples = cast(u64, width) * cast(u64, rows)
     var channels: Array!{f32}
-    channels.resize(cast(u64, width) * rows * 4)
+    channels.resize(samples * 4)
 
     let scale = 127.0 / cast(f64, safeSpread)
 
@@ -1195,7 +1196,6 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
         left: left,
         top: top}
 
-    let samples = cast(u64, width) * cast(u64, rows)
     if rows >= 2 and samples >= MsdfParallelMinSamples and Swag.workerCount() > 1
     {
         parallel for |&ctx| py in rows
@@ -1219,10 +1219,9 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 
     let flip: f64 = vote < 0 ? -1 : 1
 
-    let count = cast(u64, width) * rows
-    faceData.bitmapPixels.resize(count * 4)
+    faceData.bitmapPixels.resize(samples * 4)
     var dst = faceData.bitmapPixels.storage()
-    for i in count
+    for i in samples
     {
         let src = i * 4
 
@@ -1235,7 +1234,7 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
         // It takes the true distance on all three channels instead, and becomes a plain
         // single-channel texel: msdfgen's own answer to a texel it cannot trust.
         var rgb: [3] f64
-        for c in 3
+        for c in 3_u64
         {
             rgb[c] = flip * cast(f64, channelsBuffer[src + c])
         }
@@ -1246,7 +1245,7 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
             rgb[0], rgb[1], rgb[2] = trueSd
         }
 
-        for c in 3
+        for c in 3_u64
         {
             let value = 128.0_f64 + rgb[c] * scale
             dst[src + c] = cast(u8, Math.max(0.0_f64, Math.min(255.0_f64, Math.round(value))))

@@ -1424,7 +1424,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
         let pixels = source.pixels.storage()
         for index in source.byteCount
         {
-            let rowOffset = index % source.rowStride
+            let rowOffset = index % cast(u64, source.rowStride)
             pixels[index] = rowOffset >= 123 and rowOffset < 260 ? 47 : cast(u8, ((index * 67 + index / 17) & 255))
         }
 

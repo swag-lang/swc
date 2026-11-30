@@ -31,7 +31,7 @@ impl LongVideoFixture
             let bar = (frame % 10) * 16
             for x in bar until bar + 16
             {
-                pixels[y * Width + x] = 0xFFE0E0E0
+                pixels[cast(u64, y) * Width + x] = 0xFFE0E0E0
             }
         }
 
@@ -42,7 +42,7 @@ impl LongVideoFixture
             {
                 for x in bit * 16 until (bit + 1) * 16
                 {
-                    pixels[y * Width + x] = color
+                    pixels[cast(u64, y) * Width + x] = color
                 }
             }
         }
@@ -54,7 +54,7 @@ impl LongVideoFixture
             {
                 for x in bit * 16 until (bit + 1) * 16
                 {
-                    pixels[y * Width + x] = color
+                    pixels[cast(u64, y) * Width + x] = color
                 }
             }
         }

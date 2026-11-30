@@ -310,7 +310,7 @@ private func(Index) writePaletteSpan(destination: [*] u8, source: const [*] Inde
         }
 
         let color = colors[key]
-        let pixel = destination + x * destinationBytes
+        let pixel = destination + x * cast(u64, destinationBytes)
         if destinationBytes == 4
         {
             cast([*] u32, pixel)[0] = color
@@ -451,7 +451,7 @@ private func writeSourceSpan(destination: [*] u8, source: const [*] u8, count: u
     }
 
     let step  = rightOrigin ? -destinationBytes : destinationBytes
-    let first = destination + (rightOrigin ? (count - 1) * destinationBytes : 0)
+    let first = destination + (rightOrigin ? (count - 1) * cast(u64, destinationBytes) : 0)
     for x in count
     {
         try writeSourcePixel(first + cast(s64, x) * step, header, palette, source + x * sourceBytes)
@@ -470,7 +470,7 @@ func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: cons
         for y in result.height
         {
             let dstY = header.descriptorByte & DESC_ORIGIN_TOP ? result.height - y - 1 : y
-            let dst  = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * result.rowStride
+            let dst  = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
             if rightOrigin
             {
                 if header.bitsPerPixel == 24
@@ -499,7 +499,7 @@ func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: cons
     for y in result.height
     {
         let dstY = header.descriptorByte & DESC_ORIGIN_TOP ? result.height - y - 1 : y
-        let dst  = output + cast(u64, dstY) * result.rowStride
+        let dst  = output + cast(u64, dstY) * cast(u64, result.rowStride)
         try writeSourceSpan(dst, p, header.width, header, palette, pixelBytes, result.bytesPerPixel, rightOrigin)
         p += sourceStride
     }
@@ -515,7 +515,7 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: cons
     let width       = cast(u64, result.width)
     let stride      = topOrigin ? -result.rowStride : result.rowStride
     let first       = topOrigin ? result.height - 1 : 0
-    var row         = result.pixels.storage() + cast(u64, first) * result.rowStride
+    var row         = result.pixels.storage() + cast(u64, first) * cast(u64, result.rowStride)
     var rowLeft     = width
     var decoded: [4] u8
     var index:   u64
@@ -673,7 +673,7 @@ internal impl IImageDecoder for Decoder
         }
 
         result.allocPixels()
-        let pixelCount = cast(u64, result.width) * result.height
+        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
         var colors: Array!{u32}
         if isMappedType(header.imageTypeCode) and pixelCount >= palette.count
         {

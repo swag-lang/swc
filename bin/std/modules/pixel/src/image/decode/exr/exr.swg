@@ -539,7 +539,7 @@ func writeMixedColorChunk(image: *Image, offsets: [4] u64, halfChannels: u8, sou
     for row in rowCount
     {
         let targetY = image.height - firstRow - row - 1
-        let target  = image.pixels.storage() + cast(u64, targetY) * image.rowStride
+        let target  = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
         let input   = source.buffer + cast(u64, row) * rowBytes
         if hasAlpha
         {
@@ -656,7 +656,7 @@ func writeGrayFloatChunk(image: *Image, source: const [..] u8, firstRow, rows: s
     for row in rows
     {
         let targetY = image.height - firstRow - row - 1
-        let target  = image.pixels.storage() + cast(u64, targetY) * image.rowStride
+        let target  = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
         let input   = source.buffer + cast(u64, row) * sourceBytes
         if not alphaBytes
         {
@@ -714,7 +714,7 @@ func writeGrayscaleChunk(image: *Image, channels: const [..] Channel, source: co
                 {
                     let input  = source.buffer + offset + cast(u64, x) * bytes
                     let value  = channel.pixelType == 1 ? halfToFloat(readU16(input)) : readF32(input)
-                    let target = image.pixels.storage() + cast(u64, targetY) * image.rowStride + cast(u64, x) * image.bytesPerPixel
+                    let target = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
                     var pixel  = readPixelValue(target, image.pixelFormat)
                     switch component
                     {

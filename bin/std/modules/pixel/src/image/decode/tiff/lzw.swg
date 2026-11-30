@@ -115,7 +115,7 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
     {
         for literal in LZW_CLEAR_CODE
         {
-            words[literal] = ShortLengthStep | literal
+            words[literal] = ShortLengthStep | cast(u64, literal)
         }
     }
 

@@ -629,7 +629,7 @@ impl Decoder
     mtd expand8(width, height: u32, output: [*] u8, rowStep: s64)
     {
         let rowStrideIn  = .getStrideIn(width)
-        let rowStrideOut = .inChannels * width
+        let rowStrideOut = cast(u64, .inChannels) * width
 
         var orgDest   = output
         let srcOffset = rowStrideOut - rowStrideIn
@@ -765,7 +765,7 @@ impl Decoder
                 for j in first until first + count
                 {
                     let outY   = .header.height - (j * Adam7SpacingY[p] + Adam7OrigY[p]) - 1
-                    let target = dstPixels + outY * rowStride + targetStart
+                    let target = dstPixels + cast(u64, outY) * rowStride + targetStart
                     switch pixelBytes
                     {
                     case 1:  scatterAdam7Row!{1}(source, target, passWidth, targetStep)

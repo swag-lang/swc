@@ -1182,7 +1182,7 @@ impl Painter
                         continue
                     }
 
-                    if startLine != idx
+                    if cast(u64, startLine) != idx
                     {
                         line.start  = startLine
                         line.end    = cast(s32, idx)
@@ -1253,7 +1253,7 @@ impl Painter
             }
         }
 
-        if startLine != text.chunks.count
+        if cast(u64, startLine) != text.chunks.count
         {
             line.start  = startLine
             line.end    = cast(s32, text.chunks.count)

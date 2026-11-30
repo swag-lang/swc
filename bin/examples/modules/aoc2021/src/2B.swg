@@ -31,7 +31,7 @@ func day2B()
     let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "2.txt")
     let lines    = expect File.readAllLines(dataPath)
 
-    var h, d, a: u64
+    var h, d, a: s64
     for l in lines
     {
         let cmd = Tokenize.split(l[], ' '_u8)

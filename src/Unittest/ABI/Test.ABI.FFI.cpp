@@ -365,7 +365,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(ABI_MaterializesDwordReturnWithoutWidening)
 {
-    constexpr MicroReg value = MicroReg::virtualIntReg(100);
+    constexpr MicroReg                     value = MicroReg::virtualIntReg(100);
     const ABITypeNormalize::NormalizedType ret{.isVoid = false, .isSigned = true, .numBits = 32};
     for (const auto kind : {CallConvKind::Swag, CallConvKind::SystemVAMD64, CallConvKind::WindowsX64})
         for (const bool address : {false, true})

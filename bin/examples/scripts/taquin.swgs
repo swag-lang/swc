@@ -108,7 +108,7 @@ func drawBoard(wnd: *Wnd, painter: *Painter)
             g_SlideFrom          = -1
 
             var solved = true
-            for tile, index in g_Board where tile != index
+            for tile, index in g_Board where tile != cast(s32, index)
             {
                 solved = false
             }
@@ -132,7 +132,7 @@ func drawBoard(wnd: *Wnd, painter: *Painter)
     for tile, index in g_Board where tile != EmptyTile
     {
         let boardIndex = cast(s32, index)
-        var dest = tileRect(board, boardIndex)
+        var dest       = tileRect(board, boardIndex)
         if boardIndex == g_SlideFrom
         {
             let end = tileRect(board, g_Empty)

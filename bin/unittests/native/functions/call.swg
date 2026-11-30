@@ -838,13 +838,13 @@ namespace compiler235
     //
     func main()->s32
     {
-        var a = 0xFFFFFF45
+        var a = 0xFFFFFF45_u32
         a &= 0xFF; Swag.assert(a == 0x45)
         a |= 0x100; Swag.assert(a == 0x145)
 
-        var b = 0b1001
+        var b = 0b1001_u32
         b ^= 0b1111; Swag.assert(b == 0b0110)
-        return a + b
+        return cast(s32, a + b)
     }
 
     #test

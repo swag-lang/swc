@@ -158,7 +158,7 @@ private func(CHANNELS: u64, SWAP: bool) writeChunks(result: *ConcatBuffer, image
     var used:  u64
     for y in height
     {
-        var source = pixels + (height - y - 1) * image.rowStride
+        var source = pixels + (height - y - 1) * cast(u64, image.rowStride)
         for width
         {
             if used >= BatchSize
@@ -226,7 +226,7 @@ internal impl IImageEncoder for Encoder
         }
 
         // Small files fit in one bucket even if every pixel needs a literal chunk.
-        let pixelCount = cast(u64, image.width) * image.height
+        let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         let maxBytes   = HeaderSize + EndMarkerSize + image.byteCount + pixelCount
         result.setBucketSize(Math.min(maxBytes, 32_u64 * 1024))
         result.addBytes(Magic)

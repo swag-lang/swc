@@ -33,8 +33,8 @@ using Swag, Core
     f.capture.selection.add(0)
     f.capture.expandSelectionToGroups()
     Swag.require(f.capture.selection.count == 2)
-    Swag.require(f.capture.selection.contains(0))
-    Swag.require(f.capture.selection.contains(1))
+    Swag.require(f.capture.selection.contains(0_u64))
+    Swag.require(f.capture.selection.contains(1_u64))
 
     // A loose form stays alone.
     f.capture.selection.clear()
@@ -111,7 +111,7 @@ using Swag, Core
     f.capture.selection.add(0)
     f.capture.expandSelectionToGroups()
     Swag.require(f.capture.selection.count == 2)
-    Swag.require(f.capture.selection.contains(1))
+    Swag.require(f.capture.selection.contains(1_u64))
 
     f.capture.undo()
     Swag.require(a.groups.count == 2)

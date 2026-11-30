@@ -264,7 +264,7 @@ func decodeMasked(image: *Image, buffer: const [..] u8, offset, pitch: u64, bits
     {
         var source  = buffer.buffer + offset + cast(u64, y) * pitch
         let targetY = image.height - y - 1
-        var target  = image.pixels.storage() + cast(u64, targetY) * image.rowStride
+        var target  = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
         if copyLuminance
         {
             Memory.copy(target, source, rowBytes)
@@ -329,7 +329,7 @@ func copyRows(image: *Image, buffer: const [..] u8, offset, pitch: u64, forceOpa
     for y in image.height
     {
         let targetY = image.height - y - 1
-        let target  = image.pixels.storage() + cast(u64, targetY) * image.rowStride
+        let target  = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
         let source  = buffer.buffer + offset + cast(u64, y) * pitch
         if not forceOpaqueAlpha
         {

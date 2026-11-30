@@ -104,7 +104,7 @@ func decodePackBits(destination: [*] u8, expected: u64, source: const [..] u8) f
 func storeChannel(image: *Image, channel: u16, sourceY: s32, source: const [*] u8, depth: u16)
 {
     let targetY = image.height - sourceY - 1
-    let row     = image.pixels.storage() + cast(u64, targetY) * image.rowStride
+    let row     = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
     let stride  = image.bytesPerPixel
     if depth == 8
     {
@@ -249,7 +249,7 @@ private func(CHANNELS: u64) storeByteRow(destination: [*] u8, first, second, thi
 
 private func storePlanarRow(image: *Image, y: s32, first, second, third, fourth: const [*] u8)
 {
-    let target = image.pixels.storage() + cast(u64, (image.height - y - 1)) * image.rowStride
+    let target = image.pixels.storage() + cast(u64, (image.height - y - 1)) * cast(u64, image.rowStride)
     let width  = cast(u64, image.width)
     switch image.pixelFormat
     {

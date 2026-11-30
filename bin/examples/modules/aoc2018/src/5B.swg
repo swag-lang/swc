@@ -32,7 +32,7 @@ func day5B0()
     for x in 26
     {
         var line = read
-        var idx  = 0
+        var idx  = 0_u64
 
         while idx < line.length - 1
         {

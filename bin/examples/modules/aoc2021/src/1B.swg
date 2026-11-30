@@ -41,7 +41,7 @@ func day1B()
     let lines    = expect File.readAllLines(dataPath)
 
     var total: u64
-    var last = Swag.U64.Max
+    var last = Swag.S32.Max
     for i in lines.count - 2
     {
         let cur =

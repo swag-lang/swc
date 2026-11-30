@@ -65,7 +65,7 @@ func day8B()
             let dy = antenna1.y - antenna0.y
             var ax = antenna0.x
             var ay = antenna0.y
-            while ax >= 0 and ay >= 0 and ax < w and ay < h
+            while ax >= 0 and ay >= 0 and cast(u64, ax) < w and cast(u64, ay) < h
             {
                 antinodes.add({x: cast(u32, ax), y: cast(u32, ay)})
                 ax -= dx

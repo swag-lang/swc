@@ -189,7 +189,7 @@ func requireNativeSaoFrame(picture: *Hevc.Frame, expected: const [..] u8, index:
         let start  = cast(u64, Hevc.FramePadding) * (stride + 1)
         for y in height
         {
-            let row = plane + start + y * stride
+            let row = plane + start + cast(u64, y) * stride
             for x in width
             {
                 let sample = cast(u16, expected[offset]) | (cast(u16, expected[offset + 1]) << 8)

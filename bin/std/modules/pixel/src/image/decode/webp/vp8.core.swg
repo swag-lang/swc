@@ -323,7 +323,7 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8) fail
         fail InvalidFormatError{"WebP VP8 frame has an empty image"}
     }
 
-    if cast(u64, decoder.header.width) * decoder.header.height > 0x1FFFFFFF
+    if cast(u64, decoder.header.width) * cast(u64, decoder.header.height) > 0x1FFFFFFF
     {
         fail UnsupportedFormatError{"WebP image needs more than 2 GiB of decoded pixel memory"}
     }
@@ -516,9 +516,9 @@ func vp8AllocatePlanes(decoder: *Vp8Decoder, rows: s32)
 {
     decoder.yStride = decoder.mbWidth * 16
     decoder.cStride = decoder.mbWidth * 8
-    decoder.y.resize(cast(u64, decoder.yStride) * rows * 16)
-    decoder.cb.resize(cast(u64, decoder.cStride) * rows * 8)
-    decoder.cr.resize(cast(u64, decoder.cStride) * rows * 8)
+    decoder.y.resize(cast(u64, decoder.yStride) * cast(u64, rows) * 16)
+    decoder.cb.resize(cast(u64, decoder.cStride) * cast(u64, rows) * 8)
+    decoder.cr.resize(cast(u64, decoder.cStride) * cast(u64, rows) * 8)
     decoder.upMb.resize(decoder.mbWidth)
-    decoder.perMbFilterParams.resize(cast(u64, decoder.mbWidth) * rows)
+    decoder.perMbFilterParams.resize(cast(u64, decoder.mbWidth) * cast(u64, rows))
 }

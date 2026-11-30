@@ -33,7 +33,7 @@ namespace SemaClone
         // preserveSyntheticSymbol excludes locals/parameters so they can be rebound.
         bool                  preserveResolvedSymbols = false;
         const SymbolVariable* implicitFieldReceiver   = nullptr;
-        uint32_t breakableDepth          = 0;
+        uint32_t              breakableDepth          = 0;
 
         // Nested callables have independent frames and cannot read expressions
         // bound to names in the caller's expansion frame.
@@ -53,7 +53,7 @@ namespace SemaClone
         }
     };
 
-    bool canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, const SymbolVariable& receiver);
+    bool       canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, const SymbolVariable& receiver);
     AstNodeRef cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
     AstNodeRef cloneAstPreservingResolvedIdentifierSymbols(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
     AstNodeRef cloneDetachedExpr(Sema& sema, AstNodeRef nodeRef, bool* needsReanalysis = nullptr);

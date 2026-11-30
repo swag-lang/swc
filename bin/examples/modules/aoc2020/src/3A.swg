@@ -12,11 +12,11 @@ func day3A()
     let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "3.txt")
     let lines    = expect File.readAllLines(dataPath)
 
-    var total: u32
-    var column, row = 0
+    var total:       u32
+    var column, row: u64
     while row != lines.count - 1
     {
-        column = cast(s32, ((column + 3) % lines[0].length))
+        column = (column + 3) % lines[0].length
         row    += 1
         total  += lines[row][column] == '#' ? 1 : 0
     }

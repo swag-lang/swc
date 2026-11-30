@@ -73,7 +73,7 @@ using Swag, Core, Core.Errors, Audio, Pixel
             var power        = 0.0_f64
             var cross        = 0.0_f64
             var decodedPower = 0.0_f64
-            for frame in 2_048 until 8_192
+            for frame in 2_048_u64 until 8_192
             {
                 let expected = trackIndex == 0 ? cast(f64, microphone[frame]) :
                                cast(f64, system[frame * 2 + channel])

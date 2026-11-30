@@ -317,7 +317,7 @@ impl Encoder
 
     func packPixels(image: Image, pixels: *Array!{u32})
     {
-        let pixelCount = cast(u64, image.width) * image.height
+        let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         pixels.grow(pixelCount)
         pixels.count = pixelCount
         let destination = cast([*] u32, pixels.storage())
@@ -325,8 +325,8 @@ impl Encoder
 
         for y in image.height
         {
-            let input  = source + cast(u64, (image.height - y - 1)) * image.rowStride
-            let output = destination + cast(u64, y) * image.width
+            let input  = source + cast(u64, (image.height - y - 1)) * cast(u64, image.rowStride)
+            let output = destination + cast(u64, y) * cast(u64, image.width)
             switch image.pixelFormat
             {
             case .RGB8:  packRow!{false, false}(output, input, image.width)
@@ -841,7 +841,7 @@ impl Encoder
         var y = height - 1
         while y > 0
         {
-            let row = pixels + cast(u64, y) * width
+            let row = pixels + cast(u64, y) * cast(u64, width)
             let top = row - width
             var x: s32
             while width - x >= 4
@@ -1114,7 +1114,7 @@ impl Encoder
         using Math.Simd
 
         var packed: Array!{u8}
-        let count = cast(u64, packedWidth) * height
+        let count = cast(u64, packedWidth) * cast(u64, height)
         packed.grow(count)
         packed.count = count
         let output    = cast([*] u8, packed.storage())
@@ -1132,8 +1132,8 @@ impl Encoder
         let rowBytes  = cast(u64, width) * 4
         for y in height
         {
-            let inputRow  = pixels.buffer + cast(u64, y) * width
-            let outputRow = output + cast(u64, y) * packedWidth
+            let inputRow  = pixels.buffer + cast(u64, y) * cast(u64, width)
+            let outputRow = output + cast(u64, y) * cast(u64, packedWidth)
             if reuseRows and y
             {
                 let above = inputRow - width
@@ -1454,7 +1454,7 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"unsupported pixel format"}
         }
 
-        let expectedBytes = cast(u64, image.width) * image.height * image.bytesPerPixel
+        let expectedBytes = cast(u64, image.width) * cast(u64, image.height) * image.bytesPerPixel
         if image.pixels.count < expectedBytes
         {
             fail InvalidFormatError{"WebP image pixel buffer ends before its declared dimensions"}

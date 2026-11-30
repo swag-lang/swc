@@ -85,11 +85,11 @@ impl IWnd for PalettePicker
             painter.drawRoundRect(swatch, corner, corner, colors.palPicker_Border, metrics.separator_HairlineSize)
 
             var ringColor: Color
-            if i == .selectedIndex
+            if .selectedIndex >= 0 and i == cast(u64, .selectedIndex)
             {
                 ringColor = colors.palPicker_CheckedRing
             }
-            else if i == .hotIndex
+            else if .hotIndex >= 0 and i == cast(u64, .hotIndex)
             {
                 ringColor = colors.palPicker_HotBorder
             }
@@ -206,7 +206,7 @@ impl PalettePicker
     // Selects one color by index and optionally emits [[Gui.PalettePicker.sigSelectionChanged]].
     mtd setSelectedIndex(index: s32, notify = true)
     {
-        Swag.assert(index >= 0 and index < .colors.count, "palette color index is out of range")
+        Swag.assert(index >= 0 and cast(u64, index) < .colors.count, "palette color index is out of range")
         if .selectedIndex == index
         {
             return

@@ -281,7 +281,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         let ptr = cast([*] u8, unwrap reqs[i].address)
         for j in reqs[i].oldSize
         {
-            Swag.require(ptr[j] == cast(u8, ((i + j) & 0xFF)))
+            Swag.require(ptr[j] == cast(u8, ((cast(u64, i) + j) & 0xFF)))
         }
     }
 

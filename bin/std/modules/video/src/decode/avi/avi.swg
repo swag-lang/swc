@@ -1524,13 +1524,14 @@ private func storeRgb5558(target: [*] u8, pixels: Math.Simd.U16x8)
 
 private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8, target: *Image, sourceStride: u64, topDown: bool, firstRow, rows: u64)
 {
-    let output = target.pixels.storage() + firstRow * target.rowStride
+    let targetStride = cast(u64, target.rowStride)
+    let output       = target.pixels.storage() + firstRow * targetStride
     for y in rows
     {
         // Pixel storage is bottom-up, so a top-down bitmap is turned over here.
         let sourceY     = topDown ? rows - y - 1 : y
         var source      = pixels + sourceY * sourceStride
-        var destination = output + y * target.rowStride
+        var destination = output + y * targetStride
         var count       = target.width
 
         #static if PIXEL_BYTES == 2

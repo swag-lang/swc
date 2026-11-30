@@ -50,7 +50,7 @@ impl IActionUI for ActionAlign
         case .SendToBack:
             evt.updatedFields |= .Disabled | .Icon | .Name
             evt.name          = appStrings().act_SendToBack
-            evt.disabled      = not hasSel or capture!.selection.contains(0)
+            evt.disabled      = not hasSel or capture!.selection.contains(0_u64)
             evt.icon          = main.theme().icon(.SendToBack)
 
         case .MoveForward:
@@ -62,7 +62,7 @@ impl IActionUI for ActionAlign
         case .MoveBackward:
             evt.updatedFields |= .Disabled | .Icon | .Name
             evt.name          = appStrings().act_MoveBackward
-            evt.disabled      = not hasSel or capture!.selection.contains(0)
+            evt.disabled      = not hasSel or capture!.selection.contains(0_u64)
             evt.icon          = main.theme().icon(.SendBackward)
         }
 

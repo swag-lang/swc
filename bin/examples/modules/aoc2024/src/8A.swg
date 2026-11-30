@@ -111,7 +111,7 @@ func day8A()
             let dy = antenna1.y - antenna0.y
             let ax = antenna0.x - dx
             let ay = antenna0.y - dy
-            if ax < 0 or ay < 0 or ax >= w or ay >= h
+            if ax < 0 or ay < 0 or cast(u64, ax) >= w or cast(u64, ay) >= h
             {
                 continue
             }

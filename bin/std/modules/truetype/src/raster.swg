@@ -295,7 +295,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         return
     }
 
-    faceData.bitmapPixels.resize(cast(u64, width) * rows)
+    faceData.bitmapPixels.resize(cast(u64, width) * cast(u64, rows))
     let bitmapBuffer = faceData.bitmapPixels.storage()
     var dst = bitmapBuffer
 

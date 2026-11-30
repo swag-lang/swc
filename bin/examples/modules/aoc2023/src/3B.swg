@@ -53,14 +53,15 @@ func day3B()
 
     for l, y in lines
     {
-        for var x = 0; x < l.length; x += 1
+        let length = cast(s32, l.length)
+        for var x = 0; x < length; x += 1
         {
             var c = l[x]
             if c >= '0' and c <= '9'
             {
                 let sx  = x
                 var num = 0
-                while x < l.length
+                while x < length
                 {
                     c = l[x]
                     if c < '0' or c > '9'
@@ -76,7 +77,7 @@ func day3B()
                 nums.add({num, x: sx, lx: x - 1, y: cast(s32, y)})
             }
 
-            if c != '.' and x < l.length
+            if c != '.' and x < length
             {
                 symbols.add({s: c, x, y: cast(s32, y)})
             }

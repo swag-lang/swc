@@ -264,7 +264,7 @@ impl Decoder
 
     mtd convertPaletteRgb(result: *Image)
     {
-        let pixelCount = cast(u64, result.width) * result.height
+        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
         if pixelCount < PackedPaletteThreshold
         {
             var src = .safeDstPixels()
@@ -335,7 +335,7 @@ impl Decoder
 
     mtd convertPaletteRgba(result: *Image)
     {
-        let pixelCount = cast(u64, result.width) * result.height
+        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
         if pixelCount < PackedPaletteThreshold
         {
             var src = .safeDstPixels()
@@ -396,14 +396,14 @@ impl Decoder
 
     mtd convertGrayscaleRgb(result: *Image)
     {
-        let pixelCount = cast(u64, result.width) * result.height
+        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
         let src        = .safeDstPixels()
         Memory.copy(result.pixels.storage(), src, pixelCount)
     }
 
     mtd convertGrayscaleTransparencyRgba(result: *Image, key: u8)
     {
-        let pixelCount = cast(u64, result.width) * result.height
+        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
         if pixelCount < PackedGrayscaleTransparencyThreshold
         {
             var src = .safeDstPixels()
@@ -440,7 +440,7 @@ impl Decoder
 
     mtd convertGrayscaleAlphaRgba(result: *Image)
     {
-        let pixelCount = cast(u64, result.width) * result.height
+        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
         if pixelCount < PackedGrayscaleAlphaThreshold
         {
             var src = .safeDstPixels()
@@ -467,7 +467,7 @@ impl Decoder
         let alphaMask = Math.Simd.splat(0xFF000000_u32)
         var src       = .safeDstPixels()
         var dst       = cast([*] u8, result.pixels.storage())
-        var remaining = cast(u64, result.width) * result.height
+        var remaining = cast(u64, result.width) * cast(u64, result.height)
         if remaining >= SimdRgbTransparencyThreshold
         {
             while remaining >= 8
@@ -502,7 +502,7 @@ impl Decoder
         {
         case 0:
             let transparent = read16((.safeTRNSData()).buffer)
-            convertGray16Transparency(src, dst, cast(u64, result.width) * result.height, transparent)
+            convertGray16Transparency(src, dst, cast(u64, result.width) * cast(u64, result.height), transparent)
 
         case 2:
             let key = cast(const [*] u8, (.safeTRNSData()).buffer)
@@ -510,7 +510,7 @@ impl Decoder
             let transparentG = read16(key + 2)
             let transparentB = read16(key + 4)
 
-            convertRgb16Transparency(src, dst, cast(u64, result.width) * result.height, transparentR, transparentG, transparentB)
+            convertRgb16Transparency(src, dst, cast(u64, result.width) * cast(u64, result.height), transparentR, transparentG, transparentB)
         }
     }
 

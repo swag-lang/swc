@@ -436,7 +436,7 @@ impl Undo
             let capture = unwrap .capture
             .toFreeForms.clear()
             .selection.sort()
-            var offset = 0
+            var offset = 0_u64
             for s in .selection
             {
                 let f = capture.forms[s - offset]

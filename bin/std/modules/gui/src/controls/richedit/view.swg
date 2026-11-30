@@ -592,7 +592,7 @@ impl RichEditView
         let sel1 = edn.selectionEnd()
         let size = edn.xGlyphSize()
 
-        var i = 0
+        var i = 0_u64
         while i < count
         {
             defer

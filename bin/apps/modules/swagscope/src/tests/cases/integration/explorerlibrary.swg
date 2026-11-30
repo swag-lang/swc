@@ -34,8 +34,8 @@ using Core, Gui, Pixel
 
         var elapsed: Time.Stopwatch
         elapsed.start()
-        var checked  = false
-        let duration = stage == 7 ? 17_000 : 10_000
+        var checked       = false
+        let duration: u64 = stage == 7 ? 17_000 : 10_000
         while elapsed.elapsedMilliseconds() < duration and watch.elapsedMilliseconds() < 100_000
         {
             app.runFrame()

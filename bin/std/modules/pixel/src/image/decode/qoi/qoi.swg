@@ -72,7 +72,7 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
     // Decode forward within each row while placing the rows bottom-up.
     for y in height
     {
-        var target = image.pixels.storage() + cast(u64, (height - y - 1)) * image.rowStride
+        var target = image.pixels.storage() + cast(u64, (height - y - 1)) * cast(u64, image.rowStride)
         var x      = 0_u64
         while x < width
         {

@@ -464,7 +464,7 @@ impl IRichEditLexer for RichEditLexerSwag
 
             if cp.charPosInLine
             {
-                var cpt = 0
+                var cpt = 0_u64
                 while cpt < line.chars.count and Unicode.isSpace(line.chars[cpt])
                 {
                     str += line.chars[cpt]

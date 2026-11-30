@@ -150,7 +150,7 @@ using Swag, Core, Core.Errors
     var info:   CaptureAacPacket
     Swag.require(expect track.nextPacket(&packet, &info))
     Swag.require(info.startSample == 0 and info.validFrames == 1_024 and not info.sourceInterrupted)
-    for index in 1 until 3
+    for index in 1_u64 until 3
     {
         Swag.require(expect track.nextPacket(&packet, &info))
         Swag.require(info.startSample == index * 1_024 and

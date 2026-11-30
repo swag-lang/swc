@@ -78,7 +78,7 @@ func day4B()
     {
         for offset in card.matchCount
         {
-            cards[cardIndex + offset + 1].copies += card.copies
+            cards[cardIndex + cast(u64, offset) + 1].copies += card.copies
         }
 
         total += card.copies

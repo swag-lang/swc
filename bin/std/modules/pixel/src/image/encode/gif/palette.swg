@@ -207,13 +207,13 @@ impl Encoder
     // palette. The image bytes can serve as dictionary literals, translated on emission.
     func tryBuildFullGrayPalette(data: *PaletteData, image: Image, order: *[256] u8)->bool
     {
-        let first     = image.pixels.storage() + cast(u64, image.height - 1) * image.rowStride
+        let first     = image.pixels.storage() + cast(u64, image.height - 1) * cast(u64, image.rowStride)
         var seen:  [256] bool
         var count: u32
         var remaining = Math.max(image.width, 4096)
         for y in image.height
         {
-            let source = first - cast(u64, y) * image.rowStride
+            let source = first - cast(u64, y) * cast(u64, image.rowStride)
             let length = Math.min(image.width, remaining)
             for x in length
             {
@@ -251,7 +251,7 @@ impl Encoder
         var destination = data.indexes.storage()
         for y in image.height
         {
-            let source = image.pixels.storage() + cast(u64, image.height - 1 - y) * image.rowStride
+            let source = image.pixels.storage() + cast(u64, image.height - 1 - y) * cast(u64, image.rowStride)
             Memory.copy(destination, source, image.rowStride)
             destination += image.rowStride
         }
@@ -262,7 +262,7 @@ impl Encoder
 
     func(PixelBytes: u8, ReverseChannels: bool) tryBuildExactPalettePacked(data: *PaletteData, image: PalettePixels, hasTransparent: bool)->bool
     {
-        let pixelCount = cast(u64, image.width) * image.height
+        let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         resetPaletteResult(data, pixelCount)
 
         // The entry stores a 24-bit RGB key and a one-based palette index.
@@ -277,7 +277,7 @@ impl Encoder
         var target = data.indexes.storage()
         for y in image.height
         {
-            var pix = image.firstRow - cast(u64, y) * image.rowStride
+            var pix = image.firstRow - cast(u64, y) * cast(u64, image.rowStride)
             for image.width
             {
                 var paletteIndex: u8
@@ -499,7 +499,7 @@ impl Encoder
 
     func(T) buildQuantizedPalette(data: *PaletteData, image: PalettePixels, hasTransparent, dither: bool)
     {
-        let pixelCount = cast(u64, image.width) * image.height
+        let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         resetPaletteResult(data, pixelCount)
 
         // Five bits per channel keep the histogram bounded independently of image size.
@@ -508,7 +508,7 @@ impl Encoder
         let offsets = pixelChannelOffsets(image.pixelFormat, image.bytesPerPixel)
         for y in image.height
         {
-            var pix = image.firstRow - cast(u64, y) * image.rowStride
+            var pix = image.firstRow - cast(u64, y) * cast(u64, image.rowStride)
             for image.width
             {
                 if not hasTransparent or pix[offsets.alpha] >= 128
@@ -681,7 +681,7 @@ impl Encoder
         var destination = 0_u64
         for y in image.height
         {
-            var pix = image.firstRow - cast(u64, y) * image.rowStride
+            var pix = image.firstRow - cast(u64, y) * cast(u64, image.rowStride)
             for x in image.width
             {
                 if hasTransparent and pix[offsets.alpha] < 128
@@ -712,13 +712,13 @@ impl Encoder
 
     func buildPaletteRegion(image: Image, x, y, width, height: s32, hasTransparent, dither: bool)->PaletteData
     {
-        let firstRow = image.pixels.storage() + cast(u64, image.height - 1 - y) * image.rowStride + cast(u64, x) * image.bytesPerPixel
+        let firstRow = image.pixels.storage() + cast(u64, image.height - 1 - y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
         let pixels   = PalettePixels{firstRow, image.rowStride, width, height, image.pixelFormat, image.bytesPerPixel}
         var result: #returntype
         if not tryBuildExactPalette(&result, pixels, hasTransparent)
         {
             // An individual cell's channel totals are bounded by 255 per pixel.
-            if cast(u64, width) * height <= Swag.U32.Max / 255
+            if cast(u64, width) * cast(u64, height) <= Swag.U32.Max / 255
             {
                 buildQuantizedPalette!{u32}(&result, pixels, hasTransparent, dither)
             }

@@ -712,7 +712,9 @@ private impl View
             return
         }
 
-        if .focusRow >= 0 and .focusRow < .page.rows.count and .page.rows[.focusRow].isFocusable()
+        if .focusRow >= 0 and
+           cast(u64, .focusRow) < .page.rows.count and
+           .page.rows[.focusRow].isFocusable()
         {
             return
         }
@@ -735,7 +737,7 @@ private impl View
 
     mtd focusedRow()->const *Row?
     {
-        if .focusRow < 0 or .focusRow >= .page.rows.count
+        if .focusRow < 0 or cast(u64, .focusRow) >= .page.rows.count
         {
             return null
         }
@@ -821,7 +823,7 @@ private impl View
             return
         }
 
-        if index < 0 or index >= .page.rows.count
+        if index < 0 or cast(u64, index) >= .page.rows.count
         {
             return
         }
@@ -865,7 +867,7 @@ private impl View
             .refresh()
 
         case .Segments:
-            if step > 0 and step <= row.segments.count and step - 1 != row.selected
+            if step > 0 and cast(u64, step) <= row.segments.count and step - 1 != row.selected
             {
                 let select = unwrap row.select
                 select(cast(u32, step - 1))

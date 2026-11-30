@@ -1791,10 +1791,10 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(PostRAPeephole_FoldsMatchingByteSwapLoads)
 {
-    constexpr MicroReg base   = MicroReg::intReg(8);
-    constexpr MicroReg index  = MicroReg::intReg(9);
-    constexpr MicroReg value  = MicroReg::intReg(10);
-    const MicroReg     stack  = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg base  = MicroReg::intReg(8);
+    constexpr MicroReg index = MicroReg::intReg(9);
+    constexpr MicroReg value = MicroReg::intReg(10);
+    const MicroReg     stack = CallConv::get(CallConvKind::Swag).stackPointer;
     for (const bool indexed : {false, true})
         for (const MicroOpBits bits : {MicroOpBits::B16, MicroOpBits::B32, MicroOpBits::B64})
         {
@@ -6128,11 +6128,11 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(PostRAPeephole_ReusesSignedAddOverflowFlag)
 {
-    constexpr MicroReg left   = MicroReg::intReg(8);
-    constexpr MicroReg right  = MicroReg::intReg(9);
-    constexpr MicroReg sum    = MicroReg::intReg(10);
-    constexpr MicroReg mask   = MicroReg::intReg(11);
-    const MicroReg     stack  = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg left  = MicroReg::intReg(8);
+    constexpr MicroReg right = MicroReg::intReg(9);
+    constexpr MicroReg sum   = MicroReg::intReg(10);
+    constexpr MicroReg mask  = MicroReg::intReg(11);
+    const MicroReg     stack = CallConv::get(CallConvKind::Swag).stackPointer;
 
     for (const MicroCond condition : {MicroCond::Sign, MicroCond::NotSign})
         for (const bool maskLive : {false, true})
@@ -8907,7 +8907,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(PostRAPeephole_SharesFullLoadBetweenNarrowExtractAndReload)
 {
-    const MicroReg base = CallConv::get(CallConvKind::C).intArgRegs[0];
+    const MicroReg     base = CallConv::get(CallConvKind::C).intArgRegs[0];
     constexpr MicroReg low  = MicroReg::intReg(9);
     constexpr MicroReg wide = MicroReg::intReg(10);
     enum class Change : uint8_t
@@ -8924,7 +8924,7 @@ SWC_TEST_BEGIN(PostRAPeephole_SharesFullLoadBetweenNarrowExtractAndReload)
         for (const bool optimize : {false, true})
         {
             std::array<uint64_t, 8> words = {0, 0, 0xFEDCABCD, 0x12345678, 0, 0, 0, 0};
-            MicroBuilder builder(ctx);
+            MicroBuilder            builder(ctx);
             builder.emitLoadRegImm(wide, ApInt(17, 32), MicroOpBits::B32);
             builder.emitLoadRegMem(low, base, 16, MicroOpBits::B32);
             builder.emitLoadZeroExtendRegReg(low, low, MicroOpBits::B32, MicroOpBits::B16);

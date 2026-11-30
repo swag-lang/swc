@@ -340,7 +340,7 @@ func decodePackedPalette(result: *Image, src, last: const [*] u8, palette: const
         {
             let dstY   = topDown ? result.height - y - 1 : y
             let srcRow = src + stride * cast(u64, y)
-            let dst    = result.pixels.storage() + cast(u64, dstY) * result.rowStride
+            let dst    = result.pixels.storage() + cast(u64, dstY) * cast(u64, result.rowStride)
             let width  = cast(u64, result.width)
             switch bitCount
             {
@@ -357,7 +357,7 @@ func decodePackedPalette(result: *Image, src, last: const [*] u8, palette: const
     {
         let dstY   = topDown ? result.height - y - 1 : y
         let srcRow = src + stride * cast(u64, y)
-        var dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * result.rowStride
+        var dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
         for x in result.width
         {
             writePalettePixel(dst, palette, paletteEntrySize, packedIndex(srcRow, bitCount, x))
@@ -487,7 +487,7 @@ func decode16(result: *Image, src, last: const [*] u8, masks: Masks, topDown: bo
     {
         let dstY   = topDown ? result.height - y - 1 : y
         let srcPix = src + stride * cast(u64, y)
-        let dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * result.rowStride
+        let dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
         decode16Row(srcPix, dst, result.width, &decoder)
     }
 }

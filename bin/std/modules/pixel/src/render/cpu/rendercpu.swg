@@ -1151,7 +1151,7 @@ private impl RenderCpu
             let alpha = .overlapAlpha[pixelIdx]
             if image.pixelFormat == .BGRA8 and image.alphaMode == .Straight
             {
-                let offset = cast(u64, image.height - y - 1) * image.rowStride + cast(u64, x) * 4
+                let offset = cast(u64, image.height - y - 1) * cast(u64, image.rowStride) + cast(u64, x) * 4
                 let pixel  = image.pixels.storage() + offset
                 let color  = Color.fromArgb(alpha, src.r, src.g, src.b)
                 blendAlphaBgra8(pixel, color)
@@ -2418,7 +2418,7 @@ private impl RenderCpu
                     let rowDy0     = sy - edge0Origin.y
                     let rowDy1     = sy - edge1Origin.y
                     let rowDy2     = sy - edge2Origin.y
-                    let rowOffset  = cast(u64, batch.height - y - 1) * batch.rowStride
+                    let rowOffset  = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
                     let rowPixels  = batch.pixels + rowOffset
                     let rowStencil = batch.stencil + cast(u64, y) * cast(u64, batch.width)
                     var x0         = minX
@@ -2749,7 +2749,7 @@ private impl RenderCpu
             let rowDy0     = sy - edge0Origin.y
             let rowDy1     = sy - edge1Origin.y
             let rowDy2     = sy - edge2Origin.y
-            let rowOffset  = cast(u64, batch.height - y - 1) * batch.rowStride
+            let rowOffset  = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
             let rowPixels  = batch.pixels + rowOffset
             let rowStencil = batch.stencil + cast(u64, y) * cast(u64, batch.width)
             var x0         = minX
@@ -2904,7 +2904,7 @@ private impl RenderCpu
             let c0     = dx[0] * (sy - origin[0].y)
             let c1     = dx[1] * (sy - origin[1].y)
             let c2     = dx[2] * (sy - origin[2].y)
-            let offset = cast(u64, batch.height - y - 1) * batch.rowStride
+            let offset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
             let row    = batch.pixels + offset
             var first  = bounds.minX
             var last   = bounds.maxX
@@ -3061,8 +3061,8 @@ private impl RenderCpu
                 continue
             }
 
-            let rowOffset = cast(u64, batch.height - y - 1) * batch.rowStride
-            let maskRow   = alpha + cast(u64, y) * batch.width
+            let rowOffset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
+            let maskRow   = alpha + cast(u64, y) * cast(u64, batch.width)
             for x in span.first until span.last + 1
             {
                 let coverage = maskRow[x]
@@ -3136,7 +3136,7 @@ private impl RenderCpu
             rows[y].first = Math.min(rows[y].first, x0)
             rows[y].last  = Math.max(rows[y].last, x1)
 
-            let offset  = cast(u64, y) * batch.width
+            let offset  = cast(u64, y) * cast(u64, batch.width)
             let row     = mask + offset
             let clipRow = batch.stencil + offset
             for x in x0 until x1 + 1
@@ -3503,7 +3503,7 @@ private impl RenderCpu
             trimEdgeSpan(&x0, &x1, -dy[1], c1, origin[1].x, topLeft[1])
             trimEdgeSpan(&x0, &x1, -dy[2], c2, origin[2].x, topLeft[2])
 
-            let rowOffset = cast(u64, batch.height - y - 1) * batch.rowStride
+            let rowOffset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
             let row       = batch.pixels + rowOffset
             let white     = matte ? matte + rowOffset : null
             if columns.count
@@ -3511,8 +3511,8 @@ private impl RenderCpu
                 let v       = 1.0 - (sy - paintMin.y) / deviceH
                 let sampleY = linearSample((1.0 - Math.saturate(v)) * source.height - 0.5, source.height)
                 let pixels  = source.pixels.storage()
-                let top     = pixels + cast(u64, source.height - 1 - sampleY.low) * source.rowStride
-                let bottom  = pixels + cast(u64, source.height - 1 - sampleY.high) * source.rowStride
+                let top     = pixels + cast(u64, source.height - 1 - sampleY.low) * cast(u64, source.rowStride)
+                let bottom  = pixels + cast(u64, source.height - 1 - sampleY.high) * cast(u64, source.rowStride)
                 let twoRows = sampleY.weight and top != bottom
                 if cacheRows and x0 <= x1
                 {
@@ -3673,7 +3673,7 @@ private impl RenderCpu
                 continue
             }
 
-            let maskOffset = cast(u64, y) * batch.width
+            let maskOffset = cast(u64, y) * cast(u64, batch.width)
             var first      = x0
             #static if Stenciled and (Format == .BGRA8 or Format == .RGBA8) and not Core.BIG_ENDIAN
             {
@@ -3881,7 +3881,7 @@ private impl RenderCpu
         {
             let row    = batch.atlasMaxY - (srcY + y - top)
             let mask   = pixels + cast(u64, row) * atlas.width + cast(u64, srcX)
-            let target = batch.pixels + cast(u64, batch.height - y - 1) * batch.rowStride + cast(u64, left) * 4
+            let target = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, left) * 4
             var x      = 0_s32
             if alpha == 255 and not .stencilOn
             {
@@ -3903,7 +3903,7 @@ private impl RenderCpu
                         cast(u8, Math.clamp(Math.round(cast(f32, alpha) * g_FontGammaLut[value]), 0.0, 255.0))
                 if .stencilOn
                 {
-                    let clip = batch.stencil[cast(u64, y) * batch.width + cast(u64, left + column)]
+                    let clip = batch.stencil[cast(u64, y) * cast(u64, batch.width) + cast(u64, left + column)]
                     ink.a = cast(u8, (cast(u32, ink.a) * clip) / 255)
                 }
 
@@ -4293,8 +4293,8 @@ private impl RenderCpu
         {
             let sourceY   = srcY + y - dstY
             let sourceX   = srcX + left - dstX
-            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * source.rowStride + cast(u64, sourceX) * 4
-            let dstOffset = cast(u64, target.height - y - 1) * target.rowStride + cast(u64, left) * 4
+            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * 4
+            let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
             if copy
             {
@@ -4871,7 +4871,7 @@ private impl RenderCpu
     #[Swag.Inline]
     mtd drawScanCoverageRow(image: *Image, left, deviceY: s32, color: Color, tint: Math.Simd.U8x16, alphaScale: Math.Simd.F32x4, stencil: [*] u8?, coverage: [*] f32, firstX, endX: u64)
     {
-        let maskRow = stencil ? stencil + cast(u64, deviceY) * image.width + left : null
+        let maskRow = stencil ? stencil + cast(u64, deviceY) * cast(u64, image.width) + left : null
         if .stencilWrite
         {
             let stencilPixels = unwrap maskRow
@@ -4903,7 +4903,7 @@ private impl RenderCpu
                not .alphaResolve and
                not .overlapPass
             {
-                let offset = cast(u64, image.height - deviceY - 1) * image.rowStride + cast(u64, left) * 4
+                let offset = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
                 let pixels = image.pixels.storage() + offset
                 let source = Math.Vector3{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0}
                 for column in firstX until endX where coverage[column] > 0
@@ -4947,7 +4947,7 @@ private impl RenderCpu
             return
         }
 
-        let dstOffset = cast(u64, image.height - deviceY - 1) * image.rowStride + cast(u64, left) * 4
+        let dstOffset = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
         let dst       = image.pixels.storage() + dstOffset
         var x         = firstX
         while endX - x >= 4
@@ -5464,7 +5464,7 @@ private impl RenderCpu
             for row in height
             {
                 let {values, first: startX, end: endX} = .scanScratch.resolveRow(rows, cast(s32, row), width, false, false, sortedRows: true)
-                let dst = stencil + (cast(u64, y) + row) * image.width + left
+                let dst = stencil + cast(u64, y + row) * cast(u64, image.width) + left
                 var x   = startX
                 while endX - x >= 4
                 {

@@ -347,7 +347,7 @@ private impl AnimationWriter
 
         // Opposite changed corners already establish every side of the bounding rectangle.
         let topRow = cast(u64, after.height - 1)
-        if channelsDiffer(first + topRow * before.rowStride, second + topRow * after.rowStride, swap)
+        if channelsDiffer(first + topRow * cast(u64, before.rowStride), second + topRow * cast(u64, after.rowStride), swap)
         {
             let rightColumn = cast(u64, after.width - 1)
             if channelsDiffer(first + rightColumn * before.bytesPerPixel,
@@ -365,8 +365,8 @@ private impl AnimationWriter
         for y in after.height
         {
             let row       = after.height - 1 - y
-            let firstRow  = first + cast(u64, row) * before.rowStride
-            let secondRow = second + cast(u64, row) * after.rowStride
+            let firstRow  = first + cast(u64, row) * cast(u64, before.rowStride)
+            let secondRow = second + cast(u64, row) * cast(u64, after.rowStride)
             var rowLeft   = after.width
             var rowRight  = -1
             if sameFormat

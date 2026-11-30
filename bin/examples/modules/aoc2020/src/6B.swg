@@ -46,8 +46,9 @@ func day6B0()
     let dataPath = Path.combine(Path.directoryName(#file), "6.txt")
     let lines    = expect File.readAllLines(dataPath)
 
-    var count:      [26] s32
-    var total, num: u64
+    var count: [26] s32
+    var num:   s32
+    var total: u64
 
     for l, index in lines
     {

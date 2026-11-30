@@ -155,9 +155,9 @@ namespace PostRaPeephole
             !ctx.claimAll({sumRef, first.copyRef, first.xorRef, second.copyRef, second.xorRef, testRef, branchRef}))
             return false;
 
-        const MicroInstrOperand input[3] = {add[0], add[1], add[3]};
-        MicroInstrOperand sumOps[4] = {add[0], add[2], add[3], {}};
-        sumOps[3].microOp           = MicroOp::Add;
+        const MicroInstrOperand input[3]  = {add[0], add[1], add[3]};
+        MicroInstrOperand       sumOps[4] = {add[0], add[2], add[3], {}};
+        sumOps[3].microOp                 = MicroOp::Add;
         MicroInstrOperand overflowJump[Action::K_MAX_OPS];
         std::copy_n(jump, branch->numOperands, overflowJump);
         overflowJump[0].cpuCond = negative ? MicroCond::Overflow : MicroCond::NotOverflow;
@@ -2127,8 +2127,8 @@ namespace PostRaPeephole
         if (!ops || inst.numOperands < 4)
             return false;
 
-        auto& folded = out.operands;
-        const bool store = inst.op == MicroInstrOpcode::StoreVecMemReg ||
+        auto&      folded = out.operands;
+        const bool store  = inst.op == MicroInstrOpcode::StoreVecMemReg ||
                            (inst.op == MicroInstrOpcode::LoadMemReg && ops[1].reg.isFloat());
         uint64_t offset = 0;
         if (store)
@@ -2175,7 +2175,7 @@ namespace PostRaPeephole
                     const bool signedDouble = sign && ops[3].opBits == MicroOpBits::B32 && ops[2].opBits == MicroOpBits::B64;
                     if (!narrowSource && !signedDouble)
                         return false;
-                    out.op    = sign ? MicroInstrOpcode::LoadSignedExtAmcRegMem : MicroInstrOpcode::LoadZeroExtAmcRegMem;
+                    out.op     = sign ? MicroInstrOpcode::LoadSignedExtAmcRegMem : MicroInstrOpcode::LoadZeroExtAmcRegMem;
                     sourceBits = ops[3].opBits;
                     offset     = ops[4].valueU64;
                     break;
@@ -2185,7 +2185,7 @@ namespace PostRaPeephole
                     return false;
             }
 
-            out.result = ops[0].reg;
+            out.result        = ops[0].reg;
             const bool vector = inst.op == MicroInstrOpcode::LoadVecRegMem || inst.op == MicroInstrOpcode::VecUnaryRegMem;
             if (ops[1].reg != address || (vector ? !out.result.isFloat() : !out.result.isInt() || ctx.isPrivateFrameBase(out.result)))
                 return false;
@@ -2217,12 +2217,12 @@ namespace PostRaPeephole
         if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
             return false;
 
-        constexpr uint32_t                    maxAccesses   = 3;
-        const bool                            allowMultiple = multiple && address != base && address != index && disp == 0;
-        const uint32_t                        scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : 1;
+        constexpr uint32_t                      maxAccesses   = 3;
+        const bool                              allowMultiple = multiple && address != base && address != index && disp == 0;
+        const uint32_t                          scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : 1;
         SmallVector<IndexedAccess, maxAccesses> accesses;
-        SmallVector<MicroInstrRef, 16>         proof{addressRef};
-        MicroInstrRef                        ref = ctx.nextRef(addressRef);
+        SmallVector<MicroInstrRef, 16>          proof{addressRef};
+        MicroInstrRef                           ref = ctx.nextRef(addressRef);
         for (uint32_t step = 1; ref.isValid() && step <= scanLength; ++step, ref = ctx.nextRef(ref))
         {
             const MicroInstr* inst = ctx.instruction(ref);

@@ -23,7 +23,7 @@ using Core, Pixel, Gui, Viewers
         if not movie.isAnimated()
         {
             let count = Math.min(movie.frameCount, 128)
-            Swag.require(view.itemSelector.items.count == count)
+            Swag.require(view.itemSelector.items.count == cast(u64, count))
             let firstInfo  = movie.frameInfo(view.selectorStart)
             let firstLabel = view.itemSelector.items[0]!.name.text
             Swag.require(firstInfo and Utf8.contains(firstLabel, Format.toString("% × %", firstInfo.width, firstInfo.height).toString()))

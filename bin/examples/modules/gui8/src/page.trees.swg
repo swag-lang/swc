@@ -11,7 +11,7 @@ func addSimpleTreeBranch(tree: *ListCtrl,
         let child = tree.createLine(Format.toString("node %.%", rootName, i + 1),
                                     sampleIcon(i),
                                     parentLine: root)
-        for j in 3
+        for j in 3_s32
         {
             discard tree.createLine(Format.toString("leaf %.%.%", rootName, i + 1, j + 1),
                                     sampleIcon(j + i),

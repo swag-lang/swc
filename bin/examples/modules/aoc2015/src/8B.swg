@@ -23,7 +23,7 @@ func day8B()
     var total0, total1: s64
     for l in lines
     {
-        var i = 0
+        var i = 0_u64
         while i < l.length
         {
             if i != l.length - 1 and l[i] == '\\' and l[i + 1] == '"'
@@ -53,7 +53,7 @@ func day8B()
             }
         }
 
-        total0 += l.length
+        total0 += cast(s64, l.length)
         total1 += 4
     }
 

@@ -48,7 +48,7 @@ using Swag, Core
                 var src = Image.create(width, height, format)
                 for i in src.byteCount
                 {
-                    src.pixels.storage()[i] = cast(u8, ((i * 37 + width * 11 + height * 13) & 255))
+                    src.pixels.storage()[i] = cast(u8, ((i * 37 + cast(u64, width) * 11 + cast(u64, height) * 13) & 255))
                 }
 
                 if format.hasAlpha()
@@ -59,17 +59,20 @@ using Swag, Core
                 let pixels = src.pixels.storage()
                 let result = src.halved()
                 Swag.require(result.width == width / 2 and result.height == height / 2)
-                let out   = result.pixels.storage()
-                let bytes = cast(u64, src.bytesPerPixel)
+                let out          = result.pixels.storage()
+                let bytes        = cast(u64, src.bytesPerPixel)
+                let sourceStride = cast(u64, src.rowStride)
+                let targetStride = cast(u64, result.rowStride)
                 for y in cast(u64, result.height)
                 {
                     for x in cast(u64, result.width)
                     {
                         for channel in bytes
                         {
-                            let index = 2 * y * src.rowStride + 2 * x * bytes + channel
-                            let sum   = cast(u32, pixels[index]) + pixels[index + bytes] + pixels[index + src.rowStride] + pixels[index + src.rowStride + bytes]
-                            Swag.require(out[y * result.rowStride + x * bytes + channel] == cast(u8, (sum >> 2)))
+                            let index = 2 * y * sourceStride + 2 * x * bytes + channel
+                            let sum   = cast(u32, pixels[index]) + pixels[index + bytes] +
+                                        pixels[index + sourceStride] + pixels[index + sourceStride + bytes]
+                            Swag.require(out[y * targetStride + x * bytes + channel] == cast(u8, (sum >> 2)))
                         }
                     }
                 }

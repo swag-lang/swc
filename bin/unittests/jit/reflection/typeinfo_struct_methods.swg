@@ -109,7 +109,7 @@ impl IExportedMethodScore for ExportedMethodProbe
 var RuntimeMethodReflectionCalls: s32
 var RuntimeMethodPointerCalls:    s32
 
-func hasExpectedMethodReflection(type: typeinfo, expectedCount: s32, expectedName: string)->bool
+func hasExpectedMethodReflection(type: typeinfo, expectedCount: u64, expectedName: string)->bool
 {
     RuntimeMethodReflectionCalls += 1
 

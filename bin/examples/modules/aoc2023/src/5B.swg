@@ -125,7 +125,7 @@ func day5B()
     for i in 7
     {
         var newRanges: Array!{SeedRange}
-        for var idx = 0; idx < ranges.count; idx += 1
+        for var idx = 0_u64; idx < ranges.count; idx += 1
         {
             let seedRange = ranges[idx]
             scope(Done)

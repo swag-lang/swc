@@ -490,6 +490,17 @@ sources or rebuild a smaller test binary.
 
 ### Application journeys and desktop input
 
+For a local Prompt 1 validation phase, wrap the PowerShell command block with
+`with-interactive-desktop.ps1` to keep the Windows desktop available. It requires an unlocked
+session, suspends the screen saver for the block, and requests that Windows keep the display and
+system awake. The guard restores the session settings when the block finishes and returns the
+last native command's exit code. For a block with multiple commands, stop on the first failure
+if later commands depend on its result. This also applies to the WSLg phases run from Windows.
+
+```powershell
+.\tools\with-interactive-desktop.ps1 { & .\tools\tests.bat integrations -bc release }
+```
+
 `apps.bat smoke` is the bounded startup check of the shipped executable. User journeys belong
 in `<application>/src/tests/cases/journeys/<plan>.swg`, guarded by `#command ==
 Swag.CompilerCommand.Test` and tagged `integration.application.journey`. They use the ordinary

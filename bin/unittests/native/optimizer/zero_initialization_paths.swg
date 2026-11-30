@@ -87,7 +87,7 @@ struct MixedElement
 
         initializeElements(&words[1], count)
         Swag.require(words[0] == 0xBEEF)
-        for index in 1 until words.count
+        for index in 1_u64 until words.count
         {
             Swag.require(words[index] == (index <= count ? 0 : 0xBEEF))
         }

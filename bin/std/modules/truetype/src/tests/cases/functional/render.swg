@@ -175,7 +175,7 @@ func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
                     let signedDistance = referenceSdfInside(edges.toSlice(), sampleX, sampleY) ? distance : -distance
                     let value          = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
                     let expected       = cast(u8, Math.round(value))
-                    Swag.require(bitmap.buffer![cast(u64, py) * bitmap.width + px] == expected)
+                    Swag.require(bitmap.buffer![cast(u64, py) * bitmap.width + cast(u64, px)] == expected)
                 }
             }
         }

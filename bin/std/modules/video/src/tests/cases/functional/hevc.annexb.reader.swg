@@ -150,7 +150,7 @@ func expectNativePicture(picture: *Hevc.Frame, reference: const [..] u8, rank: u
         let start  = cast(u64, Hevc.FramePadding) * (stride + 1)
         for y in height
         {
-            let row = plane + start + y * stride
+            let row = plane + start + cast(u64, y) * stride
             for x in width
             {
                 let expected = cast(u16, reference[offset]) | (cast(u16, reference[offset + 1]) << 8)

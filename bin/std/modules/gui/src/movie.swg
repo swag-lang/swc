@@ -53,7 +53,7 @@ private impl Movie
     mtd cacheFrame(index: s32, frame: Image)
     {
         if .cachesFrames and
-           index == .cachedFrames.count and
+           cast(u64, index) == .cachedFrames.count and
            .cachedBytes <= .maxCacheBytes and
            frame.byteCount <= .maxCacheBytes - .cachedBytes
         {
@@ -64,7 +64,7 @@ private impl Movie
 
     mtd decodeFrame(index: s32)->bool
     {
-        if index < .cachedFrames.count
+        if cast(u64, index) < .cachedFrames.count
         {
             .frame = .cachedFrames[index]
         }

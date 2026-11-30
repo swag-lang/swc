@@ -35,7 +35,8 @@ func day6A()
     var total = 0
     for
     {
-        var best, besti: u64
+        var best:  s32
+        var besti: u64
         for v, i in blocks
         {
             if v > best

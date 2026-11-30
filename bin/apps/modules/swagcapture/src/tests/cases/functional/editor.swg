@@ -93,9 +93,9 @@ using Swag, Core
     f.dragImage({0, 0}, {120, 120})
 
     Swag.require(f.capture.selection.count == 2)
-    Swag.require(f.capture.selection.contains(0))
-    Swag.require(f.capture.selection.contains(1))
-    Swag.require(not f.capture.selection.contains(2))
+    Swag.require(f.capture.selection.contains(0_u64))
+    Swag.require(f.capture.selection.contains(1_u64))
+    Swag.require(not f.capture.selection.contains(2_u64))
     Swag.require(not f.capture.drawSelRect)
     Swag.require(f.capture.mouseMode == .None)
 }
@@ -197,8 +197,8 @@ using Swag, Core
 
     f.clickImage({100, 30}, modifiers: Input.KeyModifiers.Control)
     Swag.require(f.capture.selection.count == 2)
-    Swag.require(f.capture.selection.contains(0))
-    Swag.require(f.capture.selection.contains(1))
+    Swag.require(f.capture.selection.contains(0_u64))
+    Swag.require(f.capture.selection.contains(1_u64))
 
     f.clickImage({170, 30})
     Swag.require(f.capture.selection.count == 1)

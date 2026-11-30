@@ -175,9 +175,9 @@ private func expandIconPixels(source: const [*] u8, destination: [*] u8, count: 
 
 private func writeDib(destination: [*] u8, image: Image)
 {
-    let count    = cast(u64, image.width) * image.height
+    let count    = cast(u64, image.width) * cast(u64, image.height)
     let xorBytes = count * 4
-    let andBytes = rowStride32(cast(u64, image.width)) * image.height
+    let andBytes = rowStride32(cast(u64, image.width)) * cast(u64, image.height)
 
     // The DIB's height includes the AND mask.
     var dib: DibHeader

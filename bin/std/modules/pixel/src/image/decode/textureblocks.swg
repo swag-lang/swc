@@ -181,7 +181,7 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
         let countY    = Math.min(4_u64, height - firstY)
         let sourceRow = source + blockY * columns * oneBlock
         let targetY   = sourceTopDown ? height - firstY - 1 : firstY
-        let targetRow = pixels + targetY * rowStride
+        let targetRow = pixels + cast(s64, targetY) * rowStride
         for blockX in columns
         {
             let firstX = blockX * 4

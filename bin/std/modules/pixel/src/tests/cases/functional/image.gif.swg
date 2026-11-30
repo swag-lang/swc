@@ -86,7 +86,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     Swag.require(img.width == src.width)
     Swag.require(img.height == src.height)
     Swag.require(img.pixelFormat == expectedPf)
-    Swag.require(img.pixels.count == cast(u64, src.width) * src.height * img.bytesPerPixel)
+    Swag.require(img.pixels.count == cast(u64, src.width) * cast(u64, src.height) * img.bytesPerPixel)
 }
 
 // Decoder and encoder registries recognise GIF files.
@@ -1098,7 +1098,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         let source = Image.create(colorCount == 32 ? 641 : 769, colorCount == 32 ? 321 : 349, .RGB8)
         var pixels = source.pixels.storage()
         var state  = 0x8F01943C_u32
-        for cast(u64, source.width) * source.height
+        for cast(u64, source.width) * cast(u64, source.height)
         {
             state ^= state << 13
             state ^= state >> 17
@@ -1125,7 +1125,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     let source = Image.create(433, 181, .RGB8)
     var pixels = source.pixels.storage()
     var state  = 0x985842A1_u32
-    for cast(u64, source.width) * source.height
+    for cast(u64, source.width) * cast(u64, source.height)
     {
         state ^= state << 13
         state ^= state >> 17

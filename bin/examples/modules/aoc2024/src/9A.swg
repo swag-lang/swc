@@ -118,7 +118,7 @@ func day9A()
 
         for v.num
         {
-            total += idx * v.what
+            total += idx * cast(u64, v.what)
             idx   += 1
         }
     }

@@ -88,7 +88,7 @@ internal impl IImageEncoder for Encoder
 
         var palette:  PaletteData
         var literals: [256] u8
-        let pixelCount = cast(u64, image.width) * image.height
+        let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         let uniform    = pixelCount >= 256 and tryBuildUniformPalette(&palette, image, pixelCount)
         let fullGray   = not uniform and
                          image.pixelFormat == .Gray8 and

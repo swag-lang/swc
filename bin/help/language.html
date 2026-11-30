@@ -1443,34 +1443,35 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == <span class="SNum">15</span>)
 }</span></div>
 <h3 id="_003_002_number_literals_swg_Default_Integer_Types">Default Integer Types</h3>
-<p>In Swag, hexadecimal or binary literals default to type <span class="code-inline">u32</span> if the value fits within 32 bits. If the literal exceeds 32 bits, it is automatically inferred as <span class="code-inline">u64</span>. Decimal literals prefer a signed integer type when no surrounding type is imposed.</p>
-<p>A bare literal can still adapt to the type required by its context. Once a <span class="code-inline">const</span> or <span class="code-inline">let</span> declaration infers its type, using that name uses the inferred type: an unsigned hexadecimal constant can therefore change the common type of a later arithmetic or bitwise expression, even when a decimal constant with the same value would not.</p>
+<p>Without a suffix or an imposed type, an integer literal uses the same default type regardless of whether it is written in decimal, hexadecimal, or binary. Values that fit in <span class="code-inline">s32</span> use <span class="code-inline">s32</span>; larger values through <span class="code-inline">s64</span> use <span class="code-inline">s64</span>; values that do not fit in <span class="code-inline">s64</span> use <span class="code-inline">u64</span> when they fit there. A value outside <span class="code-inline">u64</span> is rejected.</p>
+<p>A bare literal can still adapt to the type required by its context. A <span class="code-inline">const</span> or <span class="code-inline">let</span> name has the type inferred by its declaration. Compile-time integer constants can adapt to an expression's peer type when their value fits. Add a suffix when a specific signed or unsigned representation matters.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">const</span> a = <span class="SNum">0xFF</span>     <span class="SCmt">// Fits in 32 bits â inferred as 'u32'</span>
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a) == <span class="STpe">u32</span>)
+    <span class="SKwd">const</span> a = <span class="SNum">0xFF</span>
+    <span class="SKwd">const</span> b = <span class="SNum">255</span>
+    <span class="SKwd">const</span> c = <span class="SNum">0b11111111</span>
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(a) == <span class="STpe">s32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(b) == <span class="STpe">s32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(c) == <span class="STpe">s32</span>)
 
-    <span class="SKwd">const</span> b = <span class="SNum">0xF_FFFFF_FFFFFF</span>     <span class="SCmt">// Exceeds 32 bits â inferred as 'u64'</span>
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(b) == <span class="STpe">u64</span>)
+    <span class="SKwd">const</span> d = <span class="SNum">0x80000000</span>
+    <span class="SKwd">const</span> e = <span class="SNum">2147483648</span>
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(d) == <span class="STpe">s64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(e) == <span class="STpe">s64</span>)
 
-    <span class="SKwd">const</span> c = <span class="SNum">0b00000001</span>     <span class="SCmt">// Within 32 bits â inferred as 'u32'</span>
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(c) == <span class="STpe">u32</span>)
+    <span class="SKwd">const</span> f = <span class="SNum">0x8000000000000000</span>
+    <span class="SKwd">const</span> g = <span class="SNum">9223372036854775808</span>
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(f) == <span class="STpe">u64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(g) == <span class="STpe">u64</span>)
 
-    <span class="SKwd">const</span> d = <span class="SNum">0b00000001_00000001_00000001_00000001_00000001</span>     <span class="SCmt">// Exceeds 32 bits â 'u64'</span>
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(d) == <span class="STpe">u64</span>)
-}
-
-<span class="SFct">#test</span>
-{
-    <span class="SKwd">const</span> hexMask     = <span class="SNum">0xF0</span>
-    <span class="SKwd">const</span> decimalMask = <span class="SNum">240</span>
-    <span class="SKwd">var</span> value: <span class="STpe">s32</span> = <span class="SNum">0x7F</span>
-
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(hexMask) == <span class="STpe">u32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(decimalMask) == <span class="STpe">s32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(value &amp; hexMask) == <span class="STpe">u32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(value &amp; decimalMask) == <span class="STpe">s32</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(value &amp; <span class="SNum">0xF0</span>) == <span class="STpe">s32</span>)
+    <span class="SKwd">const</span> h = <span class="SNum">0x7FFFFFFFFFFFFFFF</span>
+    <span class="SKwd">const</span> i = <span class="SNum">9223372036854775807</span>
+    <span class="SKwd">const</span> j = <span class="SNum">0xFFFFFFFFFFFFFFFF</span>
+    <span class="SKwd">const</span> k = <span class="SNum">18446744073709551615</span>
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(h) == <span class="STpe">s64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(i) == <span class="STpe">s64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(j) == <span class="STpe">u64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(k) == <span class="STpe">u64</span>)
 }</span></div>
 <h3 id="_003_002_number_literals_swg_Booleans">Booleans</h3>
 <p>A <span class="code-inline">bool</span> type can hold either <span class="code-inline">true</span> or <span class="code-inline">false</span>. Since constants are known at compile time, you can use <span class="code-inline">#assert</span> to verify their values during compilation.</p>
@@ -2198,20 +2199,27 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>((missing <span class="SLgc">orelse</span> <span class="SStr">"fallback"</span>) == <span class="SStr">"fallback"</span>)
 }</span></div>
 <h3 id="_003_006_operators_swg_Type_Promotion">Type Promotion</h3>
-<p>Unlike C, Swag does not automatically promote small integer types (8-bit or 16-bit) to 32 bits. When operands differ in type, promotion follows the wider type. If a signed and an unsigned integer have the same width, the unsigned type wins.</p>
+<p>Unlike C, Swag does not automatically promote small integer types (8-bit or 16-bit) to 32 bits. When operands differ in type, promotion follows the wider type when both have the same signedness. For mixed signed and unsigned operands, Swag chooses a signed type that can represent both complete value ranges. For example, 's8 + u8' is computed as <span class="code-inline">s16</span>, and 's32 + u32' as <span class="code-inline">s64</span>. If no builtin integer type can represent both ranges, such as 's32 + u64', the expression is rejected. Relational operators use the same promotion, so negative signed values compare as negative values. Compound assignments keep their destination type, and a compile-time integer RHS must fit that type before the update.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u8</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u16</span>) == <span class="STpe">u16</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u32</span>) == <span class="STpe">u32</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">u64</span>) == <span class="STpe">u64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s8</span>) == <span class="STpe">u8</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s8</span>) == <span class="STpe">s16</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s16</span>) == <span class="STpe">s16</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s32</span>) == <span class="STpe">s32</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">s64</span>) == <span class="STpe">s64</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">f32</span>) == <span class="STpe">f32</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">u8</span> + <span class="SNum">1_</span><span class="STpe">f64</span>) == <span class="STpe">f64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">s8</span> + <span class="SNum">1_</span><span class="STpe">u16</span>) == <span class="STpe">u16</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">s8</span> + <span class="SNum">1_</span><span class="STpe">u16</span>) == <span class="STpe">s32</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">s16</span> + <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">s16</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">s32</span> + <span class="SNum">1_</span><span class="STpe">u32</span>) == <span class="STpe">s64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0_</span><span class="STpe">s64</span> + <span class="SNum">1_</span><span class="STpe">u32</span>) == <span class="STpe">s64</span>)
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0xF0</span>) == <span class="SItr">#typeof</span>(<span class="SNum">240</span>))
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">0b11110000</span>) == <span class="SItr">#typeof</span>(<span class="SNum">240</span>))
+    <span class="SCmp">#assert</span>((-<span class="SNum">2_</span><span class="STpe">s8</span> + <span class="SNum">1_</span><span class="STpe">u8</span>) == -<span class="SNum">1_</span><span class="STpe">s16</span>)
+    <span class="SCmp">#assert</span>((-<span class="SNum">2_</span><span class="STpe">s8</span> &lt; <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="SKwd">true</span>)
 }</span></div>
 <p>To prevent overflow during small integer operations, you can apply the <span class="code-inline">#prom</span> modifier to promote operands to at least 32 bits before the operation.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -11749,7 +11757,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1181</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1182</div>
 </footer>
 </section>
 </main>

@@ -34,7 +34,7 @@ impl Image
                 ny = srcImage.height - x - 1
             }
 
-            let pixSrc = srcImage.pixels.storage() + cast(u64, nx) * srcImage.bytesPerPixel + cast(u64, ny) * srcImage.rowStride
+            let pixSrc = srcImage.pixels.storage() + cast(u64, nx) * srcImage.bytesPerPixel + cast(u64, ny) * cast(u64, srcImage.rowStride)
             if srcImage.bytesPerPixel == 4
             {
                 cast(*u32, pix)[] = cast(const *u32, pixSrc)[]

@@ -60,14 +60,14 @@ func day7B()
         }
     }
 
-    func sum(set: *HashTable!{string, Pile}, result: *s64, w: Pile)->u64
+    func sum(set: *HashTable!{string, Pile}, result: *s64, w: Pile)->s64
     {
         if result[]
         {
             return 0
         }
 
-        var total: u64
+        var total: s64
         var sums:  Array!{ChildTotal}
 
         for v, i in w.children

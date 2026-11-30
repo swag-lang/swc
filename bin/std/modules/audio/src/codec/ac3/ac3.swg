@@ -954,7 +954,7 @@ internal impl Ac3DecodePipeline
         for packet in batch.count
         {
             let header = &batch.headers[packet]
-            for blockIndex in BlocksPerAc3Frame
+            for blockIndex in 0_u64 until BlocksPerAc3Frame
             {
                 let offset       = (packet * Ac3PipelineFrames + blockIndex * SamplesPerBlock) * channels
                 let coefficients = spectra + offset

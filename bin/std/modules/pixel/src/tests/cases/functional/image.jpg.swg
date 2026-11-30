@@ -26,7 +26,7 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.bitsPerPixel == 24)
     Swag.require(img.bytesPerPixel == 3)
-    Swag.require(img.pixels.count == cast(u64, width) * height * 3)
+    Swag.require(img.pixels.count == cast(u64, width) * cast(u64, height) * 3)
     assertJpgPixelNear(img, b, g, r, 8_u8)
 }
 
@@ -152,7 +152,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(img.width == src.width)
     Swag.require(img.height == src.height)
     Swag.require(img.pixelFormat == .BGR8)
-    Swag.require(img.pixels.count == cast(u64, src.width) * src.height * 3)
+    Swag.require(img.pixels.count == cast(u64, src.width) * cast(u64, src.height) * 3)
     assertJpgPixelNear(img, expectedB, expectedG, expectedR, tolerance)
 }
 
@@ -226,7 +226,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 {
     assertLoadedJpg("gray.jpg", 660, 441, 202_u8, 202_u8, 202_u8)
     let gray = expect Image.load(getTestDataPath("gray.jpg"))
-    for pixel in cast(u64, gray.width) * gray.height
+    for pixel in cast(u64, gray.width) * cast(u64, gray.height)
     {
         let offset = pixel * 3
         Swag.require(gray.pixels.storage()[offset] == gray.pixels.storage()[offset + 1])
@@ -793,7 +793,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     {
         let height = width == 1 ? 37 : 9
         var source = Image.create(width, height, .BGR8)
-        let count  = cast(u64, width) * height
+        let count  = cast(u64, width) * cast(u64, height)
         for i in count
         {
             let pixel = source.pixels.storage() + i * 3

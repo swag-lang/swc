@@ -497,7 +497,7 @@ impl TimelineBar
         }
 
         let frames = .thumbReader
-        for slot in TimelineThumbnails
+        for slot in 0_u64 until TimelineThumbnails
         {
             let at      = .viewStart + span * (2 * slot + 1) / (2 * TimelineThumbnails)
             let frame   = frames.frameAt(Math.min(at, capture.timeline.duration - 1))

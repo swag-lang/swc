@@ -445,7 +445,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             if surface.initializing
             {
                 let next = cast(*WINDOWPOS, cast #bit (u64, lParam))
-                next.flags &= ~SWP_SHOWWINDOW
+                next.flags &= ~cast(u32, SWP_SHOWWINDOW)
             }
 
             return 0
@@ -1191,7 +1191,7 @@ impl Surface
         }
         else
         {
-            exStyle &= ~WS_EX_TOOLWINDOW
+            exStyle &= ~cast(u64, WS_EX_TOOLWINDOW)
         }
 
         if .flags & .TopMost
@@ -1200,7 +1200,7 @@ impl Surface
         }
         else
         {
-            exStyle &= ~WS_EX_TOPMOST
+            exStyle &= ~cast(u64, WS_EX_TOPMOST)
         }
 
         SetWindowLongPtrA(.hWnd, GWL_EXSTYLE, cast #bit (LONG_PTR, exStyle))

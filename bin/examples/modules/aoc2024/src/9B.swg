@@ -101,7 +101,7 @@ func day9BA()
         {
             for v.num
             {
-                total += idx * v.what
+                total += idx * cast(u64, v.what)
                 idx   += 1
             }
         }
@@ -116,7 +116,7 @@ func day9BB()
     func fileSum(a, n, block_id: s64)->u64
     {
         let s = cast(u64, ((((2 * a) + n - 1) * n) / 2))
-        return s * block_id
+        return s * cast(u64, block_id)
     }
 
     // Time.Stopwatch.scopeMeasure()
@@ -134,7 +134,7 @@ func day9BB()
 
     var total         = 0_u64
     var idx, blockIdx = 0
-    while idx < line.length
+    while cast(u64, idx) < line.length
     {
         if idx % 2 == 0
         {

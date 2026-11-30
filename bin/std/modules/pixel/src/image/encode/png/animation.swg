@@ -88,7 +88,7 @@ public impl AnimationWriter
         }
 
         let pixelBytes = options.pixelFormat.bitsPerPixel() / 8
-        if cast(u64, width) * height > 0x7FFF_FFFF_u64 / pixelBytes
+        if cast(u64, width) * cast(u64, height) > 0x7FFF_FFFF_u64 / pixelBytes
         {
             fail UnsupportedFormatError{"PNG animation canvas needs more than 2 GiB of decoded pixel memory"}
         }
@@ -262,13 +262,13 @@ private impl AnimationWriter
         }
 
         let pixelBytes  = image.bytesPerPixel
-        let start       = (cast(u64, .height - area.y - 1) * .previous.rowStride) + cast(u64, area.x) * pixelBytes
+        let start       = (cast(u64, .height - area.y - 1) * cast(u64, .previous.rowStride)) + cast(u64, area.x) * pixelBytes
         let copyBytes   = cast(u64, area.width) * pixelBytes
         let source      = image.pixels.storage() + start
         let destination = .previous.pixels.storage() + start
         for row in area.height
         {
-            let offset = cast(u64, row) * .previous.rowStride
+            let offset = cast(u64, row) * cast(u64, .previous.rowStride)
             Memory.copy(destination - offset, source - offset, copyBytes)
         }
     }
@@ -280,7 +280,7 @@ private impl AnimationWriter
         let height      = after.height
         let first       = before.pixels.storage()
         let second      = after.pixels.storage()
-        let topRow      = cast(u64, height - 1) * after.rowStride
+        let topRow      = cast(u64, height - 1) * cast(u64, after.rowStride)
         let rightColumn = cast(u64, width - 1) * PixelBytes
         if cast(const [*] PixelWord, first + topRow)[0] != cast(const [*] PixelWord, second + topRow)[0] and
            cast(const [*] PixelWord, first + rightColumn)[0] != cast(const [*] PixelWord, second + rightColumn)[0]
@@ -292,7 +292,7 @@ private impl AnimationWriter
         var right, top, bottom = -1
         for y in height
         {
-            let offset  = cast(u64, height - 1 - y) * after.rowStride
+            let offset  = cast(u64, height - 1 - y) * cast(u64, after.rowStride)
             let changed = PackedPixel.changedPackedRow(first + offset, second + offset, after.rowStride, false)
             if changed.right < 0
             {

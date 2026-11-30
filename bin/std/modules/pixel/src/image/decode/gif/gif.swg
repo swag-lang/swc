@@ -119,7 +119,7 @@ public impl Decoder
         discard .readU8()
 
         .gct.colors = .stream
-        .seek(3_u64 * .gct.size)
+        .seek(3_u64 * cast(u64, .gct.size))
     }
 
     // Decodes the next composited frame into `image`.
@@ -281,7 +281,7 @@ impl IImageDecoder for SetDecoder
 
         // The decoded rectangle can be expanded directly into the final, bottom-up canvas.
         let bottom = result.height - indexed.y - indexed.height
-        let target = result.pixels.storage() + cast(u64, bottom) * result.rowStride + cast(u64, indexed.x) * result.bytesPerPixel
+        let target = result.pixels.storage() + cast(u64, bottom) * cast(u64, result.rowStride) + cast(u64, indexed.x) * result.bytesPerPixel
         try .decoder.writePixels(indexed, target, result.rowStride, result.pixelFormat == .RGBA8, clearTransparent: true)
         return result
     }
@@ -466,7 +466,7 @@ impl Decoder
 
         let width  = cast(s32, indexed.width)
         let height = cast(s32, indexed.height)
-        if paletteSize <= 16 and width >= 32 and cast(u64, width) * height >= 256
+        if paletteSize <= 16 and width >= 32 and cast(u64, width) * cast(u64, height) >= 256
         {
             var reduced = indexed[]
             reduced.palette.size = paletteSize
@@ -490,7 +490,7 @@ impl Decoder
             return
         }
 
-        if paletteSize == 32 and width >= 64 and cast(u64, width) * height >= 256
+        if paletteSize == 32 and width >= 64 and cast(u64, width) * cast(u64, height) >= 256
         {
             let table = cast(const [*] u32, &packed[0])
             if hasAlpha
@@ -509,9 +509,9 @@ impl Decoder
         var combinedIndices = 0_u8
         for y in height
         {
-            let source = indices + cast(u64, y) * width
+            let source = indices + cast(u64, y) * cast(u64, width)
             let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * stride
+            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             if hasAlpha
             {
                 let words = cast([*] u32, target)
@@ -564,9 +564,9 @@ impl Decoder
         var combinedVectors = Math.Simd.splat(0_u8)
         for y in height
         {
-            let source = indices + cast(u64, y) * width
+            let source = indices + cast(u64, y) * cast(u64, width)
             let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * stride
+            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             let start  = hasAlpha ? PackedPixel.writeSmallPaletteRow!{true}(source, target, width, tableData, &combinedVectors) :
                          PackedPixel.writeSmallPaletteRow!{false}(source, target, width, tableData, &combinedVectors)
             for x in start until width
@@ -605,9 +605,9 @@ impl Decoder
         let table   = cast(const [*] s32, packed)
         for y in height
         {
-            let source = indices + cast(u64, y) * width
+            let source = indices + cast(u64, y) * cast(u64, width)
             let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * stride
+            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             var x      = 0
             while width - x >= 16
             {
@@ -649,7 +649,7 @@ impl SetDecoder
         let indexed = &.frames[index]
         try .decoder.decodeIndices(indexed)
         let bottom    = canvas.height - indexed.y - indexed.height
-        let target    = canvas.pixels.storage() + cast(u64, bottom) * canvas.rowStride + cast(u64, indexed.x) * 4
+        let target    = canvas.pixels.storage() + cast(u64, bottom) * cast(u64, canvas.rowStride) + cast(u64, indexed.x) * 4
         var rectangle = indexed
         var reduced: IndexedFrame
         if not indexed.control.transparency and
@@ -753,7 +753,7 @@ impl Decoder
         }
         else
         {
-            if palette.size <= 16 and width >= 32 and cast(u64, width) * height >= 256
+            if palette.size <= 16 and width >= 32 and cast(u64, width) * cast(u64, height) >= 256
             {
                 try .writeSmallPalettePixels(indexed, pixels, stride, true, table)
                 return
@@ -802,9 +802,9 @@ impl Decoder
         var combinedTail: u8
         for y in height
         {
-            let source = indices + cast(u64, y) * width
+            let source = indices + cast(u64, y) * cast(u64, width)
             let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
-            let target = cast([*] u32, pixels + cast(u64, (height - row - 1)) * stride)
+            let target = cast([*] u32, pixels + cast(u64, (height - row - 1)) * cast(u64, stride))
             var x      = 0
             while width >= 64 and width - x >= 16
             {
@@ -884,9 +884,9 @@ impl Decoder
         var combinedTail: u8
         for y in height
         {
-            let source = indices + cast(u64, y) * width
+            let source = indices + cast(u64, y) * cast(u64, width)
             let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * stride
+            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             var x      = 0
             while width - x >= 16
             {

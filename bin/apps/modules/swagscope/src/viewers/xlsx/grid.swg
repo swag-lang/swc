@@ -314,13 +314,16 @@ impl Grid
         }
 
         while column >= 0 and
-              column < .sheet!.columns.count and
+              cast(u64, column) < .sheet!.columns.count and
               .columnOffsets[cast(u64, column) + 1] == .columnOffsets[cast(u64, column)]
         {
             column += dx ? dx : 1
         }
 
-        if row < 0 or row >= .sheet!.rowCount or column < 0 or column >= .sheet!.columns.count
+        if row < 0 or
+           row >= .sheet!.rowCount or
+           column < 0 or
+           cast(u64, column) >= .sheet!.columns.count
         {
             return
         }

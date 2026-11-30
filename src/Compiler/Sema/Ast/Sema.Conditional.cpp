@@ -305,7 +305,21 @@ Result AstConditionalExpr::semaPostNode(Sema& sema)
         SWC_RESULT(Cast::concretizeConstant(sema, trueConstant, nodeTrueView.nodeRef(), nodeTrueView.cstRef(), TypeInfo::Sign::Unknown));
         SWC_RESULT(Cast::concretizeConstant(sema, falseConstant, nodeFalseView.nodeRef(), nodeFalseView.cstRef(), TypeInfo::Sign::Unknown));
 
-        typeRef = sema.typeMgr().promote(sema.cstMgr().get(trueConstant).typeRef(), sema.cstMgr().get(falseConstant).typeRef(), true);
+        const ConstantValue& trueValue  = sema.cstMgr().get(trueConstant);
+        const ConstantValue& falseValue = sema.cstMgr().get(falseConstant);
+        if (sema.typeMgr().hasCommonIntegerType(trueValue.typeRef(), falseValue.typeRef()))
+        {
+            typeRef = sema.typeMgr().promote(trueValue.typeRef(), falseValue.typeRef(), true);
+        }
+        else
+        {
+            // Unsized branches only need to represent the two literal values.
+            const ConstantValue& signedValue = trueValue.typeRef() == sema.typeMgr().typeU64() ? falseValue : trueValue;
+            if (signedValue.getIntLike().isNegative())
+                return SemaError::raiseConditionalBranchTypes(sema, sema.curNodeRef(), nodeFalseRef, trueValue.typeRef(), falseValue.typeRef());
+
+            typeRef = sema.typeMgr().typeU64();
+        }
     }
 
     sema.setType(sema.curNodeRef(), typeRef);

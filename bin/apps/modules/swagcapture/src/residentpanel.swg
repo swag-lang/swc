@@ -447,7 +447,7 @@ impl ResidentPanel
 
     private mtd stepPictureChoice(forward: bool)
     {
-        let count = PictureChoiceCommands.count
+        let count: u64 = PictureChoiceCommands.count
         for id, index in PictureChoiceCommands where ActionCapture.destination(id).value == .main.captureOptions.pictureDestination
         {
             let next = (index + (forward ? 1 : count - 1)) % count

@@ -33,11 +33,20 @@
 #assert(#typeof(0_s32 + 1) == s32)
 #assert(#typeof(1_u16 * 1000_u64) == u64)
 
-const HexMask = 0xF0
-const DecMask = 240
-const BinMask = 0b11110000
+const HexMask     = 0xF0
+const DecMask     = 240
+const BinMask     = 0b11110000
+const HeaderBytes = 14_u64
 #assert(#typeof(HexMask) == #typeof(DecMask))
 #assert(#typeof(HexMask) == #typeof(BinMask))
+
+#test
+{
+    var payloadBytes = 0xFFFFFFFF_u32
+    let totalBytes   = HeaderBytes + payloadBytes
+    #assert(#typeof(totalBytes) == u64)
+    Swag.require(totalBytes == 0x1_0000_000D_u64)
+}
 
 #test
 {

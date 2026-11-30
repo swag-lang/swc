@@ -24,7 +24,7 @@ func day3B()
     var total: u64 = 1
     for slope in [(1, 1), (3, 1), (5, 1), (7, 1), (1, 2)]
     {
-        let rightStep = slope.item0
+        let rightStep = cast(u64, slope.item0)
         let downStep  = slope.item1
         var column, row, treeCount: u32
         for

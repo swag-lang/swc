@@ -123,10 +123,10 @@
     #assert(#typeof(D) == any)
     Swag.require(Swag.kindOf(A) == s32)
     Swag.require(Swag.kindOf(B) == f32)
-    Swag.require(Swag.kindOf(C) == u64)
+    Swag.require(Swag.kindOf(C) == s64)
     Swag.require(Swag.kindOf(D) == f64)
     Swag.require(assume cast(s32, A) == 10_s32)
     Swag.require(assume cast(f32, B) == 3.0_f32)
-    Swag.require(assume cast(u64, C) == 4294967296_u64)
+    Swag.require(assume cast(s64, C) == 4294967296_s64)
     Swag.require(assume cast (f64, D) == 1e40_f64)
 }

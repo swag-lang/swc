@@ -315,9 +315,9 @@ namespace ResizeTools
             var right = cast(u64, Math.min(cast(s64, Math.ceil(center + width)), srcSize - 1))
 
             // Cut edge points to fit in filter window in case of spill-off
-            if right - left + 1 > windowSize
+            if right - left + 1 > cast(u64, windowSize)
             {
-                if left < (srcSize - 1) / 2
+                if left < cast(u64, (srcSize - 1) / 2)
                 {
                     left += 1
                 }
@@ -499,8 +499,8 @@ namespace ResizeTools
     #[Swag.Safety(.All, false)]
     func scaleRowGeneric(imgDst: *Image, imgSrc: const *Image, row: s64, contrib: const *LineContrib)
     {
-        let srcRow = imgSrc.pixels.storage() + cast(u64, row) * imgSrc.rowStride
-        let dstRow = imgDst.pixels.storage() + cast(u64, row) * imgDst.rowStride
+        let srcRow = imgSrc.pixels.storage() + cast(u64, row) * cast(u64, imgSrc.rowStride)
+        let dstRow = imgDst.pixels.storage() + cast(u64, row) * cast(u64, imgDst.rowStride)
         for x in imgDst.width
         {
             let contribution = contrib.row[x]
@@ -533,7 +533,7 @@ namespace ResizeTools
             var weight       = contribution.weights.storage()
             for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
             {
-                let value  = readPixelValue(srcCol + cast(u64, sourceY) * imgSrc.rowStride, imgSrc.pixelFormat)
+                let value  = readPixelValue(srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride), imgSrc.pixelFormat)
                 let factor = cast(f32, weight[])
                 sum.r  += value.r * factor
                 sum.g  += value.g * factor
@@ -542,7 +542,7 @@ namespace ResizeTools
                 weight += 1
             }
 
-            writePixelValue(dstCol + cast(u64, y) * imgDst.rowStride, imgDst.pixelFormat, sum)
+            writePixelValue(dstCol + cast(u64, y) * cast(u64, imgDst.rowStride), imgDst.pixelFormat, sum)
         }
     }
 
@@ -633,7 +633,7 @@ namespace ResizeTools
                 let params = cast(*#decltype(f), unwrap userData)
                 let fx     = nearestSourceCoordinate(x, params.srcImage.width, image.width)
                 let fy     = nearestSourceCoordinate(y, params.srcImage.height, image.height)
-                let pixSrc = params.srcImage.pixels.buffer + cast(u64, fx) * image.bytesPerPixel + cast(u64, fy) * params.srcImage.rowStride
+                let pixSrc = params.srcImage.pixels.buffer + cast(u64, fx) * image.bytesPerPixel + cast(u64, fy) * cast(u64, params.srcImage.rowStride)
                 Image.copyPixelDirect!{BPP}(cast([*] u8, pix), cast([*] u8, unwrap pixSrc))
             }
         }
@@ -652,7 +652,7 @@ namespace ResizeTools
                 let params = cast(*#decltype(f), unwrap userData)
                 let fx     = nearestSourceCoordinate(x, params.srcImage.width, image.width)
                 let fy     = nearestSourceCoordinate(y, params.srcImage.height, image.height)
-                let pixSrc = params.srcImage.pixels.storage() + cast(u64, fx) * image.bytesPerPixel + cast(u64, fy) * params.srcImage.rowStride
+                let pixSrc = params.srcImage.pixels.storage() + cast(u64, fx) * image.bytesPerPixel + cast(u64, fy) * cast(u64, params.srcImage.rowStride)
                 Memory.copy(pix, pixSrc, image.bytesPerPixel)
             }
         }

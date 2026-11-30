@@ -1756,7 +1756,7 @@ namespace
                 dependsOnErrorContext = true;
             else if (node.is(AstNodeId::CallExpr) || node.is(AstNodeId::IntrinsicCallExpr))
             {
-                const Symbol* called = sema.viewStored(ref, SemaNodeViewPartE::Symbol).singleSymbol();
+                const Symbol* called  = sema.viewStored(ref, SemaNodeViewPartE::Symbol).singleSymbol();
                 dependsOnErrorContext = called && called->isFunction() && called->cast<SymbolFunction>().isFallible();
             }
 

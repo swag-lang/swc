@@ -7744,14 +7744,14 @@ impl Drawing
         let count = cast(u32, factor * factor)
         for y in height
         {
-            let target = result.pixels.storage() + cast(u64, y) * result.rowStride
+            let target = result.pixels.storage() + cast(u64, y) * cast(u64, result.rowStride)
             let output = cast([*] u32, target)
             for x in width
             {
                 var alpha = 0_u32
                 for row in factor
                 {
-                    let source = samples.pixels.storage() + cast(u64, y * factor + row) * samples.rowStride
+                    let source = samples.pixels.storage() + cast(u64, y * factor + row) * cast(u64, samples.rowStride)
                     let block  = source + cast(u64, x * factor) * 4
                     for column in factor
                     {

@@ -7,8 +7,8 @@ using Core, Gui
 #[Swag.NoInline]
 func editExplorerLocation(journey: *ScopeJourney)
 {
-    let first = Path.combine(journey.root, "First")
-    let next  = Path.combine(journey.root, "Next folder")
+    let first     = Path.combine(journey.root, "First")
+    let next      = Path.combine(journey.root, "Next folder")
     let typedNext = expect Path.absolute(Path.combine(first, "../Next folder"))
     expect Directory.create(first)
     expect Directory.create(next)

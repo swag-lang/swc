@@ -8,7 +8,7 @@ func decodedToneAmplitude(samples: const [..] s16, channel: u64, frequency: f64)
 {
     var sine   = 0.0_f64
     var cosine = 0.0_f64
-    for frame in 1_024 + 12_000 until 1_024 + 36_000
+    for frame in 1_024_u64 + 12_000 until 1_024 + 36_000
     {
         let phase  = Math.ConstF64.TwoPi * frequency * (frame - 1_024) / 48_000.0
         let sample = cast(f64, samples[frame * 2 + channel])

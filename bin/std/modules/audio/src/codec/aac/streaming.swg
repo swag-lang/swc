@@ -75,7 +75,7 @@ impl StreamEncoder
     {
         var result = try StreamEncoder.create(sampleRate, channels, bandwidth)
         result.packetBudget = cast(u64, bitsPerSecond) * 1_024 / (8 * sampleRate)
-        let minimum = channels == 1 ? 6 : bandwidth == .Voice ? 10 : 11
+        let minimum: u64 = channels == 1 ? 6 : bandwidth == .Voice ? 10 : 11
         if result.packetBudget < minimum
         {
             fail BadParameterError{"AAC payload limit is too small for its channel configuration"}

@@ -748,7 +748,7 @@ TypeRef TypeManager::computePromotion(TypeRef lhsRef, TypeRef rhsRef) const
     // Mixed signedness: use a signed type only when it can represent the
     // complete range of both operands. The operator checker rejects the one
     // case with no builtin common type (sN with u64).
-    const TypeRef signedRef   = lhsUnsigned ? rhsRef : lhsRef;
+    const TypeRef signedRef = lhsUnsigned ? rhsRef : lhsRef;
 
     const uint32_t uBits = lhsUnsigned ? lhsBits : rhsBits;
     const uint32_t sBits = lhsUnsigned ? rhsBits : lhsBits;
@@ -756,7 +756,8 @@ TypeRef TypeManager::computePromotion(TypeRef lhsRef, TypeRef rhsRef) const
     if (sBits > uBits)
         return signedRef;
 
-    const uint32_t promotedBits = uBits < 16 ? 16 : uBits < 32 ? 32 : 64;
+    const uint32_t promotedBits = uBits < 16 ? 16 : uBits < 32 ? 32
+                                                               : 64;
     return typeInt(promotedBits, TypeInfo::Sign::Signed);
 }
 

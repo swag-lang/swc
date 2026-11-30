@@ -14,7 +14,8 @@ func day4B()
     let dataPath = Path.combine(Path.directoryName(#file), "4.txt")
     let stats    = readGuardSleepStats(dataPath)
 
-    var bestMinuteCount, bestMinute, bestGuard = 0_u64
+    var bestMinuteCount, bestGuard: s32
+    var bestMinute: u64
     for guardCounts, minute in stats.minutesByGuard
     {
         for guard, minuteCount in guardCounts
@@ -28,5 +29,5 @@ func day4B()
         }
     }
 
-    Swag.assert(bestGuard * bestMinute == 10491)
+    Swag.assert(cast(u64, bestGuard) * bestMinute == 10491)
 }

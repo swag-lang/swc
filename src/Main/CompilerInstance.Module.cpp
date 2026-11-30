@@ -1801,7 +1801,7 @@ namespace
             if (!it->is_regular_file(ec) || ec)
                 continue;
 
-            std::vector<char> content;
+            std::vector<char>       content;
             FileSystem::IoErrorInfo ioError;
             if (FileSystem::readBinaryFile(it->path(), content, ioError) != Result::Continue)
                 return false;
@@ -2095,7 +2095,7 @@ DependencyPlanBuilder::DependencyPlanBuilder(CompilerInstance& compilerInstance,
     ctx      = &taskContext;
     if (!instance().cmdLine().workspacePath.empty())
     {
-        workspaceOutputRoot     = FileSystem::normalizePath(WorkspaceLayout::workspaceOutputDirectory(instance().cmdLine().workspacePath));
+        workspaceOutputRoot = FileSystem::normalizePath(WorkspaceLayout::workspaceOutputDirectory(instance().cmdLine().workspacePath));
     }
 }
 

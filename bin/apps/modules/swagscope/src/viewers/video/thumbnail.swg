@@ -39,9 +39,9 @@ impl ThumbnailCandidate
 
         var black, shadows, white, samples: u32
         var lumaSum, lumaSquares: f32
-        for y in 24
+        for y in 24_s32
         {
-            for x in 32
+            for x in 32_s32
             {
                 let color = .image.pixelColor(x * .image.width / 32, y * .image.height / 24)
                 let luma  = (77 * cast(u32, color.r) + 150 * cast(u32, color.g) + 29 * cast(u32, color.b)) / 256

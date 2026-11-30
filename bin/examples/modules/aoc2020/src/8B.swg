@@ -55,7 +55,7 @@ func day8B()
         let lines = all
 
         var ip, total, cpt = 0
-        while ip < lines.count and lines[ip].length
+        while ip >= 0 and cast(u64, ip) < lines.count and lines[ip].length
         {
             let lip = ip
             let v   = expect StrConv.parseS32(lines[ip][4 to]).value
@@ -77,7 +77,7 @@ func day8B()
             lines[lip].clear()
         }
 
-        if ip == lines.count
+        if ip >= 0 and cast(u64, ip) == lines.count
         {
             Swag.assert(total == 2096)
             return

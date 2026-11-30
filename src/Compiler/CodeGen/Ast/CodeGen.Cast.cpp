@@ -546,9 +546,9 @@ namespace
             return width;
 
         const AstNode& leftNode = codeGen.node(binary->nodeLeftRef);
-        const auto leftView = leftNode.is(AstNodeId::CastExpr) || leftNode.is(AstNodeId::AsCastExpr)
-                                  ? CodeGenExprView::storedOrType(codeGen, binary->nodeLeftRef)
-                                  : codeGen.viewType(binary->nodeLeftRef);
+        const auto     leftView = leftNode.is(AstNodeId::CastExpr) || leftNode.is(AstNodeId::AsCastExpr)
+                                      ? CodeGenExprView::storedOrType(codeGen, binary->nodeLeftRef)
+                                      : codeGen.viewType(binary->nodeLeftRef);
         if (!leftView.type())
             return width;
         const TypeInfo& leftType = leftView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());

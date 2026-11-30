@@ -33,7 +33,7 @@ func day3B()
     let lines    = expect File.readAllLines(dataPath)
 
     var total: u64
-    var firstLineIndex: s32
+    var firstLineIndex: u64
     while firstLineIndex < lines.count
     {
         var rucksackPriorities: [3] Array!{s32}

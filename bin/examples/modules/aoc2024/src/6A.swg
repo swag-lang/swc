@@ -124,7 +124,7 @@ func day6A()
     var total = 1
     for
     {
-        if sx + dx < 0 or sx + dx >= w or sy + dy < 0 or sy + dy >= h
+        if sx + dx < 0 or cast(u64, sx + dx) >= w or sy + dy < 0 or cast(u64, sy + dy) >= h
         {
             break
         }

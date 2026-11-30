@@ -117,7 +117,7 @@ func day10A()
     maze.resize(width * height)
 
     #[Swag.Mixin]
-    func pipeAt(x, y: s64)->*Dir => maze.storage() + ((x + 1) + (y + 1) * width)
+    func pipeAt(x, y: s64)->*Dir => maze.storage() + ((x + 1) + (y + 1) * cast(s64, width))
 
     var startX, startY: s64
     for sourceLine, lineIndex in lines

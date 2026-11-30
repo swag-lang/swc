@@ -40,7 +40,7 @@ func calc(a, b: u8)->u64
     var scan = lines
     for c in scan[0].count
     {
-        var count = 0
+        var count = 0_u64
         for l in scan
         {
             count += cast(s32, (l[c] == '1'))

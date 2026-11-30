@@ -8,7 +8,7 @@
     let c = 0xDEAD_BEEF_u32
     let d = 0xFFFF_FFFF_FFFF_FFFF_u64
 
-    #assert(#typeof(a) == u32)
+    #assert(#typeof(a) == s32)
     #assert(#typeof(b) == u8)
     #assert(#typeof(c) == u32)
     #assert(#typeof(d) == u64)
@@ -26,7 +26,7 @@
     let b = 0b1111_1111_u8
     let c = 0b1010_1010_1010_1010_u16
 
-    #assert(#typeof(a) == u32)
+    #assert(#typeof(a) == s32)
     #assert(#typeof(b) == u8)
     #assert(#typeof(c) == u16)
 

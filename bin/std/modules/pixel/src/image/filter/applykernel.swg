@@ -87,7 +87,7 @@ impl Image
                 for var dy = -radius; dy <= radius; dy += 1
                 {
                     let sourceY   = Math.clamp(y - dy, 0, image.height - 1)
-                    let sourceRow = image.pixels.storage() + cast(u64, sourceY) * image.rowStride
+                    let sourceRow = image.pixels.storage() + cast(u64, sourceY) * cast(u64, image.rowStride)
                     for var dx = -radius; dx <= radius; dx += 1
                     {
                         let sourceX     = Math.clamp(x + dx, 0, image.width - 1)
@@ -144,7 +144,7 @@ impl Image
                 let current = readLogicalPixelValue(pix, image.pixelFormat, image.alphaMode)
                 sum.a = current.a
                 let destination = params.dstImage.pixels.storage() +
-                                  cast(u64, y) * params.dstImage.rowStride +
+                                  cast(u64, y) * cast(u64, params.dstImage.rowStride) +
                                   cast(u64, x) * params.dstImage.bytesPerPixel
                 writeLogicalPixelValue(destination, params.dstImage.pixelFormat, params.dstImage.alphaMode, sum)
             }

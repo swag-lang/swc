@@ -103,9 +103,9 @@ private func(DIRECT_KEYS: bool) packLzwStrip(result: *Array!{u8}, src: const [*]
     let pairs      = shortWords.storage()
     var generation = 1_u32
 
-    var width    = 9_u32
-    var nextCode = LZW_FIRST_CODE
-    var prefix   = cast(u32, src[0])
+    var width         = 9_u32
+    var nextCode: u32 = LZW_FIRST_CODE
+    var prefix        = cast(u32, src[0])
 
     for i in count - 1
     {
@@ -189,7 +189,7 @@ private func(DIRECT_KEYS: bool) packLzwStrip(result: *Array!{u8}, src: const [*]
 private func hasVariedPairs(source: const [*] u8, count: u64)->bool
 {
     const ProbeBytes  = 128
-    const ProbeBlocks = 4
+    const ProbeBlocks = 4_u64
     const TargetPairs = 64
     let step = (count - ProbeBytes) / (ProbeBlocks - 1)
     var buckets:  [4] u64

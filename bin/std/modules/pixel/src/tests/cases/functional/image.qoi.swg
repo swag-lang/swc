@@ -111,7 +111,7 @@ using Swag, Core
         {
             for x in source.width
             {
-                let offset = cast(u64, y) * source.rowStride + cast(u64, x) * source.bytesPerPixel
+                let offset = cast(u64, y) * cast(u64, source.rowStride) + cast(u64, x) * source.bytesPerPixel
                 let pixel  = source.pixels.storage() + offset
                 if pixelFormat == .RGB8 or pixelFormat == .RGBA8
                 {

@@ -543,7 +543,7 @@ func vp8ReconstructMacroblock(decoder: *Vp8Decoder, mbX, mbY: s32)
         while remaining
         {
             let block = cast(s32, Math.trailingZeros(remaining))
-            applyResidual!{true}(decoder, 18 + 4 * (block >> 1), x + 4 * (block & 1), first + block)
+            applyResidual!{true}(decoder, 18 + 4 * (block >> 1), cast(s32, x) + 4 * (block & 1), first + block)
             remaining &= remaining - 1
         }
     }

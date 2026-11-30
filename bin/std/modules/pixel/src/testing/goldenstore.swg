@@ -314,7 +314,7 @@ private
         {
             let px  = Math.clamp(x, 0, .image.width - 1)
             let py  = Math.clamp(y, 0, .image.height - 1)
-            let row = .image.pixels.storage() + cast(u64, .image.height - py - 1) * .image.rowStride
+            let row = .image.pixels.storage() + cast(u64, .image.height - py - 1) * cast(u64, .image.rowStride)
             return .color(row, px, py)
         }
     }
@@ -507,8 +507,8 @@ private
             var rowsMatch = true
             for y in actual.height
             {
-                let expectedRow = normalizedExpected.pixels.storage() + cast(u64, normalizedExpected.height - y - 1) * normalizedExpected.rowStride
-                let actualRow   = actual.pixels.storage() + cast(u64, actual.height - y - 1) * actual.rowStride
+                let expectedRow = normalizedExpected.pixels.storage() + cast(u64, normalizedExpected.height - y - 1) * cast(u64, normalizedExpected.rowStride)
+                let actualRow   = actual.pixels.storage() + cast(u64, actual.height - y - 1) * cast(u64, actual.rowStride)
                 if Memory.compare(expectedRow, actualRow, rowBytes) != 0
                 {
                     rowsMatch = false
@@ -524,8 +524,8 @@ private
 
         for y in actual.height
         {
-            let expectedRow = expected.pixels.storage() + cast(u64, expected.height - y - 1) * expected.rowStride
-            let actualRow   = actual.pixels.storage() + cast(u64, actual.height - y - 1) * actual.rowStride
+            let expectedRow = expected.pixels.storage() + cast(u64, expected.height - y - 1) * cast(u64, expected.rowStride)
+            let actualRow   = actual.pixels.storage() + cast(u64, actual.height - y - 1) * cast(u64, actual.rowStride)
             if sameStorage and Memory.compare(expectedRow, actualRow, actual.rowStride) == 0
             {
                 continue

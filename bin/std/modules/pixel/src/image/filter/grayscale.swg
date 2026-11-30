@@ -49,7 +49,7 @@ public impl Image
             {
                 let row       = cast(u32, parIndex)
                 let image     = cast(*Image, context.image)
-                let rowPixels = image.pixels.storage() + cast(u64, row) * image.rowStride
+                let rowPixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
                 let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
                 let weight0   = blueFirst ? 19_u16 : 54_u16
                 let weight2   = blueFirst ? 54_u16 : 19_u16

@@ -62,7 +62,7 @@ func callLocalInlineBranch(points: [..] ReproVector, transform: const *ReproTran
 
 #test
 {
-    var points = [ReproVector{1, 1}, ReproVector{2, 2}, ReproVector{3, 3}]
+    var points    = [ReproVector{1, 1}, ReproVector{2, 2}, ReproVector{3, 3}]
     let transform = ReproTransform{2}
     Swag.require(callLocalInlineBranch(points, &transform, 3, ReproVector{1, 1}, false) == 33)
     Swag.require(callLocalInlineBranch(points, &transform, 3, ReproVector{1, 1}, true) == 9)

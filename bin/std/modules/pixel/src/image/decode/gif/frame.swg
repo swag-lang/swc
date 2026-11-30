@@ -70,7 +70,7 @@ impl Decoder
         if flags & 0x80
         {
             result.palette = {size: 1 << ((flags & 0x07) + 1), colors: .stream}
-            try .seek(3_u64 * result.palette.size)
+            try .seek(3_u64 * cast(u64, result.palette.size))
         }
 
         if not result.palette.size

@@ -892,7 +892,7 @@ func(CHANNELS: u32) losslessDecodeByteLiterals(reader: *LosslessBitReader, outpu
     let extra  = cast(u64, shift != 0)
     let source = reader.ptr - ((reader.nBits + 7) >> 3)
     let bytes  = count * CHANNELS
-    if reader.last - source < bytes + extra
+    if cast(u64, reader.last - source) < bytes + extra
     {
         return false
     }
@@ -983,7 +983,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         tilesPerRow = losslessTileCount(width, huffmanBits)
     }
 
-    let pixelCount = cast(u64, width) * height
+    let pixelCount = cast(u64, width) * cast(u64, height)
     let byteCount  = pixelCount * 4
     if byteCount > 0x7FFFFFFF_u64
     {
@@ -1326,7 +1326,7 @@ func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}
     let parameters  = transform.pixels.storage()
     for y in 1 until height
     {
-        let row = data + cast(u64, y) * width
+        let row = data + cast(u64, y) * cast(u64, width)
         let top = row - width
         addPixel(row, top[0])
 
@@ -1426,7 +1426,7 @@ func losslessInverseCrossColor(transform: *LosslessTransform, pixels: *Array!{u8
 
     for y in height
     {
-        let row     = data + cast(u64, y) * width * 4
+        let row     = data + cast(u64, y) * cast(u64, width) * 4
         let tileRow = coefficients + cast(u64, ((y >> transform.bits) * tilesPerRow)) * 4
         for tile in tilesPerRow
         {
@@ -1521,7 +1521,7 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
     let groupSize    = 1_s32 << transform.bits
     let bitsPerPixel = 8_u32 >> transform.bits
     let valueMask    = (1_u32 << bitsPerPixel) - 1
-    let byteCount    = 4_u64 * width * height
+    let byteCount    = 4_u64 * cast(u64, width) * cast(u64, height)
     var decoded: Array!{u8}
     decoded.grow(byteCount)
     decoded.count = byteCount
@@ -1547,8 +1547,8 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
     let highBits = lowBits << 4
     for y in height
     {
-        let input  = data + cast(u64, y) * packedWidth
-        let output = target + cast(u64, (bottomUp ? height - 1 - y : y)) * width
+        let input  = data + cast(u64, y) * cast(u64, packedWidth)
+        let output = target + cast(u64, (bottomUp ? height - 1 - y : y)) * cast(u64, width)
         var x: s32
         var packedColumn: s32
         if usePairs
@@ -1625,8 +1625,8 @@ private func(ADD_GREEN: bool) losslessFlipRows(pixels: *Array!{u8}, width, heigh
     let data = cast([*] u32, pixels.storage())
     for y in height / 2
     {
-        let upper = data + cast(u64, y) * width
-        let lower = data + cast(u64, (height - y - 1)) * width
+        let upper = data + cast(u64, y) * cast(u64, width)
+        let lower = data + cast(u64, (height - y - 1)) * cast(u64, width)
         var x: s32
         while width - x >= 4
         {
@@ -1665,7 +1665,7 @@ private func(ADD_GREEN: bool) losslessFlipRows(pixels: *Array!{u8}, width, heigh
     {
         if height & 1
         {
-            let center = data + cast(u64, height >> 1) * width
+            let center = data + cast(u64, height >> 1) * cast(u64, width)
             losslessInverseSubtractGreen(cast([*] u8, center), cast(u64, width) * 4)
         }
     }
@@ -1698,7 +1698,7 @@ func losslessDecodeStream(reader: *LosslessBitReader, pixels: *Array!{u8}, width
 
     try losslessDecodePixels(reader, pixels, transformedWidth, height, 0, true)
 
-    let expectedSize = cast(u64, originalWidth) * height * 4
+    let expectedSize = cast(u64, originalWidth) * cast(u64, height) * 4
     var index        = transforms.count
     var flipped      = false
     while index

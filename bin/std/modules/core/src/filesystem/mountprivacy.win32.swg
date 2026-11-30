@@ -43,7 +43,7 @@ internal func mountPrivacyProtectedRootNative(path: string)->String
         return {}
     }
 
-    var end = Prefix.count
+    var end: u64 = Prefix.count
     while end < path.count and not Path.isDirectorySeparator(path[end])
     {
         end += 1

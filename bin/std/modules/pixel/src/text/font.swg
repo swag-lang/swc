@@ -692,7 +692,7 @@ impl GlyphCache
         // cell is the spread every glyph keeps as its margin, and the chain stops at that size.
         let cell      = .renderMode.isDistanceField() ? RefEmSpread : 1_u32
         let cellBytes = ((bmpRef.width + cell - 1) / cell) * cell * bpp
-        let cellRows  = ((bmpRef.rows + cell - 1) / cell) * cell
+        let cellRows  = cast(s32, ((bmpRef.rows + cell - 1) / cell) * cell)
 
         // Creates a new atlas if this is the first time, or if the last atlas is full
         var atlas = .atlases.count ? &.atlases.storage()[.atlases.count - 1] : null

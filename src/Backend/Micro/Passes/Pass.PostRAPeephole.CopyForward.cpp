@@ -1286,8 +1286,8 @@ namespace PostRaPeephole
             if (!ops[2].reg.isInt() || ops[3].opBits != swap[1].opBits || ops[4].opBits != MicroOpBits::B64)
                 return false;
             std::copy_n(ops + 2, 5, folded + 2);
-            folded[7]        = swap[2];
-            probe.op         = MicroInstrOpcode::OpBinaryRegAmcMem;
+            folded[7]         = swap[2];
+            probe.op          = MicroInstrOpcode::OpBinaryRegAmcMem;
             probe.numOperands = 8;
         }
         else

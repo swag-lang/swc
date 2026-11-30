@@ -184,8 +184,8 @@ func(BIT_COUNT: u16, MASKED: bool) decodeTrueColorDib(result: *Image, xorData, a
     let width  = result.width
     for y in result.height
     {
-        let source = xorData + y * xorStride
-        let mask   = MASKED ? andData + y * andStride : andData
+        let source = xorData + cast(u64, y) * xorStride
+        let mask   = MASKED ? andData + cast(u64, y) * andStride : andData
         let target = output + y * width
         var x      = 0
         while width - x >= MinimumWidth
@@ -238,8 +238,8 @@ func(BIT_COUNT: u16, CHECK_INDEX: bool) decodeIndexedDib(result: *Image, palette
     let output     = cast([*] u32, result.pixels.storage())
     for y in result.height
     {
-        let source = xorData + y * xorStride
-        let mask   = hasAndMask ? andData + y * andStride : andData
+        let source = xorData + cast(u64, y) * xorStride
+        let mask   = hasAndMask ? andData + cast(u64, y) * andStride : andData
         let target = output + y * width
         var x      = 0
         while width - x >= 8
@@ -338,7 +338,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: const [*] u8) fail
         // A nonzero alpha byte means native alpha. The older all-zero
         // layout takes its transparency from the AND mask.
         let pixels = cast(const [*] u32, xorData)
-        if not hasAndMask or hasDibAlpha(pixels, cast(u64, width) * height)
+        if not hasAndMask or hasDibAlpha(pixels, cast(u64, width) * cast(u64, height))
         {
             Memory.copy(result.pixels.storage(), xorData, result.byteCount)
         }
@@ -456,7 +456,7 @@ func representativeIndex(entries: const [..] IconDirEntry)->u32
     for i in entries.count
     {
         let entry = entries[i]
-        let area  = cast(u64, dimFromByte(entry.width)) * dimFromByte(entry.height)
+        let area  = cast(u64, dimFromByte(entry.width)) * cast(u64, dimFromByte(entry.height))
         let score = (area << 16) + entry.bitCount
         if score > bestScore
         {

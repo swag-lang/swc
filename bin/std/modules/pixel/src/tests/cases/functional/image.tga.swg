@@ -1049,7 +1049,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
         Swag.require(img.pixelFormat == (bytesPerPixel == 3 ? .BGR8 : .BGRA8))
         for pixel in cast(u64, Width) * Height
         {
-            let offset = pixel * bytesPerPixel
+            let offset = cast(u64, pixel) * bytesPerPixel
             Swag.require(img.pixels.storage()[offset] == src.pixels.storage()[offset + 2])
             Swag.require(img.pixels.storage()[offset + 1] == src.pixels.storage()[offset + 1])
             Swag.require(img.pixels.storage()[offset + 2] == src.pixels.storage()[offset])

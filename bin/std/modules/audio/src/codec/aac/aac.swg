@@ -2353,8 +2353,8 @@ impl IPacketCodec for AacCodec
         {
             var reader = BitReader.create(&data[0], size)
             discard reader.get(cast(s32, skip))
-            let end      = 8 * size
-            var position = skip
+            let end = 8 * cast(u64, size)
+            var position: u64 = skip
             while position < end
             {
                 let count    = Math.min(end - position, (position % 16) + 1)

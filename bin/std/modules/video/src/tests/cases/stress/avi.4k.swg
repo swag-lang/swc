@@ -110,7 +110,7 @@ func assertAvi4kFrame(path: string, reference: const *Image)
         for y in Height
         {
             let sourceY = topDown ? Height - 1 - y : y
-            var source  = reference.pixels.storage() + cast(u64, sourceY) * reference.rowStride
+            var source  = reference.pixels.storage() + cast(u64, sourceY) * cast(u64, reference.rowStride)
             var dest    = payload.storage() + cast(u64, y) * rowBytes
             for x in Width
             {

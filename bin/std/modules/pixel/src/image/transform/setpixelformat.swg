@@ -108,8 +108,8 @@ impl Image
             let dst = dstImage
             parallel for |src, dst, format| row in cast(u64, .height)
             {
-                let input  = src.pixels.storage() + row * src.rowStride
-                let output = dst.pixels.storage() + row * dst.rowStride
+                let input  = src.pixels.storage() + row * cast(u64, src.rowStride)
+                let output = dst.pixels.storage() + row * cast(u64, dst.rowStride)
                 let width  = cast(u64, src.width)
                 switch format
                 {
@@ -140,8 +140,8 @@ impl Image
                 let params = &genericContext
                 let src    = cast(const *Image, params.src)
                 let dst    = cast(*Image, params.dst)
-                let srcRow = src.pixels.storage() + cast(u64, row) * src.rowStride
-                let dstRow = dst.pixels.storage() + cast(u64, row) * dst.rowStride
+                let srcRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
+                let dstRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
                 for x in src.width
                 {
                     let source = srcRow + cast(u64, x) * src.bytesPerPixel
@@ -160,8 +160,8 @@ impl Image
             let params       = &context
             let src          = cast(const *Image, params.src)
             let dst          = cast(*Image, params.dst)
-            let srcRow       = src.pixels.storage() + cast(u64, row) * src.rowStride
-            let dstRow       = dst.pixels.storage() + cast(u64, row) * dst.rowStride
+            let srcRow       = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
+            let dstRow       = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
             let srcBlueFirst = src.pixelFormat == .BGR8 or src.pixelFormat == .BGRA8
             let dstBlueFirst = dst.pixelFormat == .BGR8 or dst.pixelFormat == .BGRA8
             let swapColors   = srcBlueFirst != dstBlueFirst

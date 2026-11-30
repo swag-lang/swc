@@ -578,7 +578,7 @@ impl Decoder
                     fail InvalidFormatError{"PNG true-color tRNS chunk size is not 6 bytes"}
                 }
 
-                if .header.colorType & .Paletted and (transparencySize == 0 or transparencySize > .paletteCount)
+                if .header.colorType & .Paletted and (transparencySize == 0 or transparencySize > cast(u64, .paletteCount))
                 {
                     fail InvalidFormatError{"PNG indexed-color tRNS chunk exceeds the palette"}
                 }
@@ -769,7 +769,7 @@ impl Decoder
                 }
 
                 .seenPLTE = true
-                for var i = 0; i < len; i += 3
+                for var i = 0_u64; i < len; i += 3
                 {
                     let col = (cast(u32, Decoder.safeDatas(chunk)[i]) << 16) |
                               (cast(u32, Decoder.safeDatas(chunk)[i + 1]) << 8) |
@@ -844,7 +844,7 @@ impl Decoder
 
         if selected >= 0
         {
-            if selected >= .animation.frames.count
+            if cast(u64, selected) >= .animation.frames.count
             {
                 fail InvalidFormatError{"PNG animation frame index is out of range"}
             }
@@ -987,7 +987,7 @@ impl Decoder
         // Native-depth rows can be defiltered in the final pixel buffer. For 16-bit samples,
         // swap byte order once the filters no longer need the encoded byte order.
         let bytesPerSample = .header.bitDepth == 16 ? 2_u64 : 1_u64
-        .dstPixelsSize = cast(u64, .header.width) * .header.height * .inChannels * bytesPerSample
+        .dstPixelsSize = cast(u64, .header.width) * cast(u64, .header.height) * cast(u64, .inChannels) * bytesPerSample
         var ownsDestination = false
         defer if ownsDestination
         {

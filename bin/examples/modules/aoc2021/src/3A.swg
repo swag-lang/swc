@@ -46,7 +46,7 @@ func day3A()
     {
         gamma, epsilon <<= 1
 
-        var count = 0
+        var count = 0_u64
         for l in lines
         {
             count += cast(s32, (l[c] == '1'))

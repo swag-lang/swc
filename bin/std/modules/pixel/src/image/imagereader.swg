@@ -126,7 +126,7 @@ impl ImageReader
     {
         let bottom = .canvas.height - frame.y - frame.height
         let stride = .canvas.rowStride
-        let target = .canvas.pixels.storage() + cast(u64, bottom) * stride + cast(u64, frame.x) * .canvas.bytesPerPixel
+        let target = .canvas.pixels.storage() + cast(u64, bottom) * cast(u64, stride) + cast(u64, frame.x) * .canvas.bytesPerPixel
         let color  = .info.background
         if .canvas.pixelFormat == .RGBA8
         {
@@ -134,7 +134,7 @@ impl ImageReader
                          (cast(u32, color.b) << 16) | (cast(u32, color.a) << 24)
             for y in frame.height
             {
-                let row = cast([*] u32, (target + cast(u64, y) * stride))
+                let row = cast([*] u32, (target + cast(u64, y) * cast(u64, stride)))
                 for x in frame.width
                 {
                     row[x] = packed
@@ -147,7 +147,7 @@ impl ImageReader
         let value = colorPixelValue(color)
         for y in frame.height
         {
-            let row = target + cast(u64, y) * stride
+            let row = target + cast(u64, y) * cast(u64, stride)
             for x in frame.width
             {
                 writePixelValue(row + cast(u64, x) * .canvas.bytesPerPixel, .canvas.pixelFormat, value)
@@ -160,7 +160,7 @@ impl ImageReader
         let bottom   = .canvas.height - frame.y - frame.height
         let stride   = cast(u64, .canvas.rowStride)
         let rowBytes = cast(u64, frame.width) * .canvas.bytesPerPixel
-        let bytes    = rowBytes * frame.height
+        let bytes    = rowBytes * cast(u64, frame.height)
         let canvas   = .canvas.pixels.storage() + cast(u64, bottom) * stride + cast(u64, frame.x) * .canvas.bytesPerPixel
 
         #static if SAVE
@@ -184,7 +184,7 @@ impl ImageReader
             return
         }
 
-        for y in frame.height
+        for y in cast(u64, frame.height)
         {
             let canvasRow   = canvas + y * stride
             let previousRow = previous + y * rowBytes
@@ -329,13 +329,13 @@ impl ImageReader
         try .validateDecodedFrame(frame, image)
         let bottom       = .canvas.height - frame.y - frame.height
         let stride       = .canvas.rowStride
-        let start        = .canvas.pixels.storage() + cast(u64, bottom) * stride + cast(u64, frame.x) * .canvas.bytesPerPixel
+        let start        = .canvas.pixels.storage() + cast(u64, bottom) * cast(u64, stride) + cast(u64, frame.x) * .canvas.bytesPerPixel
         let pixels       = image.pixels.storage()
         let packedCanvas = .canvas.pixelFormat == .RGBA8 and image.alphaMode == .Straight
         for y in frame.height
         {
-            let source = pixels + cast(u64, y) * image.rowStride
-            let target = start + cast(u64, y) * stride
+            let source = pixels + cast(u64, y) * cast(u64, image.rowStride)
+            let target = start + cast(u64, y) * cast(u64, stride)
             if packedCanvas and image.pixelFormat == .RGBA8
             {
                 if frame.blend == .Replace

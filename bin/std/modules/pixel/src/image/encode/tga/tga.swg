@@ -157,7 +157,7 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
     var index: u64
 
     // Each packet stays within a scanline as required by TGA 2.0 readers.
-    for y in image.height
+    for y in cast(u64, image.height)
     {
         let rowEnd = (y + 1) * width
         while index < rowEnd

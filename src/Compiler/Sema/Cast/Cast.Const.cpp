@@ -622,18 +622,22 @@ Result Cast::promoteConstants(Sema& sema, const SemaNodeView& nodeLeftView, cons
     // until their final destination is known.
     if (leftConcrete != rightConcrete)
     {
-        if (!leftConcrete)
+        const SemaNodeView& unsizedView = leftConcrete ? nodeRightView : nodeLeftView;
+        const TypeInfo&     peerType    = leftConcrete ? *leftType : *rightType;
+        ConstantRef&        constant    = leftConcrete ? rightCstRef : leftCstRef;
+        TypeRef&            typeRef     = leftConcrete ? rightTypeRef : leftTypeRef;
+
+        if (unsizedView.type()->isIntUnsized() && peerType.isCharRune())
         {
-            const TypeInfo::Sign hintSign = rightType->isInt() ? rightType->payloadIntSign() : TypeInfo::Sign::Signed;
-            SWC_RESULT(concretizeConstant(sema, leftCstRef, nodeLeftView.nodeRef(), leftCstRef, hintSign));
-            leftTypeRef = sema.cstMgr().get(leftCstRef).typeRef();
+            SWC_RESULT(castConstant(sema, constant, constant, peerType.typeRef(), unsizedView.nodeRef(), CastKind::Promotion));
         }
-        else if (!rightConcrete)
+        else
         {
-            const TypeInfo::Sign hintSign = leftType->isInt() ? leftType->payloadIntSign() : TypeInfo::Sign::Signed;
-            SWC_RESULT(concretizeConstant(sema, rightCstRef, nodeRightView.nodeRef(), rightCstRef, hintSign));
-            rightTypeRef = sema.cstMgr().get(rightCstRef).typeRef();
+            const TypeInfo::Sign hintSign = peerType.isInt() ? peerType.payloadIntSign() : TypeInfo::Sign::Signed;
+            SWC_RESULT(concretizeConstant(sema, constant, unsizedView.nodeRef(), constant, hintSign));
         }
+
+        typeRef = sema.cstMgr().get(constant).typeRef();
     }
 
     const TypeRef promotedTypeRef = sema.typeMgr().promote(leftTypeRef, rightTypeRef, force32BitInts);
@@ -686,8 +690,8 @@ bool Cast::concretizeConstant(Sema& sema, ConstantRef& result, ConstantRef cstRe
         ApsInt value = srcCst.getIntLike();
         value.setSigned(sign == TypeInfo::Sign::Signed);
 
-        bool           overflow = false;
-        uint32_t       destBits = TypeManager::chooseConcreteScalarWidth(value.minBits(), overflow);
+        bool     overflow = false;
+        uint32_t destBits = TypeManager::chooseConcreteScalarWidth(value.minBits(), overflow);
         if (overflow && allowUnsignedDefault && sign == TypeInfo::Sign::Signed && !srcCst.getIntLike().isNegative())
         {
             sign = TypeInfo::Sign::Unsigned;

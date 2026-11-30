@@ -877,7 +877,7 @@ impl Counter
     }
 }
 )";
-    static constexpr std::string_view caller = R"(#global public
+    static constexpr std::string_view caller   = R"(#global public
 
 func contextSum(delta: s32)->s32
 {

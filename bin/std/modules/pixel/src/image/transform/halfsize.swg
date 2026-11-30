@@ -110,9 +110,9 @@ impl Image
                 let src        = cast(const *Image, context.src)
                 let dst        = cast(*Image, context.dst)
                 let y0         = cast(s32, row) * 2
-                let sourceRow0 = src.pixels.storage() + cast(u64, y0) * src.rowStride
+                let sourceRow0 = src.pixels.storage() + cast(u64, y0) * cast(u64, src.rowStride)
                 let sourceRow1 = sourceRow0 + src.rowStride
-                let targetRow  = dst.pixels.storage() + cast(u64, row) * dst.rowStride
+                let targetRow  = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
                 for x in dst.width
                 {
                     let x0      = cast(u64, x) * 2 * src.bytesPerPixel
@@ -138,9 +138,9 @@ impl Image
             let src    = cast(const *Image, context.src)
             let dst    = cast(*Image, context.dst)
             let bytes  = cast(u64, src.bytesPerPixel)
-            let row0   = src.pixels.storage() + 2 * parIndex * src.rowStride
+            let row0   = src.pixels.storage() + 2 * parIndex * cast(u64, src.rowStride)
             let row1   = row0 + src.rowStride
-            let target = dst.pixels.storage() + parIndex * dst.rowStride
+            let target = dst.pixels.storage() + parIndex * cast(u64, dst.rowStride)
             if bytes == 4
             {
                 halfByteRow4(row0, row1, target, cast(u64, dst.width))

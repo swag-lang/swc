@@ -152,7 +152,7 @@ func parseContainer(buffer: const [..] u8, options: DecodeOptions = {})->Contain
             result.expectsAlpha      = (chunkData[0] & WEBP_FEATURE_ALPHA) != 0
             result.canvasWidth       = cast(s32, readU24(chunkData + 4)) + 1
             result.canvasHeight      = cast(s32, readU24(chunkData + 7)) + 1
-            if cast(u64, result.canvasWidth) * result.canvasHeight > 0x1FFFFFFF
+            if cast(u64, result.canvasWidth) * cast(u64, result.canvasHeight) > 0x1FFFFFFF
             {
                 fail UnsupportedFormatError{"WebP canvas needs more than 2 GiB of decoded pixel memory"}
             }
@@ -351,7 +351,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         fail UnsupportedFormatError{"WebP ALPH chunk uses an unsupported preprocessing method"}
     }
 
-    let pixelCount = cast(u64, width) * height
+    let pixelCount = cast(u64, width) * cast(u64, height)
     let filter     = (control >> 2) & 3
     switch control & 3
     {
@@ -434,40 +434,41 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
 
     undoHorizontal(data, width)
 
+    let stride = cast(u64, width)
     if filter == 1
     {
         for y in height - 1
         {
-            let row = cast(u64, (y + 1)) * width
-            data[row] = losslessWrap8(cast(s32, data[row]) + cast(s32, data[row - width]))
+            let row = cast(u64, y + 1) * stride
+            data[row] = losslessWrap8(cast(s32, data[row]) + cast(s32, data[row - stride]))
             undoHorizontal(data + row, width)
         }
     }
     else if filter == 2
     {
-        var i = cast(u64, width)
+        var i = stride
 
         // All sixteen source samples precede the destination when the stride is at least sixteen.
         if width >= 16
         {
             while pixelCount - i >= 16
             {
-                store(data + i, load(data + i) + load(data + i - width))
+                store(data + i, load(data + i) + load(data + i - stride))
                 i += 16
             }
         }
 
         for j in i until pixelCount
         {
-            data[j] += #wrap data[j - width]
+            data[j] += #wrap data[j - stride]
         }
     }
     else
     {
         for y in height - 1
         {
-            let row   = data + cast(u64, (y + 1)) * width
-            let above = row - width
+            let row   = data + cast(u64, y + 1) * stride
+            let above = row - stride
             row[0] += #wrap above[0]
             var left    = cast(s32, row[0])
             var topLeft = cast(s32, above[0])
@@ -545,10 +546,10 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: const [*] u8?, result: *Image,
         let luma    = yData + storedY * decoder.yStride
         let cb      = cbData + (storedY >> 1) * decoder.cStride
         let cr      = crData + (storedY >> 1) * decoder.cStride
-        let aOffset = cast(u64, y) * width
+        let aOffset = cast(u64, y) * cast(u64, width)
 
         // VP8 planes are top-down while Image stores row zero at the bottom.
-        var destination = outData + cast(u64, (height - y - 1)) * width * 4
+        var destination = outData + cast(u64, (height - y - 1)) * cast(u64, width) * 4
         var x = 0
         while x + 16 <= width
         {
@@ -566,7 +567,7 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: const [*] u8?, result: *Image,
             destination[0] = vp8YuvToR(yValue, crValue)
             destination[1] = vp8YuvToG(yValue, cbValue, crValue)
             destination[2] = vp8YuvToB(yValue, cbValue)
-            destination[3] = aData ? aData[aOffset + x] : 0xFF
+            destination[3] = aData ? aData[aOffset + cast(u64, x)] : 0xFF
             destination    += 4
             x += 1
         }

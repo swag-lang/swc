@@ -15,7 +15,7 @@ impl Decoder
         {
             .blockNumX = blkNumX
             .blockNumY = blkNumY
-            let blocks     = cast(u64, blkNumX) * blkNumY
+            let blocks     = cast(u64, blkNumX) * cast(u64, blkNumY)
             let valueCount = blocks * 64
             .values.reserve(valueCount)
             Memory.clear(.values.storage(), valueCount * #sizeof(s16))

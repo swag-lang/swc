@@ -660,7 +660,7 @@ impl Image
             let row    = cast(u32, parIndex)
             let params = &context
             let image  = cast(*Image, params.image)
-            var pixel  = image.pixels.storage() + cast(u64, row) * image.rowStride
+            var pixel  = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
             for column in image.width
             {
                 var logical = readLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode)
@@ -721,7 +721,7 @@ impl Image
             let row    = cast(u32, parIndex)
             let params = &context
             let image  = cast(*Image, params.image)
-            let pixels = image.pixels.storage() + cast(u64, row) * image.rowStride
+            let pixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
             for x in image.width
             {
                 let pixel = pixels + cast(u64, x) * image.bytesPerPixel
@@ -814,7 +814,7 @@ impl Image
     {
         let x      = Math.clamp(pixX, 0, .width - 1)
         let y      = .height - Math.clamp(pixY, 0, .height - 1) - 1
-        let source = .pixels.storage() + cast(u64, y) * .rowStride + cast(u64, x) * .bytesPerPixel
+        let source = .pixels.storage() + cast(u64, y) * cast(u64, .rowStride) + cast(u64, x) * .bytesPerPixel
         let value  = readLogicalPixelValue(source, .pixelFormat, .alphaMode)
 
         with var result: #returntype

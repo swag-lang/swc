@@ -50,7 +50,7 @@ func assertLoadedPng(fileName: string, width, height: s32, pf: PixelFormat, r, g
     Swag.require(img.pixelFormat == pf)
     Swag.require(img.bitsPerPixel == pf.bitsPerPixel())
     Swag.require(img.bytesPerPixel == pf.channels())
-    Swag.require(img.pixels.count == cast(u64, width) * height * img.bytesPerPixel)
+    Swag.require(img.pixels.count == cast(u64, width) * cast(u64, height) * img.bytesPerPixel)
     assertPngPixelAt(img, 0, 0, r, g, b, a)
 }
 
@@ -1032,7 +1032,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
                 let pixel = cast(u64, (y * width + x)) * cast(u64, channels)
                 for c in channels
                 {
-                    addPngU16Be(&raw, samples[pixel + c])
+                    addPngU16Be(&raw, samples[pixel + cast(u64, c)])
                 }
             }
         }
@@ -1059,7 +1059,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
                     let pixel = cast(u64, (y * width + x)) * cast(u64, channels)
                     for c in channels
                     {
-                        addPngU16Be(&raw, samples[pixel + c])
+                        addPngU16Be(&raw, samples[pixel + cast(u64, c)])
                     }
                 }
             }
@@ -1515,7 +1515,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     {
         for i in Capacity
         {
-            source[i]   = cast(u8, ((i * 53 + count * 7) & 255))
+            source[i]   = cast(u8, ((cast(u64, i) * 53 + count * 7) & 255))
             actual[i]   = 0xA5
             expected[i] = 0xA5
         }
@@ -1571,7 +1571,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     {
         for i in Capacity
         {
-            source[i]   = cast(u8, ((i * 31 + count * 7) & 255))
+            source[i]   = cast(u8, ((cast(u64, i) * 31 + count * 7) & 255))
             actual[i]   = 0xA5
             expected[i] = 0xA5
         }
@@ -1608,7 +1608,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     {
         for i in Capacity
         {
-            source[i]   = cast(u8, ((i * 43 + count * 13) & 255))
+            source[i]   = cast(u8, ((cast(u64, i) * 43 + count * 13) & 255))
             actual[i]   = 0xA5
             expected[i] = 0xA5
         }

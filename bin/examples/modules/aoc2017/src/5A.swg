@@ -14,7 +14,7 @@ func day5A()
     var jumps    = Slice.map(lines[to], func(x) => expect StrConv.toS32(x))
 
     var it, step = 0
-    while it < jumps.count
+    while it >= 0 and cast(u64, it) < jumps.count
     {
         step      += 1
         jumps[it] += 1

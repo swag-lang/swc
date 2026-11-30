@@ -64,7 +64,7 @@ private func readEncoderInfo(frame: const [..] u8, header: const *FrameHeader)->
     var result: #returntype
 
     // A protected frame places its CRC word between the header and side information.
-    let tagOffset = 4 + (header.hasCrc ? 2 : 0) + header.sideInfoBytes
+    let tagOffset = header.sideInfoBytes + 4 + (header.hasCrc ? 2_u64 : 0)
     if tagOffset + 8 > frame.count
     {
         return result

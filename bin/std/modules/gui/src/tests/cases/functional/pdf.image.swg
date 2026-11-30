@@ -978,7 +978,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
         rows[row + 1] = 64
         for x in 2 until 17
         {
-            rows[row + x] = 5
+            rows[row + cast(u64, x)] = 5
         }
     }
 

@@ -1034,7 +1034,7 @@ namespace PostRaPeephole
             return false;
 
         const MicroInstrRef extractRef = ctx.nextRef(firstRef);
-        const auto* extract = ctx.instruction(extractRef);
+        const auto*         extract    = ctx.instruction(extractRef);
         if (!extract || extract->op != MicroInstrOpcode::LoadZeroExtRegReg || ctx.isClaimed(extractRef))
             return false;
 
@@ -1045,7 +1045,7 @@ namespace PostRaPeephole
 
         using MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_MEMORY_DESTINATION_SCAN;
         SmallVector<MicroInstrRef, K_MEMORY_DESTINATION_SCAN + 2> proof{firstRef, extractRef};
-        auto it = MicroStorage::Iterator{ctx.storage, extractRef};
+        auto                                                      it = MicroStorage::Iterator{ctx.storage, extractRef};
         ++it;
         for (uint32_t step = 0; step < K_MEMORY_DESTINATION_SCAN && it.current.isValid(); ++step, ++it)
         {
@@ -1803,7 +1803,7 @@ namespace PostRaPeephole
 
         using MicroOptimizationLimits::PostRAPeepholeCommon::K_MAX_STORE_ARITHMETIC_SCAN;
         SmallVector<MicroInstrRef, K_MAX_STORE_ARITHMETIC_SCAN + 1> proof{storeRef};
-        auto it = MicroStorage::Iterator{ctx.storage, storeRef};
+        auto                                                        it = MicroStorage::Iterator{ctx.storage, storeRef};
         ++it;
         for (uint32_t step = 0; step < K_MAX_STORE_ARITHMETIC_SCAN && it.current.isValid(); ++step, ++it)
         {

@@ -508,7 +508,7 @@ private impl SplitterCtrl
         for
         {
             i += direction
-            if i < 0 or i >= .items.count
+            if i < 0 or cast(u64, i) >= .items.count
             {
                 break
             }

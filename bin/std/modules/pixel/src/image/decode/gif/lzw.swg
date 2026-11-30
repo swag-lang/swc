@@ -83,7 +83,7 @@ impl LzwBits
         let mask   = (1_u64 << width) - 1
         let first  = .bits & mask
         let second = (.bits >> width) & mask
-        if (first | second) >= clear
+        if (first | second) >= cast(u64, clear)
         {
             return LzwNoLiteralPair
         }

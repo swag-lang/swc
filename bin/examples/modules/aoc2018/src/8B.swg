@@ -26,9 +26,9 @@ func day8B()
 {
     let dataPath = Path.combine(Path.directoryName(#file), "8.txt")
     let values   = Tokenize.split(expect File.readAllText(dataPath), ' '_u8)
-    let nums     = Slice.map(values.toSlice(), func(v) => expect StrConv.toS32(v))
+    let nums     = Slice.map(values.toSlice(), func(v) => expect StrConv.toU32(v))
 
-    func read(n: Array!{s32}, s: u32)->{ nStart, sum: u32 }
+    func read(n: Array!{u32}, s: u32)->{ nStart, sum: u32 }
     {
         var start    = s
         let (nc, nm) = (n[start], n[start + 1])

@@ -1621,7 +1621,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     Swag.require(view.ready.count == cast(u64, view.slotCount))
 
-    for step in 1 to 5
+    for step in 1_u64 to 5
     {
         view.elapsed = view.frameSeconds(step)
         view.clock.reset()

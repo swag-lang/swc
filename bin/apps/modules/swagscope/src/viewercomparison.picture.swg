@@ -283,7 +283,7 @@ impl SceneComparison
                 let point = Math.Point{cast(f32, x) + 0.5, cast(f32, y) + 0.5}
                 let a     = pictureSample(sources[0], left.toSlice(), sampleA, point)
                 let b     = pictureSample(sources[1], right.toSlice(), sampleB, point)
-                let index = (y * cast(u64, width) + x) * 4
+                let index = (cast(u64, y) * cast(u64, width) + cast(u64, x)) * 4
                 image.pixels[index]     = amplifiedDifference(a.r, b.r)
                 image.pixels[index + 1] = amplifiedDifference(a.g, b.g)
                 image.pixels[index + 2] = amplifiedDifference(a.b, b.b)

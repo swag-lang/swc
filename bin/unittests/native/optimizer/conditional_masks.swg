@@ -26,7 +26,7 @@ func multipleUses(a, b: u64)->u64
 {
     let first  = a < b ? 0x100000000 : 0
     let second = a < b ? 0 : 0x8000000000000000
-    return first | second
+    return cast(u64, first) | second
 }
 
 #[Swag.NoInline]

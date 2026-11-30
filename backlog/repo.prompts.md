@@ -148,6 +148,15 @@ Execution order
    Keep logs outside the checkout and reuse valid incremental objects and caches.
    Run tools\portability.bat once on Windows.
 
+   For a local Windows session, including a resumed campaign, keep the unlocked desktop
+   available throughout each validation phase. Run the long commands through
+   tools\with-interactive-desktop.ps1 in PowerShell and group consecutive commands in one
+   guarded block where practical. Use the same guard when running the local WSL smoke and
+   integration passes through WSLg. The guard suppresses the screen saver and requests an
+   awake display and system for the duration of the block, then restores the previous state.
+   Keep manual locking and managed policies in force. If the desktop becomes unavailable,
+   record the affected checks and resume them on the active desktop.
+
    Increment SWC_BUILD_NUM in src/Main/Version.h by one before the first build. Keep that
    number for both hosts and resumed sessions. Record each resulting Release compiler's hash.
    Use the checkout-local Windows compiler and a native Linux compiler built from the same
@@ -250,10 +259,14 @@ Host integrations
    Run these once per host, after its Release pass. Use a compatible graphical session for
    smoke, native application and OpenGL tests.
 
-   On Windows, run these in order.
+   On Windows, run these in order inside the local desktop guard when applicable.
 
      tools\tests.bat smoke -bc release --keep-going
      tools\tests.bat integrations -bc release
+
+   To resume the Windows integrations from PowerShell:
+
+     .\tools\with-interactive-desktop.ps1 { & .\tools\tests.bat integrations -bc release }
 
    On Linux, run these in order.
 

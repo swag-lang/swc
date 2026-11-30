@@ -392,7 +392,7 @@ private impl ScanRows
         for row in firstRow until lastRow
         {
             let {values: coverage, first, end} = scratch.resolveRow(crossings, row, width, evenOdd, not composite)
-            let pixels = image.pixels.storage() + cast(u64, bottomRow - row) * image.rowStride + columnOffset
+            let pixels = image.pixels.storage() + cast(u64, bottomRow - row) * cast(u64, image.rowStride) + columnOffset
             if composite
             {
                 let output    = cast([*] u32, pixels)

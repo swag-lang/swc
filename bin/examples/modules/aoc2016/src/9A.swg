@@ -33,7 +33,7 @@ func day9A()
         let res = r.partialMatch(line[start to])
         if res
         {
-            let n = expect StrConv.toS32(r[1])
+            let n = expect StrConv.toU64(r[1])
             var x = expect StrConv.toS32(r[2])
             start += res.count
 

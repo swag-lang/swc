@@ -741,9 +741,9 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     for i in images.count
     {
         let image     = &images[i]
-        let count     = cast(u64, image.width) * image.height
+        let count     = cast(u64, image.width) * cast(u64, image.height)
         let xorSize   = count * 4
-        let andSize   = ((cast(u64, image.width) + 31) / 32) * 4 * image.height
+        let andSize   = ((cast(u64, image.width) + 31) / 32) * 4 * cast(u64, image.height)
         let entrySize = HeaderSize + xorSize + andSize
         let entry     = bytes.storage() + DirectorySize + i * EntrySize
         let directory = cast(const [*] u32, entry + 8)

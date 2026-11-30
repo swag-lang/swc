@@ -50,17 +50,23 @@ namespace
         return false;
     }
 
-    Result adaptUnsizedIntegerToPeer(Sema& sema, SemaNodeView& candidate, const SemaNodeView& peer, CastKind castKind, AstNodeRef sourceRef)
+    Result adaptIntegerConstantToPeer(Sema& sema, SemaNodeView& candidate, const SemaNodeView& peer, CastKind castKind, AstNodeRef sourceRef)
     {
         const TypeInfo* candidateType = candidate.type();
         const TypeInfo* peerType      = peer.type();
         if (!candidateType || !candidateType->isInt() || !candidate.cstRef().isValid() ||
-            hasTypedIntegerSuffix(sema, sourceRef.isValid() ? sourceRef : candidate.nodeRef()) ||
             !peerType->isInt() || !peerType->payloadIntBits())
             return Result::Continue;
 
-        const ConstantValue& constant = sema.cstMgr().get(candidate.cstRef());
-        ApsInt               value    = constant.getIntLike();
+        // Preserve width promotion even when inlining makes a sized operand constant.
+        if (candidateType->payloadIntBits() && candidateType->isIntUnsigned() == peerType->isIntUnsigned())
+            return Result::Continue;
+
+        if (hasTypedIntegerSuffix(sema, sourceRef.isValid() ? sourceRef : candidate.nodeRef()))
+            return Result::Continue;
+
+        const ConstantValue& constant   = sema.cstMgr().get(candidate.cstRef());
+        ApsInt               value      = constant.getIntLike();
         const bool           isNegative = !value.isUnsigned() && value.isNegative();
         if (peerType->isIntUnsigned() && isNegative)
             return Result::Continue;
@@ -2141,13 +2147,13 @@ Result Cast::castPromote(Sema& sema, SemaNodeView& nodeLeftView, SemaNodeView& n
     if (!nodeLeftView.type()->isScalarNumeric() || !nodeRightView.type()->isScalarNumeric())
         return Result::Continue;
 
-    SWC_RESULT(adaptUnsizedIntegerToPeer(sema, nodeLeftView, nodeRightView, castKind, leftSourceRef));
-    SWC_RESULT(adaptUnsizedIntegerToPeer(sema, nodeRightView, nodeLeftView, castKind, rightSourceRef));
+    SWC_RESULT(adaptIntegerConstantToPeer(sema, nodeLeftView, nodeRightView, castKind, leftSourceRef));
+    SWC_RESULT(adaptIntegerConstantToPeer(sema, nodeRightView, nodeLeftView, castKind, rightSourceRef));
 
-    const TypeRef leftTypeRef  = SemaHelpers::unwrapAliasRefType(sema.ctx(), nodeLeftView.typeRef());
-    const TypeRef rightTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), nodeRightView.typeRef());
-    const TypeInfo& leftType   = sema.typeMgr().get(leftTypeRef);
-    const TypeInfo& rightType  = sema.typeMgr().get(rightTypeRef);
+    const TypeRef   leftTypeRef  = SemaHelpers::unwrapAliasRefType(sema.ctx(), nodeLeftView.typeRef());
+    const TypeRef   rightTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), nodeRightView.typeRef());
+    const TypeInfo& leftType     = sema.typeMgr().get(leftTypeRef);
+    const TypeInfo& rightType    = sema.typeMgr().get(rightTypeRef);
     if (leftType.isInt() && rightType.isInt() && leftType.payloadIntBits() && rightType.payloadIntBits() &&
         !sema.typeMgr().hasCommonIntegerType(leftTypeRef, rightTypeRef))
         return SemaError::raiseBinaryOperandType(sema, sema.curNodeRef(), nodeRightView.nodeRef(), nodeLeftView.typeRef(), nodeRightView.typeRef());

@@ -99,7 +99,7 @@ func runTextInputPeer(script, mode, saved: string)
         }
 
         Swag.require(not peer.isRunning() and peer.exitCode() == 0, peer.standardError())
-        let expectedPresses = mode == "send" ? 7 : (mode == "remap" ? 8 : (mode == "held-remap" ? 10 : (mode == "repeat" ? 11 : 15)))
+        let expectedPresses: u64 = mode == "send" ? 7 : (mode == "remap" ? 8 : (mode == "held-remap" ? 10 : (mode == "repeat" ? 11 : 15)))
         Swag.require(presses.count == expectedPresses,
                      Format.toString("physical presses in %: %, text %", mode, presses.count, characters))
         if mode == "remap"

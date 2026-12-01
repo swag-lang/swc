@@ -308,6 +308,14 @@ private func dngDisplayChannel(linear: f32)->u8
     return DngSrgbRamp[index]
 }
 
+private enum DngSampleLayout
+{
+    Reconstructed
+    Byte
+    WordLittleEndian
+    WordBigEndian
+}
+
 private struct DngRaster
 {
     layout:        const *DngSensorPreview
@@ -319,14 +327,24 @@ private struct DngRaster
 private impl DngRaster
 {
     #[Swag.Inline]
-    mtd(Storage: u32, Linearize: bool) const normalized(index: u64, phase: u32)->f32
+    mtd(Storage: DngSampleLayout, Linearize: bool) const normalized(index: u64, black, inverseRange: f32)->f32
     {
         var sample: u32
         #static switch Storage
         {
-        case 8:  sample = .bytes[index]
-        case 16: sample = Tiff.rd16(.bytes.buffer + index * 2, .layout.littleEndian)
-        default: sample = (unwrap .words)[index]
+        case .Byte:
+            sample = .bytes[index]
+
+        case .WordLittleEndian:
+            let source = .bytes.buffer + index * 2
+            sample = cast(u32, source[0]) | cast(u32, source[1]) << 8
+
+        case .WordBigEndian:
+            let source = .bytes.buffer + index * 2
+            sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
+
+        default:
+            sample = (unwrap .words)[index]
         }
 
         #static if Linearize
@@ -336,42 +354,52 @@ private impl DngRaster
             sample = Tiff.rd16(table.buffer + entry * 2, .layout.littleEndian)
         }
 
-        return Math.saturate((cast(f32, sample) - .layout.black[phase]) * .layout.inverseRange)
+        return Math.saturate((cast(f32, sample) - black) * inverseRange)
     }
 
-    mtd(Storage: u32, Linearize: bool) const render(destination: *Image)
+    mtd(Storage: DngSampleLayout, Linearize: bool) const render(destination: *Image)
     {
         let layout      = .layout
-        let r           = layout.channels[0]
-        let g           = layout.channels[1]
-        let h           = layout.channels[2]
-        let b           = layout.channels[3]
+        let redPhase    = layout.channels[0]
+        let greenPhase1 = layout.channels[1]
+        let greenPhase2 = layout.channels[2]
+        let bluePhase   = layout.channels[3]
         let rowStride   = cast(u64, destination.rowStride)
         let rasterWidth = cast(u64, layout.rawWidth)
         let pixelBase   = destination.pixels.storage()
+
+        // The cropped mosaic phase and per-phase black are constant over the image.
+        let redOffset    = cast(u64, redPhase >> 1) * rasterWidth + (redPhase & 1)
+        let greenOffset1 = cast(u64, greenPhase1 >> 1) * rasterWidth + (greenPhase1 & 1)
+        let greenOffset2 = cast(u64, greenPhase2 >> 1) * rasterWidth + (greenPhase2 & 1)
+        let blueOffset   = cast(u64, bluePhase >> 1) * rasterWidth + (bluePhase & 1)
+        let redBlack     = layout.black[redPhase]
+        let greenBlack1  = layout.black[greenPhase1]
+        let greenBlack2  = layout.black[greenPhase2]
+        let blueBlack    = layout.black[bluePhase]
+        let inverse      = layout.inverseRange
+        let transform    = &layout.toSrgb
         for row in layout.height
         {
-            let pixels = pixelBase + cast(u64, layout.height - row - 1) * rowStride
-            let start  = (cast(u64, row) * 2 + layout.cropY) * rasterWidth + layout.cropX
-            for col in layout.width
+            var pixel  = pixelBase + cast(u64, layout.height - row - 1) * rowStride
+            var source = (cast(u64, row) * 2 + layout.cropY) * rasterWidth + layout.cropX
+            for layout.width
             {
-                let index   = start + cast(u64, col) * 2
-                let samples = [
-                    .normalized!{Storage, Linearize}(index, 0),
-                    .normalized!{Storage, Linearize}(index + 1, 1),
-                    .normalized!{Storage, Linearize}(index + rasterWidth, 2),
-                    .normalized!{Storage, Linearize}(index + rasterWidth + 1, 3)]
-                let camera = Math.Vector3{samples[r], (samples[g] + samples[h]) * 0.5, samples[b]}
-                let linear = layout.toSrgb.transformVector(camera)
-                let pixel  = pixels + cast(u64, col) * 3
+                let red    = .normalized!{Storage, Linearize}(source + redOffset, redBlack, inverse)
+                let green1 = .normalized!{Storage, Linearize}(source + greenOffset1, greenBlack1, inverse)
+                let green2 = .normalized!{Storage, Linearize}(source + greenOffset2, greenBlack2, inverse)
+                let blue   = .normalized!{Storage, Linearize}(source + blueOffset, blueBlack, inverse)
+                let linear = transform.transformVector({red, (green1 + green2) * 0.5, blue})
                 pixel[0] = dngDisplayChannel(linear.x)
                 pixel[1] = dngDisplayChannel(linear.y)
                 pixel[2] = dngDisplayChannel(linear.z)
+                source   += 2
+                pixel    += 3
             }
         }
     }
 
-    mtd(Storage: u32) const develop(destination: *Image)
+    mtd(Storage: DngSampleLayout) const develop(destination: *Image)
     {
         if .linearization
         {
@@ -415,18 +443,22 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
         let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits)
         raster.words = samples.toSlice()
         result.allocPixels()
-        raster.develop!{0}(&result)
+        raster.develop!{DngSampleLayout.Reconstructed}(&result)
     }
     else
     {
         result.allocPixels()
         if candidate.bits == 8
         {
-            raster.develop!{8}(&result)
+            raster.develop!{DngSampleLayout.Byte}(&result)
+        }
+        else if candidate.littleEndian
+        {
+            raster.develop!{DngSampleLayout.WordLittleEndian}(&result)
         }
         else
         {
-            raster.develop!{16}(&result)
+            raster.develop!{DngSampleLayout.WordBigEndian}(&result)
         }
     }
 

@@ -1,5 +1,5 @@
 //! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
-//! Supported: A primary item or a grid of HEVC tiles, and item rotation and mirroring.
+//! Supported: A primary HEVC item or grid, JPEG and HEVC thumbnails, and item rotation and mirroring.
 //! Not supported: Alpha auxiliary images, clean aperture, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
@@ -27,9 +27,10 @@ public func registerImageDecoder()
 //
 // A zero `preferredSide` selects the largest supported thumbnail. Otherwise, selects the
 // smallest one whose longer side reaches `preferredSide` pixels and falls back to the largest.
-// Selection uses pixel area. The function only decodes the selected thumbnail and honors the
-// input and output limits in `options`. Fails with `UnsupportedFormatError` when the container
-// has no supported thumbnail and propagates file access or thumbnail decoding errors.
+// Selection uses pixel area. HEVC and JPEG thumbnails are decoded under the input and output
+// limits in `options`. An unusable candidate is skipped when a different thumbnail can decode.
+// Fails with `UnsupportedFormatError` when the container has no supported thumbnail and
+// propagates file access or decoding errors when none of the available thumbnails can be read.
 public func loadThumbnail(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0)->Image fail
 {
     if not matchesFileName(fileName)
@@ -46,8 +47,7 @@ public func loadThumbnail(fileName: string, options: DecodeOptions = {}, preferr
 
     let region    = try file.map(0, size)
     let container = try openContainer(region.bytes())
-    let select    = try container.selectThumbnail(preferredSide)
-    return try container.decodeItem(select, options)
+    return try container.decodeThumbnail(preferredSide, options)
 }
 
 private struct Decoder {}
@@ -63,50 +63,72 @@ internal impl IImageDecoder for Decoder
     }
 }
 
+private struct ThumbnailCandidate
+{
+    item:          u32
+    area:          u64
+    reachesTarget: bool
+}
+
 impl Container
 {
-    mtd const selectThumbnail(preferredSide: u32)->u32 fail
+    mtd const decodeThumbnail(preferredSide: u32, options: DecodeOptions)->Image fail
     {
-        var largest: u32
-        var largestArea = 0_u64
-        var preferred: u32
-        var preferredArea = U64.Max
+        var candidates: Array!{ThumbnailCandidate}
         for reference in .thumbnails where reference.target == .primary and reference.from != .primary
         {
             let item = catch .requireItem(reference.from) { continue }
-            if item.kind != Hvc1Id and item.kind != Hev1Id and item.kind != GridId
+            let isHevc = item.kind == Hvc1Id or item.kind == Hev1Id
+            if not isHevc and item.kind != GridId and item.kind != JpegId
             {
                 continue
             }
 
             let layout = catch .imageLayout(item) { continue }
-            let area   = cast(u64, layout.width) * cast(u64, layout.height)
-            if area > largestArea
+            if isHevc and not hasSupportedHevcConfiguration(layout.configuration)
             {
-                largest = reference.from
-                largestArea = area
+                continue
             }
 
-            if preferredSide and preferredSide <= Math.max(layout.width, layout.height) and area < preferredArea
-            {
-                preferred = reference.from
-                preferredArea = area
-            }
+            let turns = layout.orientation() >= 5
+            catch checkGeometry(turns ? layout.height : layout.width, turns ? layout.width : layout.height, options) { continue }
+            let area = cast(u64, layout.width) * cast(u64, layout.height)
+            let reaches = preferredSide != 0 and preferredSide <= Math.max(layout.width, layout.height)
+            candidates.add(ThumbnailCandidate{reference.from, area, reaches})
         }
 
-        let result = preferred ? preferred : largest
-        if not result
+        candidates.sort(func||(a, b: ThumbnailCandidate)->s32
         {
-            fail UnsupportedFormatError{"HEIF contains no supported thumbnail"}
+            if a.reachesTarget != b.reachesTarget
+            {
+                return a.reachesTarget ? -1 : 1
+            }
+
+            return a.reachesTarget ? a.area <=> b.area : b.area <=> a.area
+        })
+
+        for candidate, index in candidates
+        {
+            if index + 1 == candidates.count
+            {
+                return try .decodeItem(candidate.item, options, allowJpeg: true)
+            }
+
+            // A wrong geometry or unsupported bitstream in one candidate need not hide a
+            // separately coded thumbnail. Keep the error if none of the candidates work.
+            let image = catch .decodeItem(candidate.item, options, allowJpeg: true) { continue }
+            return #move image
         }
 
-        return result
+        fail UnsupportedFormatError{"HEIF contains no supported thumbnail"}
     }
 
-    mtd const decodeItem(id: u32, options: DecodeOptions)->Image fail
+    mtd const decodeItem(id: u32, options: DecodeOptions, allowJpeg = false)->Image fail
     {
+        try checkDecodeCancellation()
         let item = try .requireItem(id)
-        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id
+        let isJpeg = allowJpeg and item.kind == JpegId
+        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
         }
@@ -129,19 +151,36 @@ impl Container
             return #move result
         }
 
-        var planes: PlanarFrame
-        if item.kind == GridId
+        var result: Image
+        if isJpeg
         {
-            try .decodeGrid(item, &layout, options, &planes)
+            var storage: Array!{u8}
+            let bytes = try .itemBytes(item, &storage)
+            result = #move try Image.decode("thumbnail.jpg", bytes, options)
+            if result.width != layout.width or result.height != layout.height
+            {
+                fail InvalidFormatError{"HEIF JPEG thumbnail does not match its spatial extents"}
+            }
+
+            result.convertTo(.RGB8)
+            Exif.resetOrientation(&result.metadata)
         }
         else
         {
-            var decoder: ItemDecoder = {}
-            try decoder.decode(me, item, &layout, options, &planes)
+            var planes: PlanarFrame
+            if item.kind == GridId
+            {
+                try .decodeGrid(item, &layout, options, &planes)
+            }
+            else
+            {
+                var decoder: ItemDecoder = {}
+                try decoder.decode(me, item, &layout, options, &planes)
+            }
+
+            planes.view().convertToRgb(&result)
         }
 
-        var result: Image
-        planes.view().convertToRgb(&result)
         if orientation != 1
         {
             result.orient(orientation, keepWorkingBuffer: false)
@@ -472,6 +511,7 @@ impl GridDecode
         var index = lane
         while index < .item.tiles.count
         {
+            try checkDecodeCancellation()
             let item       = try .container.requireItem(.item.tiles[index])
             let properties = try .container.imageLayout(item)
             if properties.width != .tileWidth or properties.height != .tileHeight or properties.orientation() != 1
@@ -498,10 +538,34 @@ impl GridDecode
     }
 }
 
+struct DecodeCancelledError
+{
+    using base: Swag.BaseError
+}
+
+private func checkDecodeCancellation() fail
+{
+    if Swag.isCancelled()
+    {
+        fail DecodeCancelledError{"HEIF decoding stopped after a cancellation request"}
+    }
+}
+
 private struct TileColor
 {
     studioRange: bool
     matrix:      YuvMatrix
+}
+
+// Tests the hvcC precision and subsampling before a thumbnail is chosen. A HIF file
+// can expose 4:2:2, 4:2:0 and JPEG alternatives for the same primary image.
+private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
+{
+    return configuration.count >= 23 and
+           configuration[0] == 1 and
+           (configuration[16] & 3) == 1 and
+           (configuration[17] & 7) <= 2 and
+           (configuration[17] & 7) == (configuration[18] & 7)
 }
 
 private func checkGeometry(width, height: s32, options: DecodeOptions) fail
@@ -603,9 +667,16 @@ impl ItemDecoder
                     fail UnsupportedFormatError{"HEIF item must contain one independently coded HEVC picture"}
                 }
             }
-            else if item.kind == Hvc1Id and (nalType == Hevc.NalSps or nalType == Hevc.NalPps)
+            else if nalType == Hevc.NalSps or nalType == Hevc.NalPps
             {
-                fail InvalidFormatError{"HEIF hvc1 item repeats its HEVC parameter sets"}
+                if started
+                {
+                    fail InvalidFormatError{"HEIF item changes HEVC parameter sets after picture data"}
+                }
+
+                // Some cameras repeat the sets from hvcC inside an hvc1 item. A following item
+                // must still start from its own hvcC, even when both share one property.
+                .configuration = ""
             }
 
             let beginsPicture = try .decoder.readNalUnit(bytes[offset until offset + length])

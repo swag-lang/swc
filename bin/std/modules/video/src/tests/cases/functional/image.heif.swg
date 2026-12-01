@@ -83,13 +83,50 @@ func referenceImage(name: string)->Image
 #test
 {
     let path = videoFixturePath(OrientedPicture)
+    // The advertised 64x64 item has inconsistent coded dimensions; the valid HEVC
+    // thumbnail remains available, regardless of whether a minimum size was requested.
     let thumbnail = expect Heif.loadThumbnail(path, preferredSide: 64)
     Swag.require(thumbnail.width == 32 and thumbnail.height == 32)
     videoAssertColor(thumbnail.pixelColor(10, 10), 0, 0, 255, tolerance: 3)
+    let jpeg = expect Heif.loadThumbnail(path, preferredSide: 16)
+    Swag.require(jpeg.width == 16 and jpeg.height == 16 and jpeg.pixelFormat == .RGB8)
+    videoAssertColor(jpeg.pixelColor(8, 8), 255, 0, 0, tolerance: 3)
 
     var rejected: Swag.Error
     discard catch Heif.loadThumbnail(videoFixturePath(GridPicture)) as rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     discard catch Heif.loadThumbnail(path, DecodeOptions{maxPixels: 100}) as rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
+}
+
+// A cancelled picture task releases the decoder and does not publish an RGB raster.
+#test
+{
+    Heif.registerImageDecoder()
+    var path  = videoFixturePath(GridPicture)
+    let bytes = expect File.readAllBytes(path)
+    let input = bytes.toSlice()
+    var entered, ready: Swag.AtomicFlag
+    var task: Swag.Task!{Image}
+    task.submit(func|&path, input, &entered, &ready|()->Image fail
+    {
+        discard entered.raise()
+        while not ready.isRaised()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        return try Image.decode(path, input)
+    })
+
+    while not entered.isRaised()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    task.cancel()
+    discard ready.raise()
+    var outcome: Swag.Error
+    catch { discard try task.take() } as outcome
+    Swag.require(outcome.value() is Heif.DecodeCancelledError)
 }

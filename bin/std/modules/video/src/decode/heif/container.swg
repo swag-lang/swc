@@ -37,6 +37,7 @@ const ExifItemId    = boxType("Exif")
 const AuxTypeId     = boxType("auxC")
 const Hvc1Id        = boxType("hvc1")
 const Hev1Id        = boxType("hev1")
+const JpegId        = boxType("jpeg")
 
 const MaxItems      = 4096_u32
 const MaxReferences = 4096_u32

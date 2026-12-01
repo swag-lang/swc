@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Picture
 
-using Core, Pixel, Gui
+using Core, Core.Errors, Pixel, Gui
 
 #init
 {
@@ -285,7 +285,8 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     else
     {
         let raw   = Raw.matchesFileName(fileName)
-        let still = Jpg.matchesFileName(fileName) or Video.Heif.matchesFileName(fileName)
+        let heif  = Video.Heif.matchesFileName(fileName)
+        let still = heif or Jpg.matchesFileName(fileName)
         var originalMetadata: Array!{ImageMetadata}
 
         // RAW previews, JPEG and HEIF stills decode straight into the picture the view will own.
@@ -316,7 +317,22 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
         else if still
         {
-            result.image = try Image.load(fileName)
+            var decodeError: Swag.Error
+            catch { result.image = try Image.load(fileName) } as decodeError
+            if not decodeError.isEmpty()
+            {
+                if not heif or not (decodeError.value() is UnsupportedFormatError)
+                {
+                    try decodeError.raise()
+                }
+
+                catch { result.image = try Video.Heif.loadThumbnail(fileName) }
+                {
+                    try decodeError.raise()
+                }
+                result.information.add(.EmbeddedPreview, "HEIF")
+            }
+
             let orientation = Exif.orientationOf(result.image.metadata.toSlice())
             if orientation != 1
             {

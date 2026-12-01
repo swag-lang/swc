@@ -149,7 +149,7 @@ The built-in formats cover these streams.
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads a primary HEVC Main or Main 10 picture or a grid of
 HEVC tiles, applies item rotation and mirroring, and returns RGB8. Associated ICC profiles
-and EXIF are preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC thumbnail
+and EXIF are preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
 alpha auxiliaries, clean-aperture cropping, and image encoding are outside its scope.
 

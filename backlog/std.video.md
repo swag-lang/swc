@@ -112,6 +112,8 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   rejects extended precision, explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment,
   cross-component prediction and per-unit chroma offsets. PCM, multilayer, 3D and screen-content
   tools are also refused. Current conformance coverage does not establish range-profile support.
+  A Sony A7 IV HIF uses 10-bit 4:2:2 for its 7008 × 4672 primary picture. Swag Scope can
+  show the file's embedded 160 × 120 JPEG preview. [Sony sample](https://github.com/drewnoakes/metadata-extractor-images/tree/7b56b649039c57903bcd5cbe9846ab81eb518ec4/heif)
 - Next: choose a bounded range-extension profile for 4:2:2/4:4:4 input and implement its sample
   geometry and reconstruction rules. Keep unsupported extension families explicitly rejected.
 - Done when: redistributable conformance fixtures for the chosen profile match reference

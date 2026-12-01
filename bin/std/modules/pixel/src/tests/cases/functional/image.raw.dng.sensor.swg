@@ -517,3 +517,54 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
     Swag.require(rejected)
 }
+
+// A linearization table with identity entries keeps the reference on the scalar path.
+#test
+{
+    const RawWidth   = 21_u32
+    const RawHeight  = 13_u32
+    const Samples    = RawWidth * RawHeight
+    const TableBytes = 512_u32
+
+    for littleEndian in [true, false]
+    {
+        let fixture = makeSensorDng(littleEndian)
+        var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: littleEndian}
+        var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        layout.width          = 9
+        layout.height         = 5
+        layout.rawWidth       = RawWidth
+        layout.rawHeight      = RawHeight
+        layout.cropX          = 1
+        layout.cropY          = 1
+        layout.inverseRange   = 1.0 / 190.0
+        layout.black          = [12.5_f32, 24.0, 5.75, 43.25]
+        layout.toSrgb.m[0, 1] = -0.27
+        layout.toSrgb.m[1, 2] = 0.19
+        layout.toSrgb.m[2, 0] = 0.33
+        layout.data           = {0, 2 * Samples}
+
+        var bytes: [2 * Samples + TableBytes] u8
+        for index in Samples
+        {
+            writeSensorValue(bytes, index * 2, 2, (index * 167 + index / RawWidth * 53) & 255, littleEndian)
+        }
+
+        for entry in 256_u32
+        {
+            writeSensorValue(bytes, 2 * Samples + 2 * entry, 2, entry, littleEndian)
+        }
+
+        // The odd crop and width leave a scalar tail after two complete SIMD groups.
+        for phase in 4_u32
+        {
+            layout.channels      = [phase, phase ^ 1, phase ^ 2, phase ^ 3]
+            layout.linearization = {}
+            let actual = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            layout.linearization = {2 * Samples, TableBytes}
+            let expected = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            Swag.require(actual.byteCount == expected.byteCount)
+            Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+        }
+    }
+}

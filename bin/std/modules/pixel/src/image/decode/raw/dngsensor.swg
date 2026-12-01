@@ -368,8 +368,83 @@ private struct DngRaster
     linearization: const [..] u8?
 }
 
+#[Swag.Inline]
+private func dngBayerLanes(samples: Math.Simd.U32x4, black, inverse: Math.Simd.F32x4)->Math.Simd.F32x4
+{
+    using Math.Simd
+
+    // The sample occupies the low mantissa bits of an exactly representable float.
+    let value = cast #bit(F32x4, (samples | splat(0x4B00_0000_u32))) - splat(8388608_f32)
+    return Math.saturate((value - black) * inverse)
+}
+
+#[Swag.Inline]
+private func dngDisplayIndices(linear: Math.Simd.F32x4)->Math.Simd.S32x4
+{
+    using Math.Simd
+    return truncateToS32(Math.saturate(linear) * splat(cast(f32, DngSrgbSteps)) + splat(0.5_f32))
+}
+
+#[Swag.Inline]
+private func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
+{
+    pixel[0] = DngSrgbRamp[red]
+    pixel[1] = DngSrgbRamp[green]
+    pixel[2] = DngSrgbRamp[blue]
+}
+
 private impl DngRaster
 {
+    mtd(Storage: DngSampleLayout, OddRed: bool) const renderWordRow(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
+    {
+        using Math.Simd
+        let layout         = .layout
+        let redPhase       = layout.channels[0]
+        let bluePhase      = layout.channels[3]
+        let redBlack       = splat(layout.black[redPhase])
+        let blueBlack      = splat(layout.black[bluePhase])
+        let greenRedBlack  = splat(layout.black[redPhase ^ 1])
+        let greenBlueBlack = splat(layout.black[bluePhase ^ 1])
+        let inverse        = splat(layout.inverseRange)
+        let matrix         = &layout.toSrgb
+        let mask           = splat(65535_u32)
+        var words          = cast(const [*] u16, .bytes.buffer)
+        #static if Storage == .Reconstructed
+        {
+            words = (unwrap .words).buffer
+        }
+
+        var target = pixel
+        for group in columns / 4
+        {
+            let offset    = cast(u64, group) * 8
+            var redWords  = load(words + redSource + offset)
+            var blueWords = load(words + blueSource + offset)
+            #static if Storage == .WordBigEndian
+            {
+                redWords  = Math.byteSwap(redWords)
+                blueWords = Math.byteSwap(blueWords)
+            }
+
+            // Each pair holds one color and the green sample in the same row.
+            let redPair   = cast #bit(U32x4, redWords)
+            let bluePair  = cast #bit(U32x4, blueWords)
+            let red       = dngBayerLanes(OddRed ? redPair >> 16 : redPair & mask, redBlack, inverse)
+            let blue      = dngBayerLanes(OddRed ? bluePair & mask : bluePair >> 16, blueBlack, inverse)
+            let greenRed  = dngBayerLanes(OddRed ? redPair & mask : redPair >> 16, greenRedBlack, inverse)
+            let greenBlue = dngBayerLanes(OddRed ? bluePair >> 16 : bluePair & mask, greenBlueBlack, inverse)
+            let green     = (greenRed + greenBlue) * splat(0.5_f32)
+            let r         = dngDisplayIndices(splat(matrix.m[0, 0]) * red + splat(matrix.m[1, 0]) * green + splat(matrix.m[2, 0]) * blue)
+            let g         = dngDisplayIndices(splat(matrix.m[0, 1]) * red + splat(matrix.m[1, 1]) * green + splat(matrix.m[2, 1]) * blue)
+            let b         = dngDisplayIndices(splat(matrix.m[0, 2]) * red + splat(matrix.m[1, 2]) * green + splat(matrix.m[2, 2]) * blue)
+            writeDngDisplayPixel(target, r[0], g[0], b[0])
+            writeDngDisplayPixel(target + 3, r[1], g[1], b[1])
+            writeDngDisplayPixel(target + 6, r[2], g[2], b[2])
+            writeDngDisplayPixel(target + 9, r[3], g[3], b[3])
+            target += 12
+        }
+    }
+
     #[Swag.Inline]
     mtd(Storage: DngSampleLayout, Linearize: bool) const normalized(index: u64, black, inverseRange: f32)->f32
     {
@@ -453,7 +528,28 @@ private impl DngRaster
 
             var pixel  = pixelBase + cast(u64, rows - row - 1) * rowStride
             var source = (cast(u64, sourceRow) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * sampleStep
-            for column in columns
+            var firstScalar: u32
+            #static if not Linearize and
+                       not Reduced and
+                       (Storage == .Reconstructed or Storage == .WordLittleEndian or Storage == .WordBigEndian)
+            {
+                firstScalar = columns & ~3_u32
+                let redLine  = source + cast(u64, redPhase >> 1) * pitch
+                let blueLine = source + cast(u64, bluePhase >> 1) * pitch
+                if redPhase & 1
+                {
+                    .renderWordRow!{Storage, true}(pixel, redLine, blueLine, firstScalar)
+                }
+                else
+                {
+                    .renderWordRow!{Storage, false}(pixel, redLine, blueLine, firstScalar)
+                }
+
+                source += cast(u64, firstScalar) * 2
+                pixel  += cast(u64, firstScalar) * 3
+            }
+
+            for column in firstScalar until columns
             {
                 var cell = source
                 #static if Reduced

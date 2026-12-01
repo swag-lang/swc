@@ -59,14 +59,18 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
         byte[] = cast(u8, (index ^ (index / layout.rawWidth)) & 255)
     }
 
-    let workers = Swag.workerCount()
-    defer Swag.setWorkerCount(workers)
-    Swag.setWorkerCount(1)
-    let serial = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
-    Swag.setWorkerCount(4)
     let partitioned = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
-    Swag.require(partitioned.byteCount == serial.byteCount)
-    Swag.require(Memory.compare(partitioned.pixels.storage(), serial.pixels.storage(), serial.byteCount) == 0)
+    var start: u32
+    // Each slice stays below the parallel threshold and starts at its original Bayer row.
+    for rows in [31_u32, 481, 515]
+    {
+        layout.cropY  = 2 * start
+        layout.height = rows
+        let serial = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
+        let offset = cast(u64, Height - start - rows) * cast(u64, partitioned.rowStride)
+        Swag.require(Memory.compare(partitioned.pixels.storage() + offset, serial.pixels.storage(), serial.byteCount) == 0)
+        start += rows
+    }
 }
 
 #test
@@ -263,6 +267,45 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
 #test
 {
+    let fixture = makeSensorDng(true)
+    var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
+    var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    layout.rawWidth  = 24
+    layout.rawHeight = 18
+    layout.cropX     = 2
+    layout.cropY     = 2
+    layout.width     = 11
+    layout.height    = 8
+    var mosaic: [24 * 18 * 2] u8
+    layout.data = {0, mosaic.count}
+    for index in mosaic.count / 2
+    {
+        writeSensorValue(mosaic, index * 2, 2, cast(u32, index * 149 + 100), true)
+    }
+
+    let full    = expect Raw.decodeDngSensorPreview(mosaic, &layout, {})
+    let reduced = expect Raw.decodeDngSensorPreview(mosaic, &layout, {maxPixels: 6}, rasterSide: 2)
+    Swag.require(reduced.width == 3 and reduced.height == 2)
+
+    // The full-size Bayer image is bottom-up. The final row and column use partial cells.
+    for y, row in [2_u64, 6_u64]
+    {
+        for x, column in [2_u64, 7_u64, 10_u64]
+        {
+            let source = full.pixels.storage() + (7 - y) * cast(u64, full.rowStride) + 3 * x
+            let target = reduced.pixels.storage() + (1 - row) * cast(u64, reduced.rowStride) + 3 * column
+            Swag.require(Memory.compare(source, target, 3) == 0)
+        }
+    }
+
+    layout.width = 1
+    let narrow = expect Raw.decodeDngSensorPreview(mosaic, &layout, {}, rasterSide: 2)
+    Swag.require(narrow.width == 1 and narrow.height == 2)
+    Swag.require(Memory.compare(narrow.pixels.storage(), full.pixels.storage() + full.rowStride, 3) == 0)
+}
+
+#test
+{
     // A header-only preview does not decode the strip, even if its entropy is truncated.
     let broken: [4] u8 = [0xFF, 0xD8, 0xFF, 0xD9]
     let fixture        = makeSensorDng(true, broken)
@@ -272,6 +315,14 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     let geometry       = expect Raw.decodeDngSensorPreview(bytes, &layout, {decodePixels: false})
     Swag.require(geometry.width == 2 and geometry.height == 2 and geometry.pixels.isEmpty())
 
+    var bounded = false
+    discard catch Raw.decodeDngSensorPreview(bytes, &layout, {maxPixels: 1}, rasterSide: 1)
+    {
+        Swag.require(Swag.err is UnsupportedFormatError)
+        bounded = true
+    }
+
+    Swag.require(bounded)
     var rejected = false
     discard catch Raw.decodeDngSensorPreview(bytes, &layout, {})
     {
@@ -308,6 +359,16 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     let geometry = expect Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false}, preferredSide: 320)
     Swag.require(geometry.format == .Developed and geometry.image.pixels.isEmpty())
     Swag.require(geometry.image.width == preview.image.width and geometry.image.height == preview.image.height)
+
+    let reducedGeometry = expect Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false}, rasterSide: 1)
+    Swag.require(reducedGeometry.format == .Developed and
+                 reducedGeometry.orientation == 6 and
+                 reducedGeometry.image.pixels.isEmpty())
+    Swag.require(reducedGeometry.image.width == 1 and reducedGeometry.image.height == 1)
+    let reduced = expect Raw.loadPreview(fileName, {maxPixels: 1}, rasterSide: 1)
+    Swag.require(reduced.orientation == 6 and reduced.encodedBytes == preview.encodedBytes)
+    Swag.require(reduced.image.width == 1 and reduced.image.height == 1 and reduced.image.pixels.count == 3)
+    Swag.require(Memory.compare(reduced.image.pixels.storage(), preview.image.pixels.storage() + 3, 3) == 0)
 }
 
 #test

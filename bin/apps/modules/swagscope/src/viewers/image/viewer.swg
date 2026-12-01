@@ -231,20 +231,32 @@ func loadEarlyRawPreview(fileName: string)->Image fail
 {
     let full = try Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false})
     let area = cast(u64, full.image.width) * cast(u64, full.image.height)
-    if full.format == .Developed or area < 4_000_000 or Swag.isCancelled()
+    if area < 4_000_000 or Swag.isCancelled()
     {
         return {}
     }
 
     let options = DecodeOptions{decodeMetadata: false, maxPixels: Math.min(3_000_000_u64, area / 4)}
     var preview: Raw.Preview
-    catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
+    if full.format == .Developed
     {
-        catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 1) }
+        // The small pixel budget skips an indivisible lossless JPEG Bayer strip before it decodes.
+        catch { preview = try Raw.loadPreview(fileName, options, rasterSide: 640) }
         {
-            preview = try Raw.loadPreview(fileName, options, rasterSide: 640)
+            return {}
         }
     }
+    else
+    {
+        catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
+        {
+            catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 1) }
+            {
+                preview = try Raw.loadPreview(fileName, options, rasterSide: 640)
+            }
+        }
+    }
+
     preview.image.orient(preview.orientation, keepWorkingBuffer: false)
     return #move preview.image
 }

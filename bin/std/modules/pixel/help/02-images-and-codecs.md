@@ -31,7 +31,8 @@ A DNG without a stored preview can supply a half-resolution sRGB image from cali
 8- to 16-bit samples, or a lossless JPEG strip with one or two interleaved components.
 It uses an in-file camera neutral and a color or forward matrix profile. Paired profiles
 can use Standard A, D50, and D65 calibration illuminants. The crop must have even dimensions.
-The result is identified as `Pixel.Raw.PreviewFormat.Developed`.
+The result is identified as `Pixel.Raw.PreviewFormat.Developed`. A nonzero `rasterSide`
+can request a smaller image directly from an uncompressed Bayer strip.
 
 ```swag
 using Pixel

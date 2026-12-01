@@ -14,7 +14,7 @@ public enum PreviewFormat
 {
     JPEG        // Rendered JPEG with the camera's color conversion.
     TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
-    Developed   // Half-resolution sRGB rendered from calibrated DNG Bayer samples.
+    Developed   // sRGB rendered from calibrated DNG Bayer samples.
 }
 
 // Owns a decoded preview of a camera RAW file.
@@ -40,7 +40,11 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // When a DNG has no usable stored image, a supported Bayer strip is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
-// can still reach that size. The default decodes the chosen preview at its stored size.
+// can still reach that size. It also lets a DNG with an uncompressed Bayer strip develop a
+// smaller image. The integer Bayer step is the full preview's longer side divided by
+// `rasterSide`, rounded down to at least one. Output dimensions round up. Each output pixel
+// uses the central Bayer block of its region, including partial regions at the edges.
+// The default uses the full preview.
 // The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].
 // Fails with a file access error, `InvalidFormatError` for malformed data, or
 // `UnsupportedFormatError` if the container or its previews cannot be decoded.
@@ -1128,7 +1132,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     {
         let reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
         let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
-        return {image: try decodeDngSensorPreview(bytes, &sensor, options),
+        return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide),
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: sensor.data.length,
                 format: .Developed}

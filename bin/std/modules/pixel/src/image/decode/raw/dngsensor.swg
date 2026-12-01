@@ -366,7 +366,7 @@ private impl DngRaster
         return Math.saturate((cast(f32, sample) - black) * inverseRange)
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool) const renderRows(destination: *Image, start, end: u32)
+    mtd(Storage: DngSampleLayout, Linearize: bool, Reduced: bool) const renderRows(destination: *Image, start, end: u32, rasterStep: u32 = 1)
     {
         let layout      = .layout
         let redPhase    = layout.channels[0]
@@ -375,20 +375,23 @@ private impl DngRaster
         let bluePhase   = layout.channels[3]
         let rowStride   = cast(u64, destination.rowStride)
         var pitch       = cast(u64, layout.rawWidth)
-        var step        = 1_u32
+        var sampleStep  = 1_u32
         #static if Storage == .Packed
         {
-            step  = layout.bits
-            pitch = ((pitch * step + 7) / 8) * 8
+            sampleStep = layout.bits
+            pitch      = ((pitch * sampleStep + 7) / 8) * 8
         }
 
         let pixelBase = destination.pixels.storage()
+        let rows      = cast(u32, destination.height)
+        let columns   = cast(u32, destination.width)
+        let advance   = cast(u64, 2 * sampleStep) * (Reduced ? rasterStep : 1)
 
         // The cropped mosaic phase and per-phase black are constant over the image.
-        let redOffset    = cast(u64, redPhase >> 1) * pitch + (redPhase & 1) * step
-        let greenOffset1 = cast(u64, greenPhase1 >> 1) * pitch + (greenPhase1 & 1) * step
-        let greenOffset2 = cast(u64, greenPhase2 >> 1) * pitch + (greenPhase2 & 1) * step
-        let blueOffset   = cast(u64, bluePhase >> 1) * pitch + (bluePhase & 1) * step
+        let redOffset    = cast(u64, redPhase >> 1) * pitch + (redPhase & 1) * sampleStep
+        let greenOffset1 = cast(u64, greenPhase1 >> 1) * pitch + (greenPhase1 & 1) * sampleStep
+        let greenOffset2 = cast(u64, greenPhase2 >> 1) * pitch + (greenPhase2 & 1) * sampleStep
+        let blueOffset   = cast(u64, bluePhase >> 1) * pitch + (bluePhase & 1) * sampleStep
         let redBlack     = layout.black[redPhase]
         let greenBlack1  = layout.black[greenPhase1]
         let greenBlack2  = layout.black[greenPhase2]
@@ -397,28 +400,48 @@ private impl DngRaster
         let transform    = &layout.toSrgb
         for row in start until end
         {
-            var pixel  = pixelBase + cast(u64, layout.height - row - 1) * rowStride
-            var source = (cast(u64, row) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * step
-            for layout.width
+            var sourceRow = row
+            #static if Reduced
             {
-                let red    = .normalized!{Storage, Linearize}(source + redOffset, redBlack, inverse)
-                let green1 = .normalized!{Storage, Linearize}(source + greenOffset1, greenBlack1, inverse)
-                let green2 = .normalized!{Storage, Linearize}(source + greenOffset2, greenBlack2, inverse)
-                let blue   = .normalized!{Storage, Linearize}(source + blueOffset, blueBlack, inverse)
+                sourceRow = row * rasterStep
+                sourceRow += Math.min(rasterStep, layout.height - sourceRow) / 2
+            }
+
+            var pixel  = pixelBase + cast(u64, rows - row - 1) * rowStride
+            var source = (cast(u64, sourceRow) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * sampleStep
+            for column in columns
+            {
+                var cell = source
+                #static if Reduced
+                {
+                    let width = Math.min(rasterStep, layout.width - column * rasterStep)
+                    cell += cast(u64, width / 2) * 2 * sampleStep
+                }
+
+                let red    = .normalized!{Storage, Linearize}(cell + redOffset, redBlack, inverse)
+                let green1 = .normalized!{Storage, Linearize}(cell + greenOffset1, greenBlack1, inverse)
+                let green2 = .normalized!{Storage, Linearize}(cell + greenOffset2, greenBlack2, inverse)
+                let blue   = .normalized!{Storage, Linearize}(cell + blueOffset, blueBlack, inverse)
                 let linear = transform.transformVector({red, (green1 + green2) * 0.5, blue})
                 pixel[0] = dngDisplayChannel(linear.x)
                 pixel[1] = dngDisplayChannel(linear.y)
                 pixel[2] = dngDisplayChannel(linear.z)
-                source   += 2 * step
+                source   += advance
                 pixel    += 3
             }
         }
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool) const render(destination: *Image)
+    mtd(Storage: DngSampleLayout, Linearize: bool) const render(destination: *Image, rasterStep: u32)
     {
         const BandRows = 32_u32
-        let height = .layout.height
+        let height = cast(u32, destination.height)
+        if rasterStep > 1
+        {
+            .renderRows!{Storage, Linearize, true}(destination, 0, height, rasterStep)
+            return
+        }
+
         if destination.byteCount >= 3 * 1024 * 1024 and height > BandRows and Swag.workerCount() >= 2
         {
             // Each worker reads complete Bayer blocks and owns whole destination rows.
@@ -427,32 +450,34 @@ private impl DngRaster
             parallel for |source, destination, height| band in bands
             {
                 let start = cast(u32, band) * BandRows
-                source.renderRows!{Storage, Linearize}(destination, start, Math.min(height, start + BandRows))
+                source.renderRows!{Storage, Linearize, false}(destination, start, Math.min(height, start + BandRows))
             }
         }
         else
         {
-            .renderRows!{Storage, Linearize}(destination, 0, height)
+            .renderRows!{Storage, Linearize, false}(destination, 0, height)
         }
     }
 
-    mtd(Storage: DngSampleLayout) const develop(destination: *Image)
+    mtd(Storage: DngSampleLayout) const develop(destination: *Image, rasterStep: u32 = 1)
     {
         if .linearization
         {
-            .render!{Storage, true}(destination)
+            .render!{Storage, true}(destination, rasterStep)
         }
         else
         {
-            .render!{Storage, false}(destination)
+            .render!{Storage, false}(destination, rasterStep)
         }
     }
 }
 
-internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions)->Image fail
+internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions, rasterSide: u32 = 0)->Image fail
 {
-    let width  = cast(s32, candidate.width)
-    let height = cast(s32, candidate.height)
+    let longest    = Math.max(candidate.width, candidate.height)
+    let rasterStep = rasterSide and candidate.compression == 1 ? Math.max(longest / rasterSide, 1_u32) : 1_u32
+    let width      = cast(s32, (candidate.width + rasterStep - 1) / rasterStep)
+    let height     = cast(s32, (candidate.height + rasterStep - 1) / rasterStep)
     try options.checkImage(width, height, .RGB8)
     var result: #returntype
     result.init(width, height, .RGB8)
@@ -487,19 +512,19 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
         result.allocPixels()
         if candidate.bits == 8
         {
-            raster.develop!{DngSampleLayout.Byte}(&result)
+            raster.develop!{DngSampleLayout.Byte}(&result, rasterStep)
         }
         else if candidate.bits != 16
         {
-            raster.develop!{DngSampleLayout.Packed}(&result)
+            raster.develop!{DngSampleLayout.Packed}(&result, rasterStep)
         }
         else if candidate.littleEndian
         {
-            raster.develop!{DngSampleLayout.WordLittleEndian}(&result)
+            raster.develop!{DngSampleLayout.WordLittleEndian}(&result, rasterStep)
         }
         else
         {
-            raster.develop!{DngSampleLayout.WordBigEndian}(&result)
+            raster.develop!{DngSampleLayout.WordBigEndian}(&result, rasterStep)
         }
     }
 

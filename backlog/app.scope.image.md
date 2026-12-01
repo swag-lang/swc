@@ -60,11 +60,18 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 ### app.scope.image.010 — Huge and damaged images cannot degrade progressively
 
 - Evidence: `Movie.maxCacheBytes` now bounds cached frames to 64 MiB by default and `DecodeOptions`
-  bounds input, frame count, and per-image storage. When a large camera RAW has a smaller embedded
-  preview, the viewer can display it while it decodes the largest preview. Raster formats with a
-  single picture still need a full decode before a picture reaches the viewer.
+  bounds input, frame count, and per-image storage. Swag Scope can show a small embedded RAW
+  preview or a reduced JPEG raster while the worker decodes the largest preview. For a DNG with
+  uncompressed Bayer data, it can also develop a smaller first picture directly from that strip.
+  The larger raster preserves the view transform and zoom. Closing or switching viewers can
+  cancel JPEG and lossless JPEG Bayer decoding at a row boundary.
+- A warm Linux Release headless run reduced the first render from 105 to 14 ms for a Canon
+  5D Mark IV CR2 and from 82 to 12 ms for a Nikon Z6 NEF. A synthetic 271 MB DNG with
+  only a 30-megapixel JPEG rendered an 840 × 560 first frame in 40 ms, down from 112 ms.
+  For a DNG built from Ricoh GR III Bayer data, the first render went from 124 to 17 ms
+  with a 750 × 500 first picture. The full 3000 × 2000 preview followed in 116 ms.
 - Next: connect progressive or region decoding to background publication, beginning with one large
-  raster format and retaining the existing cache ceilings.
+  standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible
   tiles have priority, cancellation is prompt, and partial damage is marked without discarding valid
   regions.

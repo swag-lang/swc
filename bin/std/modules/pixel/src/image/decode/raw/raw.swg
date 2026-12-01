@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, SR2, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, IIQ, DCR, KDC, and DNG.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, SR2, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, FFF, IIQ, DCR, KDC, and DNG.
 //! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.sr2;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.iiq;.dcr;.kdc;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.sr2;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.fff;.iiq;.dcr;.kdc;.dng"}
 
 // Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat

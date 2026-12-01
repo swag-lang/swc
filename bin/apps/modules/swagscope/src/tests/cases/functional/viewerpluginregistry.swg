@@ -350,6 +350,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(registry.sharesViewer("a.png", "B.JPG"))
     Swag.require(registry.sharesViewer("a.png", "leica.RWL"))
     Swag.require(registry.sharesViewer("a.png", "sony.SR2"))
+    Swag.require(registry.sharesViewer("a.png", "hasselblad.FFF"))
     Swag.require(not registry.sharesViewer("a.png", "b.wav"))
     Swag.require(registry.sharesViewer("x.foo", "y.FOO"))
     Swag.require(not registry.sharesViewer("x.foo", "y.bar"))

@@ -15,10 +15,10 @@ loads as one stored JPEG image with its stereo layout intact. The TGA decoder al
 accepts `.icb`, `.vda`, and `.vst`.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.orf`, `.rw2`, `.rwl`,
-`.srw`, `.mrw`, `.x3f`, `.3fr`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads supported
-embedded previews in their stored orientation, preferring the largest JPEG.
+`.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
+supported embedded previews in their stored orientation, preferring the largest JPEG.
 Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
-DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR
+DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr
 image dimensions are rounded up to retain complete chroma cells. Kodak KDC supports

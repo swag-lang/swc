@@ -77,6 +77,12 @@ func threeFrFixture(pixels: const [..] u8, jpeg: bool)->Array!{u8}
     Swag.require(Memory.compare(bitmap.image.pixels.storage(), RgbRows.buffer + 9, 9) == 0)
     Swag.require(Memory.compare(bitmap.image.pixels.storage() + 9, RgbRows.buffer, 9) == 0)
 
+    Swag.require(Raw.matchesFileName("hasselblad.FfF") and Image.canLoad("hasselblad.FfF"))
+    let fff = expect Image.decode("hasselblad.FfF", rgb.toSlice())
+    Swag.require(fff.width == bitmap.image.width and fff.height == bitmap.image.height)
+    Swag.require(fff.pixelFormat == bitmap.image.pixelFormat and fff.pixels.count == bitmap.image.pixels.count)
+    Swag.require(Memory.compare(fff.pixels.storage(), bitmap.image.pixels.storage(), fff.pixels.count) == 0)
+
     let jpeg    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let fixture = threeFrFixture(jpeg.toSlice(), jpeg: true)
     expect File.writeAllBytes(name, fixture.toSlice())

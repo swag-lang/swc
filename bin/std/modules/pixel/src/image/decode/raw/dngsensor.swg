@@ -366,7 +366,7 @@ private impl DngRaster
         return Math.saturate((cast(f32, sample) - black) * inverseRange)
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool) const render(destination: *Image)
+    mtd(Storage: DngSampleLayout, Linearize: bool) const renderRows(destination: *Image, start, end: u32)
     {
         let layout      = .layout
         let redPhase    = layout.channels[0]
@@ -395,7 +395,7 @@ private impl DngRaster
         let blueBlack    = layout.black[bluePhase]
         let inverse      = layout.inverseRange
         let transform    = &layout.toSrgb
-        for row in layout.height
+        for row in start until end
         {
             var pixel  = pixelBase + cast(u64, layout.height - row - 1) * rowStride
             var source = (cast(u64, row) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * step
@@ -412,6 +412,27 @@ private impl DngRaster
                 source   += 2 * step
                 pixel    += 3
             }
+        }
+    }
+
+    mtd(Storage: DngSampleLayout, Linearize: bool) const render(destination: *Image)
+    {
+        const BandRows = 32_u32
+        let height = .layout.height
+        if destination.byteCount >= 3 * 1024 * 1024 and height > BandRows and Swag.workerCount() >= 2
+        {
+            // Each worker reads complete Bayer blocks and owns whole destination rows.
+            let source = me
+            let bands  = (height + BandRows - 1) / BandRows
+            parallel for |source, destination, height| band in bands
+            {
+                let start = cast(u32, band) * BandRows
+                source.renderRows!{Storage, Linearize}(destination, start, Math.min(height, start + BandRows))
+            }
+        }
+        else
+        {
+            .renderRows!{Storage, Linearize}(destination, 0, height)
         }
     }
 

@@ -35,6 +35,40 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
     return #move result
 }
 
+// Uneven band sizes and position-dependent samples check that each row is written exactly once.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 1025_u32
+    const Height = 1027_u32
+    let fixture = makeSensorDng(true)
+    var reader = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
+    var layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    layout.width        = Width
+    layout.height       = Height
+    layout.rawWidth     = 2 * Width
+    layout.rawHeight    = 2 * Height
+    layout.bits         = 8
+    layout.inverseRange = 1.0 / 255.0
+    layout.data         = {0, 4_u64 * Width * Height}
+
+    var bytes: Array!{u8}
+    bytes.resize(layout.data.length)
+    for &byte, index in bytes
+    {
+        byte[] = cast(u8, (index ^ (index / layout.rawWidth)) & 255)
+    }
+
+    let workers = Swag.workerCount()
+    defer Swag.setWorkerCount(workers)
+    Swag.setWorkerCount(1)
+    let serial = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
+    Swag.setWorkerCount(4)
+    let partitioned = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
+    Swag.require(partitioned.byteCount == serial.byteCount)
+    Swag.require(Memory.compare(partitioned.pixels.storage(), serial.pixels.storage(), serial.byteCount) == 0)
+}
+
 #test
 {
     // Same asymmetric sensor samples encoded with each of the seven SOF3 predictors.

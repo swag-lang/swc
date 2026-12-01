@@ -271,6 +271,51 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
 #test
 {
+    // Independent lossless JPEG strips with a partial last strip.
+    const FirstStrip: [66] u8 = [
+        0xFF, 0xD8, 0xFF, 0xC3, 0x00, 0x0B, 0x08, 0x00, 0x03, 0x00, 0x04, 0x01,
+        0x01, 0x11, 0x00, 0xFF, 0xC4, 0x00, 0x18, 0x00, 0x00, 0x03, 0x01, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x04, 0x06, 0x07, 0x00, 0x03, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00,
+        0x04, 0x00, 0x00, 0xDD, 0x17, 0xDB, 0xCC, 0x9F, 0xD4, 0x95, 0x52, 0x28,
+        0xE1, 0xB2, 0xFF, 0x00, 0xFF, 0xD9]
+    const LastStrip: [55] u8 = [
+        0xFF, 0xD8, 0xFF, 0xC3, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x04, 0x01,
+        0x01, 0x11, 0x00, 0xFF, 0xC4, 0x00, 0x16, 0x00, 0x01, 0x01, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x06, 0x05, 0x07, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x04, 0x00,
+        0x00, 0x15, 0xA1, 0x16, 0xAD, 0xFF, 0xD9]
+
+    // Place the streams in reverse file order. The table still defines top-to-bottom rows.
+    const StripOffsets = 336_u32
+    const StripLengths = 344_u32
+    var fixture = makeSensorDng(true, LastStrip)
+    fixture.add(FirstStrip)
+    let bytes = fixture.toSlice()
+    writeSensorField(bytes, 6, [273, 4, 2, StripOffsets], true)
+    writeSensorField(bytes, 9, [278, 4, 1, 3], true)
+    writeSensorField(bytes, 10, [279, 4, 2, StripLengths], true)
+    writeSensorValue(bytes, StripOffsets, 4, SensorData + LastStrip.count, true)
+    writeSensorValue(bytes, StripOffsets + 4, 4, SensorData, true)
+    writeSensorValue(bytes, StripLengths, 4, FirstStrip.count, true)
+    writeSensorValue(bytes, StripLengths + 4, 4, LastStrip.count, true)
+
+    var reader = Raw.Reader{bytes: bytes, littleEndian: true}
+    let layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    let words  = expect Raw.decodeDngLosslessStrips(bytes, &layout, ExpectedSensor.count)
+    Swag.require(layout.compressedStrips.encodedBytes == FirstStrip.count + LastStrip.count)
+    Swag.require(Memory.compare(words.storage(), ExpectedSensor.buffer, #sizeof(ExpectedSensor)) == 0)
+
+    let singleStrip = tinyLosslessJpeg(4)
+    let single      = makeSensorDng(true, singleStrip.toSlice())
+    let expected    = expect Image.decode("sensor.dng", single.toSlice())
+    let actual      = expect Image.decode("sensor.dng", bytes)
+    Swag.require(actual.width == expected.width and actual.height == expected.height)
+    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+}
+
+#test
+{
     // Two contiguous uncompressed strips, with one row in the final strip.
     const StripOffsets = 336_u32
     const StripLengths = 344_u32

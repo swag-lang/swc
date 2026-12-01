@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: Contiguous uncompressed strips or one lossless JPEG strip of calibrated 2×2 Bayer data.
+//! Supported: Contiguous uncompressed strips or independent lossless JPEG strips of calibrated 2×2 Bayer data.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -9,6 +9,7 @@ using Swag, Core, Core.Errors
 internal struct DngSensorPreview
 {
     data, linearization:       ByteRange
+    compressedStrips:          DngLosslessStrips
     width, height:             u32
     rawWidth, rawHeight, bits, compression: u32
     cropX, cropY, orientation: u32
@@ -195,18 +196,13 @@ private impl DngSensorPreview
     }
 }
 
-private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensorIfd, layout: const *DngSensorPreview)->ByteRange fail
+private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensorIfd, layout: *DngSensorPreview)->ByteRange fail
 {
     const MaxStrips = 16_384_u32
     let rows = try sensor.integer(278, layout.rawHeight)
     if not rows
     {
         fail InvalidFormatError{"DNG rows per strip must be positive"}
-    }
-
-    if layout.compression == 7 and rows != layout.rawHeight
-    {
-        fail UnsupportedFormatError{"DNG lossless JPEG preview needs one full-height strip"}
     }
 
     let count = 1 + (layout.rawHeight - 1) / rows
@@ -240,6 +236,12 @@ private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensor
         }
 
         return {offset, length}
+    }
+
+    if layout.compression == 7
+    {
+        layout.compressedStrips = try readDngLosslessStrips(reader, offsets, lengths, rows)
+        return {}
     }
 
     // Consecutive, tightly packed strips can use the same zero-copy raster as a single strip.
@@ -324,7 +326,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     }
 
     result.toSrgb = try dngCameraToSrgb(&profile)
-    return result
+    return #move result
 }
 
 private const DngSrgbSteps = 16_384_u32
@@ -666,7 +668,9 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
             fail UnsupportedFormatError{"DNG sensor samples exceed the decoded byte limit"}
         }
 
-        let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth)
+        let samples = candidate.compressedStrips.ranges.isEmpty() ?
+                      try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth) :
+                      try decodeDngLosslessStrips(bytes, candidate, count)
         raster.words = samples.toSlice()
         raster.developPreview!{DngSampleLayout.Reconstructed}(&result, rasterStep, progress)
     }

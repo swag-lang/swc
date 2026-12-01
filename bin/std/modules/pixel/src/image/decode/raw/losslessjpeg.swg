@@ -571,36 +571,53 @@ private func(Predictor: u32) predictLosslessPair(left: s32, aboveWord, cornerWor
     }
 }
 
+private impl LosslessFrame
+{
+    mtd const checkGeometry(sampleCount: u64, bits, rowWidth: u32) fail
+    {
+        if cast(u64, .width) * .height * .components != sampleCount or
+           .bitDepth != bits or
+           (.components == 2 and .width * 2 != rowWidth)
+        {
+            fail InvalidFormatError{"lossless JPEG frame geometry differs from the DNG strip"}
+        }
+    }
+
+    mtd reconstructImage(destination: [*] u16) fail
+    {
+        switch .predictor
+        {
+        case 1: try .reconstructScan!{1}(destination)
+        case 2: try .reconstructScan!{2}(destination)
+        case 3: try .reconstructScan!{3}(destination)
+        case 4: try .reconstructScan!{4}(destination)
+        case 5: try .reconstructScan!{5}(destination)
+        case 6: try .reconstructScan!{6}(destination)
+        case 7: try .reconstructScan!{7}(destination)
+        }
+
+        // Writers commonly use either zero or one padding bits in the last byte.
+        if .entropy.count > 7 or .entropy.next != .entropy.bytes.count
+        {
+            fail InvalidFormatError{"lossless JPEG has surplus coded sample data"}
+        }
+    }
+}
+
+internal func decodeDngLosslessJpegInto(destination: [..] u16, bytes: const [..] u8, bits, rowWidth: u32) fail
+{
+    var frame = try LosslessFrame.open(bytes)
+    try frame.checkGeometry(destination.count, bits, rowWidth)
+    try frame.reconstructImage(destination.buffer)
+}
+
 internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits: u32, rowWidth: u32 = 0)->Array!{u16} fail
 {
     var frame = try LosslessFrame.open(bytes)
-    if cast(u64, frame.width) * frame.height * frame.components != sampleCount or
-       frame.bitDepth != bits or
-       (frame.components == 2 and frame.width * 2 != rowWidth)
-    {
-        fail InvalidFormatError{"lossless JPEG frame geometry differs from the DNG strip"}
-    }
-
+    try frame.checkGeometry(sampleCount, bits, rowWidth)
     var result: #returntype = {}
     result.reserve(sampleCount)
-    let storage = result.storage()
-    switch frame.predictor
-    {
-    case 1: try frame.reconstructScan!{1}(storage)
-    case 2: try frame.reconstructScan!{2}(storage)
-    case 3: try frame.reconstructScan!{3}(storage)
-    case 4: try frame.reconstructScan!{4}(storage)
-    case 5: try frame.reconstructScan!{5}(storage)
-    case 6: try frame.reconstructScan!{6}(storage)
-    case 7: try frame.reconstructScan!{7}(storage)
-    }
-
-    // Writers commonly use either zero or one padding bits in the last byte.
-    if frame.entropy.count > 7 or frame.entropy.next != frame.entropy.bytes.count
-    {
-        fail InvalidFormatError{"lossless JPEG has surplus coded sample data"}
-    }
-
+    try frame.reconstructImage(result.storage())
     result.count = sampleCount
     return #move result
 }

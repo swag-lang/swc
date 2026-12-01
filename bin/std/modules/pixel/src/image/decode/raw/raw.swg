@@ -1163,7 +1163,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
         return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
                 orientation: selected.orientation ? selected.orientation : 1,
-                encodedBytes: sensor.data.length,
+                encodedBytes: sensor.data.length + sensor.compressedStrips.encodedBytes,
                 format: .Developed}
     }
 

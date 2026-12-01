@@ -28,7 +28,7 @@ maker notes and in Ricoh DNG private data.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts up to 16,384 contiguous strips of uncompressed
-8- to 16-bit samples, or one full-height lossless JPEG strip with one or two interleaved
+8- to 16-bit samples, or independent lossless JPEG strips with one or two interleaved
 components. It uses an in-file camera neutral and a color or forward matrix profile.
 Paired profiles can use Standard A, D50, and D65 calibration illuminants. Any camera
 calibration matrix must be the identity, and the crop must have even dimensions.

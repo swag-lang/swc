@@ -727,3 +727,19 @@ its MP4 sample form into a two-by-two HEIF grid. The grid clips the right and bo
 FFmpeg 10-bit planes, rounded to eight bits, interpolated horizontally and converted with the
 studio-range BT.601 matrix. The fixture is 9,907 bytes and has SHA-256
 `31dd270a5cf79bbf0b5938bf91925577ea68ff526283a948fd4d96f20331b89f` under the same license.
+
+## Repacked HEIF identity-derived stills
+
+`edited-hevc-identity.heic` stores the first coded picture of `ffmpeg-hevc-main.mp4` with a
+rotation. Two `iden` items reference it in order, first cropping and mirroring the rotated
+source and then rotating the result. The outer identity inherits its source extent.
+
+`edited-hevc-identity-grid.heic` stores the first coded picture of that same MP4 and the
+first picture of `ffmpeg-hevc-sao-boundary-main.mp4`. The left tile derives through two
+successive aligned crops and the right tile through one crop. The grid clips both tiles
+at its bottom edge and the right tile at its right edge. Neither fixture assigns a coded
+data extent to its identity items.
+
+- `edited-hevc-identity.heic`: 3,560 bytes, SHA-256 `ef0e2ff2a605f7898253b05d3918e65b430fe5c0d21ccea4b838f5bebafbf65d`.
+- `edited-hevc-identity-grid.heic`: 4,954 bytes, SHA-256 `9e143f7dfe24321dd46e5227bfd3e2ac872c0ccbd6b6c65ab07eef38d188bb43`.
+- License: same as this repository.

@@ -1,5 +1,5 @@
 //! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
-//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, embedded thumbnails, and whole-pixel apertures.
+//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, identity-derived items, embedded thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Not supported: Alpha auxiliary images, fractional apertures, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
@@ -17,7 +17,9 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
 // The decoder reads HEVC Main, Main 10, and supported intra 4:2:2 images and grids as upright RGB8 pixels.
-// It applies whole-pixel clean apertures, rotations, and mirrors in item property order.
+// Identity-derived images apply their source transformations first. The decoder applies
+// whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
+// with their chroma sampling grid.
 // Call during startup, before using the shared image registry from worker threads. Registration
 // is idempotent. Files are selected by `.heic`, `.heif`, or `.hif`.
 public func registerImageDecoder()
@@ -79,15 +81,16 @@ impl Container
         var candidates: Array!{ThumbnailCandidate}
         for reference in .thumbnails where reference.target == .primary and reference.from != .primary
         {
-            let item = catch .requireItem(reference.from) { continue }
+            let resolved = catch .resolveImage(reference.from) { continue }
+            let item = resolved.source
             let isHevc = item.kind == Hvc1Id or item.kind == Hev1Id
             if not isHevc and item.kind != GridId and item.kind != JpegId
             {
                 continue
             }
 
-            let layout = catch .imageLayout(item) { continue }
-            if isHevc and not hasSupportedHevcConfiguration(layout.configuration)
+            let layout = resolved.outputLayout()
+            if isHevc and not hasSupportedHevcConfiguration(resolved.sourceLayout.configuration)
             {
                 continue
             }
@@ -128,34 +131,33 @@ impl Container
     mtd const decodeItem(id: u32, options: DecodeOptions, allowJpeg = false)->Image fail
     {
         try checkDecodeCancellation()
-        let item = try .requireItem(id)
+        let resolved = try .resolveImage(id)
+        let item = resolved.source
         let isJpeg = allowJpeg and item.kind == JpegId
         if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
         }
 
-        let layout = try .imageLayout(item)
-        try .checkAuxiliaryImages(id)
-        let orientation = layout.orientation()
+        let layout = resolved.outputLayout()
         let size = layout.displaySize()
-        try checkGeometry(size.width, size.height, options)
         if not options.decodePixels
         {
+            try checkGeometry(size.width, size.height, options)
             var result = Image.describe(size.width, size.height, .RGB8)
             if options.decodeMetadata
             {
-                .writeMetadata(id, &layout, &result)
+                .writeMetadata(id, layout, &result)
             }
 
             return #move result
         }
 
-        if layout.aperture.width
+        let source = &resolved.sourceLayout
+        try source.checkTransformGeometry(options)
+        for &step in resolved.transforms
         {
-            // The coded raster and any orientation before the crop still need storage.
-            let turns = layout.aperture.orientation >= 5
-            try checkGeometry(turns ? layout.height : layout.width, turns ? layout.width : layout.height, options)
+            try step.checkTransformGeometry(options)
         }
 
         var result: Image
@@ -164,7 +166,7 @@ impl Container
             var storage: Array!{u8}
             let bytes = try .itemBytes(item, &storage)
             result = #move try Image.decode("thumbnail.jpg", bytes, options)
-            if result.width != layout.width or result.height != layout.height
+            if result.width != source.width or result.height != source.height
             {
                 fail InvalidFormatError{"HEIF JPEG thumbnail does not match its spatial extents"}
             }
@@ -177,13 +179,18 @@ impl Container
             var planes: PlanarFrame
             if item.kind == GridId
             {
-                try .decodeGrid(item, &layout, options, &planes)
+                try .decodeGrid(item, resolved.sourceId, source, options, &planes)
+                if layout.hasColor
+                {
+                    planes.studioRange = not layout.fullRange
+                    planes.matrix      = layout.matrix
+                }
             }
             else
             {
                 var decoder: ItemDecoder = {}
-                let frame = try decoder.decode(me, item, &layout, options)
-                let color = decoder.color(&layout, frame)
+                let frame = try decoder.decode(me, item, source, options)
+                let color = decoder.color(layout, frame)
                 frame.writePlanar(&planes)
                 planes.studioRange = color.studioRange
                 planes.matrix      = color.matrix
@@ -192,29 +199,77 @@ impl Container
             planes.view().convertToRgb(&result)
         }
 
-        if layout.aperture.width
+        source.transform(&result)
+        for &step in resolved.transforms
         {
-            let aperture = &layout.aperture
-            if aperture.orientation != 1
-            {
-                result.orient(aperture.orientation, keepWorkingBuffer: false)
-            }
-
-            result = #move result.cropped(aperture.left, aperture.top, aperture.width, aperture.height)
-        }
-
-        if orientation != 1
-        {
-            result.orient(orientation, keepWorkingBuffer: false)
+            step.transform(&result)
         }
 
         if options.decodeMetadata
         {
-            .writeMetadata(id, &layout, &result)
+            .writeMetadata(id, layout, &result)
         }
 
         return #move result
     }
+
+    // An identity has no coded data. Resolve its inputs before looking at any pixels, so the
+    // geometry probe and the decoder share the same validation and transform order.
+    mtd const resolveImage(id: u32, ancestor = 0_u32)->ResolvedImage fail
+    {
+        var links: Array!{const *Item}
+        var visited: HashTable!{u32, bool}
+        var sourceId = id
+        var item = try .requireItem(sourceId)
+        while item.kind == IdentityId
+        {
+            if visited.tryFind(sourceId)
+            {
+                fail InvalidFormatError{"HEIF identity image references form a cycle"}
+            }
+
+            if item.sources.count != 1 or item.extents.count
+            {
+                fail InvalidFormatError{"HEIF identity image must refer to exactly one source without coded data"}
+            }
+
+            discard visited.add(sourceId, true)
+            try .checkAuxiliaryImages(sourceId)
+            links.add(item)
+            sourceId = item.sources[0]
+            item = try .requireItem(sourceId)
+        }
+
+        if sourceId == ancestor
+        {
+            fail InvalidFormatError{"HEIF derived image references form a cycle"}
+        }
+
+        try .checkAuxiliaryImages(sourceId)
+        var result = ResolvedImage{source: item, sourceId: sourceId, sourceLayout: try .imageLayout(item)}
+        for index in links.count
+        {
+            let parent = result.outputLayout()
+            let size = parent.displaySize()
+            var step = try .imageLayout(links[links.count - 1 - index], size.width, size.height)
+            if not step.icc.count
+            {
+                step.icc = parent.icc
+            }
+
+            if not step.hasColor
+            {
+                step.hasColor  = parent.hasColor
+                step.fullRange = parent.fullRange
+                step.matrix    = parent.matrix
+            }
+
+            result.transforms.add(step)
+        }
+
+        return #move result
+    }
+
 }
 
 private struct Aperture
@@ -237,6 +292,22 @@ private struct Layout
     matrix:       YuvMatrix = .Bt601
 }
 
+private struct ResolvedImage
+{
+    source:       const *Item
+    sourceId:     u32
+    sourceLayout: Layout
+    transforms:   Array!{Layout}
+}
+
+impl ResolvedImage
+{
+    mtd const outputLayout()->const *Layout
+    {
+        return .transforms.count ? &.transforms[.transforms.count - 1] : &.sourceLayout
+    }
+}
+
 impl Layout
 {
     mtd const displaySize()->{width, height: s32}
@@ -244,6 +315,37 @@ impl Layout
         let width  = .aperture.width ? .aperture.width : .width
         let height = .aperture.height ? .aperture.height : .height
         return .orientation() >= 5 ? {width: height, height: width} : {width, height}
+    }
+
+    mtd const checkTransformGeometry(options: DecodeOptions) fail
+    {
+        let size = .displaySize()
+        try checkGeometry(size.width, size.height, options)
+        if .aperture.width
+        {
+            // The coded raster and any orientation before the crop still need storage.
+            let turns = .aperture.orientation >= 5
+            try checkGeometry(turns ? .height : .width, turns ? .width : .height, options)
+        }
+    }
+
+    mtd const transform(image: *Image)
+    {
+        if .aperture.width
+        {
+            if .aperture.orientation != 1
+            {
+                image.orient(.aperture.orientation, keepWorkingBuffer: false)
+            }
+
+            image[] = #move image.cropped(.aperture.left, .aperture.top, .aperture.width, .aperture.height)
+        }
+
+        let orientation = .orientation()
+        if orientation != 1
+        {
+            image.orient(orientation, keepWorkingBuffer: false)
+        }
     }
 
     mtd readAperture(stream: *ByteStream) fail
@@ -374,7 +476,7 @@ impl Container
         }
     }
 
-    mtd const imageLayout(item: const *Item)->Layout fail
+    mtd const imageLayout(item: const *Item, inheritedWidth = 0_s32, inheritedHeight = 0_s32)->Layout fail
     {
         var result: #returntype = {}
         var apertureBytes: const [..] u8 = ""
@@ -438,6 +540,17 @@ impl Container
             }
         }
 
+        if inheritedWidth
+        {
+            if result.width and (result.width != inheritedWidth or result.height != inheritedHeight)
+            {
+                fail InvalidFormatError{"HEIF identity image extents do not match its source"}
+            }
+
+            result.width  = inheritedWidth
+            result.height = inheritedHeight
+        }
+
         if not result.width
         {
             fail InvalidFormatError{"HEIF image item has no spatial extents"}
@@ -488,7 +601,7 @@ impl Container
         }
     }
 
-    mtd const decodeGrid(item: const *Item, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame) fail
+    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame) fail
     {
         var storage: Array!{u8}
         let descriptor = try .itemBytes(item, &storage)
@@ -504,31 +617,45 @@ impl Container
         let size    = (flags & 1) != 0 ? 4_u32 : 2_u32
         let width   = try readSized(&reader, size)
         let height  = try readSized(&reader, size)
-        if item.tiles.count != cast(u64, rows) * cast(u64, columns) or
+        if item.sources.count != cast(u64, rows) * cast(u64, columns) or
            width != cast(u64, layout.width) or height != cast(u64, layout.height)
         {
             fail InvalidFormatError{"HEIF grid geometry does not match its tiles or properties"}
         }
 
-        let first = try .requireItem(item.tiles[0])
-        let tile  = try .imageLayout(first)
-        let configuration = tile.configuration
-        let fullHeightChroma = configuration.count >= 23 and (configuration[16] & 3) == 2
-        let fullWidth  = cast(u64, tile.width) * cast(u64, columns)
-        let fullHeight = cast(u64, tile.height) * cast(u64, rows)
-        if width > fullWidth or height > fullHeight or width <= fullWidth - cast(u64, tile.width) or
-           height <= fullHeight - cast(u64, tile.height) or (columns > 1 and (tile.width & 1) != 0) or
-           (rows > 1 and not fullHeightChroma and (tile.height & 1) != 0)
+        var tiles: Array!{GridTile}
+        tiles.reserve(item.sources.count)
+        var laneBytes = 0_u64
+        for sourceId in item.sources
+        {
+            let tile = try .resolveGridTile(sourceId, id, options)
+            if tiles.count and (tile.region.width != tiles[0].region.width or tile.region.height != tiles[0].region.height or
+                                tile.fullHeightChroma != tiles[0].fullHeightChroma)
+            {
+                fail InvalidFormatError{"HEIF grid has inconsistent tile geometry or chroma"}
+            }
+
+            laneBytes = Math.max(laneBytes, cast(u64, tile.layout.width) * cast(u64, tile.layout.height) * 8)
+            tiles.add(tile)
+        }
+
+        let tile = &tiles[0]
+        let fullHeightChroma = tile.fullHeightChroma
+        let tileWidth  = tile.region.width
+        let tileHeight = tile.region.height
+        let fullWidth  = cast(u64, tileWidth) * cast(u64, columns)
+        let fullHeight = cast(u64, tileHeight) * cast(u64, rows)
+        if width > fullWidth or height > fullHeight or width <= fullWidth - cast(u64, tileWidth) or
+           height <= fullHeight - cast(u64, tileHeight) or (columns > 1 and (tileWidth & 1) != 0) or
+           (rows > 1 and not fullHeightChroma and (tileHeight & 1) != 0)
         {
             fail InvalidFormatError{"HEIF grid has inconsistent tile dimensions"}
         }
 
         picture.resize(layout.width, layout.height, fullHeightChroma: fullHeightChroma)
-        let tileCount = item.tiles.count
-        let laneBytes = cast(u64, tile.width) * cast(u64, tile.height) * 8
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
-        let laneCount = Math.min(tileCount, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
-        var context = GridDecode{me, item, layout, picture, options, columns, tile.width, tile.height, laneCount}
+        let laneCount = Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
+        var context = GridDecode{me, tiles.toSlice(), layout, picture, options, columns, tileWidth, tileHeight, laneCount}
         try parallel for |&context| lane in laneCount
         {
             try context.decodeLane(lane)
@@ -547,15 +674,78 @@ impl Container
         picture.matrix      = layout.hasColor ? layout.matrix : color.matrix
 
     }
+    mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions)->GridTile fail
+    {
+        let resolved = try .resolveImage(id, ancestor: gridId)
+        if resolved.source.kind != Hvc1Id and resolved.source.kind != Hev1Id
+        {
+            fail UnsupportedFormatError{"HEIF grid requires coded HEVC tiles"}
+        }
+
+        var layout = resolved.sourceLayout
+        try checkGeometry(layout.width, layout.height, options)
+        let configuration = layout.configuration
+        let fullHeightChroma = configuration.count >= 23 and (configuration[16] & 3) == 2
+        var region = TileRegion{width: layout.width, height: layout.height}
+        try region.applyCrop(&layout)
+        for &step in resolved.transforms
+        {
+            try region.applyCrop(step)
+        }
+
+        if (region.left & 1) != 0 or (not fullHeightChroma and (region.top & 1) != 0)
+        {
+            fail UnsupportedFormatError{"HEIF grid tile aperture is not aligned with its chroma samples"}
+        }
+
+        let output = resolved.outputLayout()
+        layout.hasColor  = output.hasColor
+        layout.fullRange = output.fullRange
+        layout.matrix    = output.matrix
+        return GridTile{resolved.source, layout, region, fullHeightChroma}
+    }
+
 }
 
 private const MaxGridLanes      = 8_u64
 private const GridScratchBudget = 256 * 1024 * 1024_u64
 
+private struct TileRegion
+{
+    left, top, width, height: s32
+}
+
+impl TileRegion
+{
+    mtd applyCrop(layout: const *Layout) fail
+    {
+        if layout.orientation() != 1 or (layout.aperture.width and layout.aperture.orientation != 1)
+        {
+            fail UnsupportedFormatError{"HEIF grid tiles cannot be rotated or mirrored"}
+        }
+
+        if layout.aperture.width
+        {
+            .left   += layout.aperture.left
+            .top    += layout.aperture.top
+            .width   = layout.aperture.width
+            .height  = layout.aperture.height
+        }
+    }
+}
+
+private struct GridTile
+{
+    item:             const *Item
+    layout:           Layout
+    region:           TileRegion
+    fullHeightChroma: bool
+}
+
 private struct GridDecode
 {
     container:  const *Container
-    item:       const *Item
+    tiles:      const [..] GridTile
     layout:     const *Layout
     picture:    *PlanarFrame
     options:    DecodeOptions
@@ -574,24 +764,17 @@ impl GridDecode
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
         var index = lane
-        while index < .item.tiles.count
+        while index < .tiles.count
         {
             try checkDecodeCancellation()
-            let item       = try .container.requireItem(.item.tiles[index])
-            let properties = try .container.imageLayout(item)
-            if properties.width != .tileWidth or properties.height != .tileHeight or
-               properties.orientation() != 1 or properties.aperture.width
-            {
-                fail UnsupportedFormatError{"HEIF grid has inconsistent or transformed tiles"}
-            }
-
-            let frame = try decoder.decode(.container, item, &properties, .options)
+            let tile = &.tiles[index]
+            let frame = try decoder.decode(.container, tile.item, &tile.layout, .options)
             if .picture.fullHeightChroma != (frame.subHeightC == 1)
             {
                 fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
             }
 
-            let color = decoder.color(&properties, frame)
+            let color = decoder.color(&tile.layout, frame)
             if index == lane
             {
                 .colors[lane] = color
@@ -603,7 +786,8 @@ impl GridDecode
 
             let left = cast(s32, index % cast(u64, .columns)) * .tileWidth
             let top  = cast(s32, index / cast(u64, .columns)) * .tileHeight
-            frame.writePlanarTile(.picture, left, top)
+            let region = &tile.region
+            frame.writePlanarRegion(.picture, left, top, region.left, region.top, region.width, region.height)
             index += .lanes
         }
     }

@@ -1,5 +1,5 @@
 //! Format: HEIF still image item container (ISO/IEC 23008-12).
-//! Supported: A primary HEVC item or a grid of HEVC items, stored in the file or in `idat`.
+//! Supported: HEVC image items, grids, and identity-derived images.
 //! Role: Resolves bounded image item locations, properties, and grid references.
 //
 #global namespace Heif
@@ -30,7 +30,8 @@ const ColorId       = boxType("colr")
 const PixelInfoId   = boxType("pixi")
 const PixelAspectId = boxType("pasp")
 const GridId        = boxType("grid")
-const GridTilesId   = boxType("dimg")
+const IdentityId    = boxType("iden")
+const DerivedImageId = boxType("dimg")
 const AuxiliaryId   = boxType("auxl")
 const ThumbnailId   = boxType("thmb")
 const DescriptionId = boxType("cdsc")
@@ -62,7 +63,7 @@ struct Item
     hasLocation:   bool
     extents:       Array!{Extent}
     associations:  Array!{u16}    // The high bit denotes an essential property.
-    tiles:         Array!{u32}
+    sources:       Array!{u32}     // Source image IDs in the order of the derived image reference.
 }
 
 struct ItemReference
@@ -150,7 +151,7 @@ impl Container
     mtd const requireItem(id: u32)->const *Item fail
     {
         let entry = .items.tryFind(id)
-        if not entry or not entry.value.kind or not entry.value.hasLocation
+        if not entry or not entry.value.kind or (not entry.value.hasLocation and entry.value.kind != IdentityId)
         {
             fail InvalidFormatError{"HEIF refers to an incomplete image item"}
         }
@@ -345,7 +346,7 @@ impl Container
         {
             let reference = try Mp4.readBox(&source, box.end)
             try source.seek(reference.end)
-            if reference.kind != GridTilesId and reference.kind != AuxiliaryId and reference.kind != ThumbnailId and reference.kind != DescriptionId
+            if reference.kind != DerivedImageId and reference.kind != AuxiliaryId and reference.kind != ThumbnailId and reference.kind != DescriptionId
             {
                 continue
             }
@@ -359,12 +360,12 @@ impl Container
                 fail UnsupportedFormatError{"HEIF exceeds the image reference limit"}
             }
 
-            if reference.kind == GridTilesId
+            if reference.kind == DerivedImageId
             {
                 let item = try .ensureItem(from)
                 for count
                 {
-                    item.tiles.add(try readItemId(&entries, version != 0))
+                    item.sources.add(try readItemId(&entries, version != 0))
                 }
             }
             else

@@ -311,18 +311,25 @@ impl Frame
     // Reduces a visible tile directly into the destination grid, clipped to its edges.
     mtd const writePlanarTile(target: *PlanarFrame, x, y: s32)
     {
-        let width  = Math.min(cast(s32, .visibleWidth), target.width - x)
-        let height = Math.min(cast(s32, .visibleHeight), target.height - y)
-        let left   = cast(s32, .cropLeft * .subWidthC)
-        let top    = cast(s32, .cropTop * .subHeightC)
+        .writePlanarRegion(target, x, y, 0, 0, cast(s32, .visibleWidth), cast(s32, .visibleHeight))
+    }
+
+    // Reduces a rectangle of the visible picture directly into the destination grid. Its source
+    // and destination origins are aligned with chroma samples, and its right and bottom can clip.
+    mtd const writePlanarRegion(target: *PlanarFrame, x, y, sourceLeft, sourceTop, sourceWidth, sourceHeight: s32)
+    {
+        let width  = Math.min(sourceWidth, target.width - x)
+        let height = Math.min(sourceHeight, target.height - y)
+        let left   = cast(s32, .cropLeft * .subWidthC) + sourceLeft
+        let top    = cast(s32, .cropTop * .subHeightC) + sourceTop
         let shift  = .bitDepth - 8
         let yPitch = cast(u64, target.strideLuma)
         let yStart = cast(u64, y) * yPitch + cast(u64, x)
         .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, shift)
 
         let vertical     = cast(s32, .subHeightC)
-        let chromaLeft   = cast(s32, .cropLeft)
-        let chromaTop    = cast(s32, .cropTop)
+        let chromaLeft   = left / 2
+        let chromaTop    = top / vertical
         let chromaWidth  = (width + 1) / 2
         let chromaHeight = (height + vertical - 1) / vertical
         let chromaPitch  = cast(u64, target.strideChroma)

@@ -81,15 +81,9 @@ impl ViewerChoiceLoad
                 return
             }
 
-            var files = catch Directory.enumerateFiles(folder)
+            operation.result.folderFiles = catch Directory.enumerateFilePaths(folder)
             {
                 return
-            }
-
-            operation.result.folderFiles.reserve(files.count)
-            for &file in files
-            {
-                operation.result.folderFiles.add(#move file.fullName)
             }
 
             // All paths have the same folder prefix, including its trailing separator.

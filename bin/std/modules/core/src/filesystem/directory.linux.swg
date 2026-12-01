@@ -111,16 +111,15 @@ func setCurrentPath(dirName: string) fail
     }
 }
 
-internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
+private func openDir(dirName: string)->*void fail
 {
     let native = try Path.nativePath(dirName)
-    var directory: *void?
     for
     {
-        directory = Linux.opendir(native.storage())
-        if directory
+        let opened = Linux.opendir(native.storage())
+        if opened
         {
-            break
+            return opened
         }
 
         let error = Linux.errno()
@@ -129,29 +128,46 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
             try Errors.failLinuxError(error, dirName)
         }
     }
+}
 
-    let opened = unwrap directory
-    defer discard Linux.closedir(opened)
+private func dirDescriptor(opened: *void, dirName: string)->s32 fail
+{
     let descriptor = Linux.dirfd(opened)
     if descriptor < 0
     {
         try Errors.failLinuxError(Linux.errno(), dirName)
     }
 
+    return descriptor
+}
+
+// A null read leaves errno for the caller to distinguish end of directory from failure.
+#[Swag.Inline]
+private func readDirEntry(opened: *void)->*Linux.dirent?
+{
+    for
+    {
+        Linux.errno(0)
+        let entry = Linux.readdir(opened)
+        if entry or Linux.errno() != Linux.EINTR
+        {
+            return entry
+        }
+    }
+}
+
+internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
+{
+    let opened = try openDir(dirName)
+    defer discard Linux.closedir(opened)
+    let descriptor = try dirDescriptor(opened, dirName)
     var result: #returntype
     for
     {
-        // A null result can mean EOF or failure; only this call's errno distinguishes them.
-        Linux.errno(0)
-        let entry = Linux.readdir(opened)
+        let entry = readDirEntry(opened)
         if not entry
         {
             let error = Linux.errno()
-            if error == Linux.EINTR
-            {
-                continue
-            }
-
             if error != 0
             {
                 try Errors.failLinuxError(error, dirName)
@@ -164,6 +180,62 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
         let fullName = Path.combine(dirName, name)
         var info     = try File.nativeInfoAt(descriptor, name, fullName)
         result.add(#move info)
+    }
+}
+
+internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
+{
+    let opened = try openDir(dirName)
+    defer discard Linux.closedir(opened)
+    let descriptor = try dirDescriptor(opened, dirName)
+    var prefix = String.from(dirName)
+    if not Path.isDirectorySeparator(prefix.back())
+    {
+        prefix += Path.DirectorySeparator
+    }
+
+    var result: #returntype
+    for
+    {
+        let entry = readDirEntry(opened)
+        if not entry
+        {
+            let error = Linux.errno()
+            if error != 0
+            {
+                try Errors.failLinuxError(error, dirName)
+            }
+
+            return result
+        }
+
+        if entry.d_type == Linux.DT_DIR
+        {
+            continue
+        }
+
+        let name = cast(string, cast(cstring, &entry.d_name[0]))
+        if name == "." or name == ".."
+        {
+            continue
+        }
+
+        // Directory-entry types are optional on some filesystems. Links need the original
+        // directory classification, including linked directories and unresolved targets.
+        if entry.d_type == Linux.DT_UNKNOWN or entry.d_type == Linux.DT_LNK
+        {
+            let metadata = try File.nativeMetadataAt(descriptor, name)
+            if File.nativeAttributes(descriptor, name, metadata).has(File.FileAttributes.Directory)
+            {
+                continue
+            }
+        }
+
+        var path: String
+        path.reserve(prefix.length + name.count + 1)
+        path += prefix
+        path += name
+        result.add(#move path)
     }
 }
 

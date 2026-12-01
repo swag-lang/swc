@@ -216,6 +216,33 @@ func enumerateFiles(dirName: string, matchExtension: string? = null, recurse = f
     return try enumerate(dirName, {matchExtension: matchExtension, wantDirectories: false, recurse: recurse})
 }
 
+// Returns the paths of direct nondirectory entries, without requesting full file metadata.
+// A resolvable symbolic link to a directory is excluded, as with [[enumerateFiles]].
+func enumerateFilePaths(dirName: string)->Array!{String} fail
+{
+    #static if #os == Swag.TargetOs.Linux
+    {
+        if not dirName.count
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        return try enumerateFilePathsNative(dirName)
+    }
+    else
+    {
+        var result: #returntype
+        var files = try enumerateFiles(dirName)
+        result.reserve(files.count)
+        for &file in files
+        {
+            result.add(#move file.fullName)
+        }
+
+        return result
+    }
+}
+
 // Returns the subdirectories of `dirName`, optionally restricted to one extension and extended to their own subdirectories.
 func enumerateDirectories(dirName: string, matchExtension: string? = null, recurse = false)->Array!{File.FileInfo} fail
 {

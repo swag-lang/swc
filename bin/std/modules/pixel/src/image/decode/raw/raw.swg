@@ -14,7 +14,7 @@ public enum PreviewFormat
 {
     JPEG        // Rendered JPEG with the camera's color conversion.
     TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
-    Developed   // sRGB rendered from calibrated DNG Bayer samples.
+    Developed   // sRGB rendered from calibrated DNG samples.
     Kodak       // Display RGB rendered from a stored Kodak DCR preview.
 }
 
@@ -30,7 +30,7 @@ public struct Preview
     }
 }
 
-// Requests a reduced image during development of a DNG sensor preview.
+// Requests a reduced image during development of a DNG Bayer preview.
 public struct SensorPreviewProgress
 {
     public
@@ -52,13 +52,14 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
-// When a DNG has no usable stored image, supported Bayer data is rendered at half resolution.
+// When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
+// is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
-// can still reach that size. It also lets a DNG with supported Bayer data develop a smaller
-// image. A lossless JPEG strip still needs to reconstruct its sensor samples. The integer Bayer
-// step is the full preview's longer side divided by `rasterSide`, rounded down to at least one.
-// Output dimensions round up. Each output pixel
-// uses the central Bayer block of its region, including partial regions at the edges.
+// can still reach that size. It also lets a supported DNG develop a smaller image.
+// The integer step for developed DNG data is the full preview's longer side divided by
+// `rasterSide`, rounded down to at least one. Output dimensions round up. Each output
+// pixel uses the central sample or Bayer block of its region, including partial regions
+// at the edges. Each selected lossless JPEG block still needs to reconstruct its samples.
 // The default uses the full preview.
 // The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].
 // Fails with a file access error, `InvalidFormatError` for malformed data, or
@@ -68,12 +69,13 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
     return try loadCameraPreview(fileName, options, preferredSide, rasterSide, {})
 }
 
-// Loads the full preview and may deliver an earlier result when developing DNG sensor data.
+// Loads the full preview and may deliver an earlier result when developing DNG Bayer data.
 //
 // The callback in `progress` runs synchronously at most once on the calling thread. It can move
 // the image out of its argument during the call. The pointer is valid for that call only.
-// The callback runs when pixel decoding is enabled, the full area reaches `minFullPixels`,
-// and the requested `side` yields a smaller image. A zero side disables early delivery.
+// For developed Bayer previews, the callback runs when pixel decoding is enabled, the full
+// area reaches `minFullPixels`, and the requested `side` yields a smaller image.
+// A zero side disables early delivery.
 // The returned [[Pixel.Raw.Preview]] has the same dimensions and pixels as [[Pixel.Raw.loadPreview]].
 public func loadPreviewWithProgress(fileName: string, progress: SensorPreviewProgress, options: DecodeOptions = {})->Preview fail
 {
@@ -162,6 +164,7 @@ internal struct Candidate
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
     dngSensorDirectory, dngProfileDirectory: u32
+    dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
 }
@@ -183,6 +186,7 @@ internal struct Reader
     candidate:        Candidate
     developDng:       bool
     dngSensorDirectory, dngSensorOrientation, dngSensorCount: u32
+    dngSensorLinear:  bool
     tiffRgbPreview:   TiffRgbPreview
     kodakPreview:     KodakPreview
     invalidTiffRgb:   bool
@@ -811,12 +815,17 @@ internal impl Reader
         let sensorStorage = (directory.stripOffsets and directory.stripLengths) or
                             (directory.tileOffsets and directory.tileLengths)
         if .developDng and sensorStorage and
-           (compression == 0 or compression == 1 or compression == 7) and
-           try .scalar(directory.photometric) == 32803 and not try .scalar(directory.subfileType)
+           (compression == 0 or compression == 1 or compression == 7)
         {
-            .dngSensorDirectory = offset
-            .dngSensorOrientation = orientation
-            .dngSensorCount += 1
+            let photometric = try .scalar(directory.photometric)
+            if (photometric == 32803 or (photometric == 34892 and compression == 7)) and
+               not try .scalar(directory.subfileType)
+            {
+                .dngSensorDirectory   = offset
+                .dngSensorOrientation = orientation
+                .dngSensorLinear      = photometric == 34892
+                .dngSensorCount      += 1
+            }
         }
 
         let exif     = try .scalar(directory.exifDirectory)
@@ -1132,7 +1141,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         if reader.dngSensorCount == 1
         {
             let orientation = reader.dngSensorOrientation ? reader.dngSensorOrientation : reader.orientation
-            return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first}
+            return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first, dngLinear: reader.dngSensorLinear}
         }
 
         if reader.invalidJpeg or reader.invalidTiffRgb
@@ -1209,6 +1218,15 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     if selected.dngSensorDirectory
     {
         let reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
+        if selected.dngLinear
+        {
+            let sensor = try inspectDngLinearPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory)
+            return {image: try decodeDngLinearPreview(bytes, &sensor, options, rasterSide),
+                    orientation: selected.orientation ? selected.orientation : 1,
+                    encodedBytes: sensor.blocks.encodedBytes,
+                    format: .Developed}
+        }
+
         let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
         return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
                 orientation: selected.orientation ? selected.orientation : 1,

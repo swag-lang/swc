@@ -36,18 +36,18 @@ internal func readDngSensorBlocks(reader: const *Reader, offsets, lengths: DngSe
     return #move result
 }
 
-internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensorIfd, offsets, lengths: DngSensorField, layout: const *DngSensorPreview)->DngSensorBlocks fail
+internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensorIfd, offsets, lengths: DngSensorField, rawWidth, rawHeight, compression, bits: u32)->DngSensorBlocks fail
 {
     const MaxTiles = 16_384_u32
     let width  = try sensor.integer(322)
     let height = try sensor.integer(323)
-    if not width or not height or (layout.compression == 7 and (width > 131_070 or height > 65_535))
+    if not width or not height or (compression == 7 and (width > 131_070 or height > 65_535))
     {
         fail InvalidFormatError{"DNG sensor tile dimensions are out of range"}
     }
 
-    let across = 1 + (layout.rawWidth - 1) / width
-    let down   = 1 + (layout.rawHeight - 1) / height
+    let across = 1 + (rawWidth - 1) / width
+    let down   = 1 + (rawHeight - 1) / height
     let count  = cast(u64, across) * down
     if count > MaxTiles
     {
@@ -61,9 +61,9 @@ internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensor
 
     var rowBytes: u64
     var minimumBytes = 1_u64
-    if layout.compression == 1
+    if compression == 1
     {
-        rowBytes = (cast(u64, width) * layout.bits + 7) / 8
+        rowBytes = (cast(u64, width) * bits + 7) / 8
         if rowBytes > Swag.U32.Max / height
         {
             fail InvalidFormatError{"DNG sensor tile byte size is out of range"}
@@ -73,8 +73,8 @@ internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensor
     }
 
     var result = try readDngSensorBlocks(reader, offsets, lengths, height, minimumBytes)
-    result.tileWidth   = width
-    result.tilesAcross = across
+    result.tileWidth    = width
+    result.tilesAcross  = across
     result.tileRowBytes = rowBytes
     return #move result
 }

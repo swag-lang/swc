@@ -347,7 +347,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     let tileLengths = try sensor.field(325)
     if tileOffsets.kind or tileLengths.kind
     {
-        result.blocks = try readDngSensorTiles(reader, &sensor, tileOffsets, tileLengths, &result)
+        result.blocks = try readDngSensorTiles(reader, &sensor, tileOffsets, tileLengths, result.rawWidth, result.rawHeight, result.compression, result.bits)
     }
     else
     {
@@ -387,7 +387,7 @@ private func makeDngSrgbRamp()->[DngSrgbSteps + 1] u8
 private const DngSrgbRamp = #run makeDngSrgbRamp()
 
 #[Swag.Inline]
-private func dngDisplayChannel(linear: f32)->u8
+internal func dngDisplayChannel(linear: f32)->u8
 {
     let index = cast(u32, Math.saturate(linear) * cast(f32, DngSrgbSteps) + 0.5)
     return DngSrgbRamp[index]

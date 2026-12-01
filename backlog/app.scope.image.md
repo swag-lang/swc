@@ -67,6 +67,16 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   embedded previews in 8 to 13 ms in a warm headless run. Cancellation of an in-progress HEIF
   grid waits for its current tiles to finish. The 48-tile iPhone 13 median cancellation wait
   fell from 600 to 4 ms when requested after 25 ms of work.
+- A real iPhone 12 Pro DNG with its embedded JPEG and mask omitted exercises the LinearRaw
+  path. Swag reconstructs all 36,578,304 raw samples identically to Adobe DNG SDK and the
+  half-resolution sRGB preview differs from Adobe by 0.104 levels on average at the same
+  sample centers. On one pinned core, median Linux Release decode is 491 ms for Swag.
+  Adobe DNG SDK 1.7.1 takes 883 ms for decode, linearization and render at the same output
+  dimensions with its own resampling. LibRaw 0.21.4 takes 906 ms to develop RGB and select
+  the same sample centers. With four cores available, Swag takes 178 ms, or 76 ms for a
+  672 x 504 raster. Scope displays the LinearRaw derivative in 200 ms on a warm open.
+  The original DNG uses its rendered JPEG and first displays in 73 ms in the same test.
+  [CC0 source capture](https://raw.pixls.us/getfile.php/4264)
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

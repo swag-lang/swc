@@ -41,10 +41,16 @@ The preview supports linear embedded hue/saturation maps and SDR tone curves. It
 WarpRectilinear and GainMap from the post-demosaic operation list in file order on the preview
 raster. Required operations from other stages and other required operation types are reported
 as unsupported.
+The preview reader also supports the companded RGB LinearRaw layout used by Apple ProRAW.
+It accepts 12-bit, three-component lossless JPEG tiles using predictor seven without restart
+intervals or point transforms. It applies the linearization table, camera white balance,
+version-one profile gain table and SDR tone curve to the center sample of each 2×2 region.
+This path accepts even dimensions and requires the complete image area without crop or opcodes.
+
 The result is identified as `Pixel.Raw.PreviewFormat.Developed`. A nonzero `rasterSide`
-can request a smaller image directly from the Bayer data.
-Use [[Pixel.Raw.loadPreviewWithProgress]] to receive a smaller developed image before the full
-preview. Both images reuse the decoded sensor samples, including those from a lossless JPEG strip.
+can request a smaller image directly from supported Bayer or LinearRaw data.
+Use [[Pixel.Raw.loadPreviewWithProgress]] to receive a smaller developed Bayer image before the
+full preview. Both Bayer images reuse the decoded sensor samples.
 
 ```swag
 using Pixel

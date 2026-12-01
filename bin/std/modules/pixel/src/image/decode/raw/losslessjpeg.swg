@@ -1,5 +1,6 @@
 //! Format: Lossless JPEG strips in DNG sensor directories.
-//! Supported: Huffman-coded SOF3 with one or two integer samples per position, in one scan with optional row-aligned restarts.
+//! Supported: Huffman-coded SOF3 Bayer scans with one or two samples and optional row-aligned restarts.
+//! Tiled LinearRaw RGB uses three samples and predictor seven.
 //! Role: Reconstructs stored integer samples from their spatial prediction differences.
 
 #global namespace Raw
@@ -285,7 +286,7 @@ private struct LosslessFrame
 {
     width, height, bitDepth, predictor, pointTransform: u32
     components:      u32
-    componentIds, dcSelectors: [2] u8
+    componentIds, dcSelectors: [3] u8
     tables:          [4] LosslessHuffman
     entropy:         LosslessEntropy
     restartInterval: u32
@@ -301,9 +302,9 @@ private impl LosslessFrame
         }
 
         let components = cast(u32, bytes[5])
-        if components != 1 and components != 2
+        if not components or components > 3
         {
-            fail UnsupportedFormatError{"DNG lossless JPEG needs one or two sample components"}
+            fail UnsupportedFormatError{"DNG lossless JPEG needs one to three sample components"}
         }
 
         if bytes.count != 6 + 3 * components or .width
@@ -320,11 +321,13 @@ private impl LosslessFrame
             }
 
             .componentIds[component] = bytes[at]
-        }
-
-        if components == 2 and .componentIds[0] == .componentIds[1]
-        {
-            fail InvalidFormatError{"lossless JPEG frame repeats a sample component"}
+            for previous in component
+            {
+                if .componentIds[component] == .componentIds[previous]
+                {
+                    fail InvalidFormatError{"lossless JPEG frame repeats a sample component"}
+                }
+            }
         }
 
         .components = components
@@ -614,6 +617,11 @@ private impl LosslessFrame
 {
     mtd const checkGeometry(sampleCount: u64, bits, rowWidth: u32) fail
     {
+        if .components > 2
+        {
+            fail UnsupportedFormatError{"DNG Bayer lossless JPEG needs one or two sample components"}
+        }
+
         if cast(u64, .width) * .height * .components != sampleCount or
            .bitDepth != bits or
            (.components == 2 and .width * 2 != rowWidth)
@@ -760,6 +768,75 @@ private impl LosslessFrame
 
         try .reconstructInterval(destination)
     }
+}
+
+private impl LosslessFrame
+{
+    mtd(HasPrevious: bool) reconstructRgbRow(current, previous: [*] u16) fail
+    {
+        let redTable   = &.tables[.dcSelectors[0]]
+        let greenTable = &.tables[.dcSelectors[1]]
+        let blueTable  = &.tables[.dcSelectors[2]]
+        let midpoint   = 1 << (.bitDepth - 1)
+        let limit      = 1_u32 << .bitDepth
+        var red        = try .entropy.reconstructSample(redTable, HasPrevious ? cast(s32, previous[0]) : midpoint, limit)
+        var green      = try .entropy.reconstructSample(greenTable, HasPrevious ? cast(s32, previous[1]) : midpoint, limit)
+        var blue       = try .entropy.reconstructSample(blueTable, HasPrevious ? cast(s32, previous[2]) : midpoint, limit)
+        current[0] = cast(u16, red)
+        current[1] = cast(u16, green)
+        current[2] = cast(u16, blue)
+
+        for column in 1 until .width
+        {
+            let at = column * 3
+            #static if HasPrevious
+            {
+                red   = (red + previous[at]) >> 1
+                green = (green + previous[at + 1]) >> 1
+                blue  = (blue + previous[at + 2]) >> 1
+            }
+
+            red             = try .entropy.reconstructSample(redTable, red, limit)
+            green           = try .entropy.reconstructSample(greenTable, green, limit)
+            blue            = try .entropy.reconstructSample(blueTable, blue, limit)
+            current[at]     = cast(u16, red)
+            current[at + 1] = cast(u16, green)
+            current[at + 2] = cast(u16, blue)
+        }
+    }
+
+    mtd reconstructRgb(destination: [*] u16) fail
+    {
+        try Jpg.checkDecodeCancellation()
+        try .reconstructRgbRow!{false}(destination, destination)
+        let rowSamples = .width * 3
+        for row in 1 until .height
+        {
+            try Jpg.checkDecodeCancellation()
+            let current = destination + cast(u64, row) * rowSamples
+            try .reconstructRgbRow!{true}(current, current - rowSamples)
+        }
+    }
+}
+
+internal func decodeDngLosslessJpegRgbInto(destination: [..] u16, bytes: const [..] u8, bits, width, height: u32) fail
+{
+    var frame = try LosslessFrame.open(bytes)
+    if frame.components != 3 or
+       frame.width != width or
+       frame.height != height or
+       frame.bitDepth != bits or
+       destination.count != cast(u64, frame.width) * frame.height * frame.components
+    {
+        fail InvalidFormatError{"lossless JPEG RGB frame differs from the DNG tile"}
+    }
+
+    if frame.predictor != 7 or frame.pointTransform or frame.restartInterval
+    {
+        fail UnsupportedFormatError{"DNG RGB lossless JPEG preview needs predictor seven with no restart or point transform"}
+    }
+
+    try frame.reconstructRgb(destination.buffer)
 }
 
 internal func decodeDngLosslessJpegInto(destination: [..] u16, bytes: const [..] u8, bits, rowWidth: u32) fail

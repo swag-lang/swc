@@ -193,7 +193,7 @@ impl Decoder
         }
     }
 
-    mtd(Factor: u32) decodeNextRow() fail
+    mtd(Factor: u32, Render422: bool = false, Rgb: bool = false) decodeNextRow(output: [*] u8? = null, rows: s32 = 0) fail
     {
         try checkDecodeCancellation()
         let missing = .maxBlocksPerRow - .mcusPerRow * cast(s32, .blocksPerMcu)
@@ -209,7 +209,7 @@ impl Decoder
         var sample = .safeSampleBuf()
         var bits   = .entropyBits
         var count  = .entropyCount
-        for .mcusPerRow
+        for mcu in .mcusPerRow
         {
             if .restartInterval and (.restartsLeft == 0)
             {
@@ -343,6 +343,18 @@ impl Decoder
                 }
 
                 sample += BlockBytes
+            }
+
+            #static if Render422
+            {
+                // Reuse the same four sample blocks after writing the current unit to the image.
+                sample = .safeSampleBuf()
+                let columns = Math.min(16, .imageSizeX - mcu * 16)
+                convert422Mcu!{Rgb}((unwrap output) + mcu * 48, sample, rows, columns, .realDestBytesPerScanLine)
+            }
+            else
+            {
+                discard mcu, output, rows
             }
 
             .restartsLeft -= 1

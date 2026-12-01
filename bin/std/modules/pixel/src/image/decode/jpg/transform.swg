@@ -588,6 +588,33 @@ impl Decoder
         }
     }
 
+    func(Rgb: bool) convert422Mcu(output, samples: [*] u8, rows, columns, stride: s32)
+    {
+        var destination = output
+        var luma        = samples
+        for rows
+        {
+            let bias  = chromaBias8(luma + 128, luma + 192)
+            let left  = duplicateBias!{false}(bias)
+            let right = duplicateBias!{true}(bias)
+            if columns == 16
+            {
+                storeColor!{Rgb}(destination, luma, left)
+                storeColor!{Rgb}(destination + 24, luma + 64, right)
+            }
+            else
+            {
+                var last: [48] u8
+                storeColor!{Rgb}(last, luma, left)
+                storeColor!{Rgb}(cast([*] u8, last) + 24, luma + 64, right)
+                Memory.copy(destination, last, cast(u64, columns) * 3)
+            }
+
+            luma        += 8
+            destination -= stride
+        }
+    }
+
     #[Swag.Inline]
     func(Rgb: bool) storeH2V2(d0, d1, y, c: [*] u8)
     {

@@ -347,6 +347,33 @@ impl Decoder
             return
         }
 
+        // An interleaved 4:2:2 unit has both luma blocks and both chroma blocks ready together.
+        if not .progressiveFlag and
+           .scanType == YH2V1 and
+           .maxMcuSizeY == 8 and
+           .compsInScan == 3 and
+           .blocksPerMcu == 4 and
+           .mcusPerRow == .maxMcusPerRow and
+           .compList[0] == 0 and
+           .compList[1] == 1 and
+           .compList[2] == 2
+        {
+            for row in (lines + 7) / 8
+            {
+                let blockLines = Math.min(8, lines - row * 8)
+                try .decodeNextRow!{1, true, Rgb}(destination, blockLines)
+                .totalLinesLeft -= blockLines
+                destination     -= cast(u64, blockLines) * stride
+            }
+
+            if not .totalLinesLeft
+            {
+                try .findEoi()
+            }
+
+            return
+        }
+
         // The specialized YCbCr converters stage only a partial MCU at the right edge.
         let clipTail = .maxMcusPerRow >= 4 and (.scanType == YH1V1 or .scanType == YH2V2)
         let direct   = .destBytesPerScanLine == .realDestBytesPerScanLine or clipTail

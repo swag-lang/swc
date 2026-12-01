@@ -1,4 +1,4 @@
-//! Format: Panasonic RW2 with the camera's TIFF-derived header.
+//! Format: Panasonic RW2 and Leica RWL with the cameras' TIFF-derived header.
 //! Role: Selects a JPEG from the two preview tags and optional EXIF thumbnails.
 
 #global namespace Raw

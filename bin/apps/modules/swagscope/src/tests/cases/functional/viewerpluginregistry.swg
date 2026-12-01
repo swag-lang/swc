@@ -348,6 +348,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     var registry = createViewerPluginRegistry()
     expect registry.register(testPlugin("manifest", "manifest.foo"))
     Swag.require(registry.sharesViewer("a.png", "B.JPG"))
+    Swag.require(registry.sharesViewer("a.png", "leica.RWL"))
     Swag.require(not registry.sharesViewer("a.png", "b.wav"))
     Swag.require(registry.sharesViewer("x.foo", "y.FOO"))
     Swag.require(not registry.sharesViewer("x.foo", "y.bar"))

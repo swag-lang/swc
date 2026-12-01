@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: Contiguous uncompressed strips or independent lossless JPEG blocks of calibrated 2×2 Bayer data.
+//! Supported: Uncompressed strips or independent lossless JPEG blocks of calibrated 2×2 Bayer data.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -10,6 +10,9 @@ internal struct DngSensorPreview
 {
     data, linearization:       ByteRange
     compressedBlocks:          DngLosslessBlocks
+    strips:                    Array!{u32}
+    stripRows:                 u32
+    stripBytes:                u64
     width, height:             u32
     rawWidth, rawHeight, bits, compression: u32
     cropX, cropY, orientation: u32
@@ -251,20 +254,40 @@ private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensor
         return {}
     }
 
-    // Consecutive, tightly packed strips can use the same zero-copy raster as a single strip.
-    discard try reader.checkedRange(offset, expected)
     let stripBytes = rowBytes * rows
+    var contiguous = true
+    var encodedBytes: u64
     for index in count
     {
         let start = cast(u64, index) * stripBytes
-        let bytes = Math.min(stripBytes, expected - start)
-        if try offsets.readInteger(index) != offset + start or try lengths.readInteger(index) != bytes
+        let needed = Math.min(stripBytes, expected - start)
+        let position = try offsets.readInteger(index)
+        let size = try lengths.readInteger(index)
+        if position < reader.headerBytes or size < needed
         {
-            fail UnsupportedFormatError{"DNG sensor preview needs contiguous uncompressed strips"}
+            fail InvalidFormatError{"DNG sensor strip does not cover its declared rows"}
         }
+
+        discard try reader.checkedRange(position, size)
+        contiguous = contiguous and position == offset + start and size == needed
+        encodedBytes += size
     }
 
-    return {offset, expected}
+    // Consecutive, tightly packed strips use the same raster as a single strip.
+    if contiguous
+    {
+        return {offset, expected}
+    }
+
+    layout.stripRows  = rows
+    layout.stripBytes = encodedBytes
+    layout.strips.resize(count)
+    for index in count
+    {
+        layout.strips[index] = try offsets.readInteger(index)
+    }
+
+    return {}
 }
 
 internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, sensorDirectory, orientation: u32)->DngSensorPreview fail
@@ -457,6 +480,22 @@ private func(Bits: u32) dngPackedBayerPairs(source: const [*] u8)->Math.Simd.U32
 private impl DngRaster
 {
     #[Swag.Inline]
+    mtd(Storage: DngSampleLayout) const rowPosition(row, pitch: u64)->u64
+    {
+        #static if Storage != .Reconstructed
+        {
+            if .layout.stripRows
+            {
+                let rows = .layout.stripRows
+                let offset = cast(u64, .layout.strips[row / rows])
+                return (Storage == .Packed ? offset * 8 : offset) + (row % rows) * pitch
+            }
+        }
+
+        return row * pitch
+    }
+
+    #[Swag.Inline]
     mtd(Storage: DngSampleLayout, PackedBits: u32) const loadBayerPairs(source, group: u64)->Math.Simd.U32x4
     {
         using Math.Simd
@@ -466,13 +505,17 @@ private impl DngRaster
         }
         else
         {
-            var words = cast(const [*] u16, .bytes.buffer)
+            var words: const [*] u16
             #static if Storage == .Reconstructed
             {
-                words = (unwrap .words).buffer
+                words = (unwrap .words).buffer + source
+            }
+            else
+            {
+                words = cast(const [*] u16, .bytes.buffer + source)
             }
 
-            var pairs = load(words + source + group * 8)
+            var pairs = load(words + group * 8)
             #static if Storage == .WordBigEndian
             {
                 pairs = Math.byteSwap(pairs)
@@ -522,11 +565,11 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, PackedBits: u32) const renderGroups(pixel: [*] u8, source, pitch: u64, columns: u32)
+    mtd(Storage: DngSampleLayout, PackedBits: u32) const renderGroups(pixel: [*] u8, top, bottom: u64, columns: u32)
     {
         let redPhase = .layout.channels[0]
-        let redLine  = source + cast(u64, redPhase >> 1) * pitch
-        let blueLine = source + cast(u64, .layout.channels[3] >> 1) * pitch
+        let redLine  = redPhase >> 1 ? bottom : top
+        let blueLine = .layout.channels[3] >> 1 ? bottom : top
         if redPhase & 1
         {
             .renderGroupedRow!{Storage, true, PackedBits}(pixel, redLine, blueLine, columns)
@@ -552,11 +595,11 @@ private impl DngRaster
             sample = .bytes[index]
 
         case .WordLittleEndian:
-            let source = .bytes.buffer + index * 2
+            let source = .bytes.buffer + index
             sample = cast(u32, source[0]) | cast(u32, source[1]) << 8
 
         case .WordBigEndian:
-            let source = .bytes.buffer + index * 2
+            let source = .bytes.buffer + index
             sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
 
         case .Packed:
@@ -597,17 +640,17 @@ private impl DngRaster
             sampleStep = layout.bits
             pitch      = ((pitch * sampleStep + 7) / 8) * 8
         }
+        else if Storage == .WordLittleEndian or Storage == .WordBigEndian
+        {
+            sampleStep = 2
+            pitch     *= 2
+        }
 
         let pixelBase = destination.pixels.storage()
         let rows      = cast(u32, destination.height)
         let columns   = cast(u32, destination.width)
         let advance   = cast(u64, 2 * sampleStep) * (Reduced ? rasterStep : 1)
 
-        // The cropped mosaic phase and per-phase black are constant over the image.
-        let redOffset    = cast(u64, redPhase >> 1) * pitch + (redPhase & 1) * sampleStep
-        let greenOffset1 = cast(u64, greenPhase1 >> 1) * pitch + (greenPhase1 & 1) * sampleStep
-        let greenOffset2 = cast(u64, greenPhase2 >> 1) * pitch + (greenPhase2 & 1) * sampleStep
-        let blueOffset   = cast(u64, bluePhase >> 1) * pitch + (bluePhase & 1) * sampleStep
         let redBlack     = layout.black[redPhase]
         let greenBlack1  = layout.black[greenPhase1]
         let greenBlack2  = layout.black[greenPhase2]
@@ -638,24 +681,32 @@ private impl DngRaster
                 sourceRow += Math.min(rasterStep, layout.height - sourceRow) / 2
             }
 
-            var pixel  = pixelBase + cast(u64, rows - row - 1) * rowStride
-            var source = (cast(u64, sourceRow) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * sampleStep
+            var pixel = pixelBase + cast(u64, rows - row - 1) * rowStride
+            let y = cast(u64, sourceRow) * 2 + layout.cropY
+            let x = cast(u64, layout.cropX) * sampleStep
+            let top = .rowPosition!{Storage}(y, pitch) + x
+            let bottom = .rowPosition!{Storage}(y + 1, pitch) + x
+            let redOffset    = (redPhase >> 1 ? bottom : top) + (redPhase & 1) * sampleStep
+            let greenOffset1 = (greenPhase1 >> 1 ? bottom : top) + (greenPhase1 & 1) * sampleStep
+            let greenOffset2 = (greenPhase2 >> 1 ? bottom : top) + (greenPhase2 & 1) * sampleStep
+            let blueOffset   = (bluePhase >> 1 ? bottom : top) + (bluePhase & 1) * sampleStep
+            var source: u64
             var firstScalar: u32
             #static if not Linearize and not Reduced and not Profiled
             {
                 #static if Storage == .Packed
                 {
-                    if not (source & 7)
+                    if not ((top | bottom) & 7)
                     {
                         if sampleStep == 12
                         {
                             firstScalar = columns & ~3_u32
-                            .renderGroups!{Storage, 12}(pixel, source, pitch, firstScalar)
+                            .renderGroups!{Storage, 12}(pixel, top, bottom, firstScalar)
                         }
                         else if sampleStep == 14
                         {
                             firstScalar = columns & ~3_u32
-                            .renderGroups!{Storage, 14}(pixel, source, pitch, firstScalar)
+                            .renderGroups!{Storage, 14}(pixel, top, bottom, firstScalar)
                         }
                     }
                 }
@@ -664,7 +715,7 @@ private impl DngRaster
                         Storage == .WordBigEndian
                 {
                     firstScalar = columns & ~3_u32
-                    .renderGroups!{Storage, 0}(pixel, source, pitch, firstScalar)
+                    .renderGroups!{Storage, 0}(pixel, top, bottom, firstScalar)
                 }
 
                 source += cast(u64, firstScalar) * advance
@@ -798,12 +849,10 @@ private impl DngRaster
             sampleStep = layout.bits
             pitch      = ((pitch * sampleStep + 7) / 8) * 8
         }
-
-        var channelOffsets: [4] u64
-        for channel in 4
+        else if Storage == .WordLittleEndian or Storage == .WordBigEndian
         {
-            let phase = layout.channels[channel]
-            channelOffsets[channel] = cast(u64, phase >> 1) * pitch + (phase & 1) * sampleStep
+            sampleStep = 2
+            pitch     *= 2
         }
 
         for row in grid.height
@@ -811,7 +860,16 @@ private impl DngRaster
             try Jpg.checkDecodeCancellation()
             let y      = layout.activeTop + grid.originY + 2 * row
             let x      = layout.activeLeft + grid.originX
-            var source = cast(u64, y) * pitch + cast(u64, x) * sampleStep
+            let top    = .rowPosition!{Storage}(y, pitch)
+            let bottom = .rowPosition!{Storage}(y + 1, pitch)
+            var channelOffsets: [4] u64
+            for channel in 4
+            {
+                let phase = layout.channels[channel]
+                channelOffsets[channel] = (phase >> 1 ? bottom : top) + (phase & 1) * sampleStep
+            }
+
+            var source = cast(u64, x) * sampleStep
             let target = grid.pixels.storage() + cast(u64, row) * grid.width
             for col in grid.width
             {
@@ -949,6 +1007,10 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
 
     let data   = candidate.data
     var raster = DngRaster{layout: candidate, bytes: bytes[data.offset until data.offset + data.length]}
+    if candidate.stripRows
+    {
+        raster.bytes = bytes
+    }
     let table  = candidate.linearization
     var byteTable: Array!{f32}
     if table.length

@@ -14,9 +14,10 @@ The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.j
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
 
-For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.orf`, `.rw2`,
+For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.iiq`, `.dcr`, and `.dng`, [[Pixel.Image.load]] loads supported
 embedded previews in their stored orientation, preferring the largest JPEG.
+Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr
@@ -29,7 +30,7 @@ It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, a
 maker notes and in Ricoh DNG private data.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
-2×2 Bayer data. The sensor path accepts up to 16,384 contiguous strips of uncompressed
+2×2 Bayer data. The sensor path accepts up to 16,384 strips of uncompressed
 8- to 16-bit samples, or independent lossless JPEG strips and tiles with one or two interleaved
 components. Lossless JPEG supports row-aligned restart intervals.
 The sensor path uses an in-file camera neutral and a color or forward matrix profile.

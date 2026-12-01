@@ -88,6 +88,11 @@ private func makeRw2TestFile(preview, largest: const [..] u8, padded = false, co
     Swag.require(Memory.compare(full.image.pixels.storage(), source.pixels.storage(), source.pixels.count) == 0)
     let selected = expect Raw.loadPreview(name, preferredSide: 600)
     Swag.require(selected.orientation == 6 and selected.image.width == 660 and selected.image.height == 441)
+    let leica = expect Image.decode("camera.RWL", file.toSlice())
+    Swag.require(Raw.matchesFileName("camera.RWL") and Image.canLoad("camera.RWL"))
+    Swag.require(leica.width == full.image.width and leica.height == full.image.height)
+    Swag.require(Memory.compare(leica.pixels.storage(), full.image.pixels.storage(), leica.pixels.count) == 0)
+
     let thumbnail = expect Raw.loadPreview(name, preferredSide: 1)
     Swag.require(thumbnail.orientation == 6 and thumbnail.image.width == 1 and thumbnail.image.height == 1)
     Swag.require(thumbnail.encodedBytes == small.count)

@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, SRW, MRW, X3F, 3FR, IIQ, DCR, and DNG.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, IIQ, DCR, and DNG.
 //! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dcr;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.iiq;.dcr;.dng"}
 
 // Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat
@@ -1210,7 +1210,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
         return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
                 orientation: selected.orientation ? selected.orientation : 1,
-                encodedBytes: sensor.data.length + sensor.compressedBlocks.encodedBytes,
+                encodedBytes: sensor.data.length + sensor.compressedBlocks.encodedBytes + sensor.stripBytes,
                 format: .Developed}
     }
 

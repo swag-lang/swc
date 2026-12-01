@@ -218,6 +218,52 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     return #move result
 }
 
+// Separate ranges can store strips out of order, with padding and unaligned word samples.
+#test
+{
+    const Offsets = 480_u32
+    const Lengths = 496_u32
+    for littleEndian in [true, false]
+    {
+        for depth in [8_u32, 12, 14, 16]
+        {
+            var fixture = makeSensorDng(littleEndian, sampleBits: depth)
+            let full = expect Image.decode("contiguous.dng", fixture.toSlice())
+            let rowBytes = (4 * depth + 7) / 8
+            let source = fixture.toSlice()[SensorData until SensorData + 4 * rowBytes]
+            var payload: [32] u8
+            Memory.copy(payload.buffer, source.buffer, source.count)
+            fixture.resize(SensorData + 49)
+
+            let bytes = fixture.toSlice()
+            writeSensorField(bytes, 6, [273, 4, 4, Offsets], littleEndian)
+            writeSensorField(bytes, 9, [278, 4, 1, 1], littleEndian)
+            writeSensorField(bytes, 10, [279, 4, 4, Lengths], littleEndian)
+            for row in 4
+            {
+                let offset = SensorData + (3 - row) * 12 + 1
+                writeSensorValue(bytes, Offsets + row * 4, 4, offset, littleEndian)
+                writeSensorValue(bytes, Lengths + row * 4, 4, rowBytes + 1, littleEndian)
+                Memory.copy(fixture.storage() + offset, payload.buffer + row * rowBytes, rowBytes)
+            }
+
+            let separated = expect Image.decode("separated.dng", bytes)
+            Swag.require(separated.width == full.width and separated.height == full.height)
+            Swag.require(Memory.compare(separated.pixels.storage(), full.pixels.storage(), full.byteCount) == 0)
+
+            // Truncated strips must also be rejected during a geometry-only probe.
+            writeSensorValue(bytes, Lengths + 4, 4, rowBytes - 1, littleEndian)
+            var rejected = false
+            discard catch Image.decode("separated.dng", bytes, {decodePixels: false})
+            {
+                Swag.require(Swag.err is InvalidFormatError)
+                rejected = true
+            }
+            Swag.require(rejected)
+        }
+    }
+}
+
 // A compressed Bayer strip delivers its reduced pixels while retaining the full preview.
 #test
 {
@@ -398,7 +444,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         var rejected = false
         discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
         {
-            Swag.require(Swag.err is UnsupportedFormatError)
+            Swag.require(Swag.err is InvalidFormatError)
             rejected = true
         }
 

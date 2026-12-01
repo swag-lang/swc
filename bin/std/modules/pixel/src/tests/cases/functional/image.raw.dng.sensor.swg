@@ -237,6 +237,14 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     Swag.require(full.format == .Developed and full.image.width == 2 and full.image.height == 2)
     Swag.require(small.width == 1 and small.height == 1)
     Swag.require(Memory.compare(small.pixels.storage(), full.image.pixels.storage() + 3, 3) == 0)
+
+    let reduced = expect Raw.loadPreview(fileName, {maxPixels: 1}, rasterSide: 1)
+    Swag.require(reduced.image.width == 1 and reduced.image.height == 1)
+    Swag.require(Memory.compare(small.pixels.storage(), reduced.image.pixels.storage(), 3) == 0)
+
+    var error: Swag.Error
+    discard catch Raw.loadPreview(fileName, {maxDecodedBytes: 16}, rasterSide: 1) as error
+    Swag.require(error.value() is UnsupportedFormatError)
 }
 
 #test
@@ -436,7 +444,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     Swag.require(geometry.width == 2 and geometry.height == 2 and geometry.pixels.isEmpty())
 
     var bounded = false
-    discard catch Raw.decodeDngSensorPreview(bytes, &layout, {maxPixels: 1}, rasterSide: 1)
+    discard catch Raw.decodeDngSensorPreview(bytes, &layout, {maxPixels: 1})
     {
         Swag.require(Swag.err is UnsupportedFormatError)
         bounded = true

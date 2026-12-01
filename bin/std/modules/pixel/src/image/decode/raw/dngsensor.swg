@@ -543,7 +543,7 @@ private impl DngRaster
 internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Image fail
 {
     let longest    = Math.max(candidate.width, candidate.height)
-    let rasterStep = rasterSide and candidate.compression == 1 ? Math.max(longest / rasterSide, 1_u32) : 1_u32
+    let rasterStep = rasterSide ? Math.max(longest / rasterSide, 1_u32) : 1_u32
     let width      = cast(s32, (candidate.width + rasterStep - 1) / rasterStep)
     let height     = cast(s32, (candidate.height + rasterStep - 1) / rasterStep)
     try options.checkImage(width, height, .RGB8)
@@ -572,7 +572,7 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
 
         let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth)
         raster.words = samples.toSlice()
-        raster.developPreview!{DngSampleLayout.Reconstructed}(&result, 1, progress)
+        raster.developPreview!{DngSampleLayout.Reconstructed}(&result, rasterStep, progress)
     }
     else
     {

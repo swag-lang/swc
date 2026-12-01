@@ -51,9 +51,10 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // When a DNG has no usable stored image, supported Bayer data is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
-// can still reach that size. It also lets a DNG with uncompressed Bayer data develop a
-// smaller image. The integer Bayer step is the full preview's longer side divided by
-// `rasterSide`, rounded down to at least one. Output dimensions round up. Each output pixel
+// can still reach that size. It also lets a DNG with supported Bayer data develop a smaller
+// image. A lossless JPEG strip still needs to reconstruct its sensor samples. The integer Bayer
+// step is the full preview's longer side divided by `rasterSide`, rounded down to at least one.
+// Output dimensions round up. Each output pixel
 // uses the central Bayer block of its region, including partial regions at the edges.
 // The default uses the full preview.
 // The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].

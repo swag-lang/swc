@@ -1,12 +1,12 @@
-//! Format: TIFF-based camera RAW files.
-//! Supported: JPEG previews referenced by Canon CR2, Nikon NEF, Sony ARW, and DNG containers.
+//! Format: Camera RAW files.
+//! Supported: JPEG previews referenced by Canon CR2 and CR3, Nikon NEF, Sony ARW, and DNG containers.
 //! Role: Selects a stored preview and delegates pixel decoding to JPEG.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.nef;.arw;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.cr3;.nef;.arw;.dng"}
 
 // Owns a decoded JPEG preview embedded in a camera RAW file.
 public struct Preview
@@ -41,7 +41,7 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
     let size = try file.size()
     try checkInputSize(size, options)
 
-    // Mapping is lazy. Selection visits only TIFF directories and the declared JPEG headers.
+    // Mapping is lazy. Selection visits only container metadata and the declared JPEG headers.
     let region = try file.map(0, size)
     return try decodePreview(region.bytes(), options, preferredSide)
 }
@@ -453,7 +453,7 @@ private impl Reader
 
 private func hasSoi(bytes: const [..] u8)->bool => bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
 
-private func hasEoi(bytes: const [..] u8)->bool
+internal func hasEoi(bytes: const [..] u8)->bool
 {
     var end = bytes.count
 
@@ -584,9 +584,8 @@ internal func readTiffOrientation(bytes: const [..] u8)->u32 fail
     return try reader.orientationOf(try reader.readDirectory(reader.read32(4)))
 }
 
-private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32)->Preview fail
+private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
 {
-    try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes, preferredSide: preferredSide}
     discard try reader.checkedRange(0, 8)
     reader.littleEndian = bytes[0] == 'I' and bytes[1] == 'I'
@@ -633,7 +632,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         try reader.walk(rawDirectory, try reader.readDirectory(rawDirectory))
     }
 
-    let selected = reader.candidate
+    var selected = reader.candidate
     if not selected.data.length
     {
         if reader.invalidJpeg
@@ -644,14 +643,25 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         fail UnsupportedFormatError{"camera RAW has no supported embedded JPEG preview"}
     }
 
-    let jpeg = try reader.checkedRange(selected.data.offset, selected.data.length)
+    if not selected.orientation
+    {
+        selected.orientation = reader.orientation
+    }
+
+    return selected
+}
+
+private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32)->Preview fail
+{
+    try checkInputSize(bytes.count, options)
+    let selected = hasCr3Brand(bytes) ? try findCr3Preview(bytes, preferredSide) : try findTiffPreview(bytes, preferredSide)
+    let jpeg     = bytes[selected.data.offset until selected.data.offset + selected.data.length]
     var result: #returntype
     result.image        = #move try Image.decode("preview.jpg", jpeg, options)
     result.encodedBytes = selected.data.length
-    let orientation = selected.orientation ? selected.orientation : reader.orientation
-    if orientation
+    if selected.orientation
     {
-        result.orientation = orientation
+        result.orientation = selected.orientation
     }
     else if selected.jpeg.exif.length
     {

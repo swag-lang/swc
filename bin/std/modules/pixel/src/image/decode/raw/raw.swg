@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, IIQ, DCR, and DNG.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, IIQ, DCR, KDC, and DNG.
 //! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.iiq;.dcr;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.iiq;.dcr;.kdc;.dng"}
 
 // Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat
@@ -51,6 +51,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
+// Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
 // When a DNG has no usable stored image, supported Bayer data is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
 // can still reach that size. It also lets a DNG with supported Bayer data develop a smaller
@@ -363,13 +364,14 @@ internal impl Reader
         if directory.make and .read16(directory.make + 2) == 2
         {
             let field = try .entryData(directory.make, 1)
-            let count = Math.min(cast(u64, field.count), 10)
+            let count = Math.min(cast(u64, field.count), 13)
             let make  = cast(string, .bytes[field.offset until field.offset + count])
             .pentax  = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
             .nikon   = Utf8.startsWith(make, "NIKON", .Latin1NoCase)
             .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
-            .kodak   = Utf8.startsWith(make, "KODAK", .Latin1NoCase)
-            .allowTiffRgb = Utf8.startsWith(make, "Hasselblad", .Latin1NoCase)
+            let eastman = Utf8.startsWith(make, "EASTMAN KODAK", .Latin1NoCase)
+            .kodak   = eastman or Utf8.startsWith(make, "KODAK", .Latin1NoCase)
+            .allowTiffRgb = eastman or Utf8.startsWith(make, "Hasselblad", .Latin1NoCase)
             return .allowTiffRgb or .pentax or .nikon or .samsung or .kodak or
                    Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }

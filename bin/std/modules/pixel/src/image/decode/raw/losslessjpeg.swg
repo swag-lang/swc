@@ -123,11 +123,36 @@ private impl LosslessEntropy
             return
         }
 
-        if .bytes.count - .next >= 4
-        {
-            let word = cast(const *u32, .bytes.buffer + .next)[]
+        let remaining = .bytes.count - .next
+        let input     = .bytes.buffer + .next
 
-            // Each byte sets its high bit only when its original low seven bits were all ones.
+        // Requests are at most 15 bits, so six more bytes fit the reservoir.
+        if remaining >= 8
+        {
+            let word    = cast(const *u64, input)[]
+            let lowOnes = (word & 0x7F7F7F7F7F7F7F7F_u64) + 0x0101010101010101_u64
+            let markers = Math.littleEndianToNative(word & lowOnes & 0x8080808080808080_u64)
+
+            // The final two bytes in the load are outside this refill.
+            if (markers & 0x0000808080808080_u64) == 0
+            {
+                .bits  = (.bits << 48) | (Math.bigEndianToNative(word) >> 16)
+                .count += 48
+                .next  += 6
+                return
+            }
+
+            if (markers & 0x80808080_u64) == 0
+            {
+                .bits  = (.bits << 32) | (Math.bigEndianToNative(word) >> 32)
+                .count += 32
+                .next  += 4
+                return
+            }
+        }
+        else if remaining >= 4
+        {
+            let word    = cast(const *u32, input)[]
             let lowOnes = (word & 0x7F7F7F7F) + 0x01010101
             if (word & lowOnes & 0x80808080) == 0
             {

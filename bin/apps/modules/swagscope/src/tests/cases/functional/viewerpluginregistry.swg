@@ -353,6 +353,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(registry.sharesViewer("x.foo", "y.FOO"))
     Swag.require(not registry.sharesViewer("x.foo", "y.bar"))
     Swag.require(not registry.sharesViewer("a.png", "x.foo"))
+    Swag.require(registry.sharesViewer("a.png", "kodak.KDC"))
 
     var files: Array!{String}
     for name in ["B.JPG", "manifest.foo", "y.FOO", "b.wav", "capture.IIQ", "a.png", "x.foo", "scan.DCR"]

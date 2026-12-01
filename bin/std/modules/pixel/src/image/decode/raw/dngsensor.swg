@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: Contiguous uncompressed strips or independent lossless JPEG strips of calibrated 2×2 Bayer data.
+//! Supported: Contiguous uncompressed strips or independent lossless JPEG blocks of calibrated 2×2 Bayer data.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
 internal struct DngSensorPreview
 {
     data, linearization:       ByteRange
-    compressedStrips:          DngLosslessStrips
+    compressedBlocks:          DngLosslessBlocks
     width, height:             u32
     rawWidth, rawHeight, bits, compression: u32
     cropX, cropY, orientation: u32
@@ -240,7 +240,7 @@ private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensor
 
     if layout.compression == 7
     {
-        layout.compressedStrips = try readDngLosslessStrips(reader, offsets, lengths, rows)
+        layout.compressedBlocks = try readDngLosslessBlocks(reader, offsets, lengths, rows)
         return {}
     }
 
@@ -275,7 +275,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     }
 
     // Camera data that requires these operations cannot use the simple calibrated preview.
-    const Excluded = [324_u32, 325, 50715, 50716, 50974, 50975, 51008, 51009, 51022]
+    const Excluded = [50715_u32, 50716, 50974, 50975, 51008, 51009, 51022]
     for tag in Excluded
     {
         if (try sensor.field(tag)).count
@@ -312,7 +312,21 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     }
 
     try result.readGeometry(&sensor)
-    result.data = try readDngSensorStrips(reader, &sensor, &result)
+    let tileOffsets = try sensor.field(324)
+    let tileLengths = try sensor.field(325)
+    if tileOffsets.kind or tileLengths.kind
+    {
+        if result.compression != 7
+        {
+            fail UnsupportedFormatError{"DNG sensor tiles need lossless JPEG compression"}
+        }
+
+        result.compressedBlocks = try readDngLosslessTiles(reader, &sensor, tileOffsets, tileLengths, &result)
+    }
+    else
+    {
+        result.data = try readDngSensorStrips(reader, &sensor, &result)
+    }
 
     let linearization = try sensor.field(50712)
     if linearization.count
@@ -733,15 +747,16 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
 
     if candidate.compression == 7
     {
-        let count = cast(u64, candidate.rawWidth) * candidate.rawHeight
-        if options.maxDecodedBytes and count > options.maxDecodedBytes / 2
+        let count    = cast(u64, candidate.rawWidth) * candidate.rawHeight
+        let tileSize = cast(u64, candidate.compressedBlocks.tileWidth) * candidate.compressedBlocks.rows
+        if options.maxDecodedBytes and Math.max(count, tileSize) > options.maxDecodedBytes / 2
         {
             fail UnsupportedFormatError{"DNG sensor samples exceed the decoded byte limit"}
         }
 
-        let samples = candidate.compressedStrips.ranges.isEmpty() ?
+        let samples = candidate.compressedBlocks.ranges.isEmpty() ?
                       try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth) :
-                      try decodeDngLosslessStrips(bytes, candidate, count)
+                      try decodeDngLosslessBlocks(bytes, candidate, count)
         raster.words = samples.toSlice()
         raster.developPreview!{DngSampleLayout.Reconstructed}(&result, rasterStep, progress)
     }

@@ -302,8 +302,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
     let layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
-    let words  = expect Raw.decodeDngLosslessStrips(bytes, &layout, ExpectedSensor.count)
-    Swag.require(layout.compressedStrips.encodedBytes == FirstStrip.count + LastStrip.count)
+    let words  = expect Raw.decodeDngLosslessBlocks(bytes, &layout, ExpectedSensor.count)
+    Swag.require(layout.compressedBlocks.encodedBytes == FirstStrip.count + LastStrip.count)
     Swag.require(Memory.compare(words.storage(), ExpectedSensor.buffer, #sizeof(ExpectedSensor)) == 0)
 
     let singleStrip = tinyLosslessJpeg(4)
@@ -312,6 +312,42 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     let actual      = expect Image.decode("sensor.dng", bytes)
     Swag.require(actual.width == expected.width and actual.height == expected.height)
     Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+}
+
+#test
+{
+    // Four 4×4 JPEG tiles cover a 6×6 sensor and have padding on the right and bottom.
+    const TileOffsets = 336_u32
+    const TileLengths = 352_u32
+    let encoded = tinyLosslessJpeg(1)
+    var fixture = makeSensorDng(true, encoded.toSlice())
+    let bytes   = fixture.toSlice()
+    writeSensorValue(bytes, 8, 2, 17, true)
+    writeSensorField(bytes, 1, [256, 4, 1, 6], true)
+    writeSensorField(bytes, 2, [257, 4, 1, 6], true)
+    writeSensorField(bytes, 6, [322, 4, 1, 4], true)
+    writeSensorField(bytes, 9, [323, 4, 1, 4], true)
+    writeSensorField(bytes, 10, [324, 4, 4, TileOffsets], true)
+    writeSensorField(bytes, 16, [325, 4, 4, TileLengths], true)
+    for index in 4
+    {
+        writeSensorValue(bytes, TileOffsets + 4 * index, 4, SensorData, true)
+        writeSensorValue(bytes, TileLengths + 4 * index, 4, cast(u32, encoded.count), true)
+    }
+
+    var reader = Raw.Reader{bytes: bytes, littleEndian: true}
+    let layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    let mosaic = expect Raw.decodeDngLosslessBlocks(bytes, &layout, 36)
+    for y in 6
+    {
+        for x in 6
+        {
+            Swag.require(mosaic[y * 6 + x] == ExpectedSensor[(y % 4) * 4 + x % 4])
+        }
+    }
+
+    let image = expect Image.decode("tiled.dng", bytes)
+    Swag.require(image.width == 3 and image.height == 3)
 }
 
 #test

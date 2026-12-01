@@ -123,14 +123,6 @@ const DeblockTc: [54] u8 = [
     1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4,
     4, 4, 5, 5, 6, 6, 7, 8, 9, 10, 11, 13, 14, 16, 18, 20, 22, 24]
 
-// Equation 8-316: the 4x4 inverse transform of clause 8.6.4.2 that intra luma blocks use,
-// indexed as [basis][sample].
-const TransMatrixDst4: [4, 4] s16 = [
-    29, 55, 74, 84,
-    74, 74, 0, -74,
-    84, -29, -74, 55,
-    55, -84, 74, -29]
-
 // Equations 8-319 and 8-321: the 32-point inverse transform of clause 8.6.4.2, indexed as
 // [basis][sample]. A transform of size nTbS uses every (32 / nTbS)-th basis row.
 const TransMatrix32: [32, 32] s16 = [

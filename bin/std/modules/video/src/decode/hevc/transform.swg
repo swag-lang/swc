@@ -240,8 +240,13 @@ impl Decoder
         }
 
         // The intra 4x4 luma block is the only one that uses the sine transform, clause 8.6.4.1.
-        let useDst = block.isIntra and size == 4 and block.component == 0
-        .inverseTransform(size, block.log2Size, useDst, block.lastX, block.lastY, bdShift)
+        if block.isIntra and size == 4 and block.component == 0
+        {
+            .inverseDst4(bdShift)
+            return
+        }
+
+        .inverseTransform(size, block.log2Size, block.lastX, block.lastY, bdShift)
     }
 
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
@@ -333,11 +338,11 @@ impl Decoder
     }
 
     // Applies the two-dimensional inverse transform of clause 8.6.4 to the scaled coefficients.
-    private mtd inverseTransform(size, log2Size: u32, useDst: bool, lastX, lastY: u32, bdShift: s32)
+    private mtd inverseTransform(size, log2Size: u32, lastX, lastY: u32, bdShift: s32)
     {
         // Quantized video leaves a large share of transform blocks with a DC coefficient only.
         // The first DCT basis is constant, so both matrix passes collapse to one value.
-        if not useDst and not lastX and not lastY
+        if not lastX and not lastY
         {
             let first    = Math.clamp((64 * cast(s32, .coefficients[0]) + 64) >> 7, CoeffMin, CoeffMax)
             let rounding = 1_s32 << (bdShift - 1)
@@ -357,56 +362,19 @@ impl Decoder
         // The four-point DCT is frequent at residual boundaries. Its even/odd factorization
         // produces exactly the same integer sums as the matrix form with twelve multiplies per
         // pass instead of sixty-four.
-        if size == 4 and not useDst
+        if size == 4
         {
             .inverseDct4(lastX, lastY, bdShift)
             return
         }
 
-        if size == 8 and not useDst
+        if size == 8
         {
             .inverseDct8(lastX, lastY, bdShift)
             return
         }
 
         var intermediate: [32 * 32] s32
-
-        if useDst
-        {
-            let rows    = lastY + 1
-            let columns = lastX + 1
-            for x in columns
-            {
-                for sample in size
-                {
-                    var sum = 0_s32
-                    for basis in rows
-                    {
-                        sum += cast(s32, TransMatrixDst4[basis, sample]) * cast(s32, .coefficients[basis * size + x])
-                    }
-
-                    intermediate[sample * size + x] = Math.clamp((sum + 64) >> 7, CoeffMin, CoeffMax)
-                }
-            }
-
-            let rounding = 1_s32 << (bdShift - 1)
-            for y in size
-            {
-                let base = y * size
-                for sample in size
-                {
-                    var sum = 0_s32
-                    for basis in columns
-                    {
-                        sum += cast(s32, TransMatrixDst4[basis, sample]) * intermediate[base + basis]
-                    }
-
-                    .residual[base + sample] = (sum + rounding) >> bdShift
-                }
-            }
-
-            return
-        }
 
         // Only significant coefficients contribute to the first pass, and only their columns
         // contribute to the second. Quantized large blocks are sparse even when one high-frequency
@@ -508,6 +476,54 @@ impl Decoder
                 sample += 8
             }
         }
+    }
+
+    // Applies the four-point inverse DST in both directions. Each vector carries the four
+    // independent columns or rows of one pass. Residual coding already clears uncoded entries.
+    private mtd inverseDst4(bdShift: s32)
+    {
+        var rows: [4] Simd.U32x4
+        for row in 4_u32
+        {
+            rows[row] = cast #bit(Simd.U32x4, Simd.widenLow(Simd.load(&.coefficients[row * 4])))
+        }
+
+        inverseDst4Pass(&rows)
+        let minima = Simd.splat(CoeffMin)
+        let maxima = Simd.splat(CoeffMax)
+        for row in 4_u32
+        {
+            let values  = (cast #bit(Simd.S32x4, rows[row]) + 64) >> 7
+            rows[row] = cast #bit(Simd.U32x4, Math.max(Math.min(values, maxima), minima))
+        }
+
+        Simd.transpose4x4(&rows)
+        inverseDst4Pass(&rows)
+        Simd.transpose4x4(&rows)
+        let rounding = 1_s32 << (bdShift - 1)
+        for row in 4_u32
+        {
+            let values = (cast #bit(Simd.S32x4, rows[row]) + rounding) >> cast(u32, bdShift)
+            Simd.store(&.residual[row * 4], values)
+        }
+    }
+
+    // Factors the matrix of equation 8-316 into the sums shared by the four outputs.
+    #[Swag.Inline]
+    private func inverseDst4Pass(rows: *[4] Simd.U32x4)
+    {
+        let a = cast #bit(Simd.S32x4, rows[][0])
+        let b = cast #bit(Simd.S32x4, rows[][1])
+        let c = cast #bit(Simd.S32x4, rows[][2])
+        let d = cast #bit(Simd.S32x4, rows[][3])
+        let ac = a + c
+        let cd = c + d
+        let ad = a - d
+        let scaled = b * 74
+        rows[][0] = cast #bit(Simd.U32x4, ac * 29 + cd * 55 + scaled)
+        rows[][1] = cast #bit(Simd.U32x4, ad * 55 - cd * 29 + scaled)
+        rows[][2] = cast #bit(Simd.U32x4, (a - c + d) * 74)
+        rows[][3] = cast #bit(Simd.U32x4, ac * 55 + ad * 29 - scaled)
     }
 
     // Applies both passes of the HEVC four-point inverse DCT.

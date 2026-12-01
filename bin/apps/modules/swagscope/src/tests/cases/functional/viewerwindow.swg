@@ -1510,6 +1510,80 @@ func downwardArrows(wnd: *Wnd)->u64
     Swag.require(not (window.currentView is ViewerErrorView))
 }
 
+var selectionRetireCalls: u32
+
+// Switching away from a loading viewer waits for its task before opening another renderer.
+// A newer file, close, or renderer selection supersedes the deferred one.
+#test
+{
+    for action in 4
+    {
+        selectionRetireCalls = 0
+        var host: Testing.HeadlessHost
+        host.setup(800, 560)
+        let window    = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let imageFile = scopeTestDataPath("viewer.jpg")
+        window.openFile(imageFile, remember: false)
+        completeQueuedViewerFile(&host, window)
+
+        let imageIndex = window.activeChoiceIndex
+        let old        = unwrap window.currentView
+        Swag.require(window.choices[imageIndex].key == "image")
+        var hexIndex = Swag.U32.Max
+        for choice, index in window.choices where choice.key == "hex"
+        {
+            hexIndex = cast(u32, index)
+        }
+
+        Swag.require(hexIndex != Swag.U32.Max)
+        old.userData = &selectionRetireCalls
+        window.instances[imageIndex].isLoading = func()->bool => true
+        window.instances[imageIndex].retire    = func|old|()->bool => delayTestViewerRetirement(old)
+        let children = window.documentPanel.children.count
+        window.selectViewer(hexIndex)
+        Swag.require(window.currentView == old and selectionRetireCalls == 1 and not old.isPendingDestroy)
+        Swag.require(window.documentPanel.children.count == children and not window.instances[hexIndex].view)
+        Swag.require(window.pendingViewerChoice == hexIndex and window.awaitingRetirement)
+
+        if action == 1
+        {
+            let nextFile = viewerFixturePath()
+            window.openFile(nextFile, remember: false)
+            completeQueuedViewerFile(&host, window)
+            Swag.require(window.currentFile == nextFile and window.choices[window.activeChoiceIndex].key == "text")
+        }
+        else if action == 2
+        {
+            window.closeFile()
+            host.pump()
+            Swag.require(window.currentFile.isEmpty() and window.instances.isEmpty())
+        }
+        else if action == 3
+        {
+            window.selectViewer(imageIndex)
+            completeQueuedViewerFile(&host, window)
+            Swag.require(window.currentView != old and window.choices[window.activeChoiceIndex].key == "image")
+        }
+        else
+        {
+            var ended: Swag.Task
+            ended.submit(func() {}, old.taskNotifier(&ended))
+            ended.wait()
+            host.pump()
+            Swag.require(window.currentView == old and window.startupTimer != null)
+            host.fireTimer(window.startupTimer)
+            completeQueuedViewerFile(&host, window)
+            Swag.require(window.activeChoiceIndex == hexIndex and not window.instances[imageIndex].view)
+
+            window.selectViewer(imageIndex)
+            completeQueuedViewerFile(&host, window)
+            Swag.require(window.activeChoiceIndex == imageIndex and window.currentView is Picture.Panel)
+        }
+
+        Swag.require(selectionRetireCalls == 2 and window.pendingViewerChoice == Swag.U32.Max)
+    }
+}
+
 // File selection never waits for a viewer that needs another event-loop turn to retire. The
 // generic host keeps the previous content visible, then opens the queued file once a task below
 // the window reports that the viewer's work ended.

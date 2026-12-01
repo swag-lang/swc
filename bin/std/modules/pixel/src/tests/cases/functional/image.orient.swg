@@ -50,6 +50,10 @@ func orientRows(image: const *Image)->String
     var unknown = orientSample()
     unknown.orient(9)
     Swag.require(orientRows(&unknown) == "12/34/56")
+
+    var presentation = orientSample()
+    presentation.orient(6, keepWorkingBuffer: false)
+    Swag.require(orientRows(&presentation) == expected[5] and presentation.workingBuffer == null)
 }
 
 // The value-returning orientation helper transforms a copy and leaves its source unchanged.

@@ -160,6 +160,20 @@ private
     }
 }
 
+// A caller cancelled the task that was decoding these pixels.
+internal struct DecodeCancelledError
+{
+    using base: Swag.BaseError
+}
+
+private func checkDecodeCancellation() fail
+{
+    if Swag.isCancelled()
+    {
+        fail DecodeCancelledError{"JPEG decoding stopped after a cancellation request"}
+    }
+}
+
 // Tables and the DC predictor for one block position in a baseline MCU.
 struct BaselineBlock
 {

@@ -107,6 +107,7 @@ struct ViewerWindow
     choices:                 Array!{ViewerPluginChoice}
     instances:               Array!{ViewerSession}
     activeChoiceIndex:       u32  = Swag.U32.Max
+    pendingViewerChoice:     u32  = Swag.U32.Max
     startupTimer:            *Timer?
     awaitingRetirement:      bool     // A viewer is still retiring; the next task event below the window asks it again.
     searchTimer:             *Timer?

@@ -152,6 +152,7 @@ impl ViewerWindow
 
         .pendingFile = fileName
         .pendingEmpty.clear()
+        .pendingViewerChoice  = Swag.U32.Max
         .pendingRemember      = remember
         .pendingForgetMissing = offerForgetMissing
 
@@ -192,7 +193,7 @@ impl ViewerWindow
         }
     }
 
-    // Takes the queued file, or the queued empty state, one step further once what it waited for
+    // Takes the queued file, empty state, or viewer selection one step further once what it waited for
     // has happened: the first frame, the classification, or the retirement of the viewer before it.
     mtd continueStartup()
     {
@@ -206,6 +207,10 @@ impl ViewerWindow
         {
             let message = #move .pendingEmpty
             .showEmpty(message)
+        }
+        else if .pendingViewerChoice != Swag.U32.Max
+        {
+            .selectViewer(.pendingViewerChoice)
         }
     }
 
@@ -387,8 +392,9 @@ impl ViewerWindow
     // classification is running, the request is kept in `pendingEmpty` until that work ends.
     mtd showEmpty(message: string)
     {
-        .sceneAutoPlay      = false
-        .explorerTransition = false
+        .sceneAutoPlay       = false
+        .explorerTransition  = false
+        .pendingViewerChoice = Swag.U32.Max
         .forgetSearch()
         let retired = .destroyInstances()
         if not retired or (.choiceLoad.started and not .choiceLoad.isDone())
@@ -748,17 +754,17 @@ impl ViewerWindow
         }
     }
 
-    // Discards a hidden progressive view before opening another renderer. HTML and Markdown
-    // otherwise keep parsing and laying out a document the reader can no longer see.
-    private mtd retireActiveLoadingChoice(nextIndex: u32)->bool
+    // Retires an active progressive view before creating its replacement. Once retirement was
+    // requested, let it finish even if the viewer no longer reports ordinary loading.
+    private mtd retireActiveLoadingChoice(alreadyRetiring: bool)->bool
     {
-        if .activeChoiceIndex == nextIndex or .activeChoiceIndex >= .instances.count
+        if .activeChoiceIndex >= .instances.count
         {
             return true
         }
 
         let instance = &.instances[.activeChoiceIndex]
-        if not instance.view or not instance.isLoading or not instance.isLoading()
+        if not instance.view or (not alreadyRetiring and (not instance.isLoading or not instance.isLoading()))
         {
             return true
         }
@@ -858,13 +864,8 @@ impl ViewerWindow
     }
 
     // Brings back the session of `index`, created by an earlier visit, without loading it again.
-    mtd showCreatedChoice(index: u32)->bool
+    private mtd showCreatedChoice(index: u32)->bool
     {
-        if not .retireActiveLoadingChoice(index)
-        {
-            return false
-        }
-
         .hideCurrentSession()
         .adoptSession(&.instances[index])
         .currentView!.show()
@@ -931,19 +932,33 @@ impl ViewerWindow
             return false
         }
 
+        let pluginIndex = .choices[index].pluginIndex
+        if pluginIndex >= .index.plugins.count
+        {
+            return false
+        }
+
+        let alreadyRetiring = .pendingViewerChoice != Swag.U32.Max
+        if (index != .activeChoiceIndex or alreadyRetiring) and not .retireActiveLoadingChoice(alreadyRetiring)
+        {
+            .pendingViewerChoice = index
+            .awaitingRetirement  = true
+            return false
+        }
+
+        if alreadyRetiring
+        {
+            .pendingViewerChoice = Swag.U32.Max
+            .awaitingRetirement  = false
+        }
+
         if .instances[index].view
         {
             return .showCreatedChoice(index)
         }
 
-        let choice = &.choices[index]
-        if choice.pluginIndex >= .index.plugins.count
-        {
-            return false
-        }
-
         var next: ViewerSession
-        let plugin   = &.index.plugins[choice.pluginIndex]
+        let plugin   = &.index.plugins[pluginIndex]
         let splitter = me.mainSplitter
         with var pluginHost: ViewerPluginHost
         {
@@ -998,17 +1013,6 @@ impl ViewerWindow
             .restoreTextBookmarks(textView)
         }
 
-        if not .retireActiveLoadingChoice(index)
-        {
-            if next.retire
-            {
-                discard next.retire()
-            }
-
-            next.destroyWindows()
-            return false
-        }
-
         let stage = .outgoingView != null or .explorerTransition
         if stage
         {
@@ -1049,14 +1053,19 @@ impl ViewerWindow
     mtd selectViewer(index: u32)
     {
         .readingState.restoring = false
-        if not .thumbnailMode and index < .choices.count and .choices[index].key == "archive"
+        if index >= .choices.count or not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
+        {
+            return
+        }
+
+        if not .thumbnailMode and .choices[index].key == "archive"
         {
             .rememberFileViewer(index)
             .openExplorer(.currentFile)
             return
         }
 
-        if index == .activeChoiceIndex
+        if index == .activeChoiceIndex and .pendingViewerChoice == Swag.U32.Max
         {
             .rememberFileViewer(index)
             return

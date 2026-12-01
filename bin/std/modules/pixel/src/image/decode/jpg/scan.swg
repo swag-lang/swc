@@ -195,6 +195,7 @@ impl Decoder
 
     mtd(Factor: u32) decodeNextRow() fail
     {
+        try checkDecodeCancellation()
         let missing = .maxBlocksPerRow - .mcusPerRow * cast(s32, .blocksPerMcu)
         if missing < 0
         {

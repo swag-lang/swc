@@ -104,15 +104,44 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     defer discard catch File.delete(fileName)
     discard writeOrientedDng(fileName, 3000)
 
-    let first = expect Picture.loadFirstRawContent(fileName)
-    Swag.require(first.previewOnly and first.image.width == 12 and first.image.height == 24)
-    Swag.require(first.image.pixelColor(2, 2).r > 240)
+    let first = expect Picture.loadEarlyRawPreview(fileName)
+    Swag.require(first.width == 12 and first.height == 24)
+    Swag.require(first.pixelColor(2, 2).r > 240)
 
     let full = expect Picture.loadViewerImage(fileName)
     Swag.require(full.width == 1500 and full.height == 3000 and full.pixelColor(2, 2).b > 240)
 
     discard writeOrientedDng(fileName, 3000, hasThumbnail: false)
-    let reduced = expect Picture.loadFirstRawContent(fileName)
-    Swag.require(reduced.previewOnly and reduced.image.width == 375 and reduced.image.height == 750)
-    Swag.require(reduced.image.pixelColor(2, 2).b > 240)
+    let reduced = expect Picture.loadEarlyRawPreview(fileName)
+    Swag.require(reduced.width == 375 and reduced.height == 750)
+    Swag.require(reduced.pixelColor(2, 2).b > 240)
+}
+
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 420)
+    var entered = Sync.Event.create()
+    var release = Sync.Event.create()
+    var load: Viewer.BackgroundLoad!{u32}
+    load.start(func|&entered, &release|()->u32 fail
+    {
+        entered.signal()
+        discard try release.waitFor(5_s)
+        return 1
+    }, &host.root)
+    Swag.require(expect entered.waitFor(5_s))
+
+    let retired = load.retire()
+    let pending = load.isPending()
+    release.signal()
+    load.task.wait()
+    var notification = TaskEvent{task: &load.task}
+    Swag.require(not retired and pending and not load.claim(&notification))
+    Swag.require(load.retire() and not load.isPending())
 }

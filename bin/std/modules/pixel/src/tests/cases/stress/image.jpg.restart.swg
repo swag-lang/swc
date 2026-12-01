@@ -89,3 +89,41 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
         Swag.require(error.value() is InvalidFormatError)
     }
 }
+
+// An abandoned raster cannot publish rows from an interrupted restart group.
+#[Swag.TestTag("stress")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let workers = Swag.workerCount()
+    Swag.setWorkerCount(4)
+    defer Swag.setWorkerCount(workers)
+    if Swag.workerCount() < 2
+    {
+        return
+    }
+
+    let source = largeRestartJpeg(false)
+    let bytes = source.toSlice()
+    var start: Swag.AtomicFlag
+    var task: Swag.Task!{Image}
+    task.submit(func|bytes, &start|()->Image fail
+    {
+        while not start.isRaised()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        return try Image.decode("restart.jpg", bytes)
+    })
+
+    task.cancel()
+    discard start.raise()
+    var outcome: Swag.Error
+    catch { discard try task.take() } as outcome
+    Swag.require(outcome.value() is Jpg.DecodeCancelledError)
+}

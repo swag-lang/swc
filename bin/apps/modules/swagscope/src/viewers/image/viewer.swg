@@ -99,8 +99,15 @@ struct ViewerContent
     drawing:     Svg.Drawing     // Vector document, for a format that has no pixels of its own.
     facts:       ViewerFacts
     information: MediaInfoData
-    previewOnly: bool
 }
+
+private struct RawPreviewReadyEvent
+{
+    using base: Event
+    image: Image
+}
+
+impl IEvent for RawPreviewReadyEvent {}
 
 // Decodes only one indexed image on a worker and bounds the largest temporary pixel buffer.
 private func loadItemThumbnail(fileName: string, index: u32)->Image fail
@@ -139,7 +146,7 @@ func loadViewerImage(fileName: string)->Image fail
     if Raw.matchesFileName(fileName)
     {
         var preview = try Raw.loadPreview(fileName)
-        preview.image.orient(preview.orientation)
+        preview.image.orient(preview.orientation, keepWorkingBuffer: false)
         return #move preview.image
     }
 
@@ -177,7 +184,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
             let preferredSide = side / 2 + side % 2
             var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
             image = #move preview.image
-            image.orient(preview.orientation)
+            image.orient(preview.orientation, keepWorkingBuffer: false)
         }
         else
         {
@@ -220,7 +227,7 @@ func loadViewerDrawing(fileName: string, options: Svg.ParseOptions = {})->Svg.Dr
 }
 
 // Finds a separate, inexpensive first picture before a large RAW preview is ready.
-private func loadEarlyRawPreview(fileName: string)->Image fail
+func loadEarlyRawPreview(fileName: string)->Image fail
 {
     let full = try Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false})
     let area = cast(u64, full.image.width) * cast(u64, full.image.height)
@@ -238,20 +245,8 @@ private func loadEarlyRawPreview(fileName: string)->Image fail
             preview = try Raw.loadPreview(fileName, options, rasterSide: 640)
         }
     }
-    preview.image.orient(preview.orientation)
+    preview.image.orient(preview.orientation, keepWorkingBuffer: false)
     return #move preview.image
-}
-
-func loadFirstRawContent(fileName: string)->ViewerContent fail
-{
-    var preview: Image
-    catch { preview = try loadEarlyRawPreview(fileName) } { preview = {} }
-    if preview.isValid()
-    {
-        return {image: #move preview, previewOnly: true}
-    }
-
-    return try loadViewerContent(fileName)
 }
 
 // Loads an image for the viewer and fills the facts shown beside it.
@@ -281,7 +276,7 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
         {
             var preview = try Raw.loadPreview(fileName)
             result.image = #move preview.image
-            result.image.orient(preview.orientation)
+            result.image.orient(preview.orientation, keepWorkingBuffer: false)
             if preview.format == .Developed
             {
                 result.information.add(.SensorPreview, mediaInfoStrings().halfResolution)
@@ -1265,15 +1260,6 @@ private impl IWnd for Panel
             return
         }
 
-        if content.previewOnly
-        {
-            .imageView.takeImage(&content.image)
-            let fileName = String.from(.load.fileName)
-            .load.start(fileName, &loadViewerContent, me)
-            .services.loadingChanged(me)
-            return
-        }
-
         if content.movie.isValid()
         {
             if .services.reportFinished
@@ -1402,6 +1388,55 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    mtd startContentLoad(fileName: string)
+    {
+        if not Raw.matchesFileName(fileName)
+        {
+            .load.start(fileName, &loadViewerContent, me)
+            return
+        }
+
+        let view = me
+        let app  = .app()
+        .hookOnEvent = func|view|(_, event)->bool
+        {
+            if event is RawPreviewReadyEvent as ready
+            {
+                if view.load.isPending() and not view.load.retiring
+                {
+                    view.imageView.takeImage(&ready.image)
+                    view.services.loadingChanged(view)
+                }
+
+                return true
+            }
+
+            return false
+        }
+
+        .load.fileName = fileName
+        .load.start(func|view, app|()->ViewerContent fail
+        {
+            let name = view.load.fileName.toString()
+            var image: Image
+            catch { image = try loadEarlyRawPreview(name) } { image = {} }
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
+            if image.isValid()
+            {
+                let event    = Event.create!{RawPreviewReadyEvent}()
+                event.target = &view.wnd
+                event.image  = #move image
+                app.postEvent(event)
+            }
+
+            return try loadViewerContent(name)
+        }, me)
+    }
+
     internal mtd retire()->bool
     {
         .itemSelector.closePopup()
@@ -1480,9 +1515,7 @@ private impl Panel
         }
 
         result.applyLayout()
-        let fileName = host.fileName()
-        let load = Raw.matchesFileName(fileName) ? &loadFirstRawContent : &loadViewerContent
-        result.load.start(fileName, load, result)
+        result.startContentLoad(host.fileName())
         return result
     }
 

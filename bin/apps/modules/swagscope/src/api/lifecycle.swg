@@ -134,6 +134,7 @@ struct(T) BackgroundLoad
     task:      Swag.Task!{T}     // The scheduled work and its outcome.
     started:   bool              // Whether the runtime owns this load, or its result is not collected yet.
     owner:     *Wnd?             // The window waiting for the end of the load; null when nobody waits for it.
+    retiring:  bool              // Whether the owner has requested cancellation and will discard the outcome.
     fileName:  String
     late load: func(string)->T fail
 }
@@ -150,23 +151,32 @@ impl BackgroundLoad
         Swag.assert(not .started)
         .fileName = fileName
         .load     = load
-        .started  = true
-        .owner    = owner
 
         let operation = me
-        .task.submit(func|operation|()->T fail => try operation.load(operation.fileName), owner ? owner.taskNotifier(&.task) : null)
+        .start(func|operation|()->T fail => try operation.load(operation.fileName), owner)
+    }
+
+    // Starts a fallible load that captures its own inputs. The owner receives the completion
+    // event and takes the result through [[Viewer.BackgroundLoad.finish]].
+    mtd start(body: func||()->T fail, owner: *Wnd? = null)
+    {
+        Swag.assert(not .started)
+        .started  = true
+        .owner    = owner
+        .retiring = false
+        .task.submit(body, owner ? owner.taskNotifier(&.task) : null)
     }
 
     // Reports whether a started load has finished running on its worker.
     mtd const isDone()->bool => .started and .task.isDone()
 
-    // Reports whether the owner still waits for the load, which is what a viewer reports as loading.
+    // Reports whether the load still has an owner, including while cancellation is pending.
     mtd const isPending()->bool => .owner != null
 
     // Returns whether `evt` reports the end of this load; the owner then stops waiting for it.
     mtd claim(evt: *TaskEvent)->bool
     {
-        if evt.task != &.task or .owner == null or not .isDone()
+        if evt.task != &.task or .owner == null or .retiring or not .isDone()
         {
             return false
         }
@@ -192,9 +202,10 @@ impl BackgroundLoad
     // Asks the load to stop, and reports when the worker has let go of this object so it can be
     // destroyed without waiting on the GUI thread.
     //
-    // A retired load is no longer waited for.
+    // Suppresses results immediately and clears the owner once retirement completes.
     mtd retire()->bool
     {
+        .retiring = true
         .task.cancel()
         if .task.isPending()
         {

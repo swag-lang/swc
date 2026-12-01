@@ -125,6 +125,7 @@ impl Decoder
             return false
         }
 
+        try checkDecodeCancellation()
         let plan = .restartPlan(bytes, lanes)
         if plan.count < 2
         {

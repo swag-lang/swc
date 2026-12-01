@@ -355,7 +355,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
     let layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
     let words  = expect Raw.decodeDngLosslessBlocks(bytes, &layout, ExpectedSensor.count)
-    Swag.require(layout.compressedBlocks.encodedBytes == FirstStrip.count + LastStrip.count)
+    Swag.require(layout.blocks.encodedBytes == FirstStrip.count + LastStrip.count)
     Swag.require(Memory.compare(words.storage(), ExpectedSensor.buffer, #sizeof(ExpectedSensor)) == 0)
 
     let singleStrip = tinyLosslessJpeg(4)
@@ -411,6 +411,96 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     {
         let expected = ExpectedSensor.buffer + (y % 4) * 4
         Swag.require(Memory.compare(words.storage() + y * 4, expected, 4 * #sizeof(u16)) == 0)
+    }
+}
+
+#test
+{
+    // Both axes cross 3×3 tile boundaries. The trailing tiles include padded rows and columns.
+    const TileOffsets = 336_u32
+    const TileLengths = 352_u32
+    for littleEndian in [true, false]
+    {
+        for bits in [8_u32, 12, 16]
+        {
+            var reference = makeSensorDng(littleEndian, sampleBits: bits)
+            var tiled     = makeSensorDng(littleEndian, sampleBits: bits)
+            let rowBytes  = (3 * bits + 7) / 8
+            let sourceRowBytes = (4 * bits + 7) / 8
+            let tileBytes = 3 * rowBytes
+            tiled.resize(SensorData + 4 * tileBytes)
+            let bytes = tiled.toSlice()
+            let referenceBytes = reference.toSlice()
+            Memory.clear(tiled.storage() + SensorData, 4 * tileBytes)
+            Memory.clear(reference.storage() + SensorData, 4 * sourceRowBytes)
+            writeSensorValue(bytes, 8, 2, 17, littleEndian)
+            writeSensorField(bytes, 6, [322, 4, 1, 3], littleEndian)
+            writeSensorField(bytes, 9, [323, 4, 1, 3], littleEndian)
+            writeSensorField(bytes, 10, [324, 4, 4, TileOffsets], littleEndian)
+            writeSensorField(bytes, 16, [325, 4, 4, TileLengths], littleEndian)
+            for index in 4
+            {
+                writeSensorValue(bytes, TileOffsets + 4 * index, 4, SensorData + (3 - index) * tileBytes, littleEndian)
+                writeSensorValue(bytes, TileLengths + 4 * index, 4, tileBytes, littleEndian)
+            }
+
+            for value, index in ExpectedSensor
+            {
+                let y     = index / 4
+                let x     = index % 4
+                let tile  = y / 3 * 2 + x / 3
+                let start = SensorData + (3 - tile) * tileBytes + y % 3 * rowBytes
+                let col   = x % 3
+                let sourceStart = SensorData + y * sourceRowBytes
+                let sample = cast(u32, value) << (bits - 8)
+                if bits == 16
+                {
+                    writeSensorValue(referenceBytes, sourceStart + 2 * x, 2, sample, littleEndian)
+                    writeSensorValue(bytes, start + 2 * col, 2, sample, littleEndian)
+                }
+                else
+                {
+                    for bit in bits where (sample >> (bits - 1 - bit)) & 1
+                    {
+                        let at = col * bits + bit
+                        let sourceAt = x * bits + bit
+                        bytes[start + at / 8] |= cast(u8, 0x80_u32 >> (at % 8))
+                        referenceBytes[sourceStart + sourceAt / 8] |= cast(u8, 0x80_u32 >> (sourceAt % 8))
+                    }
+                }
+            }
+
+            var sourceReader = Raw.Reader{bytes: reference.toSlice(), littleEndian: littleEndian}
+            var tiledReader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
+            var source       = expect Raw.inspectDngSensorPreview(&sourceReader, 8, 8, 6)
+            var layout       = expect Raw.inspectDngSensorPreview(&tiledReader, 8, 8, 6)
+            Swag.require(layout.blocks.encodedBytes == 4 * tileBytes)
+            for side in [0_u32, 1]
+            {
+                let expected = expect Raw.decodeDngSensorPreview(reference.toSlice(), &source, {}, rasterSide: side)
+                let actual   = expect Raw.decodeDngSensorPreview(bytes, &layout, {}, rasterSide: side)
+                Swag.require(actual.width == expected.width and actual.height == expected.height)
+                Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+            }
+
+            if bits == 16 and littleEndian
+            {
+                var operation: Raw.DngStage3Operation
+                operation.id = 1
+                operation.warp.centerX = 0.5
+                operation.warp.centerY = 0.5
+                for plane in 3
+                {
+                    operation.warp.coefficients[plane][0] = 0.5
+                }
+
+                source.operations.add(operation)
+                layout.operations.add(operation)
+                let expected = expect Raw.decodeDngSensorPreview(reference.toSlice(), &source, {})
+                let actual   = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+                Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+            }
+        }
     }
 }
 

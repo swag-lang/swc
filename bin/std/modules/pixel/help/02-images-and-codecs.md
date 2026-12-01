@@ -31,9 +31,9 @@ It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, a
 maker notes and in Ricoh DNG private data.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
-2×2 Bayer data. The sensor path accepts up to 16,384 strips of uncompressed
-8- to 16-bit samples, or independent lossless JPEG strips and tiles with one or two interleaved
-components. Lossless JPEG supports row-aligned restart intervals.
+2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent
+lossless JPEG images in strips or tiles, up to 16,384 blocks. Lossless JPEG supports one or
+two interleaved components and row-aligned restart intervals.
 The sensor path uses an in-file camera neutral and a color or forward matrix profile.
 Paired profiles can use Standard A, D50, and D65 calibration illuminants. Any camera
 calibration matrix must be the identity, and the crop must have even dimensions.

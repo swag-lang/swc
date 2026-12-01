@@ -1,19 +1,20 @@
-//! Format: DNG Bayer strips and tiles encoded as independent lossless JPEG images.
+//! Format: DNG Bayer tiles and independent lossless JPEG strips.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-internal struct DngLosslessBlocks
+internal struct DngSensorBlocks
 {
     ranges:       Array!{ByteRange}
     encodedBytes: u64
     rows:         u32
     tileWidth:    u32
     tilesAcross:  u32
+    tileRowBytes: u64
 }
 
-internal func readDngLosslessBlocks(reader: const *Reader, offsets, lengths: DngSensorField, rows: u32)->DngLosslessBlocks fail
+internal func readDngSensorBlocks(reader: const *Reader, offsets, lengths: DngSensorField, rows: u32, minimumBytes: u64 = 1)->DngSensorBlocks fail
 {
     var result: #returntype
     result.rows = rows
@@ -22,9 +23,9 @@ internal func readDngLosslessBlocks(reader: const *Reader, offsets, lengths: Dng
     {
         let offset = try offsets.readInteger(index)
         let length = try lengths.readInteger(index)
-        if offset < reader.headerBytes or not length
+        if offset < reader.headerBytes or length < minimumBytes
         {
-            fail InvalidFormatError{"DNG lossless JPEG block has no valid byte range"}
+            fail InvalidFormatError{"DNG sensor block does not cover its declared samples"}
         }
 
         discard try reader.checkedRange(offset, length)
@@ -35,14 +36,14 @@ internal func readDngLosslessBlocks(reader: const *Reader, offsets, lengths: Dng
     return #move result
 }
 
-internal func readDngLosslessTiles(reader: const *Reader, sensor: const *DngSensorIfd, offsets, lengths: DngSensorField, layout: const *DngSensorPreview)->DngLosslessBlocks fail
+internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensorIfd, offsets, lengths: DngSensorField, layout: const *DngSensorPreview)->DngSensorBlocks fail
 {
     const MaxTiles = 16_384_u32
     let width  = try sensor.integer(322)
     let height = try sensor.integer(323)
-    if not width or not height or width > 131_070 or height > 65_535
+    if not width or not height or (layout.compression == 7 and (width > 131_070 or height > 65_535))
     {
-        fail InvalidFormatError{"DNG lossless JPEG tile dimensions are out of range"}
+        fail InvalidFormatError{"DNG sensor tile dimensions are out of range"}
     }
 
     let across = 1 + (layout.rawWidth - 1) / width
@@ -58,15 +59,29 @@ internal func readDngLosslessTiles(reader: const *Reader, sensor: const *DngSens
         fail InvalidFormatError{"DNG sensor tile tables do not cover the image"}
     }
 
-    var result = try readDngLosslessBlocks(reader, offsets, lengths, height)
+    var rowBytes: u64
+    var minimumBytes = 1_u64
+    if layout.compression == 1
+    {
+        rowBytes = (cast(u64, width) * layout.bits + 7) / 8
+        if rowBytes > Swag.U32.Max / height
+        {
+            fail InvalidFormatError{"DNG sensor tile byte size is out of range"}
+        }
+
+        minimumBytes = rowBytes * height
+    }
+
+    var result = try readDngSensorBlocks(reader, offsets, lengths, height, minimumBytes)
     result.tileWidth   = width
     result.tilesAcross = across
+    result.tileRowBytes = rowBytes
     return #move result
 }
 
 private func decodeDngLosslessTileRange(destination: [..] u16, bytes: const [..] u8, layout: const *DngSensorPreview, first, last: u32) fail
 {
-    let tiles       = &layout.compressedBlocks
+    let tiles       = &layout.blocks
     let width       = tiles.tileWidth
     let height      = tiles.rows
     let tileSamples = cast(u64, width) * height
@@ -109,7 +124,7 @@ private func decodeDngLosslessTileRange(destination: [..] u16, bytes: const [..]
 
 private func decodeDngLosslessBlockRange(destination: [..] u16, bytes: const [..] u8, layout: const *DngSensorPreview, first, last: u32) fail
 {
-    let strips = &layout.compressedBlocks
+    let strips = &layout.blocks
     if strips.tileWidth
     {
         try decodeDngLosslessTileRange(destination, bytes, layout, first, last)
@@ -128,7 +143,7 @@ private func decodeDngLosslessBlockRange(destination: [..] u16, bytes: const [..
 
 internal func decodeDngLosslessBlocks(bytes: const [..] u8, layout: const *DngSensorPreview, sampleCount: u64)->Array!{u16} fail
 {
-    let blocks = &layout.compressedBlocks
+    let blocks = &layout.blocks
     let count  = cast(u32, blocks.ranges.count)
     if count == 1 and blocks.tileWidth == layout.rawWidth and blocks.rows == layout.rawHeight
     {

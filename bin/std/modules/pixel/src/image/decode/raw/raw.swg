@@ -809,7 +809,7 @@ internal impl Reader
         }
 
         let sensorStorage = (directory.stripOffsets and directory.stripLengths) or
-                            (compression == 7 and directory.tileOffsets and directory.tileLengths)
+                            (directory.tileOffsets and directory.tileLengths)
         if .developDng and sensorStorage and
            (compression == 0 or compression == 1 or compression == 7) and
            try .scalar(directory.photometric) == 32803 and not try .scalar(directory.subfileType)
@@ -1212,7 +1212,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
         return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
                 orientation: selected.orientation ? selected.orientation : 1,
-                encodedBytes: sensor.data.length + sensor.compressedBlocks.encodedBytes + sensor.stripBytes,
+                encodedBytes: sensor.data.length + sensor.blocks.encodedBytes + sensor.stripBytes,
                 format: .Developed}
     }
 

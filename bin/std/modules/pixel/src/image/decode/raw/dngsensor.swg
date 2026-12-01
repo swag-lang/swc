@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: Uncompressed strips or independent lossless JPEG blocks of calibrated 2×2 Bayer data.
+//! Supported: Uncompressed and lossless JPEG strips and tiles of calibrated 2×2 Bayer data.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
 internal struct DngSensorPreview
 {
     data, linearization:       ByteRange
-    compressedBlocks:          DngLosslessBlocks
+    blocks:                    DngSensorBlocks
     strips:                    Array!{u32}
     stripRows:                 u32
     stripBytes:                u64
@@ -250,7 +250,7 @@ private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensor
 
     if layout.compression == 7
     {
-        layout.compressedBlocks = try readDngLosslessBlocks(reader, offsets, lengths, rows)
+        layout.blocks = try readDngSensorBlocks(reader, offsets, lengths, rows)
         return {}
     }
 
@@ -347,12 +347,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     let tileLengths = try sensor.field(325)
     if tileOffsets.kind or tileLengths.kind
     {
-        if result.compression != 7
-        {
-            fail UnsupportedFormatError{"DNG sensor tiles need lossless JPEG compression"}
-        }
-
-        result.compressedBlocks = try readDngLosslessTiles(reader, &sensor, tileOffsets, tileLengths, &result)
+        result.blocks = try readDngSensorTiles(reader, &sensor, tileOffsets, tileLengths, &result)
     }
     else
     {
@@ -422,6 +417,12 @@ private struct DngRaster
     byteTable:     const [..] f32 = []
 }
 
+private struct DngTileRow
+{
+    firstTile:   u32
+    offsetBytes: u64
+}
+
 #[Swag.Inline]
 private func dngBayerLanes(samples: Math.Simd.U32x4, black, inverse: Math.Simd.F32x4)->Math.Simd.F32x4
 {
@@ -479,6 +480,135 @@ private func(Bits: u32) dngPackedBayerPairs(source: const [*] u8)->Math.Simd.U32
 
 private impl DngRaster
 {
+    #[Swag.Inline]
+    mtd const tileRow(row: u32)->DngTileRow
+    {
+        let blocks = &.layout.blocks
+        return {row / blocks.rows * blocks.tilesAcross, cast(u64, row % blocks.rows) * blocks.tileRowBytes}
+    }
+
+    #[Swag.Inline]
+    mtd(Storage: DngSampleLayout) const tileSample(row: DngTileRow, tileColumn, column: u32)->u64
+    {
+        let offset = .layout.blocks.ranges[row.firstTile + tileColumn].offset + row.offsetBytes
+        #static if Storage == .Packed
+        {
+            return offset * 8 + cast(u64, column) * .layout.bits
+        }
+        else if Storage == .Byte
+        {
+            return offset + column
+        }
+        else
+        {
+            return offset + cast(u64, column) * 2
+        }
+    }
+
+    mtd(Storage: DngSampleLayout, Linearize: bool) const readTiledBayer(top, bottom: DngTileRow, x: u32)->Math.Vector3
+    {
+        let layout    = .layout
+        let width     = layout.blocks.tileWidth
+        let leftTile  = x / width
+        let left      = x % width
+        let crosses   = left + 1 == width
+        let rightTile = crosses ? leftTile + 1 : leftTile
+        let right     = crosses ? 0_u32 : left + 1
+        let samples   = [.tileSample!{Storage}(top, leftTile, left), .tileSample!{Storage}(top, rightTile, right),
+                         .tileSample!{Storage}(bottom, leftTile, left), .tileSample!{Storage}(bottom, rightTile, right)]
+
+        let red   = layout.channels[0]
+        let first = layout.channels[1]
+        let other = layout.channels[2]
+        let blue  = layout.channels[3]
+        let scale = layout.inverseRange
+        let r  = .normalized!{Storage, Linearize}(samples[red], red, layout.black[red], scale)
+        let g1 = .normalized!{Storage, Linearize}(samples[first], first, layout.black[first], scale)
+        let g2 = .normalized!{Storage, Linearize}(samples[other], other, layout.black[other], scale)
+        let b  = .normalized!{Storage, Linearize}(samples[blue], blue, layout.black[blue], scale)
+        return {r, (g1 + g2) * 0.5, b}
+    }
+
+    mtd(Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool) const renderTiledRows(destination: *Image, start, end, rasterStep: u32)
+    {
+        let layout    = .layout
+        let pixelBase = destination.pixels.storage()
+        let rows      = cast(u32, destination.height)
+        let columns   = cast(u32, destination.width)
+        let rowStride = cast(u64, destination.rowStride)
+        for row in start until end
+        {
+            let offsetY = row * rasterStep
+            let sourceY = offsetY + Math.min(rasterStep, layout.height - offsetY) / 2
+            let y       = layout.cropY + 2 * sourceY
+            let top     = .tileRow(y)
+            let bottom  = .tileRow(y + 1)
+            var pixel   = pixelBase + cast(u64, rows - row - 1) * rowStride
+            var col: u32
+            while col < columns
+            {
+                var sourceX = col
+                #static if Reduced
+                {
+                    let offsetX = col * rasterStep
+                    sourceX = offsetX + Math.min(rasterStep, layout.width - offsetX) / 2
+                }
+
+                let x = layout.cropX + 2 * sourceX
+                #static if not Linearize and not Reduced and not Profiled and Storage != .Byte
+                {
+                    let tileWidth  = layout.blocks.tileWidth
+                    let tileColumn = x / tileWidth
+                    let localX     = x % tileWidth
+                    var grouped    = Math.min(columns - col, (tileWidth - localX) / 2) & ~3_u32
+                    if grouped
+                    {
+                        let tileTop    = .tileSample!{Storage}(top, tileColumn, localX)
+                        let tileBottom = .tileSample!{Storage}(bottom, tileColumn, localX)
+                        #static if Storage == .Packed
+                        {
+                            if (tileTop | tileBottom) & 7
+                            {
+                                grouped = 0
+                            }
+                            else if layout.bits == 12
+                            {
+                                .renderGroups!{Storage, 12}(pixel, tileTop, tileBottom, grouped)
+                            }
+                            else if layout.bits == 14
+                            {
+                                .renderGroups!{Storage, 14}(pixel, tileTop, tileBottom, grouped)
+                            }
+                            else
+                            {
+                                grouped = 0
+                            }
+                        }
+                        else
+                        {
+                            .renderGroups!{Storage, 0}(pixel, tileTop, tileBottom, grouped)
+                        }
+
+                        if grouped
+                        {
+                            col   += grouped
+                            pixel += cast(u64, grouped) * 3
+                            continue
+                        }
+                    }
+                }
+
+                let camera  = .readTiledBayer!{Storage, Linearize}(top, bottom, x)
+                let linear  = Profiled ? layout.colorProfile.render(camera) : layout.toSrgb.transformVector(camera)
+                pixel[0] = dngDisplayChannel(linear.x)
+                pixel[1] = dngDisplayChannel(linear.y)
+                pixel[2] = dngDisplayChannel(linear.z)
+                pixel    += 3
+                col      += 1
+            }
+        }
+    }
+
     #[Swag.Inline]
     mtd(Storage: DngSampleLayout) const rowPosition(row, pitch: u64)->u64
     {
@@ -628,6 +758,15 @@ private impl DngRaster
     mtd(Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool) const renderRows(destination: *Image, start, end: u32, rasterStep: u32 = 1)
     {
         let layout      = .layout
+        #static if Storage != .Reconstructed
+        {
+            if layout.blocks.tileRowBytes
+            {
+                .renderTiledRows!{Storage, Linearize, Reduced, Profiled}(destination, start, end, rasterStep)
+                return
+            }
+        }
+
         let redPhase    = layout.channels[0]
         let greenPhase1 = layout.channels[1]
         let greenPhase2 = layout.channels[2]
@@ -860,6 +999,22 @@ private impl DngRaster
             try Jpg.checkDecodeCancellation()
             let y      = layout.activeTop + grid.originY + 2 * row
             let x      = layout.activeLeft + grid.originX
+            let target = grid.pixels.storage() + cast(u64, row) * grid.width
+            #static if Storage != .Reconstructed
+            {
+                if layout.blocks.tileRowBytes
+                {
+                    let tileTop    = .tileRow(y)
+                    let tileBottom = .tileRow(y + 1)
+                    for col in grid.width
+                    {
+                        target[col] = .readTiledBayer!{Storage, Linearize}(tileTop, tileBottom, x + 2 * col)
+                    }
+
+                    continue
+                }
+            }
+
             let top    = .rowPosition!{Storage}(y, pitch)
             let bottom = .rowPosition!{Storage}(y + 1, pitch)
             var channelOffsets: [4] u64
@@ -869,16 +1024,15 @@ private impl DngRaster
                 channelOffsets[channel] = (phase >> 1 ? bottom : top) + (phase & 1) * sampleStep
             }
 
-            var source = cast(u64, x) * sampleStep
-            let target = grid.pixels.storage() + cast(u64, row) * grid.width
+            var sampleStart = cast(u64, x) * sampleStep
             for col in grid.width
             {
-                let r  = .normalized!{Storage, Linearize}(source + channelOffsets[0], layout.channels[0], layout.black[layout.channels[0]], layout.inverseRange)
-                let g1 = .normalized!{Storage, Linearize}(source + channelOffsets[1], layout.channels[1], layout.black[layout.channels[1]], layout.inverseRange)
-                let g2 = .normalized!{Storage, Linearize}(source + channelOffsets[2], layout.channels[2], layout.black[layout.channels[2]], layout.inverseRange)
-                let b  = .normalized!{Storage, Linearize}(source + channelOffsets[3], layout.channels[3], layout.black[layout.channels[3]], layout.inverseRange)
+                let r  = .normalized!{Storage, Linearize}(sampleStart + channelOffsets[0], layout.channels[0], layout.black[layout.channels[0]], layout.inverseRange)
+                let g1 = .normalized!{Storage, Linearize}(sampleStart + channelOffsets[1], layout.channels[1], layout.black[layout.channels[1]], layout.inverseRange)
+                let g2 = .normalized!{Storage, Linearize}(sampleStart + channelOffsets[2], layout.channels[2], layout.black[layout.channels[2]], layout.inverseRange)
+                let b  = .normalized!{Storage, Linearize}(sampleStart + channelOffsets[3], layout.channels[3], layout.black[layout.channels[3]], layout.inverseRange)
                 target[col] = {r, (g1 + g2) * 0.5, b}
-                source      += 2 * sampleStep
+                sampleStart += 2 * sampleStep
             }
         }
     }
@@ -1007,7 +1161,7 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
 
     let data   = candidate.data
     var raster = DngRaster{layout: candidate, bytes: bytes[data.offset until data.offset + data.length]}
-    if candidate.stripRows
+    if candidate.stripRows or candidate.blocks.tileRowBytes
     {
         raster.bytes = bytes
     }
@@ -1039,7 +1193,7 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
     if candidate.compression == 7
     {
         let count    = cast(u64, candidate.rawWidth) * candidate.rawHeight
-        let tileSize = cast(u64, candidate.compressedBlocks.tileWidth) * candidate.compressedBlocks.rows
+        let tileSize = cast(u64, candidate.blocks.tileWidth) * candidate.blocks.rows
         if options.maxDecodedBytes and Math.max(count, tileSize) > options.maxDecodedBytes / 2
         {
             fail UnsupportedFormatError{"DNG sensor samples exceed the decoded byte limit"}
@@ -1047,7 +1201,7 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
 
         // Transfer the selected CFA buffer directly. One raster can occupy tens of megabytes.
         var samples: Array!{u16}
-        if candidate.compressedBlocks.ranges.isEmpty()
+        if candidate.blocks.ranges.isEmpty()
         {
             samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth)
         }

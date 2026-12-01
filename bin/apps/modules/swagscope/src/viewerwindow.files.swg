@@ -593,15 +593,10 @@ impl ViewerWindow
             return result
         }
 
-        let activeKey = .choices[.activeChoiceIndex].key
-        for file in .folderFiles
+        let pluginIndex = .choices[.activeChoiceIndex].pluginIndex
+        for file in .folderFiles where .index.offersViewer(file[], pluginIndex)
         {
-            let choices = .index.choices(file[])
-            for choice in choices where choice.key == activeKey
-            {
-                result.add(file[])
-                break
-            }
+            result.add(file[])
         }
 
         return result

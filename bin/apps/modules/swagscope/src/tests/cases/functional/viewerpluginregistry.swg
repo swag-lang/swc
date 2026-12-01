@@ -230,7 +230,19 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
         let renamed = Gui.Testing.tempFilePath("scope-sniff-", ".unknown")
         defer discard catch File.delete(renamed)
         expect File.duplicate(renamed, viewerRegistryFixturePath(fixture))
-        Swag.require(registry.choices(renamed)[0].key == Keys[index])
+        let choices = registry.choices(renamed)
+        Swag.require(choices[0].key == Keys[index])
+        for _, pluginIndex in registry.plugins
+        {
+            var offered = false
+            for choice in choices where choice.pluginIndex == pluginIndex
+            {
+                offered = true
+                break
+            }
+
+            Swag.require(registry.offersViewer(renamed, pluginIndex) == offered)
+        }
     }
 }
 
@@ -349,6 +361,9 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 
     let pictures = registry.filesSharingViewer("a.png", files.toSlice())
     Swag.require(pictures.count == 3 and pictures[0] == "B.JPG" and pictures[1] == "capture.IIQ" and pictures[2] == "a.png")
+    let image = registry.choices("capture.IIQ")[0].pluginIndex
+    Swag.require(registry.offersViewer("B.JPG", image) and not registry.offersViewer("b.wav", image))
+
     let unknown = registry.filesSharingViewer("x.foo", files.toSlice())
     Swag.require(unknown.count == 2 and unknown[0] == "y.FOO" and unknown[1] == "x.foo")
     let named = registry.filesSharingViewer("manifest.foo", files.toSlice())

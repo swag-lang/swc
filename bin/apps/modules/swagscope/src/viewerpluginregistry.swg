@@ -259,6 +259,30 @@ impl ViewerPluginRegistry
         return result
     }
 
+    // Checks whether one viewer is offered without reading the file when its name suffices.
+    mtd const offersViewer(fileName: string, pluginIndex: u64)->bool
+    {
+        let plugin = &.plugins[pluginIndex]
+        let key = NameKey.from(fileName)
+        if (plugin.matchNames and key.selectedBy(plugin, wildcard: false)) or key.selectedBy(plugin, wildcard: true)
+        {
+            return true
+        }
+
+        if not plugin.probe
+        {
+            return false
+        }
+
+        let choices = .choices(fileName)
+        for choice in choices where choice.pluginIndex == pluginIndex
+        {
+            return true
+        }
+
+        return false
+    }
+
     private mtd const fileViewerKind(fileName: string)->FileViewerKind
     {
         var result: #returntype

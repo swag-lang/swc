@@ -174,37 +174,61 @@ impl Image
         }
     }
 
+    #[Swag.Inline]
+    private func(ColorBytes: u64) reverseTurnPixels(source: const [*] u8, target: [*] u8, count: u64)
+    {
+        #static if ColorBytes == 3
+        {
+            PackedPixel.reverseBgr24Row(source, target, count)
+        }
+        else
+        {
+            PackedPixel.reverseBgra32Row(source, target, count)
+        }
+    }
+
+    private mtd(ColorBytes: u64) const doHalfTurn(dstImage: *Image)
+    {
+        const ChunkPixels = 64 * 1024
+        let pixels = .byteCount / ColorBytes
+        let source = .pixels.storage()
+        let target = dstImage.pixels.storage()
+        if .byteCount < ParallelTurnMinBytes
+        {
+            reverseTurnPixels!{ColorBytes}(source, target, pixels)
+            return
+        }
+
+        // A half turn reverses the order of every pixel in the packed buffer.
+        let chunks = (pixels + ChunkPixels - 1) / ChunkPixels
+        parallel for |source, target, pixels| chunk in chunks
+        {
+            let start = chunk * ChunkPixels
+            let count = Math.min(ChunkPixels, pixels - start)
+            reverseTurnPixels!{ColorBytes}(source + (pixels - start - count) * ColorBytes, target + start * ColorBytes, count)
+        }
+    }
+
+    private mtd(ColorBytes: u64) const doPackedTurn(dstImage: *Image, angle: Rotation)
+    {
+        switch angle
+        {
+        case .Clockwise90:  .doQuarterTurn!{ColorBytes, true}(dstImage)
+        case .HalfTurn:     .doHalfTurn!{ColorBytes}(dstImage)
+        case .Clockwise270: .doQuarterTurn!{ColorBytes, false}(dstImage)
+        }
+    }
+
     #[Swag.Safety(.All, false)]
     mtd const doTurn(dstImage: *Image, angle: Rotation)
     {
-        if angle != .HalfTurn
+        switch .bytesPerPixel
         {
-            switch .bytesPerPixel
-            {
-            case 3:
-                if angle == .Clockwise90
-                {
-                    .doQuarterTurn!{3, true}(dstImage)
-                }
-                else
-                {
-                    .doQuarterTurn!{3, false}(dstImage)
-                }
+        case 3: .doPackedTurn!{3}(dstImage, angle)
+            return
 
-                return
-
-            case 4:
-                if angle == .Clockwise90
-                {
-                    .doQuarterTurn!{4, true}(dstImage)
-                }
-                else
-                {
-                    .doQuarterTurn!{4, false}(dstImage)
-                }
-
-                return
-            }
+        case 4: .doPackedTurn!{4}(dstImage, angle)
+            return
         }
 
         var f = {img: me, angle: angle}
@@ -229,20 +253,7 @@ impl Image
             }
 
             let pixSrc = srcImage.pixels.storage() + cast(u64, nx) * srcImage.bytesPerPixel + cast(u64, ny) * cast(u64, srcImage.rowStride)
-            if srcImage.bytesPerPixel == 4
-            {
-                cast(*u32, pix)[] = cast(const *u32, pixSrc)[]
-            }
-            else if srcImage.bytesPerPixel == 3
-            {
-                pix[0] = pixSrc[0]
-                pix[1] = pixSrc[1]
-                pix[2] = pixSrc[2]
-            }
-            else
-            {
-                Memory.copy(pix, pixSrc, srcImage.bytesPerPixel)
-            }
+            Memory.copy(pix, pixSrc, srcImage.bytesPerPixel)
         }
     }
 

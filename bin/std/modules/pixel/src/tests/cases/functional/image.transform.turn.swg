@@ -56,6 +56,8 @@ using Swag, Core
             var clockwise = source
             clockwise.rotate(.Clockwise90)
             let counterclockwise = source.rotated(.Clockwise270)
+            let halfTurn         = source.rotated(.HalfTurn)
+            assertImage(halfTurn, source.width, source.height, format)
             assertImage(clockwise, source.height, source.width, format)
             assertImage(counterclockwise, source.height, source.width, format)
 
@@ -66,6 +68,7 @@ using Swag, Core
                     let color = source.pixelColor(x, y)
                     Swag.require(clockwise.pixelColor(source.height - 1 - y, x) == color)
                     Swag.require(counterclockwise.pixelColor(y, source.width - 1 - x) == color)
+                    Swag.require(halfTurn.pixelColor(source.width - 1 - x, source.height - 1 - y) == color)
                 }
             }
         }

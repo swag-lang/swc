@@ -48,7 +48,7 @@ impl Image
     }
 
     #[Swag.Inline]
-    private func(ColorBytes: u64, Clockwise: bool) turnPixelBlock(source, target: [*] u8, offset: s64, sourceStep: s64, targetStep: u64, unpack: Math.Simd.U8x16)
+    private func(ColorBytes: u64, ReverseSourceX: bool) turnPixelBlock(source, target: [*] u8, offset: s64, sourceStep: s64, targetStep: u64, unpack: Math.Simd.U8x16)
     {
         using Math.Simd
         let a      = loadTurnPixels!{ColorBytes}(source + cast(u64, offset), unpack)
@@ -63,7 +63,7 @@ impl Image
         let second = cast #bit(U32x4, interleaveHigh(ab0, cd0))
         let third  = cast #bit(U32x4, interleaveLow(ab1, cd1))
         let fourth = cast #bit(U32x4, interleaveHigh(ab1, cd1))
-        #static if Clockwise
+        #static if ReverseSourceX
         {
             storeTurnPixels!{ColorBytes}(target, fourth)
             storeTurnPixels!{ColorBytes}(target + targetStep, third)
@@ -80,7 +80,7 @@ impl Image
     }
 
     #[Swag.Safety(.All, false)]
-    private mtd(ColorBytes: u64, Clockwise: bool) const turnRowBand(dstImage: *Image, top: u64)
+    private mtd(ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool) const turnRowBand(dstImage: *Image, top: u64)
     {
         let width        = cast(u64, dstImage.width)
         let height       = cast(u64, dstImage.height)
@@ -90,7 +90,7 @@ impl Image
         let targetStride = cast(u64, dstImage.rowStride)
         let source       = .pixels.storage()
         let target       = dstImage.pixels.storage()
-        let step         = Clockwise ? cast(s64, sourceStride) : -cast(s64, sourceStride)
+        let step         = ReverseSourceY ? -cast(s64, sourceStride) : cast(s64, sourceStride)
         let rows         = Math.min(QuarterTurnTile, height - top)
 
         // A packed 24-bit row must have room for either unaligned 16-byte load.
@@ -103,8 +103,8 @@ impl Image
             for rowGroup in fullRows / 4
             {
                 let y       = top + rowGroup * 4
-                let sourceX = Clockwise ? sourceWidth - y - 4 : y
-                let sourceY = Clockwise ? left : sourceHeight - 1 - left
+                let sourceX = ReverseSourceX ? sourceWidth - y - 4 : y
+                let sourceY = ReverseSourceY ? sourceHeight - 1 - left : left
                 var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
                 var write   = target + y * targetStride + left * ColorBytes
                 var unpack: Math.Simd.U8x16
@@ -124,7 +124,7 @@ impl Image
 
                 for fullColumns / 4
                 {
-                    turnPixelBlock!{ColorBytes, Clockwise}(source, write, read, step, targetStride, unpack)
+                    turnPixelBlock!{ColorBytes, ReverseSourceX}(source, write, read, step, targetStride, unpack)
                     read  += step * 4
                     write += ColorBytes * 4
                 }
@@ -138,8 +138,8 @@ impl Image
                     let row     = firstTailRow + rowOffset
                     let y       = top + row
                     let first   = row < fullRows ? fullColumns : 0
-                    let sourceX = Clockwise ? sourceWidth - 1 - y : y
-                    let sourceY = Clockwise ? left + first : sourceHeight - 1 - left - first
+                    let sourceX = ReverseSourceX ? sourceWidth - 1 - y : y
+                    let sourceY = ReverseSourceY ? sourceHeight - 1 - left - first : left + first
                     var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
                     var write   = target + y * targetStride + (left + first) * ColorBytes
                     for columns - first
@@ -153,7 +153,7 @@ impl Image
         }
     }
 
-    private mtd(ColorBytes: u64, Clockwise: bool) const doQuarterTurn(dstImage: *Image)
+    private mtd(ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool) const doQuarterTurn(dstImage: *Image)
     {
         let bands = (cast(u64, dstImage.height) + QuarterTurnTile - 1) / QuarterTurnTile
         if .byteCount >= ParallelTurnMinBytes and bands > 1
@@ -162,16 +162,40 @@ impl Image
             let source = me
             parallel for |source, dstImage| band in bands
             {
-                source.turnRowBand!{ColorBytes, Clockwise}(dstImage, band * QuarterTurnTile)
+                source.turnRowBand!{ColorBytes, ReverseSourceX, ReverseSourceY}(dstImage, band * QuarterTurnTile)
             }
         }
         else
         {
             for band in bands
             {
-                .turnRowBand!{ColorBytes, Clockwise}(dstImage, band * QuarterTurnTile)
+                .turnRowBand!{ColorBytes, ReverseSourceX, ReverseSourceY}(dstImage, band * QuarterTurnTile)
             }
         }
+    }
+
+    // A mirrored quarter turn reverses both source axes, or reads both forward.
+    private mtd(ReverseAxes: bool) transposePacked()->bool
+    {
+        if .bytesPerPixel != 3 and .bytesPerPixel != 4
+        {
+            return false
+        }
+
+        Swag.assert(.pixels.buffer != null)
+        .allocWorkingBuffer(.height, .width, .pixelFormat)
+        let target = .safeWorkingBuffer()
+        if .bytesPerPixel == 3
+        {
+            .doQuarterTurn!{3, ReverseAxes, ReverseAxes}(target)
+        }
+        else
+        {
+            .doQuarterTurn!{4, ReverseAxes, ReverseAxes}(target)
+        }
+
+        .applyWorkingBuffer()
+        return true
     }
 
     #[Swag.Inline]
@@ -213,9 +237,9 @@ impl Image
     {
         switch angle
         {
-        case .Clockwise90:  .doQuarterTurn!{ColorBytes, true}(dstImage)
+        case .Clockwise90:  .doQuarterTurn!{ColorBytes, true, false}(dstImage)
         case .HalfTurn:     .doHalfTurn!{ColorBytes}(dstImage)
-        case .Clockwise270: .doQuarterTurn!{ColorBytes, false}(dstImage)
+        case .Clockwise270: .doQuarterTurn!{ColorBytes, false, true}(dstImage)
         }
     }
 

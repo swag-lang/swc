@@ -146,3 +146,32 @@ func orientRows(image: const *Image)->String
     Swag.require(image.metadata[0].value.count == tiff.count)
     Swag.require(image.metadata[0].value[18] == 0 and image.metadata[0].value[19] == 1)
 }
+
+// Mirrored quarter turns cover packed SIMD tiles, both tails and a wide-format fallback.
+#test
+{
+    var source = Image.create(73, 67, .RGBA8)
+    let bytes  = source.pixels.toSlice()
+    for index in bytes.count
+    {
+        bytes[index] = cast(u8, (index ^ (index >> 8) ^ (index >> 13)) & 255)
+    }
+
+    for format in [PixelFormat.BGR8, PixelFormat.RGBA8, PixelFormat.RGBA16]
+    {
+        let image         = source.convertedTo(format)
+        let transpose     = image.oriented(5)
+        let antiTranspose = image.oriented(7)
+        assertImage(transpose, image.height, image.width, format)
+        assertImage(antiTranspose, image.height, image.width, format)
+        for y in image.height
+        {
+            for x in image.width
+            {
+                let color = image.pixelColor(x, y)
+                Swag.require(transpose.pixelColor(y, x) == color)
+                Swag.require(antiTranspose.pixelColor(image.height - 1 - y, image.width - 1 - x) == color)
+            }
+        }
+    }
+}

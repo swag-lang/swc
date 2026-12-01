@@ -387,7 +387,7 @@ private func makeDngSrgbRamp()->[DngSrgbSteps + 1] u8
 private const DngSrgbRamp = #run makeDngSrgbRamp()
 
 #[Swag.Inline]
-internal func dngDisplayChannel(linear: f32)->u8
+private func dngDisplayChannel(linear: f32)->u8
 {
     let index = cast(u32, Math.saturate(linear) * cast(f32, DngSrgbSteps) + 0.5)
     return DngSrgbRamp[index]
@@ -434,14 +434,14 @@ private func dngBayerLanes(samples: Math.Simd.U32x4, black, inverse: Math.Simd.F
 }
 
 #[Swag.Inline]
-private func dngDisplayIndices(linear: Math.Simd.F32x4)->Math.Simd.S32x4
+internal func dngDisplayIndices(linear: Math.Simd.F32x4)->Math.Simd.S32x4
 {
     using Math.Simd
     return truncateToS32(Math.saturate(linear) * splat(cast(f32, DngSrgbSteps)) + splat(0.5_f32))
 }
 
 #[Swag.Inline]
-private func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
+internal func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
 {
     pixel[0] = DngSrgbRamp[red]
     pixel[1] = DngSrgbRamp[green]

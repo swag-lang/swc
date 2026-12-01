@@ -24,6 +24,32 @@ private struct DngLinearAxes
     x, y: const [..] DngLinearAxisSample
 }
 
+private struct DngLinearTransform
+{
+    red, green, blue: Math.Simd.F32x4
+}
+
+private func prepareLinearTransform(matrix: const *Math.Matrix3x3)->DngLinearTransform
+{
+    using Math.Simd
+
+    // Repeat the red lane so each horizontal extrema operation sees exactly RGB.
+    return {cast(F32x4, [matrix.m[0, 0], matrix.m[0, 1], matrix.m[0, 2], matrix.m[0, 0]]),
+            cast(F32x4, [matrix.m[1, 0], matrix.m[1, 1], matrix.m[1, 2], matrix.m[1, 0]]),
+            cast(F32x4, [matrix.m[2, 0], matrix.m[2, 1], matrix.m[2, 2], matrix.m[2, 0]])}
+}
+
+private impl DngLinearTransform
+{
+    #[Swag.Inline]
+    mtd const apply(red, green, blue: f32)->Math.Simd.F32x4
+    {
+        using Math.Simd
+
+        return .red * splat(red) + .green * splat(green) + .blue * splat(blue)
+    }
+}
+
 private func prepareLinearAxis(extent, outputCount, step, gridCount, tableStride: u32, gridStep, gridOrigin: f32)->Array!{DngLinearAxisSample}
 {
     var result: #returntype
@@ -154,11 +180,11 @@ private impl DngProfileGainTable
     }
 
     #[Swag.Inline]
-    mtd const gain(color: Math.Vector3, x, y: const *DngLinearAxisSample, exposure: f32)->f32
+    mtd const gain(color: Math.Simd.F32x4, x, y: const *DngLinearAxisSample, exposure: f32)->f32
     {
-        let low        = Math.min(color.x, color.y, color.z)
-        let high       = Math.max(color.x, color.y, color.z)
-        let luma       = color.x * .weights[0] + color.y * .weights[1] + color.z * .weights[2] + low * .weights[3] + high * .weights[4]
+        let low        = Math.Simd.minimum(color)
+        let high       = Math.Simd.maximum(color)
+        let luma       = color[0] * .weights[0] + color[1] * .weights[1] + color[2] * .weights[2] + low * .weights[3] + high * .weights[4]
         let level      = Math.min(Math.saturate(luma * exposure) * cast(f32, .entries), cast(f32, .entries - 1))
         let first      = cast(u32, level)
         let next       = Math.min(first + 1, .entries - 1)
@@ -173,11 +199,12 @@ private impl DngProfileGainTable
 
 internal struct DngLinearPreview
 {
-    width, height: u32
-    blocks:        DngSensorBlocks
-    color:         DngColorProfile
-    gain:          DngProfileGainTable
-    linearization: Array!{f32}
+    width, height:     u32
+    blocks:            DngSensorBlocks
+    color:             DngColorProfile
+    toWorking, toSrgb: DngLinearTransform
+    gain:              DngProfileGainTable
+    linearization:     Array!{f32}
     exposureSlope, exposureShoulder: f32
 }
 
@@ -288,7 +315,9 @@ internal func inspectDngLinearPreview(reader: const *Reader, profileDirectory, s
         fail UnsupportedFormatError{"DNG LinearRaw preview needs a tone curve and no hue and saturation map"}
     }
 
-    result.gain = try readDngProfileGainTable(try sensor.field(52525))
+    result.gain             = try readDngProfileGainTable(try sensor.field(52525))
+    result.toWorking        = prepareLinearTransform(&result.color.toWorking)
+    result.toSrgb           = prepareLinearTransform(&result.color.toSrgb)
     result.exposureSlope    = Math.min(result.color.gain, 1)
     result.exposureShoulder = (1 - result.exposureSlope) / (0.75 * 0.75)
     return #move result
@@ -304,30 +333,29 @@ private impl DngLinearPreview
     }
 
     #[Swag.Inline]
-    mtd const display(camera: Math.Vector3, x, y: const *DngLinearAxisSample)->Math.Vector3
+    mtd const display(red, green, blue: f32, x, y: const *DngLinearAxisSample)->Math.Simd.F32x4
     {
-        let limited = Math.Vector3{Math.min(camera.x, .color.cameraWhite.x),
-                                   Math.min(camera.y, .color.cameraWhite.y),
-                                   Math.min(camera.z, .color.cameraWhite.z)}
-        var rgb = .color.toWorking.transformVector(limited)
-        rgb = {Math.saturate(rgb.x), Math.saturate(rgb.y), Math.saturate(rgb.z)}
-        rgb *= .gain.gain(rgb, x, y, .color.gain) * Math.max(.color.gain, 1)
-        rgb = {Math.saturate(rgb.x), Math.saturate(rgb.y), Math.saturate(rgb.z)}
+        using Math.Simd
+
+        var rgb = Math.saturate(.toWorking.apply(Math.min(red, .color.cameraWhite.x),
+                                                 Math.min(green, .color.cameraWhite.y),
+                                                 Math.min(blue, .color.cameraWhite.z)))
+        rgb = Math.saturate(rgb * splat(.gain.gain(rgb, x, y, .color.gain) * Math.max(.color.gain, 1)))
 
         // The middle channel keeps its position between the two tone-mapped extrema.
-        let high = Math.max(rgb.x, rgb.y, rgb.z)
-        let low  = Math.min(rgb.x, rgb.y, rgb.z)
+        let high = maximum(rgb)
+        let low  = minimum(rgb)
         let dark = .tone(low)
         if high > low
         {
-            rgb = (rgb - low) * ((.tone(high) - dark) / (high - low)) + dark
+            rgb = (rgb - splat(low)) * splat((.tone(high) - dark) / (high - low)) + splat(dark)
         }
         else
         {
-            rgb = dark
+            rgb = splat(dark)
         }
 
-        return .color.toSrgb.transformVector(rgb)
+        return .toSrgb.apply(rgb[0], rgb[1], rgb[2])
     }
 
     mtd const renderTiles(bytes: const [..] u8, image: *Image, xAxis, yAxis: const [..] DngLinearAxisSample, start, end: u32) fail
@@ -364,13 +392,12 @@ private impl DngLinearPreview
                 let source = samples.buffer + cast(u64, y.pixel - top) * tileWidth * 3
                 for column in firstColumn until endColumn
                 {
-                    let x      = &xAxis[column]
-                    let sample = source + cast(u64, x.pixel - left) * 3
-                    let color  = .display({.linearization[sample[0]], .linearization[sample[1]], .linearization[sample[2]]}, x, y)
-                    target[0] = dngDisplayChannel(color.x)
-                    target[1] = dngDisplayChannel(color.y)
-                    target[2] = dngDisplayChannel(color.z)
-                    target    += 3
+                    let x       = &xAxis[column]
+                    let sample  = source + cast(u64, x.pixel - left) * 3
+                    let color   = .display(.linearization[sample[0]], .linearization[sample[1]], .linearization[sample[2]], x, y)
+                    let indices = dngDisplayIndices(color)
+                    writeDngDisplayPixel(target, indices[0], indices[1], indices[2])
+                    target += 3
                 }
             }
         }

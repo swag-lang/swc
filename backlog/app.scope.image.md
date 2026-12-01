@@ -81,6 +81,10 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   the same sample centers. With four cores available, Swag takes 178 ms, or 76 ms for a
   672 x 504 raster. Scope displays the LinearRaw derivative in 200 ms on a warm open.
   The original DNG uses its rendered JPEG and first displays in 73 ms in the same test.
+  Vectorizing the color transforms reduces paired one-core medians from 495 to 372 ms
+  and reduced-raster medians from 213 to 200 ms. Eight of 9,144,576 RGB values round
+  differently by one level, and the raw samples remain exact. On four cores Scope first
+  displays the LinearRaw image in 162 ms in the median of three warm opens.
   [CC0 source capture](https://raw.pixls.us/getfile.php/4264)
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.

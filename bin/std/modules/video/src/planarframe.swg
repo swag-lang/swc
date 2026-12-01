@@ -11,8 +11,8 @@ using Core, Pixel
 // [[Pixel.Painter.drawTexture]]; a shader backend converts it while sampling.
 //
 // `resize` creates tightly packed rows, while the public strides also describe padded planes when
-// their buffers cover every visible row. The chroma width and row count are the picture size
-// shifted right by `chromaShift`, rounded up. That shift is one for 4:2:0 and none for 4:4:4.
+// their buffers cover every visible row. `chromaShift` halves the chroma width when set to one.
+// That also halves the height unless `fullHeightChroma` selects 4:2:2. Half sizes round up.
 // Storage is reused across frames, so a caller decoding a whole stream allocates one picture in total.
 //
 // ```swag
@@ -40,7 +40,7 @@ struct PlanarFrame
         strideLuma:   u32     // Bytes between luma rows; at least `width`.
         strideChroma: u32     // Bytes between chroma rows; at least the chroma width.
 
-        // How far a pixel coordinate shifts right to address the chroma planes: one for 4:2:0, none for 4:4:4.
+        // The horizontal chroma shift. Use one for 4:2:0 or 4:2:2, and zero for 4:4:4.
         chromaShift: s32 = 1
 
         // Whether the samples use the studio range of 16 to 235 rather than the full range of 0 to 255.
@@ -50,6 +50,8 @@ struct PlanarFrame
 
         // Matrix the renderer uses to convert these planes to RGB.
         matrix: YuvMatrix = .Bt601
+
+        fullHeightChroma: bool     // Keeps chroma at full height when it has half width.
     }
 }
 
@@ -66,7 +68,7 @@ impl PlanarFrame
         let width        = cast(u64, .width)
         let height       = cast(u64, .height)
         let chromaWidth  = .chromaShift == 0 ? width : width / 2 + width % 2
-        let chromaHeight = .chromaShift == 0 ? height : height / 2 + height % 2
+        let chromaHeight = cast(u64, .chromaHeight())
         let lumaStride   = cast(u64, .strideLuma)
         let chromaStride = cast(u64, .strideChroma)
         if lumaStride < width or chromaStride < chromaWidth
@@ -83,7 +85,7 @@ impl PlanarFrame
 
     // Returns the number of chroma rows: the luma rows shifted down and rounded up.
     mtd const chromaHeight()->s32 =>
-        (.height >> .chromaShift) + ((.height & ((1 << .chromaShift) - 1)) != 0 ? 1 : 0)
+        (.chromaShift == 0 or .fullHeightChroma) ? .height : .height / 2 + .height % 2
 
     // Describes the picture as a borrowed planar view.
     //
@@ -103,28 +105,29 @@ impl PlanarFrame
             height: .height,
             chromaShift: .chromaShift,
             matrix: .matrix,
-            studioRange: .studioRange}
+            studioRange: .studioRange,
+            fullHeightChroma: .fullHeightChroma}
     }
 
     // Resizes the planes for a picture of `width` by `height`, keeping the storage it can.
     //
-    // The chroma planes are `chromaShift` halvings smaller than the luma plane in each direction.
-    // Dimensions must be nonnegative, and `chromaShift` must be zero or one.
-    mtd resize(width, height: s32, chromaShift = 1_s32)
+    // Dimensions must be nonnegative. `chromaShift` of zero selects 4:4:4. A shift of one
+    // halves both axes for 4:2:0, or only the width for 4:2:2 when `fullHeightChroma` is set.
+    mtd resize(width, height: s32, chromaShift = 1_s32, fullHeightChroma = false)
     {
         Swag.assert(width >= 0 and height >= 0, "planar frame dimensions cannot be negative")
         Swag.assert(chromaShift == 0 or chromaShift == 1, "planar frame chroma shift must be zero or one")
-        let round       = (1_s32 << chromaShift) - 1
-        let chromaWidth = cast(u32, (width >> chromaShift) + ((width & round) != 0 ? 1 : 0))
-        let chromaRows  = cast(u64, (height >> chromaShift) + ((height & round) != 0 ? 1 : 0))
+        let chromaWidth = cast(u32, chromaShift == 0 ? width : width / 2 + width % 2)
+        let chromaRows  = cast(u64, chromaShift == 0 or fullHeightChroma ? height : height / 2 + height % 2)
         let lumaSize    = cast(u64, width) * cast(u64, height)
         let chromaSize  = cast(u64, chromaWidth) * chromaRows
 
-        .width        = width
-        .height       = height
-        .chromaShift  = chromaShift
-        .strideLuma   = cast(u32, width)
-        .strideChroma = chromaWidth
+        .width            = width
+        .height           = height
+        .chromaShift      = chromaShift
+        .fullHeightChroma = fullHeightChroma
+        .strideLuma       = cast(u32, width)
+        .strideChroma     = chromaWidth
         if .luma.count != lumaSize
         {
             .luma.resize(lumaSize)

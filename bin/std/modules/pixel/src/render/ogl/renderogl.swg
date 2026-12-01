@@ -1618,7 +1618,7 @@ impl RenderOgl
         }
 
         var result: #returntype
-        result.attach(cast(TextureHandle, luma), view.chromaShift == 0 ? .Yuv444 : .Yuv420, view.width, view.height, .generation)
+        result.attach(cast(TextureHandle, luma), view.planarFormat(), view.width, view.height, .generation)
         planes.matrix      = view.matrix
         planes.studioRange = view.studioRange
         .chromaPlanes.add(result.handle, planes)
@@ -1642,9 +1642,7 @@ impl RenderOgl
             return false
         }
 
-        if (texture.pixelFormat == .Yuv420 and view.chromaShift != 1) or
-           (texture.pixelFormat == .Yuv444 and view.chromaShift != 0) or
-           (texture.pixelFormat != .Yuv420 and texture.pixelFormat != .Yuv444)
+        if texture.pixelFormat != view.planarFormat()
         {
             return false
         }
@@ -1684,7 +1682,7 @@ impl RenderOgl
         }
 
         // A planar picture has no single upload format; it goes through the plane path.
-        if image.pixelFormat == .Yuv420 or image.pixelFormat == .Yuv444
+        if not image.pixelFormat.isPacked()
         {
             Swag.assert(false, "a planar picture is added through its view")
             return {}
@@ -1754,7 +1752,7 @@ impl RenderOgl
     {
         switch #complete pixelFormat
         {
-        case .Yuv420, .Yuv444:
+        case .Yuv420, .Yuv422, .Yuv444:
             return GL_RED     // One plane at a time.
 
         case .Gray8, .Gray16, .GrayF16, .GrayF32:
@@ -1821,7 +1819,7 @@ impl RenderOgl
             return false
         }
 
-        if texture.pixelFormat == .Yuv420 or texture.pixelFormat == .Yuv444
+        if not texture.pixelFormat.isPacked()
         {
             let planes = .chromaPlanes.tryFind(texture.handle)
             if not planes
@@ -1829,10 +1827,8 @@ impl RenderOgl
                 return false
             }
 
-            let shift        = texture.pixelFormat == .Yuv420 ? 1 : 0
-            let divisor      = 1_s32 << shift
-            let chromaWidth  = texture.width / divisor + (texture.width % divisor != 0 ? 1 : 0)
-            let chromaHeight = texture.height / divisor + (texture.height % divisor != 0 ? 1 : 0)
+            let chromaWidth  = texture.pixelFormat.chromaWidth(texture.width)
+            let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
             let source       = cast(const [*] u8, pixels)
@@ -1885,7 +1881,7 @@ impl RenderOgl
         }
 
         Swag.assert(pixelFormat.isPacked(), "texture readback requires a packed format")
-        if texture.pixelFormat == .Yuv420 or texture.pixelFormat == .Yuv444
+        if not texture.pixelFormat.isPacked()
         {
             return .readPlanarTexturePixelsImpl(texture, pixelFormat)
         }
@@ -1966,10 +1962,8 @@ impl RenderOgl
             return pixels
         }
 
-        let shift        = texture.pixelFormat == .Yuv420 ? 1 : 0
-        let divisor      = 1_s32 << shift
-        let chromaWidth  = texture.width / divisor + (texture.width % divisor != 0 ? 1 : 0)
-        let chromaHeight = texture.height / divisor + (texture.height % divisor != 0 ? 1 : 0)
+        let chromaWidth  = texture.pixelFormat.chromaWidth(texture.width)
+        let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
         let luma         = readPlane(cast(GLuint, texture.handle), texture.width, texture.height)
         let chromaB      = readPlane(planes.value.chromaB, chromaWidth, chromaHeight)
         let chromaR      = readPlane(planes.value.chromaR, chromaWidth, chromaHeight)
@@ -1986,7 +1980,8 @@ impl RenderOgl
             chromaStride: cast(u64, chromaWidth),
             width: texture.width,
             height: texture.height,
-            chromaShift: shift,
+            chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,
+            fullHeightChroma: texture.pixelFormat == .Yuv422,
             matrix: planes.value.matrix,
             studioRange: planes.value.studioRange}
         var rgb: Image

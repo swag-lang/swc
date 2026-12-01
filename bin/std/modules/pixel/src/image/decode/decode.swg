@@ -54,13 +54,10 @@ impl DecodeOptions
             var exceedsByteLimit = false
             switch format
             {
-            case .Yuv420:
-                let chromaWidth  = (cast(u64, width) + 1) / 2
-                let chromaHeight = (cast(u64, height) + 1) / 2
+            case .Yuv420, .Yuv422, .Yuv444:
+                let chromaWidth  = cast(u64, format.chromaWidth(width))
+                let chromaHeight = cast(u64, format.chromaHeight(height))
                 exceedsByteLimit = pixels + 2 * chromaWidth * chromaHeight > .maxDecodedBytes
-
-            case .Yuv444:
-                exceedsByteLimit = pixels > .maxDecodedBytes / 3
 
             default:
                 let bytesPerPixel = cast(u64, (format.bitsPerPixel() / 8))

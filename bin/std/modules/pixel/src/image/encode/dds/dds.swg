@@ -129,7 +129,7 @@ internal impl IImageEncoder for Encoder
             bits = 128
             dxgi = 2
 
-        case .Yuv420, .Yuv444:
+        case .Yuv420, .Yuv422, .Yuv444:
             fail UnsupportedFormatError{"DDS encoding requires a packed pixel format"}
         }
 

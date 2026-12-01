@@ -12,11 +12,9 @@ enum YuvMatrix
 
 // Borrows one picture in planar YUV from whatever produced it.
 //
-// Every video codec reconstructs this layout: a full-resolution luma plane and two chroma planes,
-// either at half resolution on both axes, where one chroma sample serves a two-by-two block of
-// pixels, or at the resolution of luma. `chromaShift` says which, and it is the only difference
-// between the two: one for 4:2:0, none for 4:4:4. A view owns nothing and stays valid only while
-// the planes behind it do.
+// Luma has full resolution. Chroma can have half resolution on both axes for 4:2:0, half
+// width and full height for 4:2:2, and full resolution for 4:4:4. A view owns nothing and
+// stays valid only while the planes behind it do.
 //
 // The offsets are already applied, so a cropped picture is described by pointing the planes at
 // its visible corner. A crop is stated in chroma units — a 4:2:0 one is therefore an even number
@@ -40,17 +38,27 @@ struct YuvPlanarView
         width:  s32     // Visible width in luma samples.
         height: s32     // Visible height in luma samples.
 
-        // How far a pixel coordinate shifts right to address the chroma planes: one for 4:2:0,
-        // none for 4:4:4.
+        // The horizontal chroma shift. Use one for 4:2:0 or 4:2:2, and zero for 4:4:4.
         chromaShift: s32 = 1
 
         matrix:      YuvMatrix = .Bt601     // Matrix used when the planes are converted to RGB.
         studioRange: bool      = true       // Whether luma uses 16..235 rather than the full 0..255 range.
+        fullHeightChroma: bool              // Keeps chroma at full height when it has half width.
     }
 }
 
 impl YuvPlanarView
 {
+    internal mtd const planarFormat()->PixelFormat
+    {
+        if not .chromaShift
+        {
+            return .Yuv444
+        }
+
+        return .fullHeightChroma ? .Yuv422 : .Yuv420
+    }
+
     // Reports whether dimensions, chroma subsampling, and row strides form a supported layout.
     //
     // Plane pointers must still refer to readable storage for the described rows.
@@ -80,8 +88,7 @@ impl YuvPlanarView
     mtd const chromaHeight()->s32
     {
         Swag.assert(.isValidLayout(), "YUV planar view has an invalid layout")
-        let divisor = 1_s32 << .chromaShift
-        return .height / divisor + (.height % divisor != 0 ? 1 : 0)
+        return .chromaShift == 0 or .fullHeightChroma ? .height : .height / 2 + .height % 2
     }
 
     // Converts the picture into `target`, which is created or reused as RGB8.
@@ -99,11 +106,10 @@ impl YuvPlanarView
             target[] = Image.create(.width, .height, .RGB8)
         }
 
-        // The luma rows sharing one chroma row are one group: two of them in 4:2:0, one in
-        // 4:4:4. The runtime groups these independent bands by measured cost and keeps small
-        // conversions on the caller without starting workers.
+        // Group the luma rows sharing one chroma row. The scheduler batches these independent
+        // bands by cost and keeps small conversions on the caller.
         let view  = me
-        let band  = 1_s32 << .chromaShift
+        let band  = .chromaShift != 0 and not .fullHeightChroma ? 2_s32 : 1_s32
         let count = (cast(u64, .height) + cast(u64, band) - 1) / cast(u64, band)
         parallel for |view, target, band| group in count
         {
@@ -151,26 +157,20 @@ impl YuvPlanarView
         {
             var destination = target.pixels.storage() + cast(u64, (.height - y - 1)) * cast(u64, target.rowStride)
             let luma        = .luma + cast(u64, y) * .lumaStride
-            let chromaRow   = cast(u64, (y >> .chromaShift)) * .chromaStride
-            let cbRow       = .chromaB + chromaRow
-            let crRow       = .chromaR + chromaRow
             if .chromaShift == 0
             {
-                convertRowFullChroma(destination, luma, cbRow, crRow, .width, &factors)
+                let chromaRow = cast(u64, y) * .chromaStride
+                convertRowFullChroma(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, &factors)
+            }
+            else if .fullHeightChroma
+            {
+                convertRowHalfChroma!{false}(destination, luma, .chromaB, .chromaR, .width, .height,
+                                            .chromaWidth(), .height, .chromaStride, y, &factors)
             }
             else
             {
-                convertRowHalfChroma(destination,
-                                     luma,
-                                     .chromaB,
-                                     .chromaR,
-                                     .width,
-                                     .height,
-                                     .chromaWidth(),
-                                     .chromaHeight(),
-                                     .chromaStride,
-                                     y,
-                                     &factors)
+                convertRowHalfChroma!{true}(destination, luma, .chromaB, .chromaR, .width, .height,
+                                           .chromaWidth(), .chromaHeight(), .chromaStride, y, &factors)
             }
         }
     }
@@ -212,37 +212,45 @@ private func convertRowFullChroma(destination: [*] u8, luma, cb, cr: const [*] u
     }
 }
 
-// Keeps the quarter-sample vertical interpolation unrounded for the horizontal pass.
+// Keeps the vertical interpolation unrounded for the horizontal pass.
 #[Swag.Inline]
-private func weightChromaRows(row, adjacent: const [*] u8)->Simd.U16x8
+private func(Vertical: bool) weightChromaRows(row, adjacent: const [*] u8)->Simd.U16x8
 {
-    let a      = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, row)[0]))
-    let b      = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, adjacent)[0]))
-    let middle = Simd.widenLow(a)
-    return (middle << 1) + middle + Simd.widenLow(b)
+    let bytes  = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, row)[0]))
+    let middle = Simd.widenLow(bytes)
+    #static if Vertical
+    {
+        let other = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, adjacent)[0]))
+        return (middle << 1) + middle + Simd.widenLow(other)
+    }
+    else
+    {
+        return middle
+    }
 }
 
-// For even 4:2:0 dimensions, the sample centers lie one quarter of a chroma texel off
-// the nearest center on both axes. Combine the two passes before rounding once.
+// For even subsampled dimensions, pixel centers lie one quarter of a chroma texel off
+// the nearest center. Combine the passes before rounding once.
 #[Swag.Inline]
-private func quarterChroma(row, adjacent: const [*] u8, first, last: bool)->Simd.U8x16
+private func(Vertical: bool) quarterChroma(row, adjacent: const [*] u8, first, last: bool)->Simd.U8x16
 {
     const RepeatLeft  = cast(Simd.U8x16, [0_u8, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
     const RepeatRight = cast(Simd.U8x16, [2_u8, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 14, 15])
-    let middle = weightChromaRows(row, adjacent)
+    const Shift = Vertical ? 4_u32 : 2_u32
+    let middle = weightChromaRows!{Vertical}(row, adjacent)
     let bytes  = cast #bit(Simd.U8x16, middle)
-    let left   = first ? cast #bit(Simd.U16x8, Simd.shuffle(bytes, RepeatLeft)) : weightChromaRows(row - 1, adjacent - 1)
-    let right  = last ? cast #bit(Simd.U16x8, Simd.shuffle(bytes, RepeatRight)) : weightChromaRows(row + 1, adjacent + 1)
-    let base   = (middle << 1) + middle + 8_u16
-    let even   = (base + left) >> 4
-    let odd    = (base + right) >> 4
+    let left   = first ? cast #bit(Simd.U16x8, Simd.shuffle(bytes, RepeatLeft)) : weightChromaRows!{Vertical}(row - 1, adjacent - 1)
+    let right  = last ? cast #bit(Simd.U16x8, Simd.shuffle(bytes, RepeatRight)) : weightChromaRows!{Vertical}(row + 1, adjacent + 1)
+    let base   = (middle << 1) + middle + (1_u16 << (Shift - 1))
+    let even   = (base + left) >> Shift
+    let odd    = (base + right) >> Shift
     let low    = cast #bit(Simd.S16x8, Simd.interleaveLow(even, odd))
     let high   = cast #bit(Simd.S16x8, Simd.interleaveHigh(even, odd))
     return Simd.packUnsigned(low, high)
 }
 
 // Converts one row whose chroma planes carry a sample per pair of pixels.
-private func convertRowHalfChroma(destination: [*] u8,
+private func(Vertical: bool) convertRowHalfChroma(destination: [*] u8,
                                   luma,
                                   cb,
                                   cr: const [*] u8,
@@ -255,10 +263,10 @@ private func convertRowHalfChroma(destination: [*] u8,
                                   factors: const *YuvConversionFactors)
 {
     var x = 0_s32
-    if not (width & 1) and not (height & 1)
+    if not (width & 1) and (not Vertical or not (height & 1))
     {
-        let row        = y / 2
-        let adjacent   = Math.clamp(row + ((y & 1) ? 1 : -1), 0, chromaHeight - 1)
+        let row        = Vertical ? y / 2 : y
+        let adjacent   = Vertical ? Math.clamp(row + ((y & 1) ? 1 : -1), 0, chromaHeight - 1) : row
         let rowAt      = cast(u64, row) * chromaStride
         let adjacentAt = cast(u64, adjacent) * chromaStride
         while width - x >= 16
@@ -268,8 +276,8 @@ private func convertRowHalfChroma(destination: [*] u8,
             let adjacentOffset = adjacentAt + column
             let first          = x == 0
             let last           = x + 16 == width
-            let blue           = quarterChroma(cb + rowOffset, cb + adjacentOffset, first, last)
-            let red            = quarterChroma(cr + rowOffset, cr + adjacentOffset, first, last)
+            let blue           = quarterChroma!{Vertical}(cb + rowOffset, cb + adjacentOffset, first, last)
+            let red            = quarterChroma!{Vertical}(cr + rowOffset, cr + adjacentOffset, first, last)
             convertYuvRgb16Colors(destination + cast(u64, x * 3), luma + cast(u64, x), blue, red, factors)
             x += 16
         }

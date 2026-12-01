@@ -51,10 +51,10 @@ impl Texture
     {
         let width  = cast(u64, .width)
         let height = cast(u64, .height)
-        if .pixelFormat == .Yuv420
+        if not .pixelFormat.isPacked()
         {
-            let chromaWidth  = width / 2 + width % 2
-            let chromaHeight = height / 2 + height % 2
+            let chromaWidth  = cast(u64, .pixelFormat.chromaWidth(.width))
+            let chromaHeight = cast(u64, .pixelFormat.chromaHeight(.height))
             return width * height + 2 * chromaWidth * chromaHeight
         }
 

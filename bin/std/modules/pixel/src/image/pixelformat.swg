@@ -4,12 +4,10 @@ using Swag
 
 // Describes the channel set, sample representation, byte order, and storage class of a picture.
 //
-// Every format but two packs its channels into consecutive bytes of one row. `Yuv420` and
-// `Yuv444` do not: they are what a video codec reconstructs, and they store luma at full
-// resolution beside two chroma planes, at half resolution on both axes for the first, so one
-// chroma sample serves a two-by-two block, and at full resolution for the second. Ask
-// [[Pixel.PixelFormat.isPacked]] before treating a format as bytes per pixel; [[Pixel.Image]]
-// holds packed formats only, and a planar picture is described by [[Pixel.YuvPlanarView]].
+// Packed formats store consecutive pixel bytes. Planar YUV stores full-resolution luma
+// beside two chroma planes. Chroma has half width in 4:2:0 and 4:2:2, and half height
+// in 4:2:0. Ask [[Pixel.PixelFormat.isPacked]] before treating a format as bytes per pixel.
+// [[Pixel.Image]] holds packed formats, and [[Pixel.YuvPlanarView]] describes planar pictures.
 enum PixelFormat: u8
 {
     // These five values retain their historical serialized identifiers.
@@ -33,6 +31,7 @@ enum PixelFormat: u8
     RGBF32           // Red, green, then blue as native-endian IEEE 754 binary32 samples.
     RGBAF32          // Red, green, blue, then alpha as native-endian IEEE 754 binary32 samples.
     Yuv444           // Planar 4:4:4 luma and chroma; twenty-four bits per pixel.
+    Yuv422           // Planar 4:2:2 luma and chroma; sixteen bits per pixel on average.
 }
 
 // States how RGB samples relate to alpha in formats that store alpha.
@@ -44,6 +43,10 @@ enum AlphaMode: u8
 
 impl PixelFormat
 {
+    internal func chromaWidth(me, width: s32)->s32 => me == .Yuv444 ? width : width / 2 + width % 2
+
+    internal func chromaHeight(me, height: s32)->s32 => me == .Yuv420 ? height / 2 + height % 2 : height
+
     // Reports whether one pixel occupies a whole number of consecutive bytes.
     //
     // Everything that walks a picture by [[Pixel.Image.bytesPerPixel]] and
@@ -72,7 +75,7 @@ impl PixelFormat
         case .RGBAF16:         return true
         case .RGBF32:          return true
         case .RGBAF32:         return true
-        case .Yuv420, .Yuv444: return false
+        case .Yuv420, .Yuv422, .Yuv444: return false
         }
     }
 
@@ -104,6 +107,7 @@ impl PixelFormat
         case .RGBF32:       return 96
         case .RGBAF32:      return 128
         case .Yuv420:       return 12
+        case .Yuv422:       return 16
         case .Yuv444:       return 24
         }
     }
@@ -132,7 +136,7 @@ impl PixelFormat
         case .RGBAF16:         return 4
         case .RGBF32:          return 3
         case .RGBAF32:         return 4
-        case .Yuv420, .Yuv444: return 3
+        case .Yuv420, .Yuv422, .Yuv444: return 3
         }
     }
 
@@ -160,7 +164,7 @@ impl PixelFormat
         case .RGBAF16:         return 16
         case .RGBF32:          return 32
         case .RGBAF32:         return 32
-        case .Yuv420, .Yuv444: return 8
+        case .Yuv420, .Yuv422, .Yuv444: return 8
         }
     }
 
@@ -188,7 +192,7 @@ impl PixelFormat
         case .RGBAF16:         return true
         case .RGBF32:          return false
         case .RGBAF32:         return true
-        case .Yuv420, .Yuv444: return false
+        case .Yuv420, .Yuv422, .Yuv444: return false
         }
     }
 

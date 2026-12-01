@@ -891,7 +891,7 @@ private impl RenderCpu
 
         switch #complete image.pixelFormat
         {
-        case .Yuv420, .Yuv444:
+        case .Yuv420, .Yuv422, .Yuv444:
 
             // A surface is always packed: this backend converts a planar picture on upload.
             Swag.assert(false, "cannot write one pixel of a planar picture")
@@ -6607,7 +6607,7 @@ impl RenderCpu
         view.convertToRgb(&image)
 
         var result: #returntype
-        result.attach(cast(TextureHandle, .nextHandle), view.chromaShift == 0 ? .Yuv444 : .Yuv420, view.width, view.height, .generation)
+        result.attach(cast(TextureHandle, .nextHandle), view.planarFormat(), view.width, view.height, .generation)
         .nextHandle += 1
 
         var storage: CpuTexture
@@ -6629,9 +6629,7 @@ impl RenderCpu
             return false
         }
 
-        if (texture.pixelFormat == .Yuv420 and view.chromaShift != 1) or
-           (texture.pixelFormat == .Yuv444 and view.chromaShift != 0) or
-           (texture.pixelFormat != .Yuv420 and texture.pixelFormat != .Yuv444)
+        if texture.pixelFormat != view.planarFormat()
         {
             return false
         }
@@ -6718,12 +6716,10 @@ impl RenderCpu
             return false
         }
 
-        if texture.pixelFormat == .Yuv420 or texture.pixelFormat == .Yuv444
+        if not texture.pixelFormat.isPacked()
         {
-            let shift        = texture.pixelFormat == .Yuv420 ? 1 : 0
-            let divisor      = 1_s32 << shift
-            let chromaWidth  = texture.width / divisor + (texture.width % divisor != 0 ? 1 : 0)
-            let chromaHeight = texture.height / divisor + (texture.height % divisor != 0 ? 1 : 0)
+            let chromaWidth  = texture.pixelFormat.chromaWidth(texture.width)
+            let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
             let source       = cast(const [*] u8, pixels)
@@ -6736,7 +6732,8 @@ impl RenderCpu
                 chromaStride: cast(u64, chromaWidth),
                 width: texture.width,
                 height: texture.height,
-                chromaShift: shift,
+                chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,
+                fullHeightChroma: texture.pixelFormat == .Yuv422,
                 matrix: planar.matrix,
                 studioRange: planar.studioRange}
             view.convertToRgb(&target.image)

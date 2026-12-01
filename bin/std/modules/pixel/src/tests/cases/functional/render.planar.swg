@@ -517,3 +517,62 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     })
     Swag.require(rejectedStorage.raised)
 }
+
+// The two half-width chroma planes each carry one independent row per luma row.
+#test
+{
+    const Height = 3_s32
+    var cpu: RenderCpu
+    let renderer: IRenderer = &cpu
+    renderer.init()
+
+    for width in [18_s32, 19]
+    {
+        let chromaWidth = width / 2 + width % 2
+        let lumaSize    = cast(u64, width * Height)
+        let chromaSize  = cast(u64, chromaWidth * Height)
+        var storage: Array!{u8}
+        storage.resize(lumaSize + chromaSize * 2)
+        Memory.set(storage.storage(), 96, lumaSize)
+        let cb = storage.storage() + lumaSize
+        let cr = cb + chromaSize
+        for row in Height
+        {
+            for col in chromaWidth
+            {
+                let offset = cast(u64, row * chromaWidth + col)
+                cb[offset] = cast(u8, 24 + row * 45 + col * 9)
+                cr[offset] = cast(u8, 224 - row * 30 - col * 5)
+            }
+        }
+
+        let view = YuvPlanarView{
+            luma: storage.storage(), chromaB: cb, chromaR: cr,
+            lumaStride: cast(u64, width), chromaStride: cast(u64, chromaWidth),
+            width: width, height: Height, fullHeightChroma: true}
+        Swag.require(view.chromaHeight() == Height)
+        var image: Image
+        view.convertToRgb(&image)
+        for row in Height
+        {
+            for col in width
+            {
+                let scale    = 2 * width
+                let position = Math.clamp((2 * col + 1) * chromaWidth - width, 0, (chromaWidth - 1) * scale)
+                let first    = row * chromaWidth + position / scale
+                let second   = Math.min(first + 1, (row + 1) * chromaWidth - 1)
+                let weight   = position % scale
+                let blue     = (cast(s32, cb[first]) * (scale - weight) + cast(s32, cb[second]) * weight + width) / scale
+                let red      = (cast(s32, cr[first]) * (scale - weight) + cast(s32, cr[second]) * weight + width) / scale
+                Swag.require(image.pixelColor(col, row) == expectedPlanarColor(96, cast(u8, blue), cast(u8, red)))
+            }
+        }
+
+        var texture = renderer.addImage(&view)
+        defer renderer.removeTexture(&texture)
+        Swag.require(texture.pixelFormat == .Yuv422 and texture.byteCount() == storage.count)
+        Swag.require(renderer.updateTexture(texture, storage.storage()))
+        let pixels = renderer.readTexturePixels(texture, .RGB8)
+        Swag.require(Slice.equals(pixels.toSlice(), image.pixels.toSlice()))
+    }
+}

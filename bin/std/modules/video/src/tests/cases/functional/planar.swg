@@ -55,6 +55,11 @@ func assertPlanarMatchesPacked(reader: *Reader, index: u64)
     Swag.require(picture.strideChroma == 2 and picture.chromaHeight() == 2)
     Swag.require(picture.luma.count == 9 and picture.chromaB.count == 4 and picture.chromaR.count == 4)
 
+    picture.resize(3, 3, fullHeightChroma: true)
+    Swag.require(picture.isValid() and picture.view().fullHeightChroma)
+    Swag.require(picture.strideChroma == 2 and picture.chromaHeight() == 3)
+    Swag.require(picture.luma.count == 9 and picture.chromaB.count == 6 and picture.chromaR.count == 6)
+
     picture.resize(4, 2)
     Swag.require(picture.strideChroma == 2 and picture.chromaHeight() == 1)
     Swag.require(picture.luma.count == 8 and picture.chromaB.count == 2 and picture.chromaR.count == 2)

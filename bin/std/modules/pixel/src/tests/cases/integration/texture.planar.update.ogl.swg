@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// A raw update replaces every plane of a planar texture, including rounded 4:2:0 edges.
+// A raw update replaces every plane of a planar texture, including rounded subsampled edges.
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
@@ -30,10 +30,10 @@ using Swag, Core
     glPixelStorei(GL_UNPACK_SKIP_ROWS, 1)
     glPixelStorei(GL_UNPACK_SKIP_PIXELS, 2)
 
-    for shift in [1_s32, 0]
+    for format in [PixelFormat.Yuv420, .Yuv422, .Yuv444]
     {
-        let chromaWidth = shift == 1 ? 2 : 3
-        let chromaSize  = cast(u64, chromaWidth) * cast(u64, chromaWidth)
+        let chromaWidth = format.chromaWidth(3)
+        let chromaSize  = cast(u64, chromaWidth * format.chromaHeight(3))
         var initial: Array!{u8}
         initial.resize(9 + chromaSize * 2)
         for i in 9_u64
@@ -54,7 +54,8 @@ using Swag, Core
             chromaStride: cast(u64, chromaWidth),
             width: 3,
             height: 3,
-            chromaShift: shift}
+            chromaShift: format == .Yuv444 ? 0 : 1,
+            fullHeightChroma: format == .Yuv422}
         var texture = gpu.addImage(&planes)
         defer gpu.removeTexture(&texture)
 
@@ -110,7 +111,7 @@ using Swag, Core
     gpu.end()
 }
 
-// Planar texture readback converts all three planes for both supported chroma layouts.
+// Planar texture readback converts all three planes for each supported chroma layout.
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
@@ -122,10 +123,10 @@ using Swag, Core
     gpu.setCurrentContext(context)
     gpu.init()
 
-    for shift in [1_s32, 0]
+    for format in [PixelFormat.Yuv420, .Yuv422, .Yuv444]
     {
-        let chromaWidth = shift == 1 ? 2 : 3
-        let chromaSize  = cast(u64, chromaWidth) * cast(u64, chromaWidth)
+        let chromaWidth = format.chromaWidth(3)
+        let chromaSize  = cast(u64, chromaWidth * format.chromaHeight(3))
         var pixels: Array!{u8}
         pixels.resize(9 + chromaSize * 2)
         for i in 9_u64
@@ -151,7 +152,8 @@ using Swag, Core
             chromaStride: cast(u64, chromaWidth),
             width: 3,
             height: 3,
-            chromaShift: shift}
+            chromaShift: format == .Yuv444 ? 0 : 1,
+            fullHeightChroma: format == .Yuv422}
         var texture = gpu.addImage(&planes)
         var expectedImage: Image
         planes.convertToRgb(&expectedImage)

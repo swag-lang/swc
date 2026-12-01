@@ -42,8 +42,8 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
     const Width  = 1025_u32
     const Height = 1027_u32
     let fixture = makeSensorDng(true)
-    var reader = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
-    var layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
+    var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
     layout.width        = Width
     layout.height       = Height
     layout.rawWidth     = 2 * Width
@@ -61,6 +61,7 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
 
     let partitioned = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
     var start: u32
+
     // Each slice stays below the parallel threshold and starts at its original Bayer row.
     for rows in [31_u32, 481, 515]
     {
@@ -112,6 +113,16 @@ func writeSensorValue(bytes: [..] u8, pos, size: u64, value: u32, littleEndian: 
     }
 }
 
+func writeSensorField(bytes: [..] u8, index: u32, field: [4] u32, littleEndian: bool)
+{
+    let pos = 8 + 2 + cast(u64, index) * 12
+    writeSensorValue(bytes, pos, 2, field[0], littleEndian)
+    writeSensorValue(bytes, pos + 2, 2, field[1], littleEndian)
+    writeSensorValue(bytes, pos + 4, 4, field[2], littleEndian)
+    let size = field[1] == 3 and field[2] == 1 ? 2 : 4
+    writeSensorValue(bytes, pos + 8, size, field[3], littleEndian)
+}
+
 func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes = false, colorMatrixOnly = false, sampleBits = 16_u32)->Array!{u8}
 {
     const AsShotNeutral = 456_u32
@@ -142,13 +153,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     writeSensorValue(header, Ifd, 2, count, littleEndian)
     for index in count
     {
-        let field = fields[index]
-        let pos   = Ifd + 2 + cast(u64, index) * 12
-        writeSensorValue(header, pos, 2, field[0], littleEndian)
-        writeSensorValue(header, pos + 2, 2, field[1], littleEndian)
-        writeSensorValue(header, pos + 4, 4, field[2], littleEndian)
-        let size = field[1] == 3 and field[2] == 1 ? 2 : 4
-        writeSensorValue(header, pos + 8, size, field[3], littleEndian)
+        writeSensorField(header, index, fields[index], littleEndian)
     }
 
     // Camera primaries equivalent to linear sRGB adapted to D50. Neutral gain is one.
@@ -227,6 +232,94 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             Swag.require(Memory.compare(image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
         }
     }
+}
+
+#test
+{
+    // Two contiguous uncompressed strips, with one row in the final strip.
+    const StripOffsets = 336_u32
+    const StripLengths = 344_u32
+    for littleEndian in [true, false]
+    {
+        var fixture = makeSensorDng(littleEndian)
+        let bytes   = fixture.toSlice()
+        var reader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
+        let single  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        writeSensorField(bytes, 6, [273, 4, 2, StripOffsets], littleEndian)
+        writeSensorField(bytes, 9, [278, 4, 1, 3], littleEndian)
+        writeSensorField(bytes, 10, [279, 4, 2, StripLengths], littleEndian)
+        writeSensorValue(bytes, StripOffsets, 4, SensorData, littleEndian)
+        writeSensorValue(bytes, StripOffsets + 4, 4, SensorData + 24, littleEndian)
+        writeSensorValue(bytes, StripLengths, 4, 24, littleEndian)
+        writeSensorValue(bytes, StripLengths + 4, 4, 8, littleEndian)
+
+        let strips = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        Swag.require(strips.data.offset == single.data.offset and strips.data.length == single.data.length)
+        let expected = expect Raw.decodeDngSensorPreview(bytes, &single, {})
+        let actual   = expect Raw.decodeDngSensorPreview(bytes, &strips, {})
+        Swag.require(actual.byteCount == expected.byteCount)
+        Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+
+        writeSensorValue(bytes, StripOffsets + 4, 4, SensorData + 25, littleEndian)
+        var rejected = false
+        discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        {
+            Swag.require(Swag.err is UnsupportedFormatError)
+            rejected = true
+        }
+
+        Swag.require(rejected)
+    }
+}
+
+#test
+{
+    // Reject oversized strip tables before reading their lists.
+    var fixture = makeSensorDng(true)
+    let bytes   = fixture.toSlice()
+    writeSensorField(bytes, 2, [257, 4, 1, 16_386], true)
+    writeSensorField(bytes, 9, [278, 4, 1, 1], true)
+    var reader   = Raw.Reader{bytes: bytes, littleEndian: true}
+    var rejected = false
+    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    {
+        Swag.require(Swag.err is UnsupportedFormatError)
+        rejected = true
+    }
+
+    Swag.require(rejected)
+}
+
+#test
+{
+    // Diagonal minus-seven over minus-seven is an exact one in a signed rational.
+    const Calibration = 256_u32
+    var fixture = makeSensorDng(true, colorMatrixOnly: true)
+    let bytes   = fixture.toSlice()
+    writeSensorValue(bytes, 8, 2, 17, true)
+    writeSensorField(bytes, 16, [50723, 10, 9, Calibration], true)
+    let denominator = cast(u32, -7_s32)
+    for index in 9
+    {
+        let at = Calibration + index * 8
+        writeSensorValue(bytes, at, 4, index % 4 ? 0_u32 : denominator, true)
+        writeSensorValue(bytes, at + 4, 4, denominator, true)
+    }
+
+    var reader = Raw.Reader{bytes: bytes, littleEndian: true}
+    discard expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+
+    // This fraction rounds to 1.0 at f32 precision but is not an identity coefficient.
+    writeSensorValue(bytes, Calibration, 4, 2_147_483_646, true)
+    writeSensorValue(bytes, Calibration + 4, 4, 2_147_483_647, true)
+    var rejected = false
+    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    {
+        Swag.require(Swag.err is UnsupportedFormatError)
+        rejected = true
+    }
+
+    Swag.require(rejected)
 }
 
 #test

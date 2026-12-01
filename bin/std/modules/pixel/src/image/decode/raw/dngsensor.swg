@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: One classic strip of 8 to 16-bit chunky 2×2 Bayer data with an in-file color profile.
+//! Supported: Contiguous uncompressed strips or one lossless JPEG strip of calibrated 2×2 Bayer data.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -195,6 +195,69 @@ private impl DngSensorPreview
     }
 }
 
+private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensorIfd, layout: const *DngSensorPreview)->ByteRange fail
+{
+    const MaxStrips = 16_384_u32
+    let rows = try sensor.integer(278, layout.rawHeight)
+    if not rows
+    {
+        fail InvalidFormatError{"DNG rows per strip must be positive"}
+    }
+
+    if layout.compression == 7 and rows != layout.rawHeight
+    {
+        fail UnsupportedFormatError{"DNG lossless JPEG preview needs one full-height strip"}
+    }
+
+    let count = 1 + (layout.rawHeight - 1) / rows
+    if count > MaxStrips
+    {
+        fail UnsupportedFormatError{"DNG sensor preview has too many strips"}
+    }
+
+    let offsets = try sensor.field(273)
+    let lengths = try sensor.field(279)
+    if offsets.count != count or lengths.count != count
+    {
+        fail InvalidFormatError{"DNG sensor strip tables do not cover the image"}
+    }
+
+    let offset = try offsets.readInteger(0)
+    let length = try lengths.readInteger(0)
+    if offset < reader.headerBytes or not length
+    {
+        fail InvalidFormatError{"DNG sensor strips have no valid byte range"}
+    }
+
+    let rowBytes = (cast(u64, layout.rawWidth) * layout.bits + 7) / 8
+    let expected = rowBytes * layout.rawHeight
+    if count == 1
+    {
+        discard try reader.checkedRange(offset, length)
+        if layout.compression == 1 and length < expected
+        {
+            fail InvalidFormatError{"DNG sensor strip does not cover its declared rows"}
+        }
+
+        return {offset, length}
+    }
+
+    // Consecutive, tightly packed strips can use the same zero-copy raster as a single strip.
+    discard try reader.checkedRange(offset, expected)
+    let stripBytes = rowBytes * rows
+    for index in count
+    {
+        let start = cast(u64, index) * stripBytes
+        let bytes = Math.min(stripBytes, expected - start)
+        if try offsets.readInteger(index) != offset + start or try lengths.readInteger(index) != bytes
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs contiguous uncompressed strips"}
+        }
+    }
+
+    return {offset, expected}
+}
+
 internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, sensorDirectory, orientation: u32)->DngSensorPreview fail
 {
     let profile = try DngSensorIfd.open(reader, profileDirectory)
@@ -247,26 +310,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     }
 
     try result.readGeometry(&sensor)
-    if try sensor.integer(278, result.rawHeight) != result.rawHeight
-    {
-        fail UnsupportedFormatError{"DNG sensor preview needs one full-height strip"}
-    }
-
-    let offset = try sensor.integer(273)
-    let length = try sensor.integer(279)
-    if offset < reader.headerBytes or not length
-    {
-        fail InvalidFormatError{"DNG sensor strip has no valid byte range"}
-    }
-
-    discard try reader.checkedRange(offset, length)
-    let rowBytes = (cast(u64, result.rawWidth) * result.bits + 7) / 8
-    if result.compression == 1 and length < rowBytes * result.rawHeight
-    {
-        fail InvalidFormatError{"DNG sensor strip does not cover its declared rows"}
-    }
-
-    result.data = {offset, length}
+    result.data = try readDngSensorStrips(reader, &sensor, &result)
 
     let linearization = try sensor.field(50712)
     if linearization.count

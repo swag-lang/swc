@@ -181,11 +181,40 @@ private func adaptDngColorMatrixToD50(xyzToCamera: Math.Matrix3x3, neutral: Math
     return cameraToXyz.multiplied(scaled).multiplied(Bradford.inverted())
 }
 
+private func checkIdentityDngCalibration(field: DngSensorField) fail
+{
+    if not field.count
+    {
+        return
+    }
+
+    if field.count != 9 or field.kind != 10
+    {
+        fail InvalidFormatError{"DNG camera calibration needs nine signed rational values"}
+    }
+
+    for index in 9_u64
+    {
+        let at          = field.data + index * 8
+        let numerator   = field.reader.read32(at)
+        let denominator = field.reader.read32(at + 4)
+        if not denominator
+        {
+            fail InvalidFormatError{"DNG camera calibration has a zero denominator"}
+        }
+
+        if numerator != (index % 4 ? 0_u32 : denominator)
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs identity camera calibration"}
+        }
+    }
+}
+
 internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
 {
     // A developed preview needs an unambiguous in-file profile. Leave specialized
     // profile transforms to a full raw developer rather than silently bypassing them.
-    const Excluded = [50723_u32, 50724, 50729, 50831, 50833, 50933, 50937, 50938, 50939, 50940, 50981, 50982, 52529]
+    const Excluded = [50729_u32, 50831, 50833, 50933, 50937, 50938, 50939, 50940, 50981, 50982, 52529]
     for tag in Excluded
     {
         if (try profile.field(tag)).count
@@ -193,6 +222,9 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
             fail UnsupportedFormatError{"DNG uses a camera profile transform outside the preview reader"}
         }
     }
+
+    try checkIdentityDngCalibration(try profile.field(50723))
+    try checkIdentityDngCalibration(try profile.field(50724))
 
     if try profile.integer(50879)
     {

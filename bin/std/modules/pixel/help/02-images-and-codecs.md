@@ -27,12 +27,13 @@ It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, a
 maker notes and in Ricoh DNG private data.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
-2×2 Bayer data. The sensor path accepts one chunky, full-height strip of uncompressed
-8- to 16-bit samples, or a lossless JPEG strip with one or two interleaved components.
-It uses an in-file camera neutral and a color or forward matrix profile. Paired profiles
-can use Standard A, D50, and D65 calibration illuminants. The crop must have even dimensions.
+2×2 Bayer data. The sensor path accepts up to 16,384 contiguous strips of uncompressed
+8- to 16-bit samples, or one full-height lossless JPEG strip with one or two interleaved
+components. It uses an in-file camera neutral and a color or forward matrix profile.
+Paired profiles can use Standard A, D50, and D65 calibration illuminants. Any camera
+calibration matrix must be the identity, and the crop must have even dimensions.
 The result is identified as `Pixel.Raw.PreviewFormat.Developed`. A nonzero `rasterSide`
-can request a smaller image directly from an uncompressed Bayer strip.
+can request a smaller image directly from the uncompressed Bayer data.
 
 ```swag
 using Pixel

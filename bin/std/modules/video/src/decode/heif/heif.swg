@@ -175,7 +175,11 @@ impl Container
             else
             {
                 var decoder: ItemDecoder = {}
-                try decoder.decode(me, item, &layout, options, &planes)
+                let frame = try decoder.decode(me, item, &layout, options)
+                let color = decoder.color(&layout, frame)
+                frame.writePlanar(&planes)
+                planes.studioRange = color.studioRange
+                planes.matrix      = color.matrix
             }
 
             planes.view().convertToRgb(&result)
@@ -509,7 +513,6 @@ impl GridDecode
     {
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
-        var planes: PlanarFrame
         var index = lane
         while index < .item.tiles.count
         {
@@ -521,13 +524,13 @@ impl GridDecode
                 fail UnsupportedFormatError{"HEIF grid has inconsistent or transformed tiles"}
             }
 
-            try decoder.decode(.container, item, &properties, .options, &planes)
-            if planes.fullHeightChroma != .picture.fullHeightChroma
+            let frame = try decoder.decode(.container, item, &properties, .options)
+            if .picture.fullHeightChroma != (frame.subHeightC == 1)
             {
                 fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
             }
 
-            let color = TileColor{planes.studioRange, planes.matrix}
+            let color = decoder.color(&properties, frame)
             if index == lane
             {
                 .colors[lane] = color
@@ -539,7 +542,7 @@ impl GridDecode
 
             let left = cast(s32, index % cast(u64, .columns)) * .tileWidth
             let top  = cast(s32, index / cast(u64, .columns)) * .tileHeight
-            copyTile(.picture, &planes, left, top)
+            frame.writePlanarTile(.picture, left, top)
             index += .lanes
         }
     }
@@ -585,27 +588,6 @@ private func checkGeometry(width, height: s32, options: DecodeOptions) fail
     try options.checkImage(width, height, .RGB8)
 }
 
-private func copyTile(target, source: *PlanarFrame, left, top: s32)
-{
-    let width  = Math.min(source.width, target.width - left)
-    let height = Math.min(source.height, target.height - top)
-    copyPlane(target.luma.storage(), source.luma.storage(), target.strideLuma, source.strideLuma, left, top, width, height)
-    let chromaTop    = source.fullHeightChroma ? top : top / 2
-    let chromaHeight = source.fullHeightChroma ? height : (height + 1) / 2
-    let chromaWidth  = (width + 1) / 2
-    copyPlane(target.chromaB.storage(), source.chromaB.storage(), target.strideChroma, source.strideChroma, left / 2, chromaTop, chromaWidth, chromaHeight)
-    copyPlane(target.chromaR.storage(), source.chromaR.storage(), target.strideChroma, source.strideChroma, left / 2, chromaTop, chromaWidth, chromaHeight)
-}
-
-private func copyPlane(target, source: [*] u8, targetStride, sourceStride: u32, left, top, width, height: s32)
-{
-    let destination = target + cast(u64, top) * targetStride + cast(u64, left)
-    for y in cast(u64, height)
-    {
-        Memory.copy(destination + y * targetStride, source + y * sourceStride, cast(u64, width))
-    }
-}
-
 #[Swag.NoCopy]
 private struct ItemDecoder
 {
@@ -617,7 +599,7 @@ private struct ItemDecoder
 
 impl ItemDecoder
 {
-    mtd decode(container: const *Container, item: const *Item, layout: const *Layout, options: DecodeOptions, planes: *PlanarFrame) fail
+    mtd decode(container: const *Container, item: const *Item, layout: const *Layout, options: DecodeOptions)->*Hevc.Frame fail
     {
         if item.kind != Hvc1Id and item.kind != Hev1Id
         {
@@ -706,17 +688,19 @@ impl ItemDecoder
             fail InvalidFormatError{"HEIF item has no complete HEVC picture"}
         }
 
-        frame.writePlanar(planes)
+        return frame
+    }
+
+    mtd const color(layout: const *Layout, frame: const *Hevc.Frame)->TileColor
+    {
         if layout.hasColor
         {
-            planes.studioRange = not layout.fullRange
-            planes.matrix      = layout.matrix
+            return {not layout.fullRange, layout.matrix}
         }
-        else if .decoder.activeSps!.matrixCoefficients == 2
-        {
-            // HEIF uses the BT.601 default when neither the container nor SPS names a matrix.
-            planes.matrix = .Bt601
-        }
+
+        // HEIF uses the BT.601 default when neither the container nor SPS names a matrix.
+        let matrix = .decoder.activeSps!.matrixCoefficients == 2 ? YuvMatrix.Bt601 : frame.matrix
+        return {frame.studioRange, matrix}
     }
 
     private mtd const checkSequence(layout: const *Layout, options: DecodeOptions) fail

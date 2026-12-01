@@ -103,6 +103,20 @@ private func buildScanOrders()
         }
     }
 
+    for order in 3_u32
+    {
+        for position in 16_u32
+        {
+            let inner = cast(u32, ScanY[2, order, position]) * 4 + cast(u32, ScanX[2, order, position])
+            for pattern in SigCtxSmallBlock
+            {
+                SigCtxScan[pattern, order, position] = SigCtxPattern[pattern, inner]
+            }
+
+            SigCtxScan[SigCtxSmallBlock, order, position] = SigCtxMap4x4[inner]
+        }
+    }
+
     for position in 16_u32
     {
         let x = cast(u32, ScanX[2, ScanDiagonal, position])

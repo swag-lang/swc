@@ -15,6 +15,11 @@ const SigCtxMap4x4: [16] u8 = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8]
 // one row per pattern of coded neighbouring sub-blocks.
 const SigCtxPattern: [4, 16] u8 = [[2, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], [2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0], [2, 1, 0, 0, 2, 1, 0, 0, 2, 1, 0, 0, 2, 1, 0, 0], [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]]
 
+// Context offsets in coefficient scan order. Rows zero through three are the neighbour patterns
+// for larger blocks, and row four is the dedicated 4x4 map.
+const SigCtxSmallBlock = 4_u32
+var SigCtxScan: [5, 3, 16] u8
+
 // What one call to residual coding reports back about the block it read.
 struct ResidualResult
 {
@@ -133,31 +138,31 @@ impl Decoder
 
             // The whole sub-block shares its context but for the position inside it, and the
             // first coefficient of the block is the one exception the clause carves out.
-            var pattern = 0_u32
-            var base    = 0_u32
-            let mapped  = log2TrafoSize == 2
-            let dcBlock = not xS and not yS and not mapped
+            let dcContext = component == 0 ? 0_u32 : 27_u32
+            let mapped    = log2TrafoSize == 2
+            let dcBlock   = not xS and not yS and not mapped
+            var pattern   = SigCtxSmallBlock
+            var base      = dcContext
             if not mapped
             {
                 base = .significanceContextBase(&codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, &pattern)
             }
 
-            let dcContext = component == 0 ? 0_u32 : 27_u32
-
+            let contexts = cast(const [*] u8, &SigCtxScan[pattern, scanIdx, 0])
+            let flagBase = CtxSigCoeffFlag + base
             var position = first
             while position > 0
             {
                 let scanPos = cast(u32, position)
-                let inner   = (cast(u32, ScanY[2, scanIdx, scanPos]) << 2) + cast(u32, ScanX[2, scanIdx, scanPos])
-                let context = mapped ? cast(u32, SigCtxMap4x4[inner]) + dcContext : cast(u32, SigCtxPattern[pattern, inner]) + base
-                significant |= .cabac.decision(CtxSigCoeffFlag + context) << scanPos
+                let context = flagBase + cast(u32, contexts[scanPos])
+                significant |= .cabac.decision(context) << scanPos
                 position    -= 1
             }
 
             if first >= 0
             {
-                let context = mapped ? cast(u32, SigCtxMap4x4[0]) + dcContext :
-                              dcBlock ? dcContext : cast(u32, SigCtxPattern[pattern, 0]) + base
+                let context = dcBlock ? dcContext : base + cast(u32, contexts[0])
+
                 if inferDcSignificant and not significant
                 {
                     significant = 1

@@ -60,6 +60,13 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   only a 30-megapixel JPEG rendered an 840 × 560 first frame in 40 ms, down from 112 ms.
   For a DNG built from Ricoh GR III Bayer data, the first render went from 124 to 17 ms
   with a 750 × 500 first picture. The full 3000 × 2000 preview followed in 116 ms.
+  A derivative of the same Ricoh capture in 384 uncompressed U16 tiles first renders in 24 ms
+  and finishes in 42 ms with four cores available. The native one-core raster takes 36.8 ms,
+  compared with 260.6 ms for LibRaw 0.21.4 at the same crop. The Swag raster is identical to
+  the original uncompressed strip layout. Four real iPhone HEIC files first render their
+  embedded previews in 8 to 13 ms in a warm headless run. Cancellation of an in-progress HEIF
+  grid waits for its current tiles to finish. The 48-tile iPhone 13 median cancellation wait
+  fell from 600 to 4 ms when requested after 25 ms of work.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

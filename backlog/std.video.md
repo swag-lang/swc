@@ -60,6 +60,12 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   FFmpeg 9.1. The previous four-lane run puts Swag at 3.09× FFmpeg time. Residual coding
   still accounts for about 21% of sampled time. The Main and Main10 conformance digests
   and container reference planes remain the correctness boundary.
+  Precomputed significance contexts and the SIMD inverse 4 × 4 sine transform also reduce
+  the cost of HEIF stills. On the iPhone 13 grid with 48 tiles, decoding to upright 4032 × 3024
+  RGB8 takes 448 ms CPU for Swag and 512 ms for libheif 1.23.2 with libde265 1.1.3. The
+  Linux Release test pins one core and uses bilinear chroma interpolation in both decoders.
+  Swag preserves the RGB8 checksum on all five tested stills at one and four participants.
+  [iPhone 13 fixture](https://github.com/mmgreiner/heif-image)
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

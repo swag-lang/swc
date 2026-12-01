@@ -369,7 +369,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Simple raster | `.pnm` `.ppm` | none | Pixel codecs | — |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main and Main 10 stills and grids, embedded HEVC and JPEG thumbnails, rotation and mirroring | full-size HEVC 4:2:2, HDR transfer, alpha, clean aperture, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills and grids, embedded HEVC and JPEG thumbnails, rotation and mirroring | HDR transfer, alpha, clean aperture, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` | EXR images and indexed parts | Radiance HDR codec | — |
 | Layered | `.psd` `.xcf` | PSD composite and bounded indexed layer selector; XCF signature | — | — |

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
+//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -80,6 +80,7 @@ struct Decoder
     pps:       [64] Pps
     activeSps: const *Sps?
     activePps: const *Pps?
+    allowIntra422: bool     // HEIF still input only. Movie readers use the 4:2:0 output layout.
 
     dpb:            [MaxDpbFrames] Frame
     current:        *Frame?
@@ -268,7 +269,7 @@ impl Decoder
             // The identifier sits after the profile structure, so the set is parsed into a
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
-            try parsed.read(&reader)
+            try parsed.read(&reader, .allowIntra422)
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)

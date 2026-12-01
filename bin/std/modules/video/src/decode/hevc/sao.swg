@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
+//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns sample adaptive offset parameters and their application.
 //
 #global namespace Hevc
@@ -245,17 +245,19 @@ impl Decoder
     {
         let sps      = unwrap .activeSps
         let frame    = unwrap .current
-        let scale    = component == 0 ? 1_s32 : 2_s32
+        let scaleX   = component == 0 ? 1_s32 : cast(s32, sps.subWidthC)
+        let scaleY   = component == 0 ? 1_s32 : cast(s32, sps.subHeightC)
         let bitDepth = component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let ctbSize     = cast(s32, sps.ctbSize) / scale
+        let ctbWidth    = cast(s32, sps.ctbSize) / scaleX
+        let ctbHeight   = cast(s32, sps.ctbSize) / scaleY
         let planeWidth  = cast(s32, (component == 0 ? sps.width : sps.width / sps.subWidthC))
         let planeHeight = cast(s32, (component == 0 ? sps.height : sps.height / sps.subHeightC))
-        let x0          = rx * ctbSize
-        let y0          = ry * ctbSize
-        let width       = Math.min(endRx * ctbSize, planeWidth) - x0
-        let height      = Math.min(ctbSize, planeHeight - y0)
+        let x0          = rx * ctbWidth
+        let y0          = ry * ctbHeight
+        let width       = Math.min(endRx * ctbWidth, planeWidth) - x0
+        let height      = Math.min(ctbHeight, planeHeight - y0)
         if width <= 0 or height <= 0
         {
             return

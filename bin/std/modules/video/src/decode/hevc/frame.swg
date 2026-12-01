@@ -125,7 +125,15 @@ impl Frame
         if .luma.count != lumaSize
         {
             .luma.resize(lumaSize)
+        }
+
+        if .chromaB.count != chromaSize
+        {
             .chromaB.resize(chromaSize)
+        }
+
+        if .chromaR.count != chromaSize
+        {
             .chromaR.resize(chromaSize)
         }
 
@@ -293,7 +301,7 @@ impl Frame
     {
         let visibleWidth  = cast(s32, .visibleWidth)
         let visibleHeight = cast(s32, .visibleHeight)
-        target.resize(visibleWidth, visibleHeight)
+        target.resize(visibleWidth, visibleHeight, fullHeightChroma: .subHeightC == 1)
         target.studioRange = .studioRange
         target.matrix      = .matrix
 
@@ -306,7 +314,7 @@ impl Frame
         let chromaLeft   = left / cast(s32, .subWidthC)
         let chromaTop    = top / cast(s32, .subHeightC)
         let chromaWidth  = (visibleWidth + 1) / 2
-        let chromaHeight = (visibleHeight + 1) / 2
+        let chromaHeight = target.chromaHeight()
         .reducePlane(target.chromaB.storage(), cast(u64, target.strideChroma), .chromaB.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
         .reducePlane(target.chromaR.storage(), cast(u64, target.strideChroma), .chromaR.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
     }

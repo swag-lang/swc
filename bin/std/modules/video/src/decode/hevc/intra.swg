@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
+//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns intra luma and chroma prediction.
 //
 #global namespace Hevc
@@ -443,16 +443,21 @@ impl Decoder
     // clauses 8.4.4.2.1 and 8.4.4.2.2.
     mtd gatherReference(reference: *IntraReference, x, y, xLuma, yLuma: s32, size, component, bitDepth: u32)
     {
-        let pps   = unwrap .activePps
-        let total = size * 2
-        let scale = component == 0 ? 1_s32 : 2_s32
+        let sps    = unwrap .activeSps
+        let pps    = unwrap .activePps
+        let frame  = unwrap .current
+        let total  = size * 2
+        let scaleX = component == 0 ? 1_s32 : 2_s32
+        let scaleY = component == 0 ? 1_s32 : cast(s32, sps.subHeightC)
 
         reference.size  = size
         reference.count = total * 2 + 1
 
         // Availability is uniform inside a four-sample luma block, so it is answered once per
         // group rather than once per sample.
-        let step = component == 0 ? 4_u32 : 2_u32
+        let stepX  = component == 0 ? 4_u32 : 2_u32
+        let stepY  = scaleY == 1 ? 4_u32 : 2_u32
+        let stride = component == 0 ? frame.strideLuma : frame.strideChroma
 
         // The corner.
         let cornerAvailable = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma - 1, pps.constrainedIntraPred)
@@ -463,22 +468,20 @@ impl Decoder
         }
 
         // The left column, downward.
+        let left = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
         var offset = 0_u32
         while offset < total
         {
-            let sampleY   = y + cast(s32, offset)
-            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma + cast(s32, offset) * scale, pps.constrainedIntraPred)
+            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma + cast(s32, offset) * scaleY, pps.constrainedIntraPred)
 
             // Left samples come from successive rows and land in reverse order.
-            let index = size * 2 - offset - step
-            if component == 0
+            let index = size * 2 - offset - stepY
+            if stepY == 4
             {
                 cast([*] u32, &reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
                 if available
                 {
-                    let frame   = unwrap .current
-                    let samples = unwrap frame.lumaAt(x - 1, sampleY)
-                    let stride  = frame.strideLuma
+                    let samples = left + cast(u64, offset) * stride
                     let values  = (cast(u64, samples[0]) << 48) | (cast(u64, samples[stride]) << 32) |
                                   (cast(u64, samples[2 * stride]) << 16) | cast(u64, samples[3 * stride])
                     cast([*] u64, &reference.samples[index])[0] = values
@@ -489,22 +492,21 @@ impl Decoder
                 cast([*] u16, &reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
                 if available
                 {
-                    let frame   = unwrap .current
-                    let samples = frame.chromaAtMutable(component - 1, x - 1, sampleY)
-                    let values  = (cast(u32, samples[0]) << 16) | cast(u32, samples[frame.strideChroma])
+                    let samples = left + cast(u64, offset) * stride
+                    let values  = (cast(u32, samples[0]) << 16) | cast(u32, samples[stride])
                     cast([*] u32, &reference.samples[index])[0] = values
                 }
             }
 
-            offset += step
+            offset += stepY
         }
 
         // The top row, rightward.
+        let top = component == 0 ? unwrap frame.lumaAt(x, y - 1) : frame.chromaAtMutable(component - 1, x, y - 1)
         offset = 0
         while offset < total
         {
-            let sampleX   = x + cast(s32, offset)
-            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma + cast(s32, offset) * scale, yLuma - 1, pps.constrainedIntraPred)
+            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma + cast(s32, offset) * scaleX, yLuma - 1, pps.constrainedIntraPred)
 
             // Both supported group sizes divide the reference length. Adjacent
             // top samples are contiguous in the padded plane and reference array.
@@ -514,9 +516,7 @@ impl Decoder
                 cast([*] u32, &reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
                 if available
                 {
-                    let frame   = unwrap .current
-                    let samples = unwrap frame.lumaAt(sampleX, y - 1)
-                    cast([*] u64, &reference.samples[index])[0] = cast(const [*] u64, samples)[0]
+                    cast([*] u64, &reference.samples[index])[0] = cast(const [*] u64, top + offset)[0]
                 }
             }
             else
@@ -524,13 +524,11 @@ impl Decoder
                 cast([*] u16, &reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
                 if available
                 {
-                    let frame   = unwrap .current
-                    let samples = frame.chromaAtMutable(component - 1, sampleX, y - 1)
-                    cast([*] u32, &reference.samples[index])[0] = cast(const [*] u32, samples)[0]
+                    cast([*] u32, &reference.samples[index])[0] = cast(const [*] u32, top + offset)[0]
                 }
             }
 
-            offset += step
+            offset += stepX
         }
 
         .substituteReference(reference, bitDepth)

@@ -110,20 +110,20 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Done when: the same benchmarks show a repeatable reduction and all reference planes
   remain exact, including motion vectors outside the visible picture.
 
-### std.video.009 — H.265 range-extension chroma formats are not decoded
+### std.video.009 — Extend H.265 beyond intra 4:2:2 still pictures
 
-- Evidence: `decode/hevc/sets.swg` rejects `chroma_format_idc` values other than 1, unequal luma
-  and chroma bit depths, and depths above 10. The syntax supplies a minimum of 8; the conformance
-  corpus covers Main/Main10 at 8 and 10 bits. The reader accepts some range-extension flags, but
-  rejects extended precision, explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment,
-  cross-component prediction and per-unit chroma offsets. PCM, multilayer, 3D and screen-content
-  tools are also refused. Current conformance coverage does not establish range-profile support.
-  A Sony A7 IV HIF uses 10-bit 4:2:2 for its 7008 × 4672 primary picture. Swag Scope can
-  show the file's embedded 160 × 120 JPEG preview. [Sony sample](https://github.com/drewnoakes/metadata-extractor-images/tree/7b56b649039c57903bcd5cbe9846ab81eb518ec4/heif)
-- Next: choose a bounded range-extension profile for 4:2:2/4:4:4 input and implement its sample
-  geometry and reconstruction rules. Keep unsupported extension families explicitly rejected.
-- Done when: redistributable conformance fixtures for the chosen profile match reference
-  planes, malformed inputs remain bounded, and the documented limits name every unsupported tool.
+- Evidence: the HEIF path accepts independently coded 4:2:2 HEVC pictures. Swag Scope
+  displays all 7008 × 4672 pixels of the Sony A7 IV HIF. The six tile planes match FFmpeg
+  exactly at 10 bits. Median Linux Release RGB8 decode takes 1,211 ms CPU for Swag and
+  1,995 ms for libheif 1.23.2 with libde265 1.1.3, using one pinned core and bilinear chroma
+  interpolation. [Sony sample](https://github.com/drewnoakes/metadata-extractor-images/tree/7b56b649039c57903bcd5cbe9846ab81eb518ec4/heif)
+  Movie readers still select the 4:2:0 profile. The decoder rejects unequal depths, depths
+  above 10, 4:4:4, and additional range-extension tools such as explicit RDPCM, persistent
+  Rice adaptation, CABAC bypass alignment, cross-component prediction and per-unit chroma offsets.
+- Next: qualify separately coded and predicted 4:2:2 video, including motion compensation and
+  streaming output. Select a conformance profile before adding 4:4:4 and additional tools.
+- Done when: redistributable fixtures match reference planes across the newly supported profiles
+  and malformed input stays within the configured limits.
 - Related: std.video.005
 
 ### std.video.012 — 4:2:2 is the chroma format H.264 still refuses

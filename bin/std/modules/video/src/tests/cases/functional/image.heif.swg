@@ -66,6 +66,16 @@ func referenceImage(name: string)->Image
     }
 }
 
+// Four full-height chroma tiles cross both grid boundaries and clip the right and bottom edges.
+#test
+{
+    Heif.registerImageDecoder()
+    let path = videoFixturePath("edited-hevc-422-grid.hif")
+    let image = expect Image.load(path)
+    Swag.require(image.width == 248 and image.height == 156 and image.pixelFormat == .RGB8)
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0xFCD8DF19_u32)
+}
+
 #test
 {
     Heif.registerImageDecoder()

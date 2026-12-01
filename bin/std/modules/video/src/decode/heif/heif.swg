@@ -1,5 +1,5 @@
 //! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
-//! Supported: A primary HEVC item or grid, JPEG and HEVC thumbnails, and item rotation and mirroring.
+//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, embedded thumbnails, rotation, and mirroring.
 //! Not supported: Alpha auxiliary images, clean aperture, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
@@ -15,7 +15,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
-// The decoder reads a primary HEVC Main or Main 10 image or grid and returns upright RGB8 pixels.
+// The decoder reads HEVC Main, Main 10, and supported intra 4:2:2 images and grids as upright RGB8 pixels.
 // Call during startup, before using the shared image registry from worker threads. Registration
 // is idempotent. Files are selected by `.heic`, `.heif`, or `.hif`.
 public func registerImageDecoder()
@@ -448,16 +448,18 @@ impl Container
 
         let first = try .requireItem(item.tiles[0])
         let tile  = try .imageLayout(first)
+        let configuration = tile.configuration
+        let fullHeightChroma = configuration.count >= 23 and (configuration[16] & 3) == 2
         let fullWidth  = cast(u64, tile.width) * cast(u64, columns)
         let fullHeight = cast(u64, tile.height) * cast(u64, rows)
         if width > fullWidth or height > fullHeight or width <= fullWidth - cast(u64, tile.width) or
            height <= fullHeight - cast(u64, tile.height) or (columns > 1 and (tile.width & 1) != 0) or
-           (rows > 1 and (tile.height & 1) != 0)
+           (rows > 1 and not fullHeightChroma and (tile.height & 1) != 0)
         {
             fail InvalidFormatError{"HEIF grid has inconsistent tile dimensions"}
         }
 
-        picture.resize(layout.width, layout.height)
+        picture.resize(layout.width, layout.height, fullHeightChroma: fullHeightChroma)
         let tileCount = item.tiles.count
         let laneBytes = cast(u64, tile.width) * cast(u64, tile.height) * 8
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
@@ -520,6 +522,11 @@ impl GridDecode
             }
 
             try decoder.decode(.container, item, &properties, .options, &planes)
+            if planes.fullHeightChroma != .picture.fullHeightChroma
+            {
+                fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
+            }
+
             let color = TileColor{planes.studioRange, planes.matrix}
             if index == lane
             {
@@ -563,7 +570,7 @@ private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
 {
     return configuration.count >= 23 and
            configuration[0] == 1 and
-           (configuration[16] & 3) == 1 and
+           ((configuration[16] & 3) == 1 or (configuration[16] & 3) == 2) and
            (configuration[17] & 7) <= 2 and
            (configuration[17] & 7) == (configuration[18] & 7)
 }
@@ -583,8 +590,11 @@ private func copyTile(target, source: *PlanarFrame, left, top: s32)
     let width  = Math.min(source.width, target.width - left)
     let height = Math.min(source.height, target.height - top)
     copyPlane(target.luma.storage(), source.luma.storage(), target.strideLuma, source.strideLuma, left, top, width, height)
-    copyPlane(target.chromaB.storage(), source.chromaB.storage(), target.strideChroma, source.strideChroma, left / 2, top / 2, (width + 1) / 2, (height + 1) / 2)
-    copyPlane(target.chromaR.storage(), source.chromaR.storage(), target.strideChroma, source.strideChroma, left / 2, top / 2, (width + 1) / 2, (height + 1) / 2)
+    let chromaTop    = source.fullHeightChroma ? top : top / 2
+    let chromaHeight = source.fullHeightChroma ? height : (height + 1) / 2
+    let chromaWidth  = (width + 1) / 2
+    copyPlane(target.chromaB.storage(), source.chromaB.storage(), target.strideChroma, source.strideChroma, left / 2, chromaTop, chromaWidth, chromaHeight)
+    copyPlane(target.chromaR.storage(), source.chromaR.storage(), target.strideChroma, source.strideChroma, left / 2, chromaTop, chromaWidth, chromaHeight)
 }
 
 private func copyPlane(target, source: [*] u8, targetStride, sourceStride: u32, left, top, width, height: s32)
@@ -621,6 +631,7 @@ impl ItemDecoder
 
         let bytes = try container.itemBytes(item, &.storage)
         .decoder.reset()
+        .decoder.allowIntra422 = true
         if .configuration.buffer != layout.configuration.buffer or item.kind == Hev1Id
         {
             for &sequence in .decoder.sps

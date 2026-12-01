@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
+//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns coding tree and coding unit syntax, prediction units, and the residual quadtree.
 //
 #global namespace Hevc
@@ -12,6 +12,10 @@ using Core, Core.Errors
 // the diagonal it falls back to when the chosen one is already the luma mode.
 const ChromaModeCandidates: [4] u8 = [IntraPlanar, 26, 10, IntraDc]
 const IntraAngular34 = 34_u8
+
+// Chroma directional mode remapping for the rectangular 4:2:2 sampling grid, Table 8-2.
+private const ChromaMode422: [35] u8 = [0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20,
+                                21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31]
 
 impl Decoder
 {
@@ -251,7 +255,12 @@ impl Decoder
         }
 
         let maxDepth = sps.maxTrafoDepthIntra + (split ? 1_u32 : 0_u32)
-        try .transformTree(x0, y0, x0, y0, log2CbSize, 0, 0, parentCbfCb: false, parentCbfCr: false, maxTrafoDepth: maxDepth, isIntra: true, intraSplit: split, bypass: bypass, partMode: partMode, chromaMode: chromaMode)
+        if sps.chromaFormatIdc == 2
+        {
+            chromaMode = ChromaMode422[chromaMode]
+        }
+
+        try .transformTree(x0, y0, x0, y0, log2CbSize, 0, 0, parentCbfCb: 0, parentCbfCr: 0, maxTrafoDepth: maxDepth, isIntra: true, intraSplit: split, bypass: bypass, partMode: partMode, chromaMode: chromaMode)
         .finishCodingUnit(x0, y0, nCbS)
     }
 
@@ -403,7 +412,7 @@ impl Decoder
             // the forced first split of clause 7.4.9.8 is an inferred flag, not an extra depth.
             // Granting it a depth here makes the tree read a `split_transform_flag` the encoder
             // never wrote, and every bin after it is then read against the wrong syntax.
-            try .transformTree(x0, y0, x0, y0, log2CbSize, 0, 0, parentCbfCb: false, parentCbfCr: false, maxTrafoDepth: sps.maxTrafoDepthInter, isIntra: false, intraSplit: false, bypass: bypass, partMode: partMode, chromaMode: IntraDc)
+            try .transformTree(x0, y0, x0, y0, log2CbSize, 0, 0, parentCbfCb: 0, parentCbfCr: 0, maxTrafoDepth: sps.maxTrafoDepthInter, isIntra: false, intraSplit: false, bypass: bypass, partMode: partMode, chromaMode: IntraDc)
         }
 
         .finishCodingUnit(x0, y0, nCbS)
@@ -670,7 +679,7 @@ impl Decoder
     }
 
     // Walks the residual quadtree of one coding unit, clause 7.3.8.8.
-    mtd transformTree(x0, y0, xBase, yBase: s32, log2TrafoSize, trafoDepth, blkIdx: u32, parentCbfCb, parentCbfCr: bool, maxTrafoDepth: u32, isIntra, intraSplit, bypass: bool, partMode: u32, chromaMode: u8) fail
+    mtd transformTree(x0, y0, xBase, yBase: s32, log2TrafoSize, trafoDepth, blkIdx: u32, parentCbfCb, parentCbfCr: u32, maxTrafoDepth: u32, isIntra, intraSplit, bypass: bool, partMode: u32, chromaMode: u8) fail
     {
         let sps = unwrap .activeSps
 
@@ -690,21 +699,23 @@ impl Decoder
             split = log2TrafoSize > sps.maxTbLog2Size or (intraSplit and not trafoDepth) or interSplit
         }
 
-        // The chroma coded-block flags of a block that still covers a chroma block of its own.
+        // A 4:2:2 transform unit has one square chroma block per vertical half. At the
+        // smallest parent size its four 4x4 luma children share this same pair of flags.
         var cbfCb = parentCbfCb
         var cbfCr = parentCbfCr
         if log2TrafoSize > 2
         {
-            cbfCb = false
-            cbfCr = false
+            let chromaPair = sps.chromaFormatIdc == 2 and (not split or log2TrafoSize == 3)
+            cbfCb = 0
+            cbfCr = 0
             if not trafoDepth or parentCbfCb
             {
-                cbfCb = .cabac.decision(CtxCbfChroma + trafoDepth) != 0
+                cbfCb = .readChromaCbf(trafoDepth, chromaPair)
             }
 
             if not trafoDepth or parentCbfCr
             {
-                cbfCr = .cabac.decision(CtxCbfChroma + trafoDepth) != 0
+                cbfCr = .readChromaCbf(trafoDepth, chromaPair)
             }
         }
 
@@ -724,22 +735,29 @@ impl Decoder
             cbfLuma = .cabac.decision(CtxCbfLuma + (trafoDepth == 0 ? 1_u32 : 0_u32)) != 0
         }
 
-        try .transformUnit(x0, y0, xBase, yBase, log2TrafoSize, trafoDepth, blkIdx, cbfLuma, cbfCb, cbfCr, isIntra, bypass, chromaMode)
+        try .transformUnit(x0, y0, xBase, yBase, log2TrafoSize, blkIdx, cbfLuma, cbfCb, cbfCr, isIntra, bypass, chromaMode)
+    }
+
+    #[Swag.Inline]
+    private mtd readChromaCbf(depth: u32, pair: bool)->u32
+    {
+        let context = CtxCbfChroma + depth
+        let first = .cabac.decision(context)
+        return pair ? first | (.cabac.decision(context) << 1) : first
     }
 
     // Decodes one transform unit and reconstructs its samples, clause 7.3.8.10.
-    mtd transformUnit(x0, y0, xBase, yBase: s32, log2TrafoSize, _, blkIdx: u32, cbfLuma, cbfCb, cbfCr, isIntra, bypass: bool, chromaMode: u8) fail
+    mtd transformUnit(x0, y0, xBase, yBase: s32, log2TrafoSize, blkIdx: u32, cbfLuma: bool, cbfCb, cbfCr: u32, isIntra, bypass: bool, chromaMode: u8) fail
     {
         let sps  = unwrap .activeSps
         let pps  = unwrap .activePps
         let size = 1_s32 << log2TrafoSize
 
-        // A 4x4 luma block shares one chroma block with its three siblings, so the chroma of the
-        // group is decoded once, with the last of them.
+        // The 4x4 luma siblings share their parent's chroma, decoded with the last sibling.
         let smallest       = log2TrafoSize == 2
         let log2ChromaSize = smallest ? 2_u32 : log2TrafoSize - 1
         let xChroma        = smallest ? xBase : x0
-        let yChroma        = smallest ? yBase : y0
+        let chromaTop      = smallest ? yBase : y0
         let hasChroma      = not smallest or blkIdx == 3
 
         if cbfLuma or cbfCb or cbfCr
@@ -795,40 +813,48 @@ impl Decoder
 
         // Chroma, in its own sample grid.
         let chromaSize = 1_s32 << log2ChromaSize
+        let chroma422  = sps.chromaFormatIdc == 2
+        let subBlocks  = chroma422 ? 2_u32 : 1_u32
         for component in 1 to 2_u32
         {
-            let coded = component == 1 ? cbfCb : cbfCr
-            var chroma: TransformBlock
-            chroma.x         = xChroma
-            chroma.y         = yChroma
-            chroma.size      = cast(u32, chromaSize)
-            chroma.log2Size  = log2ChromaSize
-            chroma.component = component
-            chroma.isIntra   = isIntra
-            chroma.bypass    = bypass
-            chroma.qp        = .chromaQp(component) + sps.qpBdOffsetC
+            let flags = component == 1 ? cbfCb : cbfCr
+            for index in subBlocks
+            {
+                let coded = (flags & (1_u32 << index)) != 0
+                let yChroma = chromaTop + cast(s32, index) * chromaSize
+                var chroma: TransformBlock
+                chroma.x         = xChroma
+                chroma.y         = yChroma
+                chroma.size      = cast(u32, chromaSize)
+                chroma.log2Size  = log2ChromaSize
+                chroma.component = component
+                chroma.isIntra   = isIntra
+                chroma.bypass    = bypass
+                chroma.qp        = .chromaQp(component) + sps.qpBdOffsetC
 
-            if isIntra
-            {
-                .intraPredict(xChroma / 2, yChroma / 2, xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode))
-            }
+                if isIntra
+                {
+                    let sampleY = chroma422 ? yChroma : yChroma / 2
+                    .intraPredict(xChroma / 2, sampleY, xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode))
+                }
 
-            if coded
-            {
-                let read = try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
-                chroma.transformSkip = read.transformSkip
-                chroma.lastX         = read.lastX
-                chroma.lastY         = read.lastY
-                .reconstructResidual(&chroma)
-            }
+                if coded
+                {
+                    let read = try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
+                    chroma.transformSkip = read.transformSkip
+                    chroma.lastX         = read.lastX
+                    chroma.lastY         = read.lastY
+                    .reconstructResidual(&chroma)
+                }
 
-            if isIntra
-            {
-                .addResidual(&chroma, coded)
-            }
-            else if coded
-            {
-                .addResidualInPlace(&chroma)
+                if isIntra
+                {
+                    .addResidual(&chroma, coded)
+                }
+                else if coded
+                {
+                    .addResidualInPlace(&chroma)
+                }
             }
         }
     }

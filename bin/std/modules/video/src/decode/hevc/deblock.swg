@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
+//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative in-loop edge filtering.
 //
 #global namespace Hevc
@@ -266,7 +266,7 @@ impl Decoder
             }
             else
             {
-                if (y & 15) == 0
+                if (cast(u32, y) & (8 * sps.subHeightC - 1)) == 0
                 {
                     .filterChromaEdgeHorizontal(x, y, qpP, qpQ, 1, slice)
                     .filterChromaEdgeHorizontal(x, y, qpP, qpQ, 2, slice)
@@ -593,7 +593,7 @@ impl Decoder
         return Math.abs(p0 - q0) < ((5 * tc + 1) >> 1)
     }
 
-    // Filters the two rows of one vertical chroma edge, clause 8.7.2.5.5.
+    // Filters the rows of one vertical chroma edge, clause 8.7.2.5.5.
     private mtd filterChromaEdgeVertical(x, y: s32, qpP, qpQ: s32, component: u32, slice: const *SliceDeblock)
     {
         if slice.disabled
@@ -620,6 +620,10 @@ impl Decoder
 
         let origin = plane + cast(u64, (cy + cast(s32, FramePadding))) * frame.strideChroma + cast(u64, (cx + cast(s32, FramePadding)))
         filterChromaVerticalPair(origin, stride, tc, maximum)
+        if sps.subHeightC == 1
+        {
+            filterChromaVerticalPair(origin + 2 * frame.strideChroma, stride, tc, maximum)
+        }
     }
 
     // Filters the two contiguous lines of one horizontal chroma segment.

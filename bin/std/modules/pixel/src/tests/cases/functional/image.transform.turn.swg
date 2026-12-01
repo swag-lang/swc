@@ -37,3 +37,37 @@ using Swag, Core
     assertPixel(t270, 0, 0, Color.fromArgb(63_u8, 60_u8, 61_u8, 62_u8))
     assertPixel(t270, 1, 0, Color.fromArgb(33_u8, 30_u8, 31_u8, 32_u8))
 }
+
+// Cover narrow packed rows, partial tiles and a source large enough for row-band workers.
+#test
+{
+    const Sizes = [[7, 9], [9, 7], [73, 67], [2049, 1537]]
+    for size in Sizes
+    {
+        for format in [PixelFormat.BGR8, PixelFormat.RGBA8]
+        {
+            var source = Image.create(size[0], size[1], format)
+            let bytes  = source.pixels.toSlice()
+            for index in bytes.count
+            {
+                bytes[index] = cast(u8, (index ^ (index >> 8) ^ (index >> 13)) & 255)
+            }
+
+            var clockwise = source
+            clockwise.rotate(.Clockwise90)
+            let counterclockwise = source.rotated(.Clockwise270)
+            assertImage(clockwise, source.height, source.width, format)
+            assertImage(counterclockwise, source.height, source.width, format)
+
+            for y in source.height
+            {
+                for x in source.width
+                {
+                    let color = source.pixelColor(x, y)
+                    Swag.require(clockwise.pixelColor(source.height - 1 - y, x) == color)
+                    Swag.require(counterclockwise.pixelColor(y, source.width - 1 - x) == color)
+                }
+            }
+        }
+    }
+}

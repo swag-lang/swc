@@ -3,6 +3,11 @@
 
 using Core, Pixel, Gui
 
+#init
+{
+    Video.Heif.registerImageDecoder()
+}
+
 // Describes the picture viewer to the host.
 //
 // It offers itself for SVG and SVGZ, and uses the imaging module's registry to pick up
@@ -101,13 +106,13 @@ struct ViewerContent
     information: MediaInfoData
 }
 
-private struct RawPreviewReadyEvent
+private struct EarlyPictureReadyEvent
 {
     using base: Event
     image: Image
 }
 
-impl IEvent for RawPreviewReadyEvent {}
+impl IEvent for EarlyPictureReadyEvent {}
 
 // Decodes only one indexed image on a worker and bounds the largest temporary pixel buffer.
 private func loadItemThumbnail(fileName: string, index: u32)->Image fail
@@ -185,6 +190,13 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
             var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
             image = #move preview.image
             image.orient(preview.orientation, keepWorkingBuffer: false)
+        }
+        else if Video.Heif.matchesFileName(fileName)
+        {
+            catch { image = try Video.Heif.loadThumbnail(fileName, preferredSide: side) }
+            {
+                image = try loadViewerImage(fileName)
+            }
         }
         else
         {
@@ -272,12 +284,11 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     }
     else
     {
-        let raw  = Raw.matchesFileName(fileName)
-        let jpeg = Jpg.matchesFileName(fileName)
+        let raw   = Raw.matchesFileName(fileName)
+        let still = Jpg.matchesFileName(fileName) or Video.Heif.matchesFileName(fileName)
         var originalMetadata: Array!{ImageMetadata}
 
-        // A RAW preview and a JPEG each have one still frame. Decode straight into the
-        // picture the view will own, without making a movie or copying its current frame.
+        // RAW previews, JPEG and HEIF stills decode straight into the picture the view will own.
         if raw
         {
             var preview = try Raw.loadPreviewWithProgress(fileName, progress)
@@ -303,7 +314,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
             }
             result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))
         }
-        else if jpeg
+        else if still
         {
             result.image = try Image.load(fileName)
             let orientation = Exif.orientationOf(result.image.metadata.toSlice())
@@ -358,7 +369,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
 
         var metadata = result.movie.frame.metadata.toSlice()
-        if raw or jpeg
+        if raw or still
         {
             metadata = originalMetadata.isEmpty() ? result.image.metadata.toSlice() : originalMetadata.toSlice()
         }
@@ -1405,7 +1416,8 @@ private impl Panel
 {
     mtd startContentLoad(fileName: string)
     {
-        if not Raw.matchesFileName(fileName)
+        let raw = Raw.matchesFileName(fileName)
+        if not raw and not Video.Heif.matchesFileName(fileName)
         {
             .load.start(fileName, &loadViewerContent, me)
             return
@@ -1415,7 +1427,7 @@ private impl Panel
         let app  = .app()
         .hookOnEvent = func|view|(_, event)->bool
         {
-            if event is RawPreviewReadyEvent as ready
+            if event is EarlyPictureReadyEvent as ready
             {
                 if view.load.isPending() and not view.load.retiring
                 {
@@ -1430,7 +1442,7 @@ private impl Panel
         }
 
         .load.fileName = fileName
-        .load.start(func|view, app|()->ViewerContent fail
+        .load.start(func|view, app, raw|()->ViewerContent fail
         {
             let publish = func|view, app|(image: *Image, orientation: u32)
             {
@@ -1440,7 +1452,7 @@ private impl Panel
                 }
 
                 image.orient(orientation, keepWorkingBuffer: false)
-                let event = Event.create!{RawPreviewReadyEvent}()
+                let event = Event.create!{EarlyPictureReadyEvent}()
                 event.target = &view.wnd
                 event.image  = #move image[]
                 app.postEvent(event)
@@ -1448,7 +1460,21 @@ private impl Panel
 
             let name = view.load.fileName.toString()
             var image: Image
-            catch { image = try loadEarlyRawPreview(name) } { image = {} }
+            catch
+            {
+                if raw
+                {
+                    image = try loadEarlyRawPreview(name)
+                }
+                else
+                {
+                    image = try Video.Heif.loadThumbnail(name, {decodeMetadata: false}, preferredSide: 640)
+                }
+            }
+            {
+                image = {}
+            }
+
             if Swag.isCancelled()
             {
                 return {}
@@ -1459,7 +1485,12 @@ private impl Panel
                 publish(&image, 1)
             }
 
-            return try loadViewerContentWithProgress(name, {minFullPixels: 4_000_000, onReady: publish})
+            if raw
+            {
+                return try loadViewerContentWithProgress(name, {minFullPixels: 4_000_000, onReady: publish})
+            }
+
+            return try loadViewerContent(name)
         },
                     me)
     }

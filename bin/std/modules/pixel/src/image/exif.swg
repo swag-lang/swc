@@ -173,8 +173,10 @@ func orientationOf(metadata: const [..] ImageMetadata)->u32
 }
 
 // Resets an inline EXIF Orientation field after the corresponding pixels are made upright.
-// Unknown records and every other EXIF byte are preserved.
-internal func resetOrientation(metadata: *Array!{ImageMetadata})
+//
+// Pass the metadata of a raster already made upright by its container or pixel transform.
+// Unknown records and all other EXIF fields are preserved.
+func resetOrientation(metadata: *Array!{ImageMetadata})
 {
     for recordIndex in metadata[].count
     {

@@ -102,6 +102,7 @@ struct Decoder
     wppState:       CabacState
     dependentState: CabacState
 
+    allowWavefrontWorkers = true
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  [*] Decoder?
     wavefrontEvents:   [*] Sync.Event?

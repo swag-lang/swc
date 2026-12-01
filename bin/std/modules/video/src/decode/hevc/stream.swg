@@ -8,6 +8,58 @@
 
 using Core, Core.Errors, Pixel
 
+// Reads the parameter sets a container carries beside the stream, ISO/IEC 14496-15.
+func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameterSetsOnly = false)->u32 fail
+{
+    if config.count < 23
+    {
+        fail InvalidFormatError{"H.265 decoder configuration is truncated"}
+    }
+
+    if config[0] != 1
+    {
+        fail UnsupportedFormatError{"H.265 decoder configuration uses an unknown version"}
+    }
+
+    let arrays = cast(u32, config[22])
+
+    var offset = 23_u64
+    for arrays
+    {
+        if offset + 3 > config.count
+        {
+            fail InvalidFormatError{"H.265 decoder configuration is truncated"}
+        }
+
+        let count = (cast(u32, config[offset + 1]) << 8) | cast(u32, config[offset + 2])
+        offset += 3
+
+        for count
+        {
+            if offset + 2 > config.count
+            {
+                fail InvalidFormatError{"H.265 decoder configuration is truncated"}
+            }
+
+            let length = (cast(u64, config[offset]) << 8) | cast(u64, config[offset + 1])
+            offset += 2
+            if offset + length > config.count
+            {
+                fail InvalidFormatError{"H.265 decoder configuration is truncated"}
+            }
+
+            if parameterSetsOnly and length and ((config[offset] >> 1) & 0x3F) < NalVps
+            {
+                fail InvalidFormatError{"H.265 decoder configuration contains picture data"}
+            }
+
+            discard try decoder.readNalUnit(config[offset until offset + length])
+            offset += length
+        }
+    }
+    return cast(u32, (config[21] & 3)) + 1
+}
+
 // How far a stream may reorder before the reader gives up on it.
 //
 // The format allows sixteen pictures in the buffer, and a picture waiting for display holds one;
@@ -181,7 +233,7 @@ impl HevcStream
         }
         else
         {
-            try .readConfigurationArrays(decoder)
+            .lengthSize = try readConfigurationArrays(decoder, .config.toSlice())
         }
 
         // The geometry the reader reports comes from the sequence the sets describe.
@@ -201,54 +253,6 @@ impl HevcStream
         .height             = cast(s32, sequence.visibleHeight())
         .sampleAspectWidth  = sequence.sampleAspectWidth
         .sampleAspectHeight = sequence.sampleAspectHeight
-    }
-
-    // Reads the parameter sets a container carries beside the stream, ISO/IEC 14496-15.
-    private mtd readConfigurationArrays(decoder: *Decoder) fail
-    {
-        let config = .config.toSlice()
-        if config.count < 23
-        {
-            fail InvalidFormatError{"H.265 decoder configuration is truncated"}
-        }
-
-        if config[0] != 1
-        {
-            fail UnsupportedFormatError{"H.265 decoder configuration uses an unknown version"}
-        }
-
-        .lengthSize = cast(u32, (config[21] & 3)) + 1
-        let arrays = cast(u32, config[22])
-
-        var offset = 23_u64
-        for arrays
-        {
-            if offset + 3 > config.count
-            {
-                fail InvalidFormatError{"H.265 decoder configuration is truncated"}
-            }
-
-            let count = (cast(u32, config[offset + 1]) << 8) | cast(u32, config[offset + 2])
-            offset += 3
-
-            for count
-            {
-                if offset + 2 > config.count
-                {
-                    fail InvalidFormatError{"H.265 decoder configuration is truncated"}
-                }
-
-                let length = (cast(u64, config[offset]) << 8) | cast(u64, config[offset + 1])
-                offset += 2
-                if offset + length > config.count
-                {
-                    fail InvalidFormatError{"H.265 decoder configuration is truncated"}
-                }
-
-                discard try decoder.readNalUnit(config[offset until offset + length])
-                offset += length
-            }
-        }
     }
 
     // Builds the display order of the installed samples from their presentation times.

@@ -33,7 +33,10 @@ public struct DecodeOptions
 
 impl DecodeOptions
 {
-    mtd const checkImage(width, height: s32, format: PixelFormat) fail
+    // Rejects nonpositive dimensions and geometry beyond the configured decoded image limits.
+    //
+    // Call this before allocating pixels in an [[Pixel.IImageDecoder]].
+    public mtd const checkImage(width, height: s32, format: PixelFormat) fail
     {
         if width <= 0 or height <= 0
         {

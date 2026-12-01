@@ -1,0 +1,536 @@
+//! Format: HEIF still image item container (ISO/IEC 23008-12).
+//! Supported: A primary HEVC item or a grid of HEVC items, stored in the file or in `idat`.
+//! Role: Resolves bounded image item locations, properties, and grid references.
+//
+#global namespace Heif
+#global internal
+
+using Swag, Core, Core.Errors
+
+#[Swag.ConstExpr]
+func boxType(name: string)->u32 => Mp4.fourCc(cast(u32, name[0]), cast(u32, name[1]), cast(u32, name[2]), cast(u32, name[3]))
+
+const FileTypeId    = boxType("ftyp")
+const MetadataId    = boxType("meta")
+const PrimaryItemId = boxType("pitm")
+const ItemInfoId    = boxType("iinf")
+const ItemEntryId   = boxType("infe")
+const LocationId    = boxType("iloc")
+const ReferenceId   = boxType("iref")
+const DataId        = boxType("idat")
+const PropertiesId  = boxType("iprp")
+const PropertyIdsId = boxType("ipco")
+const AssociationsId = boxType("ipma")
+const ExtentsId     = boxType("ispe")
+const ConfigId      = boxType("hvcC")
+const RotationId    = boxType("irot")
+const MirrorId      = boxType("imir")
+const ColorId       = boxType("colr")
+const PixelInfoId   = boxType("pixi")
+const PixelAspectId = boxType("pasp")
+const GridId        = boxType("grid")
+const GridTilesId   = boxType("dimg")
+const AuxiliaryId   = boxType("auxl")
+const ThumbnailId   = boxType("thmb")
+const DescriptionId = boxType("cdsc")
+const ExifItemId    = boxType("Exif")
+const AuxTypeId     = boxType("auxC")
+const Hvc1Id        = boxType("hvc1")
+const Hev1Id        = boxType("hev1")
+
+const MaxItems      = 4096_u32
+const MaxReferences = 4096_u32
+const MaxProperties = 32767_u32
+const NclxId        = boxType("nclx")
+const IccRestrictedId = boxType("rICC")
+const IccProfileId  = boxType("prof")
+
+struct Extent
+{
+    offset: u64
+    size:   u64
+}
+
+struct Item
+{
+    kind:          u32
+    protection:    u16
+    dataReference: u16
+    construction:  u16
+    hasLocation:   bool
+    extents:       Array!{Extent}
+    associations:  Array!{u16}    // The high bit denotes an essential property.
+    tiles:         Array!{u32}
+}
+
+struct ItemReference
+{
+    from: u32
+    target: u32
+}
+
+struct Container
+{
+    bytes:      const [..] u8
+    primary:    u32
+    itemData:   Mp4.Box
+    items:      HashTable!{u32, Item}
+    properties: Array!{Mp4.Box}
+    auxiliary:  Array!{ItemReference}
+    thumbnails: Array!{ItemReference}
+    descriptions: Array!{ItemReference}
+}
+
+private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or kind == boxType("heic") or kind == boxType("heix") or kind == boxType("hevc") or kind == boxType("hevx")
+
+func openContainer(bytes: const [..] u8)->Container fail
+{
+    var result = Container{bytes: bytes}
+    var source = ByteSource.openMemory(bytes)
+    var meta: Mp4.Box
+    var matchesBrand: bool
+    while source.position() < bytes.count
+    {
+        let box = try Mp4.readBox(&source, bytes.count)
+        switch box.kind
+        {
+        case FileTypeId:
+            var reader = result.reader(box)
+            matchesBrand = isImageBrand(try reader.readBigEndian!{u32}())
+            discard try reader.readBigEndian!{u32}()    // The minor version is not a brand.
+            while reader.remainingBytes().count
+            {
+                let brand = try reader.readBigEndian!{u32}()
+                matchesBrand = matchesBrand or isImageBrand(brand)
+            }
+        case MetadataId:
+            if meta.kind
+            {
+                fail InvalidFormatError{"HEIF contains multiple metadata boxes"}
+            }
+
+            meta = box
+        }
+
+        try source.seek(box.end)
+    }
+
+    if not matchesBrand
+    {
+        fail UnsupportedFormatError{"file has no supported HEIF brand"}
+    }
+
+    if not meta.kind
+    {
+        fail InvalidFormatError{"HEIF has no image metadata"}
+    }
+
+    try result.readMetadata(meta)
+    return #move result
+}
+
+impl Container
+{
+    mtd const reader(box: Mp4.Box)->ByteStream => ByteStream.openRead(.bytes[box.data until box.end])
+
+    mtd const boxSource(box: Mp4.Box, skip: u64)->ByteSource fail
+    {
+        if skip > box.end - box.data
+        {
+            fail InvalidFormatError{"HEIF box is shorter than its header fields"}
+        }
+
+        var source = ByteSource.openMemory(.bytes)
+        try source.seek(box.data + skip)
+        return #move source
+    }
+
+    mtd const requireItem(id: u32)->const *Item fail
+    {
+        let entry = .items.tryFind(id)
+        if not entry or not entry.value.kind or not entry.value.hasLocation
+        {
+            fail InvalidFormatError{"HEIF refers to an incomplete image item"}
+        }
+
+        if entry.value.protection or entry.value.dataReference or entry.value.construction > 1
+        {
+            fail UnsupportedFormatError{"HEIF uses an unsupported image item storage method"}
+        }
+
+        return &entry.value
+    }
+
+    private mtd ensureItem(id: u32)->*Item fail
+    {
+        if not id
+        {
+            fail InvalidFormatError{"HEIF image item identifier is zero"}
+        }
+
+        if .items.count >= MaxItems
+        {
+            let entry = .items.tryFind(id)
+            if not entry
+            {
+                fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
+            }
+
+            return &entry.value
+        }
+
+        return &.items.findOrAdd(id).value
+    }
+
+    private mtd readMetadata(meta: Mp4.Box) fail
+    {
+        var reader = .reader(meta)
+        if try reader.readBigEndian!{u32}() != 0
+        {
+            fail UnsupportedFormatError{"HEIF metadata uses an unknown version"}
+        }
+
+        var source = try .boxSource(meta, 4)
+        var hasReferences: bool
+        while source.position() < meta.end
+        {
+            let box = try Mp4.readBox(&source, meta.end)
+            switch box.kind
+            {
+            case PrimaryItemId: try .readPrimaryItem(box)
+            case ItemInfoId:    try .readItemInfo(box)
+            case LocationId:    try .readLocations(box)
+            case ReferenceId:
+                if hasReferences
+                {
+                    fail InvalidFormatError{"HEIF contains multiple item reference boxes"}
+                }
+
+                try .readReferences(box)
+                hasReferences = true
+            case PropertiesId:  try .readProperties(box)
+            case DataId:
+                if .itemData.kind
+                {
+                    fail InvalidFormatError{"HEIF contains multiple item data boxes"}
+                }
+
+                .itemData = box
+            }
+
+            try source.seek(box.end)
+        }
+
+        if not .primary
+        {
+            fail InvalidFormatError{"HEIF has no primary image item"}
+        }
+    }
+
+    private mtd readPrimaryItem(box: Mp4.Box) fail
+    {
+        var stream = .reader(box)
+        let version = try readVersion(&stream, 1)
+        if .primary
+        {
+            fail InvalidFormatError{"HEIF contains multiple primary image items"}
+        }
+
+        .primary = try readItemId(&stream, version != 0)
+        if not .primary
+        {
+            fail InvalidFormatError{"HEIF primary image item identifier is zero"}
+        }
+    }
+
+    private mtd readItemInfo(box: Mp4.Box) fail
+    {
+        var stream = .reader(box)
+        let version = try readVersion(&stream, 2)
+        let count = try readItemId(&stream, version != 0)
+        if count > MaxItems
+        {
+            fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
+        }
+
+        var source = try .boxSource(box, version == 0 ? 6 : 8)
+        for count
+        {
+            let entry = try Mp4.readBox(&source, box.end)
+            if entry.kind == ItemEntryId
+            {
+                var info = .reader(entry)
+                let infoVersion = try readVersion(&info, 3)
+                if infoVersion >= 2
+                {
+                    let item = try .ensureItem(try readItemId(&info, infoVersion == 3))
+                    if item.kind
+                    {
+                        fail InvalidFormatError{"HEIF repeats an image item definition"}
+                    }
+
+                    item.protection = try info.readBigEndian!{u16}()
+                    item.kind       = try info.readBigEndian!{u32}()
+                }
+            }
+
+            try source.seek(entry.end)
+        }
+    }
+
+    private mtd readLocations(box: Mp4.Box) fail
+    {
+        var stream = .reader(box)
+        let version = try readVersion(&stream, 2)
+        let sizes = try stream.readBigEndian!{u16}()
+        let offsetSize = cast(u32, sizes >> 12)
+        let lengthSize = cast(u32, (sizes >> 8) & 15)
+        let baseSize   = cast(u32, (sizes >> 4) & 15)
+        let indexSize  = version != 0 ? cast(u32, sizes & 15) : 0_u32
+        if offsetSize > 8 or lengthSize > 8 or baseSize > 8 or indexSize > 8
+        {
+            fail UnsupportedFormatError{"HEIF item location fields exceed 64 bits"}
+        }
+
+        let count = try readItemId(&stream, version == 2)
+        var extentTotal = 0_u32
+        if count > MaxItems
+        {
+            fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
+        }
+
+        for count
+        {
+            let item = try .ensureItem(try readItemId(&stream, version == 2))
+            if item.hasLocation
+            {
+                fail InvalidFormatError{"HEIF repeats an image item location"}
+            }
+
+            item.hasLocation   = true
+            item.construction  = version != 0 ? (try stream.readBigEndian!{u16}()) & 15 : 0_u16
+            item.dataReference = try stream.readBigEndian!{u16}()
+            let base           = try readSized(&stream, baseSize)
+            let extentCount    = cast(u32, try stream.readBigEndian!{u16}())
+            extentTotal += extentCount
+            if extentTotal > MaxReferences
+            {
+                fail UnsupportedFormatError{"HEIF exceeds the item extent limit"}
+            }
+
+            for extentCount
+            {
+                discard try readSized(&stream, indexSize)
+                let offset = try readSized(&stream, offsetSize)
+                let length = try readSized(&stream, lengthSize)
+                if offset > U64.Max - base
+                {
+                    fail InvalidFormatError{"HEIF item location overflows its offset"}
+                }
+
+                item.extents.add(Extent{base + offset, length})
+            }
+        }
+    }
+
+    private mtd readReferences(box: Mp4.Box) fail
+    {
+        var stream = .reader(box)
+        let version = try readVersion(&stream, 1)
+        var source = try .boxSource(box, 4)
+        var total = 0_u32
+        while source.position() < box.end
+        {
+            let reference = try Mp4.readBox(&source, box.end)
+            try source.seek(reference.end)
+            if reference.kind != GridTilesId and reference.kind != AuxiliaryId and reference.kind != ThumbnailId and reference.kind != DescriptionId
+            {
+                continue
+            }
+
+            var entries = .reader(reference)
+            let from = try readItemId(&entries, version != 0)
+            let count = cast(u32, try entries.readBigEndian!{u16}())
+            total += count
+            if total > MaxReferences
+            {
+                fail UnsupportedFormatError{"HEIF exceeds the image reference limit"}
+            }
+
+            if reference.kind == GridTilesId
+            {
+                let item = try .ensureItem(from)
+                for count
+                {
+                    item.tiles.add(try readItemId(&entries, version != 0))
+                }
+            }
+            else
+            {
+                var list = &.descriptions
+                switch reference.kind
+                {
+                case AuxiliaryId: list = &.auxiliary
+                case ThumbnailId: list = &.thumbnails
+                }
+                for count
+                {
+                    list.add(ItemReference{from, try readItemId(&entries, version != 0)})
+                }
+            }
+        }
+    }
+
+    private mtd readProperties(box: Mp4.Box) fail
+    {
+        var source = try .boxSource(box, 0)
+        while source.position() < box.end
+        {
+            let child = try Mp4.readBox(&source, box.end)
+            if child.kind == PropertyIdsId
+            {
+                if .properties.count
+                {
+                    fail InvalidFormatError{"HEIF repeats the item property table"}
+                }
+
+                var entries = try .boxSource(child, 0)
+                while entries.position() < child.end
+                {
+                    if .properties.count == MaxProperties
+                    {
+                        fail UnsupportedFormatError{"HEIF exceeds the item property limit"}
+                    }
+
+                    let property = try Mp4.readBox(&entries, child.end)
+                    .properties.add(property)
+                    try entries.seek(property.end)
+                }
+            }
+            else if child.kind == AssociationsId
+            {
+                try .readAssociations(child)
+            }
+
+            try source.seek(child.end)
+        }
+    }
+
+    private mtd readAssociations(box: Mp4.Box) fail
+    {
+        var stream = .reader(box)
+        let header  = try stream.readBigEndian!{u32}()
+        let version = header >> 24
+        if version > 1
+        {
+            fail UnsupportedFormatError{"HEIF item property associations use an unknown version"}
+        }
+
+        let count = try stream.readBigEndian!{u32}()
+        if count > MaxItems
+        {
+            fail UnsupportedFormatError{"HEIF exceeds the item property association limit"}
+        }
+
+        let wide = (header & 1) != 0
+        for count
+        {
+            let item = try .ensureItem(try readItemId(&stream, version != 0))
+            let associationCount = try stream.readNative!{u8}()
+            if item.associations.count + cast(u64, associationCount) > 255
+            {
+                fail UnsupportedFormatError{"HEIF exceeds the per-image property limit"}
+            }
+
+            for associationCount
+            {
+                if wide
+                {
+                    item.associations.add(try stream.readBigEndian!{u16}())
+                }
+                else
+                {
+                    let entry = cast(u16, try stream.readNative!{u8}())
+                    item.associations.add((entry & 0x7F) | ((entry & 0x80) << 8))
+                }
+            }
+        }
+    }
+
+    // Borrow one extent directly or concatenate the extents of a fragmented item.
+    mtd const itemBytes(item: const *Item, storage: *Array!{u8})->const [..] u8 fail
+    {
+        if not item.extents.count
+        {
+            fail InvalidFormatError{"HEIF image item has no data extents"}
+        }
+
+        var data = .bytes
+        if item.construction == 1
+        {
+            if not .itemData.kind
+            {
+                fail InvalidFormatError{"HEIF image item requires a missing data box"}
+            }
+
+            data = .bytes[.itemData.data until .itemData.end]
+        }
+
+        storage.clear()
+        for extent in item.extents
+        {
+            if extent.offset > data.count
+            {
+                fail InvalidFormatError{"HEIF image item starts beyond its data source"}
+            }
+
+            let size = extent.size ? extent.size : data.count - extent.offset
+            if size > data.count - extent.offset or size > .bytes.count - storage.count
+            {
+                fail InvalidFormatError{"HEIF image item exceeds its data source"}
+            }
+
+            let bytes = data[extent.offset until extent.offset + size]
+            if item.extents.count == 1
+            {
+                return bytes
+            }
+
+            storage.add(bytes)
+        }
+
+        return storage.toSlice()
+    }
+}
+
+func readVersion(stream: *ByteStream, maxVersion: u32)->u32 fail
+{
+    let version = (try stream.readBigEndian!{u32}()) >> 24
+    if version > maxVersion
+    {
+        fail UnsupportedFormatError{"HEIF box uses an unknown version"}
+    }
+
+    return version
+}
+
+private func readItemId(stream: *ByteStream, wide: bool)->u32 fail
+{
+    if wide
+    {
+        return try stream.readBigEndian!{u32}()
+    }
+
+    return cast(u32, try stream.readBigEndian!{u16}())
+}
+
+func readSized(stream: *ByteStream, size: u32)->u64 fail
+{
+    var value = 0_u64
+    for size
+    {
+        value = (value << 8) | cast(u64, try stream.readNative!{u8}())
+    }
+
+    return value
+}

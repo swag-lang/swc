@@ -146,6 +146,13 @@ The built-in formats cover these streams.
   every picture. The nominal SPS VUI rate, or 25 frames per second when timing is
   absent, gives the display timeline.
 
+[[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
+to the Pixel image registry. It reads a primary HEVC Main or Main 10 picture or a grid of
+HEVC tiles, applies item rotation and mirroring, and returns RGB8. Associated ICC profiles
+and EXIF are preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC thumbnail
+without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
+alpha auxiliaries, clean-aperture cropping, and image encoding are outside its scope.
+
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252
 text are detected. The decoder keeps cue timing and readable text while leaving font, color,

@@ -349,6 +349,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     expect registry.register(testPlugin("manifest", "manifest.foo"))
     Swag.require(registry.sharesViewer("a.png", "B.JPG"))
     Swag.require(registry.sharesViewer("a.png", "leica.RWL"))
+    Swag.require(registry.sharesViewer("a.png", "sony.SR2"))
     Swag.require(not registry.sharesViewer("a.png", "b.wav"))
     Swag.require(registry.sharesViewer("x.foo", "y.FOO"))
     Swag.require(not registry.sharesViewer("x.foo", "y.bar"))
@@ -356,15 +357,15 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(registry.sharesViewer("a.png", "kodak.KDC"))
 
     var files: Array!{String}
-    for name in ["B.JPG", "manifest.foo", "y.FOO", "b.wav", "capture.IIQ", "a.png", "x.foo", "scan.DCR"]
+    for name in ["B.JPG", "manifest.foo", "y.FOO", "b.wav", "capture.IIQ", "a.png", "x.foo", "scan.DCR", "phone.HEIC"]
     {
         files.add(name)
     }
 
     let pictures = registry.filesSharingViewer("a.png", files.toSlice())
-    Swag.require(pictures.count == 4 and
+    Swag.require(pictures.count == 5 and
                  pictures[0] == "B.JPG" and pictures[1] == "capture.IIQ" and
-                 pictures[2] == "a.png" and pictures[3] == "scan.DCR")
+                 pictures[2] == "a.png" and pictures[3] == "scan.DCR" and pictures[4] == "phone.HEIC")
     let image = registry.choices("capture.IIQ")[0].pluginIndex
     Swag.require(registry.offersViewer("B.JPG", image) and not registry.offersViewer("b.wav", image))
 

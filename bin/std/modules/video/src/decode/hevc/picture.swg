@@ -337,6 +337,26 @@ impl Decoder
         return frame
     }
 
+    // Finishes a still that neither publishes reference padding nor exports collocated motion.
+    mtd finishStillPicture()->*Frame? fail
+    {
+        let frame = .current
+        if not frame
+        {
+            return null
+        }
+
+        if .ctbAddrTs != .activeSps!.sizeInCtbs
+        {
+            fail InvalidFormatError{"HEVC still picture does not decode its complete grid"}
+        }
+
+        .deblockPicture()
+        .applySampleAdaptiveOffset()
+        .current = null
+        return frame
+    }
+
     // Copies the motion of the finished picture into the grid later pictures read, clause 8.5.3.2.8.
     private mtd storeCollocatedMotion()
     {
@@ -418,6 +438,7 @@ impl Decoder
            not .header.segmentAddress and
            sps.widthInCtbs >= 2 and
            bounds.count == cast(u64, sps.heightInCtbs) + 1 and
+           .allowWavefrontWorkers and
            Swag.workerCount() > 1
         {
             try .decodeWavefrontRows(&bounds, sps)

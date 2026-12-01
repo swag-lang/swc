@@ -422,6 +422,17 @@ impl Image
         return result
     }
 
+    // Describes a packed image without allocating pixel storage.
+    //
+    // Use this to return geometry from an [[Pixel.IImageDecoder]] when pixel decoding is disabled.
+    // The function panics if the dimensions, format, or alpha mode is invalid.
+    func describe(width, height: s32, pixelFormat: PixelFormat, alphaMode = AlphaMode.Straight)->Image
+    {
+        var result: #returntype
+        result.init(width, height, pixelFormat, alphaMode)
+        return result
+    }
+
     // Releases temporary working storage when the image leaves scope.
     mtd opDrop()
     {

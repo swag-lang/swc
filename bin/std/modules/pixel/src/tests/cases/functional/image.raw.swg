@@ -73,7 +73,7 @@ func requireSameRawPixels(preview, reference: Image)
 
 #test
 {
-    for name in ["camera.Cr2", "camera.NeF", "camera.NrW", "camera.ArW", "camera.SrF", "camera.DnG"]
+    for name in ["camera.Cr2", "camera.NeF", "camera.NrW", "camera.ArW", "camera.SrF", "camera.Sr2", "camera.DnG"]
     {
         Swag.require(Raw.matchesFileName(name) and Image.canLoad(name))
     }
@@ -92,6 +92,16 @@ func requireSameRawPixels(preview, reference: Image)
         expect File.writeAllBytes(fileName, raw.toSlice())
         let decoded = expect Image.decode("camera.DNG", raw.toSlice())
         requireSameRawPixels(decoded, main)
+
+        // Sony SR2 stores the same TIFF-declared JPEG ranges with a Sony Make field.
+        const SonyMake: [5] u8 = ['S', 'O', 'N', 'Y', 0]
+        var sony = rawPreviewFixture(large.toSlice(), small.toSlice(), littleEndian)
+        const MakeOffset = 180_u32
+        const SonyRoot: [3][4] u32 = [[271, 2, SonyMake.count, MakeOffset], [274, 3, 1, 6], [330, 13, 1, 64]]
+        rawPutDirectory(sony.toSlice(), 8, SonyRoot, 112, littleEndian)
+        Memory.copy(sony.storage() + MakeOffset, SonyMake.buffer, SonyMake.count)
+        requireSameRawPixels(expect Image.decode("camera.SR2", sony.toSlice()), main)
+
         let full = expect Raw.loadPreview(fileName)
         requireSameRawPixels(full.image, main)
         Swag.require(full.orientation == 6 and full.encodedBytes == large.count)

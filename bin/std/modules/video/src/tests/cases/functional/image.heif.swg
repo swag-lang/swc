@@ -1,0 +1,95 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag, Core, Core.Errors, Pixel
+
+const OrientedPicture = "edited-hevc-main10-orient.heic"
+const GridPicture     = "edited-hevc-grid.hif"
+
+func referenceImage(name: string)->Image
+{
+    var reader = expect Reader.open(videoFixturePath(name), pictureOnly: true)
+    var image: Image
+    expect reader.decodeFrameInto(&image, 0)
+    return #move image
+}
+
+#test
+{
+    Heif.registerImageDecoder()
+    Heif.registerImageDecoder()
+    Swag.require(Heif.matchesFileName("photo.HEIC"))
+    Swag.require(Heif.matchesFileName("photo.heif"))
+    Swag.require(Heif.matchesFileName("photo.hif"))
+    Swag.require(not Heif.matchesFileName("photo.avif"))
+    var registrations = 0
+    for format in Image.decodableFormats() where format.matches("photo.heic")
+    {
+        registrations += 1
+    }
+
+    Swag.require(registrations == 1)
+
+    let path  = videoFixturePath(OrientedPicture)
+    let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
+    Swag.require(probe.width == 64 and probe.height == 96 and not probe.pixels.count)
+    let image = expect Image.load(path)
+    Swag.require(image.width == probe.width and image.height == probe.height and image.pixelFormat == .RGB8)
+    Swag.require(probe.metadata.count == 1 and image.metadata.count == 1)
+    let properties = expect Exif.decode(image.metadata[0].toSlice())
+    Swag.require(Exif.orientation(properties.toSlice()) == 1)
+    Swag.require(properties.count == 2 and properties[1].value.toString() == "Swag")
+    let noMetadata = expect Image.load(path, DecodeOptions{decodePixels: false, decodeMetadata: false})
+    Swag.require(not noMetadata.metadata.count)
+
+    var reference = referenceImage("ffmpeg-hevc-sao-boundary-main10.mp4")
+    reference.orient(8)
+    reference.orient(2)
+    Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
+}
+
+#test
+{
+    Heif.registerImageDecoder()
+    let image  = expect Image.load(videoFixturePath(GridPicture))
+    let first  = referenceImage("ffmpeg-hevc-main.mp4")
+    let second = referenceImage("ffmpeg-hevc-sao-boundary-main.mp4")
+    Swag.require(image.width == first.width * 2 - 8 and image.height == first.height - 4)
+    // Chroma interpolation may blend across the tile seam. Compare points inside each tile.
+    for x in [5, 28, 84]
+    {
+        for y in [4, 17, 47]
+        {
+            Swag.require(image.pixelColor(x, y) == first.pixelColor(x, y))
+            Swag.require(image.pixelColor(x + first.width, y) == second.pixelColor(x, y))
+        }
+    }
+}
+
+#test
+{
+    Heif.registerImageDecoder()
+    let path  = videoFixturePath(OrientedPicture)
+    let bytes = expect File.readAllBytes(path)
+    var rejected: Swag.Error
+    discard catch Image.decode(path, bytes.toSlice(), DecodeOptions{maxPixels: 100}) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    discard catch Image.decode(path, bytes.toSlice(), DecodeOptions{maxInputBytes: 16}) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    discard catch Image.decode(path, bytes.toSlice()[0 until bytes.count - 1]) as rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+}
+
+#test
+{
+    let path = videoFixturePath(OrientedPicture)
+    let thumbnail = expect Heif.loadThumbnail(path, preferredSide: 64)
+    Swag.require(thumbnail.width == 32 and thumbnail.height == 32)
+    videoAssertColor(thumbnail.pixelColor(10, 10), 0, 0, 255, tolerance: 3)
+
+    var rejected: Swag.Error
+    discard catch Heif.loadThumbnail(videoFixturePath(GridPicture)) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    discard catch Heif.loadThumbnail(path, DecodeOptions{maxPixels: 100}) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+}

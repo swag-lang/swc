@@ -671,3 +671,24 @@ The legacy-clock fixture uses `rv40-ipb.yuv`.
 | `../goldens/rv40-ipb.yuv` | 82944 | `1017f69a52657dcf75e9fc8a9d6662b87f624a28a8676a2cb045a7375f523485` |
 | `../goldens/rv40-adaptive.yuv` | 82944 | `24ca1301f039a0db96a0295c70413c70446a7ac5cf1507372efd4f96f8be59fe` |
 | `../goldens/rv40-slices.yuv` | 119808 | `99925cc1a90074afa3fc7e9616e0ba6bfa56c4429dfbc198adc577b50e9f821d` |
+
+## Repacked HEIF stills
+
+`edited-hevc-main10-orient.heic` carries the first access unit of the synthetic
+`ffmpeg-hevc-sao-boundary-main10.mp4` as one HEVC Main 10 item. Its `irot` and `imir`
+properties exercise ordered rotation and mirroring, and a linked EXIF record contains
+an Orientation field and a camera make. Its `thmb` points to a separate 32x32
+blue picture produced from `color=c=blue:s=32x32:r=1` by FFmpeg and libx265 with
+`-frames:v 1 -pix_fmt yuv420p -tag:v hvc1 -x265-params pools=none:frame-threads=1:log-level=error`.
+
+`edited-hevc-grid.hif` places the first access units of the synthetic `ffmpeg-hevc-main.mp4`
+and `ffmpeg-hevc-sao-boundary-main.mp4` side by side, clipping the last column and row of
+tiles to 184x60. Its grid descriptor is stored in `idat`. The directory uses 32-bit item
+identifiers and 16-bit property associations.
+
+Both files store the first coded item in two noncontiguous extents. The `hvcC` boxes carry
+the source streams' parameter sets instead of repeating them in `hvc1` image items.
+
+- `edited-hevc-main10-orient.heic`: 4,093 bytes, SHA-256 `fcc7074c77a4150143a63198b6f694f3d1aa8382a8dc74d5cc98d003ea91b2e3`.
+- `edited-hevc-grid.hif`: 4,762 bytes, SHA-256 `ce11b2cee2668bffeae99ab0a0f086230ada46aef6eecddbb65336d63a13bbed`.
+- License: same as this repository.

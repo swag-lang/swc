@@ -247,6 +247,7 @@ struct Sps
     temporalMvpEnabled:   bool
     strongIntraSmoothing: bool
     fullRange:            bool
+    transferCharacteristics: u8 = 2     // H.273 transfer_characteristics; 2 means unspecified.
     matrixCoefficients:   u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
     sampleAspectWidth:    u32 = 1
     sampleAspectHeight:   u32 = 1
@@ -319,6 +320,12 @@ impl Sps
 
         .width  = reader.ue()
         .height = reader.ue()
+
+        if .width > 16384 or .height > 16384
+        {
+            fail UnsupportedFormatError{"HEVC picture exceeds the supported size"}
+        }
+
         if reader.bit()
         {
             .cropLeft   = reader.ue()
@@ -500,11 +507,6 @@ impl Sps
         if .width % .minCbSize or .height % .minCbSize
         {
             fail InvalidFormatError{"HEVC picture size is not a multiple of the minimum coding block"}
-        }
-
-        if .width > 16384 or .height > 16384
-        {
-            fail UnsupportedFormatError{"HEVC picture exceeds the supported size"}
         }
 
         if .maxDecPicBuffering > 16
@@ -1094,8 +1096,8 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
         if reader.bit()
         {
             discard reader.read(8)
-            discard reader.read(8)
-            sps.matrixCoefficients = cast(u8, reader.read(8))
+            sps.transferCharacteristics = cast(u8, reader.read(8))
+            sps.matrixCoefficients       = cast(u8, reader.read(8))
         }
     }
 

@@ -89,3 +89,25 @@ func sourcePicture(name: string)->Image
     discard catch Image.decode(grid, tiles.toSlice()) as rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
+
+// Both output tiles now refer to the same coded source and apply different crop chains.
+#test
+{
+    Heif.registerImageDecoder()
+    let path = videoFixturePath(IdentityGrid)
+    var data = expect File.readAllBytes(path)
+    const Target = 0x113_u64
+    Swag.require(data[Target] == 0 and data[Target + 1] == 4)
+    data[Target + 1] = 1
+    let image = expect Image.decode(path, data.toSlice())
+    let reference = sourcePicture("ffmpeg-hevc-main.mp4")
+    Swag.require(image.width == 60 and image.height == 22)
+    for x in [3, 10, 23]
+    {
+        for y in [4, 10, 17]
+        {
+            let color = reference.pixelColor(x + 32, y + 20)
+            Swag.require(image.pixelColor(x, y) == color and image.pixelColor(x + 32, y) == color)
+        }
+    }
+}

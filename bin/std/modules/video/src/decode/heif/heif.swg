@@ -626,6 +626,7 @@ impl Container
         var tiles: Array!{GridTile}
         tiles.reserve(item.sources.count)
         var laneBytes = 0_u64
+        var sharesSource = true
         for sourceId in item.sources
         {
             let tile = try .resolveGridTile(sourceId, id, options)
@@ -635,6 +636,7 @@ impl Container
                 fail InvalidFormatError{"HEIF grid has inconsistent tile geometry or chroma"}
             }
 
+            sharesSource = sharesSource and (not tiles.count or tile.item == tiles[0].item)
             laneBytes = Math.max(laneBytes, cast(u64, tile.layout.width) * cast(u64, tile.layout.height) * 8)
             tiles.add(tile)
         }
@@ -654,7 +656,7 @@ impl Container
 
         picture.resize(layout.width, layout.height, fullHeightChroma: fullHeightChroma)
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
-        let laneCount = Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
+        let laneCount = sharesSource ? 1_u64 : Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
         var context = GridDecode{me, tiles.toSlice(), layout, picture, options, columns, tileWidth, tileHeight, laneCount}
         try parallel for |&context| lane in laneCount
         {
@@ -763,12 +765,21 @@ impl GridDecode
     {
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
+        var previous: const *Item?
+        var decoded: *Hevc.Frame?
         var index = lane
         while index < .tiles.count
         {
             try checkDecodeCancellation()
             let tile = &.tiles[index]
-            let frame = try decoder.decode(.container, tile.item, &tile.layout, .options)
+            // The decoder keeps the frame alive until another coded item replaces it.
+            if tile.item != previous
+            {
+                decoded = try decoder.decode(.container, tile.item, &tile.layout, .options)
+                previous = tile.item
+            }
+
+            let frame = unwrap decoded
             if .picture.fullHeightChroma != (frame.subHeightC == 1)
             {
                 fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}

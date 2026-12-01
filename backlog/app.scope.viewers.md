@@ -103,7 +103,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   the cropped picture after 33.2 ms in the median of three warm opens. The 300 x 300
   identity-derived item in C014 decodes in 25.0 ms against 26.8 ms for libheif 1.23.2.
   Selecting the four-source derived grid of C023 gives 101.1 ms against 110.0 ms,
-  also at one core.
+  also at one core. In a C023 derivative whose four tile crops reference the same
+  coded item, reusing that item reduces Swag wall time from 103.4 to 26.5 ms on one
+  core and from 54.3 to 19.3 ms on four, with unchanged RGB8.
   [Nokia conformance corpus](https://github.com/nokiatech/heif_conformance/tree/6ff1e33481d325296d8a787432453ef3fa91f591)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or

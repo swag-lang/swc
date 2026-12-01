@@ -462,7 +462,7 @@ private impl StripReader
 
 impl Decoder
 {
-    mtd decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0)->Image fail
+    mtd decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true)->Image fail
     {
         let base    = buffer.buffer
         let countof = buffer.count
@@ -667,7 +667,7 @@ impl Decoder
         var result: #returntype
         if not options.decodePixels
         {
-            if orientation >= 5
+            if applyOrientation and orientation >= 5
             {
                 result.init(cast(s32, height), cast(s32, width), pf, alphaMode)
             }
@@ -769,7 +769,11 @@ impl Decoder
             try strips.decodeRange(0, stripCount)
         }
 
-        result.orient(orientation)
+        if applyOrientation
+        {
+            result.orient(orientation)
+        }
+
         return result
     }
 }

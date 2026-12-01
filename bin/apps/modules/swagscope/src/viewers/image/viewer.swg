@@ -278,7 +278,8 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
             var preview = try Raw.loadPreview(fileName)
             result.image = #move preview.image
             result.image.orient(preview.orientation)
-            result.information.add(.EmbeddedPreview, Format.toString("JPEG · %", Format.byteSize(preview.encodedBytes)))
+            let encoding = preview.format == .TiffRgb ? "TIFF RGB" : "JPEG"
+            result.information.add(.EmbeddedPreview, Format.toString("% · %", encoding, Format.byteSize(preview.encodedBytes)))
             result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))
         }
         else if jpeg

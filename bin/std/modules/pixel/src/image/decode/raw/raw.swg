@@ -1,33 +1,42 @@
 //! Format: Camera RAW files.
 //! Supported: JPEG previews in CR2, CR3, NEF, ARW, RAF, PEF, ORF, RW2, and DNG containers.
 //! Supported: Nikon, Pentax, and Olympus maker notes, and Ricoh DNG private data with JPEG previews.
-//! Role: Selects a stored preview and delegates pixel decoding to JPEG.
+//! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.cr3;.nef;.arw;.raf;.pef;.orf;.rw2;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".cr2;.cr3;.nef;.arw;.raf;.pef;.orf;.rw2;.dng"}
 
-// Owns a decoded JPEG preview embedded in a camera RAW file.
+// Describes the stored image supplying a decoded camera RAW preview.
+public enum PreviewFormat
+{
+    JPEG        // Rendered JPEG with the camera's color conversion.
+    TiffRgb     // Reduced uncompressed sRGB image in a DNG TIFF directory.
+}
+
+// Owns a decoded preview embedded in a camera RAW file.
 public struct Preview
 {
     public
     {
-        image:        Image       // JPEG in its stored pixel orientation.
+        image:        Image       // Preview in its stored pixel orientation.
         orientation:  u32 = 1     // EXIF orientation from 1 to 8, where 1 is upright.
-        encodedBytes: u64         // Byte count of the selected JPEG range.
+        encodedBytes: u64         // Byte count of the selected preview's image data.
+        format:       PreviewFormat     // Encoding of the selected preview.
     }
 }
 
 // Reports whether the filename extension selects the built-in camera RAW preview decoder.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
 
-// Loads one stored JPEG preview from a supported camera RAW file.
+// Loads one stored preview from a supported camera RAW file.
 //
-// A zero `preferredSide` selects the largest preview. Otherwise selects the smallest preview
+// A zero `preferredSide` selects the largest JPEG preview, with a rendered RGB TIFF image as a
+// fallback for DNG. Otherwise selects the smallest preview
 // whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
-// are compared by pixel area. `options` bounds the container size and selected JPEG decode.
+// are compared by pixel area. `options` bounds the container size and selected image decode.
 // The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].
 // Fails with a file access error, `InvalidFormatError` for malformed data, or
 // `UnsupportedFormatError` if the container or its previews cannot be decoded.
@@ -73,20 +82,22 @@ internal struct ByteRange
     offset, length: u64
 }
 
-private struct Values
+internal struct Values
 {
     offset: u64
     size:   u32
     count:  u32
 }
 
-private struct Directory
+internal struct Directory
 {
     next: u32
     orientation, make, dngVersion, compression, photometric:  u64
     jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
     subDirectories, exifDirectory, makerNote, dngPrivateData: u64
     nikonPreviewDirectory, noteJpegOffset, noteJpegLength:    u64
+    subfileType, width, height, bitsPerSample, samplesPerPixel, rowsPerStrip: u64
+    planarConfiguration, predictor, sampleFormat, iccProfile, dngPreviewColorSpace: u64
 }
 
 private struct DirectoryVisit
@@ -107,25 +118,29 @@ internal struct Candidate
     data:        ByteRange
     jpeg:        JpegHeader
     orientation: u32
+    dngTiff:     DngTiffPreview
 }
 
-private struct Reader
+internal struct Reader
 {
     bytes:            const [..] u8
     littleEndian:     bool
     pentax:           bool
     orf:              bool
+    dng:              bool
     headerBytes:      u32 = 8
     preferredSide:    u32
     orientation:      u32
     candidate:        Candidate
+    dngPreview:       DngTiffPreview
+    invalidDngPreview: bool
     invalidJpeg:      bool
     remainingEntries: u64 = 65536
     visits:           HashTable!{u32, bool}     // Active directories are true, completed ones are false.
     stack:            Array!{DirectoryVisit}
 }
 
-private impl Reader
+internal impl Reader
 {
     mtd const read16(offset: u64)->u32 => Tiff.rd16(.bytes.buffer + offset, .littleEndian)
     mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes.buffer + offset, .littleEndian)
@@ -226,26 +241,43 @@ private impl Reader
         for index in count
         {
             let entry = entries + cast(u64, index) * 12
+            var slot: *u64?
             switch .read16(entry)
             {
-            case 3:     result.noteJpegLength = entry
-            case 4:     result.noteJpegOffset = entry
-            case 17:    result.nikonPreviewDirectory = entry
-            case 259:   result.compression = entry
-            case 262:   result.photometric = entry
-            case 271:   result.make = entry
-            case 273:   result.stripOffsets = entry
-            case 274:   result.orientation = entry
-            case 279:   result.stripLengths = entry
-            case 324:   result.tileOffsets = entry
-            case 325:   result.tileLengths = entry
-            case 330:   result.subDirectories = entry
-            case 513:   result.jpegOffset = entry
-            case 514:   result.jpegLength = entry
-            case 34665: result.exifDirectory = entry
-            case 37500: result.makerNote = entry
-            case 50706: result.dngVersion = entry
-            case 50740: result.dngPrivateData = entry
+            case 3:     slot = &result.noteJpegLength
+            case 4:     slot = &result.noteJpegOffset
+            case 17:    slot = &result.nikonPreviewDirectory
+            case 254:   slot = &result.subfileType
+            case 256:   slot = &result.width
+            case 257:   slot = &result.height
+            case 258:   slot = &result.bitsPerSample
+            case 259:   slot = &result.compression
+            case 262:   slot = &result.photometric
+            case 271:   slot = &result.make
+            case 273:   slot = &result.stripOffsets
+            case 274:   slot = &result.orientation
+            case 277:   slot = &result.samplesPerPixel
+            case 278:   slot = &result.rowsPerStrip
+            case 279:   slot = &result.stripLengths
+            case 284:   slot = &result.planarConfiguration
+            case 317:   slot = &result.predictor
+            case 324:   slot = &result.tileOffsets
+            case 325:   slot = &result.tileLengths
+            case 330:   slot = &result.subDirectories
+            case 339:   slot = &result.sampleFormat
+            case 513:   slot = &result.jpegOffset
+            case 514:   slot = &result.jpegLength
+            case 34665: slot = &result.exifDirectory
+            case 34675: slot = &result.iccProfile
+            case 37500: slot = &result.makerNote
+            case 50706: slot = &result.dngVersion
+            case 50740: slot = &result.dngPrivateData
+            case 50970: slot = &result.dngPreviewColorSpace
+            }
+
+            if slot and not slot[]
+            {
+                slot[] = entry
             }
         }
 
@@ -600,6 +632,21 @@ private impl Reader
             catch .considerRicohPreview(directory.dngPrivateData, orientation) { .invalidJpeg = true }
         }
 
+        if .dng and directory.stripOffsets and directory.stripLengths and directory.photometric
+        {
+            var rgb: DngTiffPreview
+            catch { rgb = try inspectDngTiffPreview(me, &directory, offset, orientation) }
+            {
+                .invalidDngPreview = true
+            }
+            if rgb.directory and
+               (not .dngPreview.directory or
+                betterPreview({rgb.width, rgb.height}, {.dngPreview.width, .dngPreview.height}, .preferredSide))
+            {
+                .dngPreview = rgb
+            }
+        }
+
         let exif     = try .scalar(directory.exifDirectory)
         let children = try .values(directory.subDirectories)
         if children.count > 1024
@@ -853,6 +900,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         fail UnsupportedFormatError{"TIFF container has no supported camera RAW signature"}
     }
 
+    reader.dng = not reader.orf and reader.headerBytes == 8 and root.dngVersion != 0
     reader.orientation = try reader.orientationOf(root)
     try reader.walk(first, root)
     if rawDirectory and not reader.visits.contains(rawDirectory)
@@ -861,14 +909,21 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     }
 
     var selected = reader.candidate
+    let rgb      = reader.dngPreview
+    if rgb.directory and
+       (not selected.data.length or (preferredSide and betterPreview({rgb.width, rgb.height}, selected.jpeg, preferredSide)))
+    {
+        return {orientation: rgb.orientation ? rgb.orientation : reader.orientation, dngTiff: rgb}
+    }
+
     if not selected.data.length
     {
-        if reader.invalidJpeg
+        if reader.invalidJpeg or reader.invalidDngPreview
         {
-            fail InvalidFormatError{"camera RAW declares a malformed JPEG preview"}
+            fail InvalidFormatError{"camera RAW declares a malformed embedded preview"}
         }
 
-        fail UnsupportedFormatError{"camera RAW has no supported embedded JPEG preview"}
+        fail UnsupportedFormatError{"camera RAW has no supported embedded preview"}
     }
 
     if not selected.orientation
@@ -903,6 +958,14 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
 {
     try checkInputSize(bytes.count, options)
     let selected = try findPreview(bytes, preferredSide)
+    if selected.dngTiff.directory
+    {
+        return {image: try decodeDngTiffPreview(bytes, selected.dngTiff, options),
+                orientation: selected.orientation ? selected.orientation : 1,
+                encodedBytes: selected.dngTiff.encodedBytes,
+                format: .TiffRgb}
+    }
+
     let jpeg     = bytes[selected.data.offset until selected.data.offset + selected.data.length]
     var result: #returntype
     result.image        = #move try Image.decode("preview.jpg", jpeg, options)

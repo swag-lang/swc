@@ -364,6 +364,7 @@ impl Decoder
         {
             if .progressiveFlag
             {
+                try checkDecodeCancellation()
                 .decodeProgressiveRow()
             }
             else

@@ -90,7 +90,7 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
     }
 }
 
-// An abandoned raster cannot publish rows from an interrupted restart group.
+// An abandoned raster cannot publish rows from an interrupted restart group or progressive scan.
 #[Swag.TestTag("stress")]
 #test
 {
@@ -107,23 +107,26 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
         return
     }
 
-    let source = largeRestartJpeg(false)
-    let bytes = source.toSlice()
-    var start: Swag.AtomicFlag
-    var task: Swag.Task!{Image}
-    task.submit(func|bytes, &start|()->Image fail
+    let baseline    = largeRestartJpeg(false)
+    let progressive = expect File.readAllBytes(getTestDataPath("restart-progressive.jpg"))
+    for bytes in [baseline.toSlice(), progressive.toSlice()]
     {
-        while not start.isRaised()
+        var start: Swag.AtomicFlag
+        var task: Swag.Task!{Image}
+        task.submit(func|bytes, &start|()->Image fail
         {
-            Threading.Thread.sleep(1_ms)
-        }
+            while not start.isRaised()
+            {
+                Threading.Thread.sleep(1_ms)
+            }
 
-        return try Image.decode("restart.jpg", bytes)
-    })
+            return try Image.decode("restart.jpg", bytes)
+        })
 
-    task.cancel()
-    discard start.raise()
-    var outcome: Swag.Error
-    catch { discard try task.take() } as outcome
-    Swag.require(outcome.value() is Jpg.DecodeCancelledError)
+        task.cancel()
+        discard start.raise()
+        var outcome: Swag.Error
+        catch { discard try task.take() } as outcome
+        Swag.require(outcome.value() is Jpg.DecodeCancelledError)
+    }
 }

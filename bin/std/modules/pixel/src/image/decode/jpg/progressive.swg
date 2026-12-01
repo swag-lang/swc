@@ -217,6 +217,7 @@ impl Decoder
         var presenceRow  = coefficients.nonzeroAc.storage()
         for .mcusPerCol
         {
+            try checkDecodeCancellation()
             var block    = row
             var presence = presenceRow
             var columns  = .mcusPerRow
@@ -276,6 +277,7 @@ impl Decoder
 
         for .mcusPerCol
         {
+            try checkDecodeCancellation()
             Memory.clear(blockMcutX, #sizeof(blockMcutX))
             for .mcusPerRow
             {
@@ -361,6 +363,7 @@ impl Decoder
     {
         for i in .compsInFrame
         {
+            try checkDecodeCancellation()
             .coefficients[i] = coeffBufOpen(.maxMcusPerRow * .compSampH[i], .maxMcusPerCol * .compSampV[i])
         }
 

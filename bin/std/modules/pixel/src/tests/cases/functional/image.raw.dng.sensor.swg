@@ -354,6 +354,18 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
     let image = expect Image.decode("tiled.dng", bytes)
     Swag.require(image.width == 3 and image.height == 3)
+
+    // At full sensor width the first tile can write directly, while the last needs bottom clipping.
+    writeSensorField(bytes, 1, [256, 4, 1, 4], true)
+    writeSensorField(bytes, 10, [324, 4, 2, TileOffsets], true)
+    writeSensorField(bytes, 16, [325, 4, 2, TileLengths], true)
+    let fullWidth = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    let words     = expect Raw.decodeDngLosslessBlocks(bytes, &fullWidth, 24)
+    for y in 6
+    {
+        let expected = ExpectedSensor.buffer + (y % 4) * 4
+        Swag.require(Memory.compare(words.storage() + y * 4, expected, 4 * #sizeof(u16)) == 0)
+    }
 }
 
 #test

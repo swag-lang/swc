@@ -66,25 +66,38 @@ internal func readDngLosslessTiles(reader: const *Reader, sensor: const *DngSens
 
 private func decodeDngLosslessTileRange(destination: [..] u16, bytes: const [..] u8, layout: const *DngSensorPreview, first, last: u32) fail
 {
-    let tiles  = &layout.compressedBlocks
-    let width  = tiles.tileWidth
-    let height = tiles.rows
+    let tiles       = &layout.compressedBlocks
+    let width       = tiles.tileWidth
+    let height      = tiles.rows
+    let tileSamples = cast(u64, width) * height
     var scratch: Array!{u16}
-    scratch.reserve(cast(u64, width) * height)
-    scratch.count = cast(u64, width) * height
-    let samples = scratch.toSlice()
 
     for index in first until last
     {
-        let input = tiles.ranges[index]
-        try decodeDngLosslessJpegInto(samples, bytes[input.offset until input.offset + input.length], layout.bits, width)
+        let input    = tiles.ranges[index]
+        let encoded  = bytes[input.offset until input.offset + input.length]
+        let firstRow = index / tiles.tilesAcross * height
+        let rows     = Math.min(height, layout.rawHeight - firstRow)
+        let start    = cast(u64, firstRow) * layout.rawWidth
+        if width == layout.rawWidth and rows == height
+        {
+            try decodeDngLosslessJpegInto(destination[start until start + tileSamples], encoded, layout.bits, width)
+            continue
+        }
+
+        if scratch.isEmpty()
+        {
+            scratch.reserve(tileSamples)
+            scratch.count = tileSamples
+        }
+
+        let samples = scratch.toSlice()
+        try decodeDngLosslessJpegInto(samples, encoded, layout.bits, width)
 
         // TIFF tiles include the padded right and bottom edges. Copy only sensor samples.
-        let firstRow    = index / tiles.tilesAcross * height
         let firstColumn = index % tiles.tilesAcross * width
-        let rows        = Math.min(height, layout.rawHeight - firstRow)
         let columns     = Math.min(width, layout.rawWidth - firstColumn)
-        let target      = destination.buffer + cast(u64, firstRow) * layout.rawWidth + firstColumn
+        let target      = destination.buffer + start + firstColumn
         for row in rows
         {
             Memory.copy(target + cast(u64, row) * layout.rawWidth,
@@ -130,7 +143,17 @@ internal func decodeDngLosslessBlocks(bytes: const [..] u8, layout: const *DngSe
 
     // Each block resets JPEG prediction and writes a disjoint part of the final sample buffer.
     // Share substantial decodes across at most four tasks. The calling thread can join a task.
-    let lanes = sampleCount >= 1_000_000 ? Math.min(count, Math.min(4_u32, Swag.workerCount())) : 1_u32
+    var maxLanes = 4_u32
+    if blocks.tileWidth and blocks.tileWidth != layout.rawWidth
+    {
+        // Full-width tiles only need temporary storage for the final padded tile.
+        // Other tilings reserve one temporary raster per lane.
+        const ScratchBudget = 16_u64 * 1024 * 1024
+        let tileBytes = cast(u64, blocks.tileWidth) * blocks.rows * 2
+        maxLanes = cast(u32, Math.clamp(ScratchBudget / tileBytes, 1_u64, 4_u64))
+    }
+
+    let lanes = sampleCount >= 1_000_000 ? Math.min(count, Math.min(maxLanes, Swag.workerCount())) : 1_u32
     if lanes < 2
     {
         try decodeDngLosslessBlockRange(destination, bytes, layout, 0, count)

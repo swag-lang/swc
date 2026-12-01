@@ -14,7 +14,7 @@ The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.j
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
 
-For `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.orf`, `.rw2`,
+For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.orf`, `.rw2`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.iiq`, and `.dng`, [[Pixel.Image.load]] loads supported
 embedded previews in their stored orientation, preferring the largest JPEG.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR

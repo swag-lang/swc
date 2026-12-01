@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, SRW, MRW, X3F, 3FR, IIQ, and DNG.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, SRW, MRW, X3F, 3FR, IIQ, and DNG.
 //! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dng"}
 
 // Describes the stored image supplying a decoded camera RAW preview.
 public enum PreviewFormat
@@ -1058,6 +1058,11 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
 
 private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
 {
+    if hasCrwSignature(bytes)
+    {
+        return try findCrwPreview(bytes, preferredSide)
+    }
+
     if hasCr3Brand(bytes)
     {
         return try findCr3Preview(bytes, preferredSide)

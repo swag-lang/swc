@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: One classic strip of chunky 2×2 Bayer data, with calibrated in-file camera color.
+//! Supported: One classic strip of 8 to 16-bit chunky 2×2 Bayer data with an in-file color profile.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -229,9 +229,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
         fail UnsupportedFormatError{"DNG sensor compression is outside the preview reader"}
     }
 
-    if result.bits < 8 or
-       result.bits > 16 or
-       (result.compression == 1 and result.bits != 8 and result.bits != 16)
+    if result.bits < 8 or result.bits > 16
     {
         fail UnsupportedFormatError{"DNG sensor precision is outside the preview reader"}
     }
@@ -262,7 +260,8 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
     }
 
     discard try reader.checkedRange(offset, length)
-    if result.compression == 1 and length < cast(u64, result.rawWidth) * result.rawHeight * (result.bits / 8)
+    let rowBytes = (cast(u64, result.rawWidth) * result.bits + 7) / 8
+    if result.compression == 1 and length < rowBytes * result.rawHeight
     {
         fail InvalidFormatError{"DNG sensor strip does not cover its declared rows"}
     }
@@ -314,6 +313,7 @@ private enum DngSampleLayout
     Byte
     WordLittleEndian
     WordBigEndian
+    Packed
 }
 
 private struct DngRaster
@@ -343,6 +343,15 @@ private impl DngRaster
             let source = .bytes.buffer + index * 2
             sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
 
+        case .Packed:
+
+            // At least nine bits span two bytes. Read a third only if this sample crosses it.
+            let source = .bytes.buffer + index / 8
+            let extent = cast(u32, index & 7) + .layout.bits
+            let prefix = cast(u32, source[0]) << 8 | cast(u32, source[1])
+            let value  = extent <= 16 ? prefix >> (16 - extent) : (prefix << 8 | source[2]) >> (24 - extent)
+            sample = value & ((1_u32 << .layout.bits) - 1)
+
         default:
             sample = (unwrap .words)[index]
         }
@@ -365,14 +374,21 @@ private impl DngRaster
         let greenPhase2 = layout.channels[2]
         let bluePhase   = layout.channels[3]
         let rowStride   = cast(u64, destination.rowStride)
-        let rasterWidth = cast(u64, layout.rawWidth)
-        let pixelBase   = destination.pixels.storage()
+        var pitch       = cast(u64, layout.rawWidth)
+        var step        = 1_u32
+        #static if Storage == .Packed
+        {
+            step  = layout.bits
+            pitch = ((pitch * step + 7) / 8) * 8
+        }
+
+        let pixelBase = destination.pixels.storage()
 
         // The cropped mosaic phase and per-phase black are constant over the image.
-        let redOffset    = cast(u64, redPhase >> 1) * rasterWidth + (redPhase & 1)
-        let greenOffset1 = cast(u64, greenPhase1 >> 1) * rasterWidth + (greenPhase1 & 1)
-        let greenOffset2 = cast(u64, greenPhase2 >> 1) * rasterWidth + (greenPhase2 & 1)
-        let blueOffset   = cast(u64, bluePhase >> 1) * rasterWidth + (bluePhase & 1)
+        let redOffset    = cast(u64, redPhase >> 1) * pitch + (redPhase & 1) * step
+        let greenOffset1 = cast(u64, greenPhase1 >> 1) * pitch + (greenPhase1 & 1) * step
+        let greenOffset2 = cast(u64, greenPhase2 >> 1) * pitch + (greenPhase2 & 1) * step
+        let blueOffset   = cast(u64, bluePhase >> 1) * pitch + (bluePhase & 1) * step
         let redBlack     = layout.black[redPhase]
         let greenBlack1  = layout.black[greenPhase1]
         let greenBlack2  = layout.black[greenPhase2]
@@ -382,7 +398,7 @@ private impl DngRaster
         for row in layout.height
         {
             var pixel  = pixelBase + cast(u64, layout.height - row - 1) * rowStride
-            var source = (cast(u64, row) * 2 + layout.cropY) * rasterWidth + layout.cropX
+            var source = (cast(u64, row) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * step
             for layout.width
             {
                 let red    = .normalized!{Storage, Linearize}(source + redOffset, redBlack, inverse)
@@ -393,7 +409,7 @@ private impl DngRaster
                 pixel[0] = dngDisplayChannel(linear.x)
                 pixel[1] = dngDisplayChannel(linear.y)
                 pixel[2] = dngDisplayChannel(linear.z)
-                source   += 2
+                source   += 2 * step
                 pixel    += 3
             }
         }
@@ -451,6 +467,10 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
         if candidate.bits == 8
         {
             raster.develop!{DngSampleLayout.Byte}(&result)
+        }
+        else if candidate.bits != 16
+        {
+            raster.develop!{DngSampleLayout.Packed}(&result)
         }
         else if candidate.littleEndian
         {

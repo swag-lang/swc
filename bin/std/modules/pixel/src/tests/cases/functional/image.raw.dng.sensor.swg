@@ -74,7 +74,7 @@ func writeSensorValue(bytes: [..] u8, pos, size: u64, value: u32, littleEndian: 
     }
 }
 
-func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes = false, colorMatrixOnly = false)->Array!{u8}
+func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes = false, colorMatrixOnly = false, sampleBits = 16_u32)->Array!{u8}
 {
     const AsShotNeutral = 456_u32
     const Ifd = 8_u32
@@ -87,9 +87,10 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     writeSensorValue(header, 4, 4, Ifd, littleEndian)
     let version               = littleEndian ? 0x00000401_u32 : 0x01040000_u32
     let pattern               = littleEndian ? 0x02010100_u32 : 0x00010102_u32
-    let depth                 = encoded ? 8_u32 : 16_u32
+    let depth                 = encoded ? 8_u32 : sampleBits
     let compression           = encoded ? 7_u32 : 1_u32
-    let payloadSize           = encoded ? cast(u32, encoded.count) : 32_u32
+    let rowBytes              = (4 * depth + 7) / 8
+    let payloadSize           = encoded ? cast(u32, encoded.count) : 4 * rowBytes
     let neutral: [4] u32      = [50728, 5, 3, AsShotNeutral]
     let forward: [4] u32      = [50964, 10, 9, SensorMatrix]
     let color:   [4] u32      = [50721, 10, 9, SensorMatrix]
@@ -136,12 +137,32 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     }
     else
     {
-        const Full = 65535_u32
-        const Mosaic: [16] u32 = [Full, 0, 0, Full, 0, 0, Full, 0, 0, 0, Full, Full, 0, Full, Full, Full]
-        result.resize(SensorData + 32)
-        for value, index in Mosaic
+        let full = (1_u32 << depth) - 1
+        const Mosaic = [true, false, false, true, false, false, true, false,
+                        false, false, true, true, false, true, true, true]
+        result.resize(SensorData + payloadSize)
+        let bytes = result.toSlice()
+        for saturated, index in Mosaic
         {
-            writeSensorValue(result.toSlice(), SensorData + index * 2, 2, value, littleEndian)
+            if not saturated
+            {
+                continue
+            }
+
+            if depth == 16
+            {
+                writeSensorValue(bytes, SensorData + index * 2, 2, full, littleEndian)
+            }
+            else
+            {
+                let row    = index / 4
+                let column = index % 4
+                for bit in depth
+                {
+                    let at = column * depth + bit
+                    bytes[SensorData + row * rowBytes + at / 8] |= cast(u8, 0x80_u32 >> (at % 8))
+                }
+            }
         }
     }
 
@@ -168,6 +189,42 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             Swag.require(Memory.compare(image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
         }
     }
+}
+
+#test
+{
+    // TIFF byte order never reverses the order of packed DNG samples within each row.
+    for bits in 9_u32 to 15_u32
+    {
+        for littleEndian in [true, false]
+        {
+            let fixture = makeSensorDng(littleEndian, sampleBits: bits)
+            let bytes   = fixture.toSlice()
+            var reader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
+            let layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+            let image   = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            const BottomUpColors: [12] u8 = [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0]
+            Swag.require(layout.data.length == ((4 * bits + 7) / 8) * 4)
+            Swag.require(image.pixelFormat == .RGB8 and image.pixels.count == BottomUpColors.count)
+            Swag.require(Memory.compare(image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
+        }
+    }
+}
+
+#test
+{
+    // Four 36-bit rows need 20 bytes due to the byte-aligned start of each row.
+    var fixture = makeSensorDng(true, sampleBits: 9)
+    writeSensorValue(fixture.toSlice(), 8 + 2 + 10 * 12 + 8, 4, 18, true)
+    var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
+    var rejected = false
+    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    {
+        Swag.require(Swag.err is InvalidFormatError)
+        rejected = true
+    }
+
+    Swag.require(rejected)
 }
 
 #test

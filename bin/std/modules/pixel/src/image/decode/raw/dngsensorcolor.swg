@@ -53,13 +53,32 @@ private func interpolateDngMatrix(first, second: const *Math.Matrix3x3, fraction
     return result
 }
 
-private func dngProfileFraction(first, second: const *Math.Matrix3x3, neutral: Math.Vector3)->f32 fail
+private func dngCalibrationTemperature(illuminant: u32)->f32 fail
+{
+    switch illuminant
+    {
+    case 17:
+        return 2856     // Standard A
+
+    case 21:
+        return 6504     // D65
+
+    case 23:
+        return 5003     // D50
+    }
+
+    fail UnsupportedFormatError{"DNG uses a calibration illuminant outside the preview reader"}
+}
+
+private func dngProfileFraction(first, second: const *Math.Matrix3x3, neutral: Math.Vector3, firstTemperature, lastTemperature: f32)->f32 fail
 {
     // DNG profile interpolation is linear in reciprocal temperature. Estimate the
     // white-balance temperature from the current camera-to-XYZ solution and iterate.
-    const IlluminantA   = 2856.0_f32
-    const IlluminantD65 = 6504.0_f32
-    var fraction = 0.5_f32
+    let low             = Math.min(firstTemperature, lastTemperature)
+    let high            = Math.max(firstTemperature, lastTemperature)
+    let firstReciprocal = 1.0 / firstTemperature
+    let reciprocalRange = 1.0 / lastTemperature - firstReciprocal
+    var fraction        = 0.5_f32
     for 12
     {
         let combined = interpolateDngMatrix(first, second, fraction)
@@ -85,8 +104,8 @@ private func dngProfileFraction(first, second: const *Math.Matrix3x3, neutral: M
         // McCamy approximation for correlated color temperature within the profile range.
         let n           = (x - 0.3320) / (y - 0.1858)
         let estimate    = 5520.33 + n * (-6823.3 + n * (3525.0 - n * 449.0))
-        let temperature = Math.clamp(estimate, IlluminantA, IlluminantD65)
-        let next        = (1.0 / temperature - 1.0 / IlluminantA) / (1.0 / IlluminantD65 - 1.0 / IlluminantA)
+        let temperature = Math.clamp(estimate, low, high)
+        let next        = (1.0 / temperature - firstReciprocal) / reciprocalRange
         if Math.abs(next - fraction) < 0.00001
         {
             return next
@@ -232,13 +251,15 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
         xyzToCamera = try readDngMatrix(firstColor)
         if dual
         {
-            if try profile.integer(50778) != 17 or try profile.integer(50779) != 21
+            let firstTemperature = try dngCalibrationTemperature(try profile.integer(50778))
+            let lastTemperature  = try dngCalibrationTemperature(try profile.integer(50779))
+            if firstTemperature == lastTemperature
             {
-                fail UnsupportedFormatError{"DNG sensor preview needs paired Standard A and D65 calibration matrices"}
+                fail UnsupportedFormatError{"DNG sensor preview needs distinct calibration illuminants"}
             }
 
             let lastColor = try readDngMatrix(secondColor)
-            fraction    = try dngProfileFraction(&xyzToCamera, &lastColor, neutral)
+            fraction    = try dngProfileFraction(&xyzToCamera, &lastColor, neutral, firstTemperature, lastTemperature)
             xyzToCamera = interpolateDngMatrix(&xyzToCamera, &lastColor, fraction)
         }
     }

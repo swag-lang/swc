@@ -6,14 +6,19 @@ the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 ## Load, transform, save
 
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
-DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, and WebP. Every format but
-PSD also has a built-in encoder where the container has a useful flattened-image
-writing contract.
+DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
+previews. PSD and camera RAW have no built-in encoders.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
+
+For `.cr2`, `.nef`, `.arw`, and `.dng`, [[Pixel.Image.load]] decodes the largest
+supported embedded JPEG in its stored orientation. [[Pixel.Raw.loadPreview]] also
+reports the orientation and encoded size, and can request a smaller JPEG for a
+thumbnail. The pixels and colors come from the preview rendered by the camera.
+The loader uses the container's directory offsets to access the preview directly.
 
 ```swag
 using Pixel

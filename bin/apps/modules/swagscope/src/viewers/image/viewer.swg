@@ -135,6 +135,13 @@ private func loadItemThumbnail(fileName: string, index: u32)->Image fail
 // need pixels — a thumbnail, an export, a comparison against a decoded picture.
 func loadViewerImage(fileName: string)->Image fail
 {
+    if Raw.matchesFileName(fileName)
+    {
+        var preview = try Raw.loadPreview(fileName)
+        preview.image.orient(preview.orientation)
+        return #move preview.image
+    }
+
     if not isSvgExtension(Path.lowercaseExtension(fileName))
     {
         var file   = try File.MappedFile.open(fileName)
@@ -161,9 +168,22 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
     if not isSvgExtension(Path.lowercaseExtension(fileName))
     {
-        var image   = try loadViewerImage(fileName)
+        let side = Math.max(maxSide, 1_u32)
+        var image: Image
+        if Raw.matchesFileName(fileName)
+        {
+            // A camera's 160-pixel thumbnail can fill an Explorer tile of up to 320 pixels.
+            let preferredSide = side / 2 + side % 2
+            var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide)
+            image = #move preview.image
+            image.orient(preview.orientation)
+        }
+        else
+        {
+            image = try loadViewerImage(fileName)
+        }
+
         let largest = Math.max(image.width, image.height)
-        let side    = Math.max(maxSide, 1_u32)
         if largest > side
         {
             let scale = cast(f32, side) / cast(f32, largest)
@@ -215,11 +235,21 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
     }
     else
     {
+        let raw  = Raw.matchesFileName(fileName)
         let jpeg = Jpg.matchesFileName(fileName)
         var originalMetadata: Array!{ImageMetadata}
 
-        // JPEG has one still frame. Decode straight into the picture the view will own.
-        if jpeg
+        // A RAW preview and a JPEG each have one still frame. Decode straight into the
+        // picture the view will own, without making a movie or copying its current frame.
+        if raw
+        {
+            var preview = try Raw.loadPreview(fileName)
+            result.image = #move preview.image
+            result.image.orient(preview.orientation)
+            result.information.add(.EmbeddedPreview, Format.toString("JPEG · %", Format.byteSize(preview.encodedBytes)))
+            result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))
+        }
+        else if jpeg
         {
             result.image = try Image.load(fileName)
             let orientation = Exif.orientationOf(result.image.metadata.toSlice())
@@ -274,7 +304,7 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
         }
 
         var metadata = result.movie.frame.metadata.toSlice()
-        if jpeg
+        if raw or jpeg
         {
             metadata = originalMetadata.isEmpty() ? result.image.metadata.toSlice() : originalMetadata.toSlice()
         }

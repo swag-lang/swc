@@ -1,0 +1,667 @@
+//! Format: TIFF-based camera RAW files.
+//! Supported: JPEG previews referenced by Canon CR2, Nikon NEF, Sony ARW, and DNG containers.
+//! Role: Selects a stored preview and delegates pixel decoding to JPEG.
+
+#global namespace Raw
+
+using Swag, Core, Core.Errors
+
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.nef;.arw;.dng"}
+
+// Owns a decoded JPEG preview embedded in a camera RAW file.
+public struct Preview
+{
+    public
+    {
+        image:        Image       // JPEG in its stored pixel orientation.
+        orientation:  u32 = 1     // EXIF orientation from 1 to 8, where 1 is upright.
+        encodedBytes: u64         // Byte count of the selected JPEG range.
+    }
+}
+
+// Reports whether the filename extension selects the built-in camera RAW preview decoder.
+public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
+
+// Loads one stored JPEG preview from a supported camera RAW file.
+//
+// A zero `preferredSide` selects the largest preview. Otherwise selects the smallest preview
+// whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
+// are compared by pixel area. `options` bounds the container size and selected JPEG decode.
+// The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].
+// Fails with a file access error, `InvalidFormatError` for malformed data, or
+// `UnsupportedFormatError` if the container or its previews cannot be decoded.
+public func loadPreview(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0)->Preview fail
+{
+    if not matchesFileName(fileName)
+    {
+        fail UnsupportedFormatError{"no matching camera RAW preview decoder"}
+    }
+
+    var file = try File.MappedFile.open(fileName)
+    let size = try file.size()
+    try checkInputSize(size, options)
+
+    // Mapping is lazy. Selection visits only TIFF directories and the declared JPEG headers.
+    let region = try file.map(0, size)
+    return try decodePreview(region.bytes(), options, preferredSide)
+}
+
+internal struct Decoder {}
+
+internal impl IImageDecoder for Decoder
+{
+    mtd impl format()->ImageFormat => DecoderFormat
+
+    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    {
+        var preview = try decodePreview(buffer, options, 0)
+        return #move preview.image
+    }
+}
+
+private func checkInputSize(size: u64, options: DecodeOptions) fail
+{
+    if options.maxInputBytes and size > options.maxInputBytes
+    {
+        fail UnsupportedFormatError{"camera RAW exceeds the encoded byte limit"}
+    }
+}
+
+internal struct ByteRange
+{
+    offset, length: u64
+}
+
+private struct Values
+{
+    offset: u64
+    size:   u32
+    count:  u32
+}
+
+private struct Directory
+{
+    next: u32
+    orientation, make, dngVersion, compression, photometric: u64
+    jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
+    subDirectories, exifDirectory: u64
+}
+
+private struct DirectoryVisit
+{
+    offset, next, exif, subIndex: u32
+    subDirectories: Values
+}
+
+internal struct JpegHeader
+{
+    width, height: u32
+    exif:          ByteRange
+    quantization:  bool
+}
+
+internal struct Candidate
+{
+    data:        ByteRange
+    jpeg:        JpegHeader
+    orientation: u32
+}
+
+private struct Reader
+{
+    bytes:            const [..] u8
+    littleEndian:     bool
+    headerBytes:      u32 = 8
+    preferredSide:    u32
+    orientation:      u32
+    candidate:        Candidate
+    invalidJpeg:      bool
+    remainingEntries: u64 = 65536
+    visits:           HashTable!{u32, bool}     // Active directories are true, completed ones are false.
+    stack:            Array!{DirectoryVisit}
+}
+
+private impl Reader
+{
+    mtd const read16(offset: u64)->u32 => Tiff.rd16(.bytes.buffer + offset, .littleEndian)
+    mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes.buffer + offset, .littleEndian)
+
+    mtd const checkedRange(offset, length: u64)->const [..] u8 fail
+    {
+        if offset > .bytes.count or length > .bytes.count - offset
+        {
+            fail InvalidFormatError{"camera RAW reference exceeds the file"}
+        }
+
+        return .bytes[offset until offset + length]
+    }
+
+    mtd const entryData(entry: u64, size: u32)->Values fail
+    {
+        let count  = .read32(entry + 4)
+        let length = cast(u64, count) * size
+        let offset = length <= 4 ? entry + 8 : cast(u64, .read32(entry + 8))
+        if length > 4 and offset < .headerBytes
+        {
+            fail InvalidFormatError{"camera RAW field overlaps the TIFF header"}
+        }
+
+        discard try .checkedRange(offset, length)
+        return {offset, size, count}
+    }
+
+    mtd const values(entry: u64)->Values fail
+    {
+        if not entry
+        {
+            return {}
+        }
+
+        let kind = .read16(entry + 2)
+        switch kind
+        {
+        case 3:     return try .entryData(entry, 2)
+        case 4, 13: return try .entryData(entry, 4)
+        default:    fail InvalidFormatError{"camera RAW offset or size is not a TIFF integer"}
+        }
+    }
+
+    mtd const valueAt(values: Values, index: u32)->u32
+    {
+        let offset = values.offset + cast(u64, index) * values.size
+        return values.size == 2 ? .read16(offset) : .read32(offset)
+    }
+
+    mtd const scalar(entry: u64)->u32 fail
+    {
+        if not entry
+        {
+            return 0
+        }
+
+        let field = try .values(entry)
+        if field.count != 1
+        {
+            fail InvalidFormatError{"camera RAW TIFF field needs one value"}
+        }
+
+        return .valueAt(field, 0)
+    }
+
+    mtd readDirectory(offset: u32)->Directory fail
+    {
+        if offset < .headerBytes
+        {
+            fail InvalidFormatError{"camera RAW directory overlaps the TIFF header"}
+        }
+
+        let start = cast(u64, offset)
+        discard try .checkedRange(start, 2)
+        let count   = .read16(start)
+        let entries = start + 2
+        discard try .checkedRange(entries, cast(u64, count) * 12 + 4)
+        if count > .remainingEntries
+        {
+            fail UnsupportedFormatError{"camera RAW directory entries exceed the preview reader limit"}
+        }
+
+        .remainingEntries -= count
+        var result: #returntype
+        for index in count
+        {
+            let entry = entries + cast(u64, index) * 12
+            switch .read16(entry)
+            {
+            case 259:   result.compression = entry
+            case 262:   result.photometric = entry
+            case 271:   result.make = entry
+            case 273:   result.stripOffsets = entry
+            case 274:   result.orientation = entry
+            case 279:   result.stripLengths = entry
+            case 324:   result.tileOffsets = entry
+            case 325:   result.tileLengths = entry
+            case 330:   result.subDirectories = entry
+            case 513:   result.jpegOffset = entry
+            case 514:   result.jpegLength = entry
+            case 34665: result.exifDirectory = entry
+            case 50706: result.dngVersion = entry
+            }
+        }
+
+        result.next = .read32(entries + cast(u64, count) * 12)
+        return result
+    }
+
+    mtd const isRaw(directory: Directory)->bool fail
+    {
+        if .headerBytes == 16
+        {
+            return true
+        }
+
+        if directory.dngVersion
+        {
+            if .read16(directory.dngVersion + 2) != 1 or .read32(directory.dngVersion + 4) != 4
+            {
+                fail InvalidFormatError{"camera RAW has an invalid DNG version field"}
+            }
+
+            return .bytes[directory.dngVersion + 8] != 0
+        }
+
+        if directory.make and .read16(directory.make + 2) == 2
+        {
+            let field = try .entryData(directory.make, 1)
+            let count = Math.min(cast(u64, field.count), 5)
+            let make  = cast(string, .bytes[field.offset until field.offset + count])
+            return Utf8.startsWith(make, "NIKON", .Latin1NoCase) or Utf8.startsWith(make, "SONY", .Latin1NoCase)
+        }
+
+        return false
+    }
+
+    mtd const orientationOf(directory: Directory)->u32 fail
+    {
+        let value = try .scalar(directory.orientation)
+        return value <= 8 ? value : 0
+    }
+
+    mtd consider(range: ByteRange, orientation: u32, interchange: bool) fail
+    {
+        let bytes = try .checkedRange(range.offset, range.length)
+        if range.length > Swag.S32.Max
+        {
+            return
+        }
+
+        let jpeg = catch inspectJpeg(bytes)
+        {
+            .invalidJpeg = true
+            return
+        }
+
+        if jpeg.width and not hasEoi(bytes)
+        {
+            .invalidJpeg = true
+            return
+        }
+
+        if not jpeg.width or (not interchange and not jpeg.quantization)
+        {
+            if interchange and not hasSoi(bytes)
+            {
+                .invalidJpeg = true
+            }
+
+            return
+        }
+
+        if not .candidate.data.length or betterPreview(jpeg, .candidate.jpeg, .preferredSide)
+        {
+            .candidate = {range, jpeg, orientation}
+        }
+    }
+
+    mtd considerStrips(offsetField, lengthField: u64, orientation: u32) fail
+    {
+        let offsets = try .values(offsetField)
+        let lengths = try .values(lengthField)
+        if not offsets.count or offsets.count != lengths.count
+        {
+            fail InvalidFormatError{"camera RAW JPEG storage has mismatched offsets and sizes"}
+        }
+
+        let start = cast(u64, .valueAt(offsets, 0))
+        let first = try .checkedRange(start, .valueAt(lengths, 0))
+        if first.count >= 2 and not hasSoi(first)
+        {
+            return
+        }
+
+        if offsets.count > 65536
+        {
+            fail UnsupportedFormatError{"camera RAW JPEG storage exceeds the preview reader range limit"}
+        }
+
+        var end = start
+        for index in offsets.count
+        {
+            let offset = cast(u64, .valueAt(offsets, index))
+            let size   = cast(u64, .valueAt(lengths, index))
+            let bytes  = try .checkedRange(offset, size)
+            if offset < .headerBytes or not size
+            {
+                fail InvalidFormatError{"camera RAW JPEG storage has an invalid range"}
+            }
+
+            // Separate JPEG stripes or tiles have their own start marker.
+            if offset != end or (index and hasSoi(bytes))
+            {
+                return
+            }
+
+            end = offset + size
+        }
+
+        let bytes = .bytes[start until end]
+        if hasSoi(bytes)
+        {
+            try .consider({start, end - start}, orientation, false)
+        }
+    }
+
+    mtd visit(offset: u32, directory: Directory) fail
+    {
+        if .visits.count >= 1024
+        {
+            fail UnsupportedFormatError{"camera RAW directory count exceeds the preview reader limit"}
+        }
+
+        let orientation = try .orientationOf(directory)
+        if directory.jpegOffset or directory.jpegLength
+        {
+            let start = try .scalar(directory.jpegOffset)
+            let count = try .scalar(directory.jpegLength)
+            if start or count
+            {
+                if start < .headerBytes or not count
+                {
+                    fail InvalidFormatError{"camera RAW JPEG preview has an invalid range"}
+                }
+
+                try .consider({start, count}, orientation, true)
+            }
+        }
+
+        let compression = try .scalar(directory.compression)
+        if compression == 6 or compression == 7
+        {
+            let photometric = try .scalar(directory.photometric)
+            if photometric != 32803 and photometric != 34892
+            {
+                if directory.stripOffsets or directory.stripLengths
+                {
+                    try .considerStrips(directory.stripOffsets, directory.stripLengths, orientation)
+                }
+
+                if directory.tileOffsets or directory.tileLengths
+                {
+                    try .considerStrips(directory.tileOffsets, directory.tileLengths, orientation)
+                }
+            }
+        }
+
+        let exif     = try .scalar(directory.exifDirectory)
+        let children = try .values(directory.subDirectories)
+        if children.count > 1024
+        {
+            fail UnsupportedFormatError{"camera RAW SubIFD count exceeds the preview reader limit"}
+        }
+
+        discard .visits.add(offset, true)
+        .stack.add({offset, directory.next, exif, 0, children})
+    }
+
+    mtd walk(offset: u32, directory: Directory) fail
+    {
+        try .visit(offset, directory)
+        while .stack.count
+        {
+            let current = .stack.backPtr()
+            var next: u32
+            if current.subIndex < current.subDirectories.count
+            {
+                next = .valueAt(current.subDirectories, current.subIndex)
+                current.subIndex += 1
+            }
+            else if current.exif
+            {
+                next         = current.exif
+                current.exif = 0
+            }
+            else if current.next
+            {
+                next         = current.next
+                current.next = 0
+            }
+            else
+            {
+                .visits[current.offset] = false
+                discard .stack.popBack()
+            }
+
+            if not next
+            {
+                continue
+            }
+
+            let visited = .visits.tryFind(next)
+            if visited
+            {
+                if visited.value
+                {
+                    fail InvalidFormatError{"camera RAW directory references form a cycle"}
+                }
+            }
+            else
+            {
+                try .visit(next, try .readDirectory(next))
+            }
+        }
+    }
+}
+
+private func hasSoi(bytes: const [..] u8)->bool => bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
+
+private func hasEoi(bytes: const [..] u8)->bool
+{
+    var end = bytes.count
+
+    // TIFF byte counts can include zero padding after an aligned JPEG.
+    while end and bytes.count - end < 16 and not bytes[end - 1]
+    {
+        end -= 1
+    }
+
+    return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9
+}
+
+internal func inspectJpeg(bytes: const [..] u8)->JpegHeader fail
+{
+    const ExifSignature: [6] u8 = ['E', 'x', 'i', 'f', 0, 0]
+    var result: #returntype
+    if not hasSoi(bytes)
+    {
+        return result
+    }
+
+    var cursor = 2_u64
+    while cursor < bytes.count and bytes[cursor] == 0xFF
+    {
+        while cursor < bytes.count and bytes[cursor] == 0xFF
+        {
+            cursor += 1
+        }
+
+        if bytes.count - cursor < 3
+        {
+            break
+        }
+
+        let marker = bytes[cursor]
+        if not marker or (marker >= 0xD0 and marker <= 0xD9)
+        {
+            break
+        }
+
+        let length  = cast(u64, Tiff.rd16(bytes.buffer + cursor + 1, false))
+        let segment = cursor + 1
+        if length < 2 or length > bytes.count - segment
+        {
+            break
+        }
+
+        let payload = segment + 2
+        if marker == 0xDA and result.width
+        {
+            return result
+        }
+
+        if marker >= 0xC0 and marker <= 0xCF and marker != 0xC4 and marker != 0xC8 and marker != 0xCC
+        {
+            // Lossless and arithmetic JPEG streams can contain the camera sensor data.
+            if marker != 0xC0 and marker != 0xC1 and marker != 0xC2
+            {
+                return {}
+            }
+
+            if length < 8 or result.width
+            {
+                break
+            }
+
+            if bytes[payload] != 8
+            {
+                return {}
+            }
+
+            result.width  = Tiff.rd16(bytes.buffer + payload + 3, false)
+            result.height = Tiff.rd16(bytes.buffer + payload + 1, false)
+            let components = bytes[payload + 5]
+            if not result.width or not result.height or length != 8 + cast(u64, components) * 3
+            {
+                break
+            }
+
+            if components != 1 and components != 3 and components != 4
+            {
+                return {}
+            }
+        }
+        else if marker == 0xDB
+        {
+            result.quantization = true
+        }
+        else if marker == 0xE1 and
+                length >= 8 and
+                not result.exif.length and
+                Memory.compare(bytes.buffer + payload, ExifSignature.buffer, ExifSignature.count) == 0
+        {
+            result.exif = {payload + 6, length - 8}
+        }
+
+        cursor = segment + length
+    }
+
+    fail InvalidFormatError{"camera RAW JPEG preview has a malformed header"}
+}
+
+internal func betterPreview(candidate, current: JpegHeader, preferredSide: u32)->bool
+{
+    let candidateFits = preferredSide and Math.max(candidate.width, candidate.height) >= preferredSide
+    let currentFits   = preferredSide and Math.max(current.width, current.height) >= preferredSide
+    if candidateFits != currentFits
+    {
+        return candidateFits
+    }
+
+    let candidateArea = cast(u64, candidate.width) * candidate.height
+    let currentArea   = cast(u64, current.width) * current.height
+    return candidateFits ? candidateArea < currentArea : candidateArea > currentArea
+}
+
+// A zero result means TIFF does not declare a usable orientation.
+internal func readTiffOrientation(bytes: const [..] u8)->u32 fail
+{
+    var reader = Reader{bytes: bytes}
+    discard try reader.checkedRange(0, 8)
+    reader.littleEndian = bytes[0] == 'I' and bytes[1] == 'I'
+    if not reader.littleEndian and (bytes[0] != 'M' or bytes[1] != 'M') or reader.read16(2) != 42
+    {
+        fail InvalidFormatError{"camera RAW orientation record has an invalid TIFF header"}
+    }
+
+    return try reader.orientationOf(try reader.readDirectory(reader.read32(4)))
+}
+
+private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32)->Preview fail
+{
+    try checkInputSize(bytes.count, options)
+    var reader = Reader{bytes: bytes, preferredSide: preferredSide}
+    discard try reader.checkedRange(0, 8)
+    reader.littleEndian = bytes[0] == 'I' and bytes[1] == 'I'
+    if not reader.littleEndian and (bytes[0] != 'M' or bytes[1] != 'M')
+    {
+        fail InvalidFormatError{"camera RAW has an invalid TIFF byte order"}
+    }
+
+    let magic = reader.read16(2)
+    if magic == 43
+    {
+        fail UnsupportedFormatError{"BigTIFF camera RAW previews are unsupported"}
+    }
+
+    if magic != 42
+    {
+        fail InvalidFormatError{"camera RAW has an invalid TIFF signature"}
+    }
+
+    var rawDirectory: u32
+    let first = reader.read32(4)
+    if first >= 16 and bytes.count >= 10 and bytes[8] == 'C' and bytes[9] == 'R'
+    {
+        discard try reader.checkedRange(0, 16)
+        if bytes[10] != 2 or bytes[11] != 0
+        {
+            fail UnsupportedFormatError{"unsupported Canon CR2 version"}
+        }
+
+        reader.headerBytes = 16
+        rawDirectory       = reader.read32(12)
+    }
+
+    let root = try reader.readDirectory(first)
+    if not try reader.isRaw(root)
+    {
+        fail UnsupportedFormatError{"TIFF container has no supported camera RAW signature"}
+    }
+
+    reader.orientation = try reader.orientationOf(root)
+    try reader.walk(first, root)
+    if rawDirectory and not reader.visits.contains(rawDirectory)
+    {
+        try reader.walk(rawDirectory, try reader.readDirectory(rawDirectory))
+    }
+
+    let selected = reader.candidate
+    if not selected.data.length
+    {
+        if reader.invalidJpeg
+        {
+            fail InvalidFormatError{"camera RAW declares a malformed JPEG preview"}
+        }
+
+        fail UnsupportedFormatError{"camera RAW has no supported embedded JPEG preview"}
+    }
+
+    let jpeg = try reader.checkedRange(selected.data.offset, selected.data.length)
+    var result: #returntype
+    result.image        = #move try Image.decode("preview.jpg", jpeg, options)
+    result.encodedBytes = selected.data.length
+    let orientation = selected.orientation ? selected.orientation : reader.orientation
+    if orientation
+    {
+        result.orientation = orientation
+    }
+    else if selected.jpeg.exif.length
+    {
+        let exif     = selected.jpeg.exif
+        let embedded = catch readTiffOrientation(jpeg[exif.offset until exif.offset + exif.length]) { return #move result }
+        if embedded
+        {
+            result.orientation = embedded
+        }
+    }
+
+    return #move result
+}

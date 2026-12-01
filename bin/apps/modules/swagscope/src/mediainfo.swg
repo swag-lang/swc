@@ -19,6 +19,8 @@ enum MediaInfoField
     Music
     Binary
     Format
+    EmbeddedPreview
+    SourceOrientation
     Codec
     Dimensions
     DisplaySize
@@ -112,6 +114,8 @@ struct MediaInfoStrings
     music:             string = "Music"
     binary:            string = "Binary"
     format:            string = "Format"
+    embeddedPreview:   string = "Embedded preview"
+    sourceOrientation: string = "Source orientation"
     codec:             string = "Video codec"
     dimensions:        string = "Dimensions"
     displaySize:       string = "Display size"
@@ -274,6 +278,8 @@ impl MediaInfoRow
         case .Music:             return s.music
         case .Binary:            return s.binary
         case .Format:            return s.format
+        case .EmbeddedPreview:   return s.embeddedPreview
+        case .SourceOrientation: return s.sourceOrientation
         case .Codec:             return s.codec
         case .Dimensions:        return s.dimensions
         case .DisplaySize:       return s.displaySize

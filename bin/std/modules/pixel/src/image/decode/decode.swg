@@ -320,4 +320,5 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Dds.Decoder), true)
     Image.registerDecoderEntry(#typeof(Ktx2.Decoder), true)
     Image.registerDecoderEntry(#typeof(Exr.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Raw.Decoder), true)
 }

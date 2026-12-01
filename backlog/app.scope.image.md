@@ -7,15 +7,16 @@ PSD layers, texture subresources, and OpenEXR parts. This backlog owns professio
 missing codec and pixel-format work remains in [std.pixel.image.md](std.pixel.image.md), while
 render primitives remain in [std.pixel.md](std.pixel.md).
 
-### app.scope.image.012 — Camera RAW files show nothing
+### app.scope.image.013 — Camera RAW files without an embedded JPEG cannot be viewed
 
-- Evidence: [File Viewer Plus 7](https://fileviewerplus.com/support/supported_file_formats)
-  lists camera RAW formats including CR2, NEF, ARW and DNG.
-- Next: use licensed CR2, NEF, ARW and DNG fixtures carrying JPEG previews. Read those
-  previews through bounded container ranges and distinguish missing or unsupported previews.
-- Done when: the embedded preview of the common TIFF-based RAW containers is extracted and
-  displayed, with its source and preview metadata in the existing `MediaInfoPanel` and any encoded
-  orientation applied during load.
+- Evidence: Swag Scope renders embedded previews from CR2, NEF, ARW and DNG. The
+  `M14-1451_000085_cDNG_compressed.dng` fixture has sensor strips and no rendered JPEG preview.
+  [LibRaw test corpus](https://github.com/sdcb/Sdcb.LibRaw.TestData)
+- Next: qualify a bounded RAW development path on a small set of DNG sensor encodings.
+  Keep the embedded JPEG as the first choice when the camera provides one.
+- Done when: a supported DNG without a JPEG opens as a developed image and the image sheet
+  identifies how it was produced.
+
 ### app.scope.image.007 — Animated images have no frame-step, speed, or disposal inspection
 
 - Evidence: GIF, APNG, and WebP playback share play/pause, a frame slider, and frame count. The

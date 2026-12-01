@@ -1,0 +1,99 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Pixel, Gui, Viewers
+
+func writeDngField(writer: *ByteStream, tag, fieldType: u16, count, value: u32)
+{
+    writer.writeLittleEndian(tag)
+    writer.writeLittleEndian(fieldType)
+    writer.writeLittleEndian(count)
+    writer.writeLittleEndian(value)
+}
+
+// Writes a small red thumbnail and a larger blue preview. Both inherit the source orientation.
+func writeOrientedDng(fileName: string)->u64
+{
+    var thumb = Image.create(24, 12, .RGB8)
+    var large = Image.create(120, 60, .RGB8)
+    thumb.fill(Color.fromArgb(Argb.Red))
+    large.fill(Color.fromArgb(Argb.Blue))
+    let thumbBytes = expect thumb.encodeToBytes("thumb.jpg")
+    let largeBytes = expect large.encodeToBytes("large.jpg")
+
+    const FirstDirectory = 8_u32
+    const NextDirectory = FirstDirectory + 2 + 4 * 12 + 4
+    const ThumbOffset = NextDirectory + 2 + 2 * 12 + 4
+    let largeOffset = ThumbOffset + cast(u32, thumbBytes.count)
+    var bytes: Array!{u8}
+    var writer = ByteStream.openWrite(&bytes)
+    writer.writeLittleEndian(0x4949_u16)
+    writer.writeLittleEndian(42_u16)
+    writer.writeLittleEndian(FirstDirectory)
+    writer.writeLittleEndian(4_u16)
+    writeDngField(&writer, 274, 3, 1, 6)                // Orientation
+    writeDngField(&writer, 513, 4, 1, ThumbOffset)      // JPEGInterchangeFormat
+    writeDngField(&writer, 514, 4, 1, cast(u32, thumbBytes.count))
+    writeDngField(&writer, 50706, 1, 4, 0x00000401)     // DNGVersion 1.4.0.0
+    writer.writeLittleEndian(NextDirectory)
+    writer.writeLittleEndian(2_u16)
+    writeDngField(&writer, 513, 4, 1, largeOffset)
+    writeDngField(&writer, 514, 4, 1, cast(u32, largeBytes.count))
+    writer.writeLittleEndian(0_u32)
+    writer.writeBytes(thumbBytes.toSlice())
+    writer.writeBytes(largeBytes.toSlice())
+    discard expect File.writeAllBytes(fileName, bytes.toSlice())
+    return largeBytes.count
+}
+
+#test
+{
+    let fileName = Testing.tempFilePath("scope-camera-raw-", ".DNG")
+    defer discard catch File.delete(fileName)
+    let largeBytes = writeOrientedDng(fileName)
+
+    let large = expect Picture.loadViewerImage(fileName)
+    Swag.require(large.width == 60 and large.height == 120)
+    Swag.require(large.pixelColor(10, 10).b > 240)
+
+    let thumb = expect Picture.loadThumbnail(fileName, 16)
+    Swag.require(thumb.width == 8 and thumb.height == 16)
+    Swag.require(thumb.pixelColor(2, 2).r > 240)
+
+    let tile = expect Picture.loadThumbnail(fileName, 48)
+    Swag.require(tile.width == 12 and tile.height == 24)
+    Swag.require(tile.pixelColor(2, 2).r > 240)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 420)
+    var index  = createViewerPluginRegistry()
+    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    window.resize(640, 420)
+    window.openFile(fileName)
+    completeViewerWindowClassification(&host, window)
+    Swag.require(window.activeChoiceIndex < window.instances.count)
+    Swag.require(window.choices[window.activeChoiceIndex].key == "image")
+    let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
+    completeViewerBackgroundLoad(&host, &view.load)
+    Swag.require(view.failureReason.isEmpty() and view.facts.frames == 1)
+    Swag.require(view.facts.width == "60" and view.facts.height == "120")
+    let shown = unwrap view.imageView.picture()
+    Swag.require(shown.pixelColor(10, 10).b > 240)
+
+    var preview, orientation: String
+    for &row in view.information.rows
+    {
+        if row.field == .EmbeddedPreview
+        {
+            preview = row.value
+        }
+
+        if row.field == .SourceOrientation
+        {
+            orientation = row.value
+        }
+    }
+
+    Swag.require(preview == Format.toString("JPEG · %", Format.byteSize(largeBytes)))
+    Swag.require(orientation == "6")
+}

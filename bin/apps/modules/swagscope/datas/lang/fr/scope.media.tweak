@@ -5,6 +5,8 @@ video       Vidéo
 metadata    Métadonnées
 technical   Technique
 format      Format
+embeddedPreview Aperçu intégré
+sourceOrientation Orientation source
 codec       Codec vidéo
 dimensions  Dimensions
 displaySize Taille d'affichage

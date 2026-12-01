@@ -657,6 +657,7 @@ impl Decoder
 
         .stuffChar(cast(u8, (.bitBuf & 0xFF)))
         .stuffChar(cast(u8, ((.bitBuf >> 8) & 0xFF)))
+        .entropyStart = .streamSeek - .inBufLeft
         .primeEntropyBits()
     }
 

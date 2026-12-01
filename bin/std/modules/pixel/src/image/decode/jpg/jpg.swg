@@ -201,6 +201,7 @@ internal struct Decoder
         temFlag:             s32
         eofReached:          s32
         totalBytesRead:      s32
+        entropyStart:        s32
         compsInFrame:        s32
         restartInterval:     s32
         scanType:            s32
@@ -315,13 +316,14 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) decodePixels(buf: [*] u8) fail
+    mtd(Rgb: bool) decodePixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
     {
         let stride      = cast(u64, .imageSizeX) * 3
-        var destination = buf + cast(u64, .imageSizeY - 1) * stride
+        let lines       = lineCount ? lineCount : .imageSizeY
+        var destination = buf + cast(u64, .imageSizeY - 1 - firstLine) * stride
         if .compsInFrame == 1
         {
-            for .imageSizeY
+            for lines
             {
                 let source = try .decodeScanLine!{Rgb}()
                 expandGrayRow(destination, source, .imageSizeX)
@@ -334,7 +336,7 @@ impl Decoder
         // The specialized YCbCr converters stage only a partial MCU at the right edge.
         let clipTail = .maxMcusPerRow >= 4 and (.scanType == YH1V1 or .scanType == YH2V2)
         let direct   = .destBytesPerScanLine == .realDestBytesPerScanLine or clipTail
-        for .imageSizeY
+        for lines
         {
             let source = try .decodeScanLine!{Rgb}(direct ? destination : null)
             if source != destination
@@ -496,7 +498,7 @@ internal impl IImageDecoder for Decoder
         {
             try .decodeGrayPixels(result.pixels.storage())
         }
-        else
+        else if not try .decodeParallelRestarts(&result, buffer)
         {
             try .decodePixels!{false}(result.pixels.storage())
         }

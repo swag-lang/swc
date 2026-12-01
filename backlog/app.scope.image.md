@@ -9,8 +9,9 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 
 ### app.scope.image.013 — Camera RAW files without a rendered preview cannot be viewed
 
-- Evidence: Swag Scope renders embedded previews from CR2, CR3, NEF, ARW, RAF, PEF, ORF, RW2, and DNG. The
-  `M14-1451_000085_cDNG_compressed.dng` fixture contains only sensor strips.
+- Evidence: Swag Scope renders embedded previews from the camera RAW formats listed in the
+  [viewer matrix](app.scope.viewers.md#images). The `M14-1451_000085_cDNG_compressed.dng` fixture
+  contains only sensor strips.
   [LibRaw test corpus](https://github.com/sdcb/Sdcb.LibRaw.TestData)
 - Next: qualify a bounded RAW development path on a small set of DNG sensor encodings.
   Keep the embedded preview as the first choice when the camera provides one.

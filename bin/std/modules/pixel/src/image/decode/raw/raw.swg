@@ -1,13 +1,13 @@
 //! Format: Camera RAW files.
-//! Supported: JPEG previews in CR2, CR3, NEF, ARW, RAF, PEF, ORF, RW2, and DNG containers.
-//! Supported: Nikon, Pentax, and Olympus maker notes, and Ricoh DNG private data with JPEG previews.
+//! Supported: JPEG previews in CR2, CR3, NEF, NRW, ARW, RAF, PEF, ORF, RW2, SRW, MRW, X3F, and DNG containers.
+//! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".cr2;.cr3;.nef;.arw;.raf;.pef;.orf;.rw2;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".cr2;.cr3;.nef;.nrw;.arw;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.dng"}
 
 // Describes the stored image supplying a decoded camera RAW preview.
 public enum PreviewFormat
@@ -95,7 +95,7 @@ internal struct Directory
     orientation, make, dngVersion, compression, photometric:  u64
     jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
     subDirectories, exifDirectory, makerNote, dngPrivateData: u64
-    nikonPreviewDirectory, noteJpegOffset, noteJpegLength:    u64
+    nikonPreviewDirectory, samsungPreviewDirectory, noteJpegOffset, noteJpegLength:    u64
     subfileType, width, height, bitsPerSample, samplesPerPixel, rowsPerStrip: u64
     planarConfiguration, predictor, sampleFormat, iccProfile, dngPreviewColorSpace: u64
 }
@@ -119,6 +119,7 @@ internal struct Candidate
     jpeg:        JpegHeader
     orientation: u32
     dngTiff:     DngTiffPreview
+    repairJpegStart: bool
 }
 
 internal struct Reader
@@ -126,6 +127,8 @@ internal struct Reader
     bytes:            const [..] u8
     littleEndian:     bool
     pentax:           bool
+    nikon:            bool
+    samsung:          bool
     orf:              bool
     dng:              bool
     headerBytes:      u32 = 8
@@ -247,6 +250,7 @@ internal impl Reader
             case 3:     slot = &result.noteJpegLength
             case 4:     slot = &result.noteJpegOffset
             case 17:    slot = &result.nikonPreviewDirectory
+            case 53:    slot = &result.samsungPreviewDirectory
             case 254:   slot = &result.subfileType
             case 256:   slot = &result.width
             case 257:   slot = &result.height
@@ -305,11 +309,12 @@ internal impl Reader
         if directory.make and .read16(directory.make + 2) == 2
         {
             let field = try .entryData(directory.make, 1)
-            let count = Math.min(cast(u64, field.count), 6)
+            let count = Math.min(cast(u64, field.count), 7)
             let make  = cast(string, .bytes[field.offset until field.offset + count])
-            .pentax = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
-            return .pentax or
-                   Utf8.startsWith(make, "NIKON", .Latin1NoCase) or
+            .pentax  = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
+            .nikon   = Utf8.startsWith(make, "NIKON", .Latin1NoCase)
+            .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
+            return .pentax or .nikon or .samsung or
                    Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }
 
@@ -336,10 +341,20 @@ internal impl Reader
             return
         }
 
-        if jpeg.width and not hasEoi(bytes)
+        var length = range.length
+        if jpeg.width and not hasEoi(bytes, maxZeroPadding: .samsung ? 512 : 16)
         {
-            .invalidJpeg = true
-            return
+            if .candidate.data.length and not betterPreview(jpeg, .candidate.jpeg, .preferredSide)
+            {
+                return
+            }
+
+            length = .nikon and interchange ? nikonJpegEnd(bytes) : 0
+            if not length or jpeg.exif.offset + jpeg.exif.length > length
+            {
+                .invalidJpeg = true
+                return
+            }
         }
 
         if not jpeg.width or (not interchange and not jpeg.quantization)
@@ -354,7 +369,7 @@ internal impl Reader
 
         if not .candidate.data.length or betterPreview(jpeg, .candidate.jpeg, .preferredSide)
         {
-            .candidate = {range, jpeg, orientation}
+            .candidate = {{range.offset, length}, jpeg, orientation}
         }
     }
 
@@ -519,6 +534,70 @@ internal impl Reader
         try .considerNoteJpeg(&note, field.offset, offset - field.offset, length, orientation)
     }
 
+    mtd considerSamsungPreview(entry: u64, orientation: u32) fail
+    {
+        if .read16(entry + 2) != 7
+        {
+            return
+        }
+
+        let field = catch .entryData(entry, 1)
+        {
+            return
+        }
+
+        const Version = "0100"
+        if field.count < 14
+        {
+            return
+        }
+
+        let bytes = .bytes[field.offset until field.offset + field.count]
+        var note  = Reader{bytes: bytes, littleEndian: bytes[2] == 1, headerBytes: 0, remainingEntries: .remainingEntries}
+        defer .remainingEntries = note.remainingEntries
+        if not note.read16(0) or
+           note.read16(2) != 1 or
+           note.read16(4) != 7 or
+           note.read32(6) != Version.count or
+           Memory.compare(bytes.buffer + 10, Version.buffer, Version.count)
+        {
+            return
+        }
+
+        let root   = try note.readDirectory(0)
+        let target = try note.scalar(root.samsungPreviewDirectory)
+        if not target
+        {
+            return
+        }
+
+        let directorySize = 6_u64 + cast(u64, note.read16(0)) * 12
+        if target < directorySize
+        {
+            fail InvalidFormatError{"camera RAW Samsung preview directory overlaps its maker note"}
+        }
+
+        // Samsung uses the note as an offset base, but may place the preview beyond its declared length.
+        let previewOffset = field.offset + target
+        if previewOffset > Swag.U32.Max
+        {
+            fail InvalidFormatError{"camera RAW Samsung preview directory exceeds the TIFF offset range"}
+        }
+
+        note.bytes       = .bytes
+        note.headerBytes = .headerBytes
+        let preview = try note.readDirectory(cast(u32, previewOffset))
+        let offset  = try note.scalar(preview.jpegOffset)
+        let length  = try note.scalar(preview.jpegLength)
+        if not offset or not length
+        {
+            return
+        }
+
+        let previewOrientation = try note.orientationOf(preview)
+        try .consider({field.offset + offset, length}, previewOrientation ? previewOrientation : orientation, true)
+    }
+
     mtd considerRicohPreview(entry: u64, orientation: u32) fail
     {
         const Signature: [6] u8 = ['R', 'I', 'C', 'O', 'H', 0]
@@ -621,6 +700,10 @@ internal impl Reader
             {
                 catch .considerPentaxPreview(directory.makerNote, orientation) { .invalidJpeg = true }
             }
+            else if .samsung
+            {
+                catch .considerSamsungPreview(directory.makerNote, orientation) { .invalidJpeg = true }
+            }
             else
             {
                 catch .considerNikonPreview(directory.makerNote, orientation) { .invalidJpeg = true }
@@ -709,12 +792,12 @@ internal impl Reader
 
 private func hasSoi(bytes: const [..] u8)->bool => bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
 
-internal func hasEoi(bytes: const [..] u8)->bool
+internal func hasEoi(bytes: const [..] u8, maxZeroPadding = 16_u64)->bool
 {
     var end = bytes.count
 
     // TIFF byte counts can include zero padding after an aligned JPEG.
-    while end and bytes.count - end < 16 and not bytes[end - 1]
+    while end and bytes.count - end < maxZeroPadding and not bytes[end - 1]
     {
         end -= 1
     }
@@ -722,11 +805,31 @@ internal func hasEoi(bytes: const [..] u8)->bool
     return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9
 }
 
-internal func inspectJpeg(bytes: const [..] u8)->JpegHeader fail
+private func nikonJpegEnd(bytes: const [..] u8)->u64
+{
+    // Some Coolpix previews occupy a fixed-capacity field padded with 0xFF.
+    // Look only at the tail of a candidate that can improve the selected geometry.
+    const PaddingLimit = 512 * 1024
+    var end        = bytes.count
+    let lowerBound = end - Math.min(end, PaddingLimit)
+    while end - lowerBound >= 8 and cast(const *u64, bytes.buffer + end - 8)[] == Swag.U64.Max
+    {
+        end -= 8
+    }
+
+    while end > lowerBound and bytes[end - 1] == 0xFF
+    {
+        end -= 1
+    }
+
+    return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9 ? end : 0
+}
+
+internal func inspectJpeg(bytes: const [..] u8, repairJpegStart = false)->JpegHeader fail
 {
     const ExifSignature: [6] u8 = ['E', 'x', 'i', 'f', 0, 0]
     var result: #returntype
-    if not hasSoi(bytes)
+    if not hasSoi(bytes) and not (repairJpegStart and bytes.count >= 2 and bytes[0] == 0 and bytes[1] == 0xD8)
     {
         return result
     }
@@ -951,6 +1054,16 @@ private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fa
         return try findRw2Preview(bytes, preferredSide)
     }
 
+    if hasMrwSignature(bytes)
+    {
+        return try findMrwPreview(bytes, preferredSide)
+    }
+
+    if hasX3fSignature(bytes)
+    {
+        return try findX3fPreview(bytes, preferredSide)
+    }
+
     return try findTiffPreview(bytes, preferredSide)
 }
 
@@ -966,7 +1079,15 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
                 format: .TiffRgb}
     }
 
-    let jpeg     = bytes[selected.data.offset until selected.data.offset + selected.data.length]
+    var jpeg = bytes[selected.data.offset until selected.data.offset + selected.data.length]
+    var repaired: Array!{u8}
+    if selected.repairJpegStart
+    {
+        repaired.add(jpeg)
+        repaired[0] = 0xFF
+        jpeg = repaired.toSlice()
+    }
+
     var result: #returntype
     result.image        = #move try Image.decode("preview.jpg", jpeg, options)
     result.encodedBytes = selected.data.length

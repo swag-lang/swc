@@ -73,7 +73,7 @@ func requireSameRawPixels(preview, reference: Image)
 
 #test
 {
-    for name in ["camera.Cr2", "camera.NeF", "camera.ArW", "camera.DnG"]
+    for name in ["camera.Cr2", "camera.NeF", "camera.NrW", "camera.ArW", "camera.DnG"]
     {
         Swag.require(Raw.matchesFileName(name) and Image.canLoad(name))
     }
@@ -221,12 +221,39 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         requireSameRawPixels(preview.image, expected)
         Swag.require(preview.orientation == 6 and preview.encodedBytes == jpeg.count)
 
+        let nrw = expect Image.decode("preview.nrw", raw.toSlice())
+        requireSameRawPixels(nrw, expected)
+
         // The JPEG still lives in the outer file but its last byte falls outside the maker note.
         rawPutNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
         var outcome: Swag.Error
         discard catch Image.decode("bounds.nef", raw.toSlice()) as outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
+}
+
+#test
+{
+    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    var padded: Array!{u8}
+    padded.add(jpeg.toSlice())
+    padded.resize(jpeg.count + 128 * 1024)
+    Memory.set(padded.toSlice().buffer + jpeg.count, 0xFF, padded.count - jpeg.count)
+    let raw      = rawNikonNoteFixture(padded.toSlice(), true)
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-%.NrW", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, raw.toSlice())
+    let preview = expect Raw.loadPreview(fileName)
+    requireSameRawPixels(preview.image, expected)
+    Swag.require(preview.orientation == 6 and preview.encodedBytes == jpeg.count)
+
+    // Non-fill trailing bytes still fail end-marker validation.
+    padded.toSlice()[padded.count - 1] = 0x7F
+    let malformed = rawNikonNoteFixture(padded.toSlice(), true)
+    var outcome: Swag.Error
+    discard catch Image.decode("preview.nrw", malformed.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
 }
 
 #test

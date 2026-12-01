@@ -395,11 +395,71 @@ private func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
     pixel[2] = DngSrgbRamp[blue]
 }
 
+#[Swag.Inline]
+private func(Bits: u32) dngPackedBayerPairs(source: const [*] u8)->Math.Simd.U32x4
+{
+    using Math.Simd
+
+    // Eight samples occupy exactly twelve or fourteen bytes, even at the end of a row.
+    let head = cast(const [*] u64, source)[0]
+    var tail = cast(u64, cast(const [*] u32, source + 8)[0])
+    #static if Bits == 14
+    {
+        tail |= cast(u64, cast(const [*] u16, source + 12)[0]) << 32
+    }
+
+    let bytes = cast #bit(U8x16, cast(U64x2, [head, tail]))
+    #static if Bits == 12
+    {
+        const Positions = cast(U8x16, [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128])
+        return cast #bit(U32x4, shuffle(bytes, Positions))
+    }
+    else
+    {
+        const Positions = cast(U8x16, [3_u8, 2, 1, 0, 6, 5, 4, 3, 10, 9, 8, 7, 13, 12, 11, 10])
+        const EvenPairs = cast(U32x4, [0xFFFF_FFFF_u32, 0, 0xFFFF_FFFF, 0])
+        let windows = cast #bit(U32x4, shuffle(bytes, Positions))
+
+        // A 28-bit pair alternates between the high and low 28 bits of its window.
+        return select(EvenPairs, windows >> 4, windows & splat(0x0FFF_FFFF_u32))
+    }
+}
+
 private impl DngRaster
 {
-    mtd(Storage: DngSampleLayout, OddRed: bool) const renderWordRow(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
+    #[Swag.Inline]
+    mtd(Storage: DngSampleLayout, PackedBits: u32) const loadBayerPairs(source, group: u64)->Math.Simd.U32x4
     {
         using Math.Simd
+        #static if Storage == .Packed
+        {
+            return dngPackedBayerPairs!{PackedBits}(.bytes.buffer + (source >> 3) + group * PackedBits)
+        }
+        else
+        {
+            var words = cast(const [*] u16, .bytes.buffer)
+            #static if Storage == .Reconstructed
+            {
+                words = (unwrap .words).buffer
+            }
+
+            var pairs = load(words + source + group * 8)
+            #static if Storage == .WordBigEndian
+            {
+                pairs = Math.byteSwap(pairs)
+            }
+
+            return cast #bit(U32x4, pairs)
+        }
+    }
+
+    mtd(Storage: DngSampleLayout, OddRed: bool, PackedBits: u32) const renderGroupedRow(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
+    {
+        using Math.Simd
+        const FieldBits = PackedBits ? PackedBits : 16
+
+        // Packed samples are in MSB-first order. Native words put the left sample low.
+        const RedHigh = PackedBits ? not OddRed : OddRed
         let layout         = .layout
         let redPhase       = layout.channels[0]
         let bluePhase      = layout.channels[3]
@@ -409,32 +469,18 @@ private impl DngRaster
         let greenBlueBlack = splat(layout.black[bluePhase ^ 1])
         let inverse        = splat(layout.inverseRange)
         let matrix         = &layout.toSrgb
-        let mask           = splat(65535_u32)
-        var words          = cast(const [*] u16, .bytes.buffer)
-        #static if Storage == .Reconstructed
-        {
-            words = (unwrap .words).buffer
-        }
+        let mask           = splat((1_u32 << FieldBits) - 1)
 
         var target = pixel
         for group in columns / 4
         {
-            let offset    = cast(u64, group) * 8
-            var redWords  = load(words + redSource + offset)
-            var blueWords = load(words + blueSource + offset)
-            #static if Storage == .WordBigEndian
-            {
-                redWords  = Math.byteSwap(redWords)
-                blueWords = Math.byteSwap(blueWords)
-            }
-
             // Each pair holds one color and the green sample in the same row.
-            let redPair   = cast #bit(U32x4, redWords)
-            let bluePair  = cast #bit(U32x4, blueWords)
-            let red       = dngBayerLanes(OddRed ? redPair >> 16 : redPair & mask, redBlack, inverse)
-            let blue      = dngBayerLanes(OddRed ? bluePair & mask : bluePair >> 16, blueBlack, inverse)
-            let greenRed  = dngBayerLanes(OddRed ? redPair & mask : redPair >> 16, greenRedBlack, inverse)
-            let greenBlue = dngBayerLanes(OddRed ? bluePair >> 16 : bluePair & mask, greenBlueBlack, inverse)
+            let redPair   = .loadBayerPairs!{Storage, PackedBits}(redSource, group)
+            let bluePair  = .loadBayerPairs!{Storage, PackedBits}(blueSource, group)
+            let red       = dngBayerLanes(RedHigh ? redPair >> FieldBits : redPair & mask, redBlack, inverse)
+            let blue      = dngBayerLanes(RedHigh ? bluePair & mask : bluePair >> FieldBits, blueBlack, inverse)
+            let greenRed  = dngBayerLanes(RedHigh ? redPair & mask : redPair >> FieldBits, greenRedBlack, inverse)
+            let greenBlue = dngBayerLanes(RedHigh ? bluePair >> FieldBits : bluePair & mask, greenBlueBlack, inverse)
             let green     = (greenRed + greenBlue) * splat(0.5_f32)
             let r         = dngDisplayIndices(splat(matrix.m[0, 0]) * red + splat(matrix.m[1, 0]) * green + splat(matrix.m[2, 0]) * blue)
             let g         = dngDisplayIndices(splat(matrix.m[0, 1]) * red + splat(matrix.m[1, 1]) * green + splat(matrix.m[2, 1]) * blue)
@@ -444,6 +490,21 @@ private impl DngRaster
             writeDngDisplayPixel(target + 6, r[2], g[2], b[2])
             writeDngDisplayPixel(target + 9, r[3], g[3], b[3])
             target += 12
+        }
+    }
+
+    mtd(Storage: DngSampleLayout, PackedBits: u32) const renderGroups(pixel: [*] u8, source, pitch: u64, columns: u32)
+    {
+        let redPhase = .layout.channels[0]
+        let redLine  = source + cast(u64, redPhase >> 1) * pitch
+        let blueLine = source + cast(u64, .layout.channels[3] >> 1) * pitch
+        if redPhase & 1
+        {
+            .renderGroupedRow!{Storage, true, PackedBits}(pixel, redLine, blueLine, columns)
+        }
+        else
+        {
+            .renderGroupedRow!{Storage, false, PackedBits}(pixel, redLine, blueLine, columns)
         }
     }
 
@@ -531,23 +592,33 @@ private impl DngRaster
             var pixel  = pixelBase + cast(u64, rows - row - 1) * rowStride
             var source = (cast(u64, sourceRow) * 2 + layout.cropY) * pitch + cast(u64, layout.cropX) * sampleStep
             var firstScalar: u32
-            #static if not Linearize and
-                       not Reduced and
-                       (Storage == .Reconstructed or Storage == .WordLittleEndian or Storage == .WordBigEndian)
+            #static if not Linearize and not Reduced
             {
-                firstScalar = columns & ~3_u32
-                let redLine  = source + cast(u64, redPhase >> 1) * pitch
-                let blueLine = source + cast(u64, bluePhase >> 1) * pitch
-                if redPhase & 1
+                #static if Storage == .Packed
                 {
-                    .renderWordRow!{Storage, true}(pixel, redLine, blueLine, firstScalar)
+                    if not (source & 7)
+                    {
+                        if sampleStep == 12
+                        {
+                            firstScalar = columns & ~3_u32
+                            .renderGroups!{Storage, 12}(pixel, source, pitch, firstScalar)
+                        }
+                        else if sampleStep == 14
+                        {
+                            firstScalar = columns & ~3_u32
+                            .renderGroups!{Storage, 14}(pixel, source, pitch, firstScalar)
+                        }
+                    }
                 }
-                else
+                else if Storage == .Reconstructed or
+                        Storage == .WordLittleEndian or
+                        Storage == .WordBigEndian
                 {
-                    .renderWordRow!{Storage, false}(pixel, redLine, blueLine, firstScalar)
+                    firstScalar = columns & ~3_u32
+                    .renderGroups!{Storage, 0}(pixel, source, pitch, firstScalar)
                 }
 
-                source += cast(u64, firstScalar) * 2
+                source += cast(u64, firstScalar) * advance
                 pixel  += cast(u64, firstScalar) * 3
             }
 

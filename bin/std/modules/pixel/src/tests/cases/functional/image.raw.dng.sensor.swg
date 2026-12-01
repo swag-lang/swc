@@ -613,3 +613,65 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         }
     }
 }
+
+// The two packed precisions match their word raster at aligned and unaligned crop origins.
+#test
+{
+    const RawWidth  = 22_u32
+    const RawHeight = 10_u32
+    const Samples   = RawWidth * RawHeight
+    let fixture = makeSensorDng(true)
+    var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
+    var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    layout.rawWidth       = RawWidth
+    layout.rawHeight      = RawHeight
+    layout.height         = RawHeight / 2
+    layout.black          = [12.5_f32, 24.0, 5.75, 43.25]
+    layout.toSrgb.m[0, 1] = -0.27
+    layout.toSrgb.m[1, 2] = 0.19
+
+    for bits in [12_u32, 14]
+    {
+        let rowBytes = (RawWidth * bits + 7) / 8
+        let limit    = (1_u32 << bits) - 1
+        var packed, words: [2 * Samples] u8
+        for row in RawHeight
+        {
+            for column in RawWidth
+            {
+                let index  = row * RawWidth + column
+                let sample = ((index * 197 + row * 313) ^ (column * 1403)) & limit
+                writeSensorValue(words, index * 2, 2, sample, true)
+                for bit in bits
+                {
+                    let at   = column * bits + bit
+                    let mask = ((sample >> (bits - 1 - bit)) & 1) << (7 - (at % 8))
+                    packed[row * rowBytes + at / 8] |= cast(u8, mask)
+                }
+            }
+        }
+
+        layout.inverseRange = 1.0 / (cast(f32, limit) - 43.25)
+        layout.bits         = bits
+        layout.data         = {0, RawHeight * rowBytes}
+        var reference = layout
+        reference.bits = 16
+        reference.data = {0, 2 * Samples}
+        for crop in [0_u32, 1, 4]
+        {
+            layout.cropX    = crop
+            reference.cropX = crop
+
+            // Cover the last packed group with and without a scalar tail.
+            for width in [8_u32, 9]
+            {
+                layout.width    = width
+                reference.width = width
+                let actual   = expect Raw.decodeDngSensorPreview(packed, &layout, {})
+                let expected = expect Raw.decodeDngSensorPreview(words, &reference, {})
+                Swag.require(actual.byteCount == expected.byteCount)
+                Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+            }
+        }
+    }
+}

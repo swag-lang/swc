@@ -231,29 +231,18 @@ func loadEarlyRawPreview(fileName: string)->Image fail
 {
     let full = try Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false})
     let area = cast(u64, full.image.width) * cast(u64, full.image.height)
-    if area < 4_000_000 or Swag.isCancelled()
+    if full.format == .Developed or area < 4_000_000 or Swag.isCancelled()
     {
         return {}
     }
 
     let options = DecodeOptions{decodeMetadata: false, maxPixels: Math.min(3_000_000_u64, area / 4)}
     var preview: Raw.Preview
-    if full.format == .Developed
+    catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
     {
-        // The small pixel budget skips an indivisible lossless JPEG Bayer strip before it decodes.
-        catch { preview = try Raw.loadPreview(fileName, options, rasterSide: 640) }
+        catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 1) }
         {
-            return {}
-        }
-    }
-    else
-    {
-        catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
-        {
-            catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 1) }
-            {
-                preview = try Raw.loadPreview(fileName, options, rasterSide: 640)
-            }
+            preview = try Raw.loadPreview(fileName, options, rasterSide: 640)
         }
     }
 
@@ -263,6 +252,11 @@ func loadEarlyRawPreview(fileName: string)->Image fail
 
 // Loads an image for the viewer and fills the facts shown beside it.
 private func loadViewerContent(fileName: string)->ViewerContent fail
+{
+    return try loadViewerContentWithProgress(fileName, {})
+}
+
+private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress)->ViewerContent fail
 {
     var result: #returntype
     let extension = String.toLower(Path.extension(fileName))
@@ -286,7 +280,7 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
         // picture the view will own, without making a movie or copying its current frame.
         if raw
         {
-            var preview = try Raw.loadPreview(fileName)
+            var preview = try Raw.loadPreviewWithProgress(fileName, progress)
             result.image = #move preview.image
             result.image.orient(preview.orientation, keepWorkingBuffer: false)
             if preview.format == .Developed
@@ -1429,6 +1423,20 @@ private impl Panel
         .load.fileName = fileName
         .load.start(func|view, app|()->ViewerContent fail
         {
+            let publish = func|view, app|(image: *Image, orientation: u32)
+            {
+                if Swag.isCancelled()
+                {
+                    return
+                }
+
+                image.orient(orientation, keepWorkingBuffer: false)
+                let event = Event.create!{RawPreviewReadyEvent}()
+                event.target = &view.wnd
+                event.image  = #move image[]
+                app.postEvent(event)
+            }
+
             let name = view.load.fileName.toString()
             var image: Image
             catch { image = try loadEarlyRawPreview(name) } { image = {} }
@@ -1439,14 +1447,12 @@ private impl Panel
 
             if image.isValid()
             {
-                let event    = Event.create!{RawPreviewReadyEvent}()
-                event.target = &view.wnd
-                event.image  = #move image
-                app.postEvent(event)
+                publish(&image, 1)
             }
 
-            return try loadViewerContent(name)
-        }, me)
+            return try loadViewerContentWithProgress(name, {minFullPixels: 4_000_000, onReady: publish})
+        },
+                    me)
     }
 
     internal mtd retire()->bool

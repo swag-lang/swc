@@ -34,6 +34,8 @@ Paired profiles can use Standard A, D50, and D65 calibration illuminants. Any ca
 calibration matrix must be the identity, and the crop must have even dimensions.
 The result is identified as `Pixel.Raw.PreviewFormat.Developed`. A nonzero `rasterSide`
 can request a smaller image directly from the uncompressed Bayer data.
+Use [[Pixel.Raw.loadPreviewWithProgress]] to receive a smaller developed image before the full
+preview. Both images reuse the decoded sensor samples, including those from a lossless JPEG strip.
 
 ```swag
 using Pixel

@@ -212,6 +212,33 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     return #move result
 }
 
+// A compressed Bayer strip delivers its reduced pixels while retaining the full preview.
+#test
+{
+    let encoded  = tinyLosslessJpeg(1)
+    let fixture  = makeSensorDng(true, encoded.toSlice())
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-progress-%.dng", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, fixture.toSlice())
+
+    var small: Image
+    var orientation, deliveries: u32
+    let progress = Raw.SensorPreviewProgress{side: 1, onReady: func|&small, &orientation, &deliveries|(image: *Image, sourceOrientation: u32)
+    {
+        small       = #move image[]
+        orientation = sourceOrientation
+        deliveries  += 1
+    }}
+
+    let header = expect Raw.loadPreviewWithProgress(fileName, progress, {decodePixels: false})
+    Swag.require(header.image.pixels.isEmpty() and deliveries == 0)
+    let full = expect Raw.loadPreviewWithProgress(fileName, progress)
+    Swag.require(deliveries == 1 and orientation == 6 and full.orientation == 6)
+    Swag.require(full.format == .Developed and full.image.width == 2 and full.image.height == 2)
+    Swag.require(small.width == 1 and small.height == 1)
+    Swag.require(Memory.compare(small.pixels.storage(), full.image.pixels.storage() + 3, 3) == 0)
+}
+
 #test
 {
     for colorOnly in [true, false]

@@ -514,9 +514,33 @@ private impl DngRaster
             .render!{Storage, false}(destination, rasterStep)
         }
     }
+
+    mtd(Storage: DngSampleLayout) const developPreview(destination: *Image, rasterStep: u32, progress: SensorPreviewProgress)
+    {
+        let layout = .layout
+        let area   = cast(u64, layout.width) * layout.height
+        if let publish = progress.onReady where progress.side and
+                                                rasterStep == 1 and
+                                                area >= progress.minFullPixels and
+                                                not Swag.isCancelled()
+        {
+            let step = Math.max(layout.width, layout.height) / progress.side
+            if step > 1
+            {
+                var preview: Image
+                preview.init(cast(s32, (layout.width + step - 1) / step), cast(s32, (layout.height + step - 1) / step), .RGB8)
+                preview.allocPixels()
+                .develop!{Storage}(&preview, step)
+                publish(&preview, layout.orientation ? layout.orientation : 1)
+            }
+        }
+
+        destination.allocPixels()
+        .develop!{Storage}(destination, rasterStep)
+    }
 }
 
-internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions, rasterSide: u32 = 0)->Image fail
+internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Image fail
 {
     let longest    = Math.max(candidate.width, candidate.height)
     let rasterStep = rasterSide and candidate.compression == 1 ? Math.max(longest / rasterSide, 1_u32) : 1_u32
@@ -548,27 +572,25 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
 
         let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth)
         raster.words = samples.toSlice()
-        result.allocPixels()
-        raster.develop!{DngSampleLayout.Reconstructed}(&result)
+        raster.developPreview!{DngSampleLayout.Reconstructed}(&result, 1, progress)
     }
     else
     {
-        result.allocPixels()
         if candidate.bits == 8
         {
-            raster.develop!{DngSampleLayout.Byte}(&result, rasterStep)
+            raster.developPreview!{DngSampleLayout.Byte}(&result, rasterStep, progress)
         }
         else if candidate.bits != 16
         {
-            raster.develop!{DngSampleLayout.Packed}(&result, rasterStep)
+            raster.developPreview!{DngSampleLayout.Packed}(&result, rasterStep, progress)
         }
         else if candidate.littleEndian
         {
-            raster.develop!{DngSampleLayout.WordLittleEndian}(&result, rasterStep)
+            raster.developPreview!{DngSampleLayout.WordLittleEndian}(&result, rasterStep, progress)
         }
         else
         {
-            raster.develop!{DngSampleLayout.WordBigEndian}(&result, rasterStep)
+            raster.developPreview!{DngSampleLayout.WordBigEndian}(&result, rasterStep, progress)
         }
     }
 

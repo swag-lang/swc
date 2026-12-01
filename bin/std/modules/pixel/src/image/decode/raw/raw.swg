@@ -29,6 +29,17 @@ public struct Preview
     }
 }
 
+// Requests a reduced image during development of a DNG sensor preview.
+public struct SensorPreviewProgress
+{
+    public
+    {
+        side:          u32 = 640     // Target for the longer side, in pixels.
+        minFullPixels: u64           // Minimum area of the full preview, in pixels.
+        onReady:       (func||(*Image, u32))?     // Receives the reduced image and its EXIF orientation.
+    }
+}
+
 // Reports whether the filename extension selects the built-in camera RAW preview decoder.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
 
@@ -50,6 +61,23 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // `UnsupportedFormatError` if the container or its previews cannot be decoded.
 public func loadPreview(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0, rasterSide: u32 = 0)->Preview fail
 {
+    return try loadCameraPreview(fileName, options, preferredSide, rasterSide, {})
+}
+
+// Loads the full preview and may deliver an earlier result when developing DNG sensor data.
+//
+// The callback in `progress` runs synchronously at most once on the calling thread. It can move
+// the image out of its argument during the call. The pointer is valid for that call only.
+// The callback runs when pixel decoding is enabled, the full area reaches `minFullPixels`,
+// and the requested `side` yields a smaller image. A zero side disables early delivery.
+// The returned [[Pixel.Raw.Preview]] has the same dimensions and pixels as [[Pixel.Raw.loadPreview]].
+public func loadPreviewWithProgress(fileName: string, progress: SensorPreviewProgress, options: DecodeOptions = {})->Preview fail
+{
+    return try loadCameraPreview(fileName, options, 0, 0, progress)
+}
+
+private func loadCameraPreview(fileName: string, options: DecodeOptions, preferredSide, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+{
     if not matchesFileName(fileName)
     {
         fail UnsupportedFormatError{"no matching camera RAW preview decoder"}
@@ -61,7 +89,7 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
 
     // Mapping is lazy. Selection visits only container metadata and the declared JPEG headers.
     let region = try file.map(0, size)
-    return try decodePreview(region.bytes(), options, preferredSide, rasterSide)
+    return try decodePreview(region.bytes(), options, preferredSide, rasterSide, progress)
 }
 
 internal struct Decoder {}
@@ -1116,7 +1144,7 @@ private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fa
     return try findTiffPreview(bytes, preferredSide)
 }
 
-private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32, rasterSide: u32 = 0)->Preview fail
+private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Preview fail
 {
     try checkInputSize(bytes.count, options)
     let selected = try findPreview(bytes, preferredSide)
@@ -1132,7 +1160,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     {
         let reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
         let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
-        return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide),
+        return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: sensor.data.length,
                 format: .Developed}

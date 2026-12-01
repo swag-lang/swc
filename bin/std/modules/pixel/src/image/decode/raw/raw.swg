@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, SRW, MRW, X3F, 3FR, IIQ, and DNG.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, SRW, MRW, X3F, 3FR, IIQ, DCR, and DNG.
 //! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dcr;.dng"}
 
 // Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat
@@ -15,6 +15,7 @@ public enum PreviewFormat
     JPEG        // Rendered JPEG with the camera's color conversion.
     TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
     Developed   // sRGB rendered from calibrated DNG Bayer samples.
+    Kodak       // Display RGB rendered from a stored Kodak DCR preview.
 }
 
 // Owns a decoded preview of a camera RAW file.
@@ -49,6 +50,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // fallback where supported. Otherwise selects the smallest preview
 // whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
 // are compared by pixel area. `options` bounds the container size and selected image decode.
+// Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // When a DNG has no usable stored image, supported Bayer data is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
 // can still reach that size. It also lets a DNG with supported Bayer data develop a smaller
@@ -129,12 +131,13 @@ internal struct Values
 internal struct Directory
 {
     next: u32
-    orientation, make, dngVersion, compression, photometric:  u64
+    orientation, make, model, dngVersion, compression, photometric:  u64
     jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
     subDirectories, exifDirectory, makerNote, dngPrivateData: u64
     nikonPreviewDirectory, samsungPreviewDirectory, noteJpegOffset, noteJpegLength:    u64
     subfileType, width, height, bitsPerSample, samplesPerPixel, rowsPerStrip: u64
     planarConfiguration, predictor, sampleFormat, iccProfile, dngPreviewColorSpace: u64
+    kodakDirectory, kodakExpansion, kodakBlockWidth, kodakBlockEnds: u64
 }
 
 private struct DirectoryVisit
@@ -158,6 +161,8 @@ internal struct Candidate
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
     dngSensorDirectory, dngProfileDirectory: u32
+    kodakPreview: KodakPreview
+    kodakCalibration: KodakCalibration
 }
 
 internal struct Reader
@@ -167,6 +172,7 @@ internal struct Reader
     pentax:           bool
     nikon:            bool
     samsung:          bool
+    kodak:            bool
     orf:              bool
     allowTiffRgb:     bool
     iiq:              bool
@@ -177,6 +183,7 @@ internal struct Reader
     developDng:       bool
     dngSensorDirectory, dngSensorOrientation, dngSensorCount: u32
     tiffRgbPreview:   TiffRgbPreview
+    kodakPreview:     KodakPreview
     invalidTiffRgb:   bool
     invalidJpeg:      bool
     remainingEntries: u64 = 65536
@@ -290,6 +297,7 @@ internal impl Reader
             {
             case 3:     slot = &result.noteJpegLength
             case 4:     slot = &result.noteJpegOffset
+            case 0x090D: slot = &result.kodakExpansion
             case 17:    slot = &result.nikonPreviewDirectory
             case 53:    slot = &result.samsungPreviewDirectory
             case 254:   slot = &result.subfileType
@@ -299,6 +307,7 @@ internal impl Reader
             case 259:   slot = &result.compression
             case 262:   slot = &result.photometric
             case 271:   slot = &result.make
+            case 272:   slot = &result.model
             case 273:   slot = &result.stripOffsets
             case 274:   slot = &result.orientation
             case 277:   slot = &result.samplesPerPixel
@@ -312,12 +321,15 @@ internal impl Reader
             case 339:   slot = &result.sampleFormat
             case 513:   slot = &result.jpegOffset
             case 514:   slot = &result.jpegLength
+            case 0x8290: slot = &result.kodakDirectory
             case 34665: slot = &result.exifDirectory
             case 34675: slot = &result.iccProfile
             case 37500: slot = &result.makerNote
             case 50706: slot = &result.dngVersion
             case 50740: slot = &result.dngPrivateData
             case 50970: slot = &result.dngPreviewColorSpace
+            case 65000: slot = &result.kodakBlockWidth
+            case 65001: slot = &result.kodakBlockEnds
             }
 
             if slot and not slot[]
@@ -356,8 +368,9 @@ internal impl Reader
             .pentax  = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
             .nikon   = Utf8.startsWith(make, "NIKON", .Latin1NoCase)
             .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
+            .kodak   = Utf8.startsWith(make, "KODAK", .Latin1NoCase)
             .allowTiffRgb = Utf8.startsWith(make, "Hasselblad", .Latin1NoCase)
-            return .allowTiffRgb or .pentax or .nikon or .samsung or
+            return .allowTiffRgb or .pentax or .nikon or .samsung or .kodak or
                    Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }
 
@@ -777,6 +790,22 @@ internal impl Reader
             }
         }
 
+        if .kodak
+        {
+            var preview: KodakPreview
+            catch { preview = try inspectKodakPreview(me, &directory, orientation) }
+            {
+                .invalidTiffRgb = true
+            }
+
+            if preview.data.length and
+               (not .kodakPreview.data.length or
+                betterPreview({preview.width, preview.height}, {.kodakPreview.width, .kodakPreview.height}, .preferredSide))
+            {
+                .kodakPreview = preview
+            }
+        }
+
         if .developDng and directory.stripOffsets and directory.stripLengths and
            (compression == 0 or compression == 1 or compression == 7) and
            try .scalar(directory.photometric) == 32803 and not try .scalar(directory.subfileType)
@@ -1079,6 +1108,14 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     }
 
     var selected = reader.candidate
+    let kodak    = reader.kodakPreview
+    if kodak.data.length and
+       (not selected.data.length or (preferredSide and betterPreview({kodak.width, kodak.height}, selected.jpeg, preferredSide)))
+    {
+        return {orientation: kodak.orientation ? kodak.orientation : reader.orientation,
+                kodakPreview: kodak, kodakCalibration: try readKodakCalibration(&reader, &root)}
+    }
+
     let rgb      = reader.tiffRgbPreview
     if rgb.directory and
        (not selected.data.length or (preferredSide and betterPreview({rgb.width, rgb.height}, selected.jpeg, preferredSide)))
@@ -1149,6 +1186,14 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
 {
     try checkInputSize(bytes.count, options)
     let selected = try findPreview(bytes, preferredSide)
+    if selected.kodakPreview.data.length
+    {
+        return {image: try decodeKodakPreview(bytes, &selected.kodakPreview, &selected.kodakCalibration, options),
+                orientation: selected.orientation ? selected.orientation : 1,
+                encodedBytes: selected.kodakPreview.data.length,
+                format: .Kodak}
+    }
+
     if selected.tiffRgb.directory
     {
         return {image: try decodeTiffRgbPreview(bytes, selected.tiffRgb, options),

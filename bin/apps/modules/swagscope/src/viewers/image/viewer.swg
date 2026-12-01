@@ -289,7 +289,16 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
             }
             else
             {
-                let encoding = preview.format == .TiffRgb ? "TIFF RGB" : "JPEG"
+                var encoding = "JPEG"
+                if preview.format == .TiffRgb
+                {
+                    encoding = "TIFF RGB"
+                }
+                else if preview.format == .Kodak
+                {
+                    encoding = "Kodak DCR"
+                }
+
                 result.information.add(.EmbeddedPreview, Format.toString("% · %", encoding, Format.byteSize(preview.encodedBytes)))
             }
             result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))

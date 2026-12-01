@@ -354,13 +354,15 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(not registry.sharesViewer("a.png", "x.foo"))
 
     var files: Array!{String}
-    for name in ["B.JPG", "manifest.foo", "y.FOO", "b.wav", "capture.IIQ", "a.png", "x.foo"]
+    for name in ["B.JPG", "manifest.foo", "y.FOO", "b.wav", "capture.IIQ", "a.png", "x.foo", "scan.DCR"]
     {
         files.add(name)
     }
 
     let pictures = registry.filesSharingViewer("a.png", files.toSlice())
-    Swag.require(pictures.count == 3 and pictures[0] == "B.JPG" and pictures[1] == "capture.IIQ" and pictures[2] == "a.png")
+    Swag.require(pictures.count == 4 and
+                 pictures[0] == "B.JPG" and pictures[1] == "capture.IIQ" and
+                 pictures[2] == "a.png" and pictures[3] == "scan.DCR")
     let image = registry.choices("capture.IIQ")[0].pluginIndex
     Swag.require(registry.offersViewer("B.JPG", image) and not registry.offersViewer("b.wav", image))
 

@@ -15,10 +15,12 @@ loads as one stored JPEG image with its stereo layout intact. The TGA decoder al
 accepts `.icb`, `.vda`, and `.vst`.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.orf`, `.rw2`,
-`.srw`, `.mrw`, `.x3f`, `.3fr`, `.iiq`, and `.dng`, [[Pixel.Image.load]] loads supported
+`.srw`, `.mrw`, `.x3f`, `.3fr`, `.iiq`, `.dcr`, and `.dng`, [[Pixel.Image.load]] loads supported
 embedded previews in their stored orientation, preferring the largest JPEG.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
+Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr
+image dimensions are rounded up to retain complete chroma cells.
 [[Pixel.Raw.loadPreview]] reports the preview's origin, orientation, and encoded size, and can
 request a smaller preview for a thumbnail.
 For supported JPEG layouts, `rasterSide` can also reduce the decoded raster size.

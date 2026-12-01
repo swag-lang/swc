@@ -27,7 +27,7 @@ private struct DngGainMap
     rowPitch, colPitch:           u32
     pointsV, pointsH, mapPlanes:  u32
     stepV, stepH, startV, startH: f32
-    gains:                        const [..] u8 = []
+    gains:                        Array!{f32}
 }
 
 internal struct DngStage3Operation
@@ -149,17 +149,25 @@ private func readDngGainMap(bytes: const [..] u8, gain: *DngGainMap)->bool fail
     gain.stepH  = cast(f32, 1.0 / spacingH)
     gain.startV = cast(f32, originV / spacingV)
     gain.startH = cast(f32, originH / spacingH)
-    gain.gains  = bytes[76 until bytes.count]
     var identity = true
     for index in count
     {
-        let value = cast #bit (f32, dngOpcodeU32(gain.gains, index * 4))
+        let value = cast #bit (f32, dngOpcodeU32(bytes, 76 + index * 4))
         if not Math.isFinite(value) or value < 0 or value > 1024
         {
             fail UnsupportedFormatError{"DNG gain map value is outside the preview range"}
         }
 
         identity = identity and value == 1
+    }
+
+    if not identity
+    {
+        gain.gains.resize(count)
+        for index in count
+        {
+            gain.gains[index] = cast #bit (f32, dngOpcodeU32(bytes, 76 + 4 * index))
+        }
     }
 
     return not identity
@@ -264,11 +272,10 @@ private func dngSetChannel(color: *Math.Vector3, plane: u32, value: f32)
     }
 }
 
-#[Swag.Inline]
-private func dngMapValue(gain: const *DngGainMap, row, col, plane: u32)->f32
+private struct DngGainColumn
 {
-    let index = (cast(u64, row) * gain.pointsH + col) * gain.mapPlanes + plane
-    return cast #bit (f32, dngOpcodeU32(gain.gains, index * 4))
+    column, left, right: u32
+    fraction: f32
 }
 
 private impl DngStage3Grid
@@ -277,6 +284,24 @@ private impl DngStage3Grid
     {
         let invHeight = 1.0 / cast(f32, .activeHeight)
         let invWidth  = 1.0 / cast(f32, .activeWidth)
+        var columns: Array!{DngGainColumn}
+        columns.reserve(.width)
+        for col in .width
+        {
+            let x = .originX + 2 * col
+            if x < gain.left or x >= gain.right or (x - gain.left) % gain.colPitch
+            {
+                continue
+            }
+
+            let u     = Math.clamp(((cast(f32, x) + 1.0) * invWidth) * gain.stepH - gain.startH, 0.0, cast(f32, gain.pointsH - 1))
+            let left  = cast(u32, u)
+            let right = Math.min(left + 1, gain.pointsH - 1)
+            columns.add({col, left * gain.mapPlanes, right * gain.mapPlanes, u - cast(f32, left)})
+        }
+
+        let map   = gain.gains.storage()
+        let pitch = cast(u64, gain.pointsH) * gain.mapPlanes
         for row in .height
         {
             try Jpg.checkDecodeCancellation()
@@ -290,24 +315,19 @@ private impl DngStage3Grid
             let top    = cast(u32, v)
             let bottom = Math.min(top + 1, gain.pointsV - 1)
             let fy     = v - cast(f32, top)
-            for col in .width
+            let upper  = map + top * pitch
+            let lower  = map + bottom * pitch
+            let target = .pixels.storage() + cast(u64, row) * .width
+            for &column in columns
             {
-                let x = .originX + 2 * col
-                if x < gain.left or x >= gain.right or (x - gain.left) % gain.colPitch
-                {
-                    continue
-                }
-
-                let u     = Math.clamp(((cast(f32, x) + 1.0) * invWidth) * gain.stepH - gain.startH, 0.0, cast(f32, gain.pointsH - 1))
-                let left  = cast(u32, u)
-                let right = Math.min(left + 1, gain.pointsH - 1)
-                let fx    = u - cast(f32, left)
-                let pixel = &.pixels[cast(u64, row) * .width + col]
+                let pixel = target + column.column
                 for index in gain.planes
                 {
                     let plane   = Math.min(index, gain.mapPlanes - 1)
-                    let a       = Math.lerp(dngMapValue(gain, top, left, plane), dngMapValue(gain, top, right, plane), fx)
-                    let b       = Math.lerp(dngMapValue(gain, bottom, left, plane), dngMapValue(gain, bottom, right, plane), fx)
+                    let left    = column.left + plane
+                    let right   = column.right + plane
+                    let a       = Math.lerp(upper[left], upper[right], column.fraction)
+                    let b       = Math.lerp(lower[left], lower[right], column.fraction)
                     let channel = gain.plane + index
                     dngSetChannel(pixel, channel, Math.saturate(dngChannel(pixel[], channel) * Math.lerp(a, b, fy)))
                 }

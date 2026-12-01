@@ -7,16 +7,6 @@ PSD layers, texture subresources, and OpenEXR parts. This backlog owns professio
 missing codec and pixel-format work remains in [std.pixel.image.md](std.pixel.image.md), while
 render primitives remain in [std.pixel.md](std.pixel.md).
 
-### app.scope.image.014 — Required DNG sensor operations limit fallback coverage
-
-- Evidence: the preview fallback develops calibrated DNG Bayer strips. The Sigma fp
-  `A002_653_20240229_000001_2k_8bit.DNG` contains required `WarpRectilinear` and `GainMap`
-  operations and has no stored preview. [LibRaw test corpus](https://github.com/sdcb/Sdcb.LibRaw.TestData)
-- Next: implement these operations in their specified order and compare the resulting geometry
-  and colors with a reference on the same crop and camera calibration.
-- Done when: DNG files that require these operations can show a developed preview with valid
-  colors and orientation.
-
 ### app.scope.image.007 — Animated images have no frame-step, speed, or disposal inspection
 
 - Evidence: GIF, APNG, and WebP playback share play/pause, a frame slider, and frame count. The
@@ -61,8 +51,8 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 
 - Evidence: `Movie.maxCacheBytes` now bounds cached frames to 64 MiB by default and `DecodeOptions`
   bounds input, frame count, and per-image storage. Swag Scope can show a small embedded RAW
-  preview or a reduced JPEG raster while the worker decodes the largest preview. For a DNG with
-  uncompressed Bayer data, it can also develop a smaller first picture directly from that strip.
+  preview or a reduced JPEG raster while the worker decodes the largest preview. For calibrated
+  DNG Bayer data, it can develop a smaller first picture using the same samples as the full raster.
   The larger raster preserves the view transform and zoom. Closing or switching viewers can
   cancel JPEG and lossless JPEG Bayer decoding at a row boundary.
 - A warm Linux Release headless run reduced the first render from 105 to 14 ms for a Canon

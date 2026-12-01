@@ -34,6 +34,10 @@ A DNG without a stored preview can supply a half-resolution sRGB image from cali
 components. It uses an in-file camera neutral and a color or forward matrix profile.
 Paired profiles can use Standard A, D50, and D65 calibration illuminants. Any camera
 calibration matrix must be the identity, and the crop must have even dimensions.
+The preview supports linear embedded hue/saturation maps and SDR tone curves. It applies
+WarpRectilinear and GainMap from the post-demosaic operation list in file order on the preview
+raster. Required operations from other stages and other required operation types are reported
+as unsupported.
 The result is identified as `Pixel.Raw.PreviewFormat.Developed`. A nonzero `rasterSide`
 can request a smaller image directly from the Bayer data.
 Use [[Pixel.Raw.loadPreviewWithProgress]] to receive a smaller developed image before the full

@@ -148,7 +148,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         [259, 3, 1, compression], [262, 3, 1, 32803], [273, 4, 1, SensorData], [274, 3, 1, 6],
         [277, 3, 1, 1], [278, 4, 1, 4], [279, 4, 1, payloadSize], [33421, 3, 2, 0x00020002],
         [33422, 1, 4, pattern], [50706, 1, 4, version], colorMatrixOnly ? color : neutral,
-        colorMatrixOnly ? neutral : forward, [51022, 7, 4, 0]]
+        colorMatrixOnly ? neutral : forward, [51022, 7, 20, SensorData + payloadSize]]
     let count = cast(u32, fields.count) - (opcodes ? 0 : 1)
     writeSensorValue(header, Ifd, 2, count, littleEndian)
     for index in count
@@ -207,6 +207,12 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
                 }
             }
         }
+    }
+
+    if opcodes
+    {
+        // A well-formed list containing one unknown required operation.
+        result.add([0_u8, 0, 0, 1, 0, 0, 0, 99, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     }
 
     return #move result
@@ -709,5 +715,60 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
                 Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
             }
         }
+    }
+}
+
+#test
+{
+    // Interpolate two hue maps before applying a natural cubic tone curve.
+    const Dimensions = 80_u32
+    const FirstMap   = 92_u32
+    const SecondMap  = 116_u32
+    const Curve      = 140_u32
+    for littleEndian in [true, false]
+    {
+        var bytes: [164] u8
+        writeSensorValue(bytes, 8, 2, 4, littleEndian)
+        writeSensorField(bytes, 0, [50937, 4, 3, Dimensions], littleEndian)
+        writeSensorField(bytes, 1, [50938, 11, 6, FirstMap], littleEndian)
+        writeSensorField(bytes, 2, [50939, 11, 6, SecondMap], littleEndian)
+        writeSensorField(bytes, 3, [50940, 11, 6, Curve], littleEndian)
+        for value, index in [1_u32, 2, 1]
+        {
+            writeSensorValue(bytes, Dimensions + 4 * index, 4, value, littleEndian)
+        }
+
+        for value, index in [0.0_f32, 1, 1, 60, 1, 1]
+        {
+            writeSensorValue(bytes, FirstMap + 4 * index, 4, cast #bit (u32, value), littleEndian)
+        }
+
+        for value, index in [0.0_f32, 1, 1, -60, 1, 1]
+        {
+            writeSensorValue(bytes, SecondMap + 4 * index, 4, cast #bit (u32, value), littleEndian)
+        }
+
+        for value, index in [0.0_f32, 0, 0.5, 0.25, 1, 1]
+        {
+            writeSensorValue(bytes, Curve + 4 * index, 4, cast #bit (u32, value), littleEndian)
+        }
+
+        var reader   = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
+        let fields   = expect Raw.DngSensorIfd.open(&reader, 8)
+        let identity = Math.Matrix3x3.createIdentity()
+        var profile: Raw.DngColorProfile
+        expect Raw.prepareDngColorProfile(&fields, &profile, identity, identity, {1, 1, 1}, 0.25, 1, true)
+        profile.toWorking = identity
+        profile.toSrgb    = identity
+        let pixel = profile.render({0.5, 0, 0})
+        Swag.require(Math.isEqualEpsilon(pixel.x, 0.25, 0.000002))
+        Swag.require(Math.isEqualEpsilon(pixel.y, 0.125, 0.000002))
+        Swag.require(Math.isEqualEpsilon(pixel.z, 0, 0.000002))
+
+        // The middle knot now repeats the first knot's x position.
+        writeSensorValue(bytes, Curve + 8, 4, 0, littleEndian)
+        var error: Swag.Error
+        catch Raw.prepareDngColorProfile(&fields, &profile, identity, identity, {1, 1, 1}, 0.25, 1, true) as error
+        Swag.require(error.value() is InvalidFormatError)
     }
 }

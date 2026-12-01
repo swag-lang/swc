@@ -210,11 +210,11 @@ private func checkIdentityDngCalibration(field: DngSensorField) fail
     }
 }
 
-internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
+internal func dngCameraToSrgb(profile: const *DngSensorIfd, adjusted: *DngColorProfile)->Math.Matrix3x3 fail
 {
     // A developed preview needs an unambiguous in-file profile. Leave specialized
     // profile transforms to a full raw developer rather than silently bypassing them.
-    const Excluded = [50729_u32, 50831, 50833, 50933, 50937, 50938, 50939, 50940, 50981, 50982, 52529]
+    const Excluded = [50729_u32, 50831, 50833, 50933, 50981, 50982, 52529]
     for tag in Excluded
     {
         if (try profile.field(tag)).count
@@ -319,7 +319,8 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
         fail UnsupportedFormatError{"DNG baseline exposure exceeds the preview range"}
     }
 
-    let gain   = Math.exp2(exposure)
+    let gain = Math.exp2(exposure)
+    try prepareDngColorProfile(profile, adjusted, cameraToXyz, XyzD50ToSrgb, neutral, fraction, gain, dual)
     var result = cameraToXyz.multiplied(XyzD50ToSrgb)
     for row in 3
     {

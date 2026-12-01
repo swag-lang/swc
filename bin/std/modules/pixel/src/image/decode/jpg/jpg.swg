@@ -166,7 +166,7 @@ internal struct DecodeCancelledError
     using base: Swag.BaseError
 }
 
-private func checkDecodeCancellation() fail
+internal func checkDecodeCancellation() fail
 {
     if Swag.isCancelled()
     {

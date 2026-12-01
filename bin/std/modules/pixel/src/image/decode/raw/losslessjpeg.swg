@@ -446,6 +446,8 @@ private impl LosslessFrame
 
         for y in .height
         {
+            try Jpg.checkDecodeCancellation()
+
             let current = destination + cast(u64, y) * .width
             let first   = y ? cast(s32, (current - .width)[0] >> shift) : start
             let sample  = cast(u32, first + try .entropy.readDifference(table)) & 65535
@@ -500,6 +502,8 @@ private impl LosslessFrame
 
         for y in .height
         {
+            try Jpg.checkDecodeCancellation()
+
             let current = destination + cast(u64, y) * rowSamples
             var first   = start
             var second  = start

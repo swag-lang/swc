@@ -66,3 +66,47 @@ func makePairJpeg(scan: const [..] u8)->Array!{u8}
 
     Swag.require(rejected)
 }
+
+// An interrupted worker cannot publish an incomplete Bayer strip.
+#[Swag.TestTag("stress")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let workers = Swag.workerCount()
+    Swag.setWorkerCount(4)
+    defer Swag.setWorkerCount(workers)
+    if Swag.workerCount() < 2
+    {
+        return
+    }
+
+    let source = makePairJpeg(PairGradient)
+    let bytes  = source.toSlice()
+    var entered, ready: Swag.AtomicFlag
+    var task: Swag.Task!{Array!{u16}}
+    task.submit(func|bytes, &entered, &ready|()->Array!{u16} fail
+    {
+        discard entered.raise()
+        while not ready.isRaised()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        return try Raw.decodeDngLosslessJpeg(bytes, 24, 8, 8)
+    })
+
+    while not entered.isRaised()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    task.cancel()
+    discard ready.raise()
+    var outcome: Swag.Error
+    catch { discard try task.take() } as outcome
+    Swag.require(outcome.value() is Jpg.DecodeCancelledError)
+}

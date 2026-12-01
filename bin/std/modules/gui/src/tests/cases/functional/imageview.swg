@@ -80,6 +80,34 @@ using Swag, Core, Pixel
     Swag.require(not view.uploadedTexture.isValid() and view.rotationQuarterTurns == 0 and not view.isMirrored)
 }
 
+// Replacing a preview takes ownership and keeps the reader's view of the same subject.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    let view = ImageView.create(&host.root, {0, 0, 300, 200})
+    var preview = Image.create(64, 48, .RGB8)
+    preview.fill(Argb.Blue)
+    view.takeImage(&preview)
+    view.setZoom(2)
+    view.setPanOffset({21, -17})
+    view.rotateClockwise()
+    view.mirrorHorizontally()
+    let turns = view.rotationQuarterTurns
+    let offset = view.panOffset
+
+    var full = Image.create(256, 192, .RGB8)
+    full.fill(Argb.Red)
+    let pixels = full.pixels.storage()
+    view.takeReplacementImage(&full, 4)
+
+    let picture = unwrap view.picture()
+    Swag.require(not full.isValid() and picture.pixels.storage() == pixels)
+    Swag.require(picture.width == 256 and picture.height == 192 and picture.pixelColor(0, 0).r == 255)
+    Swag.require(not view.isFitted and view.zoom == 0.5 and view.panOffset == offset)
+    Swag.require(view.rotationQuarterTurns == turns and view.isMirrored)
+}
+
 // The zoom signal fires only when the effective scale changes, including at both limits.
 #test
 {

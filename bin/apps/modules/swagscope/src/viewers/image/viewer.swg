@@ -99,6 +99,7 @@ struct ViewerContent
     drawing:     Svg.Drawing     // Vector document, for a format that has no pixels of its own.
     facts:       ViewerFacts
     information: MediaInfoData
+    previewOnly: bool
 }
 
 // Decodes only one indexed image on a worker and bounds the largest temporary pixel buffer.
@@ -216,6 +217,37 @@ func loadViewerDrawing(fileName: string, options: Svg.ParseOptions = {})->Svg.Dr
     }
 
     return try Svg.Drawing.parse(cast(string, region.bytes()), options)
+}
+
+// Finds a separate, inexpensive first picture before a large RAW preview is ready.
+private func loadEarlyRawPreview(fileName: string)->Image fail
+{
+    let full = try Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false})
+    let area = cast(u64, full.image.width) * cast(u64, full.image.height)
+    if area < 4_000_000 or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let options = DecodeOptions{decodeMetadata: false, maxPixels: Math.min(3_000_000_u64, area / 4)}
+    var preview: Raw.Preview
+    catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
+    {
+        preview = try Raw.loadPreview(fileName, options, preferredSide: 1)
+    }
+    preview.image.orient(preview.orientation)
+    return #move preview.image
+}
+
+func loadFirstRawContent(fileName: string)->ViewerContent fail
+{
+    var preview = catch loadEarlyRawPreview(fileName) orelse {}
+    if preview.isValid()
+    {
+        return {image: #move preview, previewOnly: true}
+    }
+
+    return try loadViewerContent(fileName)
 }
 
 // Loads an image for the viewer and fills the facts shown beside it.
@@ -1221,6 +1253,15 @@ private impl IWnd for Panel
             return
         }
 
+        if content.previewOnly
+        {
+            .imageView.takeImage(&content.image)
+            let fileName = String.from(.load.fileName)
+            .load.start(fileName, &loadViewerContent, me)
+            .services.loadingChanged(me)
+            return
+        }
+
         if content.movie.isValid()
         {
             if .services.reportFinished
@@ -1245,7 +1286,17 @@ private impl IWnd for Panel
         }
         else
         {
-            .imageView.takeImage(&content.image)
+            let previous = .imageView.picture()
+            if previous
+            {
+                let oldSide = Math.max(previous.width, previous.height)
+                let newSide = Math.max(content.image.width, content.image.height)
+                .imageView.takeReplacementImage(&content.image, cast(f32, newSide) / cast(f32, oldSide))
+            }
+            else
+            {
+                .imageView.takeImage(&content.image)
+            }
         }
 
         .facts       = #move content.facts
@@ -1417,7 +1468,9 @@ private impl Panel
         }
 
         result.applyLayout()
-        result.load.start(host.fileName(), &loadViewerContent, result)
+        let fileName = host.fileName()
+        let load = Raw.matchesFileName(fileName) ? &loadFirstRawContent : &loadViewerContent
+        result.load.start(fileName, load, result)
         return result
     }
 
@@ -1646,5 +1699,7 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
 
-    host.setLifecycle(Viewer.loadLifecycle(view))
+    var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and view.imageView.picture() == null
+    host.setLifecycle(lifecycle)
 }

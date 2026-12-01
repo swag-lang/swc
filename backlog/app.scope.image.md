@@ -60,9 +60,9 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 ### app.scope.image.010 — Huge and damaged images cannot degrade progressively
 
 - Evidence: `Movie.maxCacheBytes` now bounds cached frames to 64 MiB by default and `DecodeOptions`
-  bounds input, frame count, and per-image storage. The background loader still publishes its first
-  image only after a complete decode and cache preparation; no partial image or region reaches the
-  viewer while slow storage or decoding is in progress.
+  bounds input, frame count, and per-image storage. When a large camera RAW has a smaller embedded
+  preview, the viewer can display it while it decodes the largest preview. Raster formats with a
+  single picture still need a full decode before a picture reaches the viewer.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

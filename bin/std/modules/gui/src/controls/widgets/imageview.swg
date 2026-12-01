@@ -804,28 +804,55 @@ impl ImageView
             return
         }
 
-        let fitted = .isFitted
-        let scaled = .zoom / scaleRatio
-        let offset = .panOffset
-        let turns  = .rotationQuarterTurns
-        let mirror = .isMirrored
-
         let uploaded = .app().renderer.addImage(image)
         if not uploaded.isValid()
         {
             return
         }
 
+        .clearForReplacement(scaleRatio)
+        .image           = image
+        .uploadedTexture = uploaded
+        .sigZoomChanged.call(me)
+        .invalidate()
+    }
+
+    // Takes `image` as a new rendering of the current content, preserving the view as in
+    // [[Gui.ImageView.replaceImage]]. The caller keeps its image if the texture allocation fails.
+    mtd takeReplacementImage(image: *Image, scaleRatio: f32)
+    {
+        if scaleRatio <= 0 or not image.isValid()
+        {
+            .takeImage(image)
+            return
+        }
+
+        let uploaded = .app().renderer.addImage(image[])
+        if not uploaded.isValid()
+        {
+            return
+        }
+
+        .clearForReplacement(scaleRatio)
+        .image           = #move image[]
+        .uploadedTexture = uploaded
+        .sigZoomChanged.call(me)
+        .invalidate()
+    }
+
+    private mtd clearForReplacement(scaleRatio: f32)
+    {
+        let fitted = .isFitted
+        let scaled = .zoom / scaleRatio
+        let offset = .panOffset
+        let turns  = .rotationQuarterTurns
+        let mirror = .isMirrored
         .clear()
-        .image                = image
-        .uploadedTexture      = uploaded
         .isFitted             = fitted
         .zoom                 = Math.clamp(scaled, MinZoom, MaxZoom)
         .panOffset            = offset
         .rotationQuarterTurns = turns
         .isMirrored           = mirror
-        .sigZoomChanged.call(me)
-        .invalidate()
     }
 
     // Loads an animated GIF and fits its first frame to the viewport.

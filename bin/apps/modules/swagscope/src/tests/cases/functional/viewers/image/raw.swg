@@ -12,10 +12,10 @@ func writeDngField(writer: *ByteStream, tag, fieldType: u16, count, value: u32)
 }
 
 // Writes a small red thumbnail and a larger blue preview. Both inherit the source orientation.
-func writeOrientedDng(fileName: string)->u64
+func writeOrientedDng(fileName: string, largeWidth = 120_s32)->u64
 {
     var thumb = Image.create(24, 12, .RGB8)
-    var large = Image.create(120, 60, .RGB8)
+    var large = Image.create(largeWidth, largeWidth / 2, .RGB8)
     thumb.fill(Color.fromArgb(Argb.Red))
     large.fill(Color.fromArgb(Argb.Blue))
     let thumbBytes = expect thumb.encodeToBytes("thumb.jpg")
@@ -96,4 +96,18 @@ func writeOrientedDng(fileName: string)->u64
 
     Swag.require(preview == Format.toString("JPEG · %", Format.byteSize(largeBytes)))
     Swag.require(orientation == "6")
+}
+
+#test
+{
+    let fileName = Testing.tempFilePath("scope-camera-raw-preview-", ".dng")
+    defer discard catch File.delete(fileName)
+    discard writeOrientedDng(fileName, 3000)
+
+    let first = expect Picture.loadFirstRawContent(fileName)
+    Swag.require(first.previewOnly and first.image.width == 12 and first.image.height == 24)
+    Swag.require(first.image.pixelColor(2, 2).r > 240)
+
+    let full = expect Picture.loadViewerImage(fileName)
+    Swag.require(full.width == 1500 and full.height == 3000 and full.pixelColor(2, 2).b > 240)
 }

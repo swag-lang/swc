@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: JPEG previews in CR2, CR3, NEF, NRW, ARW, RAF, PEF, ORF, RW2, SRW, MRW, X3F, and DNG containers.
+//! Supported: Embedded previews in CR2, CR3, NEF, NRW, ARW, SRF, RAF, PEF, ORF, RW2, SRW, MRW, X3F, 3FR, IIQ, and DNG.
 //! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
@@ -7,13 +7,13 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".cr2;.cr3;.nef;.nrw;.arw;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dng"}
 
 // Describes the stored image supplying a decoded camera RAW preview.
 public enum PreviewFormat
 {
     JPEG        // Rendered JPEG with the camera's color conversion.
-    TiffRgb     // Reduced uncompressed sRGB image in a DNG TIFF directory.
+    TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
 }
 
 // Owns a decoded preview embedded in a camera RAW file.
@@ -33,8 +33,8 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Loads one stored preview from a supported camera RAW file.
 //
-// A zero `preferredSide` selects the largest JPEG preview, with a rendered RGB TIFF image as a
-// fallback for DNG. Otherwise selects the smallest preview
+// A zero `preferredSide` selects the largest JPEG preview, with a rendered TIFF RGB image as a
+// fallback where supported. Otherwise selects the smallest preview
 // whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
@@ -120,7 +120,7 @@ internal struct Candidate
     data:        ByteRange
     jpeg:        JpegHeader
     orientation: u32
-    dngTiff:     DngTiffPreview
+    tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
 }
 
@@ -132,13 +132,14 @@ internal struct Reader
     nikon:            bool
     samsung:          bool
     orf:              bool
-    dng:              bool
+    allowTiffRgb:     bool
+    iiq:              bool
     headerBytes:      u32 = 8
     preferredSide:    u32
     orientation:      u32
     candidate:        Candidate
-    dngPreview:       DngTiffPreview
-    invalidDngPreview: bool
+    tiffRgbPreview:   TiffRgbPreview
+    invalidTiffRgb:   bool
     invalidJpeg:      bool
     remainingEntries: u64 = 65536
     visits:           HashTable!{u32, bool}     // Active directories are true, completed ones are false.
@@ -305,18 +306,20 @@ internal impl Reader
                 fail InvalidFormatError{"camera RAW has an invalid DNG version field"}
             }
 
-            return .bytes[directory.dngVersion + 8] != 0
+            .allowTiffRgb = .bytes[directory.dngVersion + 8] != 0
+            return .allowTiffRgb
         }
 
         if directory.make and .read16(directory.make + 2) == 2
         {
             let field = try .entryData(directory.make, 1)
-            let count = Math.min(cast(u64, field.count), 7)
+            let count = Math.min(cast(u64, field.count), 10)
             let make  = cast(string, .bytes[field.offset until field.offset + count])
             .pentax  = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
             .nikon   = Utf8.startsWith(make, "NIKON", .Latin1NoCase)
             .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
-            return .pentax or .nikon or .samsung or
+            .allowTiffRgb = Utf8.startsWith(make, "Hasselblad", .Latin1NoCase)
+            return .allowTiffRgb or .pentax or .nikon or .samsung or
                    Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }
 
@@ -692,7 +695,7 @@ internal impl Reader
             }
         }
 
-        if directory.makerNote
+        if directory.makerNote and not .iiq
         {
             if .orf
             {
@@ -717,18 +720,22 @@ internal impl Reader
             catch .considerRicohPreview(directory.dngPrivateData, orientation) { .invalidJpeg = true }
         }
 
-        if .dng and directory.stripOffsets and directory.stripLengths and directory.photometric
+        if (.allowTiffRgb or .iiq) and directory.stripOffsets and directory.stripLengths and directory.photometric
         {
-            var rgb: DngTiffPreview
-            catch { rgb = try inspectDngTiffPreview(me, &directory, offset, orientation) }
+            var rgb: TiffRgbPreview
+            catch
             {
-                .invalidDngPreview = true
+                rgb = .iiq ? try inspectTiffRgbPreview(me, &directory, offset, orientation) :
+                             try inspectReducedTiffRgbPreview(me, &directory, offset, orientation)
+            }
+            {
+                .invalidTiffRgb = true
             }
             if rgb.directory and
-               (not .dngPreview.directory or
-                betterPreview({rgb.width, rgb.height}, {.dngPreview.width, .dngPreview.height}, .preferredSide))
+               (not .tiffRgbPreview.directory or
+                betterPreview({rgb.width, rgb.height}, {.tiffRgbPreview.width, .tiffRgbPreview.height}, .preferredSide))
             {
-                .dngPreview = rgb
+                .tiffRgbPreview = rgb
             }
         }
 
@@ -999,14 +1006,24 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         rawDirectory       = reader.read32(12)
     }
 
+    reader.iiq = hasIiqSignature(bytes)
+    if reader.iiq
+    {
+        reader.headerBytes = IiqHeaderSize
+    }
+
     let root = try reader.readDirectory(first)
-    if not reader.orf and not try reader.isRaw(root)
+    if not reader.orf and not reader.iiq and not try reader.isRaw(root)
     {
         fail UnsupportedFormatError{"TIFF container has no supported camera RAW signature"}
     }
 
-    reader.dng = not reader.orf and reader.headerBytes == 8 and root.dngVersion != 0
     reader.orientation = try reader.orientationOf(root)
+    if reader.iiq and not reader.orientation
+    {
+        reader.orientation = catch readIiqOrientation(bytes) orelse 0_u32
+    }
+
     try reader.walk(first, root)
     if rawDirectory and not reader.visits.contains(rawDirectory)
     {
@@ -1014,16 +1031,16 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     }
 
     var selected = reader.candidate
-    let rgb      = reader.dngPreview
+    let rgb      = reader.tiffRgbPreview
     if rgb.directory and
        (not selected.data.length or (preferredSide and betterPreview({rgb.width, rgb.height}, selected.jpeg, preferredSide)))
     {
-        return {orientation: rgb.orientation ? rgb.orientation : reader.orientation, dngTiff: rgb}
+        return {orientation: rgb.orientation ? rgb.orientation : reader.orientation, tiffRgb: rgb}
     }
 
     if not selected.data.length
     {
-        if reader.invalidJpeg or reader.invalidDngPreview
+        if reader.invalidJpeg or reader.invalidTiffRgb
         {
             fail InvalidFormatError{"camera RAW declares a malformed embedded preview"}
         }
@@ -1073,15 +1090,22 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
 {
     try checkInputSize(bytes.count, options)
     let selected = try findPreview(bytes, preferredSide)
-    if selected.dngTiff.directory
+    if selected.tiffRgb.directory
     {
-        return {image: try decodeDngTiffPreview(bytes, selected.dngTiff, options),
+        return {image: try decodeTiffRgbPreview(bytes, selected.tiffRgb, options),
                 orientation: selected.orientation ? selected.orientation : 1,
-                encodedBytes: selected.dngTiff.encodedBytes,
+                encodedBytes: selected.tiffRgb.encodedBytes,
                 format: .TiffRgb}
     }
 
-    var jpeg = bytes[selected.data.offset until selected.data.offset + selected.data.length]
+    let offset = selected.data.offset
+    let length = selected.data.length
+    if offset > bytes.count or length < 2 or length > bytes.count - offset
+    {
+        fail InvalidFormatError{"camera RAW preview is outside the file"}
+    }
+
+    var jpeg = bytes[offset until offset + length]
     var repaired: Array!{u8}
     if selected.repairJpegStart
     {
@@ -1114,10 +1138,13 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     else if selected.jpeg.exif.length
     {
         let exif     = selected.jpeg.exif
-        let embedded = catch readTiffOrientation(jpeg[exif.offset until exif.offset + exif.length]) { return #move result }
-        if embedded
+        if exif.offset <= jpeg.count and exif.length <= jpeg.count - exif.offset
         {
-            result.orientation = embedded
+            let embedded = catch readTiffOrientation(jpeg[exif.offset until exif.offset + exif.length]) { return #move result }
+            if embedded
+            {
+                result.orientation = embedded
+            }
         }
     }
 

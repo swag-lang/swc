@@ -80,8 +80,9 @@ private func selectX3fExifPreview(bytes: const [..] u8, preferredSide: u32)->Can
         return reader.candidate
     }
 
-    let thumbnail = catch readTiffJpegThumbnail(bytes) orelse Candidate{}
-    let preview   = catch readMakerNotePreview(bytes) orelse Candidate{}
+    var thumbnail, preview: Candidate
+    catch { thumbnail = try readTiffJpegThumbnail(bytes) } { thumbnail = {} }
+    catch { preview = try readMakerNotePreview(bytes) } { preview = {} }
     if preview.data.length and (not thumbnail.data.length or betterPreview(preview.jpeg, thumbnail.jpeg, preferredSide))
     {
         return preview

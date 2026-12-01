@@ -62,7 +62,11 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     if exif.length
     {
         // IFD1 can also hold the only complete JPEG when the main preview is truncated.
-        var thumbnail = catch readTiffJpegThumbnail(jpeg[exif.offset until exif.offset + exif.length]) orelse Candidate{}
+        var thumbnail: Candidate
+        catch { thumbnail = try readTiffJpegThumbnail(jpeg[exif.offset until exif.offset + exif.length]) }
+        {
+            thumbnail = {}
+        }
         if thumbnail.data.length and (not selected.data.length or betterPreview(thumbnail.jpeg, selected.jpeg, preferredSide))
         {
             thumbnail.data.offset += offset + exif.offset

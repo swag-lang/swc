@@ -161,7 +161,11 @@ internal func findRw2Preview(bytes: const [..] u8, preferredSide: u32)->Candidat
         }
 
         let tiff      = candidate.data.offset + exif.offset
-        var thumbnail = catch readTiffJpegThumbnail(bytes[tiff until tiff + exif.length]) orelse Candidate{}
+        var thumbnail: Candidate
+        catch { thumbnail = try readTiffJpegThumbnail(bytes[tiff until tiff + exif.length]) }
+        {
+            thumbnail = {}
+        }
         if thumbnail.data.length and betterPreview(thumbnail.jpeg, selected.jpeg, preferredSide)
         {
             thumbnail.data.offset += tiff

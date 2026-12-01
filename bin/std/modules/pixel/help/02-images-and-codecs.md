@@ -14,10 +14,11 @@ The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.j
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
 
-For `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.raf`, `.pef`, `.orf`, `.rw2`, `.srw`,
-`.mrw`, `.x3f`, and `.dng`,
-[[Pixel.Image.load]] decodes the largest supported embedded JPEG in its stored orientation.
-DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips.
+For `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.orf`, `.rw2`,
+`.srw`, `.mrw`, `.x3f`, `.3fr`, `.iiq`, and `.dng`, [[Pixel.Image.load]] loads supported
+embedded previews in their stored orientation, preferring the largest JPEG.
+DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR
+and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 [[Pixel.Raw.loadPreview]] reports the encoding, orientation, and encoded size, and can
 request a smaller preview for a thumbnail. The preview supplies the rendered pixels and colors.
 For supported JPEG layouts, `rasterSide` can also reduce the decoded raster size.

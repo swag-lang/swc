@@ -73,7 +73,7 @@ func requireSameRawPixels(preview, reference: Image)
 
 #test
 {
-    for name in ["camera.Cr2", "camera.NeF", "camera.NrW", "camera.ArW", "camera.DnG"]
+    for name in ["camera.Cr2", "camera.NeF", "camera.NrW", "camera.ArW", "camera.SrF", "camera.DnG"]
     {
         Swag.require(Raw.matchesFileName(name) and Image.canLoad(name))
     }

@@ -169,7 +169,8 @@ private func readMrwTiff(bytes: const [..] u8, origin: u64, preferredSide: u32)-
         catch reader.considerMakerNote(exif) { reader.malformed = true }
     }
 
-    var thumbnail = catch readTiffJpegThumbnail(bytes) orelse Candidate{}
+    var thumbnail: Candidate
+    catch { thumbnail = try readTiffJpegThumbnail(bytes) } { thumbnail = {} }
     if thumbnail.data.length and
        (not reader.candidate.data.length or betterPreview(thumbnail.jpeg, reader.candidate.jpeg, preferredSide))
     {

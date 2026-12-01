@@ -244,7 +244,8 @@ private func loadEarlyRawPreview(fileName: string)->Image fail
 
 func loadFirstRawContent(fileName: string)->ViewerContent fail
 {
-    var preview = catch loadEarlyRawPreview(fileName) orelse {}
+    var preview: Image
+    catch { preview = try loadEarlyRawPreview(fileName) } { preview = {} }
     if preview.isValid()
     {
         return {image: #move preview, previewOnly: true}

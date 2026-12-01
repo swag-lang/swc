@@ -374,7 +374,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | High dynamic range | `.exr` `.hdr` | EXR images and indexed parts | Radiance HDR codec | — |
 | Layered | `.psd` `.xcf` | PSD composite and bounded indexed layer selector; XCF signature | — | — |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
-| Camera RAW | `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.raf` `.pef` `.orf` `.rw2` `.srw` `.mrw` `.x3f` `.dng` | embedded JPEG and DNG sRGB previews with orientation | development for files without a preview | [app.scope.image.013](app.scope.image.md) |
+| Camera RAW | `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.raf` `.pef` `.orf` `.rw2` `.srw` `.mrw` `.x3f` `.3fr` `.iiq` `.dng` | embedded JPEG and TIFF RGB previews with orientation | development for files without a preview | [app.scope.image.013](app.scope.image.md) |
 
 #### Audio and video
 

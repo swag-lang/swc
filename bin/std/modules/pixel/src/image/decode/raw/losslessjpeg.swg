@@ -8,6 +8,8 @@
 using Swag, Core, Core.Errors
 
 private const LosslessLookahead  = 12_u32
+// RGB tiles use three tables, with mostly short residual codes.
+private const LinearRgbLookahead = 10_u32
 private const CompleteDifference = 0x20_u32
 
 private struct LosslessHuffman
@@ -20,7 +22,7 @@ private struct LosslessHuffman
 
 private impl LosslessHuffman
 {
-    mtd read(bytes: const [..] u8)->u32 fail
+    mtd(Lookahead: u32) read(bytes: const [..] u8)->u32 fail
     {
         if bytes.count < 17
         {
@@ -60,9 +62,9 @@ private impl LosslessHuffman
             .symbols[symbolIndex] = symbol
         }
 
-        for length in 1 to LosslessLookahead
+        for length in 1 to Lookahead
         {
-            let extra = LosslessLookahead - length
+            let extra = Lookahead - length
             for indexInGroup in .count[length]
             {
                 let key      = (.firstCode[length] + indexInGroup) << extra
@@ -211,13 +213,13 @@ private impl LosslessEntropy
     }
 
     #[Swag.Inline]
-    mtd readDifference(table: const *LosslessHuffman)->s32 fail
+    mtd(Lookahead: u32 = LosslessLookahead) readDifference(table: const *LosslessHuffman)->s32 fail
     {
-        try .fill(LosslessLookahead)
+        try .fill(Lookahead)
         var category: u32
-        if .count >= LosslessLookahead
+        if .count >= Lookahead
         {
-            let prefix = cast(u32, .bits >> (.count - LosslessLookahead)) & ((1_u32 << LosslessLookahead) - 1)
+            let prefix = cast(u32, .bits >> (.count - Lookahead)) & ((1_u32 << Lookahead) - 1)
             let packed = table.lookup[prefix]
             if packed & CompleteDifference
             {
@@ -248,9 +250,9 @@ private impl LosslessEntropy
     }
 
     #[Swag.Inline]
-    mtd reconstructSample(table: const *LosslessHuffman, prediction: s32, limit: u32)->s32 fail
+    mtd(Lookahead: u32 = LosslessLookahead) reconstructSample(table: const *LosslessHuffman, prediction: s32, limit: u32)->s32 fail
     {
-        let sample = cast(u32, prediction + try .readDifference(table)) & 65535
+        let sample = cast(u32, prediction + try .readDifference!{Lookahead}(table)) & 65535
         if sample >= limit
         {
             fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
@@ -340,7 +342,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd readTables(bytes: const [..] u8) fail
+    mtd(Lookahead: u32) readTables(bytes: const [..] u8) fail
     {
         var offset: u64
         while offset < bytes.count
@@ -351,7 +353,7 @@ private impl LosslessFrame
                 fail UnsupportedFormatError{"DNG lossless JPEG accepts only DC Huffman tables"}
             }
 
-            offset += 1 + try .tables[selector].read(bytes[offset + 1 until bytes.count])
+            offset += 1 + try .tables[selector].read!{Lookahead}(bytes[offset + 1 until bytes.count])
         }
     }
 
@@ -393,7 +395,7 @@ private impl LosslessFrame
         }
     }
 
-    func open(bytes: const [..] u8)->LosslessFrame fail
+    func(Lookahead: u32 = LosslessLookahead) open(bytes: const [..] u8)->LosslessFrame fail
     {
         if bytes.count < 4 or
            bytes[0] != 0xFF or
@@ -439,7 +441,7 @@ private impl LosslessFrame
                 try result.readFrame(segment)
 
             case 0xC4:
-                try result.readTables(segment)
+                try result.readTables!{Lookahead}(segment)
 
             case 0xDA:
                 try result.readScan(segment)
@@ -779,9 +781,9 @@ private impl LosslessFrame
         let blueTable  = &.tables[.dcSelectors[2]]
         let midpoint   = 1 << (.bitDepth - 1)
         let limit      = 1_u32 << .bitDepth
-        var red        = try .entropy.reconstructSample(redTable, HasPrevious ? cast(s32, previous[0]) : midpoint, limit)
-        var green      = try .entropy.reconstructSample(greenTable, HasPrevious ? cast(s32, previous[1]) : midpoint, limit)
-        var blue       = try .entropy.reconstructSample(blueTable, HasPrevious ? cast(s32, previous[2]) : midpoint, limit)
+        var red        = try .entropy.reconstructSample!{LinearRgbLookahead}(redTable, HasPrevious ? cast(s32, previous[0]) : midpoint, limit)
+        var green      = try .entropy.reconstructSample!{LinearRgbLookahead}(greenTable, HasPrevious ? cast(s32, previous[1]) : midpoint, limit)
+        var blue       = try .entropy.reconstructSample!{LinearRgbLookahead}(blueTable, HasPrevious ? cast(s32, previous[2]) : midpoint, limit)
         current[0] = cast(u16, red)
         current[1] = cast(u16, green)
         current[2] = cast(u16, blue)
@@ -796,9 +798,9 @@ private impl LosslessFrame
                 blue  = (blue + previous[at + 2]) >> 1
             }
 
-            red             = try .entropy.reconstructSample(redTable, red, limit)
-            green           = try .entropy.reconstructSample(greenTable, green, limit)
-            blue            = try .entropy.reconstructSample(blueTable, blue, limit)
+            red             = try .entropy.reconstructSample!{LinearRgbLookahead}(redTable, red, limit)
+            green           = try .entropy.reconstructSample!{LinearRgbLookahead}(greenTable, green, limit)
+            blue            = try .entropy.reconstructSample!{LinearRgbLookahead}(blueTable, blue, limit)
             current[at]     = cast(u16, red)
             current[at + 1] = cast(u16, green)
             current[at + 2] = cast(u16, blue)
@@ -821,7 +823,7 @@ private impl LosslessFrame
 
 internal func decodeDngLosslessJpegRgbInto(destination: [..] u16, bytes: const [..] u8, bits, width, height: u32) fail
 {
-    var frame = try LosslessFrame.open(bytes)
+    var frame = try LosslessFrame.open!{LinearRgbLookahead}(bytes)
     if frame.components != 3 or
        frame.width != width or
        frame.height != height or

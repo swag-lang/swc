@@ -85,6 +85,9 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   and reduced-raster medians from 213 to 200 ms. Eight of 9,144,576 RGB values round
   differently by one level, and the raw samples remain exact. On four cores Scope first
   displays the LinearRaw image in 162 ms in the median of three warm opens.
+  A 10-bit Huffman lookup for RGB tiles reduces paired tile-decode medians from 173.2
+  to 161.9 ms and the full preview from 373.6 to 353.6 ms on one core. Full and reduced
+  RGB8 checksums and all source samples are identical across the lookup widths.
   [CC0 source capture](https://raw.pixls.us/getfile.php/4264)
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.

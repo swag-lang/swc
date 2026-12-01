@@ -6,7 +6,7 @@
 
 using Swag, Core, Core.Errors
 
-private const LosslessLookahead  = 10_u32
+private const LosslessLookahead  = 12_u32
 private const CompleteDifference = 0x20_u32
 
 private struct LosslessHuffman
@@ -107,9 +107,10 @@ private impl LosslessHuffman
 
 private struct LosslessEntropy
 {
-    bytes:       const [..] u8
-    next:        u64
-    bits, count: u32
+    bytes: const [..] u8
+    next:  u64
+    bits:  u64
+    count: u32
 }
 
 private impl LosslessEntropy
@@ -120,6 +121,21 @@ private impl LosslessEntropy
         if .count >= need
         {
             return
+        }
+
+        if .bytes.count - .next >= 4
+        {
+            let word = cast(const *u32, .bytes.buffer + .next)[]
+
+            // Each byte sets its high bit only when its original low seven bits were all ones.
+            let lowOnes = (word & 0x7F7F7F7F) + 0x01010101
+            if (word & lowOnes & 0x80808080) == 0
+            {
+                .bits  = (.bits << 32) | Math.bigEndianToNative(word)
+                .count += 32
+                .next  += 4
+                return
+            }
         }
 
         // Grab two ordinary entropy bytes together. Stuffed bytes use the bounded slow path.
@@ -165,7 +181,7 @@ private impl LosslessEntropy
         }
 
         .count -= need
-        return (.bits >> .count) & ((1_u32 << need) - 1)
+        return cast(u32, .bits >> .count) & ((1_u32 << need) - 1)
     }
 
     #[Swag.Inline]
@@ -175,16 +191,17 @@ private impl LosslessEntropy
         var category: u32
         if .count >= LosslessLookahead
         {
-            let prefix = (.bits >> (.count - LosslessLookahead)) & ((1_u32 << LosslessLookahead) - 1)
+            let prefix = cast(u32, .bits >> (.count - LosslessLookahead)) & ((1_u32 << LosslessLookahead) - 1)
             let packed = table.lookup[prefix]
+            if packed & CompleteDifference
+            {
+                .count -= packed & 31
+                return cast(s32, cast(s16, packed >> 16))
+            }
+
             if packed
             {
                 .count -= packed & 31
-                if packed & CompleteDifference
-                {
-                    return cast(s32, cast(s16, packed >> 16))
-                }
-
                 return try .readAmplitude(packed >> 8)
             }
         }

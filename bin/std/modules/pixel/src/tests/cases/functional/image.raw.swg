@@ -142,3 +142,115 @@ func requireSameRawPixels(preview, reference: Image)
     discard catch Image.decode("ordinary-tiff.dng", invalid.toSlice()) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
+
+func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool)->Array!{u8}
+{
+    const NoteOffset          = 160_u32
+    const TiffOffset          = NoteOffset + 10
+    const JpegOffset          = 72_u32
+    const NoteHeader: [10] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2, 0, 0, 0]
+    const NikonMake:  [6] u8  = ['N', 'I', 'K', 'O', 'N', 0]
+    let size = cast(u32, jpeg.count)
+    var result: #returntype
+    result.resize(TiffOffset + JpegOffset)
+    var header = result.toSlice()
+    header[0] = 0x4D
+    header[1] = header[0]
+    rawPutNumber(header, 2, 2, 42, false)
+    rawPutNumber(header, 4, 4, 8, false)
+    let root: [3] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [34665, 4, 1, 64]]
+    let exif: [1] [4] u32 = [[37500, 7, JpegOffset + 10 + size, NoteOffset]]
+    rawPutDirectory(header, 8, root, 0, false)
+    rawPutDirectory(header, 64, exif, 0, false)
+    Memory.copy(header.buffer + 128, NikonMake.buffer, NikonMake.count)
+    Memory.copy(header.buffer + NoteOffset, NoteHeader.buffer, NoteHeader.count)
+    var note = header[TiffOffset until header.count]
+    note[0] = innerLittleEndian ? 0x49_u8 : 0x4D_u8
+    note[1] = note[0]
+    rawPutNumber(note, 2, 2, 42, innerLittleEndian)
+    rawPutNumber(note, 4, 4, 8, innerLittleEndian)
+    let privateDirectory: [1] [4] u32 = [[17, 4, 1, 32]]
+    let previewDirectory: [2] [4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, size]]
+    rawPutDirectory(note, 8, privateDirectory, 0, innerLittleEndian)
+    rawPutDirectory(note, 32, previewDirectory, 0, innerLittleEndian)
+    result.add(jpeg)
+    return #move result
+}
+
+func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->Array!{u8}
+{
+    const NoteOffset         = 96_u32
+    const JpegOffset         = 40_u32
+    const NoteHeader: [6] u8 = ['R', 'I', 'C', 'O', 'H', 0]
+    let size = cast(u32, small.count)
+    var result: #returntype
+    result.resize(NoteOffset + JpegOffset)
+    var header = result.toSlice()
+    header[0] = 0x49
+    header[1] = header[0]
+    rawPutNumber(header, 2, 2, 42, true)
+    rawPutNumber(header, 4, 4, 8, true)
+    let root: [5] [4] u32 = [[274, 3, 1, 8],
+                             [513, 4, 1, NoteOffset + JpegOffset + size],
+                             [514, 4, 1, cast(u32, large.count)],
+                             [50706, 1, 4, 1],
+                             [50740, 1, JpegOffset + size, NoteOffset]]
+    rawPutDirectory(header, 8, root, 0, true)
+    var note = header[NoteOffset until header.count]
+    Memory.copy(note.buffer, NoteHeader.buffer, NoteHeader.count)
+    note[6] = innerLittleEndian ? 0x49_u8 : 0x4D_u8
+    note[7] = note[6]
+    let previewDirectory: [2] [4] u32 = [[3, 4, 1, size], [4, 4, 1, JpegOffset]]
+    rawPutDirectory(note, 8, previewDirectory, 0, innerLittleEndian)
+    result.add(small)
+    result.add(large)
+    return #move result
+}
+
+#test
+{
+    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-%.NEF", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    for innerLittleEndian in [true, false]
+    {
+        var raw = rawNikonNoteFixture(jpeg.toSlice(), innerLittleEndian)
+        expect File.writeAllBytes(fileName, raw.toSlice())
+        let preview = expect Raw.loadPreview(fileName)
+        requireSameRawPixels(preview.image, expected)
+        Swag.require(preview.orientation == 6 and preview.encodedBytes == jpeg.count)
+
+        // The JPEG still lives in the outer file but its last byte falls outside the maker note.
+        rawPutNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
+        var outcome: Swag.Error
+        discard catch Image.decode("bounds.nef", raw.toSlice()) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+}
+
+#test
+{
+    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let main     = expect Image.decode("main.jpg", large.toSlice())
+    let thumb    = expect Image.decode("thumb.jpg", small.toSlice())
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-ricoh-%.DNG", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    for innerLittleEndian in [true, false]
+    {
+        var raw = rawRicohNoteFixture(large.toSlice(), small.toSlice(), innerLittleEndian)
+        expect File.writeAllBytes(fileName, raw.toSlice())
+        let full = expect Raw.loadPreview(fileName)
+        requireSameRawPixels(full.image, main)
+        let preview = expect Raw.loadPreview(fileName, preferredSide: 1)
+        requireSameRawPixels(preview.image, thumb)
+        Swag.require(preview.orientation == 8 and preview.encodedBytes == small.count)
+
+        // A private offset cannot escape its note to reuse the standard JPEG.
+        rawPutNumber(raw.toSlice(), 126, 4, 40 + cast(u32, small.count), innerLittleEndian)
+        expect File.writeAllBytes(fileName, raw.toSlice())
+        let fallback = expect Raw.loadPreview(fileName, preferredSide: 1)
+        requireSameRawPixels(fallback.image, main)
+    }
+}

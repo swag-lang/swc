@@ -1,5 +1,6 @@
 //! Format: Camera RAW files.
 //! Supported: JPEG previews referenced by Canon CR2 and CR3, Nikon NEF, Sony ARW, and DNG containers.
+//! Supported: Nikon type 3 maker notes and Ricoh DNG private data with embedded JPEG previews.
 //! Role: Selects a stored preview and delegates pixel decoding to JPEG.
 
 #global namespace Raw
@@ -82,9 +83,10 @@ private struct Values
 private struct Directory
 {
     next: u32
-    orientation, make, dngVersion, compression, photometric: u64
+    orientation, make, dngVersion, compression, photometric:  u64
     jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
-    subDirectories, exifDirectory: u64
+    subDirectories, exifDirectory, makerNote, dngPrivateData: u64
+    nikonPreviewDirectory, ricohJpegOffset, ricohJpegLength:  u64
 }
 
 private struct DirectoryVisit
@@ -212,6 +214,9 @@ private impl Reader
             let entry = entries + cast(u64, index) * 12
             switch .read16(entry)
             {
+            case 3:     result.ricohJpegLength = entry
+            case 4:     result.ricohJpegOffset = entry
+            case 17:    result.nikonPreviewDirectory = entry
             case 259:   result.compression = entry
             case 262:   result.photometric = entry
             case 271:   result.make = entry
@@ -224,7 +229,9 @@ private impl Reader
             case 513:   result.jpegOffset = entry
             case 514:   result.jpegLength = entry
             case 34665: result.exifDirectory = entry
+            case 37500: result.makerNote = entry
             case 50706: result.dngVersion = entry
+            case 50740: result.dngPrivateData = entry
             }
         }
 
@@ -350,6 +357,108 @@ private impl Reader
         }
     }
 
+    mtd considerNoteJpeg(note: const *Reader, fileOffset, offset, length: u64, orientation: u32) fail
+    {
+        if not offset and not length
+        {
+            return
+        }
+
+        if offset < note.headerBytes or not length
+        {
+            fail InvalidFormatError{"camera RAW maker note preview has an invalid range"}
+        }
+
+        discard try note.checkedRange(offset, length)
+        try .consider({fileOffset + offset, length}, orientation, true)
+    }
+
+    mtd considerNikonPreview(entry: u64, orientation: u32) fail
+    {
+        const Signature: [7] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2]
+        if .read16(entry + 2) != 7
+        {
+            return
+        }
+
+        let field = catch .entryData(entry, 1)
+        {
+            return
+        }
+
+        if field.count < Signature.count or Memory.compare(.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+        {
+            return
+        }
+
+        // The Nikon type 3 header precedes a TIFF with its own offset base and byte order.
+        if field.count < 18
+        {
+            fail InvalidFormatError{"camera RAW Nikon maker note has a truncated header"}
+        }
+
+        let base  = field.offset + 10
+        let bytes = .bytes[base until field.offset + field.count]
+        var note  = Reader{bytes: bytes, remainingEntries: .remainingEntries}
+        defer .remainingEntries = note.remainingEntries
+        note.littleEndian = bytes[0] == 'I' and bytes[1] == 'I'
+        if not note.littleEndian and (bytes[0] != 'M' or bytes[1] != 'M') or note.read16(2) != 42
+        {
+            fail InvalidFormatError{"camera RAW Nikon maker note has an invalid TIFF header"}
+        }
+
+        let root   = try note.readDirectory(note.read32(4))
+        let target = try note.scalar(root.nikonPreviewDirectory)
+        if not target
+        {
+            return
+        }
+
+        let preview = try note.readDirectory(target)
+        let offset  = try note.scalar(preview.jpegOffset)
+        let length  = try note.scalar(preview.jpegLength)
+        try .considerNoteJpeg(&note, base, offset, length, orientation)
+    }
+
+    mtd considerRicohPreview(entry: u64, orientation: u32) fail
+    {
+        const Signature: [6] u8 = ['R', 'I', 'C', 'O', 'H', 0]
+        if .read16(entry + 2) != 1
+        {
+            return
+        }
+
+        let field = catch .entryData(entry, 1)
+        {
+            return
+        }
+
+        if field.count < Signature.count or Memory.compare(.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+        {
+            return
+        }
+
+        // Ricoh DNGPrivateData stores an IFD immediately after its local byte order.
+        if field.count < 8
+        {
+            fail InvalidFormatError{"camera RAW Ricoh private data has a truncated header"}
+        }
+
+        let bytes = .bytes[field.offset until field.offset + field.count]
+        var note  = Reader{bytes: bytes, remainingEntries: .remainingEntries}
+        defer .remainingEntries = note.remainingEntries
+        note.littleEndian = bytes[6] == 'I' and bytes[7] == 'I'
+        if not note.littleEndian and (bytes[6] != 'M' or bytes[7] != 'M')
+        {
+            fail InvalidFormatError{"camera RAW Ricoh private data has an invalid byte order"}
+        }
+
+        let preview = try note.readDirectory(8)
+        let offset  = try note.scalar(preview.ricohJpegOffset)
+        let length  = try note.scalar(preview.ricohJpegLength)
+        try .considerNoteJpeg(&note, field.offset, offset, length, orientation)
+    }
+
     mtd visit(offset: u32, directory: Directory) fail
     {
         if .visits.count >= 1024
@@ -389,6 +498,16 @@ private impl Reader
                     try .considerStrips(directory.tileOffsets, directory.tileLengths, orientation)
                 }
             }
+        }
+
+        if directory.makerNote
+        {
+            catch .considerNikonPreview(directory.makerNote, orientation) { .invalidJpeg = true }
+        }
+
+        if directory.dngVersion and directory.dngPrivateData
+        {
+            catch .considerRicohPreview(directory.dngPrivateData, orientation) { .invalidJpeg = true }
         }
 
         let exif     = try .scalar(directory.exifDirectory)

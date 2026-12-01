@@ -19,6 +19,7 @@ supported embedded JPEG in its stored orientation. [[Pixel.Raw.loadPreview]] als
 reports the orientation and encoded size, and can request a smaller JPEG for a
 thumbnail. The pixels and colors come from the preview rendered by the camera.
 The loader uses the container's directory offsets to access the preview directly.
+It also recognizes JPEG previews in Nikon type 3 maker notes and Ricoh DNG private data.
 
 ```swag
 using Pixel

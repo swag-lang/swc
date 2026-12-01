@@ -14,7 +14,7 @@ The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.j
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
 
-For `.cr2`, `.cr3`, `.nef`, `.arw`, and `.dng`, [[Pixel.Image.load]] decodes the largest
+For `.cr2`, `.cr3`, `.nef`, `.arw`, `.raf`, and `.dng`, [[Pixel.Image.load]] decodes the largest
 supported embedded JPEG in its stored orientation. [[Pixel.Raw.loadPreview]] also
 reports the orientation and encoded size, and can request a smaller JPEG for a
 thumbnail. The pixels and colors come from the preview rendered by the camera.

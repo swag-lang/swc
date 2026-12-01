@@ -1,5 +1,5 @@
 //! Format: Camera RAW files.
-//! Supported: JPEG previews referenced by Canon CR2 and CR3, Nikon NEF, Sony ARW, and DNG containers.
+//! Supported: JPEG previews in Canon CR2 and CR3, Nikon NEF, Sony ARW, Fujifilm RAF, and DNG containers.
 //! Supported: Nikon type 3 maker notes and Ricoh DNG private data with embedded JPEG previews.
 //! Role: Selects a stored preview and delegates pixel decoding to JPEG.
 
@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.cr3;.nef;.arw;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.cr3;.nef;.arw;.raf;.dng"}
 
 // Owns a decoded JPEG preview embedded in a camera RAW file.
 public struct Preview
@@ -188,6 +188,18 @@ private impl Reader
         }
 
         return .valueAt(field, 0)
+    }
+
+    mtd readExifRoot()->Directory fail
+    {
+        discard try .checkedRange(0, 8)
+        .littleEndian = .bytes[0] == 'I' and .bytes[1] == 'I'
+        if not .littleEndian and (.bytes[0] != 'M' or .bytes[1] != 'M') or .read16(2) != 42
+        {
+            fail InvalidFormatError{"camera RAW EXIF record has an invalid TIFF header"}
+        }
+
+        return try .readDirectory(.read32(4))
     }
 
     mtd readDirectory(offset: u32)->Directory fail
@@ -693,14 +705,32 @@ internal func betterPreview(candidate, current: JpegHeader, preferredSide: u32)-
 internal func readTiffOrientation(bytes: const [..] u8)->u32 fail
 {
     var reader = Reader{bytes: bytes}
-    discard try reader.checkedRange(0, 8)
-    reader.littleEndian = bytes[0] == 'I' and bytes[1] == 'I'
-    if not reader.littleEndian and (bytes[0] != 'M' or bytes[1] != 'M') or reader.read16(2) != 42
+    let root   = try reader.readExifRoot()
+    return try reader.orientationOf(root)
+}
+
+// Selects the JPEG referenced by IFD1, relative to the start of an EXIF TIFF record.
+internal func readTiffJpegThumbnail(bytes: const [..] u8)->Candidate fail
+{
+    var reader = Reader{bytes: bytes}
+    let root   = try reader.readExifRoot()
+    if not root.next or root.next == reader.read32(4)
     {
-        fail InvalidFormatError{"camera RAW orientation record has an invalid TIFF header"}
+        return {}
     }
 
-    return try reader.orientationOf(try reader.readDirectory(reader.read32(4)))
+    let directory = try reader.readDirectory(root.next)
+    let offset    = try reader.scalar(directory.jpegOffset)
+    let length    = try reader.scalar(directory.jpegLength)
+    if offset < reader.headerBytes or not length
+    {
+        return {}
+    }
+
+    let orientation = try reader.orientationOf(directory)
+    let inherited   = orientation ? orientation : try reader.orientationOf(root)
+    try reader.consider({offset, length}, inherited, interchange: false)
+    return reader.candidate
 }
 
 private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
@@ -770,10 +800,25 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     return selected
 }
 
+private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+{
+    if hasCr3Brand(bytes)
+    {
+        return try findCr3Preview(bytes, preferredSide)
+    }
+
+    if hasRafSignature(bytes)
+    {
+        return try findRafPreview(bytes, preferredSide)
+    }
+
+    return try findTiffPreview(bytes, preferredSide)
+}
+
 private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32)->Preview fail
 {
     try checkInputSize(bytes.count, options)
-    let selected = hasCr3Brand(bytes) ? try findCr3Preview(bytes, preferredSide) : try findTiffPreview(bytes, preferredSide)
+    let selected = try findPreview(bytes, preferredSide)
     let jpeg     = bytes[selected.data.offset until selected.data.offset + selected.data.length]
     var result: #returntype
     result.image        = #move try Image.decode("preview.jpg", jpeg, options)

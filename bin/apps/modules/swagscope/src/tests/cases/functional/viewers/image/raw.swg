@@ -12,7 +12,7 @@ func writeDngField(writer: *ByteStream, tag, fieldType: u16, count, value: u32)
 }
 
 // Writes a small red thumbnail and a larger blue preview. Both inherit the source orientation.
-func writeOrientedDng(fileName: string, largeWidth = 120_s32)->u64
+func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = true)->u64
 {
     var thumb = Image.create(24, 12, .RGB8)
     var large = Image.create(largeWidth, largeWidth / 2, .RGB8)
@@ -32,8 +32,8 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32)->u64
     writer.writeLittleEndian(FirstDirectory)
     writer.writeLittleEndian(4_u16)
     writeDngField(&writer, 274, 3, 1, 6)                // Orientation
-    writeDngField(&writer, 513, 4, 1, ThumbOffset)      // JPEGInterchangeFormat
-    writeDngField(&writer, 514, 4, 1, cast(u32, thumbBytes.count))
+    writeDngField(&writer, 513, 4, 1, hasThumbnail ? ThumbOffset : 0)      // JPEGInterchangeFormat
+    writeDngField(&writer, 514, 4, 1, hasThumbnail ? cast(u32, thumbBytes.count) : 0)
     writeDngField(&writer, 50706, 1, 4, 0x00000401)     // DNGVersion 1.4.0.0
     writer.writeLittleEndian(NextDirectory)
     writer.writeLittleEndian(2_u16)
@@ -110,4 +110,9 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32)->u64
 
     let full = expect Picture.loadViewerImage(fileName)
     Swag.require(full.width == 1500 and full.height == 3000 and full.pixelColor(2, 2).b > 240)
+
+    discard writeOrientedDng(fileName, 3000, hasThumbnail: false)
+    let reduced = expect Picture.loadFirstRawContent(fileName)
+    Swag.require(reduced.previewOnly and reduced.image.width == 375 and reduced.image.height == 750)
+    Swag.require(reduced.image.pixelColor(2, 2).b > 240)
 }

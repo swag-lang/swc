@@ -37,10 +37,12 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // fallback for DNG. Otherwise selects the smallest preview
 // whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
 // are compared by pixel area. `options` bounds the container size and selected image decode.
+// A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
+// can still reach that size. The default decodes the chosen preview at its stored size.
 // The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].
 // Fails with a file access error, `InvalidFormatError` for malformed data, or
 // `UnsupportedFormatError` if the container or its previews cannot be decoded.
-public func loadPreview(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0)->Preview fail
+public func loadPreview(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0, rasterSide: u32 = 0)->Preview fail
 {
     if not matchesFileName(fileName)
     {
@@ -53,7 +55,7 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
 
     // Mapping is lazy. Selection visits only container metadata and the declared JPEG headers.
     let region = try file.map(0, size)
-    return try decodePreview(region.bytes(), options, preferredSide)
+    return try decodePreview(region.bytes(), options, preferredSide, rasterSide)
 }
 
 internal struct Decoder {}
@@ -1067,7 +1069,7 @@ private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fa
     return try findTiffPreview(bytes, preferredSide)
 }
 
-private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32)->Preview fail
+private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32, rasterSide: u32 = 0)->Preview fail
 {
     try checkInputSize(bytes.count, options)
     let selected = try findPreview(bytes, preferredSide)
@@ -1089,7 +1091,21 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     }
 
     var result: #returntype
-    result.image        = #move try Image.decode("preview.jpg", jpeg, options)
+    if rasterSide and options.decodePixels
+    {
+        let longest = Math.max(selected.jpeg.width, selected.jpeg.height)
+        let factor  = (longest + 7) / 8 >= rasterSide ? 8_u32 : (longest + 3) / 4 >= rasterSide ? 4_u32 : 0_u32
+        if factor
+        {
+            discard try Jpg.decodeReduced(&result.image, jpeg, factor, options)
+        }
+    }
+
+    if not result.image.isValid()
+    {
+        result.image = #move try Image.decode("preview.jpg", jpeg, options)
+    }
+
     result.encodedBytes = selected.data.length
     if selected.orientation
     {

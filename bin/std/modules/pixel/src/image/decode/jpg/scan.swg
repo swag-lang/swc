@@ -193,13 +193,15 @@ impl Decoder
         }
     }
 
-    mtd decodeNextRow() fail
+    mtd(Factor: u32) decodeNextRow() fail
     {
         let missing = .maxBlocksPerRow - .mcusPerRow * cast(s32, .blocksPerMcu)
         if missing < 0
         {
             fail InvalidFormatError{"decode error"}
         }
+
+        const BlockBytes = (8 / Factor) * (8 / Factor)
 
         var coefficients: [64] s16
         let p      = cast([*] s16, &coefficients[0])
@@ -298,33 +300,48 @@ impl Decoder
                         fail InvalidFormatError{"decode error"}
                     }
 
-                    let value = cast(s16, (amplitude * q[k]))
-                    p[ZigzagToTransposed[k]] = value
-                    ac |= value
-                    k  += 1
+                    #static if Factor != 8
+                    {
+                        let value = cast(s16, (amplitude * q[k]))
+                        p[ZigzagToTransposed[k]] = value
+                        ac |= value
+                    }
+
+                    k += 1
                 }
 
-                // Keep the current coefficients hot and reuse their storage for the next block.
-                if ac
+                #static if Factor == 1
                 {
-                    // The first ten zigzag positions lie in the low-frequency 4x4 corner.
-                    if k <= 10
+                    // Keep the current coefficients hot and reuse their storage for the next block.
+                    if ac
                     {
-                        idctFull!{true}(p, sample)
+                        // The first ten zigzag positions lie in the low-frequency 4x4 corner.
+                        if k <= 10
+                        {
+                            idctFull!{true}(p, sample)
+                        }
+                        else
+                        {
+                            idctFull!{false}(p, sample)
+                        }
+
+                        Memory.clear(p, 64_u64 * #sizeof(s16))
                     }
                     else
                     {
-                        idctFull!{false}(p, sample)
+                        idctFlat(p[0], sample)
                     }
-
-                    Memory.clear(p, 64_u64 * #sizeof(s16))
                 }
                 else
                 {
-                    idctFlat(p[0], sample)
+                    reducedBlock!{Factor}(p, sample, ac != 0)
+                    if ac
+                    {
+                        Memory.clear(p, 64_u64 * #sizeof(s16))
+                    }
                 }
 
-                sample += 64
+                sample += BlockBytes
             }
 
             .restartsLeft -= 1
@@ -336,7 +353,7 @@ impl Decoder
         // Blocks omitted by a partial scan had zero coefficients in the row buffer.
         if missing
         {
-            Memory.set(sample, 128, cast(u64, missing) * 64)
+            Memory.set(sample, 128, cast(u64, missing) * BlockBytes)
         }
     }
 
@@ -350,7 +367,7 @@ impl Decoder
             }
             else
             {
-                try .decodeNextRow()
+                try .decodeNextRow!{1}()
             }
 
             if .totalLinesLeft <= .maxMcuSizeY

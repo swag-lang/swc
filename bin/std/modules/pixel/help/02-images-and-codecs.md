@@ -20,6 +20,7 @@ For `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.raf`, `.pef`, `.orf`, `.rw2`, `.sr
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips.
 [[Pixel.Raw.loadPreview]] reports the encoding, orientation, and encoded size, and can
 request a smaller preview for a thumbnail. The preview supplies the rendered pixels and colors.
+For supported JPEG layouts, `rasterSide` can also reduce the decoded raster size.
 The loader uses the container's directory offsets to access the preview directly.
 It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma
 maker notes and in Ricoh DNG private data.

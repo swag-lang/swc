@@ -175,7 +175,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         {
             // A camera's 160-pixel thumbnail can fill an Explorer tile of up to 320 pixels.
             let preferredSide = side / 2 + side % 2
-            var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide)
+            var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
             image = #move preview.image
             image.orient(preview.orientation)
         }
@@ -233,7 +233,10 @@ private func loadEarlyRawPreview(fileName: string)->Image fail
     var preview: Raw.Preview
     catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
     {
-        preview = try Raw.loadPreview(fileName, options, preferredSide: 1)
+        catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 1) }
+        {
+            preview = try Raw.loadPreview(fileName, options, rasterSide: 640)
+        }
     }
     preview.image.orient(preview.orientation)
     return #move preview.image

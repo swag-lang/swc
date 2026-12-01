@@ -6,6 +6,8 @@ metadata    Métadonnées
 technical   Technique
 format      Format
 embeddedPreview Aperçu intégré
+sensorPreview Aperçu du capteur
+halfResolution Demi-résolution
 sourceOrientation Orientation source
 codec       Codec vidéo
 dimensions  Dimensions

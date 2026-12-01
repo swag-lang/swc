@@ -19,12 +19,18 @@ For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.raf`, `.pef`, `.or
 embedded previews in their stored orientation, preferring the largest JPEG.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
-[[Pixel.Raw.loadPreview]] reports the encoding, orientation, and encoded size, and can
-request a smaller preview for a thumbnail. The preview supplies the rendered pixels and colors.
+[[Pixel.Raw.loadPreview]] reports the preview's origin, orientation, and encoded size, and can
+request a smaller preview for a thumbnail.
 For supported JPEG layouts, `rasterSide` can also reduce the decoded raster size.
 The loader uses the container's directory offsets to access the preview directly.
 It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma
 maker notes and in Ricoh DNG private data.
+
+A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
+2×2 Bayer data. The sensor path accepts one chunky, full-height strip of uncompressed
+8-bit or 16-bit samples, or a single-component lossless JPEG strip. This path requires
+an in-file forward color profile and an even active crop. It identifies the result as
+`Pixel.Raw.PreviewFormat.Developed`.
 
 ```swag
 using Pixel

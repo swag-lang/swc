@@ -224,7 +224,7 @@ private func loadEarlyRawPreview(fileName: string)->Image fail
 {
     let full = try Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false})
     let area = cast(u64, full.image.width) * cast(u64, full.image.height)
-    if area < 4_000_000 or Swag.isCancelled()
+    if full.format == .Developed or area < 4_000_000 or Swag.isCancelled()
     {
         return {}
     }
@@ -282,8 +282,15 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
             var preview = try Raw.loadPreview(fileName)
             result.image = #move preview.image
             result.image.orient(preview.orientation)
-            let encoding = preview.format == .TiffRgb ? "TIFF RGB" : "JPEG"
-            result.information.add(.EmbeddedPreview, Format.toString("% · %", encoding, Format.byteSize(preview.encodedBytes)))
+            if preview.format == .Developed
+            {
+                result.information.add(.SensorPreview, mediaInfoStrings().halfResolution)
+            }
+            else
+            {
+                let encoding = preview.format == .TiffRgb ? "TIFF RGB" : "JPEG"
+                result.information.add(.EmbeddedPreview, Format.toString("% · %", encoding, Format.byteSize(preview.encodedBytes)))
+            }
             result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))
         }
         else if jpeg

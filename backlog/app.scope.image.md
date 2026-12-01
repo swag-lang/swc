@@ -7,16 +7,15 @@ PSD layers, texture subresources, and OpenEXR parts. This backlog owns professio
 missing codec and pixel-format work remains in [std.pixel.image.md](std.pixel.image.md), while
 render primitives remain in [std.pixel.md](std.pixel.md).
 
-### app.scope.image.013 — Camera RAW files without a rendered preview cannot be viewed
+### app.scope.image.014 — Required DNG sensor operations limit fallback coverage
 
-- Evidence: Swag Scope renders embedded previews from the camera RAW formats listed in the
-  [viewer matrix](app.scope.viewers.md#images). The `M14-1451_000085_cDNG_compressed.dng` fixture
-  contains only sensor strips.
-  [LibRaw test corpus](https://github.com/sdcb/Sdcb.LibRaw.TestData)
-- Next: qualify a bounded RAW development path on a small set of DNG sensor encodings.
-  Keep the embedded preview as the first choice when the camera provides one.
-- Done when: a supported DNG without an embedded preview opens as a developed image and the image sheet
-  identifies how it was produced.
+- Evidence: the preview fallback develops calibrated DNG Bayer strips. The Sigma fp
+  `A002_653_20240229_000001_2k_8bit.DNG` contains required `WarpRectilinear` and `GainMap`
+  operations and has no stored preview. [LibRaw test corpus](https://github.com/sdcb/Sdcb.LibRaw.TestData)
+- Next: implement these operations in their specified order and compare the resulting geometry
+  and colors with a reference on the same crop and camera calibration.
+- Done when: DNG files that require these operations can show a developed preview with valid
+  colors and orientation.
 
 ### app.scope.image.007 — Animated images have no frame-step, speed, or disposal inspection
 

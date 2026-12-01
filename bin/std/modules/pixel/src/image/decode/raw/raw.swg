@@ -9,34 +9,36 @@ using Swag, Core, Core.Errors
 
 private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.raf;.pef;.orf;.rw2;.srw;.mrw;.x3f;.3fr;.iiq;.dng"}
 
-// Describes the stored image supplying a decoded camera RAW preview.
+// Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat
 {
     JPEG        // Rendered JPEG with the camera's color conversion.
     TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
+    Developed   // Half-resolution sRGB rendered from calibrated DNG Bayer samples.
 }
 
-// Owns a decoded preview embedded in a camera RAW file.
+// Owns a decoded preview of a camera RAW file.
 public struct Preview
 {
     public
     {
         image:        Image       // Preview in its stored pixel orientation.
         orientation:  u32 = 1     // EXIF orientation from 1 to 8, where 1 is upright.
-        encodedBytes: u64         // Byte count of the selected preview's image data.
-        format:       PreviewFormat     // Encoding of the selected preview.
+        encodedBytes: u64         // Encoded bytes of the selected preview or sensor strip.
+        format:       PreviewFormat     // Provenance of the preview pixels.
     }
 }
 
 // Reports whether the filename extension selects the built-in camera RAW preview decoder.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
 
-// Loads one stored preview from a supported camera RAW file.
+// Loads one preview from a supported camera RAW file.
 //
 // A zero `preferredSide` selects the largest JPEG preview, with a rendered TIFF RGB image as a
 // fallback where supported. Otherwise selects the smallest preview
 // whose longer side is at least `preferredSide` pixels, falling back to the largest. Sizes
 // are compared by pixel area. `options` bounds the container size and selected image decode.
+// When a DNG has no usable stored image, a supported Bayer strip is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
 // can still reach that size. The default decodes the chosen preview at its stored size.
 // The result owns its image and reports the orientation separately for [[Pixel.Image.orient]].
@@ -122,6 +124,7 @@ internal struct Candidate
     orientation: u32
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
+    dngSensorDirectory, dngProfileDirectory: u32
 }
 
 internal struct Reader
@@ -138,6 +141,8 @@ internal struct Reader
     preferredSide:    u32
     orientation:      u32
     candidate:        Candidate
+    developDng:       bool
+    dngSensorDirectory, dngSensorOrientation, dngSensorCount: u32
     tiffRgbPreview:   TiffRgbPreview
     invalidTiffRgb:   bool
     invalidJpeg:      bool
@@ -739,6 +744,15 @@ internal impl Reader
             }
         }
 
+        if .developDng and directory.stripOffsets and directory.stripLengths and
+           (compression == 0 or compression == 1 or compression == 7) and
+           try .scalar(directory.photometric) == 32803 and not try .scalar(directory.subfileType)
+        {
+            .dngSensorDirectory = offset
+            .dngSensorOrientation = orientation
+            .dngSensorCount += 1
+        }
+
         let exif     = try .scalar(directory.exifDirectory)
         let children = try .values(directory.subDirectories)
         if children.count > 1024
@@ -1018,6 +1032,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         fail UnsupportedFormatError{"TIFF container has no supported camera RAW signature"}
     }
 
+    reader.developDng = not reader.orf and not reader.iiq and reader.headerBytes == 8 and root.dngVersion != 0
     reader.orientation = try reader.orientationOf(root)
     if reader.iiq and not reader.orientation
     {
@@ -1040,6 +1055,12 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
 
     if not selected.data.length
     {
+        if reader.dngSensorCount == 1
+        {
+            let orientation = reader.dngSensorOrientation ? reader.dngSensorOrientation : reader.orientation
+            return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first}
+        }
+
         if reader.invalidJpeg or reader.invalidTiffRgb
         {
             fail InvalidFormatError{"camera RAW declares a malformed embedded preview"}
@@ -1101,6 +1122,16 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: selected.tiffRgb.encodedBytes,
                 format: .TiffRgb}
+    }
+
+    if selected.dngSensorDirectory
+    {
+        let reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
+        let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
+        return {image: try decodeDngSensorPreview(bytes, &sensor, options),
+                orientation: selected.orientation ? selected.orientation : 1,
+                encodedBytes: sensor.data.length,
+                format: .Developed}
     }
 
     let offset = selected.data.offset

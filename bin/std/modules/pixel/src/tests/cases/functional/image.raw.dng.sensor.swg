@@ -1,0 +1,212 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag, Core, Core.Errors
+
+const ExpectedSensor: [16] u16 = [128, 132, 100, 147, 140, 80, 130, 135, 85, 96, 134, 176, 75, 141, 100, 122]
+
+func tinyLosslessJpeg(predictor: u8)->Array!{u8}
+{
+    const Header: [60] u8 = [
+        0xFF, 0xD8, 0xFF, 0xC4, 0x00, 0x24, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
+        0xFF, 0xC3, 0x00, 0x0B, 0x08, 0x00, 0x04, 0x00,
+        0x04, 0x01, 0x00, 0x11, 0x00, 0xFF, 0xDA, 0x00,
+        0x08, 0x01, 0x00, 0x00]
+    const Lengths = [20, 20, 21, 21, 20, 20, 21]
+    const Payloads: [7] [21] u8 = [
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0x06, 0x6C, 0x87, 0x4C, 0x41, 0x2C, 0xD3, 0x1A, 0xA2, 0x29, 0xE1, 0x19, 0x62, 0xDB, 0],
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0x16, 0x5F, 0x10, 0xCC, 0x41, 0x60, 0x38, 0x6A, 0x48, 0xA6, 0xB4, 0xCE, 0x98, 0x9F, 0],
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0x1E, 0x24, 0xD1, 0x98, 0x83, 0x26, 0x6D, 0x8D, 0x71, 0x14, 0xDC, 0x0E, 0x10, 0xFF, 0x00],
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0xBF, 0x3D, 0x23, 0x2A, 0x62, 0x0F, 0x1C, 0x86, 0x69, 0x48, 0xA6, 0xDC, 0xEC, 0x0A, 0xBF],
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0x02, 0x78, 0x45, 0x69, 0x88, 0x35, 0x24, 0xD3, 0x50, 0x45, 0x37, 0xA6, 0x0C, 0x3F, 0],
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0x0A, 0x6E, 0x0A, 0x43, 0x10, 0x6B, 0x06, 0xCD, 0x39, 0x14, 0xD9, 0x18, 0x73, 0x35, 0],
+        [0x00, 0xE1, 0x9F, 0x35, 0xE4, 0xC3, 0x0E, 0x6A, 0x04, 0x18, 0x82, 0x71, 0x6A, 0x6A, 0x88, 0xA6, 0xE0, 0xCD, 0x15, 0xFF, 0x00]]
+
+    let index = predictor - 1
+    var result: #returntype
+    result.add(Header)
+    result.add([predictor, 0_u8, 0_u8])
+    result.add(Payloads[index][0 until Lengths[index]])
+    result.add([0xFF_u8, 0xD9_u8])
+    return #move result
+}
+
+#test
+{
+    // Same asymmetric sensor samples encoded with each of the seven SOF3 predictors.
+    for predictor in 1_u8 to 7_u8
+    {
+        let source  = tinyLosslessJpeg(predictor)
+        let samples = expect Raw.decodeDngLosslessJpeg(source.toSlice(), ExpectedSensor.count, 8)
+        Swag.require(samples.count == ExpectedSensor.count)
+        Swag.require(Memory.compare(samples.storage(), ExpectedSensor.buffer, #sizeof(ExpectedSensor)) == 0)
+    }
+}
+
+#test
+{
+    var source = tinyLosslessJpeg(6)
+    source[73] = 0xFF
+    source[74] = 0xD0     // Restart markers need an interval and have no place in this scan.
+    var rejected = false
+    discard catch Raw.decodeDngLosslessJpeg(source.toSlice(), ExpectedSensor.count, 8)
+    {
+        Swag.require(Swag.err is InvalidFormatError)
+        rejected = true
+    }
+
+    Swag.require(rejected)
+}
+
+const SensorData = 512_u32
+
+func writeSensorValue(bytes: [..] u8, pos, size: u64, value: u32, littleEndian: bool)
+{
+    for index in size
+    {
+        let shift = (littleEndian ? index : size - index - 1) * 8
+        bytes[pos + index] = cast(u8, (value >> shift) & 255)
+    }
+}
+
+func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes = false)->Array!{u8}
+{
+    const ForwardMatrix = 384_u32
+    const AsShotNeutral = 456_u32
+    const Ifd = 8_u32
+    var result: #returntype
+    result.resize(SensorData)
+    let header = result.toSlice()
+    header[0] = littleEndian ? 0x49_u8 : 0x4D_u8
+    header[1] = header[0]
+    writeSensorValue(header, 2, 2, 42, littleEndian)
+    writeSensorValue(header, 4, 4, Ifd, littleEndian)
+    let version     = littleEndian ? 0x00000401_u32 : 0x01040000_u32
+    let pattern     = littleEndian ? 0x02010100_u32 : 0x00010102_u32
+    let depth       = encoded ? 8_u32 : 16_u32
+    let compression = encoded ? 7_u32 : 1_u32
+    let payloadSize = encoded ? cast(u32, encoded.count) : 32_u32
+    var fields: [17] [4] u32 = [
+        [254, 4, 1, 0], [256, 4, 1, 4], [257, 4, 1, 4], [258, 3, 1, depth],
+        [259, 3, 1, compression], [262, 3, 1, 32803], [273, 4, 1, SensorData], [274, 3, 1, 6],
+        [277, 3, 1, 1], [278, 4, 1, 4], [279, 4, 1, payloadSize], [33421, 3, 2, 0x00020002],
+        [33422, 1, 4, pattern], [50706, 1, 4, version], [50728, 5, 3, AsShotNeutral],
+        [50964, 10, 9, ForwardMatrix], [51022, 7, 4, 0]]
+    let count = cast(u32, fields.count) - (opcodes ? 0 : 1)
+    writeSensorValue(header, Ifd, 2, count, littleEndian)
+    for index in count
+    {
+        let field = fields[index]
+        let pos   = Ifd + 2 + cast(u64, index) * 12
+        writeSensorValue(header, pos, 2, field[0], littleEndian)
+        writeSensorValue(header, pos + 2, 2, field[1], littleEndian)
+        writeSensorValue(header, pos + 4, 4, field[2], littleEndian)
+        let size = field[1] == 3 and field[2] == 1 ? 2 : 4
+        writeSensorValue(header, pos + 8, size, field[3], littleEndian)
+    }
+
+    // Camera primaries equivalent to linear sRGB adapted to D50. Neutral gain is one.
+    const Matrix: [9] u32 = [4360747, 3850649, 1430804, 2225045, 7168786, 606169, 139322, 971045, 7141733]
+    for numerator, index in Matrix
+    {
+        let pos = ForwardMatrix + index * 8
+        writeSensorValue(header, pos, 4, numerator, littleEndian)
+        writeSensorValue(header, pos + 4, 4, 10_000_000, littleEndian)
+    }
+
+    for index in 3
+    {
+        let pos = AsShotNeutral + index * 8
+        writeSensorValue(header, pos, 4, 1, littleEndian)
+        writeSensorValue(header, pos + 4, 4, 1, littleEndian)
+    }
+
+    if encoded
+    {
+        result.add(encoded)
+    }
+    else
+    {
+        const Full = 65535_u32
+        const Mosaic: [16] u32 = [Full, 0, 0, Full, 0, 0, Full, 0, 0, 0, Full, Full, 0, Full, Full, Full]
+        result.resize(SensorData + 32)
+        for value, index in Mosaic
+        {
+            writeSensorValue(result.toSlice(), SensorData + index * 2, 2, value, littleEndian)
+        }
+    }
+
+    return #move result
+}
+
+#test
+{
+    for littleEndian in [true, false]
+    {
+        let fixture = makeSensorDng(littleEndian)
+        let bytes   = fixture.toSlice()
+        var reader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
+        let layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        Swag.require(layout.width == 2 and
+                     layout.height == 2 and
+                     layout.orientation == 6 and
+                     layout.data.length == 32)
+        let image = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+        const BottomUpColors: [12] u8 = [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0]
+        Swag.require(image.pixelFormat == .RGB8 and image.pixels.count == BottomUpColors.count)
+        Swag.require(Memory.compare(image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
+    }
+}
+
+#test
+{
+    // A header-only preview does not decode the strip, even if its entropy is truncated.
+    let broken: [4] u8 = [0xFF, 0xD8, 0xFF, 0xD9]
+    let fixture        = makeSensorDng(true, broken)
+    let bytes          = fixture.toSlice()
+    var reader         = Raw.Reader{bytes: bytes, littleEndian: true}
+    let layout         = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    let geometry       = expect Raw.decodeDngSensorPreview(bytes, &layout, {decodePixels: false})
+    Swag.require(geometry.width == 2 and geometry.height == 2 and geometry.pixels.isEmpty())
+
+    var rejected = false
+    discard catch Raw.decodeDngSensorPreview(bytes, &layout, {})
+    {
+        Swag.require(Swag.err is InvalidFormatError)
+        rejected = true
+    }
+
+    Swag.require(rejected)
+}
+
+#test
+{
+    let fixture  = makeSensorDng(true, opcodes: true)
+    var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
+    var rejected = false
+    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    {
+        Swag.require(Swag.err is UnsupportedFormatError)
+        rejected = true
+    }
+
+    Swag.require(rejected)
+}
+
+#test
+{
+    let fixture  = makeSensorDng(true)
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-developed-%.dng", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, fixture.toSlice())
+
+    let preview = expect Raw.loadPreview(fileName)
+    Swag.require(preview.format == .Developed and preview.orientation == 6 and preview.encodedBytes == 32)
+    let geometry = expect Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false}, preferredSide: 320)
+    Swag.require(geometry.format == .Developed and geometry.image.pixels.isEmpty())
+    Swag.require(geometry.image.width == preview.image.width and geometry.image.height == preview.image.height)
+}

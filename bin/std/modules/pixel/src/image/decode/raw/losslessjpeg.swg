@@ -1,0 +1,468 @@
+//! Format: Single-component lossless JPEG strips in DNG sensor directories.
+//! Supported: Huffman-coded SOF3, one non-interleaved scan without restart intervals.
+//! Role: Reconstructs stored integer samples from their spatial prediction differences.
+
+#global namespace Raw
+
+using Swag, Core, Core.Errors
+
+private const LosslessLookahead  = 10_u32
+private const CompleteDifference = 0x20_u32
+
+private struct LosslessHuffman
+{
+    lookup:  [1 << LosslessLookahead] u32
+    firstCode, count, firstSymbol: [17] u32
+    symbols: [17] u8
+    defined: bool
+}
+
+private impl LosslessHuffman
+{
+    mtd read(bytes: const [..] u8)->u32 fail
+    {
+        if bytes.count < 17
+        {
+            fail InvalidFormatError{"lossless JPEG Huffman table is truncated"}
+        }
+
+        Swag.init(me, 1)
+        var code, index: u32
+        for length in 1 to 16
+        {
+            let count = cast(u32, bytes[length - 1])
+            if count > 17 - index or code + count > (1_u32 << length)
+            {
+                fail InvalidFormatError{"lossless JPEG Huffman codes exceed the table"}
+            }
+
+            .firstCode[length]   = code
+            .firstSymbol[length] = index
+            .count[length]       = count
+            code                 = (code + count) << 1
+            index                += count
+        }
+
+        if not index or index > bytes.count - 16
+        {
+            fail InvalidFormatError{"lossless JPEG Huffman symbols are missing"}
+        }
+
+        for symbolIndex in index
+        {
+            let symbol = bytes[16 + symbolIndex]
+            if symbol > 16
+            {
+                fail InvalidFormatError{"lossless JPEG Huffman difference category is invalid"}
+            }
+
+            .symbols[symbolIndex] = symbol
+        }
+
+        for length in 1 to LosslessLookahead
+        {
+            let extra = LosslessLookahead - length
+            for indexInGroup in .count[length]
+            {
+                let key      = (.firstCode[length] + indexInGroup) << extra
+                let category = cast(u32, .symbols[.firstSymbol[length] + indexInGroup])
+                if category == 16 or not category
+                {
+                    let amplitude = category == 16 ? 0x80000000_u32 : 0_u32
+                    for suffix in 1_u32 << extra
+                    {
+                        .lookup[key + suffix] = amplitude | CompleteDifference | length
+                    }
+                }
+                else if category <= extra
+                {
+                    let suffixBits = extra - category
+                    for amplitude in 1_u32 << category
+                    {
+                        let value = amplitude < 1_u32 << (category - 1) ?
+                                    cast(s32, amplitude) - cast(s32, (1_u32 << category) - 1) : cast(s32, amplitude)
+                        let packed = (cast(u32, value) << 16) | CompleteDifference | (length + category)
+                        let index  = key + (amplitude << suffixBits)
+                        for suffix in 1_u32 << suffixBits
+                        {
+                            .lookup[index + suffix] = packed
+                        }
+                    }
+                }
+                else
+                {
+                    let packed = length | (category << 8)
+                    for suffix in 1_u32 << extra
+                    {
+                        .lookup[key + suffix] = packed
+                    }
+                }
+            }
+        }
+
+        .defined = true
+        return index + 16
+    }
+}
+
+private struct LosslessEntropy
+{
+    bytes:       const [..] u8
+    next:        u64
+    bits, count: u32
+}
+
+private impl LosslessEntropy
+{
+    #[Swag.Inline]
+    mtd fill(need: u32) fail
+    {
+        if .count >= need
+        {
+            return
+        }
+
+        // Grab two ordinary entropy bytes together. Stuffed bytes use the bounded slow path.
+        if .bytes.count - .next >= 2
+        {
+            let first  = cast(u32, .bytes[.next])
+            let second = cast(u32, .bytes[.next + 1])
+            if first != 0xFF and second != 0xFF
+            {
+                .bits  = (.bits << 16) | (first << 8) | second
+                .count += 16
+                .next  += 2
+                return
+            }
+        }
+
+        while .count < need and .next < .bytes.count
+        {
+            let value = .bytes[.next]
+            .next += 1
+            if value == 0xFF
+            {
+                if .next == .bytes.count or .bytes[.next] != 0
+                {
+                    fail InvalidFormatError{"lossless JPEG scan contains an unexpected marker"}
+                }
+
+                .next += 1
+            }
+
+            .bits  = (.bits << 8) | value
+            .count += 8
+        }
+    }
+
+    #[Swag.Inline]
+    mtd read(need: u32)->u32 fail
+    {
+        try .fill(need)
+        if .count < need
+        {
+            fail InvalidFormatError{"lossless JPEG scan ends before all samples"}
+        }
+
+        .count -= need
+        return (.bits >> .count) & ((1_u32 << need) - 1)
+    }
+
+    #[Swag.Inline]
+    mtd readDifference(table: const *LosslessHuffman)->s32 fail
+    {
+        try .fill(LosslessLookahead)
+        var category: u32
+        if .count >= LosslessLookahead
+        {
+            let prefix = (.bits >> (.count - LosslessLookahead)) & ((1_u32 << LosslessLookahead) - 1)
+            let packed = table.lookup[prefix]
+            if packed
+            {
+                .count -= packed & 31
+                if packed & CompleteDifference
+                {
+                    return cast(s32, cast(s16, packed >> 16))
+                }
+
+                return try .readAmplitude(packed >> 8)
+            }
+        }
+
+        var code: u32
+        for length in 1 to 16
+        {
+            code = (code << 1) | try .read(1)
+            let first = table.firstCode[length]
+            if code >= first and code - first < table.count[length]
+            {
+                category = table.symbols[table.firstSymbol[length] + code - first]
+                return try .readAmplitude(category)
+            }
+        }
+
+        fail InvalidFormatError{"lossless JPEG scan contains an undefined Huffman code"}
+    }
+
+    #[Swag.Inline]
+    mtd readAmplitude(category: u32)->s32 fail
+    {
+        if not category
+        {
+            return 0
+        }
+
+        if category == 16
+        {
+            return -32768
+        }
+
+        let amplitude = try .read(category)
+        if amplitude < (1_u32 << (category - 1))
+        {
+            return cast(s32, amplitude) - cast(s32, (1_u32 << category) - 1)
+        }
+
+        return cast(s32, amplitude)
+    }
+}
+
+private struct LosslessFrame
+{
+    width, height, bitDepth, predictor, pointTransform: u32
+    component, dcSelector: u8
+    tables:  [4] LosslessHuffman
+    entropy: LosslessEntropy
+}
+
+private impl LosslessFrame
+{
+    mtd readFrame(bytes: const [..] u8) fail
+    {
+        if bytes.count < 6
+        {
+            fail InvalidFormatError{"lossless JPEG frame header is truncated"}
+        }
+
+        if bytes[5] != 1
+        {
+            fail UnsupportedFormatError{"DNG lossless JPEG needs one sample component"}
+        }
+
+        if bytes.count != 9 or .width
+        {
+            fail InvalidFormatError{"lossless JPEG has an invalid frame header"}
+        }
+
+        if bytes[7] != 0x11 or bytes[8] != 0
+        {
+            fail UnsupportedFormatError{"DNG lossless JPEG needs unsampled integer pixels"}
+        }
+
+        .bitDepth  = bytes[0]
+        .height    = Tiff.rd16(bytes.buffer + 1, false)
+        .width     = Tiff.rd16(bytes.buffer + 3, false)
+        .component = bytes[6]
+        if .bitDepth < 2 or .bitDepth > 16 or not .width or not .height
+        {
+            fail InvalidFormatError{"lossless JPEG frame dimensions or precision are out of range"}
+        }
+    }
+
+    mtd readTables(bytes: const [..] u8) fail
+    {
+        var offset: u64
+        while offset < bytes.count
+        {
+            let selector = bytes[offset]
+            if selector > 3
+            {
+                fail UnsupportedFormatError{"DNG lossless JPEG accepts only DC Huffman tables"}
+            }
+
+            offset += 1 + try .tables[selector].read(bytes[offset + 1 until bytes.count])
+        }
+    }
+
+    mtd readScan(bytes: const [..] u8) fail
+    {
+        if bytes.count != 6 or
+           not .width or
+           bytes[0] != 1 or
+           bytes[1] != .component or
+           bytes[2] & 15 or
+           bytes[4] != 0 or
+           bytes[5] >> 4
+        {
+            fail InvalidFormatError{"lossless JPEG scan header disagrees with the frame"}
+        }
+
+        let selector = bytes[2] >> 4
+        if selector >= 4 or not .tables[selector].defined
+        {
+            fail InvalidFormatError{"lossless JPEG scan references an undefined Huffman table"}
+        }
+
+        .predictor      = bytes[3]
+        .pointTransform = bytes[5] & 15
+        .dcSelector     = selector
+        if not .predictor or .predictor > 7 or .pointTransform >= .bitDepth
+        {
+            fail InvalidFormatError{"lossless JPEG predictor or point transform is out of range"}
+        }
+    }
+
+    func open(bytes: const [..] u8)->LosslessFrame fail
+    {
+        if bytes.count < 4 or
+           bytes[0] != 0xFF or
+           bytes[1] != 0xD8 or
+           bytes[bytes.count - 2] != 0xFF or
+           bytes[bytes.count - 1] != 0xD9
+        {
+            fail InvalidFormatError{"lossless JPEG needs start and end markers"}
+        }
+
+        var result: #returntype = {entropy: {bytes: bytes}}
+        var offset = 2_u64
+        let end    = bytes.count - 2
+        for 256
+        {
+            if end - offset < 4 or bytes[offset] != 0xFF
+            {
+                fail InvalidFormatError{"lossless JPEG marker header is truncated"}
+            }
+
+            while offset < end and bytes[offset] == 0xFF
+            {
+                offset += 1
+            }
+
+            if end - offset < 3
+            {
+                fail InvalidFormatError{"lossless JPEG marker length is truncated"}
+            }
+
+            let marker = bytes[offset]
+            let length = Tiff.rd16(bytes.buffer + offset + 1, false)
+            if length < 2 or length > end - offset - 1
+            {
+                fail InvalidFormatError{"lossless JPEG marker extends beyond the strip"}
+            }
+
+            let segmentEnd = offset + 1 + length
+            let segment    = bytes[offset + 3 until segmentEnd]
+            switch marker
+            {
+            case 0xC3:
+                try result.readFrame(segment)
+
+            case 0xC4:
+                try result.readTables(segment)
+
+            case 0xDA:
+                try result.readScan(segment)
+                result.entropy.bytes = bytes[segmentEnd until end]
+                return result
+
+            case 0xDD:
+                if segment.count != 2 or Tiff.rd16(segment.buffer, false)
+                {
+                    fail UnsupportedFormatError{"DNG lossless JPEG restart intervals are unsupported"}
+                }
+
+            default:
+                if (marker < 0xE0 or marker > 0xEF) and marker != 0xFE
+                {
+                    fail UnsupportedFormatError{"DNG strip is not supported lossless JPEG"}
+                }
+            }
+
+            offset = segmentEnd
+        }
+
+        fail UnsupportedFormatError{"lossless JPEG header has too many markers"}
+    }
+
+    mtd(Predictor: u32) reconstruct(destination: [*] u16) fail
+    {
+        let table    = &.tables[.dcSelector]
+        let bitDepth = .bitDepth - .pointTransform
+        let start    = 1 << (bitDepth - 1)
+        let limit    = 1_u32 << bitDepth
+        let shift    = .pointTransform
+
+        for y in .height
+        {
+            let current = destination + cast(u64, y) * .width
+            let first   = y ? cast(s32, (current - .width)[0] >> shift) : start
+            let sample  = cast(u32, first + try .entropy.readDifference(table)) & 65535
+            if sample >= limit
+            {
+                fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
+            }
+
+            current[0] = cast(u16, sample << shift)
+            for x in 1 until .width
+            {
+                let left       = cast(s32, current[x - 1] >> shift)
+                var prediction = left
+                if y
+                {
+                    let previous = current - .width
+                    let above    = cast(s32, previous[x] >> shift)
+                    let corner   = cast(s32, previous[x - 1] >> shift)
+                    #static switch Predictor
+                    {
+                    case 2: prediction = above
+                    case 3: prediction = corner
+                    case 4: prediction = left + above - corner
+                    case 5: prediction = left + ((above - corner) >> 1)
+                    case 6: prediction = above + ((left - corner) >> 1)
+                    case 7: prediction = (left + above) >> 1
+                    }
+                }
+
+                let sample = cast(u32, prediction + try .entropy.readDifference(table)) & 65535
+                if sample >= limit
+                {
+                    fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
+                }
+
+                current[x] = cast(u16, sample << shift)
+            }
+        }
+
+        // Writers commonly use either zero or one padding bits in the last byte.
+        if .entropy.count > 7 or .entropy.next != .entropy.bytes.count
+        {
+            fail InvalidFormatError{"lossless JPEG has surplus coded sample data"}
+        }
+    }
+}
+
+internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits: u32)->Array!{u16} fail
+{
+    var frame = try LosslessFrame.open(bytes)
+    if cast(u64, frame.width) * frame.height != sampleCount or frame.bitDepth != bits
+    {
+        fail InvalidFormatError{"lossless JPEG frame geometry differs from the DNG strip"}
+    }
+
+    var result: #returntype = {}
+    result.reserve(sampleCount)
+    let storage = result.storage()
+    switch frame.predictor
+    {
+    case 1: try frame.reconstruct!{1}(storage)
+    case 2: try frame.reconstruct!{2}(storage)
+    case 3: try frame.reconstruct!{3}(storage)
+    case 4: try frame.reconstruct!{4}(storage)
+    case 5: try frame.reconstruct!{5}(storage)
+    case 6: try frame.reconstruct!{6}(storage)
+    case 7: try frame.reconstruct!{7}(storage)
+    }
+
+    result.count = sampleCount
+    return #move result
+}

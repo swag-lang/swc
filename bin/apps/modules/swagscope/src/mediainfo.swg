@@ -20,6 +20,7 @@ enum MediaInfoField
     Binary
     Format
     EmbeddedPreview
+    SensorPreview
     SourceOrientation
     Codec
     Dimensions
@@ -115,6 +116,8 @@ struct MediaInfoStrings
     binary:            string = "Binary"
     format:            string = "Format"
     embeddedPreview:   string = "Embedded preview"
+    sensorPreview:     string = "Sensor preview"
+    halfResolution:    string = "Half resolution"
     sourceOrientation: string = "Source orientation"
     codec:             string = "Video codec"
     dimensions:        string = "Dimensions"
@@ -279,6 +282,7 @@ impl MediaInfoRow
         case .Binary:            return s.binary
         case .Format:            return s.format
         case .EmbeddedPreview:   return s.embeddedPreview
+        case .SensorPreview:     return s.sensorPreview
         case .SourceOrientation: return s.sourceOrientation
         case .Codec:             return s.codec
         case .Dimensions:        return s.dimensions

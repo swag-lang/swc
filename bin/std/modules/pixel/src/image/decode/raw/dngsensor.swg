@@ -1,0 +1,434 @@
+//! Format: Camera samples in a DNG without a rendered preview.
+//! Supported: One classic strip of chunky 2×2 Bayer data, with an in-file forward color profile.
+//! Role: Produces a half-resolution, camera-calibrated sRGB preview.
+
+#global namespace Raw
+
+using Swag, Core, Core.Errors
+
+internal struct DngSensorPreview
+{
+    data, linearization:       ByteRange
+    width, height:             u32
+    rawWidth, rawHeight, bits, compression: u32
+    cropX, cropY, orientation: u32
+    channels:                  [4] u32
+    black:                     [4] f32
+    inverseRange:              f32
+    toSrgb:                    Math.Matrix3x3
+    littleEndian:              bool
+}
+
+private impl DngSensorPreview
+{
+    mtd readGeometry(sensor: const *DngSensorIfd) fail
+    {
+        .rawWidth  = try sensor.integer(256)
+        .rawHeight = try sensor.integer(257)
+        if .rawWidth < 2 or .rawHeight < 2 or .rawWidth > Swag.S32.Max / 2 or .rawHeight > Swag.S32.Max
+        {
+            fail InvalidFormatError{"DNG sensor dimensions are out of range"}
+        }
+
+        let scale = try sensor.field(50718)
+        if scale.count and (scale.count != 2 or try scale.readNumber(0) != 1 or try scale.readNumber(1) != 1)
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs square samples"}
+        }
+
+        let area   = try sensor.field(50829)
+        var top, left: u32
+        var bottom = .rawHeight
+        var right  = .rawWidth
+        if area.count
+        {
+            if area.count != 4
+            {
+                fail InvalidFormatError{"DNG active area needs four coordinates"}
+            }
+
+            top    = try area.readInteger(0)
+            left   = try area.readInteger(1)
+            bottom = try area.readInteger(2)
+            right  = try area.readInteger(3)
+            if right <= left or bottom <= top or right > .rawWidth or bottom > .rawHeight
+            {
+                fail InvalidFormatError{"DNG active area exceeds the sensor"}
+            }
+        }
+
+        let cropOrigin = try sensor.field(50719)
+        let cropSize   = try sensor.field(50720)
+        var relativeX, relativeY: u32
+        var cropWidth  = right - left
+        var cropHeight = bottom - top
+        if cropOrigin.count
+        {
+            if cropOrigin.count != 2
+            {
+                fail InvalidFormatError{"DNG crop origin needs two coordinates"}
+            }
+
+            relativeX = try cropOrigin.readWholeNumber(0)
+            relativeY = try cropOrigin.readWholeNumber(1)
+        }
+
+        if cropSize.count
+        {
+            if cropSize.count != 2
+            {
+                fail InvalidFormatError{"DNG crop size needs two dimensions"}
+            }
+
+            cropWidth  = try cropSize.readWholeNumber(0)
+            cropHeight = try cropSize.readWholeNumber(1)
+        }
+
+        if relativeX > right - left or
+           cropWidth > right - left - relativeX or
+           relativeY > bottom - top or
+           cropHeight > bottom - top - relativeY
+        {
+            fail InvalidFormatError{"DNG crop exceeds the active area"}
+        }
+
+        if cropWidth < 2 or cropHeight < 2 or cropWidth & 1 or cropHeight & 1
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs an even crop at least two samples across"}
+        }
+
+        .width  = cropWidth / 2
+        .height = cropHeight / 2
+        .cropX  = left + relativeX
+        .cropY  = top + relativeY
+        try .readBayerPattern(sensor, relativeX & 1, relativeY & 1)
+    }
+
+    mtd readBayerPattern(sensor: const *DngSensorIfd, phaseX, phaseY: u32) fail
+    {
+        let repeatDim = try sensor.field(33421)
+        let pattern   = try sensor.field(33422)
+        let plane     = try sensor.field(50710)
+        if repeatDim.count != 2 or
+           pattern.count != 4 or
+           try repeatDim.readInteger(0) != 2 or
+           try repeatDim.readInteger(1) != 2 or
+           try sensor.integer(50711, 1) != 1
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs a rectangular 2×2 Bayer mosaic"}
+        }
+
+        if plane.count and
+           (plane.count != 3 or
+            try plane.readInteger(0) != 0 or
+            try plane.readInteger(1) != 1 or
+            try plane.readInteger(2) != 2)
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs RGB camera planes"}
+        }
+
+        let blackLevels = try sensor.field(50714)
+        let blackRepeat = try sensor.field(50713)
+        if (blackLevels.count and blackLevels.count != 1 and blackLevels.count != 4) or
+           (blackLevels.count == 4 and
+            (blackRepeat.count != 2 or try blackRepeat.readInteger(0) != 2 or try blackRepeat.readInteger(1) != 2))
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs shared or 2×2 black levels"}
+        }
+
+        let limit = (1_u32 << .bits) - 1
+        let white = try sensor.integer(50717, limit)
+        if not white or white > 65535
+        {
+            fail InvalidFormatError{"DNG white level is out of range"}
+        }
+
+        var counts:         [3] u32
+        var diagonalGreens: u32
+        var highestBlack:   f32
+        for index in 4_u32
+        {
+            let at      = (((index / 2 + phaseY) & 1) << 1) | ((index + phaseX) & 1)
+            let channel = try pattern.readInteger(at)
+            if channel >= 3
+            {
+                fail UnsupportedFormatError{"DNG sensor mosaic contains a non-RGB sample"}
+            }
+
+            switch channel
+            {
+            case 0:
+                .channels[0] = index
+
+            case 1:
+                if counts[1] < 2
+                {
+                    .channels[1 + counts[1]] = index
+                }
+
+                diagonalGreens += (index & 1) ^ (index >> 1)
+
+            case 2:
+                .channels[3] = index
+            }
+
+            counts[channel] += 1
+            if blackLevels.count
+            {
+                let value = try blackLevels.readNumber(blackLevels.count == 1 ? 0 : at)
+                if value < 0 or value >= cast(f32, white)
+                {
+                    fail InvalidFormatError{"DNG black level is outside its sample range"}
+                }
+
+                .black[index] = value
+                highestBlack  = Math.max(highestBlack, value)
+            }
+        }
+
+        if counts[0] != 1 or counts[1] != 2 or counts[2] != 1 or diagonalGreens == 1
+        {
+            fail UnsupportedFormatError{"DNG sensor mosaic has no Bayer channel pattern"}
+        }
+
+        .inverseRange = 1.0 / (cast(f32, white) - highestBlack)
+    }
+}
+
+internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, sensorDirectory, orientation: u32)->DngSensorPreview fail
+{
+    let profile = try DngSensorIfd.open(reader, profileDirectory)
+    let sensor  = try DngSensorIfd.open(reader, sensorDirectory)
+    if try sensor.integer(254) or
+       try sensor.integer(262) != 32803 or
+       try sensor.integer(277, 1) != 1 or
+       try sensor.integer(284, 1) != 1 or
+       try sensor.integer(266, 1) != 1 or
+       try sensor.integer(339, 1) != 1
+    {
+        fail UnsupportedFormatError{"DNG sensor preview needs a chunky unsigned Bayer strip"}
+    }
+
+    // Camera data that requires these operations cannot use the simple calibrated preview.
+    const Excluded = [324_u32, 325, 50715, 50716, 50974, 50975, 51008, 51009, 51022]
+    for tag in Excluded
+    {
+        if (try sensor.field(tag)).count
+        {
+            fail UnsupportedFormatError{"DNG sensor layout or preprocessing is outside the preview reader"}
+        }
+    }
+
+    var result: #returntype
+    result.bits         = try sensor.integer(258)
+    result.compression  = try sensor.integer(259, 1)
+    result.orientation  = orientation
+    result.littleEndian = reader.littleEndian
+    if result.compression != 1 and result.compression != 7
+    {
+        fail UnsupportedFormatError{"DNG sensor compression is outside the preview reader"}
+    }
+
+    if result.bits < 8 or
+       result.bits > 16 or
+       (result.compression == 1 and result.bits != 8 and result.bits != 16)
+    {
+        fail UnsupportedFormatError{"DNG sensor precision is outside the preview reader"}
+    }
+
+    if result.compression == 7
+    {
+        let version = try profile.field(50706)
+        if version.kind != 1 or
+           version.count != 4 or
+           try version.readInteger(0) != 1 or
+           not try version.readInteger(1)
+        {
+            fail UnsupportedFormatError{"DNG lossless JPEG preview needs version 1.1 or later"}
+        }
+    }
+
+    try result.readGeometry(&sensor)
+    if try sensor.integer(278, result.rawHeight) != result.rawHeight
+    {
+        fail UnsupportedFormatError{"DNG sensor preview needs one full-height strip"}
+    }
+
+    let offset = try sensor.integer(273)
+    let length = try sensor.integer(279)
+    if offset < reader.headerBytes or not length
+    {
+        fail InvalidFormatError{"DNG sensor strip has no valid byte range"}
+    }
+
+    discard try reader.checkedRange(offset, length)
+    if result.compression == 1 and length < cast(u64, result.rawWidth) * result.rawHeight * (result.bits / 8)
+    {
+        fail InvalidFormatError{"DNG sensor strip does not cover its declared rows"}
+    }
+
+    result.data = {offset, length}
+
+    let linearization = try sensor.field(50712)
+    if linearization.count
+    {
+        if linearization.kind != 3 or linearization.count > 65536
+        {
+            fail UnsupportedFormatError{"DNG linearization needs at most 65536 unsigned short values"}
+        }
+
+        result.linearization = {linearization.data, cast(u64, linearization.count) * 2}
+    }
+
+    result.toSrgb = try dngCameraToSrgb(&profile)
+    return result
+}
+
+private const DngSrgbSteps = 16_384_u32
+
+private func makeDngSrgbRamp()->[DngSrgbSteps + 1] u8
+{
+    var result: #returntype
+    for index in result.count
+    {
+        let linear = cast(f32, index) / cast(f32, DngSrgbSteps)
+        result[index] = Color.fromLinear({linear, 0, 0, 1}).r
+    }
+
+    return result
+}
+
+// The ramp's half-step error remains below one unit of the output byte even at the sRGB toe.
+private const DngSrgbRamp = #run makeDngSrgbRamp()
+
+#[Swag.Inline]
+private func dngDisplayChannel(linear: f32)->u8
+{
+    let index = cast(u32, Math.saturate(linear) * cast(f32, DngSrgbSteps) + 0.5)
+    return DngSrgbRamp[index]
+}
+
+private struct DngRaster
+{
+    layout:        const *DngSensorPreview
+    bytes:         const [..] u8
+    words:         const [..] u16?
+    linearization: const [..] u8?
+}
+
+private impl DngRaster
+{
+    #[Swag.Inline]
+    mtd(Storage: u32, Linearize: bool) const normalized(index: u64, phase: u32)->f32
+    {
+        var sample: u32
+        #static switch Storage
+        {
+        case 8:  sample = .bytes[index]
+        case 16: sample = Tiff.rd16(.bytes.buffer + index * 2, .layout.littleEndian)
+        default: sample = (unwrap .words)[index]
+        }
+
+        #static if Linearize
+        {
+            let table = unwrap .linearization
+            let entry = Math.min(cast(u64, sample), table.count / 2 - 1)
+            sample = Tiff.rd16(table.buffer + entry * 2, .layout.littleEndian)
+        }
+
+        return Math.saturate((cast(f32, sample) - .layout.black[phase]) * .layout.inverseRange)
+    }
+
+    mtd(Storage: u32, Linearize: bool) const render(destination: *Image)
+    {
+        let layout      = .layout
+        let r           = layout.channels[0]
+        let g           = layout.channels[1]
+        let h           = layout.channels[2]
+        let b           = layout.channels[3]
+        let rowStride   = cast(u64, destination.rowStride)
+        let rasterWidth = cast(u64, layout.rawWidth)
+        let pixelBase   = destination.pixels.storage()
+        for row in layout.height
+        {
+            let pixels = pixelBase + cast(u64, layout.height - row - 1) * rowStride
+            let start  = (cast(u64, row) * 2 + layout.cropY) * rasterWidth + layout.cropX
+            for col in layout.width
+            {
+                let index   = start + cast(u64, col) * 2
+                let samples = [
+                    .normalized!{Storage, Linearize}(index, 0),
+                    .normalized!{Storage, Linearize}(index + 1, 1),
+                    .normalized!{Storage, Linearize}(index + rasterWidth, 2),
+                    .normalized!{Storage, Linearize}(index + rasterWidth + 1, 3)]
+                let camera = Math.Vector3{samples[r], (samples[g] + samples[h]) * 0.5, samples[b]}
+                let linear = layout.toSrgb.transformVector(camera)
+                let pixel  = pixels + cast(u64, col) * 3
+                pixel[0] = dngDisplayChannel(linear.x)
+                pixel[1] = dngDisplayChannel(linear.y)
+                pixel[2] = dngDisplayChannel(linear.z)
+            }
+        }
+    }
+
+    mtd(Storage: u32) const develop(destination: *Image)
+    {
+        if .linearization
+        {
+            .render!{Storage, true}(destination)
+        }
+        else
+        {
+            .render!{Storage, false}(destination)
+        }
+    }
+}
+
+internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions)->Image fail
+{
+    let width  = cast(s32, candidate.width)
+    let height = cast(s32, candidate.height)
+    try options.checkImage(width, height, .RGB8)
+    var result: #returntype
+    result.init(width, height, .RGB8)
+    if not options.decodePixels
+    {
+        return result
+    }
+
+    let data   = candidate.data
+    var raster = DngRaster{layout: candidate, bytes: bytes[data.offset until data.offset + data.length]}
+    let table  = candidate.linearization
+    if table.length
+    {
+        raster.linearization = bytes[table.offset until table.offset + table.length]
+    }
+
+    if candidate.compression == 7
+    {
+        let count = cast(u64, candidate.rawWidth) * candidate.rawHeight
+        if options.maxDecodedBytes and count > options.maxDecodedBytes / 2
+        {
+            fail UnsupportedFormatError{"DNG sensor samples exceed the decoded byte limit"}
+        }
+
+        let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits)
+        raster.words = samples.toSlice()
+        result.allocPixels()
+        raster.develop!{0}(&result)
+    }
+    else
+    {
+        result.allocPixels()
+        if candidate.bits == 8
+        {
+            raster.develop!{8}(&result)
+        }
+        else
+        {
+            raster.develop!{16}(&result)
+        }
+    }
+
+    return result
+}

@@ -1,13 +1,13 @@
 //! Format: Camera RAW files.
-//! Supported: JPEG previews in Canon CR2 and CR3, Nikon NEF, Sony ARW, Fujifilm RAF, and DNG containers.
-//! Supported: Nikon type 3 maker notes and Ricoh DNG private data with embedded JPEG previews.
+//! Supported: JPEG previews in CR2, CR3, NEF, ARW, RAF, PEF, ORF, RW2, and DNG containers.
+//! Supported: Nikon, Pentax, and Olympus maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored preview and delegates pixel decoding to JPEG.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.cr3;.nef;.arw;.raf;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded JPEG preview", ".cr2;.cr3;.nef;.arw;.raf;.pef;.orf;.rw2;.dng"}
 
 // Owns a decoded JPEG preview embedded in a camera RAW file.
 public struct Preview
@@ -86,7 +86,7 @@ private struct Directory
     orientation, make, dngVersion, compression, photometric:  u64
     jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
     subDirectories, exifDirectory, makerNote, dngPrivateData: u64
-    nikonPreviewDirectory, ricohJpegOffset, ricohJpegLength:  u64
+    nikonPreviewDirectory, noteJpegOffset, noteJpegLength:    u64
 }
 
 private struct DirectoryVisit
@@ -113,6 +113,8 @@ private struct Reader
 {
     bytes:            const [..] u8
     littleEndian:     bool
+    pentax:           bool
+    orf:              bool
     headerBytes:      u32 = 8
     preferredSide:    u32
     orientation:      u32
@@ -226,8 +228,8 @@ private impl Reader
             let entry = entries + cast(u64, index) * 12
             switch .read16(entry)
             {
-            case 3:     result.ricohJpegLength = entry
-            case 4:     result.ricohJpegOffset = entry
+            case 3:     result.noteJpegLength = entry
+            case 4:     result.noteJpegOffset = entry
             case 17:    result.nikonPreviewDirectory = entry
             case 259:   result.compression = entry
             case 262:   result.photometric = entry
@@ -251,7 +253,7 @@ private impl Reader
         return result
     }
 
-    mtd const isRaw(directory: Directory)->bool fail
+    mtd isRaw(directory: Directory)->bool fail
     {
         if .headerBytes == 16
         {
@@ -271,9 +273,12 @@ private impl Reader
         if directory.make and .read16(directory.make + 2) == 2
         {
             let field = try .entryData(directory.make, 1)
-            let count = Math.min(cast(u64, field.count), 5)
+            let count = Math.min(cast(u64, field.count), 6)
             let make  = cast(string, .bytes[field.offset until field.offset + count])
-            return Utf8.startsWith(make, "NIKON", .Latin1NoCase) or Utf8.startsWith(make, "SONY", .Latin1NoCase)
+            .pentax = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
+            return .pentax or
+                   Utf8.startsWith(make, "NIKON", .Latin1NoCase) or
+                   Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }
 
         return false
@@ -432,6 +437,56 @@ private impl Reader
         try .considerNoteJpeg(&note, base, offset, length, orientation)
     }
 
+    mtd considerPentaxPreview(entry: u64, orientation: u32) fail
+    {
+        const Signature: [4] u8 = ['A', 'O', 'C', 0]
+        if .read16(entry + 2) != 7
+        {
+            return
+        }
+
+        let field = catch .entryData(entry, 1)
+        {
+            return
+        }
+
+        if field.count < Signature.count or Memory.compare(.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+        {
+            return
+        }
+
+        const HeaderBytes = 6_u32
+        if field.count < HeaderBytes
+        {
+            fail InvalidFormatError{"camera RAW Pentax maker note has a truncated header"}
+        }
+
+        // The note has its own byte order, while its JPEG offset is relative to the TIFF file.
+        let bytes = .bytes[field.offset until field.offset + field.count]
+        var note  = Reader{bytes: bytes, headerBytes: HeaderBytes, remainingEntries: .remainingEntries}
+        defer .remainingEntries = note.remainingEntries
+        note.littleEndian = bytes[4] == 'I' and bytes[5] == 'I'
+        if not note.littleEndian and (bytes[4] != 'M' or bytes[5] != 'M')
+        {
+            fail InvalidFormatError{"camera RAW Pentax maker note has an invalid byte order"}
+        }
+
+        let preview = try note.readDirectory(HeaderBytes)
+        let offset  = try note.scalar(preview.noteJpegOffset)
+        let length  = try note.scalar(preview.noteJpegLength)
+        if not offset and not length
+        {
+            return
+        }
+
+        if offset < field.offset
+        {
+            fail InvalidFormatError{"camera RAW Pentax maker note preview has an invalid offset"}
+        }
+
+        try .considerNoteJpeg(&note, field.offset, offset - field.offset, length, orientation)
+    }
+
     mtd considerRicohPreview(entry: u64, orientation: u32) fail
     {
         const Signature: [6] u8 = ['R', 'I', 'C', 'O', 'H', 0]
@@ -466,9 +521,21 @@ private impl Reader
         }
 
         let preview = try note.readDirectory(8)
-        let offset  = try note.scalar(preview.ricohJpegOffset)
-        let length  = try note.scalar(preview.ricohJpegLength)
+        let offset  = try note.scalar(preview.noteJpegOffset)
+        let length  = try note.scalar(preview.noteJpegLength)
         try .considerNoteJpeg(&note, field.offset, offset, length, orientation)
+    }
+
+    mtd considerOrfPreview(entry: u64, orientation: u32) fail
+    {
+        if .read16(entry + 2) != 7
+        {
+            return
+        }
+
+        let field = try .entryData(entry, 1)
+        .candidate = try selectOrfNotePreview(.bytes, {field.offset, field.count}, .littleEndian,
+                                              orientation, .preferredSide, .candidate)
     }
 
     mtd visit(offset: u32, directory: Directory) fail
@@ -514,7 +581,18 @@ private impl Reader
 
         if directory.makerNote
         {
-            catch .considerNikonPreview(directory.makerNote, orientation) { .invalidJpeg = true }
+            if .orf
+            {
+                catch .considerOrfPreview(directory.makerNote, orientation) { .invalidJpeg = true }
+            }
+            else if .pentax
+            {
+                catch .considerPentaxPreview(directory.makerNote, orientation) { .invalidJpeg = true }
+            }
+            else
+            {
+                catch .considerNikonPreview(directory.makerNote, orientation) { .invalidJpeg = true }
+            }
         }
 
         if directory.dngVersion and directory.dngPrivateData
@@ -749,14 +827,15 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         fail UnsupportedFormatError{"BigTIFF camera RAW previews are unsupported"}
     }
 
-    if magic != 42
+    reader.orf = magic == 0x4F52 or magic == 0x5352
+    if magic != 42 and not reader.orf
     {
         fail InvalidFormatError{"camera RAW has an invalid TIFF signature"}
     }
 
     var rawDirectory: u32
     let first = reader.read32(4)
-    if first >= 16 and bytes.count >= 10 and bytes[8] == 'C' and bytes[9] == 'R'
+    if not reader.orf and first >= 16 and bytes.count >= 10 and bytes[8] == 'C' and bytes[9] == 'R'
     {
         discard try reader.checkedRange(0, 16)
         if bytes[10] != 2 or bytes[11] != 0
@@ -769,7 +848,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     }
 
     let root = try reader.readDirectory(first)
-    if not try reader.isRaw(root)
+    if not reader.orf and not try reader.isRaw(root)
     {
         fail UnsupportedFormatError{"TIFF container has no supported camera RAW signature"}
     }
@@ -810,6 +889,11 @@ private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fa
     if hasRafSignature(bytes)
     {
         return try findRafPreview(bytes, preferredSide)
+    }
+
+    if hasRw2Magic(bytes)
+    {
+        return try findRw2Preview(bytes, preferredSide)
     }
 
     return try findTiffPreview(bytes, preferredSide)

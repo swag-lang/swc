@@ -66,6 +66,37 @@ func referenceImage(name: string)->Image
     }
 }
 
+// Rotation before the aperture changes its coordinates, and the final mirror follows the crop.
+#test
+{
+    Heif.registerImageDecoder()
+    let path  = videoFixturePath("edited-hevc-clean-aperture.heic")
+    let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
+    Swag.require(probe.width == 32 and probe.height == 24 and not probe.pixels.count)
+    let image = expect Image.load(path)
+    var reference = referenceImage("ffmpeg-hevc-sao-boundary-main10.mp4")
+    reference.orient(8)
+    reference.crop(8, 24, 32, 24)
+    reference.orient(2)
+    Swag.require(image.width == reference.width and image.height == reference.height)
+    Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
+
+    var rejected: Swag.Error
+    discard catch Image.load(path, DecodeOptions{maxPixels: 768}) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+
+    var bytes = expect File.readAllBytes(path)
+    let aperture = Slice.findSubslice(bytes.toSlice(), "clap")
+    Swag.require(aperture != U64.Max and aperture + 36 <= bytes.count)
+    bytes[aperture + 11] = 3 // Width denominator produces a fractional extent.
+    discard catch Image.decode(path, bytes.toSlice()) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    bytes[aperture + 11] = 1
+    bytes[aperture + 35] = 0 // The vertical offset denominator is invalid.
+    discard catch Image.decode(path, bytes.toSlice()) as rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+}
+
 // Four full-height chroma tiles cross both grid boundaries and clip the right and bottom edges.
 #test
 {

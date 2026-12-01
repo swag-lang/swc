@@ -148,11 +148,11 @@ The built-in formats cover these streams.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2
-subset used by Sony HIF, as single pictures or tiled grids. It applies item rotation and
-mirroring and returns RGB8. Associated ICC profiles and EXIF are preserved as image metadata,
+subset used by Sony HIF, as single pictures or tiled grids. It applies whole-pixel clean apertures,
+rotation, and mirroring and returns RGB8. Associated ICC profiles and EXIF are preserved as image metadata,
 with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
-alpha auxiliaries, clean-aperture cropping, and image encoding are outside its scope.
+alpha auxiliaries, fractional apertures, and image encoding are outside its scope.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

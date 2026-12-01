@@ -690,12 +690,18 @@ and `ffmpeg-hevc-sao-boundary-main.mp4` side by side, clipping the last column a
 tiles to 184x60. Its grid descriptor is stored in `idat`. The directory uses 32-bit item
 identifiers and 16-bit property associations.
 
-Both files store the first coded item in two noncontiguous extents. The `hvcC` boxes carry
+The oriented and grid files store the first coded item in two noncontiguous extents. The `hvcC` boxes carry
 the source streams' parameter sets.
 
 - `edited-hevc-main10-orient.heic`: 9,312 bytes, SHA-256 `82434a6f87c415d4c82d4507f29cd9cbc10c4362768921e0332abb915189175e`.
 - `edited-hevc-grid.hif`: 4,762 bytes, SHA-256 `ce11b2cee2668bffeae99ab0a0f086230ada46aef6eecddbb65336d63a13bbed`.
 - License: same as this repository.
+
+`edited-hevc-clean-aperture.heic` remuxes the first access unit of the same Main 10
+clip. The item rotates the coded picture a quarter-turn counterclockwise, extracts a
+32x24 clean aperture from offset (8,24) in the rotated picture, and mirrors it horizontally.
+It contains 1,458 bytes and has SHA-256
+`d513bb356785d97c93a0960abb05bfcf18cf88638eae9de88d33012ea6b7e6ea` under the same license.
 
 ## HEVC 4:2:2 intra still
 

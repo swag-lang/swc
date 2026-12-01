@@ -1,6 +1,7 @@
 //! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
-//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, embedded thumbnails, rotation, and mirroring.
-//! Not supported: Alpha auxiliary images, clean aperture, HDR transfer functions, other image codecs, or sequences.
+//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, embedded thumbnails, and whole-pixel apertures.
+//! Item rotations and mirrors follow the order declared in the file.
+//! Not supported: Alpha auxiliary images, fractional apertures, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
 #global namespace Heif
@@ -16,6 +17,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
 // The decoder reads HEVC Main, Main 10, and supported intra 4:2:2 images and grids as upright RGB8 pixels.
+// It applies whole-pixel clean apertures, rotations, and mirrors in item property order.
 // Call during startup, before using the shared image registry from worker threads. Registration
 // is idempotent. Files are selected by `.heic`, `.heif`, or `.hif`.
 public func registerImageDecoder()
@@ -90,10 +92,10 @@ impl Container
                 continue
             }
 
-            let turns = layout.orientation() >= 5
-            catch checkGeometry(turns ? layout.height : layout.width, turns ? layout.width : layout.height, options) { continue }
-            let area = cast(u64, layout.width) * cast(u64, layout.height)
-            let reaches = preferredSide != 0 and preferredSide <= Math.max(layout.width, layout.height)
+            let size = layout.displaySize()
+            catch checkGeometry(size.width, size.height, options) { continue }
+            let area = cast(u64, size.width) * cast(u64, size.height)
+            let reaches = preferredSide != 0 and preferredSide <= Math.max(size.width, size.height)
             candidates.add(ThumbnailCandidate{reference.from, area, reaches})
         }
 
@@ -136,19 +138,24 @@ impl Container
         let layout = try .imageLayout(item)
         try .checkAuxiliaryImages(id)
         let orientation = layout.orientation()
-        let turned = orientation >= 5
-        let width  = turned ? layout.height : layout.width
-        let height = turned ? layout.width : layout.height
-        try checkGeometry(width, height, options)
+        let size = layout.displaySize()
+        try checkGeometry(size.width, size.height, options)
         if not options.decodePixels
         {
-            var result = Image.describe(width, height, .RGB8)
+            var result = Image.describe(size.width, size.height, .RGB8)
             if options.decodeMetadata
             {
                 .writeMetadata(id, &layout, &result)
             }
 
             return #move result
+        }
+
+        if layout.aperture.width
+        {
+            // The coded raster and any orientation before the crop still need storage.
+            let turns = layout.aperture.orientation >= 5
+            try checkGeometry(turns ? layout.height : layout.width, turns ? layout.width : layout.height, options)
         }
 
         var result: Image
@@ -185,6 +192,17 @@ impl Container
             planes.view().convertToRgb(&result)
         }
 
+        if layout.aperture.width
+        {
+            let aperture = &layout.aperture
+            if aperture.orientation != 1
+            {
+                result.orient(aperture.orientation, keepWorkingBuffer: false)
+            }
+
+            result = #move result.cropped(aperture.left, aperture.top, aperture.width, aperture.height)
+        }
+
         if orientation != 1
         {
             result.orient(orientation, keepWorkingBuffer: false)
@@ -199,6 +217,12 @@ impl Container
     }
 }
 
+private struct Aperture
+{
+    left, top, width, height: s32
+    orientation: u32 = 1
+}
+
 private struct Layout
 {
     width:        s32
@@ -206,6 +230,7 @@ private struct Layout
     configuration: const [..] u8 = ""
     rotation:     u8       // Clockwise turns, followed by a horizontal mirror when set.
     mirrored:     bool
+    aperture:     Aperture
     icc:          const [..] u8 = ""
     hasColor:     bool
     fullRange:    bool
@@ -214,6 +239,24 @@ private struct Layout
 
 impl Layout
 {
+    mtd const displaySize()->{width, height: s32}
+    {
+        let width  = .aperture.width ? .aperture.width : .width
+        let height = .aperture.height ? .aperture.height : .height
+        return .orientation() >= 5 ? {width: height, height: width} : {width, height}
+    }
+
+    mtd readAperture(stream: *ByteStream) fail
+    {
+        let width  = try apertureExtent(stream)
+        let height = try apertureExtent(stream)
+        let turned = .aperture.orientation >= 5
+        .aperture.left = try apertureOrigin(stream, turned ? .height : .width, width)
+        .aperture.top  = try apertureOrigin(stream, turned ? .width : .height, height)
+        .aperture.width  = width
+        .aperture.height = height
+    }
+
     mtd const orientation()->u32
     {
         const Upright:  [4] u32 = [1, 6, 3, 8]
@@ -334,6 +377,7 @@ impl Container
     mtd const imageLayout(item: const *Item)->Layout fail
     {
         var result: #returntype = {}
+        var apertureBytes: const [..] u8 = ""
         for association in item.associations
         {
             let index = cast(u32, association & 0x7FFF)
@@ -366,6 +410,16 @@ impl Container
                 result.addRotation(try stream.readNative!{u8}())
             case MirrorId:
                 result.addMirror(try stream.readNative!{u8}())
+            case ApertureId:
+                if apertureBytes.count or stream.remainingBytes().count != 32
+                {
+                    fail InvalidFormatError{"HEIF image has an invalid or repeated clean aperture"}
+                }
+
+                apertureBytes = stream.remainingBytes()
+                result.aperture.orientation = result.orientation()
+                result.rotation = 0
+                result.mirrored = false
             case PixelInfoId:
                 continue
                 // The HEVC parameter sets report the decoded planes and precision.
@@ -377,7 +431,7 @@ impl Container
                     fail UnsupportedFormatError{"HEIF image has nonsquare pixels"}
                 }
             default:
-                if (association & 0x8000) != 0 or property.kind == boxType("clap")
+                if (association & 0x8000) != 0
                 {
                     fail UnsupportedFormatError{"HEIF image requires an unsupported item property"}
                 }
@@ -387,6 +441,12 @@ impl Container
         if not result.width
         {
             fail InvalidFormatError{"HEIF image item has no spatial extents"}
+        }
+
+        if apertureBytes.count
+        {
+            var aperture = ByteStream.openRead(apertureBytes)
+            try result.readAperture(&aperture)
         }
 
         return #move result
@@ -519,7 +579,8 @@ impl GridDecode
             try checkDecodeCancellation()
             let item       = try .container.requireItem(.item.tiles[index])
             let properties = try .container.imageLayout(item)
-            if properties.width != .tileWidth or properties.height != .tileHeight or properties.orientation() != 1
+            if properties.width != .tileWidth or properties.height != .tileHeight or
+               properties.orientation() != 1 or properties.aperture.width
             {
                 fail UnsupportedFormatError{"HEIF grid has inconsistent or transformed tiles"}
             }
@@ -576,6 +637,49 @@ private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
            ((configuration[16] & 3) == 1 or (configuration[16] & 3) == 2) and
            (configuration[17] & 7) <= 2 and
            (configuration[17] & 7) == (configuration[18] & 7)
+}
+
+private func apertureExtent(stream: *ByteStream)->s32 fail
+{
+    let numerator   = try stream.readBigEndian!{u32}()
+    let denominator = try stream.readBigEndian!{u32}()
+    if not numerator or not denominator or numerator / denominator > S32.Max
+    {
+        fail InvalidFormatError{"HEIF clean aperture has an invalid dimension"}
+    }
+
+    if numerator % denominator
+    {
+        fail UnsupportedFormatError{"HEIF clean aperture dimensions must address whole pixels"}
+    }
+
+    return cast(s32, numerator / denominator)
+}
+
+private func apertureOrigin(stream: *ByteStream, extent, cleanExtent: s32)->s32 fail
+{
+    let offset      = cast(s64, try stream.readBigEndian!{s32}())
+    let denominator = cast(s64, try stream.readBigEndian!{u32}())
+    if not denominator or cleanExtent > extent
+    {
+        fail InvalidFormatError{"HEIF clean aperture exceeds the image extent"}
+    }
+
+    // The offset is measured from the image center and can fall between pixel centers.
+    let space       = cast(s64, extent - cleanExtent)
+    let origin      = space * denominator + 2 * offset
+    let divisor     = 2 * denominator
+    if origin < 0 or origin / divisor > space
+    {
+        fail InvalidFormatError{"HEIF clean aperture exceeds the image extent"}
+    }
+
+    if origin % divisor
+    {
+        fail UnsupportedFormatError{"HEIF clean aperture must start at a whole pixel"}
+    }
+
+    return cast(s32, origin / divisor)
 }
 
 private func checkGeometry(width, height: s32, options: DecodeOptions) fail

@@ -97,6 +97,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   document outlines have their own [integration suite](../bin/apps/modules/swagscope/src/tests/cases/functional/viewer.outline.swg).
   The earlier Release comparison covered the decoder APIs for images, sound, video, PDFs and
   fonts. Application first-content latency and document and text transformations remain open.
+  The Nokia HEIF conformance image C013 decodes to its 300 x 300 clean aperture.
+  Linux Release RGB8 decode takes 26.1 to 26.8 ms CPU for Swag and 36.0 to 37.3 ms
+  for libheif 1.19.8 with its default chroma policy on the same pinned core. Scope draws
+  the cropped picture after 33.2 ms in the median of three warm opens.
+  [C013 source](https://github.com/nokiatech/heif_conformance/tree/6ff1e33481d325296d8a787432453ef3fa91f591)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
   selection-to-first-content latency under rapid adjacent-file browsing.
@@ -369,7 +374,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Simple raster | `.pnm` `.ppm` | none | Pixel codecs | — |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills and grids, embedded HEVC and JPEG thumbnails, rotation and mirroring | HDR transfer, alpha, clean aperture, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills and grids, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` | EXR images and indexed parts | Radiance HDR codec | — |
 | Layered | `.psd` `.xcf` | PSD composite and bounded indexed layer selector; XCF signature | — | — |

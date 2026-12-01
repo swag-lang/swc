@@ -67,6 +67,11 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   embedded previews in 8 to 13 ms in a warm headless run. Cancellation of an in-progress HEIF
   grid waits for its current tiles to finish. The 48-tile iPhone 13 median cancellation wait
   fell from 600 to 4 ms when requested after 25 ms of work.
+- The Nikon COOLSCAN IV ED NEF opens its 869 x 593 embedded JPEG through Nikon Scan
+  maker-note offsets. The one-core Linux Release median is 4.44 ms for the NEF and
+  8.59 ms for resident ExifTool extraction and libjpeg-turbo with the same JPEG payload.
+  Scope first displays the preview in 10.0 ms in the median of seven warm opens.
+  [Nikon Scan sample](https://github.com/sdcb/Sdcb.LibRaw.TestData/blob/3126723f0f79aa9dd7333fe0a46503d36ada78cf/files/nikon_coolscan_load_raw_NEF_from_Nikon_Scan_4.0.3_at_600dpi.nef)
 - A real iPhone 12 Pro DNG with its embedded JPEG and mask omitted exercises the LinearRaw
   path. Swag reconstructs all 36,578,304 raw samples identically to Adobe DNG SDK and the
   half-resolution sRGB preview differs from Adobe by 0.104 levels on average at the same

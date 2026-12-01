@@ -134,7 +134,7 @@ internal struct Values
 internal struct Directory
 {
     next: u32
-    orientation, make, model, dngVersion, compression, photometric:  u64
+    orientation, make, model, software, dngVersion, compression, photometric: u64
     jpegOffset, jpegLength, stripOffsets, stripLengths, tileOffsets, tileLengths: u64
     subDirectories, exifDirectory, makerNote, dngPrivateData: u64
     nikonPreviewDirectory, samsungPreviewDirectory, noteJpegOffset, noteJpegLength:    u64
@@ -175,6 +175,7 @@ internal struct Reader
     littleEndian:     bool
     pentax:           bool
     nikon:            bool
+    nikonScan:        bool
     samsung:          bool
     kodak:            bool
     orf:              bool
@@ -319,6 +320,7 @@ internal impl Reader
             case 278:   slot = &result.rowsPerStrip
             case 279:   slot = &result.stripLengths
             case 284:   slot = &result.planarConfiguration
+            case 305:   slot = &result.software
             case 317:   slot = &result.predictor
             case 324:   slot = &result.tileOffsets
             case 325:   slot = &result.tileLengths
@@ -372,6 +374,13 @@ internal impl Reader
             let make  = cast(string, .bytes[field.offset until field.offset + count])
             .pentax  = Utf8.startsWith(make, "PENTAX", .Latin1NoCase)
             .nikon   = Utf8.startsWith(make, "NIKON", .Latin1NoCase)
+            if .nikon and directory.software and .read16(directory.software + 2) == 2
+            {
+                let software = catch .entryData(directory.software, 1) orelse {}
+                let name     = cast(string, .bytes[software.offset until software.offset + software.count])
+                .nikonScan   = Utf8.startsWith(name, "Nikon Scan ", .Latin1NoCase)
+            }
+
             .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
             let eastman = Utf8.startsWith(make, "EASTMAN KODAK", .Latin1NoCase)
             .kodak   = eastman or Utf8.startsWith(make, "KODAK", .Latin1NoCase)
@@ -538,6 +547,13 @@ internal impl Reader
         if not target
         {
             return
+        }
+
+        // Nikon Scan may store the PreviewIFD and its JPEG beyond the maker note.
+        // Both offsets still use the embedded TIFF header as their base.
+        if .nikonScan
+        {
+            note.bytes = .bytes[base until .bytes.count]
         }
 
         let preview = try note.readDirectory(target)

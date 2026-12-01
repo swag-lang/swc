@@ -29,6 +29,7 @@ For supported JPEG layouts, `rasterSide` can also reduce the decoded raster size
 The loader uses the container's directory offsets to access the preview directly.
 It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma
 maker notes and in Ricoh DNG private data.
+Nikon Scan NEFs can reference the stored JPEG from outside the declared maker note.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent

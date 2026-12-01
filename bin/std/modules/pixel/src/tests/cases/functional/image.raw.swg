@@ -153,10 +153,13 @@ func requireSameRawPixels(preview, reference: Image)
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
-func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool)->Array!{u8}
+const NikonScanSoftwareOffset = 136_u32
+
+func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = false)->Array!{u8}
 {
     const NoteOffset          = 160_u32
     const TiffOffset          = NoteOffset + 10
+    const PreviewIfdOffset    = 32_u32
     const JpegOffset          = 72_u32
     const NoteHeader: [10] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2, 0, 0, 0]
     const NikonMake:  [6] u8  = ['N', 'I', 'K', 'O', 'N', 0]
@@ -168,9 +171,20 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool)->Array!{u
     header[1] = header[0]
     rawPutNumber(header, 2, 2, 42, false)
     rawPutNumber(header, 4, 4, 8, false)
-    let root: [3] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [34665, 4, 1, 64]]
-    let exif: [1] [4] u32 = [[37500, 7, JpegOffset + 10 + size, NoteOffset]]
-    rawPutDirectory(header, 8, root, 0, false)
+    if scan
+    {
+        let software = cast(const [..] u8, "Nikon Scan 4.0.3 W\0")
+        let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [305, 2, cast(u32, software.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
+        rawPutDirectory(header, 8, root, 0, false)
+        Memory.copy(header.buffer + NikonScanSoftwareOffset, software.buffer, cast(u32, software.count))
+    }
+    else
+    {
+        let root: [3] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [34665, 4, 1, 64]]
+        rawPutDirectory(header, 8, root, 0, false)
+    }
+
+    let exif: [1] [4] u32 = [[37500, 7, 10 + (scan ? PreviewIfdOffset : JpegOffset + size), NoteOffset]]
     rawPutDirectory(header, 64, exif, 0, false)
     Memory.copy(header.buffer + 128, NikonMake.buffer, NikonMake.count)
     Memory.copy(header.buffer + NoteOffset, NoteHeader.buffer, NoteHeader.count)
@@ -179,10 +193,10 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool)->Array!{u
     note[1] = note[0]
     rawPutNumber(note, 2, 2, 42, innerLittleEndian)
     rawPutNumber(note, 4, 4, 8, innerLittleEndian)
-    let privateDirectory: [1] [4] u32 = [[17, 4, 1, 32]]
+    let privateDirectory: [1] [4] u32 = [[17, 4, 1, PreviewIfdOffset]]
     let previewDirectory: [2] [4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, size]]
     rawPutDirectory(note, 8, privateDirectory, 0, innerLittleEndian)
-    rawPutDirectory(note, 32, previewDirectory, 0, innerLittleEndian)
+    rawPutDirectory(note, PreviewIfdOffset, previewDirectory, 0, innerLittleEndian)
     result.add(jpeg)
     return #move result
 }
@@ -239,6 +253,29 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         var outcome: Swag.Error
         discard catch Image.decode("bounds.nef", raw.toSlice()) as outcome
         Swag.require(outcome.value() is InvalidFormatError)
+    }
+}
+
+#test
+{
+    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    for innerLittleEndian in [true, false]
+    {
+        var raw = rawNikonNoteFixture(jpeg.toSlice(), innerLittleEndian, scan: true)
+        requireSameRawPixels(expect Image.decode("scan.nef", raw.toSlice()), expected)
+
+        // Ordinary Nikon MakerNotes must still contain their own preview range.
+        raw[NikonScanSoftwareOffset] = 'X'
+        var ordinary: Swag.Error
+        discard catch Image.decode("camera.nef", raw.toSlice()) as ordinary
+        Swag.require(ordinary.value() is InvalidFormatError)
+
+        raw[NikonScanSoftwareOffset] = 'N'
+        raw.resize(raw.count - 1)
+        var truncated: Swag.Error
+        discard catch Image.decode("bounds.nef", raw.toSlice()) as truncated
+        Swag.require(truncated.value() is InvalidFormatError)
     }
 }
 

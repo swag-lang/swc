@@ -425,6 +425,12 @@ ships; history lives in Git, not here.
   compressed alpha directly, and uses packed horizontal and vertical alpha unfilters.
   VP8L combines the red, blue, and alpha lookups for groups with short enough literal codes
   and reads and writes color-cache pixels as packed RGBA words.
+  Loading only the neighbors used by each VP8 4x4 prediction mode lowered the FileSamples
+  RGBA decode from 68.52 to 67.27 ms thread CPU in Linux Release, with identical output.
+  Libwebp 1.6.0 with nearest chroma and caller-owned RGBA storage took 56.67 ms.
+  A detailed VP8 photo took 64.40 ms for Swag and 56.21 ms for libwebp. The independent
+  repeat also found a FileSamples gain. Lossless photo alpha remains slower at 33.84
+  vs 28.47 ms, as does noisy VP8L at 3.56 vs 3.09 ms.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

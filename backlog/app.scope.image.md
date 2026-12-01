@@ -61,7 +61,7 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   For a DNG built from Ricoh GR III Bayer data, the first render went from 124 to 17 ms
   with a 750 × 500 first picture. The full 3000 × 2000 preview followed in 116 ms.
   A derivative of the same Ricoh capture in 384 uncompressed U16 tiles first renders in 24 ms
-  and finishes in 42 ms with four cores available. The native one-core raster takes 36.8 ms,
+  and finishes in 42 ms with three cores available. The native one-core raster takes 36.8 ms,
   compared with 260.6 ms for LibRaw 0.21.4 at the same crop. The Swag raster is identical to
   the original uncompressed strip layout. Four real iPhone HEIC files first render their
   embedded previews in 8 to 13 ms in a warm headless run. Cancellation of an in-progress HEIF

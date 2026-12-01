@@ -983,9 +983,17 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
             fail UnsupportedFormatError{"DNG sensor samples exceed the decoded byte limit"}
         }
 
-        let samples = candidate.compressedBlocks.ranges.isEmpty() ?
-                      try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth) :
-                      try decodeDngLosslessBlocks(bytes, candidate, count)
+        // Transfer the selected CFA buffer directly. One raster can occupy tens of megabytes.
+        var samples: Array!{u16}
+        if candidate.compressedBlocks.ranges.isEmpty()
+        {
+            samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth)
+        }
+        else
+        {
+            samples = try decodeDngLosslessBlocks(bytes, candidate, count)
+        }
+
         raster.words = samples.toSlice()
         try raster.developPreview!{DngSampleLayout.Reconstructed}(&result, rasterStep, progress, options.maxDecodedBytes)
     }

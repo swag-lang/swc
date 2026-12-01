@@ -20,6 +20,12 @@ private struct NameKey
     extension: String
 }
 
+private struct FileViewerKind
+{
+    extension: String
+    plugins:   Array!{u64}
+}
+
 private impl NameKey
 {
     func from(fileName: string)->NameKey => NameKey{String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
@@ -253,28 +259,54 @@ impl ViewerPluginRegistry
         return result
     }
 
+    private mtd const fileViewerKind(fileName: string)->FileViewerKind
+    {
+        var result: #returntype
+        var key = NameKey.from(fileName)
+        for plugin, index in .plugins where plugin.matchNames and key.selectedBy(plugin, wildcard: false)
+        {
+            result.plugins.add(index)
+        }
+
+        result.extension = #move key.extension
+        return result
+    }
+
+    private mtd const matchesKind(fileName: string, kind: const *FileViewerKind)->bool
+    {
+        if kind.plugins.isEmpty()
+        {
+            return String.toLower(Path.extension(fileName)) == kind.extension and not .explicitlySupports(fileName)
+        }
+
+        let key = NameKey.from(fileName)
+        for index in kind.plugins where key.selectedBy(&.plugins[index], wildcard: false)
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Reports whether two files share one explicitly registered viewer, or the same extension
     // when neither has a format-specific viewer.
     mtd const sharesViewer(a, b: string)->bool
     {
-        let keyA = NameKey.from(a)
-        let keyB = NameKey.from(b)
+        let kind = .fileViewerKind(a)
+        return .matchesKind(b, &kind)
+    }
 
-        var anyA, anyB: bool
-        for plugin in .plugins where plugin.matchNames
+    // Keeps files of the current file's kind in their original folder order.
+    mtd const filesSharingViewer(fileName: string, files: const [..] String)->Array!{String}
+    {
+        var result: #returntype
+        let kind = .fileViewerKind(fileName)
+        for &file in files where .matchesKind(file[], &kind)
         {
-            let matchA = keyA.selectedBy(plugin, wildcard: false)
-            let matchB = keyB.selectedBy(plugin, wildcard: false)
-            if matchA and matchB
-            {
-                return true
-            }
-
-            anyA = anyA or matchA
-            anyB = anyB or matchB
+            result.add(file[])
         }
 
-        return not anyA and not anyB and keyA.extension == keyB.extension
+        return result
     }
 
     // Reports whether `fileName` has an explicitly registered extension or exact name.

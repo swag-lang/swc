@@ -507,13 +507,8 @@ impl ViewerWindow
     // sharing the current file's viewer when the same-kind filter is on.
     mtd rebuildSiblings()
     {
-        .siblings.clear()
+        .siblings     = .folderSameKind ? .index.filesSharingViewer(.currentFile, .folderFiles.toSlice()) : .folderFiles
         .siblingIndex = 0
-        for file in .folderFiles where not .folderSameKind or .index.sharesViewer(.currentFile, file[])
-        {
-            .siblings.add(file[])
-        }
-
         for i in .siblings.count where .siblings[i] == .currentFile
         {
             .siblingIndex = i

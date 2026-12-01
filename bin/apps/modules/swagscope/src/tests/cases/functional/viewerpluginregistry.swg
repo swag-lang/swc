@@ -333,10 +333,24 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 // when neither file has a named plugin.
 #test
 {
-    let registry = createViewerPluginRegistry()
+    var registry = createViewerPluginRegistry()
+    expect registry.register(testPlugin("manifest", "manifest.foo"))
     Swag.require(registry.sharesViewer("a.png", "B.JPG"))
     Swag.require(not registry.sharesViewer("a.png", "b.wav"))
     Swag.require(registry.sharesViewer("x.foo", "y.FOO"))
     Swag.require(not registry.sharesViewer("x.foo", "y.bar"))
     Swag.require(not registry.sharesViewer("a.png", "x.foo"))
+
+    var files: Array!{String}
+    for name in ["B.JPG", "manifest.foo", "y.FOO", "b.wav", "capture.IIQ", "a.png", "x.foo"]
+    {
+        files.add(name)
+    }
+
+    let pictures = registry.filesSharingViewer("a.png", files.toSlice())
+    Swag.require(pictures.count == 3 and pictures[0] == "B.JPG" and pictures[1] == "capture.IIQ" and pictures[2] == "a.png")
+    let unknown = registry.filesSharingViewer("x.foo", files.toSlice())
+    Swag.require(unknown.count == 2 and unknown[0] == "y.FOO" and unknown[1] == "x.foo")
+    let named = registry.filesSharingViewer("manifest.foo", files.toSlice())
+    Swag.require(named.count == 1 and named[0] == "manifest.foo")
 }

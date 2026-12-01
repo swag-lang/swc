@@ -81,17 +81,20 @@ impl ViewerChoiceLoad
                 return
             }
 
-            let files = catch Directory.enumerateFiles(folder)
+            var files = catch Directory.enumerateFiles(folder)
             {
                 return
             }
 
-            for file in files where not file.isDirectory()
+            operation.result.folderFiles.reserve(files.count)
+            for &file in files
             {
-                operation.result.folderFiles.add(file.fullName)
+                operation.result.folderFiles.add(#move file.fullName)
             }
 
-            operation.result.folderFiles.sort(func(a, b) => Text.compareNames(a.toSlice(), b.toSlice()))
+            // All paths have the same folder prefix, including its trailing separator.
+            let prefixLength = folder.count + cast(u64, not Path.isDirectorySeparator(folder[folder.count - 1]))
+            operation.result.folderFiles.sort(func|prefixLength|(a, b) => Text.compareNames(a.toSlice()[prefixLength to], b.toSlice()[prefixLength to]))
         },
                 owner)
     }

@@ -25,12 +25,14 @@ func assertClassificationFolder(result: const *ViewerClassifiedFile, names: cons
     host.setup(64, 64)
 
     var names: Array!{String}
-    for i in 3_u32
+    for name in ["file02.txt", "File2.txt", "file10.txt", "Été2.txt", "été10.txt"]
     {
-        let fileName = Path.combine(folder, Format.toString("file%.txt", i))
+        let fileName = Path.combine(folder, name)
         discard expect File.writeAllText(fileName, "a readable line\n")
         names.add(fileName)
     }
+
+    expect Directory.create(Path.combine(folder, "File1.txt"))
 
     var index = createViewerPluginRegistry()
     var load: ViewerChoiceLoad

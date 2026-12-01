@@ -1,5 +1,5 @@
 //! Format: Lossless JPEG strips in DNG sensor directories.
-//! Supported: Huffman-coded SOF3 with one or two integer samples per position, in one scan without restart intervals.
+//! Supported: Huffman-coded SOF3 with one or two integer samples per position, in one scan with optional row-aligned restarts.
 //! Role: Reconstructs stored integer samples from their spatial prediction differences.
 
 #global namespace Raw
@@ -259,10 +259,11 @@ private impl LosslessEntropy
 private struct LosslessFrame
 {
     width, height, bitDepth, predictor, pointTransform: u32
-    components: u32
+    components:      u32
     componentIds, dcSelectors: [2] u8
-    tables:     [4] LosslessHuffman
-    entropy:    LosslessEntropy
+    tables:          [4] LosslessHuffman
+    entropy:         LosslessEntropy
+    restartInterval: u32
 }
 
 private impl LosslessFrame
@@ -414,14 +415,27 @@ private impl LosslessFrame
 
             case 0xDA:
                 try result.readScan(segment)
-                result.entropy.bytes = bytes[segmentEnd until end]
+                if result.restartInterval % result.width
+                {
+                    fail UnsupportedFormatError{"DNG lossless JPEG restart intervals must align with rows"}
+                }
+
+                var payloadEnd = end
+                while payloadEnd > segmentEnd and bytes[payloadEnd - 1] == 0xFF
+                {
+                    payloadEnd -= 1
+                }
+
+                result.entropy.bytes = bytes[segmentEnd until payloadEnd]
                 return result
 
             case 0xDD:
-                if segment.count != 2 or Tiff.rd16(segment.buffer, false)
+                if segment.count != 2
                 {
-                    fail UnsupportedFormatError{"DNG lossless JPEG restart intervals are unsupported"}
+                    fail InvalidFormatError{"lossless JPEG restart interval has an invalid length"}
                 }
+
+                result.restartInterval = Tiff.rd16(segment.buffer, false)
 
             default:
                 if (marker < 0xE0 or marker > 0xEF) and marker != 0xFE
@@ -583,7 +597,8 @@ private impl LosslessFrame
         }
     }
 
-    mtd reconstructImage(destination: [*] u16) fail
+    #[Swag.Inline]
+    mtd reconstructInterval(destination: [*] u16) fail
     {
         switch .predictor
         {
@@ -602,13 +617,131 @@ private impl LosslessFrame
             fail InvalidFormatError{"lossless JPEG has surplus coded sample data"}
         }
     }
+
+    mtd const restartRanges(intervals: u32)->Array!{ByteRange} fail
+    {
+        let bytes = .entropy.bytes
+        var result: #returntype
+        result.reserve(intervals)
+        var position, start: u64
+        while position < bytes.count
+        {
+            let next = Slice.findLinear(bytes[position to], 0xFF_u8)
+            if next == U64.Max
+            {
+                break
+            }
+
+            let boundary = position + next
+            position = boundary + 1
+            while position < bytes.count and bytes[position] == 0xFF
+            {
+                position += 1
+            }
+
+            if position == bytes.count
+            {
+                fail InvalidFormatError{"lossless JPEG restart marker is truncated"}
+            }
+
+            let marker = bytes[position]
+            position += 1
+            if not marker
+            {
+                continue
+            }
+
+            if marker != 0xD0 + cast(u8, result.count & 7) or result.count + 1 >= intervals
+            {
+                fail InvalidFormatError{"lossless JPEG has an unexpected restart marker"}
+            }
+
+            result.add({start, boundary - start})
+            start = position
+            try Jpg.checkDecodeCancellation()
+        }
+
+        if result.count + 1 != intervals
+        {
+            fail InvalidFormatError{"lossless JPEG is missing restart markers"}
+        }
+
+        result.add({start, bytes.count - start})
+        return #move result
+    }
+
+    mtd const reconstructRestartRanges(destination: [*] u16, ranges: const [..] ByteRange, rows: u32, first, last: u64) fail
+    {
+        let rowSamples = cast(u64, .width) * .components
+        let bytes      = .entropy.bytes
+
+        // Copy the Huffman tables once per lane so the sequential decoder's state stays private.
+        var decoder = me[]
+        for interval in first until last
+        {
+            let row   = cast(u32, interval) * rows
+            let range = ranges[interval]
+            decoder.height  = Math.min(rows, .height - row)
+            decoder.entropy = {bytes: bytes[range.offset until range.offset + range.length]}
+            try decoder.reconstructInterval(destination + row * rowSamples)
+        }
+    }
+
+    // A scan without restarts does not need to prepare ranges or worker tasks.
+    #[Swag.NoInline]
+    mtd const reconstructRestarted(destination: [*] u16, useWorkers: bool) fail
+    {
+        try Jpg.checkDecodeCancellation()
+        let rows      = .restartInterval / .width
+        let intervals = 1 + (.height - 1) / rows
+        let ranges    = try .restartRanges(intervals)
+        let spans     = ranges.toSlice()
+        let samples   = cast(u64, .width) * .height * .components
+        const MinParallelSamples = 4 * 1024 * 1024
+        const MaxLanes = 4_u32
+        let lanes = useWorkers and samples >= MinParallelSamples ?
+                    Math.min(ranges.count, cast(u64, Math.min(Swag.workerCount(), MaxLanes))) : 1_u64
+        if lanes < 2
+        {
+            try .reconstructRestartRanges(destination, spans, rows, 0, ranges.count)
+            return
+        }
+
+        // Each interval resets its predictors and writes a disjoint span of rows.
+        let frame = me
+        var group: Swag.TaskGroup
+        for lane in 1 until lanes
+        {
+            let first = ranges.count * lane / lanes
+            let last  = ranges.count * (lane + 1) / lanes
+            group.spawn(func|frame, destination, spans, rows, first, last|() fail
+            {
+                try frame.reconstructRestartRanges(destination, spans, rows, first, last)
+            })
+        }
+
+        try .reconstructRestartRanges(destination, spans, rows, 0, ranges.count / lanes)
+        try group.join()
+    }
+
+    #[Swag.Inline]
+    mtd reconstructImage(destination: [*] u16, useWorkers: bool) fail
+    {
+        if .restartInterval and .restartInterval < cast(u64, .width) * .height
+        {
+            try .reconstructRestarted(destination, useWorkers)
+            return
+        }
+
+        try .reconstructInterval(destination)
+    }
 }
 
 internal func decodeDngLosslessJpegInto(destination: [..] u16, bytes: const [..] u8, bits, rowWidth: u32) fail
 {
     var frame = try LosslessFrame.open(bytes)
     try frame.checkGeometry(destination.count, bits, rowWidth)
-    try frame.reconstructImage(destination.buffer)
+    try frame.reconstructImage(destination.buffer, false)
 }
 
 internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits: u32, rowWidth: u32 = 0)->Array!{u16} fail
@@ -617,7 +750,7 @@ internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits
     try frame.checkGeometry(sampleCount, bits, rowWidth)
     var result: #returntype = {}
     result.reserve(sampleCount)
-    try frame.reconstructImage(result.storage())
+    try frame.reconstructImage(result.storage(), true)
     result.count = sampleCount
     return #move result
 }

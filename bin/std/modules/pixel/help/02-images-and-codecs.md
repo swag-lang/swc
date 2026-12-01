@@ -28,9 +28,10 @@ maker notes and in Ricoh DNG private data.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts one chunky, full-height strip of uncompressed
-8-bit or 16-bit samples, or a single-component lossless JPEG strip. This path requires
-an in-file forward color profile and an even active crop. It identifies the result as
-`Pixel.Raw.PreviewFormat.Developed`.
+8-bit or 16-bit samples, or a lossless JPEG strip with one or two interleaved components.
+It uses an in-file camera neutral and a color or forward matrix profile. The crop must
+have even dimensions.
+The result is identified as `Pixel.Raw.PreviewFormat.Developed`.
 
 ```swag
 using Pixel

@@ -1,5 +1,5 @@
 //! Format: Camera samples in a DNG without a rendered preview.
-//! Supported: One classic strip of chunky 2×2 Bayer data, with an in-file forward color profile.
+//! Supported: One classic strip of chunky 2×2 Bayer data, with calibrated in-file camera color.
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
@@ -440,7 +440,7 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
             fail UnsupportedFormatError{"DNG sensor samples exceed the decoded byte limit"}
         }
 
-        let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits)
+        let samples = try decodeDngLosslessJpeg(raster.bytes, count, candidate.bits, candidate.rawWidth)
         raster.words = samples.toSlice()
         result.allocPixels()
         raster.develop!{DngSampleLayout.Reconstructed}(&result)

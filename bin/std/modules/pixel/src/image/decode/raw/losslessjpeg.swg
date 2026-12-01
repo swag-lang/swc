@@ -1,5 +1,5 @@
-//! Format: Single-component lossless JPEG strips in DNG sensor directories.
-//! Supported: Huffman-coded SOF3, one non-interleaved scan without restart intervals.
+//! Format: Lossless JPEG strips in DNG sensor directories.
+//! Supported: Huffman-coded SOF3 with one or two integer samples per position, in one scan without restart intervals.
 //! Role: Reconstructs stored integer samples from their spatial prediction differences.
 
 #global namespace Raw
@@ -205,6 +205,18 @@ private impl LosslessEntropy
     }
 
     #[Swag.Inline]
+    mtd reconstructSample(table: const *LosslessHuffman, prediction: s32, limit: u32)->s32 fail
+    {
+        let sample = cast(u32, prediction + try .readDifference(table)) & 65535
+        if sample >= limit
+        {
+            fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
+        }
+
+        return cast(s32, sample)
+    }
+
+    #[Swag.Inline]
     mtd readAmplitude(category: u32)->s32 fail
     {
         if not category
@@ -230,9 +242,10 @@ private impl LosslessEntropy
 private struct LosslessFrame
 {
     width, height, bitDepth, predictor, pointTransform: u32
-    component, dcSelector: u8
-    tables:  [4] LosslessHuffman
-    entropy: LosslessEntropy
+    components: u32
+    componentIds, dcSelectors: [2] u8
+    tables:     [4] LosslessHuffman
+    entropy:    LosslessEntropy
 }
 
 private impl LosslessFrame
@@ -244,25 +257,37 @@ private impl LosslessFrame
             fail InvalidFormatError{"lossless JPEG frame header is truncated"}
         }
 
-        if bytes[5] != 1
+        let components = cast(u32, bytes[5])
+        if components != 1 and components != 2
         {
-            fail UnsupportedFormatError{"DNG lossless JPEG needs one sample component"}
+            fail UnsupportedFormatError{"DNG lossless JPEG needs one or two sample components"}
         }
 
-        if bytes.count != 9 or .width
+        if bytes.count != 6 + 3 * components or .width
         {
             fail InvalidFormatError{"lossless JPEG has an invalid frame header"}
         }
 
-        if bytes[7] != 0x11 or bytes[8] != 0
+        for component in components
         {
-            fail UnsupportedFormatError{"DNG lossless JPEG needs unsampled integer pixels"}
+            let at = 6 + 3 * component
+            if bytes[at + 1] != 0x11 or bytes[at + 2] != 0
+            {
+                fail UnsupportedFormatError{"DNG lossless JPEG needs unsampled integer pixels"}
+            }
+
+            .componentIds[component] = bytes[at]
         }
 
-        .bitDepth  = bytes[0]
-        .height    = Tiff.rd16(bytes.buffer + 1, false)
-        .width     = Tiff.rd16(bytes.buffer + 3, false)
-        .component = bytes[6]
+        if components == 2 and .componentIds[0] == .componentIds[1]
+        {
+            fail InvalidFormatError{"lossless JPEG frame repeats a sample component"}
+        }
+
+        .components = components
+        .bitDepth   = bytes[0]
+        .height     = Tiff.rd16(bytes.buffer + 1, false)
+        .width      = Tiff.rd16(bytes.buffer + 3, false)
         if .bitDepth < 2 or .bitDepth > 16 or not .width or not .height
         {
             fail InvalidFormatError{"lossless JPEG frame dimensions or precision are out of range"}
@@ -286,26 +311,36 @@ private impl LosslessFrame
 
     mtd readScan(bytes: const [..] u8) fail
     {
-        if bytes.count != 6 or
-           not .width or
-           bytes[0] != 1 or
-           bytes[1] != .component or
-           bytes[2] & 15 or
-           bytes[4] != 0 or
-           bytes[5] >> 4
+        let predictionAt = 1 + .components * 2
+        if not .width or
+           bytes.count != predictionAt + 3 or
+           bytes[0] != .components or
+           bytes[predictionAt + 1] != 0 or
+           bytes[predictionAt + 2] >> 4
         {
             fail InvalidFormatError{"lossless JPEG scan header disagrees with the frame"}
         }
 
-        let selector = bytes[2] >> 4
-        if selector >= 4 or not .tables[selector].defined
+        for component in .components
         {
-            fail InvalidFormatError{"lossless JPEG scan references an undefined Huffman table"}
+            let at = 1 + component * 2
+            if bytes[at] != .componentIds[component]
+            {
+                fail InvalidFormatError{"lossless JPEG scan component order disagrees with the frame"}
+            }
+
+            let table    = bytes[at + 1]
+            let selector = table >> 4
+            if table & 15 or selector >= 4 or not .tables[selector].defined
+            {
+                fail InvalidFormatError{"lossless JPEG scan references an undefined Huffman table"}
+            }
+
+            .dcSelectors[component] = selector
         }
 
-        .predictor      = bytes[3]
-        .pointTransform = bytes[5] & 15
-        .dcSelector     = selector
+        .predictor      = bytes[predictionAt]
+        .pointTransform = bytes[predictionAt + 2] & 15
         if not .predictor or .predictor > 7 or .pointTransform >= .bitDepth
         {
             fail InvalidFormatError{"lossless JPEG predictor or point transform is out of range"}
@@ -386,7 +421,7 @@ private impl LosslessFrame
 
     mtd(Predictor: u32) reconstruct(destination: [*] u16) fail
     {
-        let table    = &.tables[.dcSelector]
+        let table    = &.tables[.dcSelectors[0]]
         let bitDepth = .bitDepth - .pointTransform
         let start    = 1 << (bitDepth - 1)
         let limit    = 1_u32 << bitDepth
@@ -432,19 +467,95 @@ private impl LosslessFrame
                 current[x] = cast(u16, sample << shift)
             }
         }
+    }
 
-        // Writers commonly use either zero or one padding bits in the last byte.
-        if .entropy.count > 7 or .entropy.next != .entropy.bytes.count
+    mtd(Predictor: u32) reconstructPairs(destination: [*] u16) fail
+    {
+        let firstTable  = &.tables[.dcSelectors[0]]
+        let secondTable = &.tables[.dcSelectors[1]]
+        let bitDepth    = .bitDepth - .pointTransform
+        let start       = 1 << (bitDepth - 1)
+        let limit       = 1_u32 << bitDepth
+        let shift       = .pointTransform
+
+        // Each component predicts from its own samples. Store the two lanes side by side in the Bayer row.
+        let rowSamples = .width * 2
+
+        for y in .height
         {
-            fail InvalidFormatError{"lossless JPEG has surplus coded sample data"}
+            let current = destination + cast(u64, y) * rowSamples
+            var first   = start
+            var second  = start
+            if y
+            {
+                let previous = current - rowSamples
+                first  = cast(s32, previous[0] >> shift)
+                second = cast(s32, previous[1] >> shift)
+            }
+
+            first      = try .entropy.reconstructSample(firstTable, first, limit)
+            second     = try .entropy.reconstructSample(secondTable, second, limit)
+            current[0] = cast(u16, first << shift)
+            current[1] = cast(u16, second << shift)
+            for x in 1 until .width
+            {
+                let sample = x * 2
+                var firstPrediction  = first
+                var secondPrediction = second
+                #static if Predictor != 1
+                {
+                    if y
+                    {
+                        let previous = current - rowSamples
+                        firstPrediction  = predictLosslessPair!{Predictor}(first, previous[sample] >> shift, previous[sample - 2] >> shift)
+                        secondPrediction = predictLosslessPair!{Predictor}(second, previous[sample + 1] >> shift, previous[sample - 1] >> shift)
+                    }
+                }
+
+                first               = try .entropy.reconstructSample(firstTable, firstPrediction, limit)
+                second              = try .entropy.reconstructSample(secondTable, secondPrediction, limit)
+                current[sample]     = cast(u16, first << shift)
+                current[sample + 1] = cast(u16, second << shift)
+            }
+        }
+    }
+
+    mtd(Predictor: u32) reconstructScan(destination: [*] u16) fail
+    {
+        if .components == 1
+        {
+            try .reconstruct!{Predictor}(destination)
+        }
+        else
+        {
+            try .reconstructPairs!{Predictor}(destination)
         }
     }
 }
 
-internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits: u32)->Array!{u16} fail
+#[Swag.Inline]
+private func(Predictor: u32) predictLosslessPair(left: s32, aboveWord, cornerWord: u16)->s32
+{
+    let above  = cast(s32, aboveWord)
+    let corner = cast(s32, cornerWord)
+    #static switch Predictor
+    {
+    case 2:  return above
+    case 3:  return corner
+    case 4:  return left + above - corner
+    case 5:  return left + ((above - corner) >> 1)
+    case 6:  return above + ((left - corner) >> 1)
+    case 7:  return (left + above) >> 1
+    default: return left
+    }
+}
+
+internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits: u32, rowWidth: u32 = 0)->Array!{u16} fail
 {
     var frame = try LosslessFrame.open(bytes)
-    if cast(u64, frame.width) * frame.height != sampleCount or frame.bitDepth != bits
+    if cast(u64, frame.width) * frame.height * frame.components != sampleCount or
+       frame.bitDepth != bits or
+       (frame.components == 2 and frame.width * 2 != rowWidth)
     {
         fail InvalidFormatError{"lossless JPEG frame geometry differs from the DNG strip"}
     }
@@ -454,13 +565,19 @@ internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits
     let storage = result.storage()
     switch frame.predictor
     {
-    case 1: try frame.reconstruct!{1}(storage)
-    case 2: try frame.reconstruct!{2}(storage)
-    case 3: try frame.reconstruct!{3}(storage)
-    case 4: try frame.reconstruct!{4}(storage)
-    case 5: try frame.reconstruct!{5}(storage)
-    case 6: try frame.reconstruct!{6}(storage)
-    case 7: try frame.reconstruct!{7}(storage)
+    case 1: try frame.reconstructScan!{1}(storage)
+    case 2: try frame.reconstructScan!{2}(storage)
+    case 3: try frame.reconstructScan!{3}(storage)
+    case 4: try frame.reconstructScan!{4}(storage)
+    case 5: try frame.reconstructScan!{5}(storage)
+    case 6: try frame.reconstructScan!{6}(storage)
+    case 7: try frame.reconstructScan!{7}(storage)
+    }
+
+    // Writers commonly use either zero or one padding bits in the last byte.
+    if frame.entropy.count > 7 or frame.entropy.next != frame.entropy.bytes.count
+    {
+        fail InvalidFormatError{"lossless JPEG has surplus coded sample data"}
     }
 
     result.count = sampleCount

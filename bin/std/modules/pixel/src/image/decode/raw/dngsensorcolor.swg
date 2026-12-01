@@ -1,5 +1,5 @@
 //! Format: Camera profiles for a developed DNG color preview.
-//! Supported: Three-plane, scene-referred profiles with forward matrices and camera neutral.
+//! Supported: Three-plane, scene-referred profiles with camera neutral and calibrated matrices.
 //! Role: Builds the row-vector transform from linear camera values to linear sRGB.
 
 #global namespace Raw
@@ -98,6 +98,70 @@ private func dngProfileFraction(first, second: const *Math.Matrix3x3, neutral: M
     fail UnsupportedFormatError{"DNG white-balance interpolation did not converge"}
 }
 
+private func forwardDngToXyz(forward: Math.Matrix3x3, neutral: Math.Vector3)->Math.Matrix3x3 fail
+{
+    let white = forward.transformVector({1, 1, 1})
+    if Math.abs(white.x - D50.x) > 0.01 or
+       Math.abs(white.y - D50.y) > 0.01 or
+       Math.abs(white.z - D50.z) > 0.01
+    {
+        fail InvalidFormatError{"DNG forward matrix does not map unit values to D50"}
+    }
+
+    let scale   = [D50.x / white.x, D50.y / white.y, D50.z / white.z]
+    let balance = [1.0_f32 / neutral.x, 1.0_f32 / neutral.y, 1.0_f32 / neutral.z]
+    var result  = forward
+    for row in 3
+    {
+        for col in 3
+        {
+            result.m[row, col] *= balance[row] * scale[col]
+        }
+    }
+
+    return result
+}
+
+private func adaptDngColorMatrixToD50(xyzToCamera: Math.Matrix3x3, neutral: Math.Vector3)->Math.Matrix3x3 fail
+{
+    if Math.abs(xyzToCamera.determinant()) < 0.00001
+    {
+        fail InvalidFormatError{"DNG color matrix is singular"}
+    }
+
+    // DNG Chapter 6 uses a chromatic adaptation in XYZ when there is no forward matrix.
+    // Matrices act on row vectors, so multiply in camera-to-XYZ, Bradford, and reverse order.
+    const Bradford = Math.Matrix3x3{m: [[0.8951, -0.7502, 0.0389],
+                                        [0.2664, 1.7135, -0.0685],
+                                        [-0.1614, 0.0367, 1.0296]]}
+    let cameraToXyz = xyzToCamera.inverted()
+    let sourceWhite = cameraToXyz.transformVector(neutral)
+    let sourceCone  = Bradford.transformVector(sourceWhite)
+    if Math.min(sourceWhite.x, sourceWhite.y, sourceWhite.z) <= 0 or
+       Math.min(sourceCone.x, sourceCone.y, sourceCone.z) < 0.00001
+    {
+        fail UnsupportedFormatError{"DNG camera neutral does not define a positive white point"}
+    }
+
+    // Normalize to the brightest unsaturated camera channel. The provided neutral
+    // can be an arbitrary multiple of the camera response to white.
+    let maxNeutral = Math.max(neutral.x, neutral.y, neutral.z)
+    let targetCone = Bradford.transformVector(D50)
+    let scales     = [maxNeutral * targetCone.x / sourceCone.x,
+                      maxNeutral * targetCone.y / sourceCone.y,
+                      maxNeutral * targetCone.z / sourceCone.z]
+    var scaled = Bradford
+    for row in 3
+    {
+        for column in 3
+        {
+            scaled.m[row, column] *= scales[column]
+        }
+    }
+
+    return cameraToXyz.multiplied(scaled).multiplied(Bradford.inverted())
+}
+
 internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
 {
     // A developed preview needs an unambiguous in-file profile. Leave specialized
@@ -129,10 +193,9 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
     }
 
     let neutralField = try profile.field(50728)
-    let forwardField = try profile.field(50964)
-    if not neutralField.count or not forwardField.count
+    if not neutralField.count
     {
-        fail UnsupportedFormatError{"DNG sensor preview needs a camera neutral and forward matrix"}
+        fail UnsupportedFormatError{"DNG sensor preview needs a camera neutral"}
     }
 
     if neutralField.count != 3 or neutralField.kind != 5
@@ -146,42 +209,55 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
         fail InvalidFormatError{"DNG camera neutral is out of range"}
     }
 
-    var forward       = try readDngMatrix(forwardField)
+    let firstForward  = try profile.field(50964)
     let secondForward = try profile.field(50965)
+    let firstColor    = try profile.field(50721)
     let secondColor   = try profile.field(50722)
-    if secondForward.count or secondColor.count
+    let dual          = secondColor.count != 0
+    if (secondForward.count and (not firstForward.count or not dual)) or
+       (firstForward.count and dual and not secondForward.count)
     {
-        if not secondForward.count or
-           not secondColor.count or
-           try profile.integer(50778) != 17 or
-           try profile.integer(50779) != 21
-        {
-            fail UnsupportedFormatError{"DNG sensor preview needs paired Standard A and D65 calibration matrices"}
-        }
-
-        let firstColor  = try readDngMatrix(try profile.field(50721))
-        let lastColor   = try readDngMatrix(secondColor)
-        let lastForward = try readDngMatrix(secondForward)
-        let fraction    = try dngProfileFraction(&firstColor, &lastColor, neutral)
-        forward = interpolateDngMatrix(&forward, &lastForward, fraction)
+        fail UnsupportedFormatError{"DNG sensor preview needs consistent forward calibration matrices"}
     }
 
-    let white = forward.transformVector({1, 1, 1})
-    if Math.abs(white.x - D50.x) > 0.01 or
-       Math.abs(white.y - D50.y) > 0.01 or
-       Math.abs(white.z - D50.z) > 0.01
+    var xyzToCamera: Math.Matrix3x3
+    var fraction:    f32
+    if dual or not firstForward.count
     {
-        fail InvalidFormatError{"DNG forward matrix does not map unit values to D50"}
+        if not firstColor.count
+        {
+            fail UnsupportedFormatError{"DNG sensor preview needs a color or forward matrix"}
+        }
+
+        xyzToCamera = try readDngMatrix(firstColor)
+        if dual
+        {
+            if try profile.integer(50778) != 17 or try profile.integer(50779) != 21
+            {
+                fail UnsupportedFormatError{"DNG sensor preview needs paired Standard A and D65 calibration matrices"}
+            }
+
+            let lastColor = try readDngMatrix(secondColor)
+            fraction    = try dngProfileFraction(&xyzToCamera, &lastColor, neutral)
+            xyzToCamera = interpolateDngMatrix(&xyzToCamera, &lastColor, fraction)
+        }
     }
 
-    let scale   = [D50.x / white.x, D50.y / white.y, D50.z / white.z]
-    let balance = [1.0_f32 / neutral.x, 1.0_f32 / neutral.y, 1.0_f32 / neutral.z]
-    for row in 3
+    var cameraToXyz: Math.Matrix3x3
+    if firstForward.count
     {
-        for col in 3
+        var forward = try readDngMatrix(firstForward)
+        if dual
         {
-            forward.m[row, col] *= balance[row] * scale[col]
+            let lastForward = try readDngMatrix(secondForward)
+            forward = interpolateDngMatrix(&forward, &lastForward, fraction)
         }
+
+        cameraToXyz = try forwardDngToXyz(forward, neutral)
+    }
+    else
+    {
+        cameraToXyz = try adaptDngColorMatrixToD50(xyzToCamera, neutral)
     }
 
     let exposure = (try profile.number(50730)) + (try profile.number(51109))
@@ -191,7 +267,7 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd)->Math.Matrix3x3 fail
     }
 
     let gain   = Math.exp2(exposure)
-    var result = forward.multiplied(XyzD50ToSrgb)
+    var result = cameraToXyz.multiplied(XyzD50ToSrgb)
     for row in 3
     {
         for col in 3

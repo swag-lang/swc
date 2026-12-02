@@ -526,7 +526,8 @@ ships; history lives in Git, not here.
   shaded every covered pixel. The direct rectangle path now maps clipped destination pixel centers
   with the renderer's 1/256-quantized nearest rule and copies the selected texels into `BGRA8`.
   The 3x2-to-7x5 clipped regression checks that mapping. Eight Linux Release copies from 640x480 to
-  1024x768 measured 35.6 ms direct versus 115.5 ms through triangle sampling.
+  1024x768 measured 30.4 ms direct versus 115.5 ms through triangle sampling. Hoisting the x/y
+  scale factors reduced the direct route from 35.6 ms to 30.4 ms median across three runs.
 - Next: extend profitable horizontal spans to those remaining cases, specializing by program,
   blending and format rather than adding branches to one universal loop.
 - Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately

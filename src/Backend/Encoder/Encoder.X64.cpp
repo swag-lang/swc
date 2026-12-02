@@ -680,20 +680,28 @@ namespace
         Zmm = 2,
     };
 
-    // Unmasked EVEX in the existing 16-register file. Bits R' and X' are set
-    // because there is no fifth register bit or extended SIB index here.
-    void emitEvex(PagedStore& store, uint8_t mandatoryPrefix, uint8_t map, X64Reg dst, X64Reg src1, X64Reg src2, EvexVectorLength length, bool wide = false)
+    // With a register r/m operand, X encodes its fifth bit. For a memory operand
+    // without an index, the base number fits in four bits and leaves X set.
+    void emitEvex(PagedStore& store, uint8_t mandatoryPrefix, uint8_t map, uint8_t dst, uint8_t src1, uint8_t src2, EvexVectorLength length, bool wide = false)
     {
-        const uint8_t pp   = vexPrefixBits(mandatoryPrefix);
-        const uint8_t vvvv = static_cast<uint8_t>(~x64RegNumber(src1) & 0x0F);
-        const uint8_t r    = isExtendedReg(dst) ? 0 : 0x80;
-        const uint8_t b    = isExtendedReg(src2) ? 0 : 0x20;
-        const uint8_t w    = wide ? 0x80 : 0;
+        const uint8_t pp     = vexPrefixBits(mandatoryPrefix);
+        const uint8_t vvvv   = static_cast<uint8_t>(~src1 & 0x0F);
+        const uint8_t r      = dst & 0x08 ? 0 : 0x80;
+        const uint8_t x      = src2 & 0x10 ? 0 : 0x40;
+        const uint8_t b      = src2 & 0x08 ? 0 : 0x20;
+        const uint8_t rPrime = dst & 0x10 ? 0 : 0x10;
+        const uint8_t vPrime = src1 & 0x10 ? 0 : 0x08;
+        const uint8_t w      = wide ? 0x80 : 0;
 
         store.pushU8(0x62);
-        store.pushU8(static_cast<uint8_t>(r | 0x50 | b | map));
+        store.pushU8(static_cast<uint8_t>(r | x | b | rPrime | map));
         store.pushU8(static_cast<uint8_t>(w | (vvvv << 3) | 0x04 | pp));
-        store.pushU8(static_cast<uint8_t>((static_cast<uint8_t>(length) << 5) | 0x08));
+        store.pushU8(static_cast<uint8_t>((static_cast<uint8_t>(length) << 5) | vPrime));
+    }
+
+    void emitEvex(PagedStore& store, uint8_t mandatoryPrefix, uint8_t map, X64Reg dst, X64Reg src1, X64Reg src2, EvexVectorLength length, bool wide = false)
+    {
+        emitEvex(store, mandatoryPrefix, map, x64RegNumber(dst), x64RegNumber(src1), x64RegNumber(src2), length, wide);
     }
 
     struct VecOpEncoding
@@ -2829,24 +2837,22 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
 
     constexpr std::array stateRegs = {MicroReg::floatReg(0), MicroReg::floatReg(1), MicroReg::floatReg(2), MicroReg::floatReg(3)};
     constexpr MicroReg   factors   = MicroReg::floatReg(4);
-    constexpr MicroReg   scratch   = MicroReg::floatReg(5);
+    constexpr MicroReg   productHi = MicroReg::floatReg(5);
+    // These ZMM temporaries sit outside the allocator's register file.
+    constexpr uint8_t    source    = 16;
+    constexpr uint8_t    shuffle   = 17;
 
     // Every offset is a whole ZMM vector. EVEX displacement bytes count vectors.
-    const auto load = [this](MicroReg dst, MicroReg base, uint64_t vectorOffset) {
-        emitEvex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(dst), X64Reg::Rax, microRegToX64Reg(base), length, true);
+    const auto load = [this](uint8_t dst, MicroReg base, uint64_t vectorOffset) {
+        emitEvex(store_, 0xF3, VEX_MAP_0F, dst, 0, x64RegNumber(microRegToX64Reg(base)), length, true);
         emitCpuOp(store_, 0x6F);
-        emitMemoryOperand(store_, vectorOffset, dst, base);
+        emitMemoryOperand(store_, vectorOffset, dst & 7, base);
     };
     const auto product = [this, factors](MicroReg dst, MicroReg lane, uint8_t selector) {
         emitEvex(store_, 0x66, VEX_MAP_0F3A, microRegToX64Reg(dst), microRegToX64Reg(lane), X64Reg::Xmm4, length);
         emitCpuOp(store_, 0x44);
         emitModRm(store_, dst, factors);
         store_.pushU8(selector);
-    };
-    const auto xorTemporary = [this, scratch](MicroReg dst) {
-        emitEvex(store_, 0x66, VEX_MAP_0F, microRegToX64Reg(dst), microRegToX64Reg(dst), X64Reg::Xmm5, length);
-        emitCpuOp(store_, 0xEF);
-        emitModRm(store_, dst, scratch);
     };
 
     encodeLoadRegReg(cursor, input, MicroOpBits::B64);
@@ -2856,21 +2862,24 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
     encodeJump(empty, MicroCond::Zero, MicroOpBits::B32);
 
     for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
-        load(stateRegs[lane], state, lane);
-    load(factors, state, stateRegs.size());
+        load(x64RegNumber(microRegToX64Reg(stateRegs[lane])), state, lane);
+    load(x64RegNumber(X64Reg::Xmm4), state, stateRegs.size());
+    load(shuffle, state, stateRegs.size() + 1);
 
     const uint64_t loop = store_.size();
     for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
     {
         const MicroReg accumulator = stateRegs[lane];
-        product(scratch, accumulator, 0x11);
+        product(productHi, accumulator, 0x11);
         product(accumulator, accumulator, 0x00);
-        xorTemporary(accumulator);
-        load(scratch, cursor, lane);
-        emitEvex(store_, 0x66, VEX_MAP_0F38, X64Reg::Xmm5, X64Reg::Xmm5, microRegToX64Reg(state), length);
+        load(source, cursor, lane);
+        emitEvex(store_, 0x66, VEX_MAP_0F38, source, source, shuffle, length);
         emitCpuOp(store_, 0x00);
-        emitMemoryOperand(store_, stateRegs.size() + 1, scratch, state);
-        xorTemporary(accumulator);
+        emitModRm(store_, ModRmMode::Register, source & 7, shuffle & 7);
+        emitEvex(store_, 0x66, VEX_MAP_0F3A, x64RegNumber(microRegToX64Reg(accumulator)), 5, source, length);
+        emitCpuOp(store_, 0x25);
+        emitModRm(store_, ModRmMode::Register, encodeReg(accumulator), source & 7);
+        store_.pushU8(0x96);
     }
 
     encodeOpBinaryRegImm(cursor, ApInt(stateRegs.size() * vectorBytes, 64), MicroOp::Add, MicroOpBits::B64);

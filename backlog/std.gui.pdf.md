@@ -206,6 +206,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
   and the full page finishes loading the embedded font program. Measure full page loading
   separately, since it still needs the outline data.
+- Parser stream slices borrow the owned file snapshot for the reader lifetime. Inline images
+  borrow only during decoding. The wide JPEG requests 1.43 MB less reallocation during load,
+  and 900 inline images avoid 901 reallocations. Twelve rasters and five saved PDFs keep their
+  bytes. Reader and editable-document lifetime tests overwrite their original inputs.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -576,6 +580,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   A 3K ASCII85/Flate image loads in 23.40 instead of 27.31 ms of CPU time. A Flate
   image declaring Predictor 1 loads in 12.68 instead of 14.39 ms and requests 26 MB
   less reallocation. Eleven controls, including 900 inline images, keep their checksums.
+- Eight-bit TIFF prediction uses packed, in-place prefix sums. The grayscale 4K fixture
+  loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
+  instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
+  retain their previous rasters. The PNG predictor control also retains its raster.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -761,6 +769,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - The CPU surface allocates its stencil on the first clipping region. At 2400 px,
   `sample2.pdf` takes 14.99 instead of 16.08 ms of CPU time and the rotated PDFBox page
   takes 10.31 instead of 11.51 ms. All 151 matched rasters keep their checksums at 1200 px.
+- CPU texture lookups check the expected slot for consecutively allocated handles. The
+  page renderer releases its local textures together. On the 700-stencil page, total
+  CPU time goes from 44.53 to 40.64 ms at 1200 px and from 112.80 to 100.71 ms at 2400 px.
+  The six paired pages at each size keep their bitmap checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

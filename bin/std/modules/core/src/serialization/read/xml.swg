@@ -467,8 +467,16 @@ public impl Xml
         return parsed.value
     }
 
-    private mtd readFloatingValue(maximum: f64)->f64 fail
+    // Implementation entry point for the published generic native reader.
+    #[Swag.NoDoc]
+    mtd roundFloatingValue(value: f64, source: const [..] u8, length: u32)->f32 fail
     {
+        return try StrConv.Atod.roundF32(value, source, length, {})
+    }
+
+    private mtd(NT) readFloatingValue()->NT fail
+    {
+        const Maximum = NT == f32 ? cast(f64, Swag.F32.Max) : Swag.F64.Max
         .zapBlanks()
         let bytes  = .stream.remainingBytes()
         var length = 0_u64
@@ -484,13 +492,21 @@ public impl Xml
         }
 
         let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, length))
-        if parsed.ovf or (Math.isFinite(parsed.value) and Math.abs(parsed.value) > maximum)
+        if parsed.ovf or (Math.isFinite(parsed.value) and Math.abs(parsed.value) > Maximum)
         {
             fail .getError("XML number is outside the range of its type")
         }
 
         .stream.advance(parsed.eat)
-        return parsed.value
+
+        #static if NT == f32
+        {
+            return try .roundFloatingValue(parsed.value, bytes, parsed.eat)
+        }
+        else
+        {
+            return parsed.value
+        }
     }
 
     // Reads a native value at the current XML position.
@@ -546,12 +562,8 @@ public impl Xml
                 }
             }
 
-        case f32:
-            #[Swag.Safety(.NaN, false)]
-            return cast(f32, (try .readFloatingValue(Swag.F32.Max)))
-
-        case f64:
-            return try .readFloatingValue(Swag.F64.Max)
+        case f32, f64:
+            return try .readFloatingValue!{NT}()
 
         case s8:
             return cast(s8, (try .readSignedInteger(Swag.S8.Min, Swag.S8.Max)))

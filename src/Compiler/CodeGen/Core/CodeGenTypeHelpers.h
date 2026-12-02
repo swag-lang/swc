@@ -86,6 +86,9 @@ namespace CodeGenTypeHelpers
             return scalarStoreBits(*storageType, ctx);
         }
 
+        if (typeInfo.isSimd())
+            return microOpBitsFromChunkSize(static_cast<uint32_t>(typeInfo.sizeOf(ctx)));
+
         const MicroOpBits bits = numericOrBoolBits(typeInfo);
         if (bits != MicroOpBits::Zero)
             return bits;

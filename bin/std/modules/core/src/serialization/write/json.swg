@@ -170,36 +170,7 @@ impl Json
     }
 
     private mtd(NT) writeIntegerSequence(data: const [*] NT, count: u64)
-    {
-        var block:  [1024] u8
-        var digits: [20] u8
-        let end    = cast([*] u8, &digits[0]) + digits.count
-        var length = 0_u64
-        for index in count
-        {
-            if block.count - length < digits.count + 1
-            {
-                .output.addBytes(block[until length], contiguous: false)
-                length = 0
-            }
-
-            if index
-            {
-                block[length] = ','
-                length        += 1
-            }
-
-            let start = encodeInteger(end, data[index])
-            let size  = cast(u64, end - start)
-            Memory.copy(&block[length], start, size)
-            length += size
-        }
-
-        if length
-        {
-            .output.addBytes(block[until length], contiguous: false)
-        }
-    }
+        => appendDecimalSequence(.output, data, count, ',')
 
     private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64)
     {
@@ -368,19 +339,6 @@ impl Json
         }
 
         .writeIndent()
-    }
-
-    private func(NT) encodeInteger(end: [*] u8, value: NT)->[*] u8
-    {
-        #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
-        {
-            let signed = cast(s64, value)
-            return writeDecimal(end, decimalMagnitude(signed), signed < 0)
-        }
-        else
-        {
-            return writeDecimal(end, cast(u64, value), false)
-        }
     }
 
     private mtd writeInteger(value: s64) => appendDecimal(.output, value)

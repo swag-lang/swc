@@ -606,8 +606,14 @@ impl Decimal
         return cpt
     }
 
-    mtd floatBits()->{ b: u64, overflow: bool }
+    mtd(T) floatBits()->{ b: u64, overflow: bool }
     {
+        #assert(T == f32 or T == f64)
+        const MantBits        = T == f32 ? Swag.F32.MantBits : Swag.F64.MantBits
+        const ExpBits         = T == f32 ? Swag.F32.ExpBits : Swag.F64.ExpBits
+        const Bias            = T == f32 ? Swag.F32.Bias : Swag.F64.Bias
+        const MantissaMask    = (1_u64 << MantBits) - 1
+        const ExponentMask    = (1_s64 << ExpBits) - 1
         const PowTab: [?] s64 = [1, 3, 6, 9, 13, 16, 19, 23, 26]
         var mant: u64
 
@@ -618,13 +624,11 @@ impl Decimal
             if .nd == 0
             {
                 mant = 0
-                .exp = Swag.F64.Bias
+                .exp = Bias
                 break
             }
 
-            // Obvious overflow/underflow.
-            // These bounds are for 64-bit floats.
-            // Will have to change if we want to support 80-bit floats in the future.
+            // These bounds contain the entire f64 range and also cover f32.
             if .dp > 310
             {
                 overflow = true
@@ -635,7 +639,7 @@ impl Decimal
             {
                 // zero
                 mant = 0
-                .exp = Swag.F64.Bias
+                .exp = Bias
                 break
             }
 
@@ -679,29 +683,29 @@ impl Decimal
             // Minimum representable exponent is flt.bias+1.
             // If the exponent is smaller, #move it up and
             // adjust d accordingly.
-            if .exp < Swag.F64.Bias + 1
+            if .exp < Bias + 1
             {
-                let n = Swag.F64.Bias + 1 - .exp
+                let n = Bias + 1 - .exp
                 .shift(-cast(s32, n))
                 .exp += n
             }
 
-            if .exp - Swag.F64.Bias >= (1_u64 << Swag.F64.ExpBits) - 1
+            if .exp - Bias >= ExponentMask
             {
                 overflow = true
                 break
             }
 
-            // Extract 1 + Swag.F64.MantBits bits.
-            .shift(cast(s32, (1 + Swag.F64.MantBits)))
+            // Extract the mantissa, including its leading bit.
+            .shift(cast(s32, (1 + MantBits)))
             mant = .roundedInteger()
 
             // Rounding might have added a bit; shift down.
-            if mant == 2_u64 << Swag.F64.MantBits
+            if mant == 2_u64 << MantBits
             {
                 mant >>= 1
                 .exp += 1
-                if .exp - Swag.F64.Bias >= (1 << Swag.F64.ExpBits) - 1
+                if .exp - Bias >= ExponentMask
                 {
                     overflow = true
                     break
@@ -709,9 +713,9 @@ impl Decimal
             }
 
             // Denormalized?
-            if mant & (1_u64 << Swag.F64.MantBits) == 0
+            if mant & (1_u64 << MantBits) == 0
             {
-                .exp = Swag.F64.Bias
+                .exp = Bias
             }
 
             break
@@ -720,16 +724,16 @@ impl Decimal
         if overflow
         {
             mant = 0
-            .exp = ((1_s64 << Swag.F64.ExpBits) - 1) + cast(s64, Swag.F64.Bias)
+            .exp = ExponentMask + Bias
         }
 
         // Assemble bits.
         var result: #returntype
-        var bits = mant & ((1_u64 << Swag.F64.MantBits) - 1)
-        bits |= cast(u64, ((.exp - Swag.F64.Bias) & ((1_s64 << Swag.F64.ExpBits) - 1))) << Swag.F64.MantBits
+        var bits = mant & MantissaMask
+        bits |= cast(u64, ((.exp - Bias) & ExponentMask)) << MantBits
         if .neg
         {
-            bits |= (1_u64 << 63)
+            bits |= 1_u64 << (MantBits + ExpBits)
         }
 
         result.b        = bits

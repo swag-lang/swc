@@ -60,10 +60,13 @@ namespace
                 switch (instruction->op)
                 {
                     case MicroInstrOpcode::LoadRegReg:
-                        understood = true;
-                        upperFlows = (ops[2].opBits == MicroOpBits::B128 && ops[1].reg == value.reg) ||
-                                     (ops[2].opBits != MicroOpBits::B128 && ops[0].reg == value.reg && ops[1].reg.isAnyFloat());
+                    {
+                        const bool packed = ops[2].opBits >= MicroOpBits::B128;
+                        understood        = true;
+                        upperFlows        = (packed && ops[1].reg == value.reg) ||
+                                            (!packed && ops[0].reg == value.reg && ops[1].reg.isAnyFloat());
                         break;
+                    }
                     case MicroInstrOpcode::LoadMemReg:
                     case MicroInstrOpcode::StoreVecMemReg:
                         understood = ops[2].opBits == MicroOpBits::B32 || ops[2].opBits == MicroOpBits::B64;

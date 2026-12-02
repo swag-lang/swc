@@ -112,7 +112,7 @@ namespace PostRaPeephole
             {
                 if (lateFloatMemory)
                 {
-                    return (ops[3].opBits == MicroOpBits::B128 || ops[0].reg != ops[1].reg) &&
+                    return (ops[3].opBits >= MicroOpBits::B128 || ops[0].reg != ops[1].reg) &&
                            ((ops[2].reg == loaded && ops[1].reg != loaded) || (ops[1].reg == loaded && ops[2].reg != loaded));
                 }
                 return ops[2].reg == loaded &&
@@ -1433,7 +1433,7 @@ namespace PostRaPeephole
             return false;
 
         MicroOpBits opBits = loadOps[indexed ? 3 : 2].opBits;
-        if (isFloat ? (opBits != MicroOpBits::B32 && opBits != MicroOpBits::B64 && !(lateFloatMemory && opBits == MicroOpBits::B128)) : !isStandardIntBits(opBits))
+        if (isFloat ? (opBits != MicroOpBits::B32 && opBits != MicroOpBits::B64 && !(lateFloatMemory && opBits >= MicroOpBits::B128)) : !isStandardIntBits(opBits))
             return false;
 
         using MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_LOAD_CONSUMER_SCAN;
@@ -1542,11 +1542,13 @@ namespace PostRaPeephole
                 return false;
             opBits = consumerBits;
         }
-        const bool packed        = opBits == MicroOpBits::B128 && isPackedBinaryMemoryMicroOp(op);
+        const bool widePacked    = opBits == MicroOpBits::B256 &&
+                                   ((!isPackedFloatBinaryMicroOp(op) && isPackedBinaryMemoryMicroOp(op)) || op == MicroOp::VecPermB);
+        const bool packed        = widePacked || (opBits == MicroOpBits::B128 && isPackedBinaryMemoryMicroOp(op));
         const bool integerPacked = packed && !isPackedFloatBinaryMicroOp(op);
         if (packed && indexed && !integerPacked)
             return false;
-        if (consumerBits != opBits || (opBits == MicroOpBits::B128 && !fused && !packed))
+        if (consumerBits != opBits || (opBits >= MicroOpBits::B128 && !fused && !packed))
             return false;
         if (isFloat ? (!(fused ? isFusedFloatMicroOp(op) : packed || hasThreeOperandForm(op)) || !consumerOps[0].reg.isFloat()) : (!hasIntegerMemoryOperandForm(op, opBits) || !consumerOps[0].reg.isAnyInt()))
             return false;
@@ -1585,8 +1587,13 @@ namespace PostRaPeephole
             const bool integerCommute = isPackedIntegerAddMicroOp(op) || op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
             if (commute && !integerCommute && ((op != MicroOp::FloatAdd && op != MicroOp::FloatMultiply && op != MicroOp::VecAddF32 && op != MicroOp::VecAddF64 && op != MicroOp::VecMulF32 && op != MicroOp::VecMulF64) || !ctx.builder || !ctx.builder->backendBuildCfg().math.noNaN || !areFloatUpperLanesDeadAfter(ctx, opRef, consumerOps[0].reg, opBits)))
                 return false;
-            if (consumerOps[0].reg != loaded && floatLanesReadAfter(ctx, opRef, loaded))
-                return false;
+            if (consumerOps[0].reg != loaded)
+            {
+                // The lane-demand tracker describes XMM. Prove the full carrier dead for YMM.
+                const bool readLater = widePacked ? !ctx.isRegDeadAfter(loaded, opIndex) : floatLanesReadAfter(ctx, opRef, loaded);
+                if (readLater)
+                    return false;
+            }
 
             MicroInstrOperand direct[8] = {};
             direct[0]                   = consumerOps[0];

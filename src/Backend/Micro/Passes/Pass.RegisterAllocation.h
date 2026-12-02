@@ -40,9 +40,9 @@ public:
         MicroOpBits   spillBits        = MicroOpBits::B64;
         MicroOpBits   rematBits        = MicroOpBits::B64;
         bool          rematIsRelocated = false;
-        bool          mapped           = false;
-        bool          hasSpill         = false;
-        bool          dirty            = false;
+        bool          mapped = false;
+        bool          hasSpill = false;
+        bool          dirty = false;
         bool          rematerializable = false;
         bool          rematDefConsumed = false;
         // The defining instruction was pruned because nothing had read the
@@ -68,7 +68,7 @@ public:
         // register can hold a vector, so a value that is only ever a scalar
         // double would otherwise pay a 16-byte slot and a 16-byte move for
         // eight bytes of value. See prepareInstructionData.
-        bool wideFloat = false;
+        MicroOpBits floatBits = MicroOpBits::B64;
     };
 
 #if !SWC_HAS_REF_DEBUG_INFO

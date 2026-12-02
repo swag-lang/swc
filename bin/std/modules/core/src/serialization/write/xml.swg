@@ -303,9 +303,17 @@ impl Xml
 
     private mtd(NT) writeNativeSequence(data: const [*] NT, count: u64)
     {
-        for index in count
+        #static if Reflection.isInteger(NT)
         {
-            .writeNative(data[index])
+            appendDecimalSequence(.getOutput(), data, count, ' ')
+            .sequenceCounts.backPtr()[] += count
+        }
+        else
+        {
+            for index in count
+            {
+                .writeNative(data[index])
+            }
         }
     }
 

@@ -166,6 +166,7 @@ private func p256SubtractWord(left, right, borrow: u64)->{word: u64, borrow: u64
     return {difference - borrow, cast(u64, left < right) | cast(u64, difference < borrow)}
 }
 
+#[Swag.Inline]
 private func p256Reduce(value: P256Field, modulus: [4] u64, high: u64)->P256Field
 {
     var reduced: P256Field
@@ -181,6 +182,7 @@ private func p256Reduce(value: P256Field, modulus: [4] u64, high: u64)->P256Fiel
     return p256FieldSelect(value, reduced, useReduced != 0)
 }
 
+#[Swag.Inline]
 private func p256AddMod(left, right: P256Field, modulus: [4] u64)->P256Field
 {
     var result: P256Field
@@ -195,6 +197,7 @@ private func p256AddMod(left, right: P256Field, modulus: [4] u64)->P256Field
     return p256Reduce(result, modulus, carry)
 }
 
+#[Swag.Inline]
 private func p256SubtractMod(left, right: P256Field, modulus: [4] u64)->P256Field
 {
     var result: P256Field
@@ -218,10 +221,13 @@ private func p256SubtractMod(left, right: P256Field, modulus: [4] u64)->P256Fiel
     return result
 }
 
+#[Swag.Inline]
 private func p256FieldAdd(left, right: P256Field)->P256Field => p256AddMod(left, right, P256Modulus)
 
+#[Swag.Inline]
 private func p256FieldSubtract(left, right: P256Field)->P256Field => p256SubtractMod(left, right, P256Modulus)
 
+#[Swag.Inline]
 private func p256FieldMultiply(left, right: P256Field)->P256Field
 {
     var result: #returntype
@@ -229,10 +235,13 @@ private func p256FieldMultiply(left, right: P256Field)->P256Field
     return result
 }
 
+#[Swag.Inline]
 private func p256FieldSquare(value: P256Field)->P256Field => p256FieldMultiply(value, value)
 
+#[Swag.Inline]
 private func p256FieldDouble(value: P256Field)->P256Field => p256FieldAdd(value, value)
 
+#[Swag.Inline]
 private func p256FieldTriple(value: P256Field)->P256Field => p256FieldAdd(p256FieldDouble(value), value)
 
 private func p256FieldEqual(left, right: P256Field)->bool

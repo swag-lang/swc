@@ -216,3 +216,32 @@ func checkRoundTrip(input: const [..] u8)
     Swag.require(lz4Error.value() is Errors.BadParameterError)
     Swag.require(snappyError.value() is Errors.BadParameterError)
 }
+
+#test
+{
+    const ChunkBytes = 1024_u64 * 1024
+    var data: Array!{u8}
+    data.resize(4 * ChunkBytes + 17)
+    for index in data.count
+    {
+        data[index] = cast(u8, (index >> 6) % 97)
+    }
+
+    let serial = expect Snappy.compress(data.toSlice())
+    let packed = expect Snappy.compressParallel(data.toSlice())
+    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Swag.workerCount() <= 1))
+
+    var output: Array!{u8}
+    output.resize(data.count + 2)
+    output[0] = 13
+    output[output.count - 1] = 31
+    let bytes = output.toSlice()[1 until output.count - 1]
+    let written = expect Snappy.decompressInto(bytes, packed.toSlice())
+    Swag.require(written == data.count and Slice.equals(bytes, data.toSlice()))
+    Swag.require(output[0] == 13 and output[output.count - 1] == 31)
+
+    let small = data.toSlice()[until 65553]
+    let direct = expect Snappy.compress(small)
+    let fallback = expect Snappy.compressParallel(small)
+    Swag.require(Slice.equals(direct.toSlice(), fallback.toSlice()))
+}

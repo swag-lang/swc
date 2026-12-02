@@ -143,8 +143,9 @@ type (see the chapter on unused values and names). The bare `null` token is a va
 }
 
 /**
-'#simd' also builds a type: it turns a 16-byte array shape into a packed
-vector whose lanes compute element-wise (see the simd chapter):
+'#simd' builds a packed vector whose lanes compute element-wise.
+It accepts 16-byte array shapes and the 32-byte shapes '[8] u32' and
+'[4] u64'. See the simd chapter for their layout and operations.
 */
 
 #test

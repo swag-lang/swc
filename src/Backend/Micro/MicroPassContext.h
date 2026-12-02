@@ -44,6 +44,7 @@ struct MicroPassContext
     bool                  validateMicro           = false;
     bool                  usesIntReturnRegOnRet   = true;
     bool                  usesFloatReturnRegOnRet = true;
+    bool                  usesWideVectorValues    = false;
     // Additional physical result lanes, such as System V RDX and XMM1.
     uint64_t extraReturnRegsOnRet = 0;
 

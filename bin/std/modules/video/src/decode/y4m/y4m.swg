@@ -402,14 +402,13 @@ private func(Full: bool) convertSubsampled8(target: [*] u8, luma: const [*] u8, 
     const TripletLowB   = cast(U8x16, [128_u8, 128, 0, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 4, 128])
     const TripletHighRg = cast(U8x16, [13_u8, 128, 6, 14, 128, 7, 15, 128, 128, 128, 128, 128, 128, 128, 128, 128])
     const TripletHighB  = cast(U8x16, [128_u8, 5, 128, 128, 6, 128, 128, 7, 128, 128, 128, 128, 128, 128, 128, 128])
-    let lumaBytes = cast #bit(U8x16, splat(cast(const [*] u64, luma)[0]))
-    var y         = cast #bit(S16x8, widenLow(lumaBytes))
-    var remainder: S16x8
+    var lumaBytes = cast #bit(U8x16, splat(cast(const [*] u64, luma)[0]))
     #static if not Full
     {
-        y         = Math.max(y - 16, splat(0_s16))
-        remainder = 42 * y + 128
+        lumaBytes = subSaturating(lumaBytes, splat(16_u8))
     }
+
+    let y = cast #bit(S16x8, widenLow(lumaBytes))
 
     var red   = y + correction.red
     var green = y + correction.green
@@ -417,6 +416,7 @@ private func(Full: bool) convertSubsampled8(target: [*] u8, luma: const [*] u8, 
     #static if not Full
     {
         // Add the signed remainders before rounding, then clamp with the unsigned pack.
+        let remainder = 42 * y + 128
         red   += (remainder + correction.redRemainder) >> 8
         green += (remainder + correction.greenRemainder) >> 8
         blue  += (remainder + correction.blueRemainder) >> 8

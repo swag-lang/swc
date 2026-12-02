@@ -254,8 +254,29 @@ func reverseBgra32Row(source: const [*] u8, destination: [*] u8, pixelCount: u64
     }
 }
 
+// Restores byte deltas in a packed row using the matching bytes of the previous pixel.
+//
+// Additions wrap at 256. The first pixel is already restored. A zero stride or a
+// partial pixel returns false and leaves the row untouched.
+public func restoreHorizontalDeltasInPlace(row: [..] u8, bytesPerPixel: u64)->bool
+{
+    if not bytesPerPixel or row.count % bytesPerPixel
+    {
+        return false
+    }
+
+    restoreHorizontalDeltasImpl!{true}(row.buffer, row.buffer, row.count, bytesPerPixel)
+    return true
+}
+
 // Restores each byte delta against the corresponding byte of the preceding pixel.
+#[Swag.Inline]
 func restoreHorizontalDeltas(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+{
+    restoreHorizontalDeltasImpl!{false}(source, destination, count, bytesPerPixel)
+}
+
+private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     var offset = 0_u64
     while offset < bytesPerPixel and offset < count
@@ -295,7 +316,8 @@ func restoreHorizontalDeltas(source: const [*] u8, destination: [*] u8, count, b
     case 3:
 
         // Carry the last complete RGB pixel to the next block. The extra byte
-        // of each store remains inside the row and is overwritten later.
+        // of each store remains inside the row. Preserve its residual when the
+        // destination also supplies the next block.
         if count >= 16
         {
             var carry = Math.Simd.splat(0_u8)
@@ -308,7 +330,17 @@ func restoreHorizontalDeltas(source: const [*] u8, destination: [*] u8, count, b
                 values += Math.Simd.shuffle(values, ShiftBytes12)
                 values += carry
                 carry  = Math.Simd.shuffle(values, CarryBytes3)
-                Math.Simd.store(destination + offset, values)
+                #static if InPlace
+                {
+                    let target = destination + offset
+                    Math.Simd.storeLow8(target, values)
+                    Math.Simd.storeLow8(target + 7, Math.Simd.align(values, Math.Simd.splat(0_u8), 7))
+                }
+                else
+                {
+                    Math.Simd.store(destination + offset, values)
+                }
+
                 offset += 15
             }
         }
@@ -327,16 +359,36 @@ func restoreHorizontalDeltas(source: const [*] u8, destination: [*] u8, count, b
 
     case 6:
 
-        // Two six-byte pixels are complete per step; the four extra bytes
-        // stay inside the row and are rewritten by the next step or tail.
+        // Two six-byte pixels are complete per step. Keep the final pixel in a
+        // register for in-place decoding, and write only the completed pixels.
+        var carry = Math.Simd.splat(0_u8)
+        #static if InPlace
+        {
+            if count >= 16
+            {
+                offset = 0
+            }
+        }
+
         while count - offset >= 16
         {
             var values = Math.Simd.load(source + offset)
             values += Math.Simd.shuffle(values, ShiftBytes6)
             values += Math.Simd.shuffle(values, ShiftBytes12)
-            let carry = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u64, (destination + offset - 6))[0]))
-            values += Math.Simd.shuffle(carry, CarryBytes6)
-            Math.Simd.store(destination + offset, values)
+            #static if InPlace
+            {
+                const LastPixel = cast(Math.Simd.U8x16, [6_u8, 7, 8, 9, 10, 11, 6, 7, 8, 9, 10, 11, 6, 7, 8, 9])
+                values += carry
+                carry  = Math.Simd.shuffle(values, LastPixel)
+                Image.storeLow12(destination + offset, values)
+            }
+            else
+            {
+                let prior = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u64, (destination + offset - 6))[0]))
+                values += Math.Simd.shuffle(prior, CarryBytes6)
+                Math.Simd.store(destination + offset, values)
+            }
+
             offset += 12
         }
 

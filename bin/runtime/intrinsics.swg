@@ -315,11 +315,15 @@ func atomicStore(addr: *u64, value: u64)
     func rol(value: #simd [16] u8, num: u8)->#simd [16] u8
     func rol(value: #simd [8] u16, num: u8)->#simd [8] u16
     func rol(value: #simd [4] u32, num: u8)->#simd [4] u32
+    func rol(value: #simd [8] u32, num: u8)->#simd [8] u32
     func rol(value: #simd [2] u64, num: u8)->#simd [2] u64
+    func rol(value: #simd [4] u64, num: u8)->#simd [4] u64
     func ror(value: #simd [16] u8, num: u8)->#simd [16] u8
     func ror(value: #simd [8] u16, num: u8)->#simd [8] u16
     func ror(value: #simd [4] u32, num: u8)->#simd [4] u32
+    func ror(value: #simd [8] u32, num: u8)->#simd [8] u32
     func ror(value: #simd [2] u64, num: u8)->#simd [2] u64
+    func ror(value: #simd [4] u64, num: u8)->#simd [4] u64
 
     // Element-wise bit counts, each lane answering what the scalar form answers
     // for one value of that width.
@@ -621,12 +625,14 @@ func atomicStore(addr: *u64, value: u64)
     //
     // Result lane 'i' takes the lane the matching pattern lane names, the index reduced modulo the lane count
     // so no pattern is out of range. A pattern known at compile time selects an immediate form where the
-    // target has one, and one built at run time goes through the dynamic byte permute.
+    // target has one. A run-time pattern uses the dynamic byte permute for 16-byte vectors.
+    // The '[8] u32' overload permutes dwords across the full 32-byte vector.
     func vecShuffle(value: #simd [16] u8, pattern: #simd [16] u8)->#simd [16] u8
     func vecShuffle(value: #simd [16] s8, pattern: #simd [16] u8)->#simd [16] s8
     func vecShuffle(value: #simd [8] u16, pattern: #simd [8] u16)->#simd [8] u16
     func vecShuffle(value: #simd [8] s16, pattern: #simd [8] u16)->#simd [8] s16
     func vecShuffle(value: #simd [4] u32, pattern: #simd [4] u32)->#simd [4] u32
+    func vecShuffle(value: #simd [8] u32, pattern: #simd [8] u32)->#simd [8] u32
     func vecShuffle(value: #simd [4] s32, pattern: #simd [4] u32)->#simd [4] s32
     func vecShuffle(value: #simd [2] u64, pattern: #simd [2] u64)->#simd [2] u64
     func vecShuffle(value: #simd [2] s64, pattern: #simd [2] u64)->#simd [2] s64
@@ -636,12 +642,13 @@ func atomicStore(addr: *u64, value: u64)
     // Shuffles lanes selected from two vectors.
     //
     // An index below the lane count reads 'value1'. An index at or above it reads
-    // 'value2' at the index minus the lane count.
+    // 'value2' at the index minus the lane count. The index wraps around the total lane count.
     func vecShuffle2(value1, value2: #simd [16] u8, pattern: #simd [16] u8)->#simd [16] u8
     func vecShuffle2(value1, value2: #simd [16] s8, pattern: #simd [16] u8)->#simd [16] s8
     func vecShuffle2(value1, value2: #simd [8] u16, pattern: #simd [8] u16)->#simd [8] u16
     func vecShuffle2(value1, value2: #simd [8] s16, pattern: #simd [8] u16)->#simd [8] s16
     func vecShuffle2(value1, value2: #simd [4] u32, pattern: #simd [4] u32)->#simd [4] u32
+    func vecShuffle2(value1, value2: #simd [8] u32, pattern: #simd [8] u32)->#simd [8] u32
     func vecShuffle2(value1, value2: #simd [4] s32, pattern: #simd [4] u32)->#simd [4] s32
     func vecShuffle2(value1, value2: #simd [2] u64, pattern: #simd [2] u64)->#simd [2] u64
     func vecShuffle2(value1, value2: #simd [2] s64, pattern: #simd [2] u64)->#simd [2] s64

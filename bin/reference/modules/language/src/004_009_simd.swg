@@ -6,14 +6,13 @@ using Swag
 # Simd Vectors
 
 The '#simd' modifier turns a one-dimensional fixed-size array shape into a
-packed vector: one 16-byte value whose lanes compute element-wise, in a
-single machine register. The shape must total exactly 16 bytes, and the lanes
-must be a sized native numeric type: 'u8', 's8', '_u16', 's16', '_u32', 's32',
-'u64', 's64', 'f32' or 'f64'.
+packed vector whose lanes compute element-wise. A 16-byte vector can use any
+of the sized native integer types or 'f32' and 'f64'. The '[8] u32' and
+'[4] u64' shapes use 32 bytes and run on the x86-64-v3 baseline.
 
-A vector has value semantics like a scalar: it copies in one move, passes and
-returns through one register in the Swag calling convention, and its size and
-alignment are both 16 bytes.
+Vectors have value semantics and align to 16 bytes. The Swag calling
+convention passes and returns a 16-byte vector in a register. A 32-byte
+vector uses indirect storage at function boundaries.
 */
 #test
 {
@@ -23,6 +22,11 @@ alignment are both 16 bytes.
     Swag.require(#sizeof(bytes) == 16)
     Swag.require(#alignof(words) == 16)
     Swag.require(#sizeof(quads) == 16)
+
+    var lanes: #simd [8] u32
+    Swag.require(#sizeof(lanes) == 32)
+    Swag.require(#alignof(lanes) == 16)
+    Swag.require(lanes[7] == 0)
 }
 
 /**
@@ -30,8 +34,9 @@ alignment are both 16 bytes.
 
 A vector builds from an array literal with one value per lane, or reinterprets
 the matching fixed-size array bit for bit; both fold at compile time when their
-operands are constant, and '#bit' reshapes any 16-byte vector or array into
-another.
+operands are constant. '#bit' reinterprets a vector as another vector or a
+typed fixed-size array of the same size, and can reinterpret that array as a
+vector.
 
 Filling every lane with the same value is a broadcast, not a conversion, so it
 has its own operation: 'Swag.vecSplat' takes a scalar and the lane type it carries
@@ -55,6 +60,11 @@ like the other forms, which is what lets a vector be declared 'const'.
     let bytesView    = cast #bit(#simd [16] u8, packed)
     let back         = cast([16] u8, bytesView)
     Swag.require(back[0] == 1 and back[2] == 2)
+
+    let words: [8] u32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let vector = cast #bit (#simd [8] u32, words)
+    let pairs  = cast #bit (#simd [4] u64, vector)
+    Swag.require(pairs[3] == 0x0000_0008_0000_0007)
 }
 
 /**
@@ -318,7 +328,8 @@ low half comes from one vector and whose high half comes from the other is one
 'shufps', and a constant byte offset is one 'palignr'. Everything else becomes
 a permute against a constant byte table. A pattern that only exists at run time
 keeps the same meaning through the dynamic byte permute, which is what
-'Swag.vecPermute' exposes on its own.
+'Swag.vecPermute' exposes on its own. The 32-byte '[8] u32' overloads use
+whole-vector dword permutations and can select across both halves.
 */
 #test
 {

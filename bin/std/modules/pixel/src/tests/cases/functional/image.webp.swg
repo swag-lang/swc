@@ -584,7 +584,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 #test
 {
     const Width  = 257
-    const Height = 6
+    const Height = 7
     for colorCount in [256_u32, 257]
     {
         var image  = Image.create(Width, Height, .RGBA8)

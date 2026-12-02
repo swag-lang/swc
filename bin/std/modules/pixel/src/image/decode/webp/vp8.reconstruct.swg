@@ -147,22 +147,6 @@ private func vp8ReadCoefficientCategory(partition: *Vp8Partition, probabilities:
     return value + 3 + (8 << category)
 }
 
-// The first token normally ends the block. Enter the value loop only for coded blocks.
-#[Swag.Inline]
-func vp8ParseResidual4(decoder: *Vp8Decoder, partition: *Vp8Partition, plane: s32, context: u8, dcQuant, acQuant: u16, skipFirst: bool, coeffBase: s32)->u8
-{
-    let probabilities = cast(const [*] u8, &decoder.tokenProb[plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
-    let first         = skipFirst ? 1 : 0
-    let probability   = probabilities + VP8_BAND_OFFSETS[first] + (context * VP8_TOKEN_PROBS)
-    if not partition.readBit(probability[0])
-    {
-        return 0
-    }
-
-    let coefficients = cast([*] s16, &decoder.coeff[coeffBase])
-    return vp8ParseResidualValues(partition, probabilities, probability, coefficients, dcQuant, acQuant, first)
-}
-
 // Returns the position past the last coded coefficient, with one as the coded-block minimum.
 private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, firstProbability: const [*] u8, coefficients: [*] s16, dcQuant, acQuant: u16, first: s32)->u8
 {
@@ -299,13 +283,64 @@ private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, fir
 func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 {
     let partition = &decoder.otherParts[mbY & (decoder.otherPartCount - 1)]
-    var plane     = VP8_PLANE_Y1
-    let quant     = &decoder.quant[decoder.segment]
+    var rangeM1   = partition.rangeM1
+    var bits      = partition.bits
+    var bitCount  = partition.bitCount
+
+    #[Swag.Mixin]
+    func savePartition()
+    {
+        partition.rangeM1  = rangeM1
+        partition.bits     = bits
+        partition.bitCount = bitCount
+    }
+
+    #[Swag.Mixin]
+    func parseBlock(planeIndex: s32, context: u8, dcQuant, acQuant: u16, skipFirst: bool, coeffBase: s32)->u8
+    {
+        let tokenProbabilities = cast(const [*] u8, &decoder.tokenProb[planeIndex * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
+        let firstCoefficient   = skipFirst ? 1 : 0
+        let firstProbability   = tokenProbabilities + VP8_BAND_OFFSETS[firstCoefficient] + (context * VP8_TOKEN_PROBS)
+        if bitCount < 0
+        {
+            partition.bits     = bits
+            partition.bitCount = bitCount
+            let #uniq0 = partition.refill()
+            bits     = partition.bits
+            bitCount = partition.bitCount
+            if not #uniq0
+            {
+                return 0
+            }
+        }
+
+        // Empty blocks leave the range state local for the next block.
+        if not vp8AdvanceBit(firstProbability[0])
+        {
+            return 0
+        }
+
+        savePartition()
+        let coefficients = cast([*] s16, &decoder.coeff[coeffBase])
+        let decoded      = vp8ParseResidualValues(partition, tokenProbabilities, firstProbability, coefficients, dcQuant, acQuant, firstCoefficient)
+        rangeM1  = partition.rangeM1
+        bits     = partition.bits
+        bitCount = partition.bitCount
+        return decoded
+    }
+
+    defer
+    {
+        savePartition()
+    }
+
+    var plane = VP8_PLANE_Y1
+    let quant = &decoder.quant[decoder.segment]
 
     if decoder.usePredY16
     {
         let context = decoder.leftMb.nzY16 + decoder.upMb[mbX].nzY16
-        let count   = vp8ParseResidual4(decoder, partition, VP8_PLANE_Y2, context, quant.y2[0], quant.y2[1], false, VP8_WHT_COEFF_BASE)
+        let count   = parseBlock(VP8_PLANE_Y2, context, quant.y2[0], quant.y2[1], false, VP8_WHT_COEFF_BASE)
         let nz      = count == 0 ? 0_u8 : 1_u8
         decoder.leftMb.nzY16    = nz
         decoder.upMb[mbX].nzY16 = nz
@@ -340,7 +375,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
         var nz = leftNz & 1
         for 4
         {
-            let count = vp8ParseResidual4(decoder, partition, plane, nz + (upperY & 1), quant.y1[0], quant.y1[1], decoder.usePredY16, coeffBase)
+            let count = parseBlock(plane, nz + (upperY & 1), quant.y1[0], quant.y1[1], decoder.usePredY16, coeffBase)
             nz     = cast(u8, count != 0)
             upperY = (upperY >> 1) | (nz << 3)
             coded  |= count
@@ -363,7 +398,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
             var nz = leftNz & 1
             for 2
             {
-                let count = vp8ParseResidual4(decoder, partition, VP8_PLANE_UV, nz + (upperUv & 1), quant.uv[0], quant.uv[1], false, coeffBase)
+                let count = parseBlock(VP8_PLANE_UV, nz + (upperUv & 1), quant.uv[0], quant.uv[1], false, coeffBase)
                 nz      = cast(u8, count != 0)
                 upperUv = (upperUv >> 1) | (nz << 1)
                 coded   |= count

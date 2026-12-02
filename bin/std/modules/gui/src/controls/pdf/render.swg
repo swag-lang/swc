@@ -208,7 +208,7 @@ private func baselineOffset(item: const *Item, font: *Font)->f32 => item.fontSiz
 //
 // Returns false when any code fails to reach a glyph, which leaves the whole run to the
 // substitute face rather than drawing a line with holes in it.
-private func drawEmbeddedRun(painter: *Painter, item: const *Item, resource: const *FontResource, font: *Font)->bool
+private func(Vertical: bool) drawEmbeddedRun(painter: *Painter, item: const *Item, resource: const *FontResource, font: *Font)->bool
 {
     if item.textCodes.isEmpty() or item.textCodes.count != item.textAdvances.count
     {
@@ -231,7 +231,19 @@ private func drawEmbeddedRun(painter: *Painter, item: const *Item, resource: con
         glyph.desc       = info.drawFont.getGlyphDescByIndex(mapped.index)
         glyph.glyphIndex = mapped.index
         glyph.cluster    = index
-        glyph.advanceX   = item.textAdvances[index] / info.scale
+        #static if Vertical
+        {
+            let offset = item.verticalOffsets.toSlice()[index]
+            glyph.offsetX = offset.x / info.scale
+            glyph.offsetY = offset.y / info.scale
+            // Painter applies the offset to a running pen. Return it to the column origin.
+            glyph.advanceX = -glyph.offsetX
+        }
+        else
+        {
+            glyph.advanceX = item.textAdvances[index] / info.scale
+        }
+
         shaped.glyphs.add(glyph)
     }
 
@@ -323,6 +335,32 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
     }
 
     return true
+}
+
+// Keeps the vertical positions while the substitute supplies upright glyphs.
+private func drawVerticalSubstitute(painter: *Painter, item: const *Item, resource: const *FontResource, font: *Font)
+{
+    let info = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+    var shaped: ShapedRun
+    shaped.font = info.drawFont
+    shaped.glyphs.reserve(item.textCodes.count)
+    for code, index in item.textCodes
+    {
+        let offset = item.verticalOffsets.toSlice()[index]
+        let text   = resource.codeText(code)
+        var x = offset.x / info.scale
+        Utf8.visitRunes(text.toString())
+        {
+            let glyphIndex = info.drawFont.glyphIndex(c)
+            let glyph = ShapedGlyph{glyphIndex: glyphIndex, cluster: index,
+                                     desc: info.drawFont.getGlyphDescByIndex(glyphIndex),
+                                     offsetX: x, offsetY: offset.y / info.scale, advanceX: -x}
+            shaped.glyphs.add(glyph)
+            x += glyph.desc.advanceX
+        }
+    }
+
+    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(item.fillColor))
 }
 
 // Draws a run with a substitute face, keeping every character on the position the document
@@ -548,7 +586,9 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     }
 
     // Large horizontal glyphs can draw their contours directly on the CPU.
+    let vertical = item.verticalOffsets.hasValues()
     let preferOutline = fonts.scanText and
+                        not vertical and
                         item.blend == .Alpha and
                         not item.hasMask and
                         (axisAligned ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)
@@ -564,7 +604,9 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
                 return
             }
 
-            if drawEmbeddedRun(painter, item, resource, font)
+            let drawn = vertical ? drawEmbeddedRun!{true}(painter, item, resource, font) :
+                                   drawEmbeddedRun!{false}(painter, item, resource, font)
+            if drawn
             {
                 return
             }
@@ -572,7 +614,14 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     }
 
     let substitute = try fonts.substituteFace(fallbackFontFile, index, resource)
-    drawSubstitutedRun(painter, fonts, item, base, resource, substitute, cache.createFont(substitute, fontSize, mode), index, preferOutline)
+    let font = cache.createFont(substitute, fontSize, mode)
+    if vertical
+    {
+        drawVerticalSubstitute(painter, item, resource, font)
+        return
+    }
+
+    drawSubstitutedRun(painter, fonts, item, base, resource, substitute, font, index, preferOutline)
 }
 
 private func pathPen(item: const *Item, scale: f32)->Pen

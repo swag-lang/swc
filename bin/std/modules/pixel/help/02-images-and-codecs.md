@@ -116,9 +116,10 @@ JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
 samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
 files with complete or numbered partial codestreams. The supported color
 signaling covers D65 grayscale and sRGB primaries, including an explicit gamma.
-Container EXIF and transfer gamma are available in image metadata.
-The writer produces lossless modular Gray, GrayAlpha, RGB, or RGBA with
-8- or 16-bit samples. VarDCT, floating-point, compressed ICC, and animation
+Container EXIF and transfer gamma are available in image metadata and can
+be written back. The writer produces lossless modular Gray, GrayAlpha, RGB,
+or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
+with a shared reversible palette. VarDCT, floating-point, compressed ICC, and animation
 require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or

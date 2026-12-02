@@ -148,10 +148,7 @@ impl TileWriter
         .palettes[slot] = palette
 
         var indexes: [64] u8
-        for index in 64
-        {
-            indexes[index] = paletteIndex(&palette, block[index])
-        }
+        mapPalette(&palette, block, indexes)
         .writer.writePaletteMap(indexes, palette.count)
     }
 

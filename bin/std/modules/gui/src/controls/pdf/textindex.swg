@@ -53,6 +53,8 @@ private struct TextRunSeed
     yCenter: f32
     height:  f32
     x:       f32
+    vertical: bool
+    columnEnd, em: f32
 }
 
 impl TextIndex
@@ -112,9 +114,22 @@ impl TextIndex
         while scan < seeds.count
         {
             // A line ends where the next run no longer overlaps it vertically.
-            var lineEnd    = scan + 1
+            var lineEnd = scan + 1
+            if seeds[scan].vertical
+            {
+                while lineEnd < seeds.count and continuesColumn(seeds[lineEnd - 1], seeds[lineEnd])
+                {
+                    lineEnd += 1
+                }
+
+                result.emitLine(&seeds, scan, lineEnd, lineStart != 0, includeRuns)
+                lineStart = 1
+                scan = lineEnd
+                continue
+            }
+
             var lineBottom = seeds[scan].yCenter + seeds[scan].height * TextLineOverlap
-            while lineEnd < seeds.count and seeds[lineEnd].yCenter < lineBottom
+            while lineEnd < seeds.count and not seeds[lineEnd].vertical and seeds[lineEnd].yCenter < lineBottom
             {
                 lineBottom = Math.max(lineBottom, seeds[lineEnd].yCenter + seeds[lineEnd].height * TextLineOverlap)
                 lineEnd    += 1
@@ -129,6 +144,13 @@ impl TextIndex
         return result
     }
 
+    private func continuesColumn(previous, next: const *TextRunSeed)->bool
+    {
+        let em = Math.min(previous.em, next.em)
+        return next.vertical and Math.abs(previous.x - next.x) <= em * 0.125 and
+               Math.abs(previous.columnEnd - next.yCenter) <= em * 0.75
+    }
+
     // Appends one line's runs to the page text, separating words by the gaps between them.
     private mtd emitLine(seeds: *Array!{TextRunSeed}, first, last: u64, breakBefore, includeRuns: bool)
     {
@@ -141,7 +163,7 @@ impl TextIndex
         for index in first until last
         {
             let seed = &seeds[index]
-            if index != first
+            if index != first and not seed.vertical
             {
                 let gap = seed.run.rect.x - previousRight
                 if gap > seed.run.rect.height * TextWordGap and
@@ -196,14 +218,15 @@ impl TextIndex
         // The local box of the run: the origin sits one em above the baseline, so the run
         // occupies local y in [0, fontSize].
         var codes: Array!{TextCode}
-        let width = itemLocalWidth(page, item, axisAligned and includeRuns ? &codes : null)
+        let vertical = item.verticalOffsets.hasValues()
+        let local = vertical ? item.verticalTextBounds() : Rectangle{0, 0, itemLocalWidth(page, item, axisAligned and includeRuns ? &codes : null), item.fontSize}
 
-        if axisAligned
+        if axisAligned and not vertical
         {
             result.run.axisAligned = true
             result.run.originX     = m.tx
             result.run.scaleX      = m.m11
-            result.run.rect        = Math.Rectangle{m.tx, m.ty, width * m.m11, item.fontSize * m.m22}
+            result.run.rect        = Math.Rectangle{m.tx, m.ty, local.width * m.m11, item.fontSize * m.m22}
             result.run.codes       = #move codes
         }
         else
@@ -213,8 +236,8 @@ impl TextIndex
             var minY              = Swag.F32.Max
             var maxX              = -Swag.F32.Max
             var maxY              = -Swag.F32.Max
-            let cornersX: [4] f32 = [0, width, 0, width]
-            let cornersY: [4] f32 = [0, 0, item.fontSize, item.fontSize]
+            let cornersX: [4] f32 = [local.x, local.right(), local.x, local.right()]
+            let cornersY: [4] f32 = [local.y, local.y, local.bottom(), local.bottom()]
             for corner in 4
             {
                 let px = m.m11 * cornersX[corner] + m.m21 * cornersY[corner] + m.tx
@@ -231,6 +254,21 @@ impl TextIndex
         result.yCenter = result.run.rect.vertCenter()
         result.height  = result.run.rect.height
         result.x       = result.run.rect.x
+        if vertical and axisAligned
+        {
+            var advance: f32
+            for amount in item.textAdvances
+            {
+                advance += amount
+            }
+
+            result.vertical  = true
+            result.x         = m.tx
+            result.em        = item.fontSize * m.m22
+            result.yCenter   = m.ty + result.em
+            result.columnEnd = result.yCenter + advance * m.m22
+        }
+
         return result
     }
 

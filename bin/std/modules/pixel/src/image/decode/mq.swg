@@ -152,17 +152,20 @@ internal impl Decoder
     #[Swag.Inline]
     private mtd renormalize()
     {
-        while .interval < 0x8000
+        // A decision needing normalization has a positive interval below 0x8000.
+        // Advance in groups while keeping the same byte-refill boundaries.
+        var shifts = Swag.leadingZeros(.interval) - 16
+        while shifts > .bits
         {
-            if not .bits
-            {
-                .nextByte()
-            }
-
-            .interval <<= 1
-            .code     <<= 1
-            .bits     -= 1
+            let available = .bits
+            .interval <<= available
+            .code <<= available
+            shifts -= available
+            .nextByte()
         }
+        .interval <<= shifts
+        .code <<= shifts
+        .bits -= shifts
     }
 
     // A group of zero MPS decisions needs no context update when neither the code nor

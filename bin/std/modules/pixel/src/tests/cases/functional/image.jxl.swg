@@ -119,3 +119,57 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     discard catch Image.decode("image.jxl", packet.toSlice()[until packet.count - 1]) as error
     Swag.require(error.value() is InvalidFormatError)
 }
+
+#test
+{
+    const Width  = 513_u32
+    const Height = 97_u32
+    var image = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let index = (y * Width + x) * 3
+            let shade = (x ^ (3 * y)) % 257
+            image.pixels[index] = cast(u8, shade)
+            image.pixels[index + 1] = cast(u8, 47 * shade + 18)
+            image.pixels[index + 2] = cast(u8, (59 * shade + 3) ^ (shade >> 8))
+        }
+    }
+    let packet = expect image.encodeToBytes("palette.jxl")
+    Swag.require(packet.count < Width * Height)
+    let decoded = expect Image.decode("palette.jxl", packet.toSlice())
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+}
+
+#test
+{
+    const Exif: [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const Gamma: [4] u8 = [0, 0, 0xD6, 0xD8]
+    var image = Image.create(11, 9, .RGB8)
+    image.fill(Color.fromRgb(35, 101, 173))
+    var exif: ImageMetadata
+    exif.tag = "EXIF"
+    exif.value.add(Exif)
+    image.metadata.add(#move exif)
+    var transfer: ImageMetadata
+    transfer.tag = "gAMA"
+    transfer.value.add(Gamma)
+    image.metadata.add(#move transfer)
+
+    let packet = expect image.encodeToBytes("metadata.jxl")
+    let decoded = expect Image.decode("metadata.jxl", packet.toSlice())
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+    Swag.require(decoded.metadata.count == 2)
+    for &record in decoded.metadata
+    {
+        if record.isTag("EXIF")
+        {
+            Swag.require(Slice.equals(record.value.toSlice(), Exif))
+        }
+        else
+        {
+            Swag.require(record.isTag("gAMA") and Slice.equals(record.value.toSlice(), Gamma))
+        }
+    }
+}

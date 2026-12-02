@@ -14,40 +14,44 @@ struct Palette
 func makePalette(block: const [*] u8)->Palette
 {
     var histogram: [256] u8
+    var present: [4] u64
     for index in 64
     {
-        histogram[block[index]] += 1
+        let sample = cast(u32, block[index])
+        histogram[sample] += 1
+        present[sample >> 6] |= 1_u64 << (sample & 63)
+    }
+
+    // A block has at most 64 occupied buckets. Walk just those samples in order
+    // for both the exact and quantized palettes.
+    var found = 0_u32
+    var samples: [64] u8
+    for word in 4
+    {
+        var mask = present[word]
+        while mask
+        {
+            samples[found] = cast(u8, word * 64 + Math.trailingZeros(mask))
+            found += 1
+            mask &= mask - 1
+        }
     }
 
     var result: Palette
-    var found = 0_u32
-    var first, last: u32
-    for value in 256 where histogram[value]
-    {
-        if found == 0
-        {
-            first = cast(u32, value)
-        }
-        if found < 8
-        {
-            result.samples[found] = cast(u8, value)
-        }
-
-        last   = cast(u32, value)
-        found += 1
-    }
-
     if found <= 8
     {
         result.count = found
+        Memory.copy(result.samples, samples, found)
     }
     else
     {
         var counts: [8] u32
         var sums:   [8] u32
-        let span = last - first + 1
-        for value in first until last + 1 where histogram[value]
+        let first = cast(u32, samples[0])
+        let span  = cast(u32, samples[found - 1]) - first + 1
+        for index in found
         {
+            let value = cast(u32, samples[index])
             let bin   = (value - first) * 8 / span
             let count = cast(u32, histogram[value])
             counts[bin] += count
@@ -72,21 +76,29 @@ func makePalette(block: const [*] u8)->Palette
     return result
 }
 
-func paletteIndex(palette: const *Palette, sample: u8)->u8
+// Between each adjacent pair, values above the rounded-down midpoint belong
+// to the higher group. This preserves the lower sample on ties. The comparison
+// mask is 0xff per matching byte, so subtracting it increments that index.
+func mapPalette(palette: const *Palette, samples: const [*] u8, indexes: [*] u8)
 {
-    var best: u8
-    var distance = 256_s32
-    for index in palette.count
+    let samples0 = Math.Simd.load(samples)
+    let samples1 = Math.Simd.load(samples + 16)
+    let samples2 = Math.Simd.load(samples + 32)
+    let samples3 = Math.Simd.load(samples + 48)
+    var choices0, choices1, choices2, choices3: Math.Simd.U8x16
+    for color in palette.count - 1
     {
-        let delta = Math.abs(cast(s32, sample) - palette.samples[index])
-        if delta < distance
-        {
-            best     = cast(u8, index)
-            distance = delta
-        }
+        let sum = cast(u32, palette.samples[color]) + palette.samples[color + 1]
+        let threshold = Math.Simd.splat(cast(u8, sum / 2))
+        choices0 -= samples0 > threshold
+        choices1 -= samples1 > threshold
+        choices2 -= samples2 > threshold
+        choices3 -= samples3 > threshold
     }
-
-    return best
+    Math.Simd.store(indexes, choices0)
+    Math.Simd.store(indexes + 16, choices1)
+    Math.Simd.store(indexes + 32, choices2)
+    Math.Simd.store(indexes + 48, choices3)
 }
 
 func bitWidth(value: u32)->u32 => 32 - Math.leadingZeros(value)

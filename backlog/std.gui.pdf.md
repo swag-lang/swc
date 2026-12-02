@@ -184,7 +184,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   addresses for glyphs and metrics. The writer preserves the original streams,
   CID map and code sequence. The Mozilla mixed document draws its 50 horizontal
   runs. Three source documents keep their PDFium and Swag rasters on save at
-  600, 1200, and 2400 px. Vertical and inherited CMaps remain open.
+  600, 1200, and 2400 px. Inherited CMaps remain open.
+- The reader places Identity-V runs and printable ASCII through UniGB-UTF16-V
+  using CID vertical advances and origins. Vertical TJ adjustments, text bounds,
+  selection and extraction follow the vertical baselines. Saving a page that
+  still contains vertical runs reports an error before creating the destination.
+  Other predefined vertical CMaps and general GB1 code coverage remain open.
 - Authored text and edited runs still use Windows-1252 and the standard faces. The writer
   cannot author new runs in Greek, Cyrillic, Hebrew, CJK or emoji.
 - Next: embed and subset TrueType/OpenType fonts with composite encoding and `ToUnicode` while
@@ -991,8 +996,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
   the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
 - The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
-  pages render in both engines. The vertical-text fixture uses a predefined CMap
-  and produces no Swag ink. At 1200 px, render dominates the total times of the
+  pages render in both engines. The vertical-text fixture now draws two runs and
+  extracts `Hello World!`. At 1200 px, render dominates the total times of the
   rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
   at 1.56 and 4.43 ms.
 - Substitute text that uses glyph outlines reads the same reference advances without

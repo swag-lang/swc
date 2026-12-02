@@ -28,7 +28,7 @@ struct BitOutput
 impl BitOutput
 {
     #[Swag.Inline]
-    mtd put(width: u32, value: u64)
+    internal mtd put(width: u32, value: u64)
     {
         .word |= value << .pending
         .pending += width
@@ -64,7 +64,7 @@ impl BitOutput
         .pending = 0
     }
 
-    mtd tier(value: u32, tiers: const [..] Tier) fail
+    internal mtd tier(value: u32, tiers: const [..] Tier) fail
     {
         for &option, selector in tiers where value >= option.offset and value - option.offset < 1_u32 << option.width
         {
@@ -98,7 +98,7 @@ func writeDepth(output: *BitOutput, wide: bool)
     }
 }
 
-func writeImageHeader(output: *BitOutput, width, height, channels: u32, alpha, wide, associated: bool) fail
+func writeImageHeader(output: *BitOutput, width, height, channels, gamma: u32, alpha, wide, associated: bool) fail
 {
     output.put(16, 0x0AFF)
     output.put(1, 0)  // Full-range dimensions.
@@ -125,15 +125,28 @@ func writeImageHeader(output: *BitOutput, width, height, channels: u32, alpha, w
         }
     }
     output.put(1, 0)  // Samples use their declared RGB color space.
-    output.put(1, cast(u32, channels >= 3))
-    if channels < 3
+    let rgb = channels >= 3
+    let defaultColor = rgb and not gamma
+    output.put(1, cast(u32, defaultColor))
+    if not defaultColor
     {
-        output.put(1, 0)  // No ICC box.
-        output.put(2, 1)  // Grayscale.
+        output.put(1, 0)  // Enumerated color rather than ICC.
+        output.put(2, cast(u32, not rgb))
         output.put(2, 1)  // D65.
-        output.put(1, 0)  // Enumerated transfer.
-        output.put(2, 2)
-        output.put(4, 11) // sRGB transfer.
+        if rgb
+        {
+            output.put(2, 1)  // sRGB primaries.
+        }
+        output.put(1, cast(u32, gamma != 0))
+        if gamma
+        {
+            output.put(24, gamma)
+        }
+        else
+        {
+            output.put(2, 2)
+            output.put(4, 11) // sRGB transfer.
+        }
         output.put(2, 1)  // Relative rendering intent.
     }
     output.put(2, 0)
@@ -304,7 +317,7 @@ struct OutputRun
 
 impl OutputRun
 {
-    mtd finish(output: *BitOutput, model: const *EncodeModel)
+    internal mtd finish(output: *BitOutput, model: const *EncodeModel)
     {
         let width = cast(u32, .literal & 63)
         if .count >= 4
@@ -541,32 +554,38 @@ func(T) writeGroups(work: const *GroupWriteWork)
     writeGroupLane!{T}(work, 0, lanes)
 }
 
-func(T) writeImage(output: *ConcatBuffer, image: const *Image) fail
+func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *Image,
+                     palette: const *PaletteImage, channels: u32, swapped: bool,
+                     width, height, columns: u32, groupCount, dcCount: u64) fail
 {
-    let width = cast(u32, image.width)
-    let height = cast(u32, image.height)
-    let channels = cast(u32, image.pixelFormat.bitsPerPixel() / (8 * #sizeof(T)))
-    let alpha = channels == 2 or channels == 4
-    let swapped = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
-    let columns = (width + GroupSide - 1) / GroupSide
-    let rows = (height + GroupSide - 1) / GroupSide
-    let groupCount = cast(u64, columns) * rows
-    let dcCount = cast(u64, (width + DcGroupSide - 1) / DcGroupSide) * ((height + DcGroupSide - 1) / DcGroupSide)
-    if groupCount + dcCount + 2 > 65536
-    {
-        fail UnsupportedFormatError{"JPEG XL frame exceeds the group count limit"}
-    }
-
-    var header: BitOutput
-    try writeImageHeader(&header, width, height, channels, alpha, T == u16, image.alphaMode == .Premultiplied)
-    writeFrameHeader(&header, alpha)
+    let indexed = palette.count != 0
+    let sampleChannels = indexed ? 1_u32 : channels
     var globalGroup: BitOutput
-    let models = makeModels!{T}(image, channels)
+    let models = makeModels!{T}(source, sampleChannels)
     writeTree(&globalGroup, &models)
+    if indexed
+    {
+        try writePalette!{T}(&globalGroup, &models.tables[0], palette, channels)
+    }
 
     if groupCount == 1
     {
-        writeGroup!{T}(&globalGroup, &models, image, 0, 0, width, height, channels, swapped, true)
+        if indexed
+        {
+            if models.runs
+            {
+                writeGroupSamples!{T, true}(&globalGroup, &models, source, 0, 0, width, height, 1, false)
+            }
+            else
+            {
+                writeGroupSamples!{T, false}(&globalGroup, &models, source, 0, 0, width, height, 1, false)
+            }
+            globalGroup.align()
+        }
+        else
+        {
+            writeGroup!{T}(&globalGroup, &models, source, 0, 0, width, height, channels, swapped, true)
+        }
         try header.tier(cast(u32, globalGroup.bytes.count), LengthTiers)
         header.align()
         output.addBytes(header.bytes.toSlice())
@@ -574,7 +593,10 @@ func(T) writeImage(output: *ConcatBuffer, image: const *Image) fail
         return
     }
 
-    writeGroupHeader(&globalGroup, channels >= 3)
+    if not indexed
+    {
+        writeGroupHeader(&globalGroup, channels >= 3)
+    }
     globalGroup.align()
     try header.tier(cast(u32, globalGroup.bytes.count), LengthTiers)
     for dcCount + 1
@@ -584,7 +606,7 @@ func(T) writeImage(output: *ConcatBuffer, image: const *Image) fail
 
     var groups: Array!{Array!{u8}}
     groups.resize(groupCount)
-    let work = GroupWriteWork{image, &models, groups.toSlice(), width, height, columns, channels, swapped}
+    let work = GroupWriteWork{source, &models, groups.toSlice(), width, height, columns, sampleChannels, swapped}
     writeGroups!{T}(&work)
     for &group in groups
     {
@@ -600,6 +622,57 @@ func(T) writeImage(output: *ConcatBuffer, image: const *Image) fail
     }
 }
 
+func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma: u32) fail
+{
+    let width = cast(u32, image.width)
+    let height = cast(u32, image.height)
+    let channels = cast(u32, image.pixelFormat.bitsPerPixel() / (8 * #sizeof(T)))
+    let alpha = channels == 2 or channels == 4
+    let swapped = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
+    var palette: PaletteImage
+    #static if T == u8
+    {
+        palette = makePalette(image, width, height, channels, swapped)
+    }
+    let indexed = palette.count != 0
+    let columns = (width + GroupSide - 1) / GroupSide
+    let rows = (height + GroupSide - 1) / GroupSide
+    let groupCount = cast(u64, columns) * rows
+    let dcCount = cast(u64, (width + DcGroupSide - 1) / DcGroupSide) * ((height + DcGroupSide - 1) / DcGroupSide)
+    if groupCount + dcCount + 2 > 65536
+    {
+        fail UnsupportedFormatError{"JPEG XL frame exceeds the group count limit"}
+    }
+
+    var header: BitOutput
+    try writeImageHeader(&header, width, height, channels, gamma, alpha, T == u16, image.alphaMode == .Premultiplied)
+    writeFrameHeader(&header, alpha)
+    if indexed and palette.count > 256
+    {
+        try writePayload!{u16}(output, &header, &palette.indices, &palette, channels, false,
+                               width, height, columns, groupCount, dcCount)
+    }
+    else
+    {
+        let source = indexed ? &palette.indices : image
+        try writePayload!{T}(output, &header, source, &palette, channels, swapped,
+                             width, height, columns, groupCount, dcCount)
+    }
+}
+
+func writeCodestream(output: *ConcatBuffer, image: const *Image, gamma: u32) fail
+{
+    switch image.pixelFormat
+    {
+    case .Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8:
+        try writeImage!{u8}(output, image, gamma)
+    case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
+        try writeImage!{u16}(output, image, gamma)
+    default:
+        fail UnsupportedFormatError{"JPEG XL output requires unsigned 8- or 16-bit grayscale or RGB"}
+    }
+}
+
 internal struct Encoder {}
 
 internal impl IImageEncoder for Encoder
@@ -612,14 +685,31 @@ internal impl IImageEncoder for Encoder
         {
             fail BadParameterError{"JPEG XL modular encoding does not take options"}
         }
-        switch image.pixelFormat
+        var exif: const [..] u8 = []
+        var gamma: u32
+        for &record in image.metadata
         {
-        case .Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8:
-            try writeImage!{u8}(buffer, &image)
-        case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
-            try writeImage!{u16}(buffer, &image)
-        default:
-            fail UnsupportedFormatError{"JPEG XL output requires unsigned 8- or 16-bit grayscale or RGB"}
+            if record.isTag("EXIF") and record.value.count
+            {
+                exif = record.value.toSlice()
+            }
+            else if record.isTag("gAMA") and record.value.count == 4
+            {
+                let value = boxWord(record.value.storage())
+                if value <= 100_000
+                {
+                    gamma = value * 100
+                }
+            }
         }
+        if not exif.count
+        {
+            try writeCodestream(buffer, &image, gamma)
+            return
+        }
+
+        var codestream: ConcatBuffer
+        try writeCodestream(&codestream, &image, gamma)
+        writeContainer(buffer, exif, &codestream)
     }
 }

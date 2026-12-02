@@ -129,6 +129,25 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
     Swag.require(Hash.hash64(leftOwnedValue) == Hash.hash64(rightOwnedValue))
 }
 
+#test
+{
+    #[Swag.NoCopy]
+    struct NonCopyKey
+    {
+        bytes: [8] u8
+    }
+
+    func fingerprint(key: NonCopyKey)->u64
+    {
+        let digest = Hash.hash64(key)
+        Swag.require(key.bytes[7] == 1)
+        return digest
+    }
+
+    var key = NonCopyKey{bytes: [8, 7, 6, 5, 4, 3, 2, 1]}
+    Swag.require(fingerprint(#move key) == 0x3FA3_FD55_9E88_DDC7_u64)
+}
+
 #assert(Hash.hashBytes32("abc") == Hash.hashBytes32("abc"))
 #assert(Hash.hashBytes32("abc") != Hash.hashBytes32("abd"))
 #assert(Hash.hashBytes32("") != Hash.hashBytes32("a"))

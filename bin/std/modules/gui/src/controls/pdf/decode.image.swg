@@ -1499,6 +1499,77 @@ private func expandTintPlane(parser: *PdfParser, id, channels: u32, plane: *Samp
     return true
 }
 
+// Looks up natural RGB samples from a complete eight-bit index table.
+private func expandIndexedRgb8(destination: [*] u8, source: const [*] u8, count: u64, colors: const [*] s32)
+{
+    var src  = source
+    var dst  = destination
+    var left = count
+    #static if not Core.BIG_ENDIAN
+    {
+        while left >= 5
+        {
+            let first = cast(u64, colors[src[0]]) | (cast(u64, colors[src[1]]) << 24)
+            let last  = cast(u64, colors[src[2]]) | (cast(u64, colors[src[3]]) << 24)
+
+            // With a fifth pixel left, both overlapping stores stay within the output.
+            cast([*] u64, dst)[0]     = first
+            cast([*] u64, dst + 6)[0] = last
+            src                      += 4
+            dst                      += 12
+            left                     -= 4
+        }
+    }
+
+    for i in left
+    {
+        let color = cast(u32, colors[src[i]])
+        dst[0] = cast(u8, color & 255)
+        dst[1] = cast(u8, (color >> 8) & 255)
+        dst[2] = cast(u8, color >> 16)
+        dst += 3
+    }
+}
+
+// Expands two high-first nibbles per pair, skipping each row's unused low nibble.
+#static if not Core.BIG_ENDIAN
+{
+    #[Swag.NoInline]
+    private func expandIndexedRgb4(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, packedColors: const [..] u64)
+    {
+        var pairs: [256] u64
+        for index in pairs.count
+        {
+            pairs[index] = packedColors[index >> 4] | (packedColors[index & 15] << 24)
+        }
+
+        let fullPairs = (width - 1) / 2
+        let odd       = width & 1 != 0
+        var nextColor = destination
+        for y in height
+        {
+            let row = source + y * rowBytes
+            for i in fullPairs
+            {
+                // The next pixel leaves room for both extra bytes of the store.
+                cast([*] u64, nextColor)[0] = pairs[row[i]]
+                nextColor                  += 6
+            }
+
+            let tail = pairs[row[fullPairs]]
+            cast([*] u16, nextColor)[0] = cast(u16, tail & 0xFFFF)
+            nextColor[2]               = cast(u8, (tail >> 16) & 255)
+            nextColor                  += 3
+            if not odd
+            {
+                cast([*] u16, nextColor)[0] = cast(u16, (tail >> 24) & 0xFFFF)
+                nextColor[2]               = cast(u8, tail >> 40)
+                nextColor                  += 3
+            }
+        }
+    }
+}
+
 // Resolves the palette and Decode mapping before expanding the packed raster.
 private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, bytes: const [..] u8, depth: u32, rowBytes: u64, low, high, maxValue: f32)
 {
@@ -1530,27 +1601,45 @@ private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, b
     let limit = cast(s32, space.hival)
     let width = cast(u64, plane.width)
     var dst   = plane.colors.storage()
-    if depth <= 8
+    if depth == 8
+    {
+        var colors: [256] s32
+        for raw in colors.count
+        {
+            let value = low + cast(f32, raw) * span / maxValue
+            let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+            colors[raw] = cast(s32, color.r) | (cast(s32, color.g) << 8) | (cast(s32, color.b) << 16)
+        }
+
+        expandIndexedRgb8(dst, bytes.buffer, width * cast(u64, plane.height), &colors[0])
+        return
+    }
+
+    #static if not Core.BIG_ENDIAN
+    {
+        let height = cast(u64, plane.height)
+        if depth == 4 and width * height >= 256
+        {
+            var colors: [16] u64
+            for raw in colors.count
+            {
+                let value = low + cast(f32, raw) * span / maxValue
+                let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+                colors[raw] = cast(u64, color.r) | (cast(u64, color.g) << 8) | (cast(u64, color.b) << 16)
+            }
+
+            expandIndexedRgb4(dst, bytes.buffer, width, height, rowBytes, colors)
+            return
+        }
+    }
+
+    if depth < 8
     {
         var colors: [256] Color
         for raw in 1_u32 << depth
         {
             let value = low + cast(f32, raw) * span / maxValue
             colors[raw] = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
-        }
-
-        if depth == 8
-        {
-            for raw in bytes[0 until width * cast(u64, plane.height)]
-            {
-                let color = colors[raw]
-                dst[0] = color.r
-                dst[1] = color.g
-                dst[2] = color.b
-                dst    += 3
-            }
-
-            return
         }
 
         for y in cast(u64, plane.height)

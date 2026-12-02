@@ -463,7 +463,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - `Document` reads page labels and preserves the Info values of `/CreationDate` and `/ModDate`
   as their original PDF text, including optional components and time zone notation. Six public
   documents retain their date values after saving, and 565 labels match PDFium on eight PDFs.
-- Next: expose the `/Metadata` XMP packet as bytes and surface its common Dublin Core fields.
+- `Reader.loadXmpPacket` reads the optional `/Metadata` stream without loading a page.
+  `Document` preserves the packet bytes in classic and binary cross-reference saves,
+  including source encodings and padding. The public controls and a Flate packet keep
+  their decoded bytes and their PDFium rasters.
+- Next: surface common Dublin Core fields.
 
 ### std.gui.pdf.020 — Pages cannot be merged, split, or reordered without being redrawn
 
@@ -500,6 +504,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   ExtGState, including partial state changes. On the 5,000-stroke control,
   page load takes 15.08 instead of 15.66 ms. At 1x, cumulative RGB error
   against PDFium falls from 10,450,026 to 30,949 levels.
+- Simple standard-font runs retain the source advances with character and word spacing
+  or `TJ` adjustments. Three controls match their PDFium source rasters at three sizes.
+  On the custom-width control, the largest saved glyph position error falls from
+  0.828 to 0.000015 points.
+- Pages without CID fonts can share their standard-font resource dictionary. The
+  2,200-page label control shrinks from 953,328 to 894,002 bytes and keeps its rasters.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images
@@ -740,6 +750,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `decode.image.swg`. Different-size masks use exact quotient-and-remainder coordinates.
   Non-default decode arrays, other sample widths and remaining composition paths still need
   separate profiling and vectorization.
+- Indexed RGB images expand 8-bit palettes in four-pixel stores. Four-bit palettes can
+  look up each nibble pair and keep row padding out of the decoded samples. In separate
+  paired 2400 px series, the 8-bit pass lowers public indexed-image load from 8.78 to
+  7.14 ms, and the 4-bit pass lowers it from 7.00 to 3.95 ms. The latter takes
+  28.49 ms total against 47.26 ms in PDFium. All paired Swag rasters match.
 - Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
   image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
   total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.

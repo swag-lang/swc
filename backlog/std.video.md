@@ -243,6 +243,12 @@ ms with a maximum per-sample difference of one level.
 - Evidence: VLC look-ahead
   reduces the long sequence by 6.7% in paired runs. The median remains 0.135 ms for
   Swag and 0.038 ms for FFmpeg 9.1 on the same 720 pictures.
+- Landed: a 108-byte table unpacks the coefficient and chroma-pattern VLC
+  symbols into their base-three digits. Across 25 balanced one-worker
+  triplets, paired CPU time drops by 3.84% on I/P/B and 1.61% on the weighted
+  clip. Same-binary controls vary by −0.43% and −0.09%. An earlier 17-round
+  comparison stays within control variation. All 5,795 displayed pictures
+  and timestamps match packed FFmpeg 9.1. The 18 native Release tests pass.
 - Next: measure packed deblocking across the independent samples of each edge.
   Use both the extended I/P/B stream and the original short clips.
 - Done when: the same benchmarks show a repeatable reduction and all reference planes

@@ -60,6 +60,13 @@ impl Reader
     // Returns the document's descriptive fields.
     mtd const metadata()->Metadata => .documentMetadata
 
+    // Returns the catalog's owned XMP packet without decoding page contents.
+    // An absent packet returns an empty array. A present stream is decoded to its original XML bytes.
+    mtd loadXmpPacket()->Array!{u8} fail
+    {
+        return try readXmpPacket(&.parser)
+    }
+
     // Returns the owned base URI for relative link targets, or an empty string if none is set.
     mtd uriBase()->String => readUriBase(&.parser)
 

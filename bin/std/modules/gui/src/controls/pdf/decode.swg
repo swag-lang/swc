@@ -2845,6 +2845,7 @@ func decodeDocument(bytes: const [..] u8)->Document fail
     var result:  #returntype = Document.create()
     try indexDocument(&parser, &result.metadata, &sources)
     result.uriBase = #move readUriBase(&parser)
+    catch { result.xmpPacket = #move try readXmpPacket(&parser) }
     var destinations: DestinationResolver
     let pageSources = sources.toSlice()
     result.outline   = #move readOutline(&parser, pageSources, &destinations, retainUntitled: true)

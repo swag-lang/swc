@@ -644,6 +644,16 @@ impl IDecoder for Decoder
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
     {
         let current = try .beginFrame(source)
+        if not source.path().count
+        {
+            // The complete memory stream stays valid while the row bands convert it.
+            let payload = try source.peek(.payloadSize)
+            decodePayload(target, payload[until .payloadSize], &.header)
+            try source.skip(.payloadSize)
+            .nextIndex = current + 1
+            return
+        }
+
         if .payload.count != .payloadSize
         {
             .payload.resize(.payloadSize)
@@ -668,8 +678,7 @@ impl IPlanarDecoder for Decoder
         }
 
         let current = try .beginFrame(source)
-        target.resize(.header.info.width, .header.info.height,
-                      chromaShift: mode == .Yuv444 ? 0 : 1, fullHeightChroma: mode == .Yuv422)
+        target.resize(.header.info.width, .header.info.height, chromaShift: mode == .Yuv444 ? 0 : 1, fullHeightChroma: mode == .Yuv422)
         target.matrix      = .Bt601
         target.studioRange = .header.colorRange == .Limited
         try source.readExact(target.luma.toSlice())

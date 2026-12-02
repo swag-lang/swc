@@ -25,13 +25,12 @@ struct Json
 
     internal
     {
-        late output:    *ConcatBuffer                // Output buffer for generated JSON.
-        indent:         u32                          // Current indentation level.
-        containerDepth: u32                          // Current logical nesting depth for arrays/objects.
-        fmtInt:         StrConv.ConvertFormatInt     // Format used for converting integers.
+        late output:    *ConcatBuffer            // Output buffer for generated JSON.
+        indent:         u32                      // Current indentation level.
+        containerDepth: u32                      // Current logical nesting depth for arrays/objects.
         fmtFloat:       StrConv.ConvertFormatFloat = {fmt: 'g'_u8}     // Format used for converting floating-point numbers.
-        lastSeekValue:  ConcatBufferPosition         // Position used for rollback of trailing commas.
-        invalidUtf8:    bool                         // Whether a string held invalid UTF-8 bytes.
+        lastSeekValue:  ConcatBufferPosition     // Position used for rollback of trailing commas.
+        invalidUtf8:    bool                     // Whether a string held invalid UTF-8 bytes.
     }
 }
 
@@ -149,8 +148,78 @@ impl Json
         }
     }
 
+    private mtd(NT) writeIntegerSequence(data: const [*] NT, count: u64)
+    {
+        var block:  [1024] u8
+        var digits: [20] u8
+        let end    = cast([*] u8, &digits[0]) + digits.count
+        var length = 0_u64
+        for index in count
+        {
+            if block.count - length < digits.count + 1
+            {
+                .output.addBytes(block[until length], contiguous: false)
+                length = 0
+            }
+
+            if index
+            {
+                block[length] = ','
+                length        += 1
+            }
+
+            let start = encodeInteger(end, data[index])
+            let size  = cast(u64, end - start)
+            Memory.copy(&block[length], start, size)
+            length += size
+        }
+
+        if length
+        {
+            .output.addBytes(block[until length], contiguous: false)
+        }
+    }
+
+    private mtd tryWriteIntegerSequence(type: typeinfo?, data: const *void, count: u64)->bool
+    {
+        let dynamicType = Reflection.dynamicArrayElementType(type)
+        let candidate   = dynamicType orelse type
+        if not candidate
+        {
+            return false
+        }
+
+        let elementType = Reflection.resolveAliases(candidate)
+        if not Reflection.isNative(elementType)
+        {
+            return false
+        }
+
+        let nativeType = assume cast(const *TypeInfoNative, elementType)
+        var source     = cast(const [*] u8, data)
+        if dynamicType and count
+        {
+            source = unwrap (cast(const *Array!{u8}, data)).buffer
+        }
+
+        switch nativeType.nativeKind
+        {
+        case .S8:  .writeIntegerSequence(cast(const [*] s8, source), count)
+        case .S16: .writeIntegerSequence(cast(const [*] s16, source), count)
+        case .S32: .writeIntegerSequence(cast(const [*] s32, source), count)
+        case .S64: .writeIntegerSequence(cast(const [*] s64, source), count)
+        case .U8:  .writeIntegerSequence(source, count)
+        case .U16: .writeIntegerSequence(cast(const [*] u16, source), count)
+        case .U32: .writeIntegerSequence(cast(const [*] u32, source), count)
+        case .U64: .writeIntegerSequence(cast(const [*] u64, source), count)
+        default:   return false
+        }
+
+        return true
+    }
+
     // Begins a JSON array.
-    mtd beginSequence(_: typeinfo?, _: const *void?, _: u64)->bool
+    mtd beginSequence(type: typeinfo?, data: const *void?, count: u64)->bool
     {
         .output.addBytes("[")
         .lastSeekValue  = .output.position()
@@ -160,6 +229,12 @@ impl Json
             .output.addBytes("\n")
             .indent += 1
             .writeIndent()
+        }
+
+        if not .options.saveBlanks and data and .tryWriteIntegerSequence(type, data, count)
+        {
+            .lastSeekValue = .output.position()
+            return true
         }
 
         return false
@@ -259,6 +334,40 @@ impl Json
         .writeIndent()
     }
 
+    private func(NT) encodeInteger(end: [*] u8, value: NT)->[*] u8
+    {
+        #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
+        {
+            return encodeSignedInteger(end, cast(s64, value))
+        }
+        else
+        {
+            return writeDecimal(end, cast(u64, value), false)
+        }
+    }
+
+    private func encodeSignedInteger(end: [*] u8, value: s64)->[*] u8
+    {
+        let magnitude = value < 0 ? cast(u64, -(value + 1)) + 1 : cast(u64, value)
+        return writeDecimal(end, magnitude, value < 0)
+    }
+
+    private mtd writeInteger(value: s64)
+    {
+        var buffer: [20] u8
+        let end   = cast([*] u8, &buffer[0]) + buffer.count
+        let start = encodeSignedInteger(end, value)
+        .output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
+    }
+
+    private mtd writeInteger(value: u64)
+    {
+        var buffer: [20] u8
+        let end   = cast([*] u8, &buffer[0]) + buffer.count
+        let start = writeDecimal(end, value, false)
+        .output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
+    }
+
     // Writes a Boolean, a number, or a string as a JSON value.
     mtd(NT) writeNative(value: NT)
     {
@@ -279,7 +388,14 @@ impl Json
         }
         else if Reflection.isInteger(NT)
         {
-            StrConv.convertInt(.output, value, .fmtInt)
+            #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
+            {
+                .writeInteger(cast(s64, value))
+            }
+            else
+            {
+                .writeInteger(cast(u64, value))
+            }
         }
         else if Reflection.isString(NT)
         {

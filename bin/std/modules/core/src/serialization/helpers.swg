@@ -49,6 +49,42 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
     return length
 }
 
+// Writes an ASCII decimal magnitude backwards from `end`, with an optional minus sign.
+internal func writeDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
+{
+    const DigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+    var current   = end
+    var remaining = value
+    while remaining >= 100
+    {
+        let pair = (remaining % 100) * 2
+        current    -= 2
+        current[0] = DigitPairs[pair]
+        current[1] = DigitPairs[pair + 1]
+        remaining  /= 100
+    }
+
+    if remaining < 10
+    {
+        current   -= 1
+        current[] = '0'_u8 + cast(u8, remaining)
+    }
+    else
+    {
+        current    -= 2
+        current[0] = DigitPairs[remaining * 2]
+        current[1] = DigitPairs[remaining * 2 + 1]
+    }
+
+    if negative
+    {
+        current   -= 1
+        current[] = '-'
+    }
+
+    return current
+}
+
 // Returns the canonical wire key of a field. Explicit keys survive source renames;
 // unannotated fields retain the source name as their wire key.
 internal func wireFieldKey(val: Swag.TypeValue)->string

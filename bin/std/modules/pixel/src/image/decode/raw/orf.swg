@@ -59,6 +59,11 @@ private impl OrfMakerNote
         {
             // Legacy compact cameras store the JPEG in an 11 KiB slot padded with 0xFF.
             var end = length
+            while end >= 8 and cast(const *u64, jpeg.buffer + end - 8)[] == Swag.U64.Max
+            {
+                end -= 8
+            }
+
             while end and jpeg[end - 1] == 0xFF
             {
                 end -= 1

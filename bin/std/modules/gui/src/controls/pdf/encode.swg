@@ -1714,6 +1714,7 @@ private func sameEncodedImage(first, second: const *EncodedImageStream, image, p
            first.paletteChannels == second.paletteChannels and
            Slice.equals(first.palette.toSlice(), second.palette.toSlice()) and
            Slice.equals(first.colorKey.toSlice(), second.colorKey.toSlice()) and
+           Slice.equals(first.decodeBounds.toSlice(), second.decodeBounds.toSlice()) and
            Slice.equals(first.bytes.toSlice(), second.bytes.toSlice())
 }
 
@@ -1750,6 +1751,12 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
         {
             let bounds = cast(const [*] u8, encoded.colorKey.storage())
             checksum.update(Swag.makeSlice(bounds, encoded.colorKey.count * #sizeof(s64)))
+        }
+
+        if encoded.decodeBounds.count
+        {
+            let bounds = cast(const [*] u8, encoded.decodeBounds.storage())
+            checksum.update(Swag.makeSlice(bounds, encoded.decodeBounds.count * #sizeof(f64)))
         }
 
         let transform = cast(u8, encoded.jpegColorTransform + 1)
@@ -1950,7 +1957,23 @@ private impl Writer
                     dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /%", image.width, image.height, space, source.bits, filter)
                 }
 
-                if source.invertedSamples or source.decodePresent
+                if source.decodeBounds.count
+                {
+                    var values: ConcatBuffer
+                    for bound in source.decodeBounds
+                    {
+                        values.addBytes(" ")
+                        StrConv.Dtoa.appendInvariant(&values, bound, 'f'_u8, -1, false)
+                        // Values outside the PDF integer parser's range must stay real tokens.
+                        if Math.abs(bound) >= 9223372036854775808.0
+                        {
+                            values.addBytes(".0")
+                        }
+                    }
+
+                    dictionary.appendFormat(" /Decode [% ]", values.toString())
+                }
+                else if source.invertedSamples or source.decodePresent
                 {
                     dictionary += " /Decode ["
                     for component in source.channels

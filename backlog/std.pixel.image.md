@@ -602,7 +602,23 @@ ships; history lives in Git, not here.
   gray fixture improves 7.3% at quality 50. The two photos at quality 75 improve
   1.2% and 3.9%. Each encoded file and decoded raster is identical to the
   previous Swag output. The lossless encoder uses the existing 5/3 transform.
+  With lossy color and reversible alpha, sixteen 8- and 16-bit variants
+  round-trip every alpha sample in Swag and OpenJPEG 2.5.4. The two
+  decoders differ by at most one 8-bit or five 16-bit color codes.
 - Next: profile high-quality Tier-1 coding against OpenJPEG at matched RGB PSNR
   and compare peak memory and output size alongside CPU and wall time.
 - Done when: high-quality and lossless cases meet the current reference times
   with independently verified reconstruction and bounded memory.
+
+### std.pixel.image.060 — Measure animated WebP encoding across frame changes
+
+- Evidence: animated VP8 and VP8L output supports frame delays and loops.
+  Encoding only changed rectangles lowers the VP8 desktop test from 10.34
+  to 2.23 ms CPU and its file from 97,440 to 17,720 bytes. The paired
+  libwebp 1.6 result takes 3.62 ms and 12,562 bytes at matching RGB PSNR
+  within 0.03 dB. Lossless output on the same sequence takes 0.35 versus
+  3.04 ms and writes 16,044 versus 18,444 bytes with identical RGBA.
+- Next: compare rectangle choice and size on partially changing photos,
+  transparent artwork, and long-duration captures.
+- Done when: measured rectangle choices account for CPU, file size, alpha,
+  and pixel distortion across the frame corpus.

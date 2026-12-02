@@ -319,8 +319,10 @@ public impl Xml
     {
         .stream = ByteStream.openRead(input)
         .stackTags.clear()
-        if not Utf8.isValid(input)
+        let valid = Utf8.validPrefixLength(input)
+        if valid != input.count
         {
+            .stream.setPosition(valid)
             fail .getError("XML document is not valid UTF-8")
         }
 

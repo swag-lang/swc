@@ -101,6 +101,12 @@ is one sample level. Four 4K file-backed controls write identical bytes.
   Linux Release test pins one core and uses bilinear chroma interpolation in both decoders.
   Swag preserves the RGB8 checksum on all five tested stills at one and four participants.
   [iPhone 13 fixture](https://github.com/mmgreiner/heif-image)
+- Landed: signed SIMD angular prediction for 12-bit samples matches all
+  298,598,400 native samples across the all-intra and I/P/B camera clips.
+  In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.
+  The identical binary control varies by +4.24%. The matched packed 8-bit
+  comparison takes 18.28 ms CPU per picture for Swag and 20.62 ms for FFmpeg 9.1.
+  The 8-bit and 10-bit controls remain within their observed run dispersion.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

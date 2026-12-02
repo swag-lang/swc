@@ -601,8 +601,10 @@ public impl Json
         .containerRanges.clear()
         .stringRanges.clear()
         .containerDepth = 0
-        if not Utf8.isValid(input)
+        let valid = Utf8.validPrefixLength(input)
+        if valid != input.count
         {
+            .stream.setPosition(valid)
             fail .getError("JSON document is not valid UTF-8")
         }
     }

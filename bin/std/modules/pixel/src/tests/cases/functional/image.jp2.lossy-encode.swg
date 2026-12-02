@@ -42,9 +42,6 @@ using Core, Core.Errors
     var error: Swag.Error
     discard catch image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 0}) as error
     Swag.require(error.value() is BadParameterError)
-    let alpha = Image.create(11, 9, .RGBA8)
-    discard catch alpha.encodeToBytes("alpha.jp2", Jp2.EncodeOptions{compression: .Lossy}) as error
-    Swag.require(error.value() is UnsupportedFormatError)
 }
 
 #test
@@ -64,4 +61,54 @@ using Core, Core.Errors
     var error: Swag.Error
     discard catch alpha.encodeToBytes("image.j2k") as error
     Swag.require(error.value() is UnsupportedFormatError)
+}
+
+private func(T) checkLossyAlpha(alpha, color: PixelFormat)
+{
+    const Width  = 137
+    const Height = 83
+    let channels = alpha.bitsPerPixel() / (#sizeof(T) * 8)
+    var source = Image.create(Width, Height, alpha)
+    var opaque = Image.create(Width, Height, color)
+    let mask  = #sizeof(T) == 1 ? 255_u64 : 65535_u64
+    let input = cast([*] T, source.pixels.storage())
+    let rgb   = cast([*] T, opaque.pixels.storage())
+    for i in cast(u64, Width * Height)
+    {
+        for c in channels
+        {
+            let code = cast(T, (i * 371 + c * 2971 + (i / cast(u64, Width)) * (97 + c)) & mask)
+            input[i * channels + c] = code
+            if c + 1 < channels
+            {
+                rgb[i * (channels - 1) + c] = code
+            }
+        }
+    }
+
+    let options = Jp2.EncodeOptions{compression: .Lossy, quality: 25, tileSide: 64}
+    let bytes   = expect source.encodeToBytes("alpha.jp2", options)
+    let actual  = expect Image.decode("alpha.jp2", bytes.toSlice())
+    let encoded = expect opaque.encodeToBytes("opaque.jp2", options)
+    let colors  = expect Image.decode("opaque.jp2", encoded.toSlice())
+    Swag.require(actual.width == Width and actual.height == Height and actual.pixelFormat == alpha)
+    let samples = cast(const [*] T, actual.pixels.storage())
+    let lossy   = cast(const [*] T, colors.pixels.storage())
+    for i in cast(u64, Width * Height)
+    {
+        for c in channels - 1
+        {
+            Swag.require(samples[i * channels + c] == lossy[i * (channels - 1) + c])
+        }
+        let last = (i + 1) * channels - 1
+        Swag.require(samples[last] == input[last])
+    }
+}
+
+#test
+{
+    checkLossyAlpha!{u8}(.GrayAlpha8, .Gray8)
+    checkLossyAlpha!{u8}(.RGBA8, .RGB8)
+    checkLossyAlpha!{u16}(.GrayAlpha16, .Gray16)
+    checkLossyAlpha!{u16}(.RGBA16, .RGB16)
 }

@@ -1,0 +1,58 @@
+//! Format: JPEG XR and Windows Media Photo.
+//! Supported: bilevel, grayscale, and RGB, including subsampled chroma and 8/16-bit integer and half/float sample storage.
+//! Supported: spatial and frequency packets, tiles, all subbands, overlap filters, and separate or interleaved alpha planes.
+//! Not supported: CMYK, N-component color, and image sequences.
+#global namespace Jxr
+
+using Swag, Core, Core.Errors
+
+internal struct Decoder {}
+
+private func imageFormat(container: const *Container)->PixelFormat
+{
+    switch container.depth
+    {
+    case .Word:  return container.channels == 1 ? .Gray16 : container.hasAlpha ? .RGBA16 : .RGB16
+    case .Half:  return container.channels == 1 ? .GrayF16 : container.hasAlpha ? .RGBAF16 : .RGBF16
+    case .Float: return container.channels == 1 ? .GrayF32 : container.hasAlpha ? .RGBAF32 : .RGBF32
+    default:     return container.channels == 1 ? .Gray8 : container.hasAlpha ? .RGBA8 : .RGB8
+    }
+}
+
+internal impl IImageDecoder for Decoder
+{
+    mtd impl format()->ImageFormat => {"JPEG XR - Windows Media Photo", ".jxr;.wdp;.hdp"}
+
+    mtd impl decode(buffer: const [..]u8, options: DecodeOptions)->Image fail
+    {
+        let container = try readContainer(buffer)
+        let stream    = try readStreamHeader(container.data)
+        try validatePlane(&stream, container.width, container.height, container.depth, container.channels)
+        let width  = outputWidth(&container)
+        let height = outputHeight(&container)
+        let format = imageFormat(&container)
+        if width > cast(u32, Swag.S32.Max) / (format.bitsPerPixel() / 8) or height > Swag.S32.Max
+        {
+            fail UnsupportedFormatError{"JPEG XR dimensions exceed image limits"}
+        }
+
+        try options.checkImage(cast(s32, width), cast(s32, height), format)
+
+        let alpha = container.premultiplied and container.hasAlpha ? AlphaMode.Premultiplied : AlphaMode.Straight
+        var image = options.decodePixels ? Image.create(cast(s32, width), cast(s32, height), format, alphaMode: alpha) : Image.describe(cast(s32, width), cast(s32, height), format, alpha)
+        if options.decodePixels
+        {
+            try renderBytes(&container, &stream, image.pixels.toSlice(), true)
+        }
+
+        if options.decodeMetadata and container.icc.count
+        {
+            var profile: ImageMetadata
+            profile.tag = "ICC"
+            profile.value.add(container.icc)
+            image.metadata.add(#move profile)
+        }
+
+        return #move image
+    }
+}

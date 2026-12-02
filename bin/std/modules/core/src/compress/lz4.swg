@@ -213,10 +213,12 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
     fail InvalidFormatError{"LZ4 block is missing its final literal sequence"}
 }
 
+#[Swag.Inline]
 private func writeSequence(result: *Array!{u8}, literals: const [..] u8, distance, matchLength: u64)
 {
-    let literalExtra = literals.count >= 15 ? (literals.count - 15) / 255 + 1 : 0
-    let matchExtra   = matchLength >= 15 ? (matchLength - 15) / 255 + 1 : 0
+    // The first extension byte covers lengths 15 through 269.
+    let literalExtra = (literals.count + 240) / 255
+    let matchExtra   = (matchLength + 240) / 255
     let size         = 1 + literalExtra + literals.count + (distance ? 2 + matchExtra : 0)
     result.grow(result.count + size)
 

@@ -248,11 +248,41 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // unused controls.
 #test
 {
+    func checkDecode(bytes: const [..] u8, mapped: const [..] rune)
+    {
+        let actual   = Text.decode(bytes, .Windows1252)
+        let expected = Utf8.fromUnicode(mapped)
+        Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
+        Swag.require(actual.capacity > actual.count and actual.storage()[actual.count] == 0)
+    }
+
     let bytes: [5] u8 = ['c', 'a', 'f', 0xE9, 0x85]
     Swag.require(Text.decode(bytes, .Windows1252) == "café…")
     Swag.require(Text.windows1252Rune(0x80) == 0x20AC)
     Swag.require(Text.windows1252Rune(0x93) == 0x201C)
     Swag.require(Text.windows1252Rune(0xE9) == 0x00E9)
+
+    for byte in [0_u8, 0x81, 0x8D, 0x8F, 0x90, 0x9D]
+    {
+        Swag.require(Text.windows1252Rune(byte) == cast(rune, byte))
+    }
+
+    var allBytes: [256] u8
+    var mapped:   [256] rune
+    for index in allBytes.count
+    {
+        allBytes[index] = cast(u8, index)
+        mapped[index]   = Text.windows1252Rune(allBytes[index])
+    }
+
+    checkDecode(allBytes, mapped)
+    for start in [0_u64, 0x7F]
+    {
+        for count in [15_u64, 16, 17]
+        {
+            checkDecode(allBytes[start until start + count], mapped[start until start + count])
+        }
+    }
 }
 
 // Every byte means something under code page 1252, so accepting a file cannot be left to the

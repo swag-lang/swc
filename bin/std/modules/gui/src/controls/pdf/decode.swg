@@ -662,7 +662,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
 
     let imageId = parser.addNode(#move node)
     var length  = parser.integer(parser.dict(imageId, "Length"), -1)
-    if length < 0 and not parser.streamFilters(imageId).count
+    if length < 0 and not parser.hasStreamFilters(imageId)
     {
         // Unfiltered samples have a length the dictionary already implies.
         let width   = parser.integer(parser.dict(imageId, "Width"))
@@ -691,7 +691,6 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
         fail InvalidFormatError{"PDF inline image has no EI marker"}
     }
 
-    parser.nodes[imageId].stream = Swag.makeSlice(content.bytes.buffer + start, end - start)
     content.pos = end
     discard content.consumeWord("EI")
     if decode == .TextOnly
@@ -699,6 +698,9 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
         return
     }
 
+    // The content buffer is alive throughout the synchronous image decode.
+    parser.nodes[imageId].stream = Swag.makeSlice(content.bytes.buffer + start, end - start)
+    defer { parser.nodes[imageId].stream = [] }
     try appendImageItem(parser, page, state, imageId, resourcesId, depth)
 }
 

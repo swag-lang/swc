@@ -323,6 +323,8 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Xwd.Decoder), true)
     Image.registerDecoderEntry(#typeof(Fits.Decoder), true)
     Image.registerDecoderEntry(#typeof(Mng.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Jng.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Dpx.Decoder), true)
     Image.registerDecoderEntry(#typeof(Xpm.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pes.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pict.Decoder), true)

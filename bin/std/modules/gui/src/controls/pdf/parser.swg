@@ -14,6 +14,82 @@ private func imageCodecForFilter(filter: string)->string
     }
 }
 
+private enum StreamFilter
+{
+    Unknown
+    Image
+    Flate
+    Lzw
+    AsciiHex
+    Ascii85
+    RunLength
+    CcittFax
+    Crypt
+}
+
+private func streamFilterCode(name: string)->StreamFilter
+{
+    switch name
+    {
+    case "FlateDecode", "Fl":     return .Flate
+    case "LZWDecode", "LZW":      return .Lzw
+    case "ASCIIHexDecode", "AHx": return .AsciiHex
+    case "ASCII85Decode", "A85":  return .Ascii85
+    case "RunLengthDecode", "RL": return .RunLength
+    case "CCITTFaxDecode", "CCF": return .CcittFax
+    case "Crypt":                 return .Crypt
+    default:                      return imageCodecForFilter(name).count ? .Image : .Unknown
+    }
+}
+
+// TIFF prediction works on samples, including those packed together in a byte.
+private func(const Bits: u64) restorePackedTiffRow(row: [*] u8, components, samples: u64)
+{
+    const Mask = cast(u8, (1 << Bits) - 1)
+    for i in components until samples
+    {
+        let target   = i * Bits
+        let previous = (i - components) * Bits
+        let shift    = 8 - Bits - (target & 7)
+        let before   = 8 - Bits - (previous & 7)
+        let delta    = (row[target / 8] >> shift) & Mask
+        let left     = (row[previous / 8] >> before) & Mask
+        let value    = (delta + left) & Mask
+        row[target / 8] = (row[target / 8] & ~(Mask << shift)) | (value << shift)
+    }
+}
+
+private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, depth: u64)
+{
+    for y in data.count / rowBytes
+    {
+        let row = data.buffer + y * rowBytes
+        switch depth
+        {
+        case 1:
+            restorePackedTiffRow!{1}(row, components, samples)
+
+        case 2:
+            restorePackedTiffRow!{2}(row, components, samples)
+
+        case 4:
+            restorePackedTiffRow!{4}(row, components, samples)
+
+        case 8:
+            Swag.require(Pixel.PackedPixel.restoreHorizontalDeltasInPlace(Swag.makeSlice(row, rowBytes), components))
+
+        case 16:
+            let words = cast([*] u16, row)
+            for i in components until samples
+            {
+                let left  = Math.bigEndianToNative(words[i - components])
+                let value = Math.bigEndianToNative(words[i]) + #wrap left
+                words[i] = Math.nativeToBigEndian(value)
+            }
+        }
+    }
+}
+
 impl PdfParser
 {
     mtd skip()
@@ -1038,6 +1114,8 @@ impl PdfParser
         .xref[number] = entry
     }
 
+    // Imports a value from an object stream or an inline image dictionary.
+    // Those contexts contain values without an attached stream body.
     mtd importNode(source: const *PdfParser, sourceId: u32, imported: *HashTable!{u32, u32})->u32
     {
         let existing = imported.tryFind(sourceId)
@@ -1054,7 +1132,6 @@ impl PdfParser
         node.boolean   = sourceNode.boolean
         node.text      = sourceNode.text
         node.reference = sourceNode.reference
-        node.stream    = sourceNode.stream
         let result = .addNode(#move node)
         imported[sourceId] = result
 
@@ -1501,8 +1578,11 @@ impl PdfParser
         return id != InvalidNode and .nodes[id].kind == .String ? .nodes[id].text.toString() : ""
     }
 
-    // Returns the names of the filters applied to a stream, outermost first.
-    mtd streamFilters(nodeId: u32)->Array!{String}
+    mtd hasStreamFilters(nodeId: u32)->bool => .readStreamFilters(nodeId).count != 0
+
+    // Keep the first filter in a local value. A wrapper chain only needs compact
+    // codes for the remaining filters instead of copies of their names.
+    private mtd readStreamFilters(nodeId: u32, rest: *Array!{StreamFilter}? = null)->{first: StreamFilter, count: u64}
     {
         var result: #returntype
         let filterId = .dict(nodeId, "Filter")
@@ -1513,21 +1593,35 @@ impl PdfParser
 
         if .nodes[filterId].kind == .Name
         {
-            result.add(.nodes[filterId].text)
-            return result
+            return {first: streamFilterCode(.nodes[filterId].text.toString()), count: 1}
         }
 
-        if .nodes[filterId].kind != .Array
+        if .nodes[filterId].kind == .Array
         {
-            return result
-        }
-
-        for value in .nodes[filterId].values
-        {
-            let name = .name(value)
-            if name.count
+            let filters = .nodes[filterId].values.toSlice()
+            for value in filters
             {
-                result.add(name)
+                let name = .name(value)
+                if not name.count
+                {
+                    continue
+                }
+
+                let code = streamFilterCode(name)
+                if not result.count
+                {
+                    result.first = code
+                    result.count = 1
+                    if not rest
+                    {
+                        return result
+                    }
+                }
+                else
+                {
+                    rest!.add(code)
+                    result.count += 1
+                }
             }
         }
 
@@ -1600,100 +1694,91 @@ impl PdfParser
             fail InvalidFormatError{"PDF stream dictionary is missing"}
         }
 
-        let filters = #move .streamFilters(id)
-        var count   = filters.count
-        if stopAtImageCodec and count and imageCodecForFilter(filters.back().toString()).count
+        var rest: Array!{StreamFilter}
+        let chain = .readStreamFilters(id, &rest)
+        var count = chain.count
+        if stopAtImageCodec and count and (rest.count ? rest.back() : chain.first) == .Image
         {
             count -= 1
         }
 
-        // A lone Flate filter can borrow the stored payload. Other filter chains and
-        // unfiltered results start from their own buffer.
-        let directFlate = count == 1 and (filters[0] == "FlateDecode" or filters[0] == "Fl")
+        // The initial payload lives with the document or active inline image.
+        var input    = .nodes[id].stream
         var result: Array!{u8}
-        if not directFlate
-        {
-            result = .nodes[id].stream
-        }
-
+        var borrowed = true
         for index in count
         {
+            let filter     = index ? rest[index - 1] : chain.first
             let parameters = .filterParameters(id, index)
-            switch filters[index].toString()
+            var decoded: Array!{u8}
+            switch filter
             {
-            case "FlateDecode", "Fl":
-                let input = directFlate ? .nodes[id].stream.toSlice() : result.toSlice()
+            case .Flate:
+                let predictor = .integer(.dict(parameters, "Predictor"), 1)
 
                 // Dimensions suggest the size, but inflate still sizes the output. Limit
                 // this unverified hint by the stored payload size and a fixed ceiling.
-                let reserve = directFlate and parameters == InvalidNode ? Math.min(outputHint, Math.min(input.count * 8, 16_777_216_u64)) : 0_u64
+                let reserve = count == 1 and predictor <= 1 ? Math.min(outputHint, Math.min(input.count * 8, 16_777_216_u64)) : 0_u64
                 var zlib: Compress.ZLib
-                var decoded = #move try zlib.decompress(input, hintSize: reserve)
-                result.free()
-                result = #move decoded
-                if parameters != InvalidNode
+                decoded = #move try zlib.decompress(input, hintSize: reserve)
+                if predictor > 1
                 {
-                    var predicted = #move try .applyPredictor(result.toSlice(), parameters)
-                    result.free()
-                    result = #move predicted
+                    try .applyPredictor(&decoded, parameters)
                 }
 
-            case "LZWDecode", "LZW":
+            case .Lzw:
                 let earlyChange = .integer(.dict(parameters, "EarlyChange"), 1) != 0
-                var decoded     = #move try decodeLzw(result.toSlice(), earlyChange)
-                result.free()
-                result = #move decoded
+                decoded = #move try decodeLzw(input, earlyChange)
                 if parameters != InvalidNode
                 {
-                    var predicted = #move try .applyPredictor(result.toSlice(), parameters)
-                    result.free()
-                    result = #move predicted
+                    try .applyPredictor(&decoded, parameters)
                 }
 
-            case "ASCIIHexDecode", "AHx":
-                var decoded = #move try decodeAsciiHex(result.toSlice())
-                result.free()
-                result = #move decoded
+            case .AsciiHex:
+                decoded = #move try decodeAsciiHex(input)
 
-            case "ASCII85Decode", "A85":
-                var decoded = #move try decodeAscii85(result.toSlice())
-                result.free()
-                result = #move decoded
+            case .Ascii85:
+                decoded = #move try decodeAscii85(input)
 
-            case "RunLengthDecode", "RL":
-                var decoded = #move try decodeRunLength(result.toSlice())
-                result.free()
-                result = #move decoded
+            case .RunLength:
+                decoded = #move try decodeRunLength(input)
 
-            case "CCITTFaxDecode", "CCF":
+            case .CcittFax:
                 var ccitt: CcittParameters
                 ccitt.k         = .integer(.dict(parameters, "K"), 0)
                 ccitt.columns   = .integer(.dict(parameters, "Columns"), 1728)
                 ccitt.rows      = .integer(.dict(parameters, "Rows"), .integer(.dict(id, "Height"), 0))
                 ccitt.blackIs1  = .boolean(.dict(parameters, "BlackIs1"), false)
                 ccitt.byteAlign = .boolean(.dict(parameters, "EncodedByteAlign"), false)
-                var expanded = #move try decodeCcittFax(result.toSlice(), ccitt)
-                result.free()
-                result = #move expanded
+                decoded         = #move try decodeCcittFax(input, ccitt)
 
-            case "Crypt":
-                break
+            case .Crypt:
+                continue
 
             default:
                 fail UnsupportedFormatError{"PDF stream filter is not supported"}
             }
+
+            result.free()
+            result   = #move decoded
+            input    = result.toSlice()
+            borrowed = false
+        }
+
+        if borrowed
+        {
+            result.add(input)
         }
 
         return result
     }
 
-    mtd applyPredictor(data: const [..] u8, parametersId: u32)->Array!{u8} fail
+    mtd applyPredictor(data: *Array!{u8}, parametersId: u32) fail
     {
         let predictor = .integer(.dict(parametersId, "Predictor"), 1)
         if predictor <= 1
         {
-            var result: #returntype = data
-            return result
+            return
         }
 
         let colors  = .integer(.dict(parametersId, "Colors"), 1)
@@ -1709,36 +1794,26 @@ impl PdfParser
             fail UnsupportedFormatError{"PDF predictor bit depth is not supported"}
         }
 
-        let sampleBits    = cast(u64, colors) * cast(u64, bits)
-        let bytesPerPixel = Math.max(1_u64, (sampleBits + 7) / 8)
-        let rowBytes      = (sampleBits * cast(u64, columns) + 7) / 8
+        let components = cast(u64, colors)
+        let width      = cast(u64, columns)
+        let depth      = cast(u64, bits)
+        if components > ((Swag.U64.Max - 7) / depth) / width
+        {
+            fail InvalidFormatError{"PDF predictor row dimensions are too large"}
+        }
 
+        let samples       = components * width
+        let rowBytes      = (samples * depth + 7) / 8
+        let bytesPerPixel = Math.max(1_u64, (components * depth + 7) / 8)
         if predictor == 2
         {
-            // The TIFF predictor accumulates per component, so a sample must be a whole
-            // number of bytes for the sum to stay inside one component.
-            if bits != 8 and bits != 16
-            {
-                fail UnsupportedFormatError{"PDF TIFF predictor bit depth is not supported"}
-            }
-
             if data.count % rowBytes
             {
                 fail InvalidFormatError{"PDF TIFF predictor rows are truncated"}
             }
 
-            var result: #returntype = data
-            let stride = cast(u64, colors) * cast(u64, (bits / 8))
-            for row in data.count / rowBytes
-            {
-                let base = row * rowBytes
-                for x in stride until rowBytes
-                {
-                    result[base + x] += #wrap result[base + x - stride]
-                }
-            }
-
-            return result
+            restoreTiffPredictor(data.toSlice(), rowBytes, components, samples, depth)
+            return
         }
 
         if predictor < 10 or predictor > 15
@@ -1752,13 +1827,14 @@ impl PdfParser
             fail InvalidFormatError{"PDF PNG predictor rows are truncated"}
         }
 
-        var result: #returntype
+        var result: Array!{u8}
         result.resize(data.count / encodedRow * rowBytes)
-        if not Pixel.Png.restorePredictorRows(data, result.toSlice(), rowBytes, bytesPerPixel)
+        if not Pixel.Png.restorePredictorRows(data.toSlice(), result.toSlice(), rowBytes, bytesPerPixel)
         {
             fail InvalidFormatError{"PDF PNG predictor has an invalid filter"}
         }
 
-        return result
+        data.free()
+        data[] = #move result
     }
 }

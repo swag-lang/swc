@@ -19,6 +19,56 @@ using Swag
     Swag.require(content == "core")
 }
 
+// A file containing only the preamble has no line.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_textreader_bom_only.tmp")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllBytes(fileName, [0xEF_u8, 0xBB, 0xBF])
+
+    var reader: File.TextReader
+    expect reader.open(fileName)
+    defer reader.close()
+    var line = String.from("stale")
+    Swag.require(not (expect reader.readLine(&line)))
+    Swag.require(line.isEmpty())
+    Swag.require(expect reader.readToEnd().isEmpty())
+}
+
+// Reading one full payload leaves room for a terminator and explicitly writes it.
+#test
+{
+    const PayloadSize = StringSmallSize + 1
+    const ScratchSize = 4 * PayloadSize
+    let fileName = CoreTests.makeFilesystemTestPath("core_textreader_terminated.tmp")
+    defer discard catch File.delete(fileName)
+    var payload: [PayloadSize] u8
+    Memory.set(payload.buffer, 'x'_u8, payload.count)
+    discard expect File.writeAllBytes(fileName, payload)
+
+    var reader: File.TextReader
+    expect reader.open(fileName)
+    defer reader.close()
+    var scratch: ScratchAllocator
+    scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: IAllocator = &scratch
+    scope
+    {
+        let storage = Memory.alloc(ScratchSize, allocator)
+        Memory.set(storage, 0xA5, ScratchSize)
+    }
+
+    scratch.releaseAll()
+    Memory.withAllocator(allocator)
+    {
+        let content = expect reader.readToEnd()
+        Swag.require(Slice.equals(content.toSlice(), payload))
+        Swag.require(content.capacity > content.length)
+        Swag.require(content.storage()[content.length] == 0)
+    }
+}
+
 // Lines end with '\n', '\r\n', or the end of the file, and keep no end-of-line character.
 // The BOM and first CRLF leave the next long-word scan at an unaligned byte offset.
 #test
@@ -82,6 +132,40 @@ using Swag
     var empty: Array!{string}
     Swag.require(expect File.writeAllLines(fileName, empty) == 0)
     Swag.require(expect File.readAllText(fileName).isEmpty())
+}
+
+// Writing lines preserves their bytes across the buffered prefix, direct write, and final flush.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_textwriter_long_lines.tmp")
+    defer discard catch File.delete(fileName)
+
+    var longLine: Array!{u8}
+    longLine.resize(ByteSink.WindowSize + 11)
+    for &value, index in longLine
+    {
+        value[] = cast(u8, ('a'_u64 + index % 26))
+    }
+
+    longLine[ByteSink.WindowSize - 1] = '\r'
+    longLine[ByteSink.WindowSize]     = '\n'
+    longLine[ByteSink.WindowSize + 1] = 0
+
+    let longText = Swag.makeString(longLine.storage(), longLine.count)
+    var lines: Array!{string}
+    lines.add(["", "first\r\n\x00go", "", longText, "", "last\x00\r", ""])
+    let written = expect File.writeAllLines(fileName, lines)
+    let actual  = expect File.readAllBytes(fileName)
+
+    const Prefix = "\nfirst\r\n\x00go\n\n"
+    const Suffix = "\n\nlast\x00\r\n\n"
+    let suffixStart   = Prefix.count + longLine.count
+    let expectedCount = suffixStart + Suffix.count
+    Swag.require(written == expectedCount and actual.count == expectedCount)
+    let bytes = actual.toSlice()
+    Swag.require(Slice.equals(bytes[until Prefix.count], Prefix))
+    Swag.require(Slice.equals(bytes[Prefix.count until suffixStart], longLine.toSlice()))
+    Swag.require(Slice.equals(bytes[suffixStart until bytes.count], Suffix))
 }
 
 // Normalizing line endings turns '\r\n' into '\n' and terminates the last line.

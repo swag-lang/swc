@@ -206,6 +206,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
   and the full page finishes loading the embedded font program. Measure full page loading
   separately, since it still needs the outline data.
+- Parser stream slices borrow the owned file snapshot for the reader lifetime. Inline images
+  borrow only during decoding. The wide JPEG requests 1.43 MB less reallocation during load,
+  and 900 inline images avoid 901 reallocations. Twelve rasters and five saved PDFs keep their
+  bytes. Reader and editable-document lifetime tests overwrite their original inputs.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -469,6 +473,18 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
   7.13 ms and retains its 415 kB source representation, compared with 186 kB after
   recompression.
+- Large Up-predicted image streams use a faster Deflate match search when four sampled row
+  bands predict comparable compression. The photo takes 246 instead of 304 ms of save CPU
+  time with one worker and 158 instead of 191 ms elapsed with two. The file grows by
+  about 0.4 percent. The three changed documents keep identical image samples and PDFium
+  rasters. The compared grayscale, Flate and retained JPEG files keep their bytes.
+- Page operator streams of at least 16 KiB use a shorter Deflate search. Save CPU falls
+  from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
+  forms page. All 76 rewritten corpus documents preserve their decompressed operators.
+  The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
+- The writer emits single-digit font resource names directly. Save CPU falls from 23.29
+  to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
+  All eight timed documents retain their complete PDF bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -555,6 +571,22 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   photograph from 0.642 to 0.008 levels of mean channel error against PDFium. A lookup
   table preserves exact integer rounding and saves about 22 ms of CPU over scalar
   division on a three-megapixel image. Four pages without a matte keep their checksums.
+- Grayscale 1- and 8-bit image samples stay in one channel until the final packed write.
+  On 4K fixtures, grayscale loads take 28.22 instead of 36.01 ms of CPU with a Flate
+  soft mask and 23.69 instead of 29.97 ms with one-bit color samples. The eight-bit
+  fixture requests about 38 MB less reallocation. All ten rasters are identical.
+- TIFF prediction restores whole samples in place, including packed 1-, 2- and 4-bit
+  rows and 16-bit carries. Seven Flate, LZW and wrapped streams match their unpredicted
+  controls. The 3K RGB fixture loads in 22.83 instead of 28.06 ms of CPU time and needs
+  about 19 MB less reallocation. PNG and six control rasters keep their checksums.
+- Filter dispatch keeps compact codes and borrows the stored bytes for the first filter.
+  A 3K ASCII85/Flate image loads in 23.40 instead of 27.31 ms of CPU time. A Flate
+  image declaring Predictor 1 loads in 12.68 instead of 14.39 ms and requests 26 MB
+  less reallocation. Eleven controls, including 900 inline images, keep their checksums.
+- Eight-bit TIFF prediction uses packed, in-place prefix sums. The grayscale 4K fixture
+  loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
+  instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
+  retain their previous rasters. The PNG predictor control also retains its raster.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -737,6 +769,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   same comparisons. At 1200 px, 129 of 130 rasters are identical, and the dense curves
   page differs by one level on 37 pixels. At 2400 px, the curves page differs by one
   level on 89 pixels.
+- The CPU surface allocates its stencil on the first clipping region. At 2400 px,
+  `sample2.pdf` takes 14.99 instead of 16.08 ms of CPU time and the rotated PDFBox page
+  takes 10.31 instead of 11.51 ms. All 151 matched rasters keep their checksums at 1200 px.
+- CPU texture lookups check the expected slot for consecutively allocated handles. The
+  page renderer releases its local textures together. On the 700-stencil page, total
+  CPU time goes from 44.53 to 40.64 ms at 1200 px and from 112.80 to 100.71 ms at 2400 px.
+  The six paired pages at each size keep their bitmap checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

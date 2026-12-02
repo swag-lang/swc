@@ -1018,11 +1018,7 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     renderer.begin(context)
     expect painter.render()
     var result: #returntype = paintAlpha ? renderer.readRenderTarget(&target, 0, 0, width, height) : cpu.takeSurfaceImage()
-    for &texture in textures
-    {
-        renderer.removeTexture(texture)
-    }
-
+    // The local CPU renderer releases its texture storage when it leaves scope.
     if paintAlpha
     {
         renderer.deleteRenderTarget(&target)

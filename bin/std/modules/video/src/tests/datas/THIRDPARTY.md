@@ -527,6 +527,17 @@ decoder must discard before sampling.
   FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
   `265da2223913b6e203d2cf3353b6728e78585ff4ebea0194ac4560f48820d563`.
 
+`vp8-hidden.webm` uses the ten VP8 packets from `vp8-references.webm` with the
+show bit cleared in coded packets 2 and 7, counted from zero. Both packets refresh
+ALTREF, and later displayed pictures depend on those references. FFmpeg 7.1.5
+stream-copies the packets from IVF and encodes a 0.4-second 733 Hz mono tone at
+48 kHz using `-c:a libopus -b:a 24k -threads:a 1 -fflags +bitexact -flags:a
++bitexact -cluster_time_limit 80 -write_crc32 0`. Its 13,218 bytes have SHA-256
+`2fbc4cc92766d2a6bcae68db7295e93b6b84afe2764dfdcd17b108a150e5c31b`.
+FFmpeg 9.1 decodes eight visible pictures at 0, 40, 120, 160, 200, 240, 320,
+and 360 milliseconds. The 50,776 packed YUV420p bytes have SHA-256
+`365e9c51348d4cbca9d24f393e15cdde3842da778eaf23c5086e04743c66777f`.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
@@ -582,6 +593,26 @@ output from rank 4, including the two RADL pictures displayed before the IDR.
 | `ffmpeg-hevc-annexb-open-gop.sha256` | 2,304 | `e3419031c82036d018102bf76c4b6c6674f94dacfc22c4d8d7e8039626abf16c` |
 | `ffmpeg-hevc-annexb-radl.hevc` | 5,409 | `9f143d69426c538d2e5beeadb7fc1005d20e13e0e412356a3de416c7e9eb73fe` |
 | `ffmpeg-hevc-annexb-radl.sha256` | 448 | `d6437763c131c2a999be22b84159191e573b3b7b5fb105105db542611cda43bb` |
+
+The BLA tests reuse the FFmpeg 9.1 reference hashes above. Changing byte 25,398 of
+`ffmpeg-hevc-annexb-open-gop.hevc` from `0x2a` to `0x20` makes the CRA at displayed
+rank 66 a BLA_W_LP. The reference keeps control ranks 0–63 and 66–71. Opening
+from byte 25,311 yields the same final six pictures. The original slice's
+`no_output_of_prior_pics_flag` is zero.
+
+The `bla-w-radl` and `bla-n-lp` streams derive from `ffmpeg-hevc-annexb-radl.hevc`.
+The IDR_W_RADL header at byte 1,719 is changed to BLA. It adds POC LSB 16, an
+explicit short-term set with one unused delta −4, and disabled temporal MVP.
+The following five slices up to the next IDR shift their POC LSB by 16, respecting
+byte alignment and emulation prevention. Their CABAC data stays the same.
+`bla-n-lp` also removes the two RADL units of that group. FFmpeg 9.1 decodes the
+14 original planes for `bla-w-radl`, and skips the original ranks 4 and 5 for
+`bla-n-lp`. Seeking to byte 1,633 yields respectively 10 and eight exact pictures.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-bla-w-radl.hevc` | 5,411 | `2b52b1b4dd02e59c172bb5f13d2657ed9250d8f1aa64eaeae29eb5ddb1adf32d` |
+| `ffmpeg-hevc-annexb-bla-n-lp.hevc` | 5,178 | `7a8b588e57ca5bdd4f1c704865ad21c3abe1d6719c0e79730d38c86955fea880` |
 
 These fixtures use the same license as this repository.
 

@@ -25,6 +25,8 @@ const NalRadlN             = 6_u32
 const NalRaslN             = 8_u32
 const NalRaslR             = 9_u32
 const NalBlaWLp            = 16_u32
+const NalBlaWRadl          = 17_u32
+const NalBlaNLp            = 18_u32
 const NalIdrWRadl          = 19_u32
 const NalIdrNLp            = 20_u32
 const NalCraNut            = 21_u32
@@ -66,7 +68,7 @@ func isRaslNal(nalType: u32)->bool => nalType == NalRaslN or nalType == NalRaslR
 //
 // Such a picture states outright that what came before it is gone, which is what a stream spliced
 // at that point leaves behind, clause 7.4.2.2.
-func isBlaNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalBlaWLp + 2
+func isBlaNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalBlaNLp
 
 // Reports whether a unit type marks its picture as a reference for later pictures.
 //

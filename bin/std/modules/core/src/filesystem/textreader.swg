@@ -37,10 +37,29 @@ impl TextReader
             return
         }
 
+        // A short transfer can split the mark across refills.
+        const Bom = "\uFEFF"
+        while .buffer.count and
+              .buffer.count < Bom.count and
+              Slice.equals(.buffer.toSlice(), Bom[until .buffer.count])
+        {
+            let count = try .stream.read(.buffer.storage() + .buffer.count, Bom.count - .buffer.count)
+            if not count
+            {
+                break
+            }
+
+            .buffer.count += count
+        }
+
         .checkPreamble = false
         if Text.hasBom(.buffer.toSlice(), .Utf8)
         {
-            .byteSeek = Text.bomLength(.Utf8)
+            .byteSeek = Bom.count
+            if .byteSeek == .buffer.count
+            {
+                try .readBuffer()
+            }
         }
     }
 }
@@ -174,9 +193,7 @@ public impl TextReader
         while .byteSeek < .buffer.count
         {
             let remainingBytes = .buffer.count - .byteSeek
-            result.grow(result.length + remainingBytes)
-            Memory.copy(unwrap result.buffer + result.length, unwrap .buffer.buffer + .byteSeek, remainingBytes)
-            result.length += remainingBytes
+            result.append(Swag.makeString(.buffer.storage() + .byteSeek, remainingBytes))
             try .readBuffer()
         }
 

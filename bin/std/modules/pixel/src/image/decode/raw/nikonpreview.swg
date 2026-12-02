@@ -1,5 +1,5 @@
-//! Role: Develops a calibrated Nikon Bayer preview when no rendered preview is stored.
-//! Supported: Nikon Z6III HE/HE★ SDR, Nikon D6 packed, Nikon Z6 Huffman, and COOLPIX P1000 NRW.
+//! Role: Develops Nikon Bayer or small RAW previews when no rendered preview is stored.
+//! Supported: Nikon Z6III HE/HE★ SDR, Nikon D6 packed, Nikon Z6 Huffman, COOLPIX P1000 NRW, and Nikon D4S sRGB small NEF.
 
 #global namespace Raw
 
@@ -30,7 +30,8 @@ private const NikonClassicWhite12 = 3_880_u32
 
 internal func hasNikonPreviewProfile(model: string)->bool
 {
-    return model == "NIKON Z6_3" or model == "COOLPIX P1000" or model == "NIKON D6" or model == "NIKON Z 6"
+    return model == "NIKON Z6_3" or model == "COOLPIX P1000" or
+           model == "NIKON D6" or model == "NIKON Z 6" or model == "NIKON D4S"
 }
 
 private func nikonNeutralComponent(balance: const *DngSensorField, index: u32)->f32 fail
@@ -161,17 +162,14 @@ private func readNikonP1000PreviewCalibration(note: const *DngSensorIfd, layout:
     layout.toSrgb = try nikonPreviewMatrix(note, NikonP1000D65, 1.0)
 }
 
-private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensorPreview fail
+private func inspectNikonPreview(reader: *Reader, root: const *Directory, model: string, encoded: *u64)->DngSensorPreview fail
 {
-    var reader = Reader{bytes: bytes}
-    let root   = try reader.readExifRoot()
-    let model  = try nikonTiffText(&reader, root.model)
     if not hasNikonPreviewProfile(model)
     {
         fail UnsupportedFormatError{"Nikon sensor preview has no validated camera profile"}
     }
 
-    var note = try readNikonMakerNote(&reader, &root)
+    var note = try readNikonMakerNote(reader, root)
     if not note.bytes.count
     {
         fail UnsupportedFormatError{"Nikon sensor preview needs camera calibration metadata"}
@@ -180,8 +178,8 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
     let he    = model == "NIKON Z6_3"
     let p1000 = model == "COOLPIX P1000"
     let d6    = model == "NIKON D6"
-    let directory = try findNikonCfa(&reader, &root)
-    let fields    = try DngSensorIfd.open(&reader, directory)
+    let directory = try findNikonCfa(reader, root)
+    let fields    = try DngSensorIfd.open(reader, directory)
     let cfa       = try nikonCfaPattern(&fields)
     let depth     = try fields.integer(258)
     let storage   = try fields.integer(259)
@@ -231,7 +229,7 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
 
     var layout = DngSensorPreview{rawWidth: width, rawHeight: height, bits: 16, compression: 1,
                                   activeWidth: width, activeHeight: height, littleEndian: true,
-                                  orientation: try reader.orientationOf(root)}
+                                  orientation: try reader.orientationOf(root[])}
     if not layout.orientation
     {
         layout.orientation = 1
@@ -257,8 +255,16 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
 internal func developNikonPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32,
                                   progress: SensorPreviewProgress)->Preview fail
 {
+    var reader = Reader{bytes: bytes}
+    let root   = try reader.readExifRoot()
+    let model  = try nikonTiffText(&reader, root.model)
+    if model == "NIKON D4S"
+    {
+        return try developNikonSmallRaw(&reader, &root, options, rasterSide, progress)
+    }
+
     var encoded: u64
-    var layout = try inspectNikonPreview(bytes, &encoded)
+    var layout = try inspectNikonPreview(&reader, &root, model, &encoded)
     var probeOptions = options
     probeOptions.decodePixels = false
     var geometry = try decodeDngSensorPreview([], &layout, probeOptions, rasterSide)

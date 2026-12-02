@@ -52,7 +52,8 @@ namespace
         }
 
         info.resultTypeRef = codeGen.curViewType().typeRef();
-        info.opBits        = CodeGenTypeHelpers::compareBits(*info.storageTypeInfo, codeGen.ctx());
+        info.opBits        = info.storageTypeInfo->isSimd() ? CodeGenTypeHelpers::scalarStoreBits(*info.storageTypeInfo, codeGen.ctx())
+                                                           : CodeGenTypeHelpers::compareBits(*info.storageTypeInfo, codeGen.ctx());
         SWC_ASSERT(info.opBits != MicroOpBits::Zero);
         return info;
     }
@@ -79,10 +80,10 @@ namespace
             // Per-lane negation is `0 - x`, with the zero built from a self-xor.
             const TypeInfo& laneType = codeGen.typeMgr().get(info.storageTypeInfo->payloadSimdLaneTypeRef());
             const MicroReg  zeroReg  = codeGen.nextVirtualFloatRegister();
-            builder.emitOpBinaryRegRegReg(zeroReg, resultPayload.reg, resultPayload.reg, MicroOp::VecXor, MicroOpBits::B128);
+            builder.emitOpBinaryRegRegReg(zeroReg, resultPayload.reg, resultPayload.reg, MicroOp::VecXor, info.opBits);
 
             const MicroReg negReg = codeGen.nextVirtualFloatRegister();
-            builder.emitOpBinaryRegRegReg(negReg, zeroReg, resultPayload.reg, CodeGenVectorHelpers::binaryMicroOpForLane(TokenId::SymMinus, laneType), MicroOpBits::B128);
+            builder.emitOpBinaryRegRegReg(negReg, zeroReg, resultPayload.reg, CodeGenVectorHelpers::binaryMicroOpForLane(TokenId::SymMinus, laneType), info.opBits);
             resultPayload.reg = negReg;
             return Result::Continue;
         }
@@ -138,7 +139,7 @@ namespace
 
         if (info.storageTypeInfo->isSimd())
         {
-            resultPayload.reg = CodeGenVectorHelpers::bitwiseNot(codeGen, resultPayload.reg);
+            resultPayload.reg = CodeGenVectorHelpers::bitwiseNot(codeGen, resultPayload.reg, info.opBits);
             return Result::Continue;
         }
 

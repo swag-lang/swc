@@ -84,7 +84,7 @@ private impl LosslessHuffman
                     {
                         let value = amplitude < 1_u32 << (category - 1) ?
                                     cast(s32, amplitude) - cast(s32, (1_u32 << category) - 1) : cast(s32, amplitude)
-                        let packed = (cast(u32, value) << 16) | CompleteDifference | (length + category)
+                        let packed = ((cast #bit(u32, value) & 0xFFFF) << 16) | CompleteDifference | (length + category)
                         let index  = key + (amplitude << suffixBits)
                         for suffix in 1_u32 << suffixBits
                         {
@@ -139,7 +139,7 @@ private impl LosslessEntropy
             // The final two bytes in the load are outside this refill.
             if (markers & 0x0000808080808080_u64) == 0
             {
-                .bits  = (.bits << 48) | (Math.bigEndianToNative(word) >> 16)
+                .bits  = (.bits << #wrap 48) | (Math.bigEndianToNative(word) >> 16)
                 .count += 48
                 .next  += 6
                 return
@@ -147,7 +147,7 @@ private impl LosslessEntropy
 
             if (markers & 0x80808080_u64) == 0
             {
-                .bits  = (.bits << 32) | (Math.bigEndianToNative(word) >> 32)
+                .bits  = (.bits << #wrap 32) | (Math.bigEndianToNative(word) >> 32)
                 .count += 32
                 .next  += 4
                 return
@@ -159,7 +159,7 @@ private impl LosslessEntropy
             let lowOnes = (word & 0x7F7F7F7F) + 0x01010101
             if (word & lowOnes & 0x80808080) == 0
             {
-                .bits  = (.bits << 32) | Math.bigEndianToNative(word)
+                .bits  = (.bits << #wrap 32) | Math.bigEndianToNative(word)
                 .count += 32
                 .next  += 4
                 return
@@ -173,7 +173,7 @@ private impl LosslessEntropy
             let second = cast(u32, .bytes[.next + 1])
             if first != 0xFF and second != 0xFF
             {
-                .bits  = (.bits << 16) | (first << 8) | second
+                .bits  = (.bits << #wrap 16) | (first << 8) | second
                 .count += 16
                 .next  += 2
                 return
@@ -194,7 +194,7 @@ private impl LosslessEntropy
                 .next += 1
             }
 
-            .bits  = (.bits << 8) | value
+            .bits  = (.bits << #wrap 8) | value
             .count += 8
         }
     }
@@ -209,7 +209,7 @@ private impl LosslessEntropy
         }
 
         .count -= need
-        return cast(u32, .bits >> .count) & ((1_u32 << need) - 1)
+        return cast(u32, (.bits >> .count) & ((1_u64 << need) - 1))
     }
 
     #[Swag.Inline]
@@ -219,12 +219,12 @@ private impl LosslessEntropy
         var category: u32
         if .count >= Lookahead
         {
-            let prefix = cast(u32, .bits >> (.count - Lookahead)) & ((1_u32 << Lookahead) - 1)
+            let prefix = cast(u32, (.bits >> (.count - Lookahead)) & ((1_u64 << Lookahead) - 1))
             let packed = table.lookup[prefix]
             if packed & CompleteDifference
             {
                 .count -= packed & 31
-                return cast(s32, cast(s16, packed >> 16))
+                return cast #bit(s32, packed) >> 16
             }
 
             if packed
@@ -252,7 +252,7 @@ private impl LosslessEntropy
     #[Swag.Inline]
     mtd(Lookahead: u32 = LosslessLookahead) reconstructSample(table: const *LosslessHuffman, prediction: s32, limit: u32)->s32 fail
     {
-        let sample = cast(u32, prediction + try .readDifference!{Lookahead}(table)) & 65535
+        let sample = cast #bit(u32, prediction + try .readDifference!{Lookahead}(table)) & 65535
         if sample >= limit
         {
             fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
@@ -494,7 +494,7 @@ private impl LosslessFrame
 
             let current = destination + cast(u64, y) * .width
             let first   = y ? cast(s32, (current - .width)[0] >> shift) : start
-            let sample  = cast(u32, first + try .entropy.readDifference(table)) & 65535
+            let sample  = cast #bit(u32, first + try .entropy.readDifference(table)) & 65535
             if sample >= limit
             {
                 fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
@@ -521,7 +521,7 @@ private impl LosslessFrame
                     }
                 }
 
-                let sample = cast(u32, prediction + try .entropy.readDifference(table)) & 65535
+                let sample = cast #bit(u32, prediction + try .entropy.readDifference(table)) & 65535
                 if sample >= limit
                 {
                     fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}

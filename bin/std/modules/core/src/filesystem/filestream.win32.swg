@@ -45,8 +45,9 @@ internal impl FileStream
     }
 
     // Materializes padding on an ordinary file handle with explicit zero bytes.
-    mtd padNewFile(start, end: u64, _: bool) fail
+    mtd padNewFile(start, end: u64, final: bool) fail
     {
+        discard final
         try .writeZeroBytes(end - start)
     }
 
@@ -61,9 +62,14 @@ internal impl FileStream
     }
 
     // Closes the underlying Windows handle; the caller must not reuse that handle.
-    mtd closeNative()
+    mtd closeNative(handle: FileHandle)->bool => CloseHandle(handle) != 0
+
+    mtd closeCheckedNative(handle: FileHandle) fail
     {
-        CloseHandle(.handle)
+        if not .closeNative(handle)
+        {
+            try failWinError(GetLastError())
+        }
     }
 
     // Returns the current file size in bytes.

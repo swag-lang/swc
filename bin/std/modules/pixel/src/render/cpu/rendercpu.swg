@@ -241,7 +241,7 @@ private struct RasterBatch
     clipMaxX: s32
     clipMaxY: s32
 
-    late stencil: [*] u8     // Stencil plane of the target, one byte per pixel, top-down rows.
+    stencil:     [*] u8?    // Set only while testing or writing clipping coverage.
     overlapRows:  [*] OverlapRow?
 
     solidPaint:        bool     // The paint multiplies by opaque white, which is the identity.
@@ -371,6 +371,20 @@ private impl RenderCpu
 
     mtd findTexture(handle: TextureHandle)->*CpuTexture?
     {
+        if .textures.count
+        {
+            // Resources created together usually occupy consecutive handles and slots.
+            let first = .textures[0].handle
+            if handle >= first and handle - first < .textures.count
+            {
+                let texture = .textures.storage() + (handle - first)
+                if texture.handle == handle
+                {
+                    return texture
+                }
+            }
+        }
+
         for &texture in .textures where texture.handle == handle
         {
             return texture
@@ -2428,7 +2442,7 @@ private impl RenderCpu
                     let rowDy2     = sy - edge2Origin.y
                     let rowOffset  = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
                     let rowPixels  = batch.pixels + rowOffset
-                    let rowStencil = batch.stencil + cast(u64, y) * cast(u64, batch.width)
+                    let rowStencil = batch.stencil ? batch.stencil + cast(u64, y) * cast(u64, batch.width) : null
                     var x0         = minX
                     var x1         = maxX
                     let rowEdge0   = dx0 * rowDy0
@@ -2446,7 +2460,7 @@ private impl RenderCpu
                     trimEdgeSpan(&x0, &x1, -dy2, rowEdge2, edge2Origin.x, edge2TopLeft)
 
                     var x = x0
-                    if not stencilTest
+                    if not rowStencil
                     {
                         while x1 - x >= 3
                         {
@@ -2484,7 +2498,7 @@ private impl RenderCpu
                         // The region cuts the coverage. A copy has no coverage to cut, so the
                         // region decides alone whether the pixel is written.
                         var laneColor = constColor
-                        if stencilTest
+                        if rowStencil
                         {
                             let clip = rowStencil[pixelX]
                             if clip == 0
@@ -2759,7 +2773,7 @@ private impl RenderCpu
             let rowDy2     = sy - edge2Origin.y
             let rowOffset  = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
             let rowPixels  = batch.pixels + rowOffset
-            let rowStencil = batch.stencil + cast(u64, y) * cast(u64, batch.width)
+            let rowStencil = batch.stencil ? batch.stencil + cast(u64, y) * cast(u64, batch.width) : null
             var x0         = minX
             var x1         = maxX
             if narrowRows
@@ -2783,7 +2797,7 @@ private impl RenderCpu
                 }
 
                 var clip = 255_u8
-                if stencilTest
+                if rowStencil
                 {
                     clip = rowStencil[x]
                     if clip == 0 and not .stencilWrite
@@ -2808,13 +2822,14 @@ private impl RenderCpu
                 // its texture, the transparency of its colour — joins the mask and shades nothing.
                 if .stencilWrite
                 {
+                    let stencil = unwrap rowStencil
                     if .stencilMode == .Set
                     {
-                        rowStencil[x] = Math.max(rowStencil[x], src.a)
+                        stencil[x] = Math.max(stencil[x], src.a)
                     }
                     else
                     {
-                        rowStencil[x] = cast(u8, ((cast(u32, rowStencil[x]) * (255 - cast(u32, src.a))) / 255))
+                        stencil[x] = cast(u8, ((cast(u32, stencil[x]) * (255 - cast(u32, src.a))) / 255))
                     }
 
                     continue
@@ -3111,7 +3126,6 @@ private impl RenderCpu
         let topLeft      = triangle.topLeft
         let invArea      = triangle.invArea
         let mask         = .overlapAlpha.storage()
-        let stencil      = .stencilOn
         let needCoverage = .program == CpuProgram_Default
         let trim         = bounds.maxX - bounds.minX >= 4
         for y in bounds.minY until bounds.maxY + 1
@@ -3146,10 +3160,10 @@ private impl RenderCpu
 
             let offset  = cast(u64, y) * cast(u64, batch.width)
             let row     = mask + offset
-            let clipRow = batch.stencil + offset
+            let clipRow = batch.stencil ? batch.stencil + offset : null
             for x in x0 until x1 + 1
             {
-                let clip = stencil ? clipRow[x] : 255_u8
+                let clip = clipRow ? clipRow[x] : 255_u8
                 if clip == 0 or row[x] >= alpha
                 {
                     continue
@@ -3687,7 +3701,7 @@ private impl RenderCpu
             {
                 if source.byteCount <= 0x1_FFFF_FFFC_u64
                 {
-                    let mask = batch.stencil + maskOffset
+                    let mask = (unwrap batch.stencil) + maskOffset
                     while x1 - first >= 3
                     {
                         let lanes = cast(const [*] u32, mask + first)[0]
@@ -3735,7 +3749,7 @@ private impl RenderCpu
 
             for x in first until x1 + 1
             {
-                let clip = Stenciled ? batch.stencil[maskOffset + cast(u64, x)] : 255_u8
+                let clip = Stenciled ? (unwrap batch.stencil)[maskOffset + cast(u64, x)] : 255_u8
                 if not clip
                 {
                     continue
@@ -3909,9 +3923,9 @@ private impl RenderCpu
                 let value = mask[column]
                 ink.a = alpha == 255 ? g_FontGammaOpaque[value] :
                         cast(u8, Math.clamp(Math.round(cast(f32, alpha) * g_FontGammaLut[value]), 0.0, 255.0))
-                if .stencilOn
+                if let stencil = batch.stencil
                 {
-                    let clip = batch.stencil[cast(u64, y) * cast(u64, batch.width) + cast(u64, left + column)]
+                    let clip = stencil[cast(u64, y) * cast(u64, batch.width) + cast(u64, left + column)]
                     ink.a = cast(u8, (cast(u32, ink.a) * clip) / 255)
                 }
 
@@ -4092,7 +4106,7 @@ private impl RenderCpu
             batch.clipMaxY = Math.min(batch.clipMaxY, cast(s32, Math.ceil(.scissorRect.bottom())) - 1)
         }
 
-        batch.stencil = .currentStencil().pixels.storage()
+        batch.stencil = .stencilOn ? .currentStencil().pixels.storage() : null
 
         batch.paint      = gradient ? gradient : &.paint
         batch.solidPaint = not gradient and (not .paintOn or .paint.type == .SolidColor)
@@ -6201,11 +6215,6 @@ private impl RenderCpu
         .overlapMode    = false
         .overlapPass    = 0
         .alphaResolve   = false
-        let image = .currentImage()
-        if image
-        {
-            .ensureStencil(image.width, image.height)
-        }
     }
 
     mtd replayTargetAlpha(painter: *Painter, first, last: u64)
@@ -6264,6 +6273,11 @@ private impl RenderCpu
             .modelTransform = cmd.transform.tr
 
         case .StartClippingRegion:
+
+            if let image = .currentImage()
+            {
+                .ensureStencil(image.width, image.height)
+            }
 
             // The previous mask can extend past the current scissor.
             .clearStencil()

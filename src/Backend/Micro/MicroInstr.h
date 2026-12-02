@@ -251,7 +251,7 @@ struct MicroInstr
     CallFloatArgs    callFloatArgs(const MicroOperandStorage& operands) const;
     uint64_t         callClobbers(const MicroOperandStorage& operands) const;
     void             setCallClobbers(MicroOperandStorage& operands, uint64_t clobbers) const;
-    bool             has128BitOperands(const MicroInstrOperand* operands) const;
+    MicroOpBits      packedOperandBits(const MicroInstrOperand* operands) const;
 
     // Conservatively describes all float inputs of a packed instruction.
     MicroOpBits packedFloatInputBits(const MicroInstrOperand* operands) const;

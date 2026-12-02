@@ -620,6 +620,19 @@ public impl Blake3
             {
                 if useWorkers and remaining >= Blake3ParallelBytes
                 {
+                    let alignment = .chunkCounter % Blake3SubtreeChunks
+                    if alignment
+                    {
+                        let prefix = (Blake3SubtreeChunks - alignment) * Blake3ChunkSize
+                        if remaining - prefix >= Blake3ParallelBytes
+                        {
+                            // Reuse serial buffering for the short prefix. The next iteration commits its final chunk.
+                            .updateChunks(data[offset until offset + prefix], false)
+                            offset += prefix
+                            continue
+                        }
+                    }
+
                     let batches = (remaining - 1) / BatchBytes
                     .pushParallelBatches(input + offset, batches)
                     offset += batches * BatchBytes
@@ -776,7 +789,9 @@ public impl Blake3
 
         let chunkCount = (data.count - 1) / Blake3ChunkSize + 1
         let workers    = Swag.workerCount()
-        if workers <= 1 or chunkCount <= 32 or chunkCount < cast(u64, workers) * 2
+        // Give larger worker pools at least five complete subtrees before dispatching.
+        let minimumSubtrees = workers > 2 ? 5_u64 : 4_u64
+        if workers <= 1 or chunkCount <= minimumSubtrees * Blake3SubtreeChunks or chunkCount < cast(u64, workers) * 2
         {
             var hash = Blake3.createWithKeyAndFlags(key, flags)
             hash.updateChunks(data, false)

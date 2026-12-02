@@ -11,6 +11,7 @@ enum class MicroOpBits : uint8_t
     B32  = 32,
     B64  = 64,
     B128 = 128,
+    B256 = 129, // Packed widths above 128 use an encoded tag.
 };
 
 constexpr uint32_t K_MICRO_128_BIT_BYTES = static_cast<uint32_t>(MicroOpBits::B128) / 8;
@@ -29,6 +30,8 @@ inline MicroOpBits microOpBitsFromChunkSize(uint32_t chunkSize)
             return MicroOpBits::B64;
         case 16:
             return MicroOpBits::B128;
+        case 32:
+            return MicroOpBits::B256;
         default:
             SWC_UNREACHABLE();
     }
@@ -44,6 +47,8 @@ inline MicroOpBits microOpBitsFromBitWidth(uint32_t bitWidth)
         case 64:
         case 128:
             return static_cast<MicroOpBits>(bitWidth);
+        case 256:
+            return MicroOpBits::B256;
         default:
             return MicroOpBits::Zero;
     }
@@ -68,7 +73,7 @@ inline uint64_t getBitsMask(MicroOpBits opBits)
 
 inline uint32_t getNumBits(MicroOpBits opBits)
 {
-    return static_cast<uint32_t>(opBits);
+    return opBits == MicroOpBits::B256 ? 256u : static_cast<uint32_t>(opBits);
 }
 
 inline uint32_t getNumBytes(MicroOpBits opBits)
@@ -347,6 +352,11 @@ enum class MicroOp : uint8_t
     VecProductAddF64,
     VecProductSubtractFromF32,
     VecProductSubtractFromF64,
+    VecPermD32,
+    VecPermute128,
+    VecBlend32,
+    VecBroadcast32,
+    VecBroadcast64,
 };
 
 inline bool isScalarShiftOp(const MicroOp op)
@@ -365,7 +375,7 @@ inline bool isScalarShiftOp(const MicroOp op)
     }
 }
 
-// True for the 128-bit packed operations: they run on the float register
+// True for packed operations: they run on the float register
 // file, ignore the CPU flags, and keep their immediate operands verbatim (a
 // shift count, a rounding mode, a shuffle control), so scalar rewrites must
 // leave them alone. Every operation from VecAdd32 on is packed - see the

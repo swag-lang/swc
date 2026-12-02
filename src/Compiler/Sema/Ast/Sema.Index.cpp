@@ -364,7 +364,7 @@ namespace
         if (valueSize != 1 && valueSize != 2 && valueSize != 4 && valueSize != 8 && !indexedType.isSimd())
             return Result::Continue;
 
-        const std::array<uint64_t, 1> dims = {indexedType.isSimd() ? 16u : 8u};
+        const std::array<uint64_t, 1> dims = {indexedType.isSimd() ? valueSize : 8u};
         outRuntimeStorageTypeRef           = sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
         return Result::Continue;
     }

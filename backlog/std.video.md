@@ -29,10 +29,26 @@ See std.pixel.image.054 for the matched-quality comparison.
   1.48–1.55 ms per picture and 720p 4:2:2 at 0.75–0.77 ms, against 1.20–1.28 and
   0.55–0.56 ms for libswscale. All 216 Swag pictures match the previous decoder.
   The odd full-range 4:2:0 fixture exposes a chroma placement difference.
+- Evidence: subtracting the limited-range black level in byte lanes before widening
+  preserves all 152 RGB pictures. Paired CPU time falls by 5.7–5.8% on the short
+  and long 4K clips. Confirmation also measures a 6.0% gain on odd 4:2:0 and
+  4.1% on 720p 4:2:2. The long 4K run has separate medians of 7.03 ms before,
+  7.10 ms after, and 5.06 ms for FFmpeg 9.1 on one core.
 - Next: profile packed RGB stores and file input separately. Use a fixture with isolated chroma
   transitions to compare siting conventions separately from matrix rounding.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures
   match byte for byte or an explicit chroma-siting decision explains every changed fixture.
+
+### std.video.043 — Measure row-band scaling in the Y4M writer
+
+- Evidence: a packed 4:1:1 conversion, including the final twelve RGB24 bytes of each
+  row, keeps the previous Swag bitstreams. On 4K RGB the confirmation measures
+  17.70 ms CPU per picture, versus 27.70 ms for single-threaded FFmpeg 9.1.
+  The three planes differ from FFmpeg by at most one sample level.
+- Next: separately measure conversion and output buffering on the same 1080p and
+  4K input with one and two active workers in 4:2:0, 4:2:2, and 4:4:4.
+- Done when: retained row-band paths lower paired elapsed time with stable
+  serial controls and identical Y4M streams across all four packed layouts.
 
 ### std.video.042 — Narrow the Motion JPEG decoding gap on textured 4:2:2
 
@@ -501,6 +517,13 @@ See std.pixel.image.054 for the matched-quality comparison.
   Hadamard scores cut median paired encode wall time by 11-20% across the four 640x360
   clips, with bitstreams unchanged. The High profile also exposes
   compression headroom from coding tools unavailable in Baseline.
+- Evidence: the lossless slice writer scans long payloads for emulation-prevention triplets
+  and copies uninterrupted spans in one call. The lossless NV12 comparison against x264
+  veryfast High 4:4:4 Predictive preserves every decoded 4:2:0 sample. On one core, the
+  camera clip drops 32.7% in paired CPU time to 26.49 ms per picture versus 67.73 for x264.
+  The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
+  3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
+  pictures retain their Swag MP4 bytes and three plane hashes.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the
@@ -684,10 +707,14 @@ See std.pixel.image.054 for the matched-quality comparison.
   Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
   from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
   picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
-- Next: keep invisible reference pictures in the VP8 decode order without adding them to the
-  presentation timeline.
-- Done when: visible and invisible-reference streams seek with exact reference planes and aligned
-  audio, including each supported interpolation profile.
+  Matroska and WebM keep undisplayed VP8 prediction packets in decode order and count only
+  the displayed pictures. A ten-packet WebM with two ALTREF updates matches all eight
+  displayed pictures and their timestamps after nonmonotone seeks, with 19,200 aligned
+  Opus samples. Derived streams also verify distant rank seeks at rank 2,080 and a final
+  cluster containing only an undisplayed picture.
+- Next: handle undisplayed key pictures as GOP access points.
+- Done when: seeks that must begin at an undisplayed key picture match the reference
+  planes and keep the same presentation and audio timelines.
 - Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
@@ -698,7 +725,11 @@ See std.pixel.image.054 for the matched-quality comparison.
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
   cover 72 pictures through a POC wrap, three CRA entry points and an IDR with RADL.
-- Next: add BLA and handle an HEVC CRA after an explicit end-of-sequence marker.
+- Landed: BLA opens a new POC range and clears preceding references. The index keeps
+  permitted RADL pictures and skips BLA-associated RASL. FFmpeg 9.1 comparisons
+  cover all three BLA variants and their seeks on stable parameter sets.
+- Next: handle a CRA after an explicit end-of-sequence marker. Its preceding pictures
+  still awaiting output must be distinguished from pictures already displayed.
   Extend indexing across parameter changes and AVC picture-order resets without
   losing seek setup.
 - Done when: these access points and configuration changes preserve stable

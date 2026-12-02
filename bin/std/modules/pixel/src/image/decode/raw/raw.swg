@@ -30,7 +30,7 @@ public struct Preview
     }
 }
 
-// Requests a reduced image during development of a DNG Bayer preview.
+// Requests a reduced image during development of a supported sensor preview.
 public struct SensorPreviewProgress
 {
     public
@@ -53,13 +53,15 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
 // Epson R-D1 can develop a half-resolution preview using the camera calibration when its stored previews are absent.
+// Fujifilm XF10 RAF can develop a half-resolution preview when no stored JPEG is usable.
 // Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
 // is rendered at half resolution. Calibrated Nikon Bayer development also covers Z6III HE/HE★ SDR,
 // D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF, and COOLPIX P1000 NRW without a stored preview.
+// Nikon D4S sRGB small NEF develops its packed YCbCr image at the stored dimensions.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
-// can still reach that size. It also lets a supported DNG develop a smaller image.
-// The integer step for developed DNG data is the full preview's longer side divided by
+// can still reach that size. It also lets a supported sensor preview develop a smaller image.
+// The integer step for a developed preview is the full preview's longer side divided by
 // `rasterSide`, rounded down to at least one. Output dimensions round up. Each output
 // pixel uses the central sample or Bayer block of its region, including partial regions
 // at the edges. Each selected lossless JPEG block still needs to reconstruct its samples.
@@ -72,11 +74,11 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
     return try loadCameraPreview(fileName, options, preferredSide, rasterSide, {})
 }
 
-// Loads the full preview and may deliver an earlier result when developing Bayer data.
+// Loads the full preview and may deliver an earlier result when developing Bayer data or Nikon small RAW.
 //
 // The callback in `progress` runs synchronously at most once on the calling thread. It can move
 // the image out of its argument during the call. The pointer is valid for that call only.
-// For developed Bayer previews, the callback runs when pixel decoding is enabled, the full
+// The callback runs when pixel decoding is enabled, the full
 // area reaches `minFullPixels`, and the requested `side` yields a smaller image.
 // A zero side disables early delivery.
 // The returned [[Pixel.Raw.Preview]] has the same dimensions and pixels as [[Pixel.Raw.loadPreview]].
@@ -168,7 +170,7 @@ internal struct Candidate
     repairJpegStart: bool
     epsonSensor: bool
     dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
-    nikonSensor: bool
+    nikonSensor, rafSensor: bool
     dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
@@ -951,7 +953,7 @@ private func nikonJpegEnd(bytes: const [..] u8)->u64
     return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9 ? end : 0
 }
 
-internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8)->JpegHeader fail
+internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8, keepExifFromIncomplete = false)->JpegHeader fail
 {
     const ExifSignature: [6] u8 = ['E', 'x', 'i', 'f', 0, 0]
     var result: #returntype
@@ -1038,6 +1040,10 @@ internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8)->Jp
         cursor = segment + length
     }
 
+    if keepExifFromIncomplete
+    {
+        return {exif: result.exif}
+    }
     fail InvalidFormatError{"camera RAW JPEG preview has a malformed header"}
 }
 
@@ -1284,6 +1290,11 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         {
             try sensorError.raise()
         }
+    }
+
+    if selected.rafSensor
+    {
+        return try developRafPreview(bytes, options, rasterSide, progress)
     }
 
     if selected.nikonSensor

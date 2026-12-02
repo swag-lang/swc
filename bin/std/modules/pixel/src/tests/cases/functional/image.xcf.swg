@@ -27,18 +27,18 @@ private func xcfProperties(data: *Array!{u8}, kind: u32, values: const [..] u32)
     }
 }
 
-private func xcfHeader(width, height: u32, compression: u8, wide = false)->Array!{u8}
+private func xcfHeader(width, height: u32, compression: u8, wide = false, extended = false, precision = 150_u32)->Array!{u8}
 {
     var result: Array!{u8}
     result.add(cast(const [..] u8, "gimp xcf "))
-    result.add(cast(const [..] u8, (wide ? "v011" : "file")))
+    result.add(cast(const [..] u8, (extended ? "v023" : (wide ? "v011" : "file"))))
     result.add(0)
     addXcfWord(&result, width)
     addXcfWord(&result, height)
     addXcfWord(&result, 0)
-    if wide
+    if wide or extended
     {
-        addXcfWord(&result, 150)
+        addXcfWord(&result, precision)
     }
 
     addXcfWord(&result, 17)
@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -87,6 +87,11 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfProperties(data, 7, [mode])
     xcfProperties(data, 8, [visible ? 1_u32 : 0_u32])
     xcfProperties(data, 11, [mask ? 1_u32 : 0_u32])
+    if showMask
+    {
+        xcfProperties(data, 13, [1_u32])
+    }
+
     xcfProperties(data, 15, [cast #bit(u32, offsetX), cast #bit(u32, offsetY)])
     if group
     {
@@ -99,10 +104,21 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfProperties(data, 30, path)
     }
 
+    if compMode
+    {
+        xcfProperties(data, 35, [compMode])
+    }
+
     addXcfWord(data, 0)
     addXcfWord(data, 0)
     let hierarchy   = xcfOffset(data, wide)
     let maskPointer = xcfOffset(data, wide)
+    if extended
+    {
+        addXcfWord(data, 0)
+        addXcfWord(data, effects)
+    }
+
     xcfWord(data.toSlice(), hierarchy, cast(u32, data.count))
     xcfHierarchy(data, width, height, channels, wide, bytes)
     if mask
@@ -226,4 +242,168 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     var outcome: Swag.Error
     catch { discard try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}) } as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+// Overlay blends in encoded RGB and composites in linear light. Union includes source-only pixels.
+#test
+{
+    const Above:   [12] u8 = [180, 80, 40, 164, 45, 230, 110, 178, 180, 80, 40, 164]
+    const Below:   [12] u8 = [60, 120, 190, 128, 0, 0, 0, 0, 60, 120, 190, 255]
+    const Clipped: [12] u8 = [77, 94, 163, 128, 0, 0, 0, 0, 77, 94, 163, 255]
+    const Union:   [12] u8 = [130, 89, 132, 210, 45, 230, 110, 178, 77, 94, 163, 255]
+    for compMode in 2
+    {
+        var data   = xcfHeader(3, 1, 0, extended: true)
+        let top    = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, compMode: cast(u32, compMode), extended: true)
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Below, wide: true, mode: 28, extended: true)
+        let image  = expect Image.decode("overlay.xcf", data.toSlice())
+        let pixels = compMode ? Union.buffer : Clipped.buffer
+        Swag.require(Memory.compare(image.pixels.storage(), pixels, Union.count) == 0)
+
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
+        var outcome: Swag.Error
+        catch { discard try Image.decode("effect.xcf", data.toSlice()) } as outcome
+        Swag.require(outcome.value() is UnsupportedFormatError)
+    }
+}
+
+// Wide XCF tiles preserve all sample bits. Every byte of a multibyte sample has its own RLE plane.
+#test
+{
+    const Samples: [16] u8 = [0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x80, 0x01,
+                              0xE2, 0x10, 0x98, 0x01, 0x44, 0x33, 0xFF, 0xFF]
+    const Expected: [8] u16 = [0x1234, 0x5678, 0x9ABC, 0x8001, 0xE210, 0x9801, 0x4433, 0xFFFF]
+    for compression in 3
+    {
+        var payload: Array!{u8}
+        switch compression
+        {
+        case 0:
+            payload.add(Samples)
+
+        case 1:
+            for index in 8
+            {
+                payload.add(254)
+                payload.add(Samples[index])
+                payload.add(Samples[index + 8])
+            }
+
+        case 2:
+            var zlib: Compress.ZLib
+            payload = expect zlib.compress(Samples)
+        }
+
+        var data  = xcfHeader(2, 1, cast(u8, compression), extended: true, precision: 250)
+        let layer = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), layer, cast(u32, data.count))
+        xcfLayer(&data, 2, 1, 1, 8, payload.toSlice(), wide: true, extended: true)
+        let image = expect Image.decode("wide.xcf", data.toSlice())
+        Swag.require(image.pixelFormat == .RGBA16 and image.byteCount == 16)
+        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
+        let probe = expect Image.decode("wide.xcf", data.toSlice(), {decodePixels: false})
+        Swag.require(probe.pixelFormat == .RGBA16 and not probe.isValid())
+
+        var outcome: Swag.Error
+        catch { discard try Image.decode("wide.xcf", data.toSlice(), {maxDecodedBytes: 15}) } as outcome
+        Swag.require(outcome.value() is UnsupportedFormatError)
+    }
+}
+
+// Linear floating-point XCF preserves extended range and sample precision.
+#test
+{
+    const Samples:  [16] u8 = [0x3F, 0xC0, 0, 0, 0xBE, 0x80, 0, 0, 0x3E, 0, 0, 0, 0x3F, 0x20, 0, 0]
+    const Expected: [4] f32 = [1.5, -0.25, 0.125, 0.625]
+    var data  = xcfHeader(1, 1, 0, extended: true, precision: 600)
+    let layer = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), layer, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 16, Samples, wide: true, extended: true)
+    let image = expect Image.decode("float.xcf", data.toSlice())
+    Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
+
+    xcfWord(data.toSlice(), data.count - 16, 0x7F800000)
+    var outcome: Swag.Error
+    catch { discard try Image.decode("float.xcf", data.toSlice()) } as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+// Binary16 expands exactly to binary32. Unsigned 32-bit values normalize to linear floats.
+#test
+{
+    const Half:            [8] u8  = [0x3E, 0, 0xB4, 0, 0x30, 0, 0x39, 0]
+    const Integer:         [16] u8 = [0x80, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x40, 0, 0, 0, 0xC0, 0, 0, 0]
+    const HalfExpected:    [4] f32 = [1.5, -0.25, 0.125, 0.625]
+    const IntegerExpected: [4] f32 = [0.5, 1, 0.25, 0.75]
+    for precision in [300_u32, 500_u32]
+    {
+        let half     = precision == 500
+        let samples  = half ? Swag.makeSlice(Half.buffer, Half.count) : Swag.makeSlice(Integer.buffer, Integer.count)
+        let expected = half ? HalfExpected.buffer : IntegerExpected.buffer
+        var data     = xcfHeader(1, 1, 0, extended: true, precision: precision)
+        let layer    = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), layer, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 1, cast(u32, samples.count), samples, wide: true, extended: true)
+        let image = expect Image.decode("high-precision.xcf", data.toSlice())
+        Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
+        Swag.require(Memory.compare(image.pixels.storage(), expected, image.byteCount) == 0)
+    }
+}
+
+// A source-clipping layer discards the backdrop outside its bounds and where source alpha is zero.
+#test
+{
+    const Above:       [16] u8 = [66, 0, 0, 255, 66, 0, 0, 64, 66, 0, 0, 128, 66, 0, 0, 0]
+    const Below:       [12] u8 = [0, 0, 200, 128, 0, 0, 200, 128, 0, 0, 200, 128]
+    const Clipped:     [16] u8 = [66, 0, 0, 64, 66, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0]
+    const Intersected: [16] u8 = [0, 0, 0, 0, 66, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0]
+    for compMode in [3_u32, 4_u32]
+    {
+        var data   = xcfHeader(4, 1, 0, wide: true)
+        let top    = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 4, 1, 1, 4, Above, wide: true, mode: 28, offsetX: -1, compMode: compMode)
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Below, wide: true, mode: 28, offsetX: 1)
+        let image    = expect Image.decode("source-clip.xcf", data.toSlice())
+        let expected = compMode == 3 ? Clipped.buffer : Intersected.buffer
+        Swag.require(Memory.compare(image.pixels.storage(), expected, Clipped.count) == 0)
+    }
+}
+
+// Displaying a layer mask replaces its RGB pixels with the linear grayscale mask.
+#test
+{
+    const Pixels:   [9] u8  = [255, 0, 0, 255, 0, 0, 255, 0, 0]
+    const Mask:     [3] u8  = [0, 128, 255]
+    const Expected: [12] u8 = [0, 0, 0, 255, 188, 188, 188, 255, 255, 255, 255, 255]
+    var data  = xcfHeader(3, 1, 0, wide: true)
+    let layer = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), layer, cast(u32, data.count))
+    xcfLayer(&data, 3, 1, 0, 3, Pixels, wide: true, mode: 30, mask: Mask, showMask: true)
+    let image = expect Image.decode("shown-mask.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }

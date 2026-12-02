@@ -284,6 +284,7 @@ func writeAllBytes(fullName: string, buffer: const [..] u8)->u64 fail
 {
     var stream = try openWrite(fullName)
     try stream.writeAll(buffer)
+    try stream.closeChecked()
     return buffer.count
 }
 
@@ -293,6 +294,7 @@ func writeAllBytes(fullName: string, buffer: ConcatBuffer)->u64 fail
 {
     var stream = try openWrite(fullName)
     try stream.writeBuckets(&buffer)
+    try stream.closeChecked()
     return buffer.count()
 }
 
@@ -315,16 +317,15 @@ func writeAllText(fullName: string, text: string, encoding: Text.Encoding, inclu
 #[Swag.Discardable]
 func writeAllLines(fullName: string, lines: Array!{string})->u64 fail
 {
-    var stream = try openWrite(fullName)
-
-    var total = 0_u64
+    var output = try ByteSink.createFile(fullName)
     for line in lines
     {
-        total += try stream.write(cast(const [..] u8, line))
-        total += try stream.write(cast(const [..] u8, "\n"))
+        try output.writeText(line)
+        try output.writeByte('\n')
     }
 
-    return total
+    try output.close()
+    return output.position()
 }
 
 // Copies the file `oldName` to `newName`, replacing the destination when it exists.

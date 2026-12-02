@@ -108,9 +108,10 @@ The built-in formats cover these streams.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
-  displayed, unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit
-  4:2:0 samples. VP8 seeking starts from the preceding key picture when prediction
-  state must be rebuilt. The reader exposes every AAC-LC, AC-3,
+  unscaled VP8 pictures of versions 0 through 3 with displayed keys, undisplayed prediction
+  references, stable coded dimensions, and 8-bit 4:2:0 samples. VP8 seeks rebuild prediction
+  from the preceding key picture, including the undisplayed references on the way. The reader
+  exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
   track remuxed from a legacy file is read as well: such a track names its codec through a Video
@@ -146,12 +147,12 @@ The built-in formats cover these streams.
 
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
-  up to 64 MiB. The stream begins with an IDR or CRA and uses stable VPS, SPS and PPS.
-  An end-of-sequence marker requires a new IDR. The reader keeps RADL pictures and
-  the RASL pictures of an internal CRA in display order. It omits the RASL pictures
-  associated with an initial CRA, whose earlier reference pictures are absent. Seeking
-  to a CRA or later picture can start at the CRA. Seeking to a preceding leading
-  picture reuses an earlier access point when available to preserve its references.
+  up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses stable VPS, SPS and PPS.
+  An end-of-sequence marker requires a new IDR. The reader keeps allowed RADL pictures and
+  the RASL pictures of an internal CRA in display order. It omits the RASL pictures associated
+  with a BLA or an initial CRA. Seeking to a CRA, BLA or later picture can start at that
+  access point. Seeking to a preceding leading picture reuses an earlier access point when
+  available. Internal IDR and BLA pictures must preserve earlier decoded output.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 

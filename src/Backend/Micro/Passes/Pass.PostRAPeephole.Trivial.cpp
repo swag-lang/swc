@@ -19,7 +19,7 @@ namespace PostRaPeephole
     bool tryMergeWideZeroStores(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* clear = inst.ops(*ctx.operands);
-        if (!ctx.encoder || !ctx.encoder->supportsWideZeroStores() || !clear || !clear[0].reg.isFloat() || ctx.isClaimed(ref))
+        if (ctx.passContext->usesWideVectorValues || !ctx.encoder || !ctx.encoder->supportsWideZeroStores() || !clear || !clear[0].reg.isFloat() || ctx.isClaimed(ref))
             return false;
         struct Pair
         {

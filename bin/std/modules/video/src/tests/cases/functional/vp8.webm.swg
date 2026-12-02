@@ -10,7 +10,7 @@ const Reference: [8] [3] u32 = [
     [0x4269AD89, 0xF849F6FD, 0xCE617872], [0x7F56E960, 0x75A05C07, 0xCE274451],
     [0xF9C227D8, 0xA93C1763, 0xF77E2C98], [0xEC23A9AC, 0x3E390A20, 0x1B7C7AA4]]
 
-func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32)
+func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32, timestamp = -1.0)
 {
     expect reader.decodeFramePlanesInto(picture, rank)
     Swag.require(picture.isValid() and picture.width == 79 and picture.height == 53)
@@ -19,7 +19,8 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == crc[0])
     Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == crc[1])
     Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == crc[2])
-    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
+    let expectedTime = timestamp < 0 ? cast(f64, rank) / 25 : timestamp
+    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), expectedTime, 0.000001))
 }
 
 // Use the file-backed index, seek across cluster cues and cross-check the packed output path.
@@ -263,4 +264,47 @@ const InterReference: [8] [3] u32 = [
             checkPicture(&reader, &picture, rank, Crcs[index][rank])
         }
     }
+}
+
+// The two undisplayed ALTREF packets advance prediction and leave gaps in the display times.
+#test
+{
+    const Crcs: [8] [3] u32 = [
+        [0x556FA88D, 0xF1624578, 0xEC1C5D69], [0xD0850DCA, 0x47128D3F, 0x9F6AF2CB],
+        [0xF5FCE38A, 0xB18A2160, 0x543BC7CC], [0xBC96FB0A, 0xDA6821D1, 0x5D8A376C],
+        [0x1E8AFF50, 0xDB4F851E, 0xE6F3C86A], [0x4DAAF9D6, 0x34F00281, 0x988995E4],
+        [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
+    const Times = [0.0, 0.04, 0.12, 0.16, 0.20, 0.24, 0.32, 0.36]
+    let path  = videoFixturePath("vp8-hidden.webm")
+    let bytes = expect File.readAllBytes(path)
+    var memory = expect Reader.openMemory("hidden.webm", bytes.toSlice(), pictureOnly: true)
+    Swag.require(memory.frameCount() == Crcs.count)
+    Swag.require(Math.isEqualEpsilon(memory.durationInSeconds(), 0.4, 0.000001))
+    Swag.require(memory.frameAtTime(0.35) == 6)
+    var picture: PlanarFrame
+    for rank in Crcs.count
+    {
+        checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    var reader = expect Reader.open(path)
+    for rank in [7_u64, 1, 6, 3, 0, 2, 5, 4, 7]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    var tries = 0
+    while reader.audioTrackCount() == 0 and tries < 1000
+    {
+        Threading.Thread.sleep(1_ms)
+        tries += 1
+    }
+
+    Swag.require(reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
+    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200)
+    Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
+    Swag.require(reader.frameCount() == Crcs.count)
+    Swag.require(reader.frameAtTime(0.10) == 1 and reader.frameAtTime(0.35) == 6)
 }

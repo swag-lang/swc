@@ -211,11 +211,23 @@ func fillLetters(output: [..] u8)
     var limited: Swag.Error
     discard catch Zstd.decompressInto(output.toSlice()[1 until input.count], packed.toSlice()) as limited
     Swag.require(limited.value() is Errors.UnsupportedFormatError)
+    var ownedLimit: Swag.Error
+    discard catch Zstd.decompress(packed.toSlice(), input.count - 1) as ownedLimit
+    Swag.require(ownedLimit.value() is Errors.UnsupportedFormatError)
+
+    // The advertised 8 MiB cannot come from a one-byte run-length block.
+    const OversizedFrame: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0x80, 0x38, 0, 0, 0x80, 0, 11, 0, 0, 0x37]
+    var oversized: Swag.Error
+    discard catch Zstd.decompress(OversizedFrame, 32 * ChunkBytes) as oversized
+    Swag.require(oversized.value() is Errors.InvalidFormatError)
 
     packed[packed.count - 1] ^= 1
     var corrupt: Swag.Error
     discard catch Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice()) as corrupt
     Swag.require(corrupt.value() is Errors.InvalidFormatError)
+    var ownedCorrupt: Swag.Error
+    discard catch Zstd.decompress(packed.toSlice(), input.count) as ownedCorrupt
+    Swag.require(ownedCorrupt.value() is Errors.InvalidFormatError)
     Swag.require(output[0] == 0xA5 and output[output.count - 1] == 0x5A)
     packed[packed.count - 1] ^= 1
 
@@ -241,6 +253,8 @@ func fillLetters(output: [..] u8)
     {
         let fallback = Zstd.compressParallel(bytes, .Balanced)
         Swag.require(Slice.equals(fallback.toSlice(), serial.toSlice()))
+        let owned = expect Zstd.decompress(packed.toSlice(), output.count)
+        Swag.require(Slice.equals(owned.toSlice(), output.toSlice()))
     }
 }
 
@@ -265,4 +279,94 @@ func fillLetters(output: [..] u8)
     var decoder: Zstd.LiteralDecoder
     let section = expect decoder.decode(encoded.toSlice(), input.count)
     Swag.require(section.consumed == encoded.count and Slice.equals(section.literals, input.toSlice()))
+}
+
+#test
+{
+    // Compare grouped writes with the same bits written in pieces at every starting width.
+    for prefixBits in 32
+    {
+        let prefix  = cast(u32, prefixBits)
+        let initial = 0x7DF3C9C5_u32 & ((1_u32 << prefix) - 1)
+        for groupBits in 57
+        {
+            let count = cast(u32, groupBits)
+            let value = 0x00F9F37DA4E6C7A5_u64 & ((1_u64 << count) - 1)
+            var split, grouped: Zstd.ReverseWriter
+            var first, second: Array!{u8}
+            split.write(&first, initial, prefix)
+            split.write(&first, cast #wrap (u32, value), Math.min(count, 32_u32))
+            if count > 32
+            {
+                split.write(&first, cast(u32, value >> 32), count - 32)
+            }
+            split.finish(&first)
+
+            grouped.write(&second, initial, prefix)
+            grouped.writeWide(&second, value, count)
+            grouped.finish(&second)
+            Swag.require(Slice.equals(first.toSlice(), second.toSlice()))
+        }
+    }
+}
+
+#test
+{
+    var table: Zstd.HuffmanTable
+    discard expect table.read([129_u8, 0x21])
+
+    // The four streams contain 33, 33, 33, and 30 one-bit codes.
+    var streams: Array!{u8}
+    streams.add([5_u8, 0, 5, 0, 5, 0])
+    for 3
+    {
+        streams.add([255_u8, 255, 255, 255, 3])
+    }
+    streams.add([255_u8, 255, 255, 127])
+    var output: [129] u8
+    Memory.set(&output[0], 255, output.count)
+    expect table.decodeFour(output, streams.toSlice())
+    for symbol in output
+    {
+        Swag.require(symbol == 0)
+    }
+
+    // Move the final stream's end marker back one bit while retaining its size.
+    streams[streams.count - 1] >>= 1
+    var truncated: Swag.Error
+    catch table.decodeFour(output, streams.toSlice()) as truncated
+    Swag.require(truncated.value() is Errors.InvalidFormatError)
+}
+
+#test
+{
+    const BlockBytes = 128_u64 * 1024
+    var data: Array!{u8}
+    data.resize(2 * BlockBytes)
+
+    var random = 117_u32
+    for index in BlockBytes
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    // The short distance-four match is considered and the first block is stored.
+    Memory.copy(data.storage() + 4, data.storage(), 4)
+    const Pattern: [4] u8 = ['W', 'X', 'Y', 'Z']
+    for index in BlockBytes until data.count
+    {
+        data[index] = Pattern[index & 3]
+    }
+
+    const FrameHeaderBytes = 10
+    const BlockHeaderBytes = 3
+    let packed = Zstd.compress(data.toSlice(), .Compact)
+    Swag.require(((packed[FrameHeaderBytes] >> 1) & 3) == 0)
+    Swag.require(((packed[FrameHeaderBytes + BlockHeaderBytes + BlockBytes] >> 1) & 3) == 2)
+
+    let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }

@@ -315,7 +315,17 @@ ships; history lives in Git, not here.
   Choosing horizontal prediction for the 640 × 426 FileSamples photograph reduces the VP8L
   output from 458,084 to 430,276 bytes. Paired one-core encode time falls by 7.8% and decode
   time falls from 4.95 to 4.66 ms, with identical pixels. Libwebp 1.6 preset 0 writes 392,988
-  bytes in about 10 ms in the same benchmark harness.
+  bytes in about 10 ms in the same benchmark harness. Native Gray8 and
+  GrayAlpha8 inputs avoid caller expansion to RGB or RGBA. A large Gray8
+  photo drops from 61.32 to 48.29 ms and from 5,424,318 to 3,252,404 bytes,
+  with exact pixels. Libwebp takes 402.39 ms and writes 3,992,824 bytes.
+  A large GrayAlpha8 photo writes 32.7% fewer bytes at comparable encode time.
+  Fusing grayscale preparation with prediction lowers the large Gray8 encode
+  from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
+  34.46 ms process CPU. The output bytes match before and after the fusion.
+  A shorter writer path for grayscale runs saves another 7.7% CPU time on
+  the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
+  encoded bytes.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
@@ -437,6 +447,14 @@ ships; history lives in Git, not here.
   5.21 and 6.00 ms at the interpolated reference settings. Swag packets are 6.0%
   and 13.2% larger than FFmpeg and about 1.3% smaller than turbo.
   The one-core measurements include RGB conversion and writing packets.
+- Evidence: a dedicated loader for complete 4:2:2 coding units reduces CPU and wall
+  time by 6.8% and 6.9% on 1080p Q80 BGRA and by 6.6% and 6.7% on a 640×360
+  Q80 desktop clip in a 21-pair confirmation. The matched 650×370 partial-block and
+  4:4:4 controls fall within the variation of runs of the same baseline. The 960
+  regression packets remain identical, including all 4:4:4 controls and the odd-edge
+  samples in all four packed layouts.
+  At 46.63 dB RGB PSNR on one core, the new 4:2:2 path measures 8.55 ms CPU per
+  picture versus 8.42 ms for libjpeg-turbo 3.2.1, with 7.4% fewer bytes.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.
@@ -477,7 +495,13 @@ ships; history lives in Git, not here.
   the square photo, and 2.63 to 2.46 ms on odd-width RGBA noise. Libwebp takes 29.63,
   21.80 and 2.36 ms respectively. Fifteen decoded fixtures match libwebp and the
   previous decoder. The 2,600-group fixture adds 516 KiB of median peak RSS. The
-  two large photos and RGBA noise also improve through ImageReader.
+  two large photos and RGBA noise also improve through ImageReader. The green
+  secondary table can consume the primary prefix and matched suffix together.
+  Five photos and alpha images improve by 3.1–4.8% with exact pixels and the
+  2,600-group fixture uses the same median resident memory. Building canonical
+  Huffman trees by code length lowers the 64, 1,024 and 2,600-group fixtures
+  from 3.03, 49.19 and 117.53 ms to 1.73, 26.47 and 61.92 ms with exact
+  output. Libwebp 1.6 takes 53.00 ms at 2,600 groups.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

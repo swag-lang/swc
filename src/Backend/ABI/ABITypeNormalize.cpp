@@ -53,6 +53,14 @@ ABITypeNormalize::NormalizedType ABITypeNormalize::normalize(TaskContext& ctx, c
     if (ty.isTypedVariadic())
         return makeNormalizedType(false, false, false, 64);
 
+    // The native Swag convention transfers wide vectors through value storage.
+    // The 128-bit register convention still applies to narrow vectors.
+    if (ty.isSimd() && ty.sizeOf(ctx) == 32)
+    {
+        const bool needsCopy = usage == Usage::Argument && conv.structArgPassing.passByReferenceNeedsCopy;
+        return makeIndirectStructType(32, ty.alignOf(ctx), needsCopy);
+    }
+
     if (conv.isSystemVAMD64)
     {
         // Array parameters retain the language's borrowed-storage contract. Embedded

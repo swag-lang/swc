@@ -1,5 +1,5 @@
 //! GIMP XCF layers and visible raster projection.
-//! Supports 8-bit RGB, grayscale and indexed images, layer offsets, opacity and masks.
+//! Supports integer and floating-point RGB and grayscale, indexed images, layer offsets and masks.
 #global namespace Xcf
 
 using Swag, Core, Core.Errors
@@ -19,15 +19,25 @@ internal struct Input
     at:    u64
 }
 
+internal enum SampleEncoding: u32
+{
+    Unsigned
+    Half
+    Float
+}
+
 internal struct Layout
 {
-    width, height: s32
-    compression:   Compression = .Raw
-    linearSamples: bool
-    offsetBytes:   u64
-    layerTable:    u64
-    colors:        u32
-    palette:       [256] [3] u8
+    width, height:  s32
+    compression:    Compression    = .Raw
+    linearSamples:  bool
+    sampleBytes:    u64            = 1
+    sampleEncoding: SampleEncoding = .Unsigned
+    offsetBytes:    u64
+    hasEffectList:  bool
+    layerTable:     u64
+    colors:         u32
+    palette:        [256] [3] u8
 }
 
 internal struct Layer
@@ -37,12 +47,14 @@ internal struct Layer
     kind:          u32
     mode:          u32
     compSpace:     s32
+    blendSpace:    s32
     compMode:      s32
     opacity:       f32  = 1
     visible:       bool = true
     applyMask:     bool = true
     showMask:      bool
     hasFloatAlpha: bool
+    hasEffects:    bool
     unsupported:   bool
     group:         bool
     itemPath:      const [..] u8?
@@ -160,36 +172,75 @@ private func readVersion(header: const [..] u8)->u32 fail
     return result
 }
 
-private impl Layout
+internal impl Layout
 {
+    mtd const outputFormat()->PixelFormat
+    {
+        if .sampleBytes == 1
+        {
+            return .RGBA8
+        }
+
+        return .sampleBytes == 2 and .sampleEncoding == .Unsigned ? .RGBA16 : .RGBAF32
+    }
+
     func read(bytes: const [..] u8)->Layout fail
     {
         var input: Input = {bytes: bytes}
         let header       = Swag.makeSlice(try input.take(26), 26)
         let version      = try readVersion(header)
-        if version > 13 or read32(header.buffer + 22) > 2
+        if version > 23 or read32(header.buffer + 22) > 2
         {
             fail UnsupportedFormatError{"unsupported XCF version or base color model"}
         }
 
         var result: Layout
-        result.width  = try dimension(read32(header.buffer + 14))
-        result.height = try dimension(read32(header.buffer + 18))
-        if result.width > Swag.S32.Max / 4
-        {
-            fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
-        }
-
-        result.offsetBytes = version >= 11 ? 8 : 4
+        result.width         = try dimension(read32(header.buffer + 14))
+        result.height        = try dimension(read32(header.buffer + 18))
+        result.offsetBytes   = version >= 11 ? 8 : 4
+        result.hasEffectList = version >= 20
         if version >= 4
         {
             let precision = try input.word()
-            if version == 4 ? precision != 0 : (precision != 100 and precision != 150)
+            if version == 4 ? precision != 0 : (precision != 100 and precision != 150 and precision != 175)
             {
-                fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                if version < 12 or read32(header.buffer + 22) == 2
+                {
+                    fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                }
+
+                switch precision
+                {
+                case 200, 250, 275:
+                    result.sampleBytes = 2
+
+                case 300, 350, 375:
+                    result.sampleBytes = 4
+
+                case 500, 550, 575:
+                    result.sampleBytes    = 2
+                    result.sampleEncoding = .Half
+
+                case 600, 650, 675:
+                    result.sampleBytes    = 4
+                    result.sampleEncoding = .Float
+
+                default:
+                    fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                }
             }
 
-            result.linearSamples = precision == 100
+            result.linearSamples = precision == 100 or
+                                   precision == 200 or
+                                   precision == 300 or
+                                   precision == 500 or
+                                   precision == 600
+        }
+
+        let outputBytes = cast(u64, result.outputFormat().bitsPerPixel()) / 8
+        if cast(u64, result.width) > Swag.S32.Max / outputBytes
+        {
+            fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
         }
 
         while true
@@ -230,7 +281,7 @@ private impl Layout
 
 private impl Layer
 {
-    func read(bytes: const [..] u8, offset, offsetBytes: u64)->Layer fail
+    func read(bytes: const [..] u8, offset: u64, layout: const *Layout)->Layer fail
     {
         var input:  Input = {bytes, offset}
         var result: Layer
@@ -303,11 +354,19 @@ private impl Layer
 
             case 36:
                 result.compSpace = cast #bit(s32, try propertyWord(property.data))
+
+            case 37:
+                result.blendSpace = cast #bit(s32, try propertyWord(property.data))
             }
         }
 
-        result.hierarchy = try input.offset(offsetBytes)
-        result.mask      = try input.offset(offsetBytes)
+        result.hierarchy = try input.offset(layout.offsetBytes)
+        result.mask      = try input.offset(layout.offsetBytes)
+        if layout.hasEffectList
+        {
+            result.hasEffects = (try input.offset(layout.offsetBytes)) != 0
+        }
+
         return result
     }
 }
@@ -371,10 +430,10 @@ internal impl IImageDecoder for Decoder
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {
         let layout = try Layout.read(buffer)
-        try options.checkImage(layout.width, layout.height, .RGBA8)
+        try options.checkImage(layout.width, layout.height, layout.outputFormat())
         if not options.decodePixels
         {
-            return Image.describe(layout.width, layout.height, .RGBA8)
+            return Image.describe(layout.width, layout.height, layout.outputFormat())
         }
 
         var directory: Input = {buffer, layout.layerTable}
@@ -388,7 +447,7 @@ internal impl IImageDecoder for Decoder
             }
 
             try options.checkFrameCount(layers.count + 1)
-            let layer = try Layer.read(buffer, offset, layout.offsetBytes)
+            let layer = try Layer.read(buffer, offset, &layout)
             if layer.unsupported
             {
                 fail UnsupportedFormatError{"XCF floating selections are unsupported"}

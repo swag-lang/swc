@@ -2119,7 +2119,7 @@ namespace
             return false;
 
         const std::span<const std::byte> bytes = patternCst.getArray();
-        if (bytes.size() != 16)
+        if (bytes.size() != laneCount * laneBytes || laneCount > outIndices.size())
             return false;
 
         for (uint32_t lane = 0; lane < laneCount; ++lane)
@@ -2222,6 +2222,7 @@ namespace
         const bool      floatLanes  = laneType.isFloat();
         const bool      signedLanes = laneType.isIntSigned();
         const uint32_t  laneCount   = firstType.payloadSimdLaneCount();
+        const auto vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(firstType.sizeOf(codeGen.ctx())));
 
         MicroBuilder& builder = codeGen.builder();
         const auto    loadArg = [&](size_t index) {
@@ -2261,7 +2262,19 @@ namespace
                         break;
                 }
 
-                const MicroReg      reducedReg    = CodeGenVectorHelpers::emitLaneReduction(codeGen, loadArg(0), laneType, kind);
+                MicroReg inputReg = loadArg(0);
+                if (vectorBits == MicroOpBits::B256)
+                {
+                    SWC_ASSERT(kind == CodeGenVectorHelpers::LaneReduceKind::Add && (laneBits == 32 || laneBits == 64));
+                    const auto swapped = codeGen.nextVirtualFloatRegister();
+                    const auto paired  = codeGen.nextVirtualFloatRegister();
+                    const auto add     = laneBits == 32 ? MicroOp::VecAdd32 : MicroOp::VecAdd64;
+                    builder.emitOpTernaryRegRegRegImm(swapped, inputReg, inputReg, 1, MicroOp::VecPermute128, vectorBits);
+                    builder.emitOpBinaryRegRegReg(paired, inputReg, swapped, add, MicroOpBits::B128);
+                    inputReg = paired;
+                }
+
+                const MicroReg      reducedReg    = CodeGenVectorHelpers::emitLaneReduction(codeGen, inputReg, laneType, kind);
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
                 resultPayload.reg                 = CodeGenVectorHelpers::emitExtractLaneZero(codeGen, reducedReg, laneType);
                 outHandled                        = true;
@@ -2349,13 +2362,13 @@ namespace
                 {
                     const ConstantValue& countCst = *countView.cst();
                     const uint32_t       count    = static_cast<uint32_t>(countCst.getIntLike().as64());
-                    resultPayload.reg             = CodeGenVectorHelpers::emitRotateImm(codeGen, valueReg, laneType, count, rotateLeft);
+                    resultPayload.reg             = CodeGenVectorHelpers::emitRotateImm(codeGen, valueReg, laneType, count, rotateLeft, vectorBits);
                 }
                 else
                 {
                     MicroReg countReg;
                     materializeIntrinsicNumericOperand(countReg, codeGen, codeGen.payload(children[1]), countView.typeRef(), codeGen.typeMgr().typeU32());
-                    resultPayload.reg = CodeGenVectorHelpers::emitRotateVar(codeGen, valueReg, laneType, countReg, rotateLeft);
+                    resultPayload.reg = CodeGenVectorHelpers::emitRotateVar(codeGen, valueReg, laneType, countReg, rotateLeft, vectorBits);
                 }
 
                 outHandled = true;
@@ -2402,6 +2415,99 @@ namespace
 
                 std::array<uint8_t, 16> laneIndices{};
                 const bool              constantPattern = tryConstantLaneIndices(codeGen, children[patternArg], laneBits / 8, laneCount, indexMask, laneIndices);
+
+                if (vectorBits == MicroOpBits::B256 && twoSource)
+                {
+                    SWC_ASSERT(laneBits == 32 && laneCount == 8);
+                    auto& result = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+                    result.reg = codeGen.nextVirtualFloatRegister();
+                    if (constantPattern)
+                    {
+                        struct UnpackPattern
+                        {
+                            std::array<uint8_t, 8> indices;
+                            MicroOp operation;
+                        };
+                        constexpr UnpackPattern patterns[]{
+                            {{0, 8, 1, 9, 4, 12, 5, 13}, MicroOp::VecUnpackLo32},
+                            {{2, 10, 3, 11, 6, 14, 7, 15}, MicroOp::VecUnpackHi32},
+                            {{0, 1, 8, 9, 4, 5, 12, 13}, MicroOp::VecUnpackLo64},
+                            {{2, 3, 10, 11, 6, 7, 14, 15}, MicroOp::VecUnpackHi64},
+                        };
+                        for (const auto& pattern : patterns)
+                        {
+                            if (std::equal(pattern.indices.begin(), pattern.indices.end(), laneIndices.begin()))
+                            {
+                                builder.emitOpBinaryRegRegReg(result.reg, firstReg, secondReg, pattern.operation, vectorBits);
+                                outHandled = true;
+                                return Result::Continue;
+                            }
+                        }
+
+                        bool wholeHalves = true;
+                        for (uint32_t half : {0u, 4u})
+                        {
+                            for (uint32_t lane = 0; lane < 4; ++lane)
+                                wholeHalves &= laneIndices[half + lane] == (laneIndices[half] & 12u) + lane;
+                        }
+                        if (wholeHalves)
+                        {
+                            const auto control = static_cast<uint8_t>((laneIndices[0] >> 2) | ((laneIndices[4] >> 2) << 4));
+                            builder.emitOpTernaryRegRegRegImm(result.reg, firstReg, secondReg, control, MicroOp::VecPermute128, vectorBits);
+                            outHandled = true;
+                            return Result::Continue;
+                        }
+                    }
+
+                    const MicroReg index = loadArg(patternArg);
+                    const MicroReg first = codeGen.nextVirtualFloatRegister();
+                    const MicroReg second = codeGen.nextVirtualFloatRegister();
+                    builder.emitOpBinaryRegRegReg(first, index, firstReg, MicroOp::VecPermD32, vectorBits);
+                    builder.emitOpBinaryRegRegReg(second, index, secondReg, MicroOp::VecPermD32, vectorBits);
+                    if (constantPattern)
+                    {
+                        uint8_t laneMask = 0;
+                        for (uint32_t lane = 0; lane < 8; ++lane)
+                            laneMask |= static_cast<uint8_t>((laneIndices[lane] >> 3) << lane);
+                        builder.emitOpTernaryRegRegRegImm(result.reg, first, second, laneMask, MicroOp::VecBlend32, vectorBits);
+                    }
+                    else
+                    {
+                        constexpr std::array<uint32_t, 8> SourceBits{8, 8, 8, 8, 8, 8, 8, 8};
+                        const auto sourceBits = CodeGenVectorHelpers::loadVectorConstant(codeGen, resultTypeRef, std::as_bytes(std::span{SourceBits}));
+                        const auto selected = codeGen.nextVirtualFloatRegister();
+                        const auto mask = codeGen.nextVirtualFloatRegister();
+                        const auto lower = codeGen.nextVirtualFloatRegister();
+                        const auto upper = codeGen.nextVirtualFloatRegister();
+                        builder.emitOpBinaryRegRegReg(selected, sourceBits, index, MicroOp::VecAnd, vectorBits);
+                        builder.emitOpBinaryRegRegReg(mask, sourceBits, selected, MicroOp::VecCmpEq32, vectorBits);
+                        builder.emitOpBinaryRegRegReg(lower, mask, first, MicroOp::VecAndNot, vectorBits);
+                        builder.emitOpBinaryRegRegReg(upper, mask, second, MicroOp::VecAnd, vectorBits);
+                        builder.emitOpBinaryRegRegReg(result.reg, lower, upper, MicroOp::VecOr, vectorBits);
+                    }
+                    outHandled = true;
+                    return Result::Continue;
+                }
+
+                if (vectorBits == MicroOpBits::B256)
+                {
+                    SWC_ASSERT(laneBits == 32 && laneCount == 8);
+                    auto& result = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+                    result.reg = codeGen.nextVirtualFloatRegister();
+                    uint8_t control = 0;
+                    bool same128 = constantPattern;
+                    for (uint32_t lane = 0; lane < 4; ++lane)
+                    {
+                        same128 &= laneIndices[lane] < 4 && laneIndices[lane + 4] == laneIndices[lane] + 4;
+                        control |= static_cast<uint8_t>(laneIndices[lane] << (lane * 2));
+                    }
+                    if (same128)
+                        builder.emitVecShuffleRegRegImm(result.reg, firstReg, control, vectorBits);
+                    else
+                        builder.emitOpBinaryRegRegReg(result.reg, loadArg(patternArg), firstReg, MicroOp::VecPermD32, vectorBits);
+                    outHandled = true;
+                    return Result::Continue;
+                }
 
                 MicroReg patternReg = MicroReg::invalid();
                 if (!constantPattern)
@@ -2525,6 +2631,9 @@ namespace
 
             case TokenId::IntrinsicVecSad:
             {
+                if (!signedLanes)
+                    break;
+
                 const MicroReg      leftReg       = loadArg(0);
                 const MicroReg      rightReg      = loadArg(1);
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
@@ -2656,6 +2765,9 @@ namespace
             case TokenId::IntrinsicVecAvgR:
                 op = laneBits == 8 ? MicroOp::VecAvgU8 : MicroOp::VecAvgU16;
                 break;
+            case TokenId::IntrinsicVecSad:
+                op = MicroOp::VecSadU8;
+                break;
             case TokenId::IntrinsicVecMadd:
                 op = MicroOp::VecMaddS16;
                 break;
@@ -2775,7 +2887,7 @@ namespace
             return Result::Continue;
         }
 
-        builder.emitOpBinaryRegRegReg(resultPayload.reg, loadArg(0), loadArg(1), op, MicroOpBits::B128);
+        builder.emitOpBinaryRegRegReg(resultPayload.reg, loadArg(0), loadArg(1), op, vectorBits);
         outHandled = true;
         return Result::Continue;
     }

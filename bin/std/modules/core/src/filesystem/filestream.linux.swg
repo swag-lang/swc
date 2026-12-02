@@ -91,33 +91,20 @@ internal impl FileStream
 
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {
-        let bytes = cast([*] u8, buffer)
-        var total = 0_u32
-
-        // Linux caps each read below 2 GiB and may return a partial read on interruption.
-        // The common stream layer treats a short chunk as EOF, so fill it here when possible.
-        while total < length
+        for
         {
-            let count = Linux.read(nativeFileDescriptor(.handle), bytes + total, length - total)
-            if count > 0
+            let count = Linux.read(nativeFileDescriptor(.handle), buffer, length)
+            if count >= 0
             {
-                total += cast(u32, count)
+                return cast(u32, count)
             }
-            else if count == 0
+
+            let error = Linux.errno()
+            if error != Linux.EINTR
             {
-                break
-            }
-            else
-            {
-                let error = Linux.errno()
-                if error != Linux.EINTR
-                {
-                    try Errors.failLinuxError(error, .name)
-                }
+                try Errors.failLinuxError(error, .name)
             }
         }
-
-        return total
     }
 
     mtd writeNative(buffer: const *void, length: u32)->u32 fail
@@ -239,11 +226,19 @@ internal impl FileStream
         }
     }
 
-    mtd closeNative()
+    mtd closeNative(handle: FileHandle)->bool
     {
         // Linux releases the descriptor even when close reports EINTR. Retrying could close
         // an unrelated descriptor another thread has just acquired under the reused number.
-        discard Linux.close(nativeFileDescriptor(.handle))
+        return Linux.close(nativeFileDescriptor(handle)) == 0
+    }
+
+    mtd closeCheckedNative(handle: FileHandle) fail
+    {
+        if not .closeNative(handle)
+        {
+            try Errors.failLinuxError(Linux.errno(), .name)
+        }
     }
 
     mtd sizeNative()->u64 fail

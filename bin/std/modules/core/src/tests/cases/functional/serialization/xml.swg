@@ -34,7 +34,17 @@ struct XmlPairSequencePayload
     pairs: Array!{XmlPair}
 }
 
+struct XmlSparsePayload
+{
+    leading:  u32
+    first:    u32
+    between:  String
+    second:   s64
+    trailing: u64
+}
+
 const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</root>"
 
 // XML writes fields in declaration order, escapes text, and round-trips its supported values.
 #test
@@ -103,6 +113,69 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
                      decoded.word == payload.word)
         Swag.require(decoded.wide == payload.wide and decoded.limit == payload.limit)
     }
+}
+
+// Wide integer arrays keep their exact decimal bytes across staging and output boundaries.
+#test
+{
+    const Repetitions  = 32_u64
+    const SignedValues = [Swag.S64.Min, 0_s64, Swag.S64.Max, -10_s64]
+    const FixedValues  = [Swag.U64.Max, 0_u64, 9223372036854775808_u64, 7_u64]
+    const SignedTokens = "-9223372036854775808 0 9223372036854775807 -10"
+    const FixedTokens  = "18446744073709551615 0 9223372036854775808 7"
+    #assert(SignedTokens.count * Repetitions > 1024 and FixedTokens.count * Repetitions > 1024)
+
+    struct IntegerArrays
+    {
+        values: Array!{s64}
+        fixed:  [Repetitions * FixedValues.count] u64
+        tail:   u32
+    }
+
+    func appendTokenGroups(output: *String, tokens: string, count: u64)
+    {
+        for index in count
+        {
+            if index
+            {
+                output.append(" ")
+            }
+
+            output.append(tokens)
+        }
+    }
+
+    var payload: IntegerArrays
+    for Repetitions
+    {
+        payload.values.add(SignedValues)
+    }
+
+    for &value, index in payload.fixed
+    {
+        value[] = FixedValues[index % FixedValues.count]
+    }
+
+    payload.tail = 71
+
+    var expected: String = "<root><values>"
+    appendTokenGroups(&expected, SignedTokens, Repetitions)
+    expected.append("</values><fixed>")
+    appendTokenGroups(&expected, FixedTokens, Repetitions)
+    expected.append("</fixed><tail>71</tail></root>")
+
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    output.setBucketSize(11)
+    expect encoder.writeAll(&output, payload)
+    let wire = output.toString()
+    Swag.require(wire == expected)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{IntegerArrays}(wire.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.values.toSlice(), payload.values.toSlice()))
+    Swag.require(Slice.equals(decoded.fixed, payload.fixed) and decoded.tail == 71)
 }
 
 // XML writes floating-point values with an invariant decimal separator.
@@ -306,6 +379,27 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     Swag.require(record.values.isEmpty() and record.tail == 37)
 }
 
+// A decimal prefix and historically accepted tokens share the same sequence.
+#test
+{
+    struct MixedIntegers
+    {
+        signed:   Array!{s64}
+        unsigned: Array!{u64}
+        tail:     u32
+    }
+
+    const Input    = "<root><signed> \t-12\t-0\n19\r-13 +7\r\n0008\t91 </signed><unsigned>\n0\t42\r18446744073709551615 0xff\r\n0b11\t19 </unsigned><tail>71</tail></root>"
+    const Signed   = [-12_s64, 0, 19, -13, 7, 8, 91]
+    const Unsigned = [0_u64, 42, Swag.U64.Max, 255, 3, 19]
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{MixedIntegers}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.signed.toSlice(), Signed))
+    Swag.require(Slice.equals(decoded.unsigned.toSlice(), Unsigned))
+    Swag.require(decoded.tail == 71)
+}
+
 // Unsupported dynamic sequences fail explicitly instead of returning incomplete XML.
 #test
 {
@@ -317,6 +411,60 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     var error:   Swag.Error
     discard catch encoder.writeAll(&output, value) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
+}
+
+// Missing fields in a permissive direct read keep their destination values.
+#test
+{
+    var payload = XmlSparsePayload{leading: 13, first: 17, between: "retained", second: -23, trailing: 29}
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start(XmlSparseInput)
+    expect decoder.readTypedContent(&payload, XmlSparsePayload)
+    expect decoder.end()
+    Swag.require(payload.leading == 13 and payload.between == "retained" and payload.trailing == 29)
+    Swag.require(payload.first == 31 and payload.second == -47)
+
+    const UnknownElement = "<root><first>31</first><second>-47</second><unexpected>89</unexpected></root>"
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(&decoder, UnknownElement) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+}
+
+// The same missing fields fail in strict mode.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(&decoder, XmlSparseInput) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+}
+
+// Permissive recovery discards malformed field payloads with matching tags.
+#test
+{
+    struct Record
+    {
+        number: s32
+        text:   String
+        tail:   u32
+    }
+
+    const Input = "<root><number>7rest<inner>discard</inner></number><text>left&unknown;right</text><tail>37</tail></root>"
+    var payload = Record{number: 42, text: "retained", tail: 97}
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start(Input)
+    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.end()
+    Swag.require(payload.number == 0)
+    Swag.require(payload.text.isEmpty())
+    Swag.require(payload.tail == 37)
+
+    const Unbalanced = "<root><number>7rest<inner>discard</other></number><text>valid</text><tail>37</tail></root>"
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Record, Serialization.Read.Xml}(&decoder, Unbalanced) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
 // Fields are elements in declaration order, a sequence holds blank-separated values, and text
@@ -504,6 +652,8 @@ func(T) xmlRejectsOverflow(input: string)->bool
 #test
 {
     xmlAssertNative(" 1.5<", 1.5_f32)
+    xmlAssertNative(" 1.000000059604644775390626<", cast #bit (f32, 0x3F800001_u32))
+    xmlAssertNative(" 7.00649232162408536e-46<", cast #bit (f32, 1_u32))
     xmlAssertNative(" -2.5<", -2.5_f64)
     xmlAssertNative(" -7<", -7_s8)
     xmlAssertNative(" -700<", -700_s16)

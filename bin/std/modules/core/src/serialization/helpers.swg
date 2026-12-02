@@ -167,6 +167,142 @@ internal func appendDecimal(output: *ConcatBuffer, value: s64)
     appendDecimal(output, decimalMagnitude(value), value < 0)
 }
 
+private func(T) writeDecimalValue(end: [*] u8, value: T)->[*] u8
+{
+    #static if T == s8 or T == s16 or T == s32 or T == s64
+    {
+        let signed = cast(s64, value)
+        return writeDecimal(end, decimalMagnitude(signed), signed < 0)
+    }
+    else
+    {
+        return writeDecimal(end, cast(u64, value), false)
+    }
+}
+
+// Appends a sequence of decimal integers with one delimiter between values.
+internal func(T) appendDecimalSequence(output: *ConcatBuffer, data: const [*] T, count: u64, delimiter: u8)
+{
+    var block:  [1024] u8
+    var digits: [20] u8
+    let end    = cast([*] u8, &digits[0]) + digits.count
+    var length = 0_u64
+    for index in count
+    {
+        if block.count - length < digits.count + 1
+        {
+            output.addBytes(block[until length], contiguous: false)
+            length = 0
+        }
+
+        if index
+        {
+            block[length] = delimiter
+            length        += 1
+        }
+
+        let start = writeDecimalValue(end, data[index])
+        let size  = cast(u64, end - start)
+        Memory.copy(&block[length], start, size)
+        length += size
+    }
+
+    if length
+    {
+        output.addBytes(block[until length], contiguous: false)
+    }
+}
+
+#[Swag.Inline]
+internal func isAsciiBlank(value: u8)->bool => value == ' ' or value == '\t' or value == '\n' or value == '\r'
+
+#[Swag.Inline]
+internal func skipAsciiBlanks(start, end: const [*] u8)->const [*] u8
+{
+    var blankEnd = start
+    while blankEnd < end
+    {
+        let blank = blankEnd[]
+        if blank != ' ' and blank != '\t' and blank != '\n' and blank != '\r'
+        {
+            break
+        }
+
+        blankEnd += 1
+    }
+
+    return assume cast(const [*] u8, blankEnd)
+}
+
+internal struct DecimalIntegerSpan
+{
+    end:      const [*] u8?
+    value:    u64
+    negative: bool
+}
+
+// Scans a bounded decimal integer with an optional minus and no leading zeros.
+#[Swag.Inline]
+internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
+{
+    var decimalEnd = start
+    let hasMinus   = decimalEnd < end and decimalEnd[] == '-'
+    if hasMinus
+    {
+        if not negativeMax
+        {
+            return {}
+        }
+
+        decimalEnd += 1
+    }
+
+    if decimalEnd == end or not Latin1.isDigit(decimalEnd[])
+    {
+        return {}
+    }
+
+    let firstDigit = decimalEnd[]
+    var magnitude  = cast(u64, firstDigit - '0'_u8)
+    decimalEnd += 1
+    if firstDigit != '0'
+    {
+        let maximum  = hasMinus ? negativeMax : positiveMax
+        let quotient = maximum / 10
+        let residual = maximum - quotient * 10
+        while decimalEnd < end and Latin1.isDigit(decimalEnd[])
+        {
+            let digit = cast(u64, decimalEnd[] - '0'_u8)
+            if magnitude > quotient or (magnitude == quotient and digit > residual)
+            {
+                return {}
+            }
+
+            magnitude  = magnitude * 10 + digit
+            decimalEnd += 1
+        }
+    }
+    else if decimalEnd < end and Latin1.isDigit(decimalEnd[])
+    {
+        return {}
+    }
+
+    if jsonSyntax and
+       decimalEnd < end and
+       (decimalEnd[] == '.' or decimalEnd[] == 'e' or decimalEnd[] == 'E')
+    {
+        return {}
+    }
+
+    return {end: decimalEnd, value: magnitude, negative: hasMinus}
+}
+
+#[Swag.Inline]
+internal func signedDecimalValue(magnitude: u64, negative: bool)->s64
+{
+    return negative and magnitude ? -cast(s64, magnitude - 1) - 1 : cast(s64, magnitude)
+}
+
 // Returns the encoded width of an unsigned LEB128 value.
 #[Swag.Inline]
 internal func leb128Length(value: u64)->u64 => value < 128 ? 1_u64 : (70 - Math.leadingZeros(value)) / 7

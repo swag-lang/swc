@@ -782,6 +782,11 @@ namespace
             case MicroOp::VecUnpackHi64: return {VEX_MAP_0F, 0x66, 0x6D};
 
             case MicroOp::VecPermB: return {VEX_MAP_0F38, 0x66, 0x00};
+            case MicroOp::VecPermD32: return {VEX_MAP_0F38, 0x66, 0x36};
+            case MicroOp::VecPermute128: return {VEX_MAP_0F3A, 0x66, 0x46};
+            case MicroOp::VecBlend32: return {VEX_MAP_0F3A, 0x66, 0x02};
+            case MicroOp::VecBroadcast32: return {VEX_MAP_0F38, 0x66, 0x58};
+            case MicroOp::VecBroadcast64: return {VEX_MAP_0F38, 0x66, 0x59};
             case MicroOp::VecBlendVB: return {VEX_MAP_0F3A, 0x66, 0x4C};
 
             case MicroOp::VecAddF32: return {VEX_MAP_0F, 0x00, 0x58};
@@ -1827,9 +1832,10 @@ void X64Encoder::encodeLoadRegReg(MicroReg regDst, MicroReg regSrc, MicroOpBits 
     if (regDst.isFloat() && regSrc.isFloat())
     {
         // Scalar register moves preserve the destination's other XMM lanes.
-        const uint8_t prefix = scalarFloatMovePrefix(opBits);
-        const X64Reg  merge  = opBits == MicroOpBits::B128 ? X64Reg::Rax : microRegToX64Reg(regDst);
-        emitVex(store_, prefix, VEX_MAP_0F, microRegToX64Reg(regDst), merge, microRegToX64Reg(regSrc));
+        const bool    wide = opBits == MicroOpBits::B256;
+        const uint8_t prefix = wide ? 0 : scalarFloatMovePrefix(opBits);
+        const X64Reg  merge  = opBits >= MicroOpBits::B128 ? X64Reg::Rax : microRegToX64Reg(regDst);
+        emitVex(store_, prefix, VEX_MAP_0F, microRegToX64Reg(regDst), merge, microRegToX64Reg(regSrc), false, false, wide);
         emitCpuOp(store_, 0x10);
         emitModRm(store_, regDst, regSrc);
     }
@@ -1916,6 +1922,9 @@ void X64Encoder::encodeLoadRegImmCompact(MicroReg reg, const ApInt& value, Micro
 
 void X64Encoder::encodeLoadRegMem(MicroReg reg, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
+    if (opBits == MicroOpBits::B256)
+        return encodeLoadVecRegMem(reg, memReg, memOffset, opBits);
+
     SWC_ASSERT(!memReg.isFloat());
     SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(memOffset));
 
@@ -2330,8 +2339,8 @@ namespace
             else if (floatCompare)
                 prefix = opBitsReg == MicroOpBits::B64 ? 0x66 : 0;
             else
-                prefix = opBitsReg == MicroOpBits::B128 || (opBitsReg == MicroOpBits::B64 && !mr) ? 0xF3 : 0x66;
-            emitVex(store, prefix, VEX_MAP_0F, regX64, floatArithmetic ? regX64 : X64Reg::Rax, baseX64, false, isExtendedReg(mulX64));
+                prefix = opBitsReg >= MicroOpBits::B128 || (opBitsReg == MicroOpBits::B64 && !mr) ? 0xF3 : 0x66;
+            emitVex(store, prefix, VEX_MAP_0F, regX64, floatArithmetic ? regX64 : X64Reg::Rax, baseX64, false, isExtendedReg(mulX64), opBitsReg == MicroOpBits::B256);
         }
         else
         {
@@ -2445,7 +2454,7 @@ namespace
                 }
                 else if (reg.isFloat())
                 {
-                    if (opBitsReg == MicroOpBits::B128)
+                    if (opBitsReg >= MicroOpBits::B128)
                         emitCpuOp(store, mr ? 0x7F : 0x6F); // vmovdqu
                     else if (opBitsReg == MicroOpBits::B64)
                         emitCpuOp(store, mr ? 0xD6 : 0x7E); // vmovq
@@ -2589,11 +2598,11 @@ void X64Encoder::encodeLoadRegTlsSlot(MicroReg regDst, MicroReg indexReg)
 
 void X64Encoder::encodeLoadVecRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
-    SWC_ASSERT(opBits == MicroOpBits::B128 && regDst.isFloat() && !memReg.isFloat());
+    SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && !memReg.isFloat());
     SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(memOffset));
-    emitVex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(memReg));
+    emitVex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(memReg), false, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, 0x6F);
-    emitModRm(store_, memOffset, regDst, memReg);
+    emitMemoryOperand(store_, memOffset, regDst, memReg);
 }
 
 // A packed unary operation reads eight bytes for widening, sixteen for the
@@ -2696,25 +2705,25 @@ void X64Encoder::encodeVecInsertHigh64Amc(MicroReg regDst, MicroReg regBase, Mic
 // Unaligned 128-bit packed store.
 void X64Encoder::encodeStoreVecMemReg(MicroReg memReg, uint64_t memOffset, MicroReg regSrc, MicroOpBits opBits)
 {
-    SWC_ASSERT(opBits == MicroOpBits::B128 && regSrc.isFloat() && !memReg.isFloat());
+    SWC_ASSERT(opBits >= MicroOpBits::B128 && regSrc.isFloat() && !memReg.isFloat());
     SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(memOffset));
-    emitVex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(regSrc), X64Reg::Rax, microRegToX64Reg(memReg));
+    emitVex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(regSrc), X64Reg::Rax, microRegToX64Reg(memReg), false, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, 0x7F);
-    emitModRm(store_, memOffset, regSrc, memReg);
+    emitMemoryOperand(store_, memOffset, regSrc, memReg);
 }
 
 // Four-lane 32-bit permutation.
 void X64Encoder::encodeVecShuffleRegRegImm(MicroReg regDst, MicroReg regSrc, uint64_t control, MicroOpBits opBits)
 {
-    SWC_ASSERT(opBits == MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
+    SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
     SWC_ASSERT(control <= 0xFF);
-    emitVex(store_, 0x66, VEX_MAP_0F, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc));
+    emitVex(store_, 0x66, VEX_MAP_0F, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, 0x70);
     emitModRm(store_, regDst, regSrc);
     emitValue(store_, control, MicroOpBits::B8);
 }
 
-void X64Encoder::encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second)
+void X64Encoder::encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun)
 {
     SWC_ASSERT(value.isInt() && factor.isInt() && addend.isInt());
     constexpr MicroReg ymm0 = MicroReg::floatReg(0);
@@ -2748,14 +2757,16 @@ void X64Encoder::encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg
     emitCpuOp(store_, 0x7F);
     emitMemoryOperand(store_, 0, ymm0, value);
 
-    // No upper halves are live outside this instruction. End the wide run
-    // before the next potential call or legacy SSE instruction.
-    store_.pushU8(0xC5);
-    store_.pushU8(0xF8);
-    store_.pushU8(0x77);
+    // A typed wide value can be live in an untouched register.
+    if (finishRun)
+    {
+        store_.pushU8(0xC5);
+        store_.pushU8(0xF8);
+        store_.pushU8(0x77);
+    }
 }
 
-void X64Encoder::encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second)
+void X64Encoder::encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun)
 {
     SWC_ASSERT(value.isInt() && factor.isInt() && addend.isInt());
     constexpr auto     length = EvexVectorLength::Zmm;
@@ -2789,9 +2800,13 @@ void X64Encoder::encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg
     emitEvex(store_, 0xF3, VEX_MAP_0F, X64Reg::Xmm0, X64Reg::Rax, microRegToX64Reg(value), length, true);
     emitCpuOp(store_, 0x7F);
     emitMemoryOperand(store_, 0, zmm0, value);
-    store_.pushU8(0xC5);
-    store_.pushU8(0xF8);
-    store_.pushU8(0x77);
+    // A typed wide value can be live in an untouched register.
+    if (finishRun)
+    {
+        store_.pushU8(0xC5);
+        store_.pushU8(0xF8);
+        store_.pushU8(0x77);
+    }
 }
 
 void X64Encoder::encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun)
@@ -2939,6 +2954,9 @@ void X64Encoder::encodeStoreZero32MemReg(MicroReg memReg, uint64_t memOffset, Mi
 
 void X64Encoder::encodeLoadMemReg(MicroReg memReg, uint64_t memOffset, MicroReg reg, MicroOpBits opBits)
 {
+    if (opBits == MicroOpBits::B256)
+        return encodeStoreVecMemReg(memReg, memOffset, reg, opBits);
+
     SWC_ASSERT(!memReg.isFloat());
     SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(memOffset));
 
@@ -3585,11 +3603,11 @@ void X64Encoder::encodeOpBinaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp 
     // the volatile upper YMM halves dirty, even when this function uses only XMM.
     if (isVecMicroOp(op))
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
+        SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
 
         const VecOpEncoding enc = vecOpEncoding(op);
         SWC_ASSERT(enc.map == VEX_MAP_0F && enc.prefix == 0x66);
-        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regDst), microRegToX64Reg(regSrc));
+        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regDst), microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, enc.opcode);
         emitModRm(store_, regDst, regSrc);
         return;
@@ -3867,9 +3885,9 @@ void X64Encoder::encodeOpBinaryRegImm(MicroReg reg, const ApInt& valueInt, Micro
     // Packed 32-bit lane shift by an immediate count.
     if (op == MicroOp::VecShiftLeft32 || op == MicroOp::VecShiftRight32)
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128 && reg.isFloat());
+        SWC_ASSERT(opBits >= MicroOpBits::B128 && reg.isFloat());
         SWC_ASSERT(value <= 31);
-        emitVex(store_, 0x66, VEX_MAP_0F, X64Reg::Rax, microRegToX64Reg(reg), microRegToX64Reg(reg));
+        emitVex(store_, 0x66, VEX_MAP_0F, X64Reg::Rax, microRegToX64Reg(reg), microRegToX64Reg(reg), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, 0x72);
         emitModRm(store_, op == MicroOp::VecShiftLeft32 ? MODRM_REG_6 : MODRM_REG_2, reg);
         emitValue(store_, value, MicroOpBits::B8);
@@ -4079,11 +4097,11 @@ void X64Encoder::encodeOpBinaryRegRegMem(MicroReg regDst, MicroReg regLeft, Micr
     SWC_ASSERT(regDst.isFloat() && regLeft.isFloat());
     SWC_ASSERT(memBase.isInt() || memBase.isInstructionPointer());
     SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(memOffset));
-    if (isPackedBinaryMemoryMicroOp(op))
+    if (isPackedBinaryMemoryMicroOp(op) || (opBits == MicroOpBits::B256 && op == MicroOp::VecPermB))
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128);
+        SWC_ASSERT(opBits >= MicroOpBits::B128);
         const VecOpEncoding encoding = vecOpEncoding(op);
-        emitVex(store_, encoding.prefix, encoding.map, microRegToX64Reg(regDst), microRegToX64Reg(regLeft), microRegToX64Reg(memBase));
+        emitVex(store_, encoding.prefix, encoding.map, microRegToX64Reg(regDst), microRegToX64Reg(regLeft), microRegToX64Reg(memBase), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, encoding.opcode);
         emitMemoryOperand(store_, memOffset, encodeReg(regDst), memBase);
         return;
@@ -4118,11 +4136,11 @@ void X64Encoder::encodeOpBinaryRegRegAmcMem(MicroReg regDst, MicroReg regLeft, M
         else
             std::swap(base, index);
     }
-    if (isPackedBinaryMemoryMicroOp(op))
+    if (isPackedBinaryMemoryMicroOp(op) || (opBits == MicroOpBits::B256 && op == MicroOp::VecPermB))
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128);
+        SWC_ASSERT(opBits >= MicroOpBits::B128);
         const VecOpEncoding encoding = vecOpEncoding(op);
-        emitVex(store_, encoding.prefix, encoding.map, microRegToX64Reg(regDst), microRegToX64Reg(regLeft), base, false, isExtendedReg(index));
+        emitVex(store_, encoding.prefix, encoding.map, microRegToX64Reg(regDst), microRegToX64Reg(regLeft), base, false, isExtendedReg(index), opBits == MicroOpBits::B256);
         emitCpuOp(store_, encoding.opcode);
     }
     else
@@ -4200,9 +4218,9 @@ void X64Encoder::encodeOpBinaryRegRegReg(MicroReg regDst, MicroReg regSrc1, Micr
     // Naming the untouched source in vvvv avoids a copy into the destination.
     if (isVecMicroOp(op))
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128);
+        SWC_ASSERT(opBits >= MicroOpBits::B128);
         const VecOpEncoding enc = vecOpEncoding(op);
-        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2));
+        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, enc.opcode);
         emitModRm(store_, regDst, regSrc2);
         return;
@@ -4263,7 +4281,7 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
         return;
     }
 
-    SWC_ASSERT(opBits == MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
+    SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
     SWC_ASSERT(value <= 0xFF);
 
     // pshuflw/pshufhw each permute one 64-bit half and preserve the other.
@@ -4297,7 +4315,7 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
     uint8_t    modRmReg = 0;
     const bool isShift  = vecShiftImmEncoding(op, opcode, modRmReg);
     SWC_ASSERT(isShift);
-    emitVex(store_, 0x66, VEX_MAP_0F, X64Reg::Rax, microRegToX64Reg(regDst), microRegToX64Reg(regSrc));
+    emitVex(store_, 0x66, VEX_MAP_0F, X64Reg::Rax, microRegToX64Reg(regDst), microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, opcode);
     emitModRm(store_, modRmReg, regSrc);
     emitValue(store_, value, MicroOpBits::B8);
@@ -4305,13 +4323,13 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
 
 void X64Encoder::encodeVecUnaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp op, MicroOpBits opBits)
 {
-    SWC_ASSERT(opBits == MicroOpBits::B128 && regSrc.isFloat());
+    SWC_ASSERT(opBits >= MicroOpBits::B128 && regSrc.isFloat());
     // The movemask forms write lane sign bits into an integer register; every
     // other packed unary writes a float one. vvvv is unused in all of them.
     SWC_ASSERT(regDst.isFloat() || op == MicroOp::VecMoveMaskB || op == MicroOp::VecMoveMaskF32 || op == MicroOp::VecMoveMaskF64);
 
     const VecOpEncoding enc = vecOpEncoding(op);
-    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc));
+    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, enc.opcode);
     emitModRm(store_, regDst, regSrc);
 }
@@ -4326,12 +4344,14 @@ void X64Encoder::encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, 
     // second source from an integer register, which rides in r/m like any
     // other.
     const bool insert = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
-    SWC_ASSERT(insert || op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecClmul);
-    SWC_ASSERT(opBits == MicroOpBits::B128 && regDst.isFloat() && regSrc1.isFloat() && (insert ? regSrc2.isInt() : regSrc2.isFloat()));
+    const bool wide = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32;
+    SWC_ASSERT(wide || insert || op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecClmul);
+    SWC_ASSERT(opBits == (wide ? MicroOpBits::B256 : MicroOpBits::B128));
+    SWC_ASSERT(regDst.isFloat() && regSrc1.isFloat() && (insert ? regSrc2.isInt() : regSrc2.isFloat()));
     SWC_ASSERT(value <= 0xFF);
 
     const VecOpEncoding enc = vecOpEncoding(op);
-    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), op == MicroOp::VecInsert64);
+    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), op == MicroOp::VecInsert64, false, wide);
     emitCpuOp(store_, enc.opcode);
     emitModRm(store_, regDst, regSrc2);
     emitValue(store_, value, MicroOpBits::B8);

@@ -98,6 +98,20 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   Nikon Z6III HE DX unpacking from 161.78 to 102.64 ms on one core. In the paired
   comparison with ticoraw 0.2.0, Swag takes 99.19 ms against 214.25 ms. All
   10,688,000 raw samples match, as do the samples in 48 synthetic profiles.
+  SIMD unpack of long four-bit bands reduces the 6048 × 4032 raw-group
+  control from 198.94 to 181.34 ms. The real Z6III capture retains its measured
+  decode time and all 55 tested mosaics are exact.
+- A Nikon D4S sRGB small NEF without a stored preview develops its 2464 × 1640
+  YCbCr sensor image in 23.64 ms on one core versus 52.72 ms using LibRaw unpack
+  and the same sRGB conversion. All 12,122,880 output bytes match. Scope first
+  displays an 822 × 547 preview in 14.7 ms and the full image in 47.4 ms,
+  medians of six warm headless opens with three cores.
+- A Fujifilm XF10 RAF with unusable embedded JPEGs renders directly from the
+  mapped 14-bit mosaic. On a 43 MB capture, Scope first displays 750 × 500 in
+  23.7 ms and the full 3000 × 2000 preview in 53.5 ms, medians of six warm opens.
+  On one core this crop renders in 25.39 ms in Swag versus 214.28 ms in LibRaw.
+  A DNG constructed from LibRaw's independently unpacked mosaic has the same
+  pixels as the RAF when rendered with the same calibration.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

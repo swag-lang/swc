@@ -10,7 +10,7 @@ internal struct JsonObject
     endPosition: u64
 }
 
-internal struct JsonContainerRange
+internal struct JsonValueRange
 {
     start: u64
     end:   u64
@@ -20,6 +20,21 @@ private struct JsonNumberSpan
 {
     count:   u64
     problem: string?
+}
+
+#[Swag.Inline]
+private func jsonAsciiEscape(code: u8)->u8
+{
+    switch code
+    {
+    case '"', '\\', '/': return code
+    case 'b': return '\b'
+    case 'f': return '\f'
+    case 'n': return '\n'
+    case 'r': return '\r'
+    case 't': return '\t'
+    default:  return 0
+    }
 }
 
 #[Swag.Inline]
@@ -89,90 +104,9 @@ private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
     return {count: next}
 }
 
-private struct JsonIntegerSpan
-{
-    end:      const [*] u8?
-    value:    u64
-    negative: bool
-}
-
 #[Swag.Inline]
-private func skipJsonBlanks(start, end: const [*] u8)->const [*] u8
-{
-    var blankEnd = start
-    while blankEnd < end
-    {
-        let byte = blankEnd[]
-        if byte != ' ' and byte != '\t' and byte != '\n' and byte != '\r'
-        {
-            break
-        }
-
-        blankEnd += 1
-    }
-
-    return assume cast(const [*] u8, blankEnd)
-}
-
-// Scans one bounded integer. A missing end asks the caller to report the full grammar error.
-#[Swag.Inline]
-private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->JsonIntegerSpan
-{
-    var integerEnd = start
-    let negative   = integerEnd < end and integerEnd[] == '-'
-    if negative
-    {
-        if not negativeMax
-        {
-            return {}
-        }
-
-        integerEnd += 1
-    }
-
-    if integerEnd == end or not Latin1.isDigit(integerEnd[])
-    {
-        return {}
-    }
-
-    let first = integerEnd[]
-    var value = cast(u64, first - '0'_u8)
-    integerEnd += 1
-    if first != '0'
-    {
-        let maximum   = negative ? negativeMax : positiveMax
-        let quotient  = maximum / 10
-        let remainder = maximum - quotient * 10
-        while integerEnd < end and Latin1.isDigit(integerEnd[])
-        {
-            let digit = cast(u64, integerEnd[] - '0'_u8)
-            if value > quotient or (value == quotient and digit > remainder)
-            {
-                return {}
-            }
-
-            value      = value * 10 + digit
-            integerEnd += 1
-        }
-    }
-    else if integerEnd < end and Latin1.isDigit(integerEnd[])
-    {
-        return {}
-    }
-
-    if integerEnd < end and (integerEnd[] == '.' or integerEnd[] == 'e' or integerEnd[] == 'E')
-    {
-        return {}
-    }
-
-    return {end: integerEnd, value: value, negative: negative}
-}
-
-#[Swag.Inline]
-private func signedJsonInteger(magnitude: u64, negative: bool)->s64
-{
-    return negative and magnitude ? -cast(s64, magnitude - 1) - 1 : cast(s64, magnitude)
-}
+private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
+    => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
 // Reads declaration-driven JSON objects independently of property order.
 //
@@ -184,12 +118,13 @@ public struct Json
 {
     internal
     {
-        stream:          ByteStream                     // Input cursor.
-        containerRanges: Array!{JsonContainerRange}     // Validated descendants of the outermost indexed object.
-        objects:         Array!{JsonObject}             // Active object indexes, outermost first.
-        containerKinds:  [64] u8                        // Zero for arrays and one for objects.
-        firstValues:     [64] bool                      // Whether an active array has read no value yet.
-        containerDepth:  u64                            // Number of active array and object scopes.
+        stream:          ByteStream                 // Input cursor.
+        containerRanges: Array!{JsonValueRange}     // Validated containers of the outermost indexed object.
+        stringRanges:    Array!{JsonValueRange}     // Validated long strings that contain no escapes.
+        objects:         Array!{JsonObject}         // Active object indexes, outermost first.
+        containerKinds:  [64] u8                    // Zero for arrays and one for objects.
+        firstValues:     [64] bool                  // Whether an active array has read no value yet.
+        containerDepth:  u64                        // Number of active array and object scopes.
     }
 }
 
@@ -238,7 +173,7 @@ public impl Json
     {
         // RFC 8259 permits only space, tab, line feed and carriage return between values.
         let bytes = .stream.remainingBytes()
-        let next  = skipJsonBlanks(bytes.buffer, bytes.buffer + bytes.count)
+        let next  = skipAsciiBlanks(bytes.buffer, bytes.buffer + bytes.count)
         if next != bytes.buffer
         {
             .stream.advance(cast(u64, next - bytes.buffer))
@@ -247,28 +182,34 @@ public impl Json
 
     internal mtd readHexQuad()->u32 fail
     {
+        const InvalidHex = "JSON Unicode escape needs four hexadecimal digits"
+        let bytes = .stream.remainingBytes()
+        let count = Math.min(bytes.count, 4_u64)
         var value = 0_u32
-        for 4
+        for index in count
         {
-            let c = .stream.readU8()
-            if not Latin1.isHexDigit(c)
-            {
-                fail .getError("JSON Unicode escape needs four hexadecimal digits")
-            }
-
+            let byte  = bytes[index]
+            let lower = byte | 0x20
             value <<= 4
-            if Latin1.isDigit(c)
+            if Latin1.isDigit(byte)
             {
-                value += c - '0'_u8
+                value |= byte - '0'_u8
             }
-            else if c <= 'F'_u8
+            else if lower >= 'a' and lower <= 'f'
             {
-                value += 10 + c - 'A'_u8
+                value |= 10 + lower - 'a'_u8
             }
             else
             {
-                value += 10 + c - 'a'_u8
+                .stream.advance(index + 1)
+                fail .getError(InvalidHex)
             }
+        }
+
+        .stream.advance(count)
+        if count != 4
+        {
+            fail .getError(InvalidHex)
         }
 
         return value
@@ -304,69 +245,122 @@ public impl Json
 
     internal mtd readString(result: *String?) fail
     {
+        let start = .stream.position()
         try .expectByte('"', "JSON string is missing its opening quote")
         if result
         {
             result.clear()
         }
 
-        try .readStringBody(result)
+        let indexed = not .objects.isEmpty()
+        let end     = indexed ? cachedValueEnd(&.stringRanges, start) : 0_u64
+        if end
+        {
+            if result
+            {
+                result.append(Swag.makeString(.stream.data() + start + 1, end - start - 2))
+            }
+
+            .stream.setPosition(end)
+            return
+        }
+
+        let plain = try .readStringBody(result)
+
+        // Keep only ranges that are large enough to justify indexing instead of rescanning.
+        const MinIndexedLength = 256_u64
+        if plain and not result and not indexed and .stream.position() - start >= MinIndexedLength + 2
+        {
+            .stringRanges.add({start: start, end: .stream.position()})
+        }
     }
 
-    private mtd readStringBody(result: *String?) fail
+    private mtd readStringBody(result: *String?)->bool fail
     {
-        while true
+        let bytes = .stream.remainingBytes()
+        let plain = jsonPlainByteCount(bytes)
+        if result and plain
         {
-            let bytes  = .stream.remainingBytes()
-            let length = jsonPlainByteCount(bytes)
-            if length
-            {
-                if result
-                {
-                    result.append(Swag.makeString(bytes.buffer, length))
-                }
+            result.append(Swag.makeString(bytes.buffer, plain))
+        }
 
-                .stream.advance(length)
-            }
+        if plain < bytes.count and bytes[plain] == '"'
+        {
+            .stream.advance(plain + 1)
+            return true
+        }
 
-            let c = .stream.readU8()
-            if not c
-            {
-                fail .getError("JSON string is missing its closing quote")
-            }
+        try .readEscapedStringBody(result, bytes, plain)
+        return false
+    }
 
+    private mtd readEscapedStringBody(result: *String?, bytes: const [..] u8, prefix: u64) fail
+    {
+        let start = .stream.position()
+        var next  = prefix
+        while next < bytes.count
+        {
+            let c = bytes[next]
+            next += 1
             if c == '"'
             {
+                .stream.setPosition(start + next)
                 return
+            }
+
+            if not c
+            {
+                break
             }
 
             if c < 0x20
             {
+                .stream.setPosition(start + next)
                 fail .getError("JSON string contains an unescaped control character")
             }
 
-            let escaped = try .readStringEscape()
-            if result
+            let code = next < bytes.count ? bytes[next] : 0_u8
+            next += next < bytes.count ? 1 : 0
+            let ascii = jsonAsciiEscape(code)
+            if ascii
             {
-                result.append(escaped)
+                if result
+                {
+                    result.append(ascii)
+                }
             }
-        }
-    }
+            else
+            {
+                .stream.setPosition(start + next)
+                if code != 'u'
+                {
+                    fail .getError("JSON string contains an unknown escape sequence")
+                }
 
-    private mtd readStringEscape()->rune fail
-    {
-        let c = .stream.readU8()
-        switch c
-        {
-        case '"', '\\', '/': return cast(rune, c)
-        case 'b': return '\b'
-        case 'f': return '\f'
-        case 'n': return '\n'
-        case 'r': return '\r'
-        case 't': return '\t'
-        case 'u': return cast(rune, (try .readUnicodeEscape()))
-        default:  fail .getError("JSON string contains an unknown escape sequence")
+                let escaped = cast(rune, (try .readUnicodeEscape()))
+                next = .stream.position() - start
+                if result
+                {
+                    result.append(escaped)
+                }
+            }
+
+            if next == bytes.count
+            {
+                break
+            }
+
+            let length = jsonPlainByteCount(bytes[next to])
+            if result and length
+            {
+                result.append(Swag.makeString(bytes.buffer + next, length))
+            }
+
+            next += length
         }
+
+        .stream.setPosition(start + next)
+        fail .getError("JSON string is missing its closing quote")
     }
 
     internal mtd readLiteral(literal: string) fail
@@ -409,14 +403,14 @@ public impl Json
         }
     }
 
-    private mtd containerEndAt(start: u64)->u64
+    private func cachedValueEnd(ranges: const *Array!{JsonValueRange}, start: u64)->u64
     {
         var lower = 0_u64
-        var upper = .containerRanges.count
+        var upper = ranges.count
         while lower < upper
         {
             let middle = lower + (upper - lower) / 2
-            let range  = .containerRanges[middle]
+            let range  = ranges[middle]
             if range.start == start
             {
                 return range.end
@@ -441,7 +435,7 @@ public impl Json
         let record = .objects.isEmpty()
         if not record
         {
-            let end = .containerEndAt(start)
+            let end = cachedValueEnd(&.containerRanges, start)
             if end
             {
                 .stream.setPosition(end)
@@ -521,7 +515,7 @@ public impl Json
 
         scratch.clear()
         scratch.append(prefix)
-        try .readStringBody(scratch)
+        discard try .readStringBody(scratch)
         let destination = object.escapedKeys.reserveInPlace(scratch.count)
         Memory.copy(destination, unwrap scratch.buffer, scratch.count)
         return Swag.makeString(destination, scratch.count)
@@ -586,6 +580,7 @@ public impl Json
         if .objects.isEmpty()
         {
             .containerRanges.clear()
+            .stringRanges.clear()
         }
 
         // Validate even unknown properties while indexing values in this object once.
@@ -604,6 +599,7 @@ public impl Json
         .stream = ByteStream.openRead(input)
         .objects.clear()
         .containerRanges.clear()
+        .stringRanges.clear()
         .containerDepth = 0
         if not Utf8.isValid(input)
         {
@@ -634,7 +630,7 @@ public impl Json
         const PositiveMax = Swag.U64.Max >> (64 - Bits + (Signed ? 1 : 0))
         const NegativeMax = Signed ? 1_u64 << (Bits - 1) : 0_u64
         let end  = bytes.buffer + bytes.count
-        var next = skipJsonBlanks(bytes.buffer, end)
+        var next = skipAsciiBlanks(bytes.buffer, end)
         while next < end and next[] != ']'
         {
             if not dynamic and values.count == count[]
@@ -654,7 +650,7 @@ public impl Json
                 }
 
                 values.add(try .readFloatToken!{NT}(Swag.makeString(next, span.count), finish))
-                next = skipJsonBlanks(next + span.count, end)
+                next = skipAsciiBlanks(next + span.count, end)
             }
             else
             {
@@ -668,14 +664,14 @@ public impl Json
 
                 #static if Signed
                 {
-                    values.add(cast(NT, signedJsonInteger(token.value, token.negative)))
+                    values.add(cast(NT, signedDecimalValue(token.value, token.negative)))
                 }
                 else
                 {
                     values.add(cast(NT, token.value))
                 }
 
-                next = skipJsonBlanks(token.end, end)
+                next = skipAsciiBlanks(token.end, end)
             }
 
             if next == end or next[] == ']'
@@ -689,7 +685,7 @@ public impl Json
                 fail .getError("JSON array needs a comma between values")
             }
 
-            next = skipJsonBlanks(next + 1, end)
+            next = skipAsciiBlanks(next + 1, end)
             if next < end and next[] == ']'
             {
                 .stream.advance(cast(u64, next - bytes.buffer))
@@ -912,7 +908,7 @@ public impl Json
     private mtd readSignedInteger(maximum: u64, message: string)->s64 fail
     {
         let {value, negative} = try .readIntegerMagnitude(maximum, maximum + 1, message)
-        return signedJsonInteger(value, negative)
+        return signedDecimalValue(value, negative)
     }
 
     private mtd(NT) readInteger()->NT fail

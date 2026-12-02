@@ -580,7 +580,7 @@ private impl Encoder
         }
 
         bits.trailing()
-        appendEncoderNal(packet, key ? 0x65 : 0x41, bits.bytes.toSlice())
+        appendLosslessEncoderNal(packet, key ? 0x65 : 0x41, bits.bytes.toSlice())
     }
 
     // Dense, strongly varying deltas tend to cost more CAVLC bits than one

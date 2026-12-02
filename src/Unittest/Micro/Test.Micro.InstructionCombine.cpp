@@ -1801,6 +1801,38 @@ SWC_TEST_BEGIN(InstCombine_IndexedMemoryFoldInsideLoopKeepsFrameScalar)
 }
 SWC_TEST_END()
 
+// A vector read from the beginning of a slot can observe later scalar stores.
+SWC_TEST_BEGIN(InstCombine_BuildScalarPreservesStoresReadByWideVector)
+{
+    const MicroReg      stack = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg low   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg high  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg word  = MicroReg::virtualIntReg(4);
+    constexpr MicroReg packed = MicroReg::virtualFloatReg(1);
+    for (const MicroOpBits width : {MicroOpBits::B128, MicroOpBits::B256})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadAddressRegMem(base, stack, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(low, MicroReg::intReg(2), MicroOpBits::B32);
+        builder.emitLoadRegReg(high, MicroReg::intReg(3), MicroOpBits::B32);
+        builder.emitLoadMemReg(base, 16, low, MicroOpBits::B32);
+        builder.emitLoadMemReg(base, 20, high, MicroOpBits::B32);
+        builder.emitLoadRegMem(word, base, 16, MicroOpBits::B64);
+        builder.emitLoadVecRegMem(packed, base, 0, width);
+        builder.emitStoreVecMemReg(MicroReg::intReg(8), 0, packed, width);
+        builder.emitLoadRegReg(MicroReg::intReg(0), word, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        const uint32_t expected = width == MicroOpBits::B256 ? 2 : 0;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != expected)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The same round trip on a frame slot stays scalar: inside a loop that slot
 // is slot promotion's and the vectorizer's to take.
 SWC_TEST_BEGIN(InstCombine_MemoryFoldTriple_LeavesLoopFrameSlot)

@@ -591,6 +591,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
   instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
   retain their previous rasters. The PNG predictor control also retains its raster.
+- Grayscale 2-, 4- and 16-bit samples use packed expansion or SIMD quantization. One-core
+  total CPU drops from 219 to 17 ms for the 3K inverted two-bit image and from 221
+  to 26 ms for the four-bit image with a soft mask. PDFium takes 44 and 65 ms.
+  The grayscale 16-bit case takes 58 instead of 269 ms, against PDFium at 114 ms.
+  Nine rasters and four encoded documents preserve their previous bytes.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

@@ -72,9 +72,9 @@ private func expandGray8(destination: [*] u8, source: const [*] u8, count: u64)
     }
 }
 
-// RGB samples are big endian. Quantization rounds each 16-bit word to the
+// PDF sixteen-bit samples are big endian. Quantization rounds each 16-bit word to the
 // nearest multiple of 257, then keeps its eight-bit quotient.
-private func quantizeRgb16(destination: [*] u8, source: const [*] u8, count: u64)
+private func quantizeSamples16(destination: [*] u8, source: const [*] u8, count: u64)
 {
     #[Swag.Inline]
     func quantize8(src: const [*] u8)->Math.Simd.S16x8
@@ -109,6 +109,60 @@ private func quantizeRgb16(destination: [*] u8, source: const [*] u8, count: u64
         src   += 2
         dst   += 1
         left  -= 1
+    }
+}
+
+private func(const Bits: u64) buildGrayExpansionTable()->[256] u32
+{
+    const Samples = 8 / Bits
+    const Maximum = (1_u64 << Bits) - 1
+    var result: #returntype
+    for value in 256
+    {
+        for channel in Samples
+        {
+            let sample = (value >> (8 - Bits * (channel + 1))) & Maximum
+            result[value] |= cast(u32, sample * 255 / Maximum) << (channel * 8)
+        }
+    }
+
+    return result
+}
+
+private const GrayExpansion2 = #run buildGrayExpansionTable!{2}()
+private const GrayExpansion4 = #run buildGrayExpansionTable!{4}()
+
+// Expand each packed byte to gray samples, leaving row padding out of the result.
+private func(const Bits: u64) expandPackedGray(destination: [*] u8, packed: const [*] u8, width, height, rowBytes: u64, inverted: bool)
+{
+    const Samples = 8 / Bits
+    let mask = inverted ? 255_u8 : 0_u8
+    let full = width / Samples
+    let tail = width % Samples
+    for y in height
+    {
+        let source = packed + y * rowBytes
+        let target = destination + y * width
+        for x in full
+        {
+            #static if Bits == 2
+            {
+                cast([*] u32, target)[x] = Math.nativeToLittleEndian(GrayExpansion2[source[x] ^ mask])
+            }
+            else
+            {
+                cast([*] u16, target)[x] = Math.nativeToLittleEndian(cast(u16, GrayExpansion4[source[x] ^ mask]))
+            }
+        }
+
+        if tail
+        {
+            let colors = Bits == 2 ? GrayExpansion2[source[full] ^ mask] : GrayExpansion4[source[full] ^ mask]
+            for i in tail
+            {
+                target[full * Samples + i] = cast(u8, (colors >> (i * 8)) & 255)
+            }
+        }
     }
 }
 
@@ -907,7 +961,7 @@ private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, rowBytes: 
         }
         else if bits == 16
         {
-            quantizeRgb16(target, source, stride)
+            quantizeSamples16(target, source, stride)
         }
         else if invert
         {
@@ -1040,25 +1094,42 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
-    if canonicalGray and (depth == 8 or depth == 1)
+    if canonicalGray
     {
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         result.grayscale = true
         if depth == 8
         {
             result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertGray)
+            return result
         }
-        else
+
+        result.colors.resize(pixelCount)
+        let source = bytes.buffer
+        let target = result.colors.storage()
+        switch depth
         {
-            result.colors.resize(pixelCount)
-            let target = result.colors.storage()
+        case 1:
             if invertGray
             {
-                expandMask1!{true}(target, bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
+                expandMask1!{true}(target, source, cast(u64, width), cast(u64, height), rowBytes)
             }
             else
             {
-                expandMask1!{false}(target, bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
+                expandMask1!{false}(target, source, cast(u64, width), cast(u64, height), rowBytes)
+            }
+
+        case 2:
+            expandPackedGray!{2}(target, source, cast(u64, width), cast(u64, height), rowBytes, invertGray)
+
+        case 4:
+            expandPackedGray!{4}(target, source, cast(u64, width), cast(u64, height), rowBytes, invertGray)
+
+        case 16:
+            quantizeSamples16(target, source, pixelCount)
+            if invertGray
+            {
+                invertSamples8(target, target, pixelCount)
             }
         }
 
@@ -1089,7 +1160,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
 
     if depth == 16 and decodeId == InvalidNode and space.kind == .Rgb and space.components == 3
     {
-        quantizeRgb16(result.colors.storage(), bytes.buffer, result.colors.count)
+        quantizeSamples16(result.colors.storage(), bytes.buffer, result.colors.count)
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }

@@ -160,7 +160,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
             source[low * 2 + 1] = cast(u8, low)
         }
 
-        quantizeRgb16(actual.buffer, source.buffer, actual.count)
+        quantizeSamples16(actual.buffer, source.buffer, actual.count)
         for low in 256
         {
             let value = cast(f32, high * 256 + low) / 65535.0

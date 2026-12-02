@@ -273,10 +273,11 @@ private func(T) writeDecimalValue(end: [*] u8, value: T)->[*] u8
     }
 }
 
-// Appends decimal integers separated by a byte or a bounded byte sequence.
-internal func(T, Delimiter) appendDecimalSequence(output: *ConcatBuffer, data: const [*] T, count: u64, delimiter: Delimiter)
+// Appends integers or Booleans separated by a byte or a bounded byte sequence.
+internal func(T, Delimiter) appendPrimitiveSequence(output: *ConcatBuffer, data: const [*] T, count: u64, delimiter: Delimiter)
 {
-    var block:  [1024] u8
+    var block: [1024] u8
+    const MaxValueSize = T == bool ? 5 : 20
     var digits: [20] u8
     let end           = cast([*] u8, &digits[0]) + digits.count
     var length        = 0_u64
@@ -284,12 +285,12 @@ internal func(T, Delimiter) appendDecimalSequence(output: *ConcatBuffer, data: c
     #static if Delimiter != u8
     {
         delimiterSize = delimiter.count
-        Swag.assert(delimiterSize <= block.count - digits.count)
+        Swag.assert(delimiterSize <= block.count - MaxValueSize)
     }
 
     for index in count
     {
-        if block.count - length < digits.count + delimiterSize
+        if block.count - length < MaxValueSize + delimiterSize
         {
             output.addBytes(block[until length], contiguous: false)
             length = 0
@@ -309,10 +310,19 @@ internal func(T, Delimiter) appendDecimalSequence(output: *ConcatBuffer, data: c
             length += delimiterSize
         }
 
-        let start = writeDecimalValue(end, data[index])
-        let size  = cast(u64, end - start)
-        Memory.copy(&block[length], start, size)
-        length += size
+        #static if T == bool
+        {
+            let text = data[index] ? "true" : "false"
+            Memory.copy(&block[length], text.buffer, text.count)
+            length += text.count
+        }
+        else
+        {
+            let start = writeDecimalValue(end, data[index])
+            let size  = cast(u64, end - start)
+            Memory.copy(&block[length], start, size)
+            length += size
+        }
     }
 
     if length

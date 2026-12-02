@@ -182,6 +182,7 @@ The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested ov
 It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 The explicit layouts also preserve unsigned RGB16 and RGBA16 samples.
+A complete uncompressed item can be wrapped in Deflate or zlib.
 It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes

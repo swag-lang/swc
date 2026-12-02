@@ -126,6 +126,27 @@ private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
 private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
     => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
+// Returns the width of a complete Boolean literal in the bounded span.
+#[Swag.Inline]
+private func jsonBooleanWidth(start, end: const [*] u8)->u64
+{
+    if end - start < 4
+    {
+        return 0
+    }
+
+    var word: u32
+    Memory.copy(&word, start, 4)
+    word = Math.nativeToLittleEndian(word)
+    if word == 0x6575_7274
+    {
+        return 4
+    }
+
+    // The first four bytes of "false" are followed by its final 'e'.
+    return word == 0x736C_6166 and end - start >= 5 and start[4] == 'e' ? 5 : 0
+}
+
 // Reads declaration-driven JSON objects independently of property order.
 //
 // Missing fields retain their initialized value and unknown properties are ignored.
@@ -627,13 +648,13 @@ public impl Json
         }
     }
 
-    private mtd(NT) readNumericSequence(data: *u8, count: *u64, dynamic: bool) fail
+    private mtd(NT) readPrimitiveSequence(data: *u8, count: *u64, dynamic: bool) fail
     {
         var values:      Array!{NT}
         var destination: *Array!{NT}?
         let basePosition = .stream.position()
         let bytes        = .stream.remainingBytes()
-        let sizeBound    = bytes.count / 2 + 1
+        let sizeBound    = bytes.count / (NT == bool ? 5 : 2) + 1
         if dynamic
         {
             destination      = cast(*Array!{NT}, data)
@@ -659,7 +680,27 @@ public impl Json
                 fail .getError("JSON array is missing its closing bracket")
             }
 
-            #static if Reflection.isFloat(NT)
+            #static if NT == bool
+            {
+                let width = jsonBooleanWidth(next, end)
+                var value: bool
+                if width
+                {
+                    value = width == 4
+                    next  += width
+                }
+                else
+                {
+                    .stream.setPosition(basePosition + cast(u64, next - bytes.buffer))
+                    value = try .readNative!{bool}()
+                    next  = bytes.buffer + (.stream.position() - basePosition)
+                    .stream.setPosition(basePosition)
+                }
+
+                values.add(value)
+                next = skipAsciiBlanks(next, end)
+            }
+            else if Reflection.isFloat(NT)
             {
                 let decimal = scanDecimalFloat(next, end)
                 if decimal.end
@@ -775,7 +816,7 @@ public impl Json
         }
     }
 
-    private mtd tryReadNumericSequence(type: typeinfo?, data: *u8, count: *u64)->bool fail
+    private mtd tryReadPrimitiveSequence(type: typeinfo?, data: *u8, count: *u64)->bool fail
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let candidate   = dynamicType orelse type
@@ -794,17 +835,18 @@ public impl Json
         let dynamic    = dynamicType != null
         switch nativeType.nativeKind
         {
-        case .S8:  try .readNumericSequence!{s8}(data, count, dynamic)
-        case .S16: try .readNumericSequence!{s16}(data, count, dynamic)
-        case .S32: try .readNumericSequence!{s32}(data, count, dynamic)
-        case .S64: try .readNumericSequence!{s64}(data, count, dynamic)
-        case .U8:  try .readNumericSequence!{u8}(data, count, dynamic)
-        case .U16: try .readNumericSequence!{u16}(data, count, dynamic)
-        case .U32: try .readNumericSequence!{u32}(data, count, dynamic)
-        case .U64: try .readNumericSequence!{u64}(data, count, dynamic)
-        case .F32: try .readNumericSequence!{f32}(data, count, dynamic)
-        case .F64: try .readNumericSequence!{f64}(data, count, dynamic)
-        default:   return false
+        case .Bool: try .readPrimitiveSequence!{bool}(data, count, dynamic)
+        case .S8:   try .readPrimitiveSequence!{s8}(data, count, dynamic)
+        case .S16:  try .readPrimitiveSequence!{s16}(data, count, dynamic)
+        case .S32:  try .readPrimitiveSequence!{s32}(data, count, dynamic)
+        case .S64:  try .readPrimitiveSequence!{s64}(data, count, dynamic)
+        case .U8:   try .readPrimitiveSequence!{u8}(data, count, dynamic)
+        case .U16:  try .readPrimitiveSequence!{u16}(data, count, dynamic)
+        case .U32:  try .readPrimitiveSequence!{u32}(data, count, dynamic)
+        case .U64:  try .readPrimitiveSequence!{u64}(data, count, dynamic)
+        case .F32:  try .readPrimitiveSequence!{f32}(data, count, dynamic)
+        case .F64:  try .readPrimitiveSequence!{f64}(data, count, dynamic)
+        default:    return false
         }
 
         return true
@@ -820,7 +862,7 @@ public impl Json
             fail .getError("JSON nesting is too deep")
         }
 
-        let treated = data and (try .tryReadNumericSequence(type, data, count))
+        let treated = data and (try .tryReadPrimitiveSequence(type, data, count))
         let index   = .containerDepth
         .containerKinds[index] = 0
         .firstValues[index]    = true

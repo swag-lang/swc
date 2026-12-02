@@ -1503,6 +1503,18 @@ little-endian 16-bit words.
 
 These fixtures use the same license as this repository.
 
+### Compressed uncompressed HEIF items
+
+The two fixtures preserve the 9×7 coordinate pattern described above.
+Python's zlib module encodes the RGB `rgb3` data as raw Deflate at
+level 6 with `wbits=-15`, and the ABGR data as a level-6 zlib stream.
+The Deflate item has a legacy zero-entry `icbr` property. The zlib
+item has one `icef` range starting five bytes into the item data.
+
+- `edited-unci-deflate.heif`: 485 bytes, SHA-256 `55086263cbfdce02db2e00cfaacadf7d11747ec25138667af58719141c6b3791`.
+- `edited-unci-zlib.heif`: 565 bytes, SHA-256 `a5bd4c5d556a0e749fc05456466628eb16c6c1a97f0ad23ea9c7f29c700ef719`.
+- License: same as this repository.
+
 The `ffmpeg-hevc-annexb-hidden-reference` fixture exercises an explicit
 `pic_output_flag` on a reference picture. The elementary stream contains
 nine 96×64 progressive YUV420 pictures in two closed IDR groups. The

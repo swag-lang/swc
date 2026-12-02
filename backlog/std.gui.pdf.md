@@ -57,18 +57,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   snapshot separately from lazy trailer/page indexing, and the parser refuses to allocate past
   a stated budget.
 
-### std.gui.pdf.017 — Link annotation targets are not exposed by the reader
+### std.gui.pdf.017 — Read passive link annotations
 
-- Evidence: `Reader.loadOutline` already returns owned bookmark titles, hierarchy levels and
-  page-space positions. It resolves direct and named destinations and local `GoTo` actions,
-  including cyclic-name/outline protection; `documentoutline.swg` checks cropped and rotated
-  destination coordinates. Swag Scope consumes this outline.
-- Remaining: the page decoder does not read `/Annots`, so a link annotation exposes neither its
-  bounds nor its `/Dest` or `/A` target. Bookmark destinations do not cover links within a page.
-- Next: extract read-only link bounds and resolve local destinations through a shared destination
-  resolver; expose URI targets as data and keep every action unexecuted.
-- Done when: a link annotation reports its page bounds and local destination, URI or explicit
-  unsupported-target result, with direct/named destination and malformed-action fixtures.
+- Implemented: `Reader.loadPageLinks` reads annotation bounds, URI strings and local destinations.
+  Link bounds and destinations use displayed page coordinates, including CropBox and rotation.
+  Direct and named destinations use the same resolver as outline entries.
+- Evidence: the synthetic fixtures cover local `GoTo`, named destinations, URI base, page
+  deletion and malformed actions. The PDFium comparisons check 121 links after content
+  rewrites and 733 links in a metadata-only pass of the OpenMP reference. Actions remain data.
 - Related: std.gui.pdf.003, app.scope.pdf.003
 
 ### std.gui.pdf.038 — PdfView has no facing-page layout
@@ -424,16 +420,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.
 
-### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read
+### std.gui.pdf.018 — Expose XMP metadata
 
-- Intent: `Metadata` carries the six Info strings. `/CreationDate` and `/ModDate` are not read, the
-  `/Metadata` XMP stream is not read, and `/PageLabels` is not read — so a document numbered
-  `i, ii, iii, 1, 2` reports pages 1 through 5 and no viewer built on this can show the number the
-  page itself carries.
-- Next: read creation/modification dates, XMP metadata, and page labels with their stated source
-  forms.
-- Done when: the two dates are parsed from the PDF date form, the XMP packet is exposed as
-  bytes with its common Dublin Core fields surfaced, and a page reports its label.
+- `Document` reads page labels and preserves the Info values of `/CreationDate` and `/ModDate`
+  as their original PDF text, including optional components and time zone notation. Six public
+  documents retain their date values after saving, and 565 labels match PDFium on eight PDFs.
+- Next: expose the `/Metadata` XMP packet as bytes and surface its common Dublin Core fields.
 
 ### std.gui.pdf.020 — Pages cannot be merged, split, or reordered without being redrawn
 
@@ -623,15 +615,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
 
-### std.gui.pdf.023 — Links, outline, and page labels cannot be written
+### std.gui.pdf.023 — Write PDF metadata and navigation
 
-- Intent: the writer emits a catalog, a page tree, an info dictionary, content, fonts and images.
-  There is no way to write a link, a bookmark, a page label, or a document date, so a generated
-  report cannot have a clickable table of contents — which is most of what a generated report is
-  for.
-- Next: add writer support for link annotations, outline trees, page labels, and document dates.
-- Done when: a page can carry link annotations to a URI or to another page, a document can
-  carry an outline tree and page labels, and `/CreationDate` and `/ModDate` are written.
+- Implemented: the writer emits URI and local page links, outline trees, page labels, and Info
+  dates. Page removal preserves document order and remaps local destinations and labels.
+  Outline entries preserve Unicode titles, depth and expansion state. Local positions use XYZ.
+- Evidence: 739 outline entries match PDFium on ten public documents, with position
+  differences at most 0.000061 pt. Four no-outline controls keep their complete PDF bytes.
 - Related: std.gui.pdf.017, std.gui.pdf.018
 
 ### std.gui.pdf.024 — The writer emits only a classic cross-reference table

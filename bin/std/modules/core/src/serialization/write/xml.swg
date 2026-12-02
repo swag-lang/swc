@@ -342,7 +342,7 @@ impl Xml
 
     private mtd(NT) writeNativeSequence(data: const [*] NT, count: u64)
     {
-        #static if Reflection.isInteger(NT)
+        #static if Reflection.isInteger(NT) or NT == bool
         {
             let written = .sequenceCounts.backPtr()
             if written[]
@@ -350,7 +350,7 @@ impl Xml
                 .getOutput().addNative(' '_u8)
             }
 
-            appendDecimalSequence(.getOutput(), data, count, ' '_u8)
+            appendPrimitiveSequence(.getOutput(), data, count, ' '_u8)
             written[] += count
         }
         else

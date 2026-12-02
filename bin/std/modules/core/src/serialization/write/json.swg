@@ -174,15 +174,15 @@ impl Json
         }
     }
 
-    private mtd(NT) writeIntegerSequence(data: const [*] NT, count: u64, separator: const [..] u8)
+    private mtd(NT) writeLiteralSequence(data: const [*] NT, count: u64, separator: const [..] u8)
     {
         if separator.count
         {
-            appendDecimalSequence(.output, data, count, separator)
+            appendPrimitiveSequence(.output, data, count, separator)
         }
         else
         {
-            appendDecimalSequence(.output, data, count, ','_u8)
+            appendPrimitiveSequence(.output, data, count, ','_u8)
         }
     }
 
@@ -206,7 +206,7 @@ impl Json
         }
     }
 
-    private mtd tryWriteNumericSequence(type: typeinfo?, data: const *void, count: u64, separator: const [..] u8)->bool
+    private mtd tryWritePrimitiveSequence(type: typeinfo?, data: const *void, count: u64, separator: const [..] u8)->bool
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let candidate   = dynamicType orelse type
@@ -230,17 +230,18 @@ impl Json
 
         switch nativeType.nativeKind
         {
-        case .S8:  .writeIntegerSequence(cast(const [*] s8, source), count, separator)
-        case .S16: .writeIntegerSequence(cast(const [*] s16, source), count, separator)
-        case .S32: .writeIntegerSequence(cast(const [*] s32, source), count, separator)
-        case .S64: .writeIntegerSequence(cast(const [*] s64, source), count, separator)
-        case .U8:  .writeIntegerSequence(source, count, separator)
-        case .U16: .writeIntegerSequence(cast(const [*] u16, source), count, separator)
-        case .U32: .writeIntegerSequence(cast(const [*] u32, source), count, separator)
-        case .U64: .writeIntegerSequence(cast(const [*] u64, source), count, separator)
-        case .F32: .writeFloatSequence(cast(const [*] f32, source), count, separator)
-        case .F64: .writeFloatSequence(cast(const [*] f64, source), count, separator)
-        default:   return false
+        case .Bool: .writeLiteralSequence(cast(const [*] bool, source), count, separator)
+        case .S8:   .writeLiteralSequence(cast(const [*] s8, source), count, separator)
+        case .S16:  .writeLiteralSequence(cast(const [*] s16, source), count, separator)
+        case .S32:  .writeLiteralSequence(cast(const [*] s32, source), count, separator)
+        case .S64:  .writeLiteralSequence(cast(const [*] s64, source), count, separator)
+        case .U8:   .writeLiteralSequence(source, count, separator)
+        case .U16:  .writeLiteralSequence(cast(const [*] u16, source), count, separator)
+        case .U32:  .writeLiteralSequence(cast(const [*] u32, source), count, separator)
+        case .U64:  .writeLiteralSequence(cast(const [*] u64, source), count, separator)
+        case .F32:  .writeFloatSequence(cast(const [*] f32, source), count, separator)
+        case .F64:  .writeFloatSequence(cast(const [*] f64, source), count, separator)
+        default:    return false
         }
 
         return true
@@ -278,11 +279,11 @@ impl Json
             separator[0] = ','
             separator[1] = '\n'
             Memory.set(cast([*] u8, &separator[0]) + 2, ' ', columns)
-            handled = .tryWriteNumericSequence(type, data, count, separator[until columns + 2])
+            handled = .tryWritePrimitiveSequence(type, data, count, separator[until columns + 2])
         }
         else
         {
-            handled = .tryWriteNumericSequence(type, data, count, cast(const [..] u8, ""))
+            handled = .tryWritePrimitiveSequence(type, data, count, cast(const [..] u8, ""))
         }
 
         if handled and count

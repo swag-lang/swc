@@ -144,6 +144,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Peak RSS rises from 56.2 to 73.8 MiB on that control. Converting Gray16
   GZIP_2 directly by tile saves 12.1 MiB and reduces two-worker wall time
   from 137.79 to 127.49 ms while preserving the complete file bytes.
+  The FITS reader also accepts Astropy's lossless GZIP floating-point tables
+  with explicit `NO_DITHER` and `NOISEBIT=0` and no per-tile scale columns.
+  Eight original Astropy float32 and float64 files match their sample arrays.
   The SGI writer covers 8- and 16-bit Gray, RGB, and RGBA, with raw and RLE
   rows. Fourteen outputs match FFmpeg samples exactly. The FileSamples
   photo takes 0.079 ms CPU to write raw versus 0.576 ms in FFmpeg and
@@ -197,6 +200,14 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   additional integer and alpha cases match jxrlib pixel for pixel.
   The 8.19 MP FileSamples Bayer raster as Gray16 takes 78.71 versus
   131.90 ms with 24 matching tiles, with 27 bytes of size difference.
+  Packing high-band codes reduces the RGB8 lossless wall time from 98.83
+  to 87.19 ms in a paired repeat, against 162.35 ms for jxrlib. The 46
+  checked files remain byte-for-byte identical. The JPEG XR writer keeps
+  ICC metadata and adds adjustable color quantization with lossless alpha.
+  At matching quantizer 44, the 3.15 MP FileSamples photo takes 53.54 ms
+  versus 93.55 ms in jxrlib. Both give 37.66 dB RGB PSNR with 33 bytes
+  of file-size difference. The 264 quantized test outputs match jxrlib
+  sample for sample, including 16-bit and alpha layouts.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -308,6 +319,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   The 16-bit writer emits the same raw sample bytes as libheif, taking
   0.048 versus 1.810 ms for FileSamples RGB and 1.710 versus 30.636 ms
   for Full HD RGBA.
+  Complete uncompressed HEIF items wrapped in Deflate or zlib open with
+  Swag's compression code. Six sample arrays match libheif. The FileSamples
+  Deflate derivative takes 2.92 versus 9.47 ms CPU, and a Full HD zlib
+  control takes 0.78 versus 45.35 ms.
   Repeated placements of the same item share its decoded raster.
   The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
   output. Libheif rejects that file's repeated item reference.
@@ -683,7 +698,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, lossless 8- and 16-bit Gray, RGB, and RGBA writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, lossless and quantized 8- and 16-bit Gray, RGB, and RGBA writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |

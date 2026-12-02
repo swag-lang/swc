@@ -1142,10 +1142,11 @@ func stripJsonFixtureBlanks(input: string)->String
     struct Fields
     {
         flags: Array!{bool}
+        fixed: [3] bool
         tail:  u32
     }
 
-    const Input = #raw """{"flags":[true,"invalid",false],"tail":97}"""
+    const Input = #raw """{"flags":[true,"invalid",false],"fixed":[true,null,false],"tail":97}"""
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     var outcome: Swag.Error
     catch CoreTests.readAndDelete!{Fields, Serialization.Read.Json}(&decoder, Input) as outcome
@@ -1154,7 +1155,88 @@ func stripJsonFixtureBlanks(input: string)->String
     decoder.flags |= .IgnoreStructFieldError
     let decoded = expect decoder.readAll!{Fields}(Input)
     defer Memory.delete(decoded)
+    Swag.require(decoded.flags.isEmpty() and Slice.equals(decoded.fixed, [false, false, false]))
     Swag.require(decoded.tail == 97)
+}
+
+// Boolean sequences have the same delimiters and indentation as other primitive arrays.
+#test
+{
+    struct Flags
+    {
+        values: Array!{bool}
+        fixed:  [2] bool
+        empty:  Array!{bool}
+    }
+
+    const Compact = #raw """{"values":[true,false,true],"fixed":[false,true],"empty":[]}"""
+    const Pretty = "{\n  \"values\": [\n    true,\n    false,\n    true\n  ],\n  \"fixed\": [\n    false,\n    true\n  ],\n  \"empty\": [\n  ]\n}"
+    var payload: Flags
+    payload.values.add([true, false, true])
+    payload.fixed = [false, true]
+
+    for blanks in [false, true]
+    {
+        var output: ConcatBuffer
+        output.setBucketSize(5)
+        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        encoder.serializer.options.saveBlanks  = blanks
+        encoder.serializer.options.indentLevel = 2
+        expect encoder.writeAll(&output, payload)
+        Swag.require(output.toString() == (blanks ? Pretty : Compact))
+    }
+}
+
+// Direct Boolean arrays commit only after the values and the closing bracket are valid.
+#test
+{
+    const Original: [3] bool = [false, true, false]
+    const Expected: [3] bool = [true, false, true]
+    const Valid              = "\r\n [true,\tfalse,\ntrue ]"
+    const WrongType          = "[true,\"false\",true]"
+    const WrongLiteral       = "[true,falsx,true]"
+    const TrailingComma      = "[true,false,true,]"
+    const Truncated          = "[true,false,true"
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+
+    var dynamic: Array!{bool}
+    dynamic.add(Original)
+    expect decoder.start(Valid)
+    expect decoder.readTypedContent(&dynamic, #typeof(dynamic))
+    expect decoder.end()
+    Swag.require(Slice.equals(dynamic.toSlice(), Expected))
+
+    expect decoder.start("[]")
+    expect decoder.readTypedContent(&dynamic, #typeof(dynamic))
+    expect decoder.end()
+    Swag.require(dynamic.isEmpty())
+
+    var fixed = Original
+    expect decoder.start(Valid)
+    expect decoder.readTypedContent(&fixed, #typeof(fixed))
+    expect decoder.end()
+    Swag.require(Slice.equals(fixed, Expected))
+
+    for input in [WrongType, WrongLiteral, TrailingComma, Truncated]
+    {
+        dynamic.clear()
+        dynamic.add(Original)
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&dynamic, #typeof(dynamic)) as outcome
+        Swag.check(outcome.value() is Errors.SyntaxError, input)
+        Swag.check(Slice.equals(dynamic.toSlice(), Original), input)
+    }
+
+    for input in [WrongType, WrongLiteral, TrailingComma, Truncated, "[true,false]", "[true,false,true,false]"]
+    {
+        fixed = Original
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&fixed, #typeof(fixed)) as outcome
+        Swag.check(outcome.value() is Errors.SyntaxError, input)
+        Swag.check(Slice.equals(fixed, Original), input)
+    }
 }
 
 // Nested ranges are reused within one document, including during reordered reflected reads.

@@ -66,6 +66,45 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     Swag.require(decoded.pair.x == 3 and decoded.pair.y == -2)
 }
 
+// XML emits portable integer signs and keeps reading older localized signs.
+#test
+{
+    struct Integers
+    {
+        small: s8
+        short: s16
+        word:  s32
+        wide:  s64
+        limit: u64
+    }
+
+    let culture  = Globalization.currentCulture()
+    let previous = culture.numberFormat
+    defer culture.numberFormat = previous
+    culture.numberFormat.negativeSign = '~'
+    culture.numberFormat.positiveSign = '^'
+
+    let payload = Integers{small: Swag.S8.Min, short: Swag.S16.Min, word: 93, wide: Swag.S64.Min, limit: Swag.U64.Max}
+    const Canonical = "<root><small>-128</small><short>-32768</short><word>93</word><wide>-9223372036854775808</wide><limit>18446744073709551615</limit></root>"
+    const Legacy    = "<root><small>~128</small><short>~32768</short><word>^93</word><wide>~9223372036854775808</wide><limit>18446744073709551615</limit></root>"
+    const AsciiPlus = "<root><small>-128</small><short>-32768</short><word>+93</word><wide>-9223372036854775808</wide><limit>18446744073709551615</limit></root>"
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    expect encoder.writeAll(&output, payload)
+    Swag.require(output.toString() == Canonical)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    for input in [Canonical, Legacy, AsciiPlus]
+    {
+        let decoded = expect decoder.readAll!{Integers}(input)
+        defer Memory.delete(decoded)
+        Swag.require(decoded.small == payload.small and
+                     decoded.short == payload.short and
+                     decoded.word == payload.word)
+        Swag.require(decoded.wide == payload.wide and decoded.limit == payload.limit)
+    }
+}
+
 // XML writes floating-point values with an invariant decimal separator.
 #test
 {

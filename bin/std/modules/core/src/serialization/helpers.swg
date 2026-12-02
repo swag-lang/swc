@@ -136,6 +136,25 @@ internal func writeDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
     return current
 }
 
+// Computes a signed integer's magnitude, including the minimum s64.
+internal func decimalMagnitude(value: s64)->u64
+{
+    return value < 0 ? cast(u64, -(value + 1)) + 1 : cast(u64, value)
+}
+
+internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
+{
+    var buffer: [20] u8
+    let end   = cast([*] u8, &buffer[0]) + buffer.count
+    let start = writeDecimal(end, value, negative)
+    output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
+}
+
+internal func appendDecimal(output: *ConcatBuffer, value: s64)
+{
+    appendDecimal(output, decimalMagnitude(value), value < 0)
+}
+
 // Returns the canonical wire key of a field. Explicit keys survive source renames;
 // unannotated fields retain the source name as their wire key.
 internal func wireFieldKey(val: Swag.TypeValue)->string

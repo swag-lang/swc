@@ -7,7 +7,8 @@ using Swag, Core.Errors
 //
 // Every struct field is an element named after the field, and the document root is one more
 // element around them, whatever its name, after an optional `<?xml ...?>` declaration. A
-// sequence holds native values separated by blanks.
+// sequence holds native values separated by blanks. Signed integers also accept the current
+// culture's sign characters for compatibility with documents written by earlier encoders.
 // Unknown, missing, and reordered elements fail. The input slice is borrowed until decoding
 // completes.
 public struct Xml
@@ -376,6 +377,21 @@ public impl Xml
         mtd endValue() fail {}
     }
 
+    // Implementation entry point for the published generic native reader.
+    #[Swag.NoDoc]
+    mtd readSignedInteger(minimum, maximum: s64)->s64 fail
+    {
+        .zapBlanks()
+        let parsed = try StrConv.parseS64ForXml(.stream.remainingString())
+        if parsed.ovf or parsed.value < minimum or parsed.value > maximum
+        {
+            fail .getError("XML number is outside the range of its type")
+        }
+
+        .stream.advance(parsed.eat)
+        return parsed.value
+    }
+
     // Reads a native value at the current XML position.
     mtd(NT) readNative()->NT fail
     {
@@ -429,6 +445,18 @@ public impl Xml
                 }
             }
 
+        case s8:
+            return cast(s8, (try .readSignedInteger(Swag.S8.Min, Swag.S8.Max)))
+
+        case s16:
+            return cast(s16, (try .readSignedInteger(Swag.S16.Min, Swag.S16.Max)))
+
+        case s32:
+            return cast(s32, (try .readSignedInteger(Swag.S32.Min, Swag.S32.Max)))
+
+        case s64:
+            return try .readSignedInteger(Swag.S64.Min, Swag.S64.Max)
+
         default:
             .zapBlanks()
             var parsed: {value: NT, eat: u32, ovf: bool}
@@ -436,10 +464,6 @@ public impl Xml
             {
             case f32: parsed = try StrConv.parseF32Invariant(.stream.remainingString())
             case f64: parsed = try StrConv.parseF64Invariant(.stream.remainingString())
-            case s8:  parsed = try StrConv.parseS8(.stream.remainingString())
-            case s16: parsed = try StrConv.parseS16(.stream.remainingString())
-            case s32: parsed = try StrConv.parseS32(.stream.remainingString())
-            case s64: parsed = try StrConv.parseS64(.stream.remainingString())
             case u8:  parsed = try StrConv.parseU8(.stream.remainingString())
             case u16: parsed = try StrConv.parseU16(.stream.remainingString())
             case u32: parsed = try StrConv.parseU32(.stream.remainingString())

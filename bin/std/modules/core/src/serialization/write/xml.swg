@@ -108,7 +108,8 @@ internal func xmlCanWrite(type: typeinfo?)->bool
 // Writes XML whose element order matches the serialized Swag type.
 //
 // The document root is named `root`, each struct field becomes an element named after its
-// source field, and Boolean or numeric sequences store values separated by spaces. [[Core.String]]
+// source field, and Boolean or numeric sequences store values separated by spaces. Integer
+// signs are ASCII. [[Core.String]]
 // values escape the five predefined XML entities, and carriage returns use a character
 // reference so XML line-ending normalization preserves them. Unsupported value shapes fail
 // with [[Core.Errors.UnsupportedFormatError]]; XML 1.0 forbidden characters fail with
@@ -123,7 +124,6 @@ struct Xml
         structDepth:          u64
         invalidCharacters:    bool
         unsupportedValues:    bool
-        fmtInt:               StrConv.ConvertFormatInt
         fmtFloat:             StrConv.ConvertFormatFloat = {fmt: 'g'_u8}
     }
 }
@@ -338,6 +338,10 @@ impl Xml
     // Does nothing: XML sections use their containing field element.
     mtd endSection() {}
 
+    private mtd writeInteger(value: s64) => appendDecimal(.getOutput(), value)
+
+    private mtd writeInteger(value: u64) => appendDecimal(.getOutput(), value)
+
     // Writes a Boolean, number, or string as XML text.
     mtd(NT) writeNative(value: NT)
     {
@@ -362,7 +366,14 @@ impl Xml
         }
         else if Reflection.isInteger(NT)
         {
-            StrConv.convertInt(.getOutput(), value, .fmtInt)
+            #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
+            {
+                .writeInteger(cast(s64, value))
+            }
+            else
+            {
+                .writeInteger(cast(u64, value))
+            }
         }
         else if Reflection.isString(NT)
         {

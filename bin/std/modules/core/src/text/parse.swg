@@ -303,6 +303,22 @@ func parseS32(str: string)->{ value: s32, eat: u32, ovf: bool } fail
 // [[Core.Errors.SyntaxError]] when no digit follows.
 func parseS64(str: string)->{ value: s64, eat: u32, ovf: bool } fail
 {
+    return try parseS64WithSigns(str, g_CultureInfo.numberFormat.negativeSign, g_CultureInfo.numberFormat.positiveSign)
+}
+
+// Parses XML's ASCII signs or the localized signs written by earlier encoders.
+internal func parseS64ForXml(str: string)->{ value: s64, eat: u32, ovf: bool } fail
+{
+    if str.count and (Latin1.isDigit(str[0]) or str[0] == '-' or str[0] == '+')
+    {
+        return try parseS64WithSigns(str, '-', '+')
+    }
+
+    return try parseS64(str)
+}
+
+private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->{ value: s64, eat: u32, ovf: bool } fail
+{
     var result: #returntype
 
     let byteCount = str.count
@@ -319,7 +335,7 @@ func parseS64(str: string)->{ value: s64, eat: u32, ovf: bool } fail
     var negative      = false
     let signCharacter = str[0]
     var maxValue      = cast(u64, Swag.S64.Max)
-    if signCharacter == g_CultureInfo.numberFormat.negativeSign
+    if signCharacter == negativeSign
     {
         buffer, consumedBytes += 1
         negative = true
@@ -329,7 +345,7 @@ func parseS64(str: string)->{ value: s64, eat: u32, ovf: bool } fail
             fail ParseIncompleteError{}
         }
     }
-    else if signCharacter == g_CultureInfo.numberFormat.positiveSign
+    else if signCharacter == positiveSign
     {
         buffer, consumedBytes += 1
         if consumedBytes == byteCount

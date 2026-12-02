@@ -338,7 +338,8 @@ impl Json
     {
         #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
         {
-            return encodeSignedInteger(end, cast(s64, value))
+            let signed = cast(s64, value)
+            return writeDecimal(end, decimalMagnitude(signed), signed < 0)
         }
         else
         {
@@ -346,27 +347,9 @@ impl Json
         }
     }
 
-    private func encodeSignedInteger(end: [*] u8, value: s64)->[*] u8
-    {
-        let magnitude = value < 0 ? cast(u64, -(value + 1)) + 1 : cast(u64, value)
-        return writeDecimal(end, magnitude, value < 0)
-    }
+    private mtd writeInteger(value: s64) => appendDecimal(.output, value)
 
-    private mtd writeInteger(value: s64)
-    {
-        var buffer: [20] u8
-        let end   = cast([*] u8, &buffer[0]) + buffer.count
-        let start = encodeSignedInteger(end, value)
-        .output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
-    }
-
-    private mtd writeInteger(value: u64)
-    {
-        var buffer: [20] u8
-        let end   = cast([*] u8, &buffer[0]) + buffer.count
-        let start = writeDecimal(end, value, false)
-        .output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
-    }
+    private mtd writeInteger(value: u64) => appendDecimal(.output, value)
 
     // Writes a Boolean, a number, or a string as a JSON value.
     mtd(NT) writeNative(value: NT)

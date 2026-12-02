@@ -154,6 +154,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   author comment on four fixtures with 8- or 16-bit gray, RGB, or RGBA. On four
   cores, the FileSamples 641 × 873 photo encodes in 94.77 ms in Swag against
   101.76 ms in OpenJPEG. The 1331 × 1009 crop takes 179.85 versus 144.69 ms.
+  Balancing tiles and encoding the components of large single tiles in
+  parallel speeds separate paired runs of the crop from 175 to 142 ms and
+  the 517 × 349 RGBA16 fixture from 109 to 60 ms with byte-identical output.
+  Interleaving Swag and OpenJPEG on the same cores measures 139 versus 134 ms
+  on the crop and 66 versus 59 ms on RGBA16.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one

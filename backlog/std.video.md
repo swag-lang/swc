@@ -9,6 +9,14 @@ tracks expose AAC-LC, AC-3, and Layer III, and Matroska exposes AAC-LC, AC-3, E-
 Layer III, Vorbis, and Opus. Encoded payloads stay in their source; readers retain container indexes, codec
 reference pictures, and bounded picture and audio buffers.
 
+Uncompressed AVI memory input converts 4K bitmap row bands in parallel. In two passes
+with two verified Swag workers, elapsed time falls 14.1–28.9% for BGR24,
+12.0–23.2% for odd bottom-up BGRA32, and 13.2–17.0% for RGB555. All 18 camera
+pictures match FFmpeg 9.1 RGB24, with both readers opening the same memory input.
+Confirmation medians are 3.28/5.50 ms for Swag/FFmpeg on BGR24, 2.27/13.03 ms on
+BGRA32, and 3.85/17.39 ms on RGB555. The FFmpeg raw path uses about one CPU core
+within the two-worker budget. File-backed output also matches byte for byte.
+
 The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures at luma
 QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
 NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.

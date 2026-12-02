@@ -1129,6 +1129,19 @@ private impl RenderCpu
     #[Swag.Inline]
     func coverageAlpha(alpha: u8, coverage: f32)->u8 => cast(u8, Math.clamp(Math.round(cast(f32, alpha) * coverage), 0.0, 255.0))
 
+    #[Swag.Inline]
+    func blendAdvancedBgra8(target: [*] u8, src: Color, mode: BlendingMode)
+    {
+        let foreground = Math.Vector3{cast(f32, src.r) / 255.0, cast(f32, src.g) / 255.0, cast(f32, src.b) / 255.0}
+        let backdrop   = Math.Vector3{cast(f32, target[2]) / 255.0, cast(f32, target[1]) / 255.0, cast(f32, target[0]) / 255.0}
+        let weight     = cast(f32, src.a) / 255.0
+        let value      = blendAdvanced(foreground, backdrop, weight, 1.0, mode)
+        let color      = Color.fromArgbF32(0, value.x, value.y, value.z)
+        target[0] = color.b
+        target[1] = color.g
+        target[2] = color.r
+    }
+
     mtd blendPixel(image: *Image, x, y: s32, src: Color)
     {
         // A zero-alpha source is coverage, not ink: the OpenGL shader discards it under
@@ -2702,7 +2715,9 @@ private impl RenderCpu
 
         // Interior texture spans only need bilinear sampling and compositing, including
         // through a stencil. Coverage fringes and other paint use the general shader.
-        if fastAlpha and
+        let advancedTexture = plainBgra8 and maskColor and not whiteMatte and
+                              not stencilTest and image.alphaMode == .Straight and .blendingMode.usesAdvancedBlending()
+        if (fastAlpha or advancedTexture) and
            narrowRows and
            not .stencilWrite and
            not batch.solidPaint and
@@ -2725,25 +2740,25 @@ private impl RenderCpu
                     pos: [v0.pos, v1.pos, v2.pos], invArea: invArea}
                 switch source.pixelFormat
                 {
-                case .BGRA8: drawLinearImageTriangle!{.BGRA8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .BGRA8: drawLinearImageTriangle!{.BGRA8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGBA8: drawLinearImageTriangle!{.RGBA8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .RGBA8: drawLinearImageTriangle!{.RGBA8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .BGR8: drawLinearImageTriangle!{.BGR8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .BGR8: drawLinearImageTriangle!{.BGR8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGB8: drawLinearImageTriangle!{.RGB8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .RGB8: drawLinearImageTriangle!{.RGB8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .Gray8: drawLinearImageTriangle!{.Gray8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .Gray8: drawLinearImageTriangle!{.Gray8}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGB16: drawLinearImageTriangle!{.RGB16}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .RGB16: drawLinearImageTriangle!{.RGB16}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGBA16: drawLinearImageTriangle!{.RGBA16}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest)
+                case .RGBA16: drawLinearImageTriangle!{.RGBA16}(batch, source, &triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
                 default: break
@@ -3397,15 +3412,20 @@ private impl RenderCpu
         }
     }
 
-    func(const Format: PixelFormat) drawLinearImageTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?, stenciled: bool)
+    func(const Format: PixelFormat) drawLinearImageTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?, stenciled: bool, mode: BlendingMode)
     {
-        if stenciled
+        // The advanced span writes RGB over an opaque backdrop.
+        if mode.usesAdvancedBlending()
         {
-            drawLinearTextureTriangle!{Format, true}(batch, source, triangle, paintRect, matte)
+            drawLinearTextureTriangle!{Format, false, true}(batch, source, triangle, paintRect, null, mode)
+        }
+        else if stenciled
+        {
+            drawLinearTextureTriangle!{Format, true, false}(batch, source, triangle, paintRect, matte, .Alpha)
         }
         else
         {
-            drawLinearTextureTriangle!{Format, false}(batch, source, triangle, paintRect, matte)
+            drawLinearTextureTriangle!{Format, false, false}(batch, source, triangle, paintRect, matte, .Alpha)
         }
     }
 
@@ -3430,7 +3450,7 @@ private impl RenderCpu
     }
 
     #[Swag.Inline]
-    internal func stenciledTextureGroup(source: const *Image, texelX, texelY: Math.Simd.F32x4)->Math.Simd.U8x16
+    internal func sampleBilinearTexels4(source: const *Image, texelX, texelY: Math.Simd.F32x4)->Math.Simd.U8x16
     {
         let ix           = Math.floor(texelX)
         let iy           = Math.floor(texelY)
@@ -3453,7 +3473,7 @@ private impl RenderCpu
         return lerpTexturePixels(lerpTexturePixels(t0, t1, texelWeightX), lerpTexturePixels(b0, b1, texelWeightX), texelWeightY)
     }
 
-    func(const Format: PixelFormat, const Stenciled: bool) drawLinearTextureTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?)
+    func(const Format: PixelFormat, const Stenciled, Advanced: bool) drawLinearTextureTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?, blend: BlendingMode)
     {
         let paintWidth  = Math.max(paintRect.z - paintRect.x, 0.000001)
         let paintHeight = Math.max(paintRect.w - paintRect.y, 0.000001)
@@ -3480,8 +3500,8 @@ private impl RenderCpu
         let width  = cast(u64, triangle.bounds.maxX - triangle.bounds.minX + 1)
         let height = cast(u64, triangle.bounds.maxY - triangle.bounds.minY + 1)
 
-        // A stencil path previously sampled barycentrically, so keep that rounding.
-        if not Stenciled and
+        // Stenciled and advanced blending paths keep the general sampler's barycentric rounding.
+        if not Advanced and not Stenciled and
            batch.painter!.useScanlineFills and
            t.m12 == 0 and
            t.m21 == 0 and
@@ -3712,14 +3732,18 @@ private impl RenderCpu
 
             let maskOffset = cast(u64, y) * cast(u64, batch.width)
             var first      = x0
-            #static if Stenciled and (Format == .BGRA8 or Format == .RGBA8) and not Core.BIG_ENDIAN
+            #static if (Stenciled or Advanced) and (Format == .BGRA8 or Format == .RGBA8) and not Core.BIG_ENDIAN
             {
                 if source.byteCount <= 0x1_FFFF_FFFC_u64
                 {
-                    let mask = (unwrap batch.stencil) + maskOffset
                     while x1 - first >= 3
                     {
-                        let lanes = cast(const [*] u32, mask + first)[0]
+                        var lanes = 0xFFFF_FFFF_u32
+                        #static if Stenciled
+                        {
+                            let mask = (unwrap batch.stencil) + maskOffset
+                            lanes = cast(const [*] u32, mask + first)[0]
+                        }
                         if lanes
                         {
                             var fxs, fys: [4] f32
@@ -3736,24 +3760,40 @@ private impl RenderCpu
                                 fys[lane] = (1.0 - Math.saturate(localV)) * source.height - 0.5
                             }
 
-                            var ink = stenciledTextureGroup(source, Math.Simd.load(fxs.buffer), Math.Simd.load(fys.buffer))
+                            var ink = sampleBilinearTexels4(source, Math.Simd.load(fxs.buffer), Math.Simd.load(fys.buffer))
                             #static if Format == .RGBA8
                             {
                                 const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
                                 ink = Math.Simd.shuffle(ink, SwapRGB)
                             }
 
-                            let maskBytes = cast #bit(Math.Simd.U8x16, cast(Math.Simd.U32x4, [lanes, 0, 0, 0]))
-                            let coverage  = Math.Simd.widenLow(Math.Simd.widenLow(maskBytes))
-                            let alpha     = cast #bit(Math.Simd.U32x4, ink) >> 24
-                            let product   = alpha * coverage + 1_u32
-                            let weights   = cast #bit(Math.Simd.U8x16, (((product + (product >> 8)) >> 8) * 0x0101_0101_u32))
-                            let target    = row + cast(u64, first) * 4
-                            Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), weights))
-                            if white
+                            #static if Advanced
                             {
-                                let other = white + cast(u64, first) * 4
-                                Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
+                                let colors = cast #bit([4] u32, ink)
+                                let target = row + cast(u64, first) * 4
+                                for lane in 4
+                                {
+                                    let color = Color.fromArgb(colors[lane])
+                                    if color.a
+                                    {
+                                        blendAdvancedBgra8(target + lane * 4, color, blend)
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                let maskBytes = cast #bit(Math.Simd.U8x16, cast(Math.Simd.U32x4, [lanes, 0, 0, 0]))
+                                let coverage  = Math.Simd.widenLow(Math.Simd.widenLow(maskBytes))
+                                let alpha     = cast #bit(Math.Simd.U32x4, ink) >> 24
+                                let product   = alpha * coverage + 1_u32
+                                let weights   = cast #bit(Math.Simd.U8x16, (((product + (product >> 8)) >> 8) * 0x0101_0101_u32))
+                                let target    = row + cast(u64, first) * 4
+                                Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), weights))
+                                if white
+                                {
+                                    let other = white + cast(u64, first) * 4
+                                    Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
+                                }
                             }
                         }
 
@@ -3803,6 +3843,13 @@ private impl RenderCpu
                     if white
                     {
                         blendAlphaBgra8(white + cast(u64, x) * 4, ink)
+                    }
+                }
+                else if Advanced
+                {
+                    if ink.a
+                    {
+                        blendAdvancedBgra8(row + cast(u64, x) * 4, ink, blend)
                     }
                 }
                 else

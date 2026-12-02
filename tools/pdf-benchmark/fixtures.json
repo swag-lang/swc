@@ -1250,5 +1250,159 @@
       2
     ],
     "sha256": "c624d33b595af80746dd96f6440d335a30b1bee3e484d9b0b2cfb0cd54c62be3"
+  },
+  {
+    "file": "pdfium-bookmarks.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/bookmarks.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "local outline destinations and multiple pages",
+    "pages": [
+      1,
+      2
+    ],
+    "sha256": "209e12a35d2282091216f76993543b22f851343188d6570c1488b34f1ba4aa5e"
+  },
+  {
+    "file": "pdfium-clip-path.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/clip_path.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "vector clipping path",
+    "pages": [
+      1
+    ],
+    "sha256": "6674dbd092ef8ae55b6ab1cda6a8b966019fbf22f7556291253853303072288b"
+  },
+  {
+    "file": "pdfium-dashed-lines.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/dashed_lines.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "authored stroke dash pattern",
+    "pages": [
+      1
+    ],
+    "sha256": "f3871dd2d47db91ea389043dd3ee1fd7334f2bd0862746d3caf8de3db8ba278a"
+  },
+  {
+    "file": "pdfium-embedded-images.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/embedded_images.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "embedded raster images",
+    "pages": [
+      1
+    ],
+    "sha256": "13e3286f1fa7af8e762eaf013ef3f7ab4822776062fcec9a12c3f34aeb8982c2"
+  },
+  {
+    "file": "pdfium-font-matrix.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/font_matrix.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "nonidentity PDF font matrix",
+    "pages": [
+      1
+    ],
+    "sha256": "b714ae5cd5d81d18b0d850d3ae7ffc6f0a98dac4ad6fb3f4b6df183184d75fd9"
+  },
+  {
+    "file": "pdfium-form-object-with-path.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/form_object_with_path.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "vector Form XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "e2b3544594e5c88a8f1f8aea16640afdbd5b7ae639e6fc8a350b3500bab197a2"
+  },
+  {
+    "file": "pdfium-jpx-lzw.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/jpx_lzw.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "JPEG 2000 and LZW filter chain",
+    "pages": [
+      1
+    ],
+    "sha256": "ba14897a4139944e56674fefe176a56f29326e69ff2baf3e07ba096b520def78"
+  },
+  {
+    "file": "pdfium-many-rectangles.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/many_rectangles.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "dense rectangle fills",
+    "pages": [
+      1
+    ],
+    "sha256": "67cb2e4891a2ac042dfe941e5808e86f59b05af5fe5e499289d963be2cd6ce70"
+  },
+  {
+    "file": "pdfium-matte.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/matte.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "soft-mask matte and alpha composition",
+    "pages": [
+      1
+    ],
+    "sha256": "1cb3e73363cf17f0ed49919fe38653b1cddf9f11245205e8de3658218430033c"
+  },
+  {
+    "file": "pdfium-page-labels.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/page_labels.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "multiple pages and page-label numbering",
+    "pages": [
+      1,
+      2,
+      4,
+      7
+    ],
+    "sha256": "162a1d7f1a545d0d2f29edaf2a7f011c4495ac5e478bab64e9b9b84719045bdb"
+  },
+  {
+    "file": "pdfium-rotated-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/rotated_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "rotated and skewed text placements",
+    "pages": [
+      1
+    ],
+    "sha256": "9b1356570d111afaed4c300da3479ac094d320a38f652729514c1064f0c17e5a"
+  },
+  {
+    "file": "pdfium-split-streams.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/split_streams.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "content operators split across page streams",
+    "pages": [
+      1
+    ],
+    "sha256": "bad2acff25428195ba95a8a91c7c89c7df384d2c5d886179d493bb62cbabd557"
+  },
+  {
+    "file": "pdfium-text-font.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_font.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "embedded font glyph rendering",
+    "pages": [
+      1
+    ],
+    "sha256": "c1172a65b37236853eaeb638e4b5f97cfea34f23af62778399c99eab146d79d4"
+  },
+  {
+    "file": "pdfium-text-render-mode.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_render_mode.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "text fill, stroke and clipping modes",
+    "pages": [
+      1
+    ],
+    "sha256": "b20365f879a7db4d41556924040f948fbdbb25df2bb10b8d3f52c8ee5fd43210"
+  },
+  {
+    "file": "pdfium-vertical-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/vertical_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "vertical text layout and extraction",
+    "pages": [
+      1
+    ],
+    "sha256": "c3c1ce9243f3ebb8914fc7b5e8b78a4f4011f2d0d65382e3ba4cc312bea5f3e2"
   }
 ]

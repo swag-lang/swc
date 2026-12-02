@@ -423,7 +423,7 @@ func aesCcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
     defer aes.clear()
     var computedTag: [AesBlockSize] u8
     defer Crypto.secureClear(computedTag)
-    if plaintext.count >= 64 and
+    if plaintext.count >= AesBlockSize and
        aes.usesHardwareRounds() and
        (plaintext.count < AesCcmParallelThreshold or Swag.workerCount() <= 1)
     {
@@ -507,7 +507,7 @@ private func aesCcmDecryptAndComputeTag(aes: *Aes, nonce, associatedData, source
 {
     #static if not #safety(Swag.SafetyWhat.ValueBorrow)
     {
-        if source.count >= 64 and
+        if source.count >= AesBlockSize and
            aes[].usesHardwareRounds() and
            (source.count < AesCcmParallelThreshold or Swag.workerCount() <= 1)
         {

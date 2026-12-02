@@ -15,7 +15,7 @@ func setrlimit(resource: s32, limit: const *ByteSinkFileLimit)->s32
 #[Swag.CallingConvention(.C)]
 func ignoreFileSizeSignal(_: s32) {}
 
-// Set a process-local file size limit so the normal file API reaches a real write error.
+// Set a process-local size limit so a real file write stops after a short transfer.
 func checkFileCloseError()
 {
     const FileSizeResource = 1_s32      // RLIMIT_FSIZE
@@ -29,7 +29,8 @@ func checkFileCloseError()
     action.handler = cast(*void, &ignoreFileSizeSignal)
     Swag.require(Linux.sigemptyset(&action.mask) == 0)
     Swag.require(Linux.sigaction(FileSizeSignal, &action, null) == 0)
-    let limit = ByteSinkFileLimit{soft: 0, hard: 0}
+    const Limit = 2_u64
+    let limit = ByteSinkFileLimit{soft: Limit, hard: Limit}
     Swag.require(setrlimit(FileSizeResource, &limit) == 0)
 
     var sink = expect ByteSink.createFile(path)
@@ -48,8 +49,8 @@ func checkFileCloseError()
     Swag.require(rejected.value() is Errors.BadParameterError)
     expect sink.close()
     Swag.require(sink.position() == Bytes.count)
-    let info = expect File.info(path)
-    Swag.require(info.size == 0)
+    let stored = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(stored.toSlice(), Bytes[until Limit]))
 }
 
 #premain

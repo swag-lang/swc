@@ -690,6 +690,17 @@ private func aesGcmCrypt(aes: *Aes, prefix: U64x2, source: const [..] u8, destin
         return
     }
 
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow) and
+               not #safety(Swag.SafetyWhat.BoundCheck) and
+               not #safety(Swag.SafetyWhat.Null)
+    {
+        if source.count <= AesBlockSize and aes[].usesHardwareRounds()
+        {
+            aesXorOneBlockHardware(aes, aesGcmCounterBlock(prefix, 0), source.buffer, destination.buffer, source.count)
+            return
+        }
+    }
+
     const BatchBlocks = 1024
     let blockCount = source.count / 16 + cast(u64, (source.count % 16) != 0)
     if source.count < AesGcmParallelThreshold or Swag.workerCount() <= 1

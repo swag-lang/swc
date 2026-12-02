@@ -333,7 +333,7 @@ internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
         }
         else
         {
-            copyLzMatch(destination, distance, length)
+            copyLzMatch(destination, distance, length, written)
         }
 
         written += length

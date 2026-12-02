@@ -449,7 +449,7 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
                     fail InvalidFormatError{"FITS extension header does not begin with XTENSION"}
                 }
 
-                header.hdu.image = extension == "IMAGE"
+                header.hdu.image   = extension == "IMAGE"
                 header.binaryTable = extension == "BINTABLE"
             }
 
@@ -483,6 +483,7 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
 
                 try readTileHeader(buffer, &header.hdu, header.compression, header.dimensions[0], header.dimensions[1])
             }
+
             return #move header.hdu
         }
 
@@ -499,8 +500,10 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
                     switch stringValue(card.value())
                     {
                     case "RICE_1", "RICE_ONE": header.compression = .Rice
-                    case "GZIP_1": header.compression = .Gzip
-                    case "GZIP_2": header.compression = .ShuffledGzip
+                    case "GZIP_1":             header.compression = .Gzip
+                    case "GZIP_2":             header.compression = .ShuffledGzip
+                    case "HCOMPRESS_1":        header.compression = .HCompress
+                    case "PLIO_1":             header.compression = .Plio
                     }
                 }
             }

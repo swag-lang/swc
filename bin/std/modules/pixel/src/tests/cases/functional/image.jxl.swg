@@ -220,3 +220,44 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     Swag.require(Slice.equals(actual.pixels.toSlice(), upright.pixels.toSlice()))
     Swag.require(actual.metadata.count == 1 and Exif.orientationOf(actual.metadata.toSlice()) == 1)
 }
+
+#test
+{
+    let path = getTestDataPath("libjxl-rgb8-icc.jxl")
+    let profile = expect File.readAllBytes(getTestDataPath("libjxl-rgb8-icc.icc"))
+    let image = expect Image.load(path)
+    Swag.require(image.width == 37 and image.height == 23 and image.pixelFormat == .RGB8)
+    Swag.require(image.metadata.count == 1 and image.metadata[0].isTag("ICC"))
+    Swag.require(Slice.equals(image.metadata[0].value.toSlice(), profile.toSlice()))
+    for y in 23_u32
+    {
+        for x in 37_u32
+        {
+            for c in 3_u32
+            {
+                let expected = cast(u8, 27 * x + 31 * y + c * (19 + x))
+                Swag.require(image.pixels[((22 - y) * 37 + x) * 3 + c] == expected)
+            }
+        }
+    }
+
+    let packet = expect image.encodeToBytes("profile.jxl")
+    let restored = expect Image.decode("profile.jxl", packet.toSlice())
+    Swag.require(restored.metadata.count == 1 and restored.metadata[0].isTag("ICC"))
+    Swag.require(Slice.equals(restored.metadata[0].value.toSlice(), profile.toSlice()))
+    Swag.require(Slice.equals(restored.pixels.toSlice(), image.pixels.toSlice()))
+
+    let header = expect Image.load(path, {decodePixels: false})
+    Swag.require(header.width == 37 and header.height == 23 and not header.pixels.count)
+    Swag.require(header.metadata.count == 1 and header.metadata[0].isTag("ICC"))
+    let withoutMetadata = expect Image.load(path, {decodeMetadata: false})
+    Swag.require(not withoutMetadata.metadata.count)
+    Swag.require(Slice.equals(withoutMetadata.pixels.toSlice(), image.pixels.toSlice()))
+}
+
+#test
+{
+    let image = expect Image.load(getTestDataPath("libjxl-indexed-rct.jxl"))
+    Swag.require(image.width == 513 and image.height == 87 and image.pixelFormat == .RGB8)
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x2B358607_u32)
+}

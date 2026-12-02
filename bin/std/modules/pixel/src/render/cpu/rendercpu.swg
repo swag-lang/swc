@@ -3877,7 +3877,11 @@ private impl RenderCpu
                 }
             }
 
-            #static if Geometry == .Fringe and not Core.BIG_ENDIAN
+            // The same barycentric mapping supplies four adjacent interior or fringe samples.
+            // Some packed samplers use signed texel indices and exact half-pixel centers.
+            #static if not Core.BIG_ENDIAN and
+                       (Geometry == .Fringe or (Geometry == .Triangle and not Stenciled and not Advanced and
+                        (Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .BGRA8 or Format == .RGBA8)))
             {
                 if x1 < 8_388_608 and cast(u64, source.width) * cast(u64, source.height) <= Swag.S32.Max
                 {
@@ -3893,11 +3897,6 @@ private impl RenderCpu
                         let v  = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
                         let x  = Math.saturate(u) * cast(f32, source.width) - 0.5
                         let y  = (Math.Simd.splat(1.0_f32) - Math.saturate(v)) * cast(f32, source.height) - 0.5
-                        let coverage = Math.mulAdd(w2, Math.Simd.splat(coverageWeights[2]), Math.mulAdd(w1, Math.Simd.splat(coverageWeights[1]), w0 * coverageWeights[0]))
-                        let bias = Math.Simd.splat(StrokeCoverageBias)
-                        let half = Math.Simd.splat(0.5_f32)
-                        let distance = Math.Simd.select(coverage > bias * 0.5, half - Math.abs(coverage - bias), coverage - half)
-                        let amount   = Math.saturate(distance / covWidth + half)
                         var ink      = samplePackedBilinearTexels4!{Format}(source, x, y)
                         #static if Format == .RGB8 or Format == .RGBA8
                         {
@@ -3905,11 +3904,40 @@ private impl RenderCpu
                             ink = Math.Simd.shuffle(ink, SwapRgb)
                         }
 
-                        let alpha  = cast #bit(Math.Simd.U32x4, ink) >> 24
-                        let values = cast #bit(Math.Simd.F32x4, alpha + 0x4B00_0000_u32) - 8_388_608.0_f32
-                        let packed = cast #bit(Math.Simd.U8x16, roundScanAlpha4(values * amount) * 0x0101_0101_u32)
                         let target = row + cast(u64, first) * 4
-                        Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), packed))
+                        #static if Geometry == .Fringe
+                        {
+                            let coverage = Math.mulAdd(w2, Math.Simd.splat(coverageWeights[2]), Math.mulAdd(w1, Math.Simd.splat(coverageWeights[1]), w0 * coverageWeights[0]))
+                            let bias = Math.Simd.splat(StrokeCoverageBias)
+                            let half = Math.Simd.splat(0.5_f32)
+                            let distance = Math.Simd.select(coverage > bias * 0.5, half - Math.abs(coverage - bias), coverage - half)
+                            let amount   = Math.saturate(distance / covWidth + half)
+                            let alpha    = cast #bit(Math.Simd.U32x4, ink) >> 24
+                            let values   = cast #bit(Math.Simd.F32x4, alpha + 0x4B00_0000_u32) - 8_388_608.0_f32
+                            let packed   = cast #bit(Math.Simd.U8x16, roundScanAlpha4(values * amount) * 0x0101_0101_u32)
+                            Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), packed))
+                        }
+                        else if Format == .Gray8 or Format == .BGR8 or Format == .RGB8
+                        {
+                            Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(target)))
+                            if white
+                            {
+                                let other = white + cast(u64, first) * 4
+                                Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(other)))
+                            }
+                        }
+                        else
+                        {
+                            let alpha   = cast #bit(Math.Simd.U32x4, ink) >> 24
+                            let weights = cast #bit(Math.Simd.U8x16, alpha * 0x0101_0101_u32)
+                            Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), weights))
+                            if white
+                            {
+                                let other = white + cast(u64, first) * 4
+                                Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
+                            }
+                        }
+
                         first += 4
                     }
                 }

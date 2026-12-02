@@ -11,9 +11,9 @@ private func coarse(value: s64, bits: u32)->s64
 }
 
 #[Swag.Inline]
-private func writeFraction(output: *BitOutput, value: s64, bits: u32)
+private func writeFraction(output: *BitOutput, value: s64, bits: u32, trim = 0_u32)
 {
-    let magnitude = cast(u32, Math.abs(value))
+    let magnitude = cast(u32, Math.abs(value)) >> trim
     let fraction  = magnitude & ((1_u32 << bits) - 1)
     let sign      = cast(u32, fraction != 0 and magnitude == fraction)
     output.put((fraction << sign) | (cast(u32, value < 0) & sign), bits + sign)
@@ -327,7 +327,7 @@ private func(Model: ColorModel) writeBlockPatterns(state: *HighContext, output: 
 
 internal impl HighContext
 {
-    mtd(Model: ColorModel) encode(output: *BitOutput, plane: const *PlaneHeader, highs: const *[3][16][16]s64, current: *[16]u32, left, above: const *[16]u32?, prediction: HighPrediction, reset, adapt: bool)
+    mtd(Model: ColorModel) encode(output, flex: *BitOutput, plane: const *PlaneHeader, highs: const *[3][16][16]s64, current: *[16]u32, left, above: const *[16]u32?, prediction: HighPrediction, trim: u32, reset, adapt: bool)
     {
         if reset
         {
@@ -387,6 +387,7 @@ internal impl HighContext
             let group  = component ? 1 : 0
             let bits   = .model.bits[group]
             let mask   = current[][component]
+            let refine = bits > trim ? bits - trim : 0_u32
             let width  = blockColumns(Model, component)
             let blocks = width * blockRows(Model, component)
             for encodedIndex in blocks
@@ -398,11 +399,11 @@ internal impl HighContext
                     count[group] += .levels.encode!{true}(output, group, scan, coefficients)
                 }
 
-                if bits
+                if refine
                 {
                     for coefficient in 1 until 16
                     {
-                        writeFraction(output, highs[][component][blockIndex][Transpose[coefficient]], bits)
+                        writeFraction(flex, highs[][component][blockIndex][Transpose[coefficient]], refine, trim)
                     }
                 }
             }

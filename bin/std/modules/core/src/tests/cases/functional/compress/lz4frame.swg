@@ -274,9 +274,14 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     frame.add([0_u8, 0, 0, 0])
 
     var output: Array!{u8}
-    output.resize(data.count)
+    output.resize(data.count + 19)
+    Memory.set(output.storage() + data.count, 0xD5, output.count - data.count)
     let written = expect Lz4Frame.decompressInto(output.toSlice(), frame.toSlice())
-    Swag.require(written == data.count and Slice.equals(output.toSlice(), data.toSlice()))
+    Swag.require(written == data.count and Slice.equals(output.toSlice()[until written], data.toSlice()))
+    for byte in output.toSlice()[written to]
+    {
+        Swag.require(byte == 0xD5)
+    }
 
     let offset = Header.count + 5 * (Stored.count + BlockBytes + Digest.count) + Stored.count + BlockBytes
     var error: Swag.Error

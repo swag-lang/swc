@@ -30,19 +30,24 @@ public func hashBytes32(buffer: const [..] u8?)->u32
         let data = cast(const [*] u8, unwrap buffer.buffer)
         if length >= 8
         {
-            var offset = 0_u64
-            while length - offset >= 8
+            let end = data + (length & ~7_u64)
+            var cursor = data
+            while true
             {
                 var chunk: u64
-                Memory.copy(cast([*] void, &chunk), cast(const [*] void, data + offset), #sizeof(chunk))
+                Memory.copy(cast([*] void, &chunk), cast(const [*] void, cursor), #sizeof(chunk))
                 result ^= Math.littleEndianToNative(chunk)
                 result *= Mix2
                 result ^= result >> 29
-                offset += 8
+                cursor += 8
+                if cursor == end
+                {
+                    break
+                }
             }
 
             // Re-reading the last 8 bytes is cheaper than a byte loop and stays in bounds
-            if offset != length
+            if length & 7
             {
                 var chunk: u64
                 Memory.copy(cast([*] void, &chunk), cast(const [*] void, data + length - 8), #sizeof(chunk))

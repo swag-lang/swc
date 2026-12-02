@@ -1141,6 +1141,70 @@ func(CHANNELS: u32) losslessDecodeByteLiterals(reader: *LosslessBitReader, outpu
     return true
 }
 
+private struct LosslessByteLiteralLayout
+{
+    channels: u32
+    color:    u32
+}
+
+private func losslessByteLiteralLayout(group: *LosslessHuffmanGroup)->LosslessByteLiteralLayout
+{
+    let green = &group.trees[LOSSLESS_HUFF_GREEN]
+    if not losslessUniformByteTree(green) or not losslessHasOnlyLiterals(green)
+    {
+        return {}
+    }
+
+    let red   = &group.trees[LOSSLESS_HUFF_RED]
+    let blue  = &group.trees[LOSSLESS_HUFF_BLUE]
+    let alpha = &group.trees[LOSSLESS_HUFF_ALPHA]
+    if losslessUniformByteTree(red) and losslessUniformByteTree(blue)
+    {
+        if losslessUniformByteTree(alpha)
+        {
+            return {4, 0}
+        }
+
+        if not alpha.maxLength
+        {
+            return {3, alpha.nodes[0].symbol << 24}
+        }
+    }
+    else if not red.maxLength and not blue.maxLength and not alpha.maxLength
+    {
+        let color = red.nodes[0].symbol | (blue.nodes[0].symbol << 16) | (alpha.nodes[0].symbol << 24)
+        return {1, color}
+    }
+
+    return {}
+}
+
+// Every tile then consumes the same canonical color bytes and emits the same constants.
+private func losslessDecodeUniformByteGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, output: [*] u32, pixelCount: u64)->bool
+{
+    let layout = losslessByteLiteralLayout(&groups[0])
+    if not layout.channels
+    {
+        return false
+    }
+
+    for index in 1 until groups.count
+    {
+        let other = losslessByteLiteralLayout(&groups[index])
+        if other.channels != layout.channels or other.color != layout.color
+        {
+            return false
+        }
+    }
+
+    switch layout.channels
+    {
+    case 1:  return losslessDecodeByteLiterals!{1}(reader, output, pixelCount, layout.color)
+    case 3:  return losslessDecodeByteLiterals!{3}(reader, output, pixelCount, layout.color)
+    default: return losslessDecodeByteLiterals!{4}(reader, output, pixelCount, 0)
+    }
+}
+
 #[Swag.Inline]
 private func losslessCopyBackReference(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, green: u32, width: s32, output: [*] u8, offset, byteCount: u64)->u64 fail
 {
@@ -1288,46 +1352,9 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         }
     }
 
-    if not huffmanBits and
-       pixelCount >= 16 and
-       losslessUniformByteTree(&groupData[0].trees[LOSSLESS_HUFF_GREEN]) and
-       losslessHasOnlyLiterals(&groupData[0].trees[LOSSLESS_HUFF_GREEN])
+    if pixelCount >= 16 and losslessDecodeUniformByteGroups(reader, groups.toSlice(), cast([*] u32, output), pixelCount)
     {
-        let target = cast([*] u32, output)
-        let red    = &groupData[0].trees[LOSSLESS_HUFF_RED]
-        let blue   = &groupData[0].trees[LOSSLESS_HUFF_BLUE]
-        let alpha  = &groupData[0].trees[LOSSLESS_HUFF_ALPHA]
-        if losslessUniformByteTree(red) and losslessUniformByteTree(blue)
-        {
-            if losslessUniformByteTree(alpha) and
-               losslessDecodeByteLiterals!
-                {
-                4
-                }(reader, target, pixelCount, 0)
-            {
-                return
-            }
-
-            if not alpha.maxLength and
-               losslessDecodeByteLiterals!
-                {
-                3
-                }(reader, target, pixelCount, alpha.nodes[0].symbol << 24)
-            {
-                return
-            }
-        }
-        else if not red.maxLength and not blue.maxLength and not alpha.maxLength
-        {
-            let color = red.nodes[0].symbol | (blue.nodes[0].symbol << 16) | (alpha.nodes[0].symbol << 24)
-            if losslessDecodeByteLiterals!
-                {
-                1
-                }(reader, target, pixelCount, color)
-            {
-                return
-            }
-        }
+        return
     }
 
     if palette and expanded and not colorCacheBits and losslessConstantSecondaryChannels(groupData)

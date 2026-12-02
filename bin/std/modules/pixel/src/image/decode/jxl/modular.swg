@@ -23,52 +23,101 @@ struct ModularTransform
 {
     kind: TransformKind
     first, count, value: u32
+}
+
+const MaximumColorTransforms = 16
+
+struct GroupTransforms
+{
+    palette: ModularTransform
+    colors: [MaximumColorTransforms] ModularTransform
+    beforePalette, colorCount: u32
     weights: Weights
 }
 
-func readGroupHeader(input: *BitInput, channels: u32)->ModularTransform fail
+func readGroupHeader(input: *BitInput, channels: u32)->GroupTransforms fail
 {
+    const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
     try input.ensure(1, 1)  // Shared prediction tree.
-    let weights = try readWeights(input)
-    let transforms = try input.read(2)
-    if not transforms
+    var result = GroupTransforms{weights: try readWeights(input)}
+    let transforms = try input.tier(CountTiers)
+    if transforms > MaximumColorTransforms
     {
-        return {weights: weights}
+        fail UnsupportedFormatError{"JPEG XL group exceeds its supported transform count"}
     }
-    if transforms != 1
+    var planes = channels
+    for transforms
     {
-        fail UnsupportedFormatError{"JPEG XL group uses several modular transforms"}
-    }
-
-    let kind = try input.read(2)
-    if kind > 1
-    {
-        fail UnsupportedFormatError{"JPEG XL group uses a modular squeeze transform"}
-    }
-    let first = try input.tier(ChannelTiers)
-    if kind == 0
-    {
-        let type = try input.tier(RctTiers)
-        if first + 3 > channels or type >= 42
+        let kind = try input.read(2)
+        if kind == 2
         {
-            fail InvalidFormatError{"JPEG XL reversible color transform is invalid"}
+            fail UnsupportedFormatError{"JPEG XL group uses a modular squeeze transform"}
         }
-        return {.Color, first, 3, type, weights}
+        if kind == 3
+        {
+            fail InvalidFormatError{"JPEG XL group declares a reserved modular transform"}
+        }
+        let first = try input.tier(ChannelTiers)
+        if kind == 0
+        {
+            let type = try input.tier(RctTiers)
+            if first + 3 > planes or (not first and result.palette.kind == .Palette) or type >= 42
+            {
+                fail InvalidFormatError{"JPEG XL reversible color transform is invalid"}
+            }
+            result.colors[result.colorCount] = {.Color, first, 3, type}
+            result.colorCount += 1
+            continue
+        }
+        let count = try input.tier(PaletteChannels)
+        let colors = try input.tier(PaletteSizes)
+        let deltas = try input.tier(DeltaSizes)
+        let predictor = try input.read(4)
+        if first + count > planes or not count or not colors or predictor >= 14
+        {
+            fail InvalidFormatError{"JPEG XL palette transform is invalid"}
+        }
+        if deltas
+        {
+            fail UnsupportedFormatError{"JPEG XL supports explicit palettes without delta entries"}
+        }
+        if result.palette.kind == .Palette
+        {
+            fail UnsupportedFormatError{"JPEG XL group uses several palette transforms"}
+        }
+        result.palette = {.Palette, first, count, colors}
+        result.beforePalette = result.colorCount
+        planes = planes + 2 - count
     }
+    return result
+}
 
-    let count = try input.tier(PaletteChannels)
-    let colors = try input.tier(PaletteSizes)
-    let deltas = try input.tier(DeltaSizes)
-    let predictor = try input.read(4)
-    if first + count > channels or not colors or predictor >= 14
+func combineTransforms(sharedTransforms, local: const *GroupTransforms)->GroupTransforms fail
+{
+    var result = sharedTransforms[]
+    result.weights = local.weights
+    let inherited = sharedTransforms.palette.kind == .Palette
+    if local.palette.kind == .Palette
     {
-        fail InvalidFormatError{"JPEG XL palette transform is invalid"}
+        if inherited
+        {
+            fail UnsupportedFormatError{"JPEG XL group uses both a shared and a local palette"}
+        }
+        result.palette = local.palette
+        result.beforePalette = sharedTransforms.colorCount + local.beforePalette
     }
-    if deltas
+    if result.colorCount + local.colorCount > MaximumColorTransforms
     {
-        fail UnsupportedFormatError{"JPEG XL supports explicit palettes without delta entries"}
+        fail UnsupportedFormatError{"JPEG XL combined group exceeds its supported transform count"}
     }
-    return {.Palette, first, count, colors, weights}
+    for i in local.colorCount
+    {
+        var operation = local.colors[i]
+        operation.first += cast(u32, inherited)
+        result.colors[result.colorCount] = operation
+        result.colorCount += 1
+    }
+    return result
 }
 
 struct Neighbors
@@ -342,11 +391,51 @@ func(T) writeGroupPixels(image: *Image, planes: const *[5] Array!{s32}, transfor
     }
 }
 
-func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, transform: ModularTransform,
+func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, area, channels: u32, shared: const [..] s32) fail
+{
+    let table = shared.count ? shared.buffer : planes[][0].storage()
+    let indices = planes[][1 + palette.first].storage()
+    var restored: [5] Array!{s32}
+    for c in channels
+    {
+        if c < palette.first or c >= palette.first + palette.count
+        {
+            let source = c < palette.first ? c + 1 : c + 2 - palette.count
+            restored[c] = #move planes[][source]
+            continue
+        }
+        let colors = table + (c - palette.first) * palette.value
+        restored[c].resize(area)
+        let samples = restored[c].storage()
+        for i in area
+        {
+            let index = cast(u32, indices[i])
+            if index >= palette.value
+            {
+                fail UnsupportedFormatError{"JPEG XL palette index uses an implicit entry"}
+            }
+            samples[i] = colors[index]
+        }
+    }
+    planes[] = #move restored
+}
+
+func undoColorRange(planes: *[5] Array!{s32}, transforms: const *GroupTransforms, first, end, area: u32)
+{
+    var index = end
+    while index > first
+    {
+        index -= 1
+        reverseColor(planes, transforms.colors[index], area)
+    }
+}
+
+func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, transforms: const *GroupTransforms,
                left, top, width, height: u32, layout: SampleLayout, groupIndex: u32,
-               after: ModularTransform = {}, shared: const [..] s32 = []) fail
+               shared: const [..] s32 = []) fail
 {
     let channels = layout.channels
+    var transform = transforms.palette
     let palette = transform.kind == .Palette
     let count = palette ? channels + 2 - transform.count : channels
     let area = width * height
@@ -373,7 +462,7 @@ func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, trans
                 references[i] = planes[plane - 1 - i].storage()
             }
         }
-        try readPlane(input, plan, &run, planes[plane].toSlice(), w, h, plane - inherited, groupIndex, capacity, &transform.weights, &references)
+        try readPlane(input, plan, &run, planes[plane].toSlice(), w, h, plane - inherited, groupIndex, capacity, &transforms.weights, &references)
     }
     try finishEntropy(run.state, &plan.coding)
     try input.align()
@@ -382,13 +471,13 @@ func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, trans
         fail InvalidFormatError{"JPEG XL modular group has unexpected trailing bytes"}
     }
 
-    if transform.kind == .Color
+    let preceding = palette ? transforms.beforePalette : 0_u32
+    undoColorRange(&planes, transforms, preceding, transforms.colorCount, area)
+    if preceding
     {
-        reverseColor(&planes, transform, area)
-    }
-    if after.kind == .Color
-    {
-        reverseColor(&planes, after, area)
+        try expandPalette(&planes, transform, area, channels, shared)
+        undoColorRange(&planes, transforms, 0, preceding, area)
+        transform = {}
     }
     if layout.wide
     {
@@ -400,9 +489,10 @@ func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, trans
     }
 }
 
-func readGlobalPalette(input: *BitInput, plan: const *ResidualPlan, transform: ModularTransform)->Array!{s32} fail
+func readGlobalPalette(input: *BitInput, plan: const *ResidualPlan, transforms: const *GroupTransforms)->Array!{s32} fail
 {
     var result: Array!{s32}
+    let transform = transforms.palette
     let count = transform.count * transform.value
     result.reserve(count)
     result.count = count
@@ -410,7 +500,7 @@ func readGlobalPalette(input: *BitInput, plan: const *ResidualPlan, transform: M
     run.init(&plan.coding, count, transform.value)
     var references: [4] (const [*] s32?)
     try readPlane(input, plan, &run, result.toSlice(), transform.value, transform.count, 0, 0,
-                  count, &transform.weights, &references)
+                  count, &transforms.weights, &references)
     try finishEntropy(run.state, &plan.coding)
     return #move result
 }

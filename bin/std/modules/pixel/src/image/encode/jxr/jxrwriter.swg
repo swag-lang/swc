@@ -27,6 +27,12 @@ public struct EncodeOptions
 
     // Chroma subsampling for integer RGB and RGBA data.
     chroma: ChromaSampling
+
+    // Group tile packets by frequency band for progressive decoders.
+    frequency: bool
+
+    // Discard up to 15 low bits from highpass refinements for smaller output.
+    trimFlexbits: u8
 }
 
 private const FloatFractionBits = 13_u32
@@ -201,8 +207,13 @@ private func writeStreamHeader(output: *BitOutput, width, height: u32, model: Co
     output.put(0x574D5048, 32)
     output.put(0x4F544F00, 32)
     output.put(options.overlap ? 0x19_u32 : 0x11_u32, 8)     // Each filtered tile has its own hard edges.
-    output.put((tiled ? 0x84_u32 : 0_u32) | options.overlap, 8)
-    output.put(short ? 0xC0_u32 : 0x40_u32, 8)     // Long coefficient words.
+    let index = tiled or options.frequency
+    output.put((tiled ? 0x80_u32 : 0_u32) |
+               (options.frequency ? 0x40_u32 : 0_u32) |
+               (index ? 4_u32 : 0_u32) |
+               options.overlap,
+               8)
+    output.put((short ? 0xC0_u32 : 0x40_u32) | (options.trimFlexbits ? 0x10_u32 : 0_u32), 8)     // Long coefficient words.
     output.put((gray ? 0_u32 : 0x70_u32) | cast(u32, depth), 8)
     output.put(width - 1, size)
     output.put(height - 1, size)
@@ -834,11 +845,24 @@ private func(Model: ColorModel) subtractHighPrediction(highs: *[3][16][16]s64, p
     }
 }
 
-private func(Channel, Model: ColorModel) writeTile(output: *BitOutput, image: const *Image, tileId, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer, overlap: u8)
+private struct TileOutputs
+{
+    dc, low, high, flex: *BitOutput
+}
+
+private func writeTileMarker(output: *BitOutput, tile, band: u32, trim = 0_u8)
+{
+    output.put(0x100 | ((tile & 31) << 3) | band, 32)
+    if trim
+    {
+        output.put(trim, 4)
+    }
+}
+
+private func(Channel, Model: ColorModel) writeTile(outputs: TileOutputs, image: const *Image, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer, overlap, trim: u8)
 {
     const Color  = Model != ColorModel.Gray
     const Narrow = Model == ColorModel.Yuv420 or Model == ColorModel.Yuv422
-    output.put(0x100 | ((tileId & 31) << 3), 32)
     let plane = PlaneHeader{model: Model, channels: Color ? 3 : 1}
     var dc:   DcContext
     var low:  LowContext
@@ -908,14 +932,14 @@ private func(Channel, Model: ColorModel) writeTile(output: *BitOutput, image: co
 
             let reset = (x & 15) == 0
             let adapt = reset or x + 1 == columns
-            dc.encode(output, &plane, &residual.dc, adapt)
-            low.encode!{Model}(output, &plane, &residual.coefficients, reset, adapt)
+            dc.encode(outputs.dc, &plane, &residual.dc, adapt)
+            low.encode!{Model}(outputs.low, &plane, &residual.coefficients, reset, adapt)
             let direction = highPredictor(&block.coefficients, &plane)
             subtractHighPrediction!{Model}(&highs, direction, plane.channels)
             let leftMask  = x ? &masks[x - 1] : null
             let aboveMask = y ? &masks[x] : null
             var current: [16]u32
-            high.encode!{Model}(output, &plane, &highs, &current, leftMask, aboveMask, direction, reset, adapt)
+            high.encode!{Model}(outputs.high, outputs.flex, &plane, &highs, &current, leftMask, aboveMask, direction, trim, reset, adapt)
             masks[x] = current
 
             if y
@@ -936,6 +960,8 @@ private struct TileWriteWork
     opacity:   bool
     quantizer: WriteQuantizer
     overlap:   u8
+    bands:     u32
+    trim:      u8
 }
 
 private func(Channel, Model: ColorModel) writeTileLane(work: const *TileWriteWork, lane, lanes: u32)
@@ -951,9 +977,33 @@ private func(Channel, Model: ColorModel) writeTileLane(work: const *TileWriteWor
         let top    = tileCut(y, tiles.down, tiles.rows, tiles.commonSpan)
         let right  = tileCut(x + 1, tiles.across, tiles.columns, tiles.commonSpan)
         let bottom = tileCut(y + 1, tiles.down, tiles.rows, tiles.commonSpan)
-        var bits   = BitOutput{output: &work.packets[index]}
-        writeTile!{Channel, Model}(&bits, work.image, index, left, top, right - left, bottom - top, work.opacity, &work.quantizer, work.overlap)
-        bits.finish()
+        let packet = index * work.bands
+        if work.bands == 1
+        {
+            var bits = BitOutput{&work.packets[packet]}
+            writeTileMarker(&bits, index, 0, work.trim)
+            let outputs = TileOutputs{&bits, &bits, &bits, &bits}
+            writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, &work.quantizer, work.overlap, work.trim)
+            bits.finish()
+        }
+        else
+        {
+            var dc   = BitOutput{&work.packets[packet + 0]}
+            var low  = BitOutput{&work.packets[packet + 1]}
+            var high = BitOutput{&work.packets[packet + 2]}
+            var flex = BitOutput{&work.packets[packet + 3]}
+            writeTileMarker(&dc, index, 1)
+            writeTileMarker(&low, index, 2)
+            writeTileMarker(&high, index, 3)
+            writeTileMarker(&flex, index, 4, work.trim)
+            let outputs = TileOutputs{&dc, &low, &high, &flex}
+            writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, &work.quantizer, work.overlap, work.trim)
+            dc.finish()
+            low.finish()
+            high.finish()
+            flex.finish()
+        }
+
         index += lanes
     }
 }
@@ -962,7 +1012,7 @@ private func(Channel, Model: ColorModel) writeTilePackets(work: const *TileWrite
 {
     let allocator = Swag.getContext().allocator
     let defaultAllocator: typeinfo = Swag.Allocator
-    let lanes     = Math.min(Math.min(Swag.workerCount() + 1, 4_u32), cast(u32, work.packets.count))
+    let lanes     = Math.min(Math.min(Swag.workerCount() + 1, 4_u32), work.layout.across * work.layout.down)
     if lanes < 2 or not allocator or Swag.kindOf(allocator) != defaultAllocator
     {
         writeTileLane!{Channel, Model}(work, 0, 1)
@@ -993,37 +1043,56 @@ private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer,
                        Channel == u16 ? ComponentDepth.Word : Channel == s8 ? ComponentDepth.Bilevel : ComponentDepth.Byte
     writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), Model, depth, tiles, options)
     let count = tiles.across * tiles.down
-    if count == 1
+    if count == 1 and not options.frequency
     {
         writeProfile(&bits)
-        writeTile!{Channel, Model}(&bits, image, 0, 0, 0, tiles.columns, tiles.rows, opacity, &quantization, options.overlap)
+        writeTileMarker(&bits, 0, 0, options.trimFlexbits)
+        let outputs = TileOutputs{&bits, &bits, &bits, &bits}
+        writeTile!{Channel, Model}(outputs, image, 0, 0, tiles.columns, tiles.rows, opacity, &quantization, options.overlap, options.trimFlexbits)
         bits.finish()
         return
     }
 
+    let bands = options.frequency ? 4_u32 : 1_u32
     var packets: Array!{ConcatBuffer}
-    packets.resize(count)
-    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization, options.overlap}
+    packets.resize(count * bands)
+    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization, options.overlap, bands, options.trimFlexbits}
     writeTilePackets!{Channel, Model}(&work)
-    bits.put(1, 16)     // Index table marker.
+
+    var positions: Array!{u32}
+    positions.resize(packets.count)
     var offset: u32
-    for &packet in packets
+    for band in bands
     {
-        writeTileOffset(&bits, offset)
-        offset += cast(u32, packet.count())
+        for tile in count
+        {
+            let index = tile * bands + band
+            positions[index] = offset
+            offset += cast(u32, packets[index].count())
+        }
+    }
+
+    bits.put(1, 16)     // Index entries are grouped by tile.
+    for position in positions
+    {
+        writeTileOffset(&bits, position)
     }
 
     writeProfile(&bits)
     bits.finish()
 
-    for &packet in packets
+    for band in bands
     {
-        for bucket in packet[] where bucket.count
+        for tile in count
         {
-            output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
-        }
+            let packet = &packets[tile * bands + band]
+            for &bucket in packet[] where bucket.count
+            {
+                output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
+            }
 
-        packet.release()
+            packet.release()
+        }
     }
 }
 
@@ -1053,7 +1122,7 @@ private func(Channel) writeStreams(output: *ConcatBuffer, image: const *Image, t
     let alphaStart = output.count()
     if alpha
     {
-        let opacitySettings = EncodeOptions{overlap: options.overlap}
+        let opacitySettings = EncodeOptions{overlap: options.overlap, frequency: options.frequency}
         writeImageStream!{Channel, ColorModel.Gray}(output, image, tiles, true, opacitySettings)
     }
 
@@ -1080,6 +1149,11 @@ internal impl IImageEncoder for Encoder
         if settings.overlap > 2
         {
             fail BadParameterError{"JPEG XR overlap must be between zero and two"}
+        }
+
+        if settings.trimFlexbits > 15
+        {
+            fail BadParameterError{"JPEG XR flexbit trimming must be between zero and fifteen"}
         }
 
         let format = img.pixelFormat

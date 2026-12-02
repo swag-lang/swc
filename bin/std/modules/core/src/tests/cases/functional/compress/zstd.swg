@@ -631,3 +631,23 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
     let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
+
+#test
+{
+    const Block = "ABCDabcdefghijklmnop"
+    const Anchor = 4_u64
+    var input: Array!{u8}
+    input.add(Block)
+    input.add(Block)
+
+    // Index only the longer prefix after the first four bytes.
+    for start in [0_u64, 2, Anchor]
+    {
+        var finder: Zstd.FrameMatchFinder
+        finder.init(input.count)
+        discard finder.find(input.storage(), Anchor, Anchor, Block.count)
+        finder.blockStart = Block.count
+        let match = finder.find(input.storage() + Block.count, start, Anchor, Block.count)
+        Swag.require(match.at == start and match.distance == Block.count and match.length == Block.count - start)
+    }
+}

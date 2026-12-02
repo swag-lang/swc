@@ -479,7 +479,8 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
     }
 
     let pixels     = cast(u64, stream.width) * stream.height
-    let directGray = container.channels == 1 and pixels >= 1_000_000
+    let bilevel    = container.depth == .Bilevel
+    let directGray = container.channels == 1 and pixels >= (bilevel ? 262144_u64 : 1_000_000_u64)
     let directRgb  = container.channels == 3 and stream.primary.model == .Yuv444 and pixels >= 262144
     if not stream.overlap and
        not stream.left and
@@ -487,7 +488,7 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
        not container.orientation and
        not container.hasAlpha and
        (directGray or directRgb) and
-       (container.depth == .Byte or (container.depth == .Word and not stream.primary.sampleShift))
+       (bilevel or container.depth == .Byte or (container.depth == .Word and not stream.primary.sampleShift))
     {
         try projectSpatialFrame(stream, output, container.channels, bottomUp)
         return

@@ -309,9 +309,16 @@ ships; history lives in Git, not here.
   preserves EXIF and explicit transfer gamma. Using the modular stream ID
   for group-specific prediction contexts also reproduces the libjxl effort-9
   FileSamples packet exactly. All eight independent orientation cases match
-  FFmpeg's pixel output, including the 12-bit alpha fixture.
+  FFmpeg's pixel output, including the 12-bit alpha fixture. Three independent
+  high-effort RGB inputs with an explicit palette and a subsequent reversible
+  color transform reproduce all source samples. Embedded ICC is read and written in
+  Swag. Three procedural 37 × 23 cases with RGB ICC v2 and v4 profiles round-trip
+  with exact pixels and original profile bytes in both Swag and libjxl 0.11.1.
+  A sparse codebook reduces encoding from 0.22 to 0.09 ms CPU, versus 2.80–2.84 ms
+  for libjxl effort 1 on those inputs. The same source packets decode in 0.11–0.12
+  versus 0.13–0.15 ms. The Swag packets are 2008–2011 versus 2641–2654 bytes.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
-  and implement VarDCT, compressed ICC, animation, and JPEG reconstruction in Swag.
+  and implement VarDCT, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
   encode, color metadata reaches std.pixel.001, and unsupported animation/layer features fail
   explicitly.

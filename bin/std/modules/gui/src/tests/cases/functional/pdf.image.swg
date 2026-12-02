@@ -331,6 +331,39 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.pixelColor(1, 0).a == 0)
 }
 
+// A stencil XObject shares its tint only with matching uses and otherwise shares coverage.
+#test
+{
+    const Samples = [0x55_u8, 0xAA]
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Decode [1 0]", Samples)
+    let content = "8 0 0 2 0 0 cm 1 0 0 rg /Mask Do 0 1 0 rg /Mask Do 1 0 0 rg /Mask Do"
+    let bytes = singlePagePdf("/XObject << /Mask 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    var parser: PdfParser
+    var metadata: Metadata
+    var sources: Array!{PageSource}
+    parser.bytes = bytes.toSlice()
+    expect indexDocument(&parser, &metadata, &sources)
+
+    for 2
+    {
+        let page = expect decodePage(&parser, sources[0], .Complete)
+        Swag.require(page.items.count == 3 and parser.stencilPlanes.count == 1 and parser.tintedStencils.count == 2)
+        let red   = unwrap page.items[0].imageValue()
+        let green = unwrap page.items[1].imageValue()
+        Swag.require(red == page.items[2].imageValue() and red != green)
+        for y in 2
+        {
+            for x in 8
+            {
+                let a = (x + y) & 1 ? 255_u8 : 0_u8
+                Swag.require(red.pixelColor(x, y) == Color.fromArgb(a, 255, 0, 0))
+                Swag.require(green.pixelColor(x, y) == Color.fromArgb(a, 0, 255, 0))
+            }
+        }
+    }
+}
+
 // Stencil colors and coverage survive row padding and SIMD block boundaries.
 #test
 {

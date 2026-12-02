@@ -245,9 +245,9 @@ private func(Sample) projectSample(value, round: s64, shift: u32)->Sample
     return cast(Sample, Math.clamp(((value + round) >> shift) + Offset, 0_s64, Maximum))
 }
 
-private func(Sample, Channels: u32) projectMacroblock(stream: const *StreamHeader, target: const *SpatialProjection, pixels: const *[Channels][256]s64, x, y: u64)
+private func(Sample, Channels: u32, Bilevel: bool = false) projectMacroblock(stream: const *StreamHeader, target: const *SpatialProjection, pixels: const *[Channels][256]s64, x, y: u64)
 {
-    const Round = #sizeof(Sample) == 2 ? 4_s64 : 3_s64
+    const Round = #sizeof(Sample) == 2 or Bilevel ? 4_s64 : 3_s64
     let width    = cast(u64, stream.width)
     let height   = cast(u64, stream.height)
     let right    = Math.min(width - x, 16_u64)
@@ -255,6 +255,11 @@ private func(Sample, Channels: u32) projectMacroblock(stream: const *StreamHeade
     let shift    = stream.primary.scaled ? 3_u32 : 0_u32
     let rounding = stream.primary.scaled ? Round : 0_s64
     let output   = cast([*]Sample, target.output)
+    #static if Bilevel
+    {
+        let inverted = stream.depth == .BilevelInverted
+    }
+
     for row in bottom
     {
         let line = y + row
@@ -264,7 +269,15 @@ private func(Sample, Channels: u32) projectMacroblock(stream: const *StreamHeade
         {
             for col in right
             {
-                dest[col] = projectSample!{Sample}(luma[col], rounding, shift)
+                #static if Bilevel
+                {
+                    let positive = ((luma[col] + rounding) >> shift) > 0
+                    dest[col] = positive != inverted ? 255 : 0
+                }
+                else
+                {
+                    dest[col] = projectSample!{Sample}(luma[col], rounding, shift)
+                }
             }
         }
         else
@@ -447,6 +460,15 @@ private impl TileCoding
         }
         else
         {
+            #static if Channels == 1
+            {
+                if stream.depth == .Bilevel or stream.depth == .BilevelInverted
+                {
+                    projectMacroblock!{u8, Channels, true}(stream, target, &samples, left, top)
+                    return
+                }
+            }
+
             projectMacroblock!{u8, Channels}(stream, target, &samples, left, top)
         }
     }

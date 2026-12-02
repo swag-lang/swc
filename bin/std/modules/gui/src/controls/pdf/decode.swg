@@ -859,10 +859,10 @@ private func appendDecodedImageItem(parser: *PdfParser, page: *Page, state: cons
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
 }
 
-private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32, allowJpxPreview = false) fail
+private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32) fail
 {
     var item = #move prepareImageItem(page, state)
-    if allowJpxPreview and parser.jpxPreviewScale and not depth and not state.softMask.isActive()
+    if parser.jpxPreviewScale and not depth and not state.softMask.isActive()
     {
         item.image = #move decodeJpxRasterPreview(parser, imageId, resourcesId, item.transform)
     }
@@ -870,7 +870,7 @@ private func appendImageItem(parser: *PdfParser, page: *Page, state: const *Grap
     if not item.image.value()
     {
         let keepStencil = state.fillAlpha == 1 and state.blend == .Alpha and not state.softMask.isActive()
-        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor, keepStencil)
+        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor, keepStencil, cacheStencil: true)
     }
 
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
@@ -1000,7 +1000,7 @@ private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, st
         return
     }
 
-    try appendImageItem(parser, page, state, id, resourcesId, depth, true)
+    try appendImageItem(parser, page, state, id, resourcesId, depth)
 }
 
 // Expands the abbreviated key an inline image dictionary uses.

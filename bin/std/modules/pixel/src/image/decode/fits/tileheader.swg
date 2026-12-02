@@ -11,6 +11,8 @@ internal enum TileCompression
     Rice
     Gzip
     ShuffledGzip
+    HCompress
+    Plio
 }
 
 internal enum TileQuantization
@@ -24,6 +26,7 @@ internal enum TileQuantization
 internal struct TileReference
 {
     column, descriptorBytes: u64
+    elementBytes = 1_u64
 }
 
 internal struct TileScalar
@@ -49,6 +52,7 @@ internal struct TiledLayout
     payload:                  TileReference
     quantized:                QuantizedTiles
     riceBlock, riceBytes:     u32
+    hSmooth, plioUnsigned:    bool
 }
 
 private struct TileField
@@ -70,6 +74,8 @@ private struct TileHeader
     quantization        = ""
     parameterName       = ""
     parameterValue      = ""
+    parameterName2      = ""
+    parameterValue2     = ""
     ditherSeed: u64     = 1
     riceBlock:  u64
     riceBytes:  u64     = 4
@@ -234,11 +240,19 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
             {
                 header.riceBytes = try nonnegativeInteger(card.value())
             }
+            else if compression == .HCompress
+            {
+                header.parameterValue2 = card.value()
+            }
 
         case "ZNAME2":
             if compression == .Rice
             {
                 header.oldRice = stringValue(card.value()) == "NOISEBIT"
+            }
+            else if compression == .HCompress
+            {
+                header.parameterName2 = stringValue(card.value())
             }
 
         case "TFIELDS":
@@ -310,7 +324,7 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         return
     }
 
-    if header.masked
+    if header.masked or (bitpix == 64 and (compression == .HCompress or compression == .Plio))
     {
         return
     }
@@ -364,6 +378,25 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         fail InvalidFormatError{"FITS tile table row count does not match the image geometry"}
     }
 
+    var hSmooth: bool
+    if compression == .HCompress
+    {
+        // HCOMPRESS packets describe a single plane.
+        if tilePlanes != 1
+        {
+            return
+        }
+
+        let smooth = header.parameterName == "SMOOTH" ? header.parameterValue :
+                     header.parameterName2 == "SMOOTH" ? header.parameterValue2 : ""
+        switch smooth
+        {
+        case "", "F", "0": break
+        case "T", "1":     hSmooth = true
+        default:           fail InvalidFormatError{"FITS HCOMPRESS smoothing flag is invalid"}
+        }
+    }
+
     var payload   = TileReference{}
     var quantized = QuantizedTiles{}
     var offset: u64
@@ -379,16 +412,18 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         switch field.name
         {
         case "COMPRESSED_DATA", "GZIP_COMPRESSED_DATA":
-            let selected = field.name == "COMPRESSED_DATA" ? &payload : &quantized.gzip
+            let mainTile = field.name == "COMPRESSED_DATA"
+            let selected = mainTile ? &payload : &quantized.gzip
+            let plio     = mainTile and compression == .Plio
             if selected.descriptorBytes or
                (format.kind != 'P' and format.kind != 'Q') or
                format.repeat != 1 or
-               format.element != 'B'
+               format.element != (plio ? 'I' : 'B')
             {
                 fail InvalidFormatError{"FITS compressed image has an invalid data column"}
             }
 
-            selected[] = {offset, format.width}
+            selected[] = {offset, format.width, plio ? 2 : 1}
 
         case "ZSCALE", "ZZERO":
             let selected = field.name == "ZSCALE" ? &quantized.scale : &quantized.zero
@@ -423,7 +458,7 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
 
     // Astropy records an explicit zero quantization level for lossless gzip images.
     let lossless = bitpix < 0 and
-                   compression != .Rice and
+                   (compression == .Gzip or compression == .ShuffledGzip) and
                    not hasScale and
                    header.quantization == "NO_DITHER" and
                    header.parameterName == "NOISEBIT" and
@@ -464,7 +499,9 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
 
         quantized.defaultBlank = cast(s32, blank)
     }
-    else if hasScale or quantized.blank.bytes or (bitpix < 0 and compression == .Rice)
+    else if hasScale or
+            quantized.blank.bytes or
+            (bitpix < 0 and (compression == .Rice or compression == .HCompress or compression == .Plio))
     {
         return
     }
@@ -480,6 +517,13 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         layout.blank    = header.zblank
     }
 
+    let plioUnsigned = compression == .Plio and bitpix == 16 and layout.zero == 32768
+    if plioUnsigned
+    {
+        // The inverse line list stores unsigned labels regardless of the FITS zero offset.
+        layout.zero *= layout.scale
+    }
+
     layout.bitpix  = cast(s32, bitpix)
     layout.width   = cast(s32, width)
     layout.height  = cast(s32, height)
@@ -488,5 +532,5 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
     layout.tile    = {compression: compression,
                       size: [tileWidth, tileHeight, tilePlanes], rowSize: rowSize,
                       payload: payload, quantized: quantized, heap: header.heap, dataBytes: hdu.dataBytes,
-                      riceBlock: cast(u32, header.riceBlock), riceBytes: cast(u32, riceBytes)}
+                      riceBlock: cast(u32, header.riceBlock), riceBytes: cast(u32, riceBytes), hSmooth: hSmooth, plioUnsigned: plioUnsigned}
 }

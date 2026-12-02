@@ -213,6 +213,7 @@ internal struct Stream
     geometry:    Geometry
     coding:      Coding
     quantization: [4] const [..] u8
+    waveletOverrides: u32
     roiShifts:   [4] u32
     channels:    [4] u32
     channelCount: u32
@@ -578,40 +579,34 @@ private func readSize(bytes: const [..] u8)->Geometry fail
     return result
 }
 
-private func readCoding(bytes: const [..] u8)->Coding fail
+private func readCodingParameters(input: *Cursor, result: *Coding, explicit: bool) fail
 {
-    var input = Cursor{bytes}
-    let flags  = try input.byte()
-    let order  = try input.byte()
-    let layers = try input.word()
-    let mct    = try input.byte()
     let levels = try input.byte()
     let blockX = cast(u32, (try input.byte())) + 2
     let blockY = cast(u32, (try input.byte())) + 2
     let style  = try input.byte()
     let wavelet = try input.byte()
-    if not layers or order > 4 or mct > 1 or levels > 32 or
-       blockX > 10 or blockY > 10 or blockX + blockY > 12 or wavelet > 1
+    if levels > 32 or blockX > 10 or blockY > 10 or blockX + blockY > 12 or wavelet > 1
     {
         fail InvalidFormatError{"JPEG 2000 coding style is invalid"}
     }
 
-    if (flags & 0xF8) or (style & 0xC0)
+    if style & 0xC0
     {
-        fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented packet or code block mode"}
+        fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented code block mode"}
     }
 
-    let explicit = (flags & 1) != 0
     let resolutions = cast(u32, levels) + 1
     if input.remaining() != (explicit ? resolutions : 0_u32)
     {
         fail InvalidFormatError{"JPEG 2000 resolution precinct table has an invalid length"}
     }
 
-    var result = Coding{order: PacketOrders[order], layers: layers,
-                        multipleComponent: mct != 0, sop: (flags & 2) != 0, eph: (flags & 4) != 0,
-                        reversible: wavelet != 0, levels: levels, blockX: cast(u8, blockX),
-                        blockY: cast(u8, blockY), style: style}
+    result.reversible = wavelet != 0
+    result.levels = levels
+    result.blockX = cast(u8, blockX)
+    result.blockY = cast(u8, blockY)
+    result.style = style
     for r in resolutions
     {
         let dimensions = explicit ? (try input.byte()) : 0xFF
@@ -622,8 +617,49 @@ private func readCoding(bytes: const [..] u8)->Coding fail
 
         result.precincts[r] = dimensions
     }
+}
 
+private func readCoding(bytes: const [..] u8)->Coding fail
+{
+    var input = Cursor{bytes}
+    let flags  = try input.byte()
+    let order  = try input.byte()
+    let layers = try input.word()
+    let mct    = try input.byte()
+    if not layers or order > 4 or mct > 1
+    {
+        fail InvalidFormatError{"JPEG 2000 coding style is invalid"}
+    }
+
+    if flags & 0xF8
+    {
+        fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented packet mode"}
+    }
+
+    var result = Coding{order: PacketOrders[order], layers: layers,
+                        multipleComponent: mct != 0, sop: (flags & 2) != 0, eph: (flags & 4) != 0}
+    try readCodingParameters(&input, &result, (flags & 1) != 0)
     return result
+}
+
+private func readComponentWavelet(bytes: const [..] u8, coding: const *Coding)->bool fail
+{
+    var input = Cursor{bytes}
+    let flags = try input.byte()
+    if flags & 0xFE
+    {
+        fail UnsupportedFormatError{"JPEG 2000 component coding style needs an unimplemented mode"}
+    }
+
+    var result: Coding
+    try readCodingParameters(&input, &result, (flags & 1) != 0)
+    if result.levels != coding.levels or result.blockX != coding.blockX or
+       result.blockY != coding.blockY or result.style != coding.style or
+       not Slice.equals(result.precincts[until result.levels + 1], coding.precincts[until coding.levels + 1])
+    {
+        fail UnsupportedFormatError{"JPEG 2000 component coding requires the common packet and code block geometry"}
+    }
+    return result.reversible
 }
 
 private func checkComponentSampling(stream: const *Stream) fail
@@ -715,6 +751,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     result.geometry = try readSize(try data.segment())
     var defaultQuant: const [..] u8 = ""
     var quantization: [4] const [..] u8 = ["", "", "", ""]
+    var componentCoding: [4] const [..] u8 = ["", "", "", ""]
     var roiShifts: [4] u32
     var roiSeen: u32
     while true
@@ -732,6 +769,12 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
         case 0xFF52:
             if result.coding.layers { fail InvalidFormatError{"JPEG 2000 main coding style is duplicated"} }
             result.coding = try readCoding(segment)
+        case 0xFF53:
+            if segment.count < 2 or segment[0] >= result.geometry.count or componentCoding[segment[0]].count
+            {
+                fail InvalidFormatError{"JPEG 2000 component coding style is invalid or duplicated"}
+            }
+            componentCoding[segment[0]] = segment[1 to]
         case 0xFF5C:
             if defaultQuant.count { fail InvalidFormatError{"JPEG 2000 default quantization is duplicated"} }
             defaultQuant = segment
@@ -787,6 +830,21 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     }
 
     result.sycc = header.color == 18
+    for c in count where componentCoding[c].count
+    {
+        let reversible = try readComponentWavelet(componentCoding[c], &result.coding)
+        if reversible != result.coding.reversible
+        {
+            result.waveletOverrides |= 1_u32 << c
+        }
+    }
+
+    if (result.sycc and result.waveletOverrides) or
+       (result.coding.multipleComponent and (result.waveletOverrides & 7) != 0 and
+        (result.waveletOverrides & 7) != 7)
+    {
+        fail UnsupportedFormatError{"JPEG 2000 color transform needs compatible wavelets"}
+    }
     result.channelCount = header.count ? header.channelCount : count
     let colors = result.channelCount <= 2 ? 1_u32 : 3_u32
     let alpha = result.channelCount == 2 or result.channelCount == 4

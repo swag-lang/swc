@@ -438,6 +438,81 @@ func aesCcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
     Swag.memcpy(tag.buffer, &computedTag[0], tag.count)
 }
 
+#[Swag.NoInline]
+private func aesCcmDecryptMacFullBlocksHardware(aes: *Aes, prefix: U64x2, source: const [*] u8, scratch: [*] u8, state: *[AesBlockSize] u8, blocks: u64)
+{
+    let low        = Swag.byteSwap(prefix[1])
+    let rounds     = aes[].hardwareRoundCount()
+    let initialKey = aes[].roundKey(0)
+    let finalKey   = aes[].roundKey(rounds)
+    var chained    = load(&state[][0])
+    var previous   = load(source) ^ aes[].encryptBlockHardware(cast #bit (U8x16, prefix))
+    store(scratch, previous)
+
+    for block in 1 until blocks
+    {
+        let offset = block * AesBlockSize
+        var counter = prefix
+        counter[1] = Swag.byteSwap(low + block)
+        var auth   = chained ^ previous ^ initialKey
+        var stream = cast #bit (U8x16, counter) ^ initialKey
+
+        // Compute the previous plaintext's MAC in parallel with the next counter.
+        for round in 1 until rounds
+        {
+            let key = aes[].roundKey(round)
+            auth   = Swag.vecAesEncryptRound(auth, key)
+            stream = Swag.vecAesEncryptRound(stream, key)
+        }
+
+        chained  = Swag.vecAesEncryptLastRound(auth, finalKey)
+        previous = load(source + offset) ^ Swag.vecAesEncryptLastRound(stream, finalKey)
+        store(scratch + offset, previous)
+    }
+
+    store(&state[][0], aes[].encryptBlockHardware(chained ^ previous))
+}
+
+private func aesCcmDecryptMacHardware(aes: *Aes, nonce, associatedData, source: const [..] u8, scratch: [..] u8, tagSize: u64)->[AesBlockSize] u8 fail
+{
+    var state: [AesBlockSize] u8
+    defer Crypto.secureClear(state)
+    var counter = aesCcmInitialCounter(nonce)
+    defer Crypto.secureClear(counter)
+    try aesCcmStartMac(aes, nonce, associatedData, source.count, tagSize, &state)
+
+    var firstCounter = counter
+    firstCounter[15] = 1
+    let prefix = cast #bit (U64x2, load(&firstCounter[0]))
+    let blocks = source.count / AesBlockSize
+    aesCcmDecryptMacFullBlocksHardware(aes, prefix, source.buffer, scratch.buffer, &state, blocks)
+
+    let fullBlockBytes = blocks * AesBlockSize
+    if fullBlockBytes != source.count
+    {
+        aesXorCounterBlocksHardware!{64}(aes, prefix, source, scratch, blocks, 1)
+        aesCcmMacDataHardware(aes, &state, scratch[fullBlockBytes until])
+    }
+
+    return try aesCcmFinishTag(aes, &counter, &state, tagSize)
+}
+
+private func aesCcmDecryptAndComputeTag(aes: *Aes, nonce, associatedData, source: const [..] u8, scratch: [..] u8, tagSize: u64)->[AesBlockSize] u8 fail
+{
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        if source.count >= 64 and
+           aes[].usesHardwareRounds() and
+           (source.count < AesCcmParallelThreshold or Swag.workerCount() <= 1)
+        {
+            return try aesCcmDecryptMacHardware(aes, nonce, associatedData, source, scratch, tagSize)
+        }
+    }
+
+    try aesCcmCrypt(aes, nonce, source, scratch)
+    return try aesCcmComputeTag(aes, nonce, associatedData, scratch, tagSize)
+}
+
 // Authenticates and decrypts AES-CCM ciphertext, leaving output unchanged on tag failure.
 //
 // `key`, `nonce`, `associatedData`, and `tag` must match encryption. Plaintext output length must
@@ -450,8 +525,7 @@ func aesCcmDecrypt(key, nonce, associatedData, ciphertext, tag: const [..] u8, p
     var temporary: Array!{u8}
     temporary.resize(ciphertext.count)
     defer Crypto.secureClear(temporary.toSlice())
-    try aesCcmCrypt(&aes, nonce, ciphertext, temporary.toSlice())
-    var computedTag = try aesCcmComputeTag(&aes, nonce, associatedData, temporary.toSlice(), tag.count)
+    var computedTag = try aesCcmDecryptAndComputeTag(&aes, nonce, associatedData, ciphertext, temporary.toSlice(), tag.count)
     defer Crypto.secureClear(computedTag)
     if not Crypto.constantTimeEqual(computedTag[until tag.count], tag)
     {

@@ -96,8 +96,12 @@ initial preview.
 [[Pixel.Jp2.EncodeOptions]] writes 8- or 16-bit grayscale and RGB as `.jp2`,
 `.j2k`, `.j2c`, or `.jpc`. The default lossless compression uses the reversible
 5/3 transform and can include straight alpha in `.jp2`. Lossy grayscale and RGB
-use the 9/7 transform with a quality setting from 1 to 100. Both modes expose
-square tile size and maximum decomposition levels.
+use the 9/7 transform with a quality setting from 1 to 100. A lossy `.jp2`
+can keep its straight alpha component exact with the 5/3 transform. Both modes
+expose square tile size and maximum decomposition levels.
+JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
+4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
+interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -131,6 +135,8 @@ Sony DSC-F828 SRF supplies 14-bit sensor words and the camera’s four-color RGB
 Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
 Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.
+Sony α7R III develops a half-resolution preview directly from its uncompressed 14-bit Bayer strip
+using its recorded crop and calibration.
 Sony α7S ARW2 and DSC-R1 SR2 develop calibrated previews using their recorded
 white balance and sensor levels. Their active sensor margins come from their camera profiles.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
@@ -221,6 +227,13 @@ Use [[Pixel.Png.AnimationWriter]] to stream lossless 8- or 16-bit RGBA animation
 to an APNG file. Supply one canvas image and a rational duration per frame. The
 writer encodes the changed rectangle of each subsequent frame and keeps the
 first frame readable by a static PNG decoder.
+
+Use [[Pixel.Webp.AnimationWriter]] to stream full-canvas VP8L or VP8 frames
+to an animated WebP file. Supply one canvas image and a duration in milliseconds
+per frame. [[Pixel.Webp.AnimationOptions]] selects the loop count and compression.
+Both modes preserve alpha. Enable [[Pixel.Webp.AnimationOptions.cropChangedFrames]]
+for animations with localized changes. Call [[Pixel.Webp.AnimationWriter.end]] to
+finalize the file.
 
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate

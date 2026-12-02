@@ -140,3 +140,16 @@ private func strokedPath(y: f32)->LinePathList
         Swag.require(strokeError != null)
     }
 }
+
+// A partial final repeat leaves the earlier dash lengths and phase in page units.
+#test
+{
+    let content  = "0 J 4 w [10 6] 0 d 10 20 m 83 20 l S"
+    var document = expect Document.decode(singlePagePdf("", cast(const [..] u8, content), "", "[0 0 100 50]").toSlice())
+    let image    = expect document.editPage(0).render({scale: 2, background: Color.fromArgb(Argb.White)})
+    Swag.require(image.pixelColor(32, 60).r < 32)
+    Swag.require(image.pixelColor(44, 60).r > 223)
+    Swag.require(image.pixelColor(54, 60).r < 32)
+    Swag.require(image.pixelColor(78, 60).r > 223)
+    Swag.require(image.pixelColor(86, 60).r < 32)
+}

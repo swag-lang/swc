@@ -15,6 +15,11 @@ private const SonyZvE1D65 = Math.Matrix3x3{m: [[0.6912, -0.4470, -0.0398],
                                             [-0.2127, 1.2175, 0.1478],
                                             [-0.0469, 0.2587, 0.6492]]}
 
+// D65 XYZ-to-camera matrix for the ILCE-7RM3.
+private const SonyA7rIiiD65 = Math.Matrix3x3{m: [[0.6640, -0.5238, -0.0993],
+                                                [-0.1847, 1.3010, 0.1673],
+                                                [-0.0503, 0.2474, 0.6527]]}
+
 // D65 XYZ-to-camera profiles for the Sony α7S and DSC-R1.
 private const SonyA7sD65 = Math.Matrix3x3{m: [[0.5838, -0.3497, -0.0748],
                                             [-0.1430, 1.1477, 0.1885],
@@ -30,7 +35,7 @@ internal func hasSonyPreviewProfile(reader: const *Reader, root: const *Director
         return false
     }
     let model = try readTiffRawText(reader, root.model)
-    return model == "ILCE-7M3" or model == "ZV-E1" or model == "ILCE-7S" or model == "DSC-R1"
+    return model == "ILCE-7M3" or model == "ILCE-7RM3" or model == "ZV-E1" or model == "ILCE-7S" or model == "DSC-R1"
 }
 
 private func applySonyPreviewCalibration(layout: *DngSensorPreview, profile: const *SonyCaptureCalibration,
@@ -215,6 +220,7 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     let zvE1   = model == "ZV-E1"
     let tiled  = sensor.tiles.ranges.count != 0
     let r1     = model == "DSC-R1"
+    let a7rIii = model == "ILCE-7RM3"
     var crop: DngSensorPreview
     if r1 or model == "ILCE-7S"
     {
@@ -222,11 +228,11 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     }
     else
     {
-        if tiled != zvE1
+        if tiled != zvE1 or (a7rIii and not sensor.uncompressed)
         {
             fail UnsupportedFormatError{"Sony sensor storage differs from its calibrated preview profile"}
         }
-        let matrix = zvE1 ? SonyZvE1D65 : SonyA7IiiD65
+        let matrix = zvE1 ? SonyZvE1D65 : a7rIii ? SonyA7rIiiD65 : SonyA7IiiD65
         crop = try inspectSonyPreview(&reader, &sensor, matrix)
     }
     if tiled

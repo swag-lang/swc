@@ -565,7 +565,8 @@ private func pathPen(item: const *Item, scale: f32)->Pen
     result.dashOffset     = item.strokeStyle.dashPhase
     if item.strokeStyle.dashPattern.count
     {
-        result.dashStyle = .Pattern
+        result.dashStyle        = .Pattern
+        result.dashFitPerimeter = false
         result.pattern.reserve(item.strokeStyle.dashPattern.count)
         for length in item.strokeStyle.dashPattern
         {

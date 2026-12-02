@@ -182,7 +182,24 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
     }
 }
 
-private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index: u32, part: const *TileData, reduction: u32, useWorkers: bool) fail
+private func(Sample) reconstructPlane(samples: *Array!{Sample}, component: const *PacketComponent,
+                                      bounds: Rect, coding: const *Coding, levels, precision: u32, useWorkers: bool)->OutputPlane fail
+{
+    samples.resize(cast(u64, bounds.width()) * bounds.height())
+    let raster = samples.toSlice()
+    try reconstructComponent!{Sample}(raster, component, bounds, coding, levels, useWorkers)
+    #static if Sample == s32
+    {
+        return {precision: precision, samples53: raster}
+    }
+    else
+    {
+        return {precision: precision, samples97: raster}
+    }
+}
+
+private func(Sample, Alternate) reconstructTile(image: *Image, stream: const *Stream, index: u32,
+                                                part: const *TileData, reduction: u32, useWorkers: bool) fail
 {
     let tileBounds = stream.geometry.tileBounds(index)
     let bounds = resolutionBounds(tileBounds, reduction)
@@ -197,6 +214,7 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
     let tile = try readTilePackets(stream, index, part.payload(), levels, part.progression.toSlice())
     let count = stream.channelCount
     var samples: [4] Array!{Sample}
+    var alternates: [4] Array!{Alternate}
     var sources, planes: [4] OutputPlane
     for c in count
     {
@@ -204,16 +222,25 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
         let plane  = &sources[source]
         if not plane.precision
         {
-            samples[source].resize(cast(u64, width) * height)
-            try reconstructComponent!{Sample}(samples[source].toSlice(), &tile.components[source], bounds, &stream.coding, levels, useWorkers)
-            plane.precision = stream.geometry.precisions[source]
-            #static if Sample == s32
+            let component = &tile.components[source]
+            let precision = stream.geometry.precisions[source]
+            #static if Sample != Alternate
             {
-                plane.samples53 = samples[source].toSlice()
+                if stream.waveletOverrides & (1_u32 << source)
+                {
+                    plane[] = try reconstructPlane!{Alternate}(&alternates[source], component, bounds, &stream.coding,
+                                                                 levels, precision, useWorkers)
+                }
+                else
+                {
+                    plane[] = try reconstructPlane!{Sample}(&samples[source], component, bounds, &stream.coding,
+                                                           levels, precision, useWorkers)
+                }
             }
             else
             {
-                plane.samples97 = samples[source].toSlice()
+                plane[] = try reconstructPlane!{Sample}(&samples[source], component, bounds, &stream.coding,
+                                                       levels, precision, useWorkers)
             }
         }
         planes[c] = plane[]
@@ -228,21 +255,33 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
     }
     else
     {
+        let reversible = stream.coding.reversible != ((stream.waveletOverrides & 1) != 0)
         let transform: OutputTransform = not stream.coding.multipleComponent ? .None :
-                                          (stream.coding.reversible ? .Reversible : .Irreversible)
+                                          (reversible ? .Reversible : .Irreversible)
         try writeReconstructedTile(image, planes[until count], transform, left, top, width, height)
     }
 }
 
 private func reconstructPart(image: *Image, stream: const *Stream, index: u32, part: const *TileData, reduction: u32, useWorkers = false) fail
 {
-    if stream.coding.reversible
+    if stream.waveletOverrides
     {
-        try reconstructTile!{s32}(image, stream, index, part, reduction, useWorkers)
+        if stream.coding.reversible
+        {
+            try reconstructTile!{s32, f32}(image, stream, index, part, reduction, useWorkers)
+        }
+        else
+        {
+            try reconstructTile!{f32, s32}(image, stream, index, part, reduction, useWorkers)
+        }
+    }
+    else if stream.coding.reversible
+    {
+        try reconstructTile!{s32, s32}(image, stream, index, part, reduction, useWorkers)
     }
     else
     {
-        try reconstructTile!{f32}(image, stream, index, part, reduction, useWorkers)
+        try reconstructTile!{f32, f32}(image, stream, index, part, reduction, useWorkers)
     }
 }
 

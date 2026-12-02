@@ -333,6 +333,7 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Pcd.Decoder), true)
     Image.registerDecoderEntry(#typeof(Wpg.Decoder), true)
     Image.registerDecoderEntry(#typeof(Jp2.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Jxr.Decoder), true)
     Image.registerDecoderEntry(#typeof(Xcf.Decoder), true)
     Image.registerDecoderEntry(#typeof(Sfw.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pnm.Decoder), true)

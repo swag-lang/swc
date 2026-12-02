@@ -99,6 +99,7 @@ struct Pen
         outlineColor: Color     // Paint of that border.
 
         dashStyle:      DashStyle    = None      // Active dash sequence.
+        dashFitPerimeter: bool       = true      // Extends blanks to fit a whole number of dashes along a path.
         dashBlankScale: f32          = 1.0       // Multiplier applied to blank dash lengths.
         begCapStyle:    LineCapStyle = Round     // Cap at the beginning of the path.
         endCapStyle:    LineCapStyle = Round     // Cap at the end of the path.

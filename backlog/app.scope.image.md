@@ -165,6 +165,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   Through the public Nikon sensor loader, an interleaved D3 benchmark takes
   49.81 ms versus 67.89 ms before the change and 177.52 ms in LibRaw.
   The three 12,195,072-sample outputs are byte-identical.
+  Sony α7R III uncompressed Bayer develops the recorded crop from a
+  JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
+  preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.
+  The native sensor API takes 15.89 ms on one core versus 75.59 in LibRaw
+  and produces all 42,560,000 samples exactly. One-core full development
+  takes 38.64 versus 325.96 ms with the same crop and output dimensions.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

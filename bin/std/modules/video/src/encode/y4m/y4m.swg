@@ -93,16 +93,9 @@ private func(StepX: u64, StepY: u64) storeChroma4(target: [*] u8, samples: Simd.
     else
     {
         let pairs = Simd.mulAddPairs(samples, Simd.splat(1_s16))
-        #static if StepX == 4
-        {
-            target[0] = cast(u8, (pairs[0] + pairs[1] + 2) >> 2)
-        }
-        else
-        {
-            const Count = cast(s32, StepX * StepY)
-            target[0] = cast(u8, (pairs[0] + Count / 2) / Count)
-            target[1] = cast(u8, (pairs[1] + Count / 2) / Count)
-        }
+        const Count = cast(s32, StepX * StepY)
+        target[0] = cast(u8, (pairs[0] + Count / 2) / Count)
+        target[1] = cast(u8, (pairs[1] + Count / 2) / Count)
     }
 }
 
@@ -122,7 +115,7 @@ private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, h
     // RGB24 needs at least 16 readable bytes for a packed load. The scalar tail handles
     // any complete chroma footprints left at the end of that row.
     let groups     = (pixelSize == 4 ? width : Math.max(width, 2_u64) - 2) / 4
-    let wideGroups = StepX == 4 ? 0_u64 : groups / 2
+    let wideGroups = groups / 2
     let groupBytes = pixelSize * 4
 
     for cy in chromaHeight
@@ -132,24 +125,21 @@ private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, h
         let output = luma + y * width
         let cbRow  = cb + cy * chromaWidth
         let crRow  = cr + cy * chromaWidth
-        #static if StepX != 4
+        for group in wideGroups
         {
-            for group in wideGroups
+            let x      = group * 8
+            let source = input + x * pixelSize
+            let dest   = output + x
+            var chroma = convertPixels!{8}(source, dest, groupBytes, redMask, greenMask, blueMask)
+            #static if StepY == 2
             {
-                let x      = group * 8
-                let source = input + x * pixelSize
-                let dest   = output + x
-                var chroma = convertPixels!{8}(source, dest, groupBytes, redMask, greenMask, blueMask)
-                #static if StepY == 2
-                {
-                    let next = convertPixels!{8}(source - stride, dest + width, groupBytes, redMask, greenMask, blueMask)
-                    chroma.cb += next.cb
-                    chroma.cr += next.cr
-                }
-
-                storeChroma8!{StepX, StepY}(cbRow + x / StepX, chroma.cb)
-                storeChroma8!{StepX, StepY}(crRow + x / StepX, chroma.cr)
+                let next = convertPixels!{8}(source - stride, dest + width, groupBytes, redMask, greenMask, blueMask)
+                chroma.cb += next.cb
+                chroma.cr += next.cr
             }
+
+            storeChroma8!{StepX, StepY}(cbRow + x / StepX, chroma.cb)
+            storeChroma8!{StepX, StepY}(crRow + x / StepX, chroma.cr)
         }
 
         for group in wideGroups * 2 until groups
@@ -193,6 +183,71 @@ private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, h
 
             cbRow[cx] = cast(u8, ((sumCb + cast(s32, Samples / 2)) / cast(s32, Samples)))
             crRow[cx] = cast(u8, ((sumCr + cast(s32, Samples / 2)) / cast(s32, Samples)))
+        }
+    }
+}
+
+// Each packed pixel uses two byte pairs: red and green, then blue and green.
+private const Rgb24 = cast(Simd.U8x16, [0_u8, 1, 2, 1, 3, 4, 5, 4, 6, 7, 8, 7, 9, 10, 11, 10])
+private const Bgr24 = cast(Simd.U8x16, [2_u8, 1, 0, 1, 5, 4, 3, 4, 8, 7, 6, 7, 11, 10, 9, 10])
+private const Rgb32 = cast(Simd.U8x16, [0_u8, 1, 2, 1, 4, 5, 6, 5, 8, 9, 10, 9, 12, 13, 14, 13])
+private const Bgr32 = cast(Simd.U8x16, [2_u8, 1, 0, 1, 6, 5, 4, 5, 10, 9, 8, 9, 14, 13, 12, 13])
+
+// Split the luma green weight so both signed pair accumulators stay in range.
+private const YWeights  = cast(Simd.S8x16, [66_s8, 60, 25, 69, 66, 60, 25, 69, 66, 60, 25, 69, 66, 60, 25, 69])
+private const CbWeights = cast(Simd.S8x16, [-38_s8, -74, 112, 0, -38, -74, 112, 0, -38, -74, 112, 0, -38, -74, 112, 0])
+private const CrWeights = cast(Simd.S8x16, [112_s8, -94, -18, 0, 112, -94, -18, 0, 112, -94, -18, 0, 112, -94, -18, 0])
+
+#[Swag.Inline]
+private func channelFour(packed: Simd.U8x16, weights: Simd.S8x16, bias: s32)->Simd.S32x4
+{
+    let pairs = Simd.mulAddPairs(packed, weights)
+    let sum   = Simd.mulAddPairs(pairs, Simd.splat(1_s16))
+    return ((sum + 128) >> 8) + bias
+}
+
+#[Swag.Inline]
+private func convertFourPacked411(source: Simd.U8x16, luma, cb, cr: [*] u8, pixelMask: Simd.U8x16)
+{
+    let packed = Simd.shuffle(source, pixelMask)
+    let y      = channelFour(packed, YWeights, 16)
+    let u      = channelFour(packed, CbWeights, 128)
+    let v      = channelFour(packed, CrWeights, 128)
+    let words  = Simd.packSigned(y, y)
+    Simd.storeLow4(luma, Simd.packUnsigned(words, words))
+    cb[0] = cast(u8, ((Swag.vecReduceAdd(u) + 2) >> 2))
+    cr[0] = cast(u8, ((Swag.vecReduceAdd(v) + 2) >> 2))
+}
+
+private func convertPlanes411(image: const *Image, width, height, chromaWidth: u64, luma, cb, cr: [*] u8)
+{
+    let redFirst  = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8
+    let pixelSize = image.bytesPerPixel
+    let stride    = cast(u64, image.rowStride)
+    let pixelMask = pixelSize == 4 ? (redFirst ? Rgb32 : Bgr32) : (redFirst ? Rgb24 : Bgr24)
+    let groupSize = pixelSize * 4
+    let complete  = pixelSize == 3 ? chromaWidth - 1 : chromaWidth
+    let pixels    = image.pixels.storage()
+    for row in height
+    {
+        let source = pixels + (height - 1 - row) * stride
+        let y      = luma + row * width
+        let u      = cb + row * chromaWidth
+        let v      = cr + row * chromaWidth
+        for group in complete
+        {
+            let packed = Simd.load(source + group * groupSize)
+            convertFourPacked411(packed, y + group * 4, u + group, v + group, pixelMask)
+        }
+
+        if pixelSize == 3
+        {
+            // The final four RGB24 pixels have only twelve readable bytes.
+            let end  = source + complete * groupSize
+            let low  = cast(const [*] u64, end)[0]
+            let high = cast(u64, cast(const [*] u32, end + 8)[0])
+            let tail = cast #bit(Simd.U8x16, cast(Simd.U64x2, [low, high]))
+            convertFourPacked411(tail, y + complete * 4, u + complete, v + complete, pixelMask)
         }
     }
 }
@@ -286,7 +341,7 @@ impl IEncoder for Encoder
         let vPlane = uPlane + chromaSize
         switch .options.chroma
         {
-        case .Yuv411: convertPlanes!{4, 1}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
+        case .Yuv411: convertPlanes411(&image, width, height, chromaWidth, yPlane, uPlane, vPlane)
         case .Yuv420: convertPlanes!{2, 2}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
         case .Yuv422: convertPlanes!{2, 1}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
         case .Yuv444: convertPlanes!{1, 1}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)

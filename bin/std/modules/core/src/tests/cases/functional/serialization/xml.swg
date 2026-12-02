@@ -369,6 +369,27 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     Swag.require(record.values.isEmpty() and record.tail == 37)
 }
 
+// A decimal prefix and historically accepted tokens share the same sequence.
+#test
+{
+    struct MixedIntegers
+    {
+        signed:   Array!{s64}
+        unsigned: Array!{u64}
+        tail:     u32
+    }
+
+    const Input    = "<root><signed> \t-12\t-0\n19\r-13 +7\r\n0008\t91 </signed><unsigned>\n0\t42\r18446744073709551615 0xff\r\n0b11\t19 </unsigned><tail>71</tail></root>"
+    const Signed   = [-12_s64, 0, 19, -13, 7, 8, 91]
+    const Unsigned = [0_u64, 42, Swag.U64.Max, 255, 3, 19]
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{MixedIntegers}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.signed.toSlice(), Signed))
+    Swag.require(Slice.equals(decoded.unsigned.toSlice(), Unsigned))
+    Swag.require(decoded.tail == 71)
+}
+
 // Unsupported dynamic sequences fail explicitly instead of returning incomplete XML.
 #test
 {

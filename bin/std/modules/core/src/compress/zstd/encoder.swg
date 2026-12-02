@@ -68,7 +68,7 @@ private struct Sequence
 {
     literals: u32
     match:    u32
-    distance: u32
+    offset:   u32
 }
 
 internal struct ReverseWriter
@@ -153,17 +153,61 @@ private func matchSymbol(length: u32)->u32
     return length < 131 ? cast(u32, SmallMatches[length]) : 67 - Math.leadingZeros(length - 3)
 }
 
+private struct RepeatOffsets
+{
+    first:  u32 = 1
+    second: u32 = 4
+    third:  u32 = 8
+}
+
+private impl RepeatOffsets
+{
+    #[Swag.Inline]
+    mtd encode(distance: u32, withLiterals: bool)->u32
+    {
+        // With no literals, repeat codes advance one position through the history.
+        if withLiterals and distance == .first
+        {
+            return 1
+        }
+
+        var code = distance + 3
+        if distance == .second
+        {
+            code = withLiterals ? 2 : 1
+        }
+        else
+        {
+            if distance == .third
+            {
+                code = withLiterals ? 3 : 2
+            }
+            else if not withLiterals and distance + 1 == .first
+            {
+                code = 3
+            }
+
+            .third = .second
+        }
+
+        .second = .first
+        .first  = distance
+        return code
+    }
+}
+
 private struct BlockEncoder
 {
     literals:  Array!{u8}
     sequences: Array!{Sequence}
     encoded:   Array!{u8}
     huffman:   HuffmanEncoder
+    repeats:   RepeatOffsets
 }
 
 private impl BlockEncoder
 {
-    mtd(MatchFinder) encode(block: const [..] u8, level: CompressionLevel, finder: *MatchFinder)
+    mtd(MatchFinder, RepeatDistances: bool) encode(block: const [..] u8, level: CompressionLevel, finder: *MatchFinder)
     {
         .literals.clear()
         .sequences.clear()
@@ -177,6 +221,7 @@ private impl BlockEncoder
         {
             finder.init(block.count)
         }
+        var repeats = .repeats
         var literalStart = 0_u64
         let lastStart    = block.count - 4
         while literalStart <= lastStart
@@ -187,10 +232,17 @@ private impl BlockEncoder
                 break
             }
 
-            let size = match.at - literalStart
+            let size     = match.at - literalStart
+            let distance = cast(u32, match.distance)
+            let offset   = RepeatDistances ? repeats.encode(distance, size != 0) : distance + 3
             .literals.add(block[literalStart until match.at])
-            .sequences.add({literals: cast(u32, size), match: cast(u32, match.length), distance: cast(u32, match.distance)})
+            .sequences.add({literals: cast(u32, size), match: cast(u32, match.length), offset: offset})
             literalStart = match.at + match.length
+        }
+
+        #static if RepeatDistances
+        {
+            .repeats = repeats
         }
 
         if not .sequences.count and level == .Fast
@@ -270,7 +322,7 @@ private impl BlockEncoder
         for sequence in .sequences
         {
             let litCode   = literalSymbol(sequence.literals)
-            let offCode   = 31 - Math.leadingZeros(sequence.distance + 3)
+            let offCode   = 31 - Math.leadingZeros(sequence.offset)
             let matchCode = matchSymbol(sequence.match)
             literalFrequencies[litCode] += 1
             offsetFrequencies[offCode] += 1
@@ -299,7 +351,7 @@ private impl BlockEncoder
         for reverseIndex in count
         {
             let sequence  = .sequences[count - 1 - reverseIndex]
-            let offset    = sequence.distance + 3
+            let offset    = sequence.offset
             let litCode   = literalSymbol(sequence.literals)
             let offCode   = 31 - Math.leadingZeros(offset)
             let matchCode = matchSymbol(sequence.match)
@@ -383,7 +435,7 @@ public enum CompressionLevel
 {
     Fast         // Uses greedy matches and stored literals.
     Balanced     // Adds a Huffman table when it reduces the literals.
-    Compact      // Searches across large blocks and adapts the sequence tables.
+    Compact      // Searches across blocks, reuses match distances, and adapts the sequence tables.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.
@@ -430,14 +482,19 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
         }
         else
         {
+            let previousOffsets = encoder.repeats
             if useFrameHistory
             {
                 history.blockStart = cursor
-                encoder.encode(block, level, &history)
+                encoder.encode!{FrameMatchFinder, true}(block, level, &history)
+            }
+            else if level == .Compact
+            {
+                encoder.encode!{LzMatchFinder, true}(block, level, &finder)
             }
             else
             {
-                encoder.encode(block, level, &finder)
+                encoder.encode!{LzMatchFinder, false}(block, level, &finder)
             }
 
             let packed = encoder.encoded.toSlice()
@@ -448,6 +505,8 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
             }
             else
             {
+                // Stored blocks leave the decoder's repeat history alone.
+                encoder.repeats = previousOffsets
                 appendLittle(&result, (blockSize << 3) | lastBit, 3)
                 result.add(block)
             }

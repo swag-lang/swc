@@ -504,13 +504,18 @@ ships; history lives in Git, not here.
   turbo. At 49.06 dB, Swag takes 9.04 ms and turbo takes 7.43 ms, with 2.6% fewer
   Swag bytes. FFmpeg reaches 45.37 dB in the setup used for the comparison.
 - Evidence: opt-in 4:2:0 and 4:2:2 use a box filter over converted chroma.
-  On twelve 1080p camera pictures at 42.80 dB RGB PSNR in 4:2:0, the retained
-  Swag encoder takes 6.09 ms CPU per picture, FFmpeg 9.1 takes 15.94 ms, and
-  libjpeg-turbo 3.2.1 takes 6.61 ms. The two references interpolate settings
-  at that quality and write 70,148 and 75,355 bytes per picture versus 74,343
-  for Swag. The one-core medians are from three runs and include RGB conversion
-  and packet output. The 4:2:2 run at 43.18 dB measured 9.07, 17.36, and 6.00 ms
-  respectively, with 13.2% more bytes than FFmpeg and 1.3% fewer than turbo.
+  On twelve 1080p camera pictures at 42.80 dB RGB PSNR in 4:2:0, Swag takes
+  6.05 ms CPU per picture, FFmpeg 9.1 takes 16.94 ms, and libjpeg-turbo 3.2.1
+  takes 6.04 ms. The two references interpolate settings at that quality and
+  write 70,148 and 75,355 bytes per picture versus 74,343 for Swag. Five
+  one-core runs include RGB conversion and packet output. The 4:2:2 run at
+  43.18 dB measured 9.07, 17.36, and 6.00 ms respectively, with 13.2% more bytes
+  than FFmpeg and 1.3% fewer than turbo.
+- Landed: folding the luma offset into the fixed-point rounding term removes
+  one packed subtraction per eight samples. The 1080p 4:2:0 Q20 case uses 3.62%
+  and 8.09% less paired CPU time in two runs. The identical-binary brackets
+  vary by −0.39% and −2.41%. The 960 JPEG packets and 32 AVI and MP4 cases
+  remain byte-identical. All 54 native JPEG tests pass in Release.
 - Evidence: a dedicated loader for complete 4:2:2 coding units reduces CPU and wall
   time by 6.8% and 6.9% on 1080p Q80 BGRA and by 6.6% and 6.7% on a 640×360
   Q80 desktop clip in a 21-pair confirmation. The matched 650×370 partial-block and

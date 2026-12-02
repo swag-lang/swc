@@ -123,13 +123,13 @@ impl ByteSink
             return
         }
 
-        // A payload larger than the window is written once, so it goes straight to the file
-        // rather than through a buffer that would copy it a second time.
+        // Large payloads go straight to the file. Pending bytes can share the same transfer.
         if count >= WindowSize
         {
-            try .flush()
-            try .writeFileAll(bytes)
-            .written += count
+            let prefix = .pendingCount ? Swag.makeSlice(.pending.storage(), .pendingCount) : null
+            try .writeFileAll(bytes, prefix)
+            .pendingCount = 0
+            .written      += count
             return
         }
 
@@ -316,10 +316,18 @@ impl ByteSink
         .pendingCount = 0
     }
 
-    private mtd writeFileAll(bytes: const [..] u8) fail
+    private mtd writeFileAll(bytes: const [..] u8, prefix: const [..] u8? = null) fail
     {
         var failure: Swag.Error
-        catch .stream.writeAll(bytes) as failure
+        if prefix
+        {
+            catch .stream.writePrefixed(prefix, bytes) as failure
+        }
+        else
+        {
+            catch .stream.writeAll(bytes) as failure
+        }
+
         if not failure.isEmpty()
         {
             try .failFileIo(&failure)

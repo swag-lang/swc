@@ -69,6 +69,12 @@ ms with a maximum per-sample difference of one level.
   The static clip improves 1.90–2.98%. Camera results depend on the comparison leg.
   CPU medians in the first rotation are 1.34 ms CPU per picture
   for Swag and 1.08 for FFmpeg with equal packed output.
+  Keeping the range state local between empty residual blocks reduces version 0 CPU time
+  on the static and camera clips. The first 17 rotations measure reductions of 5.36–6.60%
+  and 1.37–6.88% against the two stock legs. Across 13 balanced brackets, the reductions
+  after control correction are 13.87% and 15.86%. Rotation is within 1% in that pass.
+  All 788 planes and timestamps agree with FFmpeg 9.1. The native tests also check
+  exhausted coefficient refills and recovery at the next key picture.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
@@ -550,6 +556,12 @@ ms with a maximum per-sample difference of one level.
   (503 vs 502 ms); on a changing full-screen 4K control it was 2.8% slower, within run
   variation. These results are workload-dependent and the encode-only benchmark does not
   establish a capture-cadence gain for a physical display.
+  Advancing the two row pointers directly through the bounded SAD loop lowers CPU time
+  by 5.23% on 1080p camera and 14.27% on the 4K test pattern across seven one-worker
+  A/B/A brackets at QP25. The identical-binary brackets give +3.98% and −6.24%.
+  The 4K camera and desktop controls vary by less than 3%. All 552 regression MP4
+  pictures and reconstructed planes remain identical. Sixty-six encoder and rate
+  control tests pass in native Release.
   BGRA-to-NV12 conversion now reuses its two packed SIMD loads to calculate adjacent 2×2
   chroma blocks together. Two idle paired Release runs reduced conversion time per frame by
   a median 15.5% at 1080p (1,247/1,071 to 1,047/912 µs) and 23.6% at 4K

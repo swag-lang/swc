@@ -166,6 +166,23 @@ const InterReference: [8] [3] u32 = [
     discard catch decoder.decodeFrame(inter, 79, 53) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
+    let controlBytes = (cast(u64, inter[0]) >> 5) | (cast(u64, inter[1]) << 3) | (cast(u64, inter[2]) << 11)
+    Swag.require(controlBytes == 136)
+
+    // Keep the frame tag and control partition intact. The residual end can
+    // follow a one-byte refill, a wide refill and short tail, or several
+    // full refills before the coefficient reader runs out.
+    for coefficientBytes in [1_u64, 8, 64]
+    {
+        discard expect decoder.decodeFrame(key, 79, 53)
+        discard catch decoder.decodeFrame(inter[until 3 + controlBytes + coefficientBytes], 79, 53) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+        let details = cast(const *InvalidFormatError, unwrap outcome.value().buffer)
+        Swag.require(details.message == "VP8 data ends inside a coefficient partition")
+        discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+
     discard expect decoder.decodeFrame(key, 79, 53)
     let view = expect decoder.decodeFrame(inter, 79, 53)
     Swag.require(view.isValidLayout() and view.studioRange and view.matrix == .Bt601)

@@ -51,6 +51,31 @@ func checkFileCloseError()
     Swag.require(sink.position() == Bytes.count)
     let stored = expect File.readAllBytes(path)
     Swag.require(Slice.equals(stored.toSlice(), Bytes[until Limit]))
+
+    // The limit allows the pending prefix and the first body byte to reach the file.
+    const Prefix    = 0x9B_u8
+    const FirstBody = 0xE2_u8
+    var body: [ByteSink.WindowSize] u8
+    body[0] = FirstBody
+    var prefixed = expect ByteSink.createFile(path)
+    expect prefixed.writeByte(Prefix)
+    Swag.require(prefixed.position() == 1 and expect prefixed.stream.size() == 0)
+
+    var directFailure: Swag.Error
+    catch prefixed.write(body) as directFailure
+    Swag.require(directFailure.value() is Swag.SystemError)
+    let directError = assume cast(const *Swag.SystemError, directFailure.value())
+    Swag.require(directError.errorID == FileTooLarge)
+    Swag.require(prefixed.position() == 1 and not prefixed.stream.isOpen())
+
+    var directRejected: Swag.Error
+    catch prefixed.writeByte(0x33) as directRejected
+    Swag.require(directRejected.value() is Errors.BadParameterError)
+    expect prefixed.close()
+    expect prefixed.close()
+    Swag.require(prefixed.position() == 1)
+    let partial = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(partial.toSlice(), [Prefix, FirstBody]))
 }
 
 #premain

@@ -737,6 +737,9 @@ func stripJsonFixtureBlanks(input: string)->String
         UnicodeFailure{"DC00\"}", 4, "JSON Unicode escape contains an unpaired low surrogate"},
         UnicodeFailure{"D800", 4, MissingLow},
         UnicodeFailure{"D800\"}", 5, MissingLow},
+        UnicodeFailure{"D800\\uDC0", 9, HexDigits},
+        UnicodeFailure{"D800\\uG000\"}", 7, HexDigits},
+        UnicodeFailure{"D800\\uDC0G\"}", 10, HexDigits},
         UnicodeFailure{"D800\\u0041\"}", 10, "JSON Unicode escape contains an invalid low surrogate"}]
     for invalid in InvalidUnicodeEscapes
     {
@@ -827,8 +830,8 @@ func stripJsonFixtureBlanks(input: string)->String
         nested: JsonStringPayload
     }
 
-    const Escapes = #raw """\/\n\u0041\u0000\uD83D\uDE42"""
-    const Decoded = "/\nA\x00\U0001F642"
+    const Escapes = #raw """\/\n\u0041\u0000\u00e9\u20aC\uD7fF\uE000\uFfFf\uD800\uDc00\uDbFf\uDfFf\uD83D\uDE42"""
+    const Decoded = "/\nA\x00\u00E9\u20AC\uD7FF\uE000\uFFFF\U00010000\U0010FFFF\U0001F642"
     const Tail    = "\u00E9Z"
     var plain: ConcatBuffer
     for 26
@@ -841,7 +844,7 @@ func stripJsonFixtureBlanks(input: string)->String
     for boundary in [255_u64, 256, 257]
     {
         let prefix   = source[until boundary]
-        let input    = String.join("{\"unknown\":[\"", prefix, "\"],\"nested\":{\"text\":\"", prefix, "\"},\"text\":\"", prefix, Escapes, Tail, "\"}")
+        let input    = String.join("{\"unknown\":[\"", prefix, "\",\"", Escapes, "\"],\"nested\":{\"text\":\"", prefix, "\"},\"text\":\"", prefix, Escapes, Tail, "\"}")
         let expected = String.join(prefix, Decoded, Tail)
         let decoded  = expect decoder.readAll!{Payload}(input.toSlice())
         defer Memory.delete(decoded)

@@ -77,6 +77,26 @@ public func hashBytes32(buffer: const [..] u8?)->u32
     return cast(u32, result)
 }
 
+#[ConstExpr, Inline, Safety(.All, false)]
+internal func(T) hashInteger32(value: T)->u32
+    where Reflection.isInteger(T)
+{
+    #static if #sizeof(T) == 8
+    {
+        let hashed = cast #bit (u64, value)
+        let folded = cast(u32, hashed) ^ cast(u32, (hashed >> 32))
+        return folded * 0x9E3779B1_u32
+    }
+    else if #sizeof(T) == 4
+    {
+        return cast #bit (u32, value) * 0x9E3779B1_u32
+    }
+    else
+    {
+        return cast(u32, value) * 0x9E3779B1_u32
+    }
+}
+
 // Returns a 32-bit hash of `value`.
 //
 // A string hashes its bytes with [[Core.Hash.hashBytes32]]. A struct that implements
@@ -131,19 +151,9 @@ public func(T) hash32(value: T)->u32
             return murmur3(cast #bit (u32, value))
         }
     }
-    else if Reflection.isInteger(T) and #sizeof(T) == 8
-    {
-        let hashed = cast #bit (u64, value)
-        let folded = cast(u32, hashed) ^ cast(u32, (hashed >> 32))
-        return folded * 0x9E3779B1_u32
-    }
-    else if Reflection.isInteger(T) and #sizeof(T) == 4
-    {
-        return cast #bit (u32, value) * 0x9E3779B1_u32
-    }
     else if Reflection.isInteger(T)
     {
-        return cast(u32, value) * 0x9E3779B1_u32
+        return hashInteger32(value)
     }
     else if #sizeof(T) == 8
     {

@@ -45,6 +45,8 @@ impl Encoder
             return packSigned((low + Rounding) >> 16, (high + Rounding) >> 16)
         }
 
+        // Fold the centered luma offset into the fixed-point rounding term.
+        const LumaRounding = 32_768 - 128 * 65_536
         var edge: [32] u8
         let luma = cast([*] s16, &.duY[0])
         let blue = cast([*] s16, &.duCb[0])
@@ -90,7 +92,7 @@ impl Encoder
             let lowPairs  = lowGreen - cast #bit(S16x8, shuffle(low, colorLanes))
             let highPairs = highGreen - cast #bit(S16x8, shuffle(high, colorLanesHigh))
             let green     = packSigned(cast #bit(S32x4, lowGreen) & 255, cast #bit(S32x4, highGreen) & 255)
-            let y         = pairComponent!{-CoeffYR, -CoeffYB, 32_768}(lowPairs, highPairs) + green - 128_s16
+            let y         = pairComponent!{-CoeffYR, -CoeffYB, LumaRounding}(lowPairs, highPairs) + green
             let cb        = pairComponent!{-CoeffCbR, -CoeffCbB, 32_767}(lowPairs, highPairs)
             let cr        = pairComponent!{-CoeffCrR, -CoeffCrB, 32_767}(lowPairs, highPairs)
             store(luma + pos, y)

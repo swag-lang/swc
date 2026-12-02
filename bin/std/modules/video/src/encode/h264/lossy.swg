@@ -1154,22 +1154,27 @@ func lossySad16Below(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u6
         return bound
     }
 
-    let pairs = (rows - 1) / 2
-    for pair in pairs
+    let aStep = 2 * aStride
+    let bStep = 2 * bStride
+    var aRow  = a + aStride
+    var bRow  = b + bStride
+    for (rows - 1) / 2
     {
-        let row = pair * 2 + 1
-        let lo  = Swag.vecSumAbsDiff(Simd.load(a + row * aStride), Simd.load(b + row * bStride))
-        let hi  = Swag.vecSumAbsDiff(Simd.load(a + (row + 1) * aStride), Simd.load(b + (row + 1) * bStride))
-        sum += cast(u32, Swag.vecReduceAdd(lo + hi))
+        let diff0 = Swag.vecSumAbsDiff(Simd.load(aRow), Simd.load(bRow))
+        let diff1 = Swag.vecSumAbsDiff(Simd.load(aRow + aStride), Simd.load(bRow + bStride))
+        sum += cast(u32, Swag.vecReduceAdd(diff0 + diff1))
         if sum >= bound
         {
             return bound
         }
+
+        aRow += aStep
+        bRow += bStep
     }
 
     if rows % 2 == 0
     {
-        sum += Simd.sumAbsoluteDifferences(Simd.load(a + (rows - 1) * aStride), Simd.load(b + (rows - 1) * bStride))
+        sum += Simd.sumAbsoluteDifferences(Simd.load(aRow), Simd.load(bRow))
     }
 
     return Math.min(sum, bound)

@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed prediction references, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
-//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible picture blocks, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
+//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible non-VP8 pictures, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
@@ -179,6 +179,7 @@ private struct Track
     videoSamples:    Array!{SampleEntry}
     vp8Undisplayed:  Array!{SampleEntry}
     pendingVp8:      u32
+    pendingVp8Key:   bool
     realVideoClock:  RealVideo.Clock
     audioPackets:    Array!{SoundPacket}
     subtitleSamples: Array!{SubtitleSample}
@@ -952,7 +953,8 @@ private impl Layout
         {
             track.videoSamples.clear()
             track.vp8Undisplayed.clear()
-            track.pendingVp8 = 0
+            track.pendingVp8    = 0
+            track.pendingVp8Key = false
             track.realVideoClock = {}
             track.audioPackets.clear()
             track.subtitleSamples.clear()
@@ -1861,7 +1863,7 @@ private impl Layout
             if .stopAtSync
             {
                 let samples = &.tracks[.selectedVideo].videoSamples
-                if samples.count > firstVideoSample and samples.back().isSync
+                if samples.count > firstVideoSample and samples.back().startsDecodableGroup()
                 {
                     break
                 }
@@ -2220,24 +2222,22 @@ private impl Layout
                     sample.isSync = (tag & 1) == 0
                     if not (tag & 0x10) or (flags & 0x08)
                     {
-                        if sample.isSync
-                        {
-                            fail UnsupportedFormatError{"Matroska VP8 needs a displayed key picture"}
-                        }
-
                         if track.pendingVp8 == Swag.U32.Max
                         {
                             fail OverflowError{"Matroska VP8 reference packet index is too large"}
                         }
 
                         track.vp8Undisplayed.add(sample)
-                        track.pendingVp8 += 1
-                        frameOffset += size
+                        track.pendingVp8    += 1
+                        track.pendingVp8Key = track.pendingVp8Key or sample.isSync
+                        frameOffset        += size
                         continue
                     }
 
-                    sample.undisplayedBefore = track.pendingVp8
-                    track.pendingVp8        = 0
+                    sample.undisplayedBefore    = track.pendingVp8
+                    sample.undisplayedKeyBefore = track.pendingVp8Key
+                    track.pendingVp8            = 0
+                    track.pendingVp8Key         = false
                 }
 
                 track.videoSamples.add(sample)
@@ -2895,6 +2895,11 @@ private impl Decoder
 
             let video = &layout.tracks[layout.selectedVideo]
             try .replaceAvailableFrames(video)
+            if .video.kind == PictureVp8
+            {
+                .presentationOrigin = .video.presentationTimeAtRank(0)
+            }
+
             .windowBaseRank = 0
             return
         }
@@ -3335,7 +3340,7 @@ impl IDecoder for Decoder
             let samples = layout.tracks[layout.selectedVideo].videoSamples.toSlice()
             while .syncScanAt < samples.count
             {
-                if samples[.syncScanAt].isSync
+                if samples[.syncScanAt].startsDecodableGroup()
                 {
                     .sawVideoSync = true
                     return
@@ -3451,13 +3456,13 @@ impl IKeyPictureDecoder for Decoder
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            if not video.videoSamples.isEmpty() and video.videoSamples.back().isSync
+            if not video.videoSamples.isEmpty() and video.videoSamples.back().startsDecodableGroup()
             {
                 break
             }
         }
 
-        if video.videoSamples.isEmpty() or not video.videoSamples.back().isSync
+        if video.videoSamples.isEmpty() or not video.videoSamples.back().startsDecodableGroup()
         {
             return false
         }

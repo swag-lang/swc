@@ -98,7 +98,7 @@ impl Stream
     mtd const syncRankAt(rank: u64)->u64
     {
         var at = rank
-        while at < .displayed.count and not .samples[.displayed[at]].isSync
+        while at < .displayed.count and not .samples[.displayed[at]].startsDecodableGroup()
         {
             at += 1
         }

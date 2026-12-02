@@ -308,3 +308,53 @@ const InterReference: [8] [3] u32 = [
     Swag.require(reader.frameCount() == Crcs.count)
     Swag.require(reader.frameAtTime(0.10) == 1 and reader.frameAtTime(0.35) == 6)
 }
+
+// A cue at an undisplayed key starts at the first displayed picture it can decode.
+#test
+{
+    const Crcs: [6] [3] u32 = [
+        [0xD0850DCA, 0x47128D3F, 0x9F6AF2CB], [0xF5FCE38A, 0xB18A2160, 0x543BC7CC],
+        [0xBC96FB0A, 0xDA6821D1, 0x5D8A376C], [0x4DAAF9D6, 0x34F00281, 0x988995E4],
+        [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
+    const Times = [0.0, 0.08, 0.12, 0.20, 0.28, 0.32]
+    let path  = videoFixturePath("vp8-hidden-keys.webm")
+    let bytes = expect File.readAllBytes(path)
+    var memory = expect Reader.openMemory("hidden-keys.webm", bytes.toSlice(), pictureOnly: true)
+    Swag.require(memory.frameCount() == Crcs.count)
+    Swag.require(memory.syncFrameAt(0) == 0 and memory.syncFrameAt(1) == 3)
+    Swag.require(memory.frameAtTime(0.18) == 2 and memory.frameAtTime(0.21) == 3)
+    var picture: PlanarFrame
+    for rank in [5_u64, 0, 3, 1, 4, 2]
+    {
+        checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    var reader = expect Reader.open(path)
+    let first = expect reader.decodeKeyPicture(0.0)
+    let firstDisplayed = expect reader.decodeFrame(0)
+    Swag.require(Slice.equals(first.pixels.toSlice(), firstDisplayed.pixels.toSlice()))
+    for rank in [5_u64, 0, 3, 1, 4, 2]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    Swag.require(reader.frameCount() == Crcs.count)
+    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(1) == 3)
+    let second = expect reader.decodeKeyPicture(0.18)
+    let secondDisplayed = expect reader.decodeFrame(3)
+    Swag.require(Slice.equals(second.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
+    checkPicture(&reader, &picture, 1, Crcs[1], Times[1])
+
+    var tries = 0
+    while reader.audioTrackCount() == 0 and tries < 1000
+    {
+        Threading.Thread.sleep(1_ms)
+        tries += 1
+    }
+
+    Swag.require(reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
+    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200)
+    Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
+}

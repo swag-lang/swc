@@ -120,10 +120,12 @@ private
     }
 
     // Writes the twenty-four bytes of eight interleaved pixels.
-    func storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
+    func(SecondRow: bool = false) storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
     {
-        Math.Simd.store(destination, Math.Simd.shuffle(firstGreen, TripletLowFirstGreen) | Math.Simd.shuffle(last, TripletLowLast))
-        Math.Simd.storeLow8(destination + 16, Math.Simd.shuffle(firstGreen, TripletHighFirstGreen) | Math.Simd.shuffle(last, TripletHighLast))
+        // The second row occupies the upper half of the shared last-channel pack.
+        const LastOffset = SecondRow ? 8_u8 : 0_u8
+        Math.Simd.store(destination, Math.Simd.shuffle(firstGreen, TripletLowFirstGreen) | Math.Simd.shuffle(last, TripletLowLast + LastOffset))
+        Math.Simd.storeLow8(destination + 16, Math.Simd.shuffle(firstGreen, TripletHighFirstGreen) | Math.Simd.shuffle(last, TripletHighLast + LastOffset))
     }
 
     func multiplyLight(a, b: Math.Simd.U8x16)->Math.Simd.S16x8
@@ -146,6 +148,18 @@ private
     }
 
     func(Rgb: bool) storeColor(destination: [*] u8, luma: const [*] u8, bias: ChromaBias) => storeColorSamples!{Rgb}(destination, Math.Simd.load(luma), bias)
+
+    func(Rgb: bool) storeColorPair(firstRow, secondRow: [*] u8, luma: const [*] u8, bias: ChromaBias)
+    {
+        using Math.Simd
+        let y0    = cast #bit(S16x8, widenLow(load(luma)))
+        let y1    = cast #bit(S16x8, widenLow(load(luma + 8)))
+        let first = Rgb ? bias.rc : bias.bc
+        let last  = Rgb ? bias.bc : bias.rc
+        let ends  = packUnsigned(y0 + last, y1 + last)
+        storeTriplets(firstRow, packUnsigned(y0 + first, y0 + bias.gc), ends)
+        storeTriplets!{true}(secondRow, packUnsigned(y1 + first, y1 + bias.gc), ends)
+    }
 }
 
 // The transform coefficients, paired the way a multiply-add of adjacent lanes consumes them.
@@ -658,10 +672,8 @@ impl Decoder
         let bias  = chromaBias8(c, c + 64)
         let left  = duplicateBias!{false}(bias)
         let right = duplicateBias!{true}(bias)
-        storeColor!{Rgb}(d0, y, left)
-        storeColor!{Rgb}(d1, y + 8, left)
-        storeColor!{Rgb}(d0 + 24, y + 64, right)
-        storeColor!{Rgb}(d1 + 24, y + 72, right)
+        storeColorPair!{Rgb}(d0, d1, y, left)
+        storeColorPair!{Rgb}(d0 + 24, d1 + 24, y + 64, right)
     }
 
     mtd(Rgb: bool) convertH2V2(output0, output1: [*] u8, clipTail: bool)

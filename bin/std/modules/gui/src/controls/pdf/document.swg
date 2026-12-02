@@ -8,12 +8,14 @@ struct Metadata
 {
     public
     {
-        title:    String     // Document title.
-        author:   String     // Person or organization that created the content.
-        subject:  String     // Short description of the document.
-        keywords: String     // Search terms associated with the document.
-        creator:  String     // Application that created the source content.
-        producer: String     // Application that wrote the PDF representation.
+        title:            String     // Document title.
+        author:           String     // Person or organization that created the content.
+        subject:          String     // Short description of the document.
+        keywords:         String     // Search terms associated with the document.
+        creator:          String     // Application that created the source content.
+        producer:         String     // Application that wrote the PDF representation.
+        creationDate:     String     // Original creation date in PDF date syntax, when present.
+        modificationDate: String     // Stored modification date in PDF date syntax, when present.
     }
 }
 
@@ -23,6 +25,8 @@ struct Document
     public
     {
         metadata:       Metadata         // Descriptive document fields.
+        uriBase:        String           // Optional base URI for relative link targets.
+        outline: Array!{OutlineEntry}     // Bookmarks in depth-first order with levels starting at one.
         readonly pages: Array!{Page}     // Pages in display order.
     }
 }
@@ -35,8 +39,10 @@ impl Document
     // Decodes one complete PDF byte buffer.
     //
     // The document copies all content it retains. The input may be released after
-    // this function returns. Eligible image and font streams are retained for saving.
-    // Encryption and embedded executable content are unsupported. Embedded actions are ignored.
+    // this function returns. Eligible image and font streams and explicit page labels are
+    // retained for saving.
+    // The document retains URI and local page link targets as data. Encryption and embedded
+    // executable content are unsupported.
     func decode(bytes: const [..] u8)->Document fail
     {
         return try decodeDocument(bytes)
@@ -44,17 +50,27 @@ impl Document
 
     // Loads and decodes every page of a PDF file.
     //
-    // Eligible image and font streams are retained for saving. Use [[Gui.Pdf.Reader.open]]
-    // when pages should be decoded on demand.
+    // Eligible image and font streams, explicit page labels, and supported link targets are
+    // retained for saving.
+    // Use [[Gui.Pdf.Reader.open]] when pages should be decoded on demand.
     func load(fileName: string)->Document fail
     {
         var reader = #move try Reader.open(fileName)
         reader.parser.retainEncodedStreams = true
         var result = Document.create()
         result.metadata = reader.metadata()
+        result.uriBase  = #move reader.uriBase()
+        result.outline  = #move readOutline(&reader.parser, reader.sources.toSlice(), &reader.destinations, retainUntitled: true)
+        let labels = readPageLabelRanges(&reader.parser)
+        var labelCursor: u64
         for index in reader.pageCount()
         {
-            var page = #move try reader.loadPage(index)
+            var page = #move try reader.loadPageWithLinks(index)
+            if not labels.isEmpty()
+            {
+                page.label = #move readPageLabel(labels.toSlice(), index, &labelCursor)
+            }
+
             result.addPage(#move page)
         }
 
@@ -73,10 +89,29 @@ impl Document
     }
 
     // Removes the page at `index` and preserves the order of the remaining pages.
+    //
+    // Links to the removed page are removed. A bookmark to the removed page keeps its title and
+    // children. Links and bookmarks to later pages follow their destinations.
     mtd removePage(index: u64)
     {
         Swag.assert(index < .pages.count, "page index out of range")
-        .pages.removeAt(index)
+        .pages.removeAtOrdered(index)
+        for &entry in .outline where entry.pageIndex != Swag.U64.Max
+        {
+            if entry.pageIndex == index
+            {
+                entry.pageIndex = Swag.U64.Max
+                entry.position  = {}
+            }
+            else if entry.pageIndex > index
+            {
+                entry.pageIndex -= 1
+            }
+        }
+        for &page in .pages
+        {
+            page.removeLinkDestination(index)
+        }
     }
 
     // Returns a mutable borrowed page for editing.
@@ -89,6 +124,8 @@ impl Document
     }
 
     // Encodes the complete document as PDF 1.7 bytes.
+    //
+    // Bookmark levels describe a depth-first outline starting at one. A destination may be omitted.
     //
     // The writer emits a deterministic classic cross-reference table and Flate
     // compressed content and image streams. It preserves eligible image and font

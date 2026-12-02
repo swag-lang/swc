@@ -35,7 +35,7 @@ consistent when comparing reports.
 
 ## Corpus
 
-The manifest has pinned URLs and SHA-256 digests for 113 public PDFs. The three FileSamples
+The manifest has pinned URLs and SHA-256 digests for 128 public PDFs. The three FileSamples
 PDFs are optional. Add their directory with `prepare --filesamples /absolute/path`.
 The manifest also recognizes four optional generated controls from the experiments. Use
 `prepare --local-fixtures /absolute/path` when those fixture files are available.

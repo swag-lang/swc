@@ -115,7 +115,12 @@ impl Container
         while index < item.sources.count
         {
             let sourceId = item.sources[index]
-            let source = try .decodeItem(sourceId, layerOptions, path)
+            var source = try .decodeItem(sourceId, layerOptions, path)
+            if source.pixelFormat.bitDepth() != 8
+            {
+                source.convertTo(source.pixelFormat.hasAlpha() ? PixelFormat.RGBA8 : PixelFormat.RGB8)
+            }
+
             // Consecutive placements can reuse their decoded source without changing layer order.
             while true
             {

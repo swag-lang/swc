@@ -792,7 +792,11 @@ ms with a maximum per-sample difference of one level.
   pending pictures that earlier displayed pictures might reference, while display ranks
   omit the pending output and the new CRA's RASL pictures. FFmpeg 9.1 produces the same
   68 pictures with one boundary and 64 with two boundaries through a POC wrap.
-- Next: cover BLA after an end marker and explicit picture output suppression. Extend
-  indexing across parameter changes and AVC picture-order resets while preserving seek setup.
+- Landed: explicit picture output suppression excludes the picture from display ranks
+  while preserving its references. The 96 × 64 fixture shows 8 of 9 pictures at the
+  same hashes and seek targets as FFmpeg 9.1. A separate EOS/CRA replay control shows
+  67 of 68 pictures and matches FFmpeg when seeking across the restart.
+- Next: cover BLA after an end marker. Extend indexing across parameter changes and AVC
+  picture-order resets while preserving seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

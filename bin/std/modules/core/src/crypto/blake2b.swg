@@ -195,7 +195,7 @@ public impl Blake2b
     // Replaces any previous state and starts a new unkeyed sequence producing `digestSize` bytes, from 1 to 64.
     mtd reset(digestSize: u64) fail
     {
-        try .resetKeyed("", digestSize)
+        try .resetState(digestSize, 0)
     }
 
     // Replaces any previous state and starts a new keyed sequence producing `digestSize` bytes, from 1 to 64.
@@ -204,12 +204,27 @@ public impl Blake2b
     // digest length or key.
     mtd resetKeyed(key: const [..] u8, digestSize: u64) fail
     {
+        try .resetState(digestSize, key.count)
+
+        // The key is compressed as one full zero-padded block ahead of the message,
+        // as RFC 7693 specifies; its length is already bound into the first state word.
+        if key.count
+        {
+            Swag.memmove(.buffer.buffer, key.buffer, key.count)
+            Swag.memset(.buffer.buffer + key.count, 0, Blake2bBlockSize - key.count)
+            .bufferCount = Blake2bBlockSize
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd resetState(digestSize, keySize: u64) fail
+    {
         if not digestSize or digestSize > Blake2bMaxDigestSize
         {
             fail Errors.BadParameterError{"BLAKE2b needs a digest length of 1 to 64 bytes"}
         }
 
-        if key.count > Blake2bMaxKeySize
+        if keySize > Blake2bMaxKeySize
         {
             fail Errors.BadParameterError{"BLAKE2b accepts a key of at most 64 bytes"}
         }
@@ -217,17 +232,7 @@ public impl Blake2b
         .clear()
         .state      = Iv
         .digestSize = digestSize
-        .state[0]   ^= 0x0101_0000 ^ (key.count << 8) ^ digestSize
-
-        // The key is compressed as one full zero-padded block ahead of the message,
-        // as RFC 7693 specifies; its length is already bound into the first state word.
-        if key.count
-        {
-            var keyBlock: [Blake2bBlockSize] u8
-            Swag.memcpy(&keyBlock[0], key.buffer, key.count)
-            .update(keyBlock)
-            Crypto.secureClear(keyBlock)
-        }
+        .state[0]   ^= 0x0101_0000 ^ (keySize << 8) ^ digestSize
     }
 
     // Includes `data` in the running digest.

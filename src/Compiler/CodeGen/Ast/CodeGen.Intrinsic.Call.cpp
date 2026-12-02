@@ -1617,9 +1617,9 @@ namespace
         const AstNodeRef          valueRef      = codeGen.ast().oneNode(node.spanChildrenRef);
         const CodeGenNodePayload& valuePayload  = codeGen.payload(valueRef);
         const TypeRef             valueTypeRef  = CodeGenExprView::payloadTypeRef(codeGen, valuePayload, valueRef);
-        const SemaNodeView        resultView    = codeGen.curViewType();
-        const TypeRef             resultTypeRef = resultView.typeRef();
-        const TypeInfo&           resultType    = resultView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        // A surrounding cast converts the count, not the input width used by the count.
+        const TypeRef             resultTypeRef = codeGen.transparentPayloadTypeRef();
+        const TypeInfo&           resultType    = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
         const MicroOpBits         resultBits    = CodeGenTypeHelpers::numericBits(resultType);
         CodeGenNodePayload&       resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
         MicroBuilder&             builder       = codeGen.builder();

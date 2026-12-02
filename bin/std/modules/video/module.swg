@@ -155,6 +155,7 @@ The built-in formats cover these streams.
   a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
   at that access point. Seeking to a preceding leading picture reuses an earlier access
   point when available. Internal IDR and BLA pictures must preserve earlier decoded output.
+  A picture with an explicit no-output flag remains available as a reference and has no display rank.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 
@@ -180,6 +181,7 @@ declared by the identity color matrix. Overlays preserve canvas transparency and
 The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
 It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
+The explicit layouts also preserve unsigned RGB16 and RGBA16 samples.
 It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
@@ -190,7 +192,7 @@ without decoding the primary picture. The decoder handles SDR still pictures. Im
 fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
 saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
-[[Video.Heif.UncompressedEncodeOptions]] to store RGB8 or RGBA8 as packed samples.
+[[Video.Heif.UncompressedEncodeOptions]] to store packed RGB8, RGBA8, RGB16, or RGBA16 samples.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

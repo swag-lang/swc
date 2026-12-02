@@ -39,7 +39,7 @@ impl BitOutput
             {
                 .bytes.grow(at + 4)
             }
-            cast([*] u32, .bytes.storage() + at)[0] = Math.nativeToLittleEndian(cast(u32, .word))
+            cast([*] u32, .bytes.storage() + at)[0] = Math.nativeToLittleEndian(cast(u32, .word & 0xFFFFFFFF))
             .bytes.count += 4
             .word >>= 32
             .pending -= 32
@@ -55,9 +55,11 @@ impl BitOutput
             .bytes.grow(at + count)
         }
         let destination = .bytes.storage() + at
+        var word        = .word
         for i in count
         {
-            destination[i] = cast(u8, .word >> (8 * i))
+            destination[i] = cast(u8, word & 255)
+            word >>= 8
         }
         .bytes.count += count
         .word = 0

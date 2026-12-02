@@ -188,7 +188,6 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     }
 
     Swag.require(not Jpg.matchesFileName("photo.jxl"))
-    Swag.require(not Image.canLoad("photo.jxl"))
     Swag.require(not Image.canSave("photo.jps"))
     Swag.require(not Image.canSave("photo.pjp"))
     Swag.require(not Image.canSave("photo.pjpeg"))

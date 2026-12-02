@@ -822,7 +822,7 @@ func losslessLz77Parameter(reader: *LosslessBitReader, symbol: u32)->u32 fail
     let offset    = (2 + (symbol & 1)) << extraBits
     if reader.nBits >= extraBits
     {
-        let value = cast(u32, reader.bits) & ((1_u32 << extraBits) - 1)
+        let value = cast(u32, reader.bits & ((1_u64 << extraBits) - 1))
         reader.bits  >>= extraBits
         reader.nBits -= extraBits
         return offset + value + 1

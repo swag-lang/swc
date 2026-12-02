@@ -33,7 +33,8 @@ impl Vp8BoolWriter
             while position
             {
                 position         -= 1
-                .bytes[position] += #wrap 1
+                let next = cast(u32, .bytes[position]) + 1
+                .bytes[position] = cast #wrap (u8, next)
                 if .bytes[position]
                 {
                     break

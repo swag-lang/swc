@@ -31,7 +31,7 @@ func colorKey(source: const [*] u8, channels, red, blue: u32)->u32
 #[Swag.Inline]
 func paletteSlot(table: const *PaletteMap, palette: const *PaletteImage, key: u32)->u32
 {
-    var slot = cast(u32, (cast(u64, key) * 0x9E37_79B9_u64) >> 21) & (MapSize - 1)
+    var slot = cast(u32, ((cast(u64, key) * 0x9E37_79B9_u64) >> 21) & cast(u64, MapSize - 1))
     while table.slots[slot] and palette.colors[table.slots[slot] - 1] != key
     {
         slot = (slot + 1) & (MapSize - 1)
@@ -118,7 +118,7 @@ func(Sample, Runs: bool) writePaletteSamples(output: *BitOutput, model: const *E
         let packed = palette.colors[i]
         for c in channels
         {
-            colors[c][i] = cast(u8, packed >> (8 * c))
+            colors[c][i] = cast(u8, (packed >> (8 * c)) & 255)
         }
     }
     var run: OutputRun

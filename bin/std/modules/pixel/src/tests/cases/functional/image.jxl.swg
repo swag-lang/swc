@@ -131,9 +131,9 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
         {
             let index = (y * Width + x) * 3
             let shade = (x ^ (3 * y)) % 257
-            image.pixels[index] = cast(u8, shade)
-            image.pixels[index + 1] = cast(u8, 47 * shade + 18)
-            image.pixels[index + 2] = cast(u8, (59 * shade + 3) ^ (shade >> 8))
+            image.pixels[index] = cast(u8, shade & 255)
+            image.pixels[index + 1] = cast(u8, (47 * shade + 18) & 255)
+            image.pixels[index + 2] = cast(u8, ((59 * shade + 3) ^ (shade >> 8)) & 255)
         }
     }
     let packet = expect image.encodeToBytes("palette.jxl")

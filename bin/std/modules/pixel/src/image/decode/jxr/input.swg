@@ -76,7 +76,7 @@ internal impl BitInput
         // Missing bits are exposed as zero for the lookup, but cannot be consumed.
         if .pending < count and not .refill()
         {
-            return (cast(u32, .word) & ((1_u32 << .pending) - 1)) << (count - .pending)
+            return cast(u32, .word & ((1_u64 << .pending) - 1)) << (count - .pending)
         }
 
         return cast(u32, (.word >> (.pending - count)) & ((1_u64 << count) - 1))

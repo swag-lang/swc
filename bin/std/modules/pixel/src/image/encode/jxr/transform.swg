@@ -29,7 +29,7 @@ internal impl BitOutput
         {
             .pending -= 32
             let target = cast([*]u32, .staging.buffer + .written)
-            target[0] = Math.nativeToBigEndian(cast(u32, .word >> .pending))
+            target[0] = Math.nativeToBigEndian(cast(u32, (.word >> .pending) & 0xFFFFFFFF))
             .written  += 4
             if .written == .staging.count
             {
@@ -68,7 +68,7 @@ internal impl BitOutput
         while .pending
         {
             .pending -= 8
-            .staging[.written] = cast(u8, .word >> .pending)
+            .staging[.written] = cast(u8, (.word >> .pending) & 255)
             .written += 1
         }
 

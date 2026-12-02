@@ -213,7 +213,7 @@ impl BitReader
     #[Swag.Inline]
     mtd read(count: u32)->u32
     {
-        if not count
+        if count == 0
         {
             return 0
         }

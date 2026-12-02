@@ -1709,13 +1709,27 @@ private func validImageIntent(parser: *PdfParser, intent: u32)->bool
 }
 
 // The codestream supplies its component precision. The PDF dimensions still define the XObject.
-private func readJpxImage(parser: *PdfParser, nodeId: u32)->Image fail
+private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false)->Image fail
 {
     var owned: Array!{u8}
-    let raw   = try parser.decodeStreamView(nodeId, &owned, true)
+    let raw    = try parser.decodeStreamView(nodeId, &owned, true)
+    let width  = parser.integer(parser.dict(nodeId, "Width"))
+    let height = parser.integer(parser.dict(nodeId, "Height"))
+    if cmyk
+    {
+        if width <= 0 or width > Swag.S32.Max or height <= 0 or height > Swag.S32.Max
+        {
+            fail InvalidFormatError{"PDF JPEG 2000 CMYK image dimensions are invalid"}
+        }
+
+        let samples = #move try Jp2.decodeCmykSamples(raw, cast(s32, width), cast(s32, height))
+        var image   = Image.create(cast(s32, width), cast(s32, height), .RGB8)
+        expandCmyk8(image.pixels.storage(), samples.toSlice().buffer, samples.count / 4)
+        return #move image
+    }
+
     var image = #move try Image.decode(".jp2", raw, {decodeMetadata: false})
-    if parser.integer(parser.dict(nodeId, "Width")) != image.width or
-       parser.integer(parser.dict(nodeId, "Height")) != image.height
+    if width != image.width or height != image.height
     {
         fail InvalidFormatError{"PDF JPEG 2000 image and codestream dimensions disagree"}
     }
@@ -2505,13 +2519,30 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
         fax.endOfLine   = parser.boolean(parser.dict(parameters, "EndOfLine"), false)
         fax.endOfBlock  = parser.boolean(parser.dict(parameters, "EndOfBlock"), true)
 
+    case "JBIG2Decode":
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if indexed or
+           channels != 1 or
+           bits != 1 or
+           parameters != InvalidNode or
+           parser.name(parser.dict(nodeId, "ColorSpace")) != "DeviceGray" or
+           parser.dictRaw(spaces, "DefaultGray") != InvalidNode or
+           parser.dict(nodeId, "Intent") != InvalidNode
+        {
+            return result
+        }
+
+        codec = .Jbig2
+
     default:
         return result
     }
 
     let interpolate = parser.dict(nodeId, "Interpolate")
     let data        = parser.nodes[nodeId].stream
-    if not data.count or data.count >= colorBytes
+    if not data.count or
+       data.count >= colorBytes or
+       (codec == .Jbig2 and interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean)
     {
         return result
     }
@@ -2524,7 +2555,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     result.interpolate        = parser.boolean(interpolate)
     result.decodePresent      = decodeId != InvalidNode
     result.invertedSamples    = ranges.inverted
-    result.interpolatePresent = result.decodePresent and
+    result.interpolatePresent = (result.decodePresent or codec == .Jbig2) and
                                 interpolate != InvalidNode and
                                 parser.nodes[interpolate].kind == .Boolean
     result.fax = fax
@@ -2602,13 +2633,19 @@ private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, exp
         fail UnsupportedFormatError{"PDF JPEG 2000 color-key masks are unsupported"}
     }
 
-    var image = #move try readJpxImage(parser, nodeId)
-    let embeddedAlpha = image.pixelFormat.hasAlpha()
-    let gray = image.pixelFormat.channels() <= 2
     let colorSpace = parser.dict(nodeId, "ColorSpace")
-    if colorSpace != InvalidNode
+    let name       = parser.name(colorSpace)
+    let cmyk       = name == "DeviceCMYK"
+    if cmyk and parser.dictRaw(parser.dict(resourcesId, "ColorSpace"), "DefaultCMYK") != InvalidNode
     {
-        let name = parser.name(colorSpace)
+        fail UnsupportedFormatError{"PDF JPEG 2000 custom default CMYK space is unsupported"}
+    }
+
+    var image         = #move try readJpxImage(parser, nodeId, cmyk)
+    let embeddedAlpha = image.pixelFormat.hasAlpha()
+    let gray          = image.pixelFormat.channels() <= 2
+    if colorSpace != InvalidNode and not cmyk
+    {
         let device = name == "DeviceGray" or name == "DeviceRGB" ? name : resolveJpegDeviceName(parser, name, resourcesId)
         if (gray and device != "DeviceGray") or (not gray and device != "DeviceRGB")
         {
@@ -2742,9 +2779,15 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             return cacheDecodedImage(parser, nodeId, resourcesId, false, #move image, #move encoded)
         }
 
-        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move image)
+        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly and colorName != "DeviceCMYK", #move image)
     }
 
+    // A default gray space affects whether a JBIG2 stream can be kept for saving.
+    let shareDeviceRaster = deviceOnly and
+                            (not parser.retainEncodedStreams or
+                             codec != "" or
+                             colorName != "DeviceGray" or
+                             parser.name(parser.dict(nodeId, "Filter")) != "JBIG2Decode")
     let deviceChannels = colorName == "DeviceGray" ? 1_u8 : (colorName == "DeviceCMYK" ? 4_u8 : 3_u8)
     var encodedSource: EncodedImageStream
     var plane, mask:   SamplePlane
@@ -3002,7 +3045,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         if direct.isValid()
         {
             var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels, resourcesId)
-            return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move direct, #move encoded)
+            return cacheDecodedImage(parser, nodeId, resourcesId, shareDeviceRaster, #move direct, #move encoded)
         }
 
         if maskId != InvalidNode
@@ -3081,7 +3124,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     if deviceOnly
     {
         var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels, resourcesId)
-        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
+        return cacheDecodedImage(parser, nodeId, resourcesId, shareDeviceRaster, #move result, #move encoded)
     }
 
     return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encodedSource)

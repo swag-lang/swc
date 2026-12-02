@@ -51,6 +51,10 @@ struct FontResource
     // so this is the only address that reaches the glyph the writer meant.
     glyphNames: HashTable!{u32, String}
 
+    // A Type3 glyph is a content stream, with its own coordinate system.
+    type3CharProcs: u32        = InvalidNode
+    type3Matrix:    Transform2 = Transform2.Identity
+
     // Advance widths in fractions of the text size, as `/Widths` or `/W` declares them.
     widths: HashTable!{u32, f32}
 
@@ -311,7 +315,12 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
     // A composite font keeps its metrics and its descriptor one level down, in the single
     // descendant CIDFont, and addresses glyphs with two-byte codes.
     var metrics = fontId
-    if parser.name(parser.dict(fontId, "Subtype")) == "Type0"
+    let subtype = parser.name(parser.dict(fontId, "Subtype"))
+    if subtype == "Type3"
+    {
+        readType3Font(parser, &result, fontId)
+    }
+    else if subtype == "Type0"
     {
         result.codeBytes          = 2
         result.defaultWidth       = 1
@@ -543,6 +552,42 @@ private func decodeEmbeddedProgram(parser: *PdfParser, streamId: u32)->FontProgr
     return #move result
 }
 
+private func readType3Font(parser: *PdfParser, font: *FontResource, fontId: u32)
+{
+    let procs  = parser.dict(fontId, "CharProcs")
+    let matrix = parser.dict(fontId, "FontMatrix")
+    if procs == InvalidNode or parser.nodes[procs].kind != .Dictionary or
+       matrix == InvalidNode or parser.nodes[matrix].kind != .Array or parser.nodes[matrix].values.count != 6
+    {
+        return
+    }
+
+    var values: [6] f32
+    for value, index in parser.nodes[matrix].values
+    {
+        let id = parser.resolve(value)
+        if id == InvalidNode or (parser.nodes[id].kind != .Integer and parser.nodes[id].kind != .Real)
+        {
+            return
+        }
+
+        values[index] = cast(f32, parser.nodes[id].real)
+        if not Math.isFinite(values[index])
+        {
+            return
+        }
+    }
+
+    // Keep the glyph-space advance horizontal. The text matrix and page CTM can still rotate it.
+    if values[0] <= 0 or values[1] != 0 or values[2] != 0 or values[3] <= 0
+    {
+        return
+    }
+
+    font.type3CharProcs = procs
+    font.type3Matrix    = Transform2{values[0], 0, 0, values[3], values[4], values[5]}
+}
+
 private func readSimpleWidths(parser: *PdfParser, font: *FontResource, metricsId: u32)
 {
     let firstChar = parser.integer(parser.dict(metricsId, "FirstChar"), -1)
@@ -554,7 +599,9 @@ private func readSimpleWidths(parser: *PdfParser, font: *FontResource, metricsId
 
     for value, index in parser.nodes[widthsId].values
     {
-        font.widths[cast(u32, firstChar) + cast(u32, index)] = cast(f32, parser.number(value)) / 1000.0
+        let width = cast(f32, parser.number(value))
+        let scale = font.type3Matrix.m11
+        font.widths[cast(u32, firstChar) + cast(u32, index)] = font.type3CharProcs != InvalidNode and scale != 0.001 ? width * scale : width / 1000.0
     }
 }
 

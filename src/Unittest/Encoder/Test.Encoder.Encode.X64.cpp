@@ -618,14 +618,15 @@ namespace
         ENCODE_CASE("vec_clmul_xor_quad", "62 D1 FE 48 6F 02 62 D1 FE 48 6F 0C 24 62 F3 7D 48 44 D1 11 62 F3 7D 48 44 C1 00 62 D3 6D 48 25 01 96 62 D1 FE 48 7F 02 C5 F8 77",
                     b.emitVecClmulXor(R10, R12, R9, 0x00, 0x11, true););
         ENCODE_CASE("vec_clmul_xor_quad_resident",
-                    "49 89 D2 4D 89 C3 4D 85 DB 0F 84 ED 00 00 00 62 F1 FE 48 6F 01 62 F1 FE 48 6F 49 01 62 F1 FE 48 "
-                    "6F 51 02 62 F1 FE 48 6F 59 03 62 F1 FE 48 6F 61 04 62 F3 7D 48 44 EC 11 62 F3 7D 48 44 C4 00 62 "
-                    "F1 7D 48 EF C5 62 D1 FE 48 6F 2A 62 F2 55 48 00 69 05 62 F1 7D 48 EF C5 62 F3 75 48 44 EC 11 62 "
-                    "F3 75 48 44 CC 00 62 F1 75 48 EF CD 62 D1 FE 48 6F 6A 01 62 F2 55 48 00 69 05 62 F1 75 48 EF CD "
-                    "62 F3 6D 48 44 EC 11 62 F3 6D 48 44 D4 00 62 F1 6D 48 EF D5 62 D1 FE 48 6F 6A 02 62 F2 55 48 00 "
-                    "69 05 62 F1 6D 48 EF D5 62 F3 65 48 44 EC 11 62 F3 65 48 44 DC 00 62 F1 65 48 EF DD 62 D1 FE 48 "
-                    "6F 6A 03 62 F2 55 48 00 69 05 62 F1 65 48 EF DD 49 81 C2 00 01 00 00 49 83 EB 01 0F 85 50 FF FF "
-                    "FF 62 F1 FE 48 7F 01 62 F1 FE 48 7F 49 01 62 F1 FE 48 7F 51 02 62 F1 FE 48 7F 59 03",
+                    "49 89 D2 4D 89 C3 4D 85 DB 0F 84 DC 00 00 00 62 F1 FE 48 6F 01 62 F1 FE 48 6F 49 01 "
+                    "62 F1 FE 48 6F 51 02 62 F1 FE 48 6F 59 03 62 F1 FE 48 6F 61 04 62 E1 FE 48 6F 49 05 "
+                    "62 F3 7D 48 44 EC 11 62 F3 7D 48 44 C4 00 62 C1 FE 48 6F 02 62 A2 7D 40 00 C1 62 B3 "
+                    "55 48 25 C0 96 62 F3 75 48 44 EC 11 62 F3 75 48 44 CC 00 62 C1 FE 48 6F 42 01 62 A2 "
+                    "7D 40 00 C1 62 B3 55 48 25 C8 96 62 F3 6D 48 44 EC 11 62 F3 6D 48 44 D4 00 62 C1 FE "
+                    "48 6F 42 02 62 A2 7D 40 00 C1 62 B3 55 48 25 D0 96 62 F3 65 48 44 EC 11 62 F3 65 48 "
+                    "44 DC 00 62 C1 FE 48 6F 42 03 62 A2 7D 40 00 C1 62 B3 55 48 25 D8 96 49 81 C2 00 01 "
+                    "00 00 49 83 EB 01 0F 85 68 FF FF FF 62 F1 FE 48 7F 01 62 F1 FE 48 7F 49 01 62 F1 FE "
+                    "48 7F 51 02 62 F1 FE 48 7F 59 03",
                     b.emitVecClmulXorQuadRun(RCX, RDX, R8););
         ENCODE_CASE("xgetbv", "0F 01 D0", b.emitXGetBv(););
         ENCODE_CASE("vec_aesenc_vex", "C4 E2 69 DC CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecAesEncryptRound, MicroOpBits::B128););

@@ -1546,6 +1546,7 @@ private func encodedImageFilterName(filter: EncodedImageFilter)->string
     case .Dct:   return "DCTDecode"
     case .Ccitt: return "CCITTFaxDecode"
     case .Jpx:   return "JPXDecode"
+    case .Jbig2: return "JBIG2Decode"
     default:    return "FlateDecode"
     }
 }
@@ -1627,7 +1628,7 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
        encoded.jpegColorTransform >= 0 or
        encoded.decodePresent or
        encoded.invertedSamples or
-       (encoded.filter == .Jpx and encoded.interpolatePresent) or
+       ((encoded.filter == .Jpx or encoded.filter == .Jbig2) and encoded.interpolatePresent) or
        mask
     {
         // Resource dictionaries can give equal streams different sample interpretations.

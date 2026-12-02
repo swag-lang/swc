@@ -600,6 +600,31 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
     return #move image
 }
 
+// Decodes the four ink components of a JPEG 2000 image without converting colors.
+//
+// Accepts enumerated CMYK in a JP2 container or a raw codestream whose color space the
+// caller specifies as CMYK. Width and height must match the codestream. The components
+// must be unsigned eight-bit samples with full sampling. A Part 1 component transform
+// applies to the first three ink planes.
+// The returned bytes own tightly packed C, M, Y, K samples in bottom-up row order.
+// The input is borrowed for the call and subject to the default [[Pixel.DecodeOptions]] limits.
+public func decodeCmykSamples(bytes: const [..] u8, width, height: s32)->Array!{u8} fail
+{
+    const Options = DecodeOptions{decodeMetadata: false}
+    let stream = try readStream(bytes, Options, cmyk: true)
+    if width <= 0 or
+       height <= 0 or
+       stream.geometry.canvas.width() != cast(u32, width) or
+       stream.geometry.canvas.height() != cast(u32, height)
+    {
+        fail InvalidFormatError{"JPEG 2000 dimensions do not match the expected CMYK image"}
+    }
+
+    // The four-channel packer preserves the ink components before ownership transfers to the caller.
+    var packed = #move try decodeAtResolution(&stream, Options, 0)
+    return #move packed.pixels
+}
+
 // Reports whether the file extension selects a JPEG 2000 decoder.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
 

@@ -161,13 +161,13 @@ func openWrite(fullName: string)->FileStream fail => try open(fullName, .Create,
 // `\n`, including the last one.
 func readAllText(fullName: string, normalizeEol = false)->String fail
 {
-    var reader: TextReader
-    try reader.open(fullName)
     if not normalizeEol
     {
-        return try reader.readToEnd()
+        return try readWholeUtf8(fullName, strict: true)
     }
 
+    var reader: TextReader
+    try reader.open(fullName)
     var result: #returntype
     var line:   String
     while try reader.readLine(&line)
@@ -185,6 +185,11 @@ func readAllText(fullName: string, normalizeEol = false)->String fail
 // replacement character, following [[Core.Text.decode]]. File access failures are reported.
 func readAllText(fullName: string, encoding: Text.Encoding)->String fail
 {
+    if encoding == .Utf8
+    {
+        return try readWholeUtf8(fullName, strict: false)
+    }
+
     let bytes   = try readAllBytes(fullName)
     let content = bytes.toSlice()
     if Text.hasBom(content, encoding)
@@ -238,44 +243,94 @@ func readEachLine(fullName: string, stmt: #code(var line: *String)) fail
 // `maxBytes`. A file with a reported size of zero can still contain data.
 func readAllBytes(fullName: string, maxBytes: u64 = Swag.U64.Max)->Array!{u8} fail
 {
-    var stream = try openRead(fullName)
-
     var result: #returntype
+    try readWholeFile(fullName, &result, &result.count, maxBytes)
+    return result
+}
+
+private func readWholeUtf8(fullName: string, strict: bool)->String fail
+{
+    var result: #returntype
+    try readWholeFile(fullName, &result, &result.length, Swag.U64.Max)
+
+    let bytes = result.toSlice()
+    let skip  = Text.hasBom(bytes, .Utf8) ? Text.bomLength(.Utf8) : 0_u64
+    if skip == bytes.count
+    {
+        result = String{}
+    }
+    else
+    {
+        let content = bytes[skip until bytes.count]
+        if not Utf8.isValid(content)
+        {
+            if strict
+            {
+                fail InvalidFormatError{"file content is not valid UTF-8"}
+            }
+
+            let decoded = Text.decode(content, .Utf8)
+            result = #move decoded
+        }
+        else if skip
+        {
+            let storage = result.storage()
+            Memory.copyOverlapping(storage, storage + skip, content.count + 1)
+            result.length = content.count
+        }
+    }
+
+    return result
+}
+
+// Shares the physical EOF check between byte arrays and directly owned UTF-8 strings.
+private func(Buffer) readWholeFile(fullName: string, output: *Buffer, count: *u64, maxBytes: u64) fail
+{
+    const Terminator = Buffer == String ? 1_u64 : 0_u64
+    let limit  = Math.min(maxBytes, Swag.U64.Max - Terminator)
+    var stream = try openRead(fullName)
     let length = try stream.size()
-    if length > maxBytes
+    if length > limit
     {
         fail OverflowError{"file size exceeds the byte limit"}
     }
 
     if length
     {
-        result.reserve(length)
-        result.count = try stream.read(result.storage(), length)
+        output.reserve(length + Terminator)
+        count[] = try stream.read(output.storage(), length)
+        #static if Buffer == String
+        {
+            output.storage()[count[]] = 0
+        }
     }
 
     // Probe before growing so a reliable size needs only one allocation.
     var byte: u8
     while try stream.read(&byte, 1)
     {
-        if result.count == maxBytes
+        if count[] == limit
         {
             fail OverflowError{"file content exceeds the byte limit"}
         }
 
-        if result.count == result.capacity
+        let capacity = output.capacity ? output.capacity - Terminator : 0_u64
+        if count[] == capacity
         {
-            let growth = Math.min(maxBytes - result.count, Math.max(4096_u64, result.capacity))
-            result.reserve(result.count + growth)
+            let growth = Math.min(limit - count[], Math.max(4096_u64, capacity))
+            output.reserve(count[] + growth + Terminator)
         }
 
-        let tail = result.storage() + result.count
+        let tail = output.storage() + count[]
         tail[0] = byte
-        let space = result.capacity - result.count - 1
+        let space = Math.min(output.capacity - Terminator, limit) - count[] - 1
         let extra = space ? try stream.read(tail + 1, space) : 0
-        result.count += 1 + extra
+        count[] += 1 + extra
+        #static if Buffer == String
+        {
+            output.storage()[count[]] = 0
+        }
     }
-
-    return result
 }
 
 // Creates or replaces a file with all of `buffer` and returns the number of bytes written.

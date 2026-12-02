@@ -102,3 +102,47 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
         Swag.require(transparent.argb == Color.fromArgb(0, 255, 255, 255).argb)
     }
 }
+
+// Lossless CMYK ramps in a JP2 container, with an independent soft mask in the PDF.
+#test
+{
+    const Encoded = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAABwAAAA0ABAcHAAAAAAAPY29scgEAAAAAAAwAAAHlanAyY/9P/1EAMgAAAAAADQAAAAcAAAAAAAAAAAAAAA0AAAAHAAAAAAAAAAAABAcBAQcBAQcBAQcBAf9SAAwAAAABAAIEBAAB/1wACkBASEhQSEhQ/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS40/5AACgAAAAABZAAB/5PPtCQHnpMpQ6ScdQ/H1BAH5QoRjBnWX8fUEgmi8M+XXd4cf9+ASAe8WeV8CTDOdM/AIj7QmfmEAA4yrZ/+zZR7GGGlYbD5AwzaDDAKyLxq1MPPwB4fUET8wgAE7xFUaAsyEmx85ekKhiwUm4b6O5kdqMHzhZ+ATA+cMA/N5Oq/AfIRBw0VY+aSEI5i4U1/x9oPH2hMfgEADJHqUcUWnwsVBg++FFppCwsoz08A0qN/z8BKPtD4/ALABFz1P43Z6s843K2071m1m/9/FB8ykMKXRk73yuDoNDl/Eq441apLDplGhQvPwEY+0Mj8AkAX3C5mnHCyKdbIB6NR34psXx/xapO+4VIo7RsRvxKto2FYR6dGjsPqBJ+APH4AYB/5mTMLbEGwgFR/H4pvz8A+PtDI/AIAGZIyZbDYYfpt1C7CzTWkGoI9Xizwx+JnpZU3GDed/Pno0J//2Q=="
+    let sample = expect Base64.decode(Encoded)
+    let inks   = expect Jp2.decodeCmykSamples(sample.toSlice(), 13, 7)
+    Swag.require(inks.count == 13 * 7 * 4)
+    Swag.require(Hash.Crc32.compute(inks.toSlice()) == 0xB58EF47C)
+
+    var coverage: [13 * 7] u8
+    for y in 7_u32
+    {
+        for x in 13_u32
+        {
+            coverage[y * 13 + x] = cast(u8, (17 * x + 19 * y) & 255)
+        }
+    }
+
+    const Source = "/Type /XObject /Subtype /Image /Width 13 /Height 7 /ColorSpace /DeviceCMYK /Filter /JPXDecode /SMask 6 0 R"
+    const Mask   = "/Type /XObject /Subtype /Image /Width 13 /Height 7 /ColorSpace /DeviceGray /BitsPerComponent 8"
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, Source, sample.toSlice())
+    addStreamObject(&objects, 6, Mask, coverage)
+    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 13 0 0 7 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 13 7]")
+    let document = expect Document.decode(bytes.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.pixelFormat == .RGBA8)
+    for y in 7_u32
+    {
+        for x in 13_u32
+        {
+            let c     = (55 * x + 33 * y) & 255
+            let m     = (69 * x + 18 * y) & 255
+            let ink   = (2 * x + 81 * y) & 255
+            let k     = (37 * x + 23 * y) & 255
+            let pixel = image.pixelColor(cast(s32, x), cast(s32, y))
+            Swag.require(pixel.r == 255 - Math.min(255_u32, c + k))
+            Swag.require(pixel.g == 255 - Math.min(255_u32, m + k))
+            Swag.require(pixel.b == 255 - Math.min(255_u32, ink + k))
+            Swag.require(pixel.a == coverage[y * 13 + x])
+        }
+    }
+}

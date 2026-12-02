@@ -159,6 +159,19 @@ func checkRoundTrip(input: const [..] u8)
     let shortDecoded = expect Snappy.decompress(ShortCopy)
     Swag.require(Slice.equals(shortDecoded.toSlice(), cast(const [..] u8, "xxxxx")))
 
+    // A one-byte offset can carry high bits in the tag before another sequence.
+    const PrefixHeader: [?] u8 = [0x88, 2, 0xF4, 0, 1]
+    const PrefixBytes = 257
+    var extended: Array!{u8}
+    extended.add(PrefixHeader)
+    extended.add("WXYZ")
+    extended.resize(PrefixHeader.count + PrefixBytes)
+    const ExtendedCopy: [?] u8 = [0x21, 1, 8, 'e', 'n', 'd']
+    extended.add(ExtendedCopy)
+    let decoded = expect Snappy.decompress(extended.toSlice())
+    Swag.require(decoded.count == 264)
+    Swag.require(Slice.equals(decoded.toSlice()[PrefixBytes to], "WXYZend"))
+
     var large: Array!{u8}
     const Header: [?] u8 = [0x82, 0x80, 4, 0xF8, 0, 0, 1]
     large.add(Header)

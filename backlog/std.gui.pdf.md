@@ -303,17 +303,20 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   visible, marked-content sections and XObjects belonging to a hidden group are skipped, and the
   group list is exposed so a caller can override the configuration.
 
-### std.gui.pdf.011 — Type3 fonts are not decoded
+### std.gui.pdf.011 — Type3 glyph coverage is partial
 
-- Intent: a Type3 font defines each glyph as a content stream under a `/FontMatrix`. Nothing here
-  recognizes the subtype, so the run is handed to the substitute path, and its `/Widths` — which
-  are in glyph space, not thousandths — are read as though they were normal metrics, so the text
-  is both the wrong shape and the wrong size. Documents produced by older TeX toolchains and by
-  drawing programs that embed bitmap fonts hit this.
-- Next: decode Type3 `CharProcs` under their font and text matrices and interpret widths in glyph
-  space.
-- Done when: a Type3 glyph is drawn by running its `CharProc` through the existing content
-  parser under the font matrix and the text matrix, and its widths are interpreted in glyph space.
+- Evidence: a colored `d0` glyph with a single fill is replayed through the content parser with
+  its font matrix, text transform and inherited opacity. Glyph-space widths determine
+  advance, and the original text remains available for search and selection.
+- The public `type3_d0_alpha.pdf` page takes 4.38 instead of 51.95 ms of one-core CPU
+  time at 2400 px, and 20.99 instead of 192.71 ms at 4800 px. PDFium takes 12.62 and
+  65.52 ms in the same series. At 2400 px, all 5,760,000 pixels match Poppler and
+  Ghostscript. PDFium and PDF.js render the colored glyph opaque. Swag inherits the
+  nonstroking alpha in effect for the glyph, as for the other filled shapes on the page.
+- Next: cover `d1`, filtered glyph streams, general font matrices and glyphs using resources or
+  multiple paint operations. Documents produced by older TeX toolchains often need bitmap glyphs.
+- Done when: Type3 glyphs can use the supported content-stream operations under their own resources
+  and font matrices, with the proper advance and color for both `d0` and `d1`.
 
 ### std.gui.pdf.012 — The `/Decode` array is not applied to a DCT image
 
@@ -390,8 +393,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Embedded alpha mode 2 restores straight colors using the declared matte or black. All
   eight decoded samples in the PDF.js fixture match PDF.js, and the rendered pixel centers
   differ by at most one level per channel.
-- CMYK and unequal component sampling remain open. A per-item limitation would let the
-  rest of a page with an unsupported image render.
+- Four co-sampled eight-bit CMYK components decode with independent PDF soft masks.
+  On the PDFBox reference, 369 of 2,440,044 source components differ from OpenJPEG
+  by one level and the alpha array is identical. The DeviceCMYK to RGB conversion
+  uses the same mapping as other Swag PDF ink planes and differs from PDFium.
+- SIMD inverse color transforms reduce the CMYK witness from 22.45 to 10.67 ms
+  of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
+  Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,
+  against PDFium at 3.23 ms in that separate 1200 px series.
+- DeviceN, custom ink profiles and other unsupported component layouts remain open.
+  Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.
 
 ### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read
@@ -544,6 +555,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and 9.73 ms. Four sources preserve their dictionaries, codestreams, and PDFium rasters.
   Two synthetic gradient codestreams retain their original file sizes. Recomposing those
   gradients as Flate produced files about 0.21 and 0.51 MB smaller.
+- Direct opaque one-bit JBIG2 can retain its original stream and declared sample
+  direction. The public codec fixture saves in 0.111 instead of 10.34 ms of CPU time
+  and shrinks from 31,895 to 9,978 bytes. Five retained samples, dictionaries, and
+  PDFium rasters match. A 23 by 23 fixture grows by 41 bytes against Flate.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -873,6 +888,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   bitmaps keep their checksums. At 4800 px, the two FileSamples include changed glyph
   edges and their mean RGB errors against PDFium rise by less than 0.003 levels. The
   stress page mean error falls from 17.54 to 17.49 levels.
+- Uniform packed backgrounds use a bulk byte fill. In fifteen paired CPU samples,
+  `sample1.pdf` goes from 63.35 to 61.49 ms at 4800 px, and the 2400 px
+  `sample3.pdf` goes from 20.42 to 19.20 ms. Ten paired bitmaps keep their checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

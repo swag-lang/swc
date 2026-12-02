@@ -726,6 +726,16 @@ ms with a maximum per-sample difference of one level.
   interpolated from four fixed QPs and five one-worker runs per point with the
   same NV12 source and four slices. At a shared 17.29 Mbit/s, the 4K luma PSNR
   is 47.28, 47.62, and 49.47 dB in that order.
+- Evidence: a dedicated four-core replay uses four slices and the same NV12
+  input in both encoders. In seven lossless pairs, Swag and x264 veryfast
+  High 4:4:4 Predictive give wall medians of 10.80 and 22.66 ms per 1080p
+  camera picture and 50.08 and 79.52 ms when the camera clip is upscaled
+  to 4K. The decoded samples are exact and the packet sizes retain the
+  one-worker compression gap. Taking five runs at each of four fixed QPs,
+  the 44.92 dB luma 1080p point gives wall times of 18.77, 10.41 and 22.12 ms
+  for Swag, x264 veryfast Baseline and x264 veryfast High respectively.
+  At 47.42 dB on the 4K camera clip the times are 56.25, 34.97 and 92.67 ms
+  with bitrates of 18.04, 17.28 and 13.85 Mbit/s.
 - Evidence: the 24 long motion probes protect scrolling desktop detail. Removing
   them lowers luma PSNR from 39.51 to 37.57 dB at a matched 0.633 Mbit/s. At
   44.92 dB on the 1080p camera, CPU time drops from 49.81 to 43.82 ms per

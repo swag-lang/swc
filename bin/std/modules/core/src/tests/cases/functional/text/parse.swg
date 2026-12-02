@@ -208,6 +208,43 @@ using Swag
     Swag.require(huge.value == Swag.F32.Max and huge.ovf)
 }
 
+// Decimal inputs at or near binary32 midpoints round directly to f32.
+#test
+{
+    struct Sample
+    {
+        text: string
+        bits: u32
+    }
+
+    const Samples: [?] Sample = [
+        Sample{"1.000000059604644775390626", 0x3F80_0001},
+        Sample{"1.000000059604644775390625", 0x3F80_0000},
+        Sample{"1.000000178813934326171874", 0x3F80_0001},
+        // Decimal magnitudes just above and below the zero-to-subnormal midpoint, 2^-150.
+        Sample{"7.00649232162408536e-46", 0x0000_0001},
+        Sample{"-7.00649232162408535e-46", 0x8000_0000}]
+
+    let culture  = Globalization.currentCulture()
+    let previous = culture.numberFormat
+    defer culture.numberFormat = previous
+    culture.numberFormat = Globalization.NumberFormatInfo{decimalSeparator: ','_u8}
+
+    for sample in Samples
+    {
+        let invariant = expect StrConv.parseF32Invariant(sample.text)
+        Swag.require(cast #bit (u32, invariant.value) == sample.bits, sample.text)
+        Swag.require(invariant.eat == sample.text.count and not invariant.ovf, sample.text)
+
+        var localized = String.from(sample.text)
+        localized.replace('.', ",")
+        localized.append(";next")
+        let prefix = expect StrConv.parseF32(localized)
+        Swag.require(cast #bit (u32, prefix.value) == sample.bits, localized)
+        Swag.require(prefix.eat == sample.text.count and not prefix.ovf, localized)
+    }
+}
+
 // The invariant float parsers keep the dot decimal separator under a comma culture.
 #test
 {

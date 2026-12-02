@@ -509,6 +509,25 @@ func stripJsonFixtureBlanks(input: string)->String
     }
 }
 
+// Both scalar and typed sequence reads round the original decimal to f32.
+#test
+{
+    struct Floats
+    {
+        value:  f32
+        values: Array!{f32}
+    }
+
+    const Input = #raw """{"value":1.000000059604644775390626,"values":[1.000000178813934326171874,7.00649232162408536e-46]}"""
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let decoded = expect decoder.readAll!{Floats}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(cast #bit (u32, decoded.value) == 0x3F800001)
+    Swag.require(decoded.values.count == 2)
+    Swag.require(cast #bit (u32, decoded.values[0]) == 0x3F800001)
+    Swag.require(cast #bit (u32, decoded.values[1]) == 1)
+}
+
 #test
 {
     var payload: JsonStringPayload

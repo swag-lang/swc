@@ -976,6 +976,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page takes 50.04 instead of 51.79 ms of CPU time at 2400 px. The compound
   SVG stencil test takes 16.91 instead of 17.68 ms. Both retain their rasters,
   including crossings at equal X and adjoining edges.
+- The follow-up at `a219434a48` adds 14 public PDF.js documents and covers 186 pages
+  from 120 PDFs. At 1200 px, 172 pages agree on bitmap dimensions and sampled
+  ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
+  174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
+  The CMYK function shading pages expose a coverage gap in the new controls.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

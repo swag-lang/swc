@@ -544,6 +544,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and 9.73 ms. Four sources preserve their dictionaries, codestreams, and PDFium rasters.
   Two synthetic gradient codestreams retain their original file sizes. Recomposing those
   gradients as Flate produced files about 0.21 and 0.51 MB smaller.
+- Direct opaque one-bit JBIG2 can retain its original stream and declared sample
+  direction. The public codec fixture saves in 0.111 instead of 10.34 ms of CPU time
+  and shrinks from 31,895 to 9,978 bytes. Five retained samples, dictionaries, and
+  PDFium rasters match. A 23 by 23 fixture grows by 41 bytes against Flate.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

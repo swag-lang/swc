@@ -2505,13 +2505,30 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
         fax.endOfLine   = parser.boolean(parser.dict(parameters, "EndOfLine"), false)
         fax.endOfBlock  = parser.boolean(parser.dict(parameters, "EndOfBlock"), true)
 
+    case "JBIG2Decode":
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if indexed or
+           channels != 1 or
+           bits != 1 or
+           parameters != InvalidNode or
+           parser.name(parser.dict(nodeId, "ColorSpace")) != "DeviceGray" or
+           parser.dictRaw(spaces, "DefaultGray") != InvalidNode or
+           parser.dict(nodeId, "Intent") != InvalidNode
+        {
+            return result
+        }
+
+        codec = .Jbig2
+
     default:
         return result
     }
 
     let interpolate = parser.dict(nodeId, "Interpolate")
     let data        = parser.nodes[nodeId].stream
-    if not data.count or data.count >= colorBytes
+    if not data.count or
+       data.count >= colorBytes or
+       (codec == .Jbig2 and interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean)
     {
         return result
     }
@@ -2524,7 +2541,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     result.interpolate        = parser.boolean(interpolate)
     result.decodePresent      = decodeId != InvalidNode
     result.invertedSamples    = ranges.inverted
-    result.interpolatePresent = result.decodePresent and
+    result.interpolatePresent = (result.decodePresent or codec == .Jbig2) and
                                 interpolate != InvalidNode and
                                 parser.nodes[interpolate].kind == .Boolean
     result.fax = fax
@@ -2745,6 +2762,12 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move image)
     }
 
+    // A default gray space affects whether a JBIG2 stream can be kept for saving.
+    let shareDeviceRaster = deviceOnly and
+                            (not parser.retainEncodedStreams or
+                             codec != "" or
+                             colorName != "DeviceGray" or
+                             parser.name(parser.dict(nodeId, "Filter")) != "JBIG2Decode")
     let deviceChannels = colorName == "DeviceGray" ? 1_u8 : (colorName == "DeviceCMYK" ? 4_u8 : 3_u8)
     var encodedSource: EncodedImageStream
     var plane, mask:   SamplePlane
@@ -3002,7 +3025,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         if direct.isValid()
         {
             var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels, resourcesId)
-            return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move direct, #move encoded)
+            return cacheDecodedImage(parser, nodeId, resourcesId, shareDeviceRaster, #move direct, #move encoded)
         }
 
         if maskId != InvalidNode
@@ -3081,7 +3104,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     if deviceOnly
     {
         var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels, resourcesId)
-        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
+        return cacheDecodedImage(parser, nodeId, resourcesId, shareDeviceRaster, #move result, #move encoded)
     }
 
     return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encodedSource)

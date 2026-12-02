@@ -109,7 +109,7 @@ internal func xmlCanWrite(type: typeinfo?)->bool
 //
 // The document root is named `root`, each struct field becomes an element named after its
 // source field, and Boolean or numeric sequences store values separated by spaces. Integer
-// signs are ASCII. [[Core.String]]
+// signs are ASCII. Non-finite floats use `+Inf`, `-Inf` and `NaN`. [[Core.String]]
 // values escape the five predefined XML entities, and carriage returns use a character
 // reference so XML line-ending normalization preserves them. Unsupported value shapes fail
 // with [[Core.Errors.UnsupportedFormatError]]; XML 1.0 forbidden characters fail with

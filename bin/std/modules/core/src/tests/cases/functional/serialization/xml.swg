@@ -122,6 +122,42 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     Swag.require(decoded.single == payload.single and decoded.double == payload.double)
 }
 
+// XML reads the nonfinite tokens written for both floating-point widths.
+#test
+{
+    struct NonfiniteValues
+    {
+        singles: [3] f32
+        doubles: [3] f64
+        tail:    u32
+    }
+
+    var payload: NonfiniteValues
+    payload.singles = [Swag.F32.Inf, Swag.F32.NegInf, cast #bit (f32, 0x7FC0_0001_u32)]
+    payload.doubles = [Swag.F64.NaN, Swag.F64.Inf, Swag.F64.NegInf]
+    payload.tail    = 41
+
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    expect encoder.writeAll(&output, payload)
+    let wire = output.toString()
+    Swag.require(wire == "<root><singles>+Inf -Inf NaN</singles><doubles>NaN +Inf -Inf</doubles><tail>41</tail></root>")
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{NonfiniteValues}(wire.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(cast #bit (u32, decoded.singles[0]) == 0x7F80_0000_u32)
+    Swag.require(cast #bit (u32, decoded.singles[1]) == 0xFF80_0000_u32)
+    let singleNaN = cast #bit (u32, decoded.singles[2])
+    Swag.require((singleNaN & 0x7FFF_FFFF_u32) > 0x7F80_0000_u32)
+
+    let doubleNaN = cast #bit (u64, decoded.doubles[0])
+    Swag.require((doubleNaN & 0x7FFF_FFFF_FFFF_FFFF_u64) > 0x7FF0_0000_0000_0000_u64)
+    Swag.require(cast #bit (u64, decoded.doubles[1]) == 0x7FF0_0000_0000_0000_u64)
+    Swag.require(cast #bit (u64, decoded.doubles[2]) == 0xFFF0_0000_0000_0000_u64)
+    Swag.require(decoded.tail == payload.tail)
+}
+
 // Repeated ASCII runs preserve the exact wire form around escape and UTF-8 boundaries.
 #test
 {

@@ -5,7 +5,8 @@ using Swag, Core, Core.Errors
 
 private struct Canvas
 {
-    pixels:        Array!{[4] f32}
+    storage:       Array!{[4] f32}
+    pixels:        [..] [4] f32 = []
     packed:        [*] u8?
     width, height: u64
     x, y:          s64
@@ -54,9 +55,26 @@ private func(T) normalize(value: T)->f32
     {
         return cast(f32, value) / 255.0
     }
-    else
+    else if T == u16
     {
         return cast(f32, value) / 65535.0
+    }
+    else
+    {
+        return value
+    }
+}
+
+#[Swag.Inline]
+private func(T) coverageSample(value: T)->f32
+{
+    #static if T == f32
+    {
+        return Math.saturate(value)
+    }
+    else
+    {
+        return normalize(value)
     }
 }
 
@@ -92,9 +110,13 @@ private func(T) packSample(value: f32)->T
     {
         return toByte(value)
     }
-    else
+    else if T == u16
     {
         return toWord(value)
+    }
+    else
+    {
+        return Math.saturate(value)
     }
 }
 
@@ -171,32 +193,47 @@ private func readTileByte(tile: const *Tile, pixel, component: u64)->u8
 }
 
 #[Swag.Inline]
-private func(T) readTileSample(tile: const *Tile, pixel, component: u64)->T
+private func(T) readTileSample(tile: const *Tile, pixel, component: u64)->T fail
 {
     #static if T == u8
     {
         return readTileByte(tile, pixel, component)
     }
-    else
+    else if T == u16
     {
         let hi = readTileByte(tile, pixel, component * 2)
         let lo = readTileByte(tile, pixel, component * 2 + 1)
         return (cast(u16, hi) << 8) | lo
+    }
+    else
+    {
+        let base  = component * 4
+        let b0    = cast(u32, readTileByte(tile, pixel, base))
+        let b1    = cast(u32, readTileByte(tile, pixel, base + 1))
+        let b2    = cast(u32, readTileByte(tile, pixel, base + 2))
+        let b3    = cast(u32, readTileByte(tile, pixel, base + 3))
+        let value = cast #bit(f32, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
+        if not Math.isFinite(value)
+        {
+            fail InvalidFormatError{"XCF tile contains a nonfinite floating-point sample"}
+        }
+
+        return value
     }
 }
 
 #[Swag.Inline]
 private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: const *Layout)->[4] T fail
 {
-    const Opaque = cast(T, #sizeof(T) == 1 ? 255 : 65535)
-    let first = readTileSample!{T}(tile, pixel, 0)
+    const Opaque = cast(T, #sizeof(T) == 1 ? 255 : (#sizeof(T) == 2 ? 65535 : 1))
+    let first = try readTileSample!{T}(tile, pixel, 0)
     switch kind
     {
     case 0, 1:
-        return [first, readTileSample!{T}(tile, pixel, 1), readTileSample!{T}(tile, pixel, 2), kind == 1 ? readTileSample!{T}(tile, pixel, 3) : Opaque]
+        return [first, try readTileSample!{T}(tile, pixel, 1), try readTileSample!{T}(tile, pixel, 2), kind == 1 ? try readTileSample!{T}(tile, pixel, 3) : Opaque]
 
     case 2, 3:
-        return [first, first, first, kind == 3 ? readTileSample!{T}(tile, pixel, 1) : Opaque]
+        return [first, first, first, kind == 3 ? try readTileSample!{T}(tile, pixel, 1) : Opaque]
 
     default:
         #static if T == u8
@@ -207,7 +244,7 @@ private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: cons
             }
 
             let rgb = layout.palette[first]
-            return [rgb[0], rgb[1], rgb[2], kind == 5 ? readTileSample!{T}(tile, pixel, 1) : Opaque]
+            return [rgb[0], rgb[1], rgb[2], kind == 5 ? try readTileSample!{T}(tile, pixel, 1) : Opaque]
         }
         else
         {
@@ -414,7 +451,7 @@ private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, pa
 
 private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
-    let coverage = normalize(values[3])
+    let coverage = coverageSample(values[3])
     if paint.modern
     {
         let alpha = coverage * paint.opacity * mask
@@ -642,7 +679,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         clipBackdrop: not first and clip,
         modern: modern and not first,
         linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
-        interpolateBlend: #sizeof(T) == 1 and (mode == BlendScreen or mode == BlendOverlay),
+        interpolateBlend: T == u8 and (mode == BlendScreen or mode == BlendOverlay),
         opacity: layer.opacity}
     var tile, maskTile: Tile
     for tileY in level.rows
@@ -709,8 +746,8 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     {
                         let sample = source + cast(u64, x - tileLeft)
                         let values = try readColor!{T}(&tile, sample, layer.kind, layout)
-                        let mask   = hasMask ? normalize(readTileSample!{T}(&maskTile, sample, 0)) : 1.0
-                        let alpha  = packSample!{T}(normalize(values[3]) * paint.opacity * mask)
+                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0)) : 1.0
+                        let alpha  = packSample!{T}(coverageSample(values[3]) * paint.opacity * mask)
                         if alpha
                         {
                             let pixel = output + (x - minX) * 4
@@ -720,9 +757,13 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                                 {
                                     pixel[channel] = layout.linearSamples ? toByte(LinearToSrgb[values[channel]]) : values[channel]
                                 }
-                                else
+                                else if T == u16
                                 {
                                     pixel[channel] = layout.linearSamples ? toWord(toEncoded(normalize(values[channel]))) : values[channel]
+                                }
+                                else
+                                {
+                                    pixel[channel] = layout.linearSamples ? values[channel] : toLinear(values[channel])
                                 }
                             }
 
@@ -732,7 +773,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                 }
                 else
                 {
-                    let output = canvas.pixels.storage() + dest
+                    let output = canvas.pixels.buffer + dest
                     if #sizeof(T) == 1 and
                        layer.kind <= 1 and
                        not layout.linearSamples and
@@ -759,13 +800,13 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     for x in minX until maxX
                     {
                         let sample = source + cast(u64, x - tileLeft)
-                        if layer.kind == 1 and not readTileSample!{T}(&tile, sample, 3)
+                        if layer.kind == 1 and not (try readTileSample!{T}(&tile, sample, 3))
                         {
                             continue
                         }
 
                         let values = try readColor!{T}(&tile, sample, layer.kind, layout)
-                        let mask   = hasMask ? normalize(readTileSample!{T}(&maskTile, sample, 0)) : 1.0
+                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0)) : 1.0
                         blendPixel(&output[x - minX], values, mask, &paint, layout.linearSamples, canvas.linear)
                     }
                 }
@@ -774,7 +815,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
     }
 }
 
-private func allocateProjection(canvas: *Canvas, options: DecodeOptions, workBytes: *u64)->u64 fail
+private func allocateProjection(canvas: *Canvas, options: DecodeOptions, workBytes: *u64, usePacked = false)->u64 fail
 {
     let count = canvas.width * canvas.height
     let bytes = count * #sizeof([4] f32)
@@ -785,9 +826,18 @@ private func allocateProjection(canvas: *Canvas, options: DecodeOptions, workByt
     }
 
     workBytes[] += bytes
-    canvas.pixels.grow(count)
-    canvas.pixels.count = count
-    Memory.clear(canvas.pixels.storage(), bytes)
+    if usePacked
+    {
+        canvas.pixels = Swag.makeSlice(cast([*] [4] f32, unwrap canvas.packed), count)
+    }
+    else
+    {
+        canvas.storage.grow(count)
+        canvas.storage.count = count
+        canvas.pixels        = canvas.storage.toSlice()
+    }
+
+    Memory.clear(canvas.pixels.buffer, bytes)
     return bytes
 }
 
@@ -863,8 +913,8 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     {
         for row in group.height
         {
-            let below = canvas.pixels.storage() + (canvas.height - 1 - cast(u64, top - canvas.y) - row) * canvas.width + cast(u64, left - canvas.x)
-            let above = group.pixels.storage() + (group.height - 1 - row) * group.width
+            let below = canvas.pixels.buffer + (canvas.height - 1 - cast(u64, top - canvas.y) - row) * canvas.width + cast(u64, left - canvas.x)
+            let above = group.pixels.buffer + (group.height - 1 - row) * group.width
             for column in group.width
             {
                 compositeGroupPixel(&below[column], &above[column], layer.opacity, 1, clipBackdrop)
@@ -897,13 +947,20 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
             try mask.load(bytes, &maskLevel, cast(u64, tileY) * maskLevel.columns + cast(u64, tileX), width * height, layout.sampleBytes, layout, zlib)
             for row in minY until maxY
             {
-                let below   = canvas.pixels.storage() + (canvas.height - 1 - cast(u64, row - canvas.y)) * canvas.width + cast(u64, minX - canvas.x)
-                let above   = group.pixels.storage() + (group.height - 1 - cast(u64, row - top)) * group.width + cast(u64, minX - left)
+                let below   = canvas.pixels.buffer + (canvas.height - 1 - cast(u64, row - canvas.y)) * canvas.width + cast(u64, minX - canvas.x)
+                let above   = group.pixels.buffer + (group.height - 1 - cast(u64, row - top)) * group.width + cast(u64, minX - left)
                 let maskRow = cast(u64, row - maskY) * width + cast(u64, minX - maskX)
                 for column in cast(u64, maxX - minX)
                 {
                     let sample = maskRow + column
-                    let amount = layout.sampleBytes == 1 ? normalize(readTileSample!{u8}(mask, sample, 0)) : normalize(readTileSample!{u16}(mask, sample, 0))
+                    var amount: f32
+                    switch layout.sampleBytes
+                    {
+                    case 1:  amount = normalize(try readTileSample!{u8}(mask, sample, 0))
+                    case 2:  amount = normalize(try readTileSample!{u16}(mask, sample, 0))
+                    default: amount = coverageSample(try readTileSample!{f32}(mask, sample, 0))
+                    }
+
                     compositeGroupPixel(&below[column], &above[column], layer.opacity, amount, clipBackdrop)
                 }
             }
@@ -954,9 +1011,13 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
             {
                 try paintLayer!{false, u8}(bytes, layout, layer, canvas, first, options, zlib)
             }
-            else
+            else if layout.sampleBytes == 2
             {
                 try paintLayer!{false, u16}(bytes, layout, layer, canvas, first, options, zlib)
+            }
+            else
+            {
+                try paintLayer!{false, f32}(bytes, layout, layer, canvas, first, options, zlib)
             }
         }
 
@@ -999,9 +1060,13 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
             {
                 try paintLayer!{true, u8}(bytes, layout, &layers[selected], &canvas, true, options, zlib)
             }
-            else
+            else if layout.sampleBytes == 2
             {
                 try paintLayer!{true, u16}(bytes, layout, &layers[selected], &canvas, true, options, zlib)
+            }
+            else
+            {
+                try paintLayer!{true, f32}(bytes, layout, &layers[selected], &canvas, true, options, zlib)
             }
         }
 
@@ -1009,7 +1074,7 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
     }
 
     var workBytes: u64
-    discard try allocateProjection(&canvas, options, &workBytes)
+    discard try allocateProjection(&canvas, options, &workBytes, layout.sampleBytes == 4)
     discard try paintRange(bytes, layout, layers, 0, layers.count, 0, &canvas, options, zlib, &workBytes)
 
     if layout.sampleBytes == 1
@@ -1026,7 +1091,7 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
             ptr[3] = toByte(pixel[][3])
         }
     }
-    else
+    else if layout.sampleBytes == 2
     {
         let target = cast([*] u16, result.pixels.storage())
         for &pixel, index in canvas.pixels
@@ -1040,6 +1105,10 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
 
             ptr[3] = toWord(pixel[][3])
         }
+    }
+    else
+    {
+        canvas.setSpace(true)
     }
 
     return #move result

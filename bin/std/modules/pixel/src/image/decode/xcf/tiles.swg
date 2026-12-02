@@ -15,7 +15,7 @@ internal struct TileLevel
 
 internal struct Tile
 {
-    data:        [TilePixels * 8] u8
+    data:        [TilePixels * 16] u8
     pixelStride: u64
     planeStride: u64
 }

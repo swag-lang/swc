@@ -202,17 +202,36 @@ impl SequenceDecoder
             let matchBits  = cast(u32, MatchExtra[matchEntry.symbol])
             let lengthBits = litBits + matchBits
             let valueBits  = lengthBits + offEntry.symbol
+            let hasNext   = index + 1 != count
+            let lowBits   = cast(u32, offEntry.bits)
+            let midBits   = cast(u32, matchEntry.bits)
+            let lowAndMid = lowBits + midBits
+            let stateBits = hasNext ? lowAndMid + litEntry.bits : 0_u32
             var fields:      u64
             var offsetExtra: u64
-            if valueBits <= 56
+            var states:      u32
+            // Most sequences and their state transitions fit in one cached read.
+            if valueBits + stateBits <= 56
             {
-                fields      = try bits.readGroup(valueBits)
+                let group = try bits.readGroup(valueBits + stateBits)
+                fields      = group >> stateBits
                 offsetExtra = fields >> lengthBits
+                states      = cast(u32, (group & ((1_u64 << stateBits) - 1)))
             }
             else
             {
-                offsetExtra = try bits.read(offEntry.symbol)
-                fields      = try bits.readGroup(lengthBits)
+                if valueBits <= 56
+                {
+                    fields      = try bits.readGroup(valueBits)
+                    offsetExtra = fields >> lengthBits
+                }
+                else
+                {
+                    offsetExtra = try bits.read(offEntry.symbol)
+                    fields      = try bits.readGroup(lengthBits)
+                }
+
+                states = stateBits ? (try bits.read(stateBits)) : 0
             }
 
             let offsetValue  = (1_u64 << offEntry.symbol) + offsetExtra
@@ -244,12 +263,8 @@ impl SequenceDecoder
             Compress.copyLzMatch!{true}(output.buffer + written, distance, matchBytes)
             written += matchBytes
 
-            if index + 1 != count
+            if hasNext
             {
-                let lowBits   = cast(u32, offEntry.bits)
-                let midBits   = cast(u32, matchEntry.bits)
-                let lowAndMid = lowBits + midBits
-                let states    = try bits.read(lowAndMid + litEntry.bits)
                 litState   = cast(u32, litEntry.base) + (states >> lowAndMid)
                 matchState = cast(u32, matchEntry.base) + ((states >> lowBits) & ((1_u32 << midBits) - 1))
                 offState   = cast(u32, offEntry.base) + (states & ((1_u32 << lowBits) - 1))

@@ -1427,7 +1427,7 @@ private func jpegStreamBytes(parser: *PdfParser, nodeId: u32, owned: *Array!{u8}
     if not parser.retainEncodedStreams and simpleJpegFilter(parser, nodeId)
     {
         let id = parser.resolve(nodeId)
-        return parser.nodes[id].stream.toSlice()
+        return parser.nodes[id].stream
     }
 
     owned[] = #move try parser.decodeStream(nodeId, true)
@@ -1621,7 +1621,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
             let filter = parser.name(parser.dict(nodeId, "Filter"))
             if filter == "FlateDecode" or filter == "Fl"
             {
-                let raw       = parser.nodes[nodeId].stream.toSlice()
+                let raw       = parser.nodes[nodeId].stream
                 let predictor = retainedFlatePredictor(parser, parser.dict(nodeId, "DecodeParms"), width, bits, 1)
                 if predictor and
                    raw.count and
@@ -2229,7 +2229,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     }
 
     let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
-    let data        = parser.nodes[nodeId].stream.toSlice()
+    let data        = parser.nodes[nodeId].stream
     if not data.count or data.count >= colorBytes
     {
         return result

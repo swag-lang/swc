@@ -206,6 +206,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
   and the full page finishes loading the embedded font program. Measure full page loading
   separately, since it still needs the outline data.
+- Parser stream slices borrow the owned file snapshot for the reader lifetime. Inline images
+  borrow only during decoding. The wide JPEG requests 1.43 MB less reallocation during load,
+  and 900 inline images avoid 901 reallocations. Twelve rasters and five saved PDFs keep their
+  bytes. Reader and editable-document lifetime tests overwrite their original inputs.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).

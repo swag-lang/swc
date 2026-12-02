@@ -1117,6 +1117,8 @@ impl PdfParser
         .xref[number] = entry
     }
 
+    // Imports a value from an object stream or an inline image dictionary.
+    // Those contexts contain values without an attached stream body.
     mtd importNode(source: const *PdfParser, sourceId: u32, imported: *HashTable!{u32, u32})->u32
     {
         let existing = imported.tryFind(sourceId)
@@ -1133,7 +1135,6 @@ impl PdfParser
         node.boolean   = sourceNode.boolean
         node.text      = sourceNode.text
         node.reference = sourceNode.reference
-        node.stream    = sourceNode.stream
         let result = .addNode(#move node)
         imported[sourceId] = result
 
@@ -1704,8 +1705,8 @@ impl PdfParser
             count -= 1
         }
 
-        // The parser owns the stored payload until the first filter produces a buffer.
-        var input    = .nodes[id].stream.toSlice()
+        // The initial payload lives with the document or active inline image.
+        var input    = .nodes[id].stream
         var result: Array!{u8}
         var borrowed = true
         for index in count

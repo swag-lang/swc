@@ -284,16 +284,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Note: draw appearances only. Never execute an `/AA`, an `/A` action, or embedded JavaScript.
 - Related: std.gui.pdf.017
 
-### std.gui.pdf.005 — Axial and radial shadings are not painted
+### std.gui.pdf.005 — Shading coverage is limited to direct linear axial marks
 
-- Intent: the `sh` operator falls through the content switch and paints nothing, and a shading
-  pattern used as a fill paints nothing. Type 2 and type 3 shadings with sampled, exponential and
-  stitching functions cover the overwhelming majority of gradients in real documents.
-- Next: evaluate the required function types and paint axial and radial shadings through the current
-  clip and shading-pattern fills.
-- Done when: `sh` paints an axial or radial shading through the current clip, a shading
-  pattern selected by `scn` fills a path with the same code, the `/Function` types needed by those
-  two are evaluated, and the remaining shading types are reported per item.
+- The reader paints direct axial shadings in DeviceGray or DeviceRGB with a linear Type 2 function. The
+  current clip, shading bounding box, and endpoint extension delimit the paint. The writer emits the
+  retained function and placement as PDF shading resources.
+  PDFium renders eight classic and seven binary cross-reference round trips identically at three
+  sizes, including affine placement, cropped pages, clips, and constant opacity.
+- Next: evaluate sampled and stitching functions, add radial shadings, and reuse the shading paint in
+  patterns selected with `scn`. Support a soft mask on a shading mark in the renderer and writer.
+- Done when: axial and radial shadings paint through the current clip with their supported functions,
+  shading patterns fill paths, and an unsupported shading is reported per item.
 - Related: std.gui.pdf.006
 
 ### std.gui.pdf.006 — Tiling patterns are not painted
@@ -462,7 +463,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - `Document` reads page labels and preserves the Info values of `/CreationDate` and `/ModDate`
   as their original PDF text, including optional components and time zone notation. Six public
   documents retain their date values after saving, and 565 labels match PDFium on eight PDFs.
-- Next: expose the `/Metadata` XMP packet as bytes and surface its common Dublin Core fields.
+- `Reader.loadXmpPacket` reads the optional `/Metadata` stream without loading a page.
+  `Document` preserves the packet bytes in classic and binary cross-reference saves,
+  including source encodings and padding. The public controls and a Flate packet keep
+  their decoded bytes and their PDFium rasters.
+- Next: surface common Dublin Core fields.
 
 ### std.gui.pdf.020 — Pages cannot be merged, split, or reordered without being redrawn
 
@@ -499,6 +504,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   ExtGState, including partial state changes. On the 5,000-stroke control,
   page load takes 15.08 instead of 15.66 ms. At 1x, cumulative RGB error
   against PDFium falls from 10,450,026 to 30,949 levels.
+- Simple standard-font runs retain the source advances with character and word spacing
+  or `TJ` adjustments. Three controls match their PDFium source rasters at three sizes.
+  On the custom-width control, the largest saved glyph position error falls from
+  0.828 to 0.000015 points.
+- Pages without CID fonts can share their standard-font resource dictionary. The
+  2,200-page label control shrinks from 953,328 to 894,002 bytes and keeps its rasters.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images

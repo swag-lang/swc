@@ -26,6 +26,17 @@ enum CrossReferenceFormat
     Stream       // Writes a compact binary cross-reference stream.
 }
 
+internal func readXmpPacket(parser: *PdfParser)->Array!{u8} fail
+{
+    let id = parser.dict(parser.catalogId, "Metadata")
+    if id == InvalidNode or parser.nodes[id].kind != .Dictionary or parser.name(parser.dict(id, "Subtype")) != "XML"
+    {
+        return {}
+    }
+
+    return try parser.decodeStream(id)
+}
+
 // Owns an editable PDF document.
 struct Document
 {
@@ -33,6 +44,10 @@ struct Document
     {
         metadata:       Metadata         // Descriptive document fields.
         uriBase:        String           // Optional base URI for relative link targets.
+
+        // The catalog's optional XMP packet, including its original encoding and padding.
+        // Encoding the document writes these bytes verbatim alongside the Info dictionary.
+        xmpPacket: Array!{u8}
         outline: Array!{OutlineEntry}     // Bookmarks in depth-first order with levels starting at one.
         readonly pages: Array!{Page}     // Pages in display order.
     }
@@ -67,6 +82,7 @@ impl Document
         var result = Document.create()
         result.metadata = reader.metadata()
         result.uriBase  = #move reader.uriBase()
+        catch { result.xmpPacket = #move try reader.loadXmpPacket() }
         result.outline  = #move readOutline(&reader.parser, reader.sources.toSlice(), &reader.destinations, retainUntitled: true)
         let labels = readPageLabelRanges(&reader.parser)
         var labelCursor: u64

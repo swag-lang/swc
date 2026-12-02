@@ -490,6 +490,35 @@ private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList
     Swag.init(path, 1)
 }
 
+private func appendAxialShading(parser: *PdfParser, page: *Page, state: const *GraphicsState, resourcesId: u32, name: string, depth: u32)
+{
+    // The painter cannot combine a gradient brush with a soft mask texture on one path.
+    if state.softMask.isActive() or not state.fillAlpha or page.axialShadings.count >= Swag.U32.Max
+    {
+        return
+    }
+
+    var clip = Math.Rectangle{0, 0, page.width, page.height}
+    if state.hasClip
+    {
+        clip.intersect(state.clip)
+    }
+
+    var shading = #move readAxialShading(parser, resourcesId, name, state.ctm, {page.width, page.height}, clip)
+    if not shading.path.count()
+    {
+        return
+    }
+
+    var item = #move makePathMark(state, true, false, false)
+    item.fillColor         = dimmed(Color.fromArgb(Argb.White), state.fillAlpha)
+    item.path              = #move shading.path
+    item.paintResourceIndex = cast(u32, page.axialShadings.count)
+    item.hasAxialShading   = true
+    page.axialShadings.add(#move shading.shading)
+    appendPaintedItem(parser, page, state, #move item, depth, .Complete)
+}
+
 private func fontIndex(parser: *PdfParser, page: const *Page, resourcesId: u32, name: string)->u32
 {
     let fonts = parser.dict(resourcesId, "Font")
@@ -842,7 +871,7 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
                 {
                     var item = makePathMark(&glyphState, true, false, stencil.evenOdd)
                     item.type3Outline   = stencil.outline
-                    item.type3Path      = index
+                    item.paintResourceIndex = index
                     item.type3Placement = glyph
                     appendPaintedItem(parser, page, &glyphState, #move item, depth + 1, .Complete)
                 }
@@ -855,7 +884,7 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
                     if not share and page.items.count != first and not page.items[first].hasMask
                     {
                         let item = page.itemAt(first)
-                        item.type3Path      = page.cacheType3Path(stencil, glyph)
+                        item.paintResourceIndex = page.cacheType3Path(stencil, glyph)
                         item.type3Placement = glyph
                     }
                 }
@@ -2384,6 +2413,17 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 try appendXObject(parser, page, resourcesId, &state, content.name(ops[ops.count - 1].node), &xobjects, depth, decode)
             }
 
+        case "sh":
+            #static if not Replay
+            {
+                // A named resource keeps the Form on this parser path with live operands.
+                if decode == .Complete and ops.count
+                {
+                    let name = content.name(ops[ops.count - 1].node)
+                    appendAxialShading(parser, page, &state, resourcesId, name, depth)
+                }
+            }
+
         case "BI":
             try appendInlineImage(parser, &content, page, resourcesId, &state, &jpeg, depth, decode)
 
@@ -2805,6 +2845,7 @@ func decodeDocument(bytes: const [..] u8)->Document fail
     var result:  #returntype = Document.create()
     try indexDocument(&parser, &result.metadata, &sources)
     result.uriBase = #move readUriBase(&parser)
+    catch { result.xmpPacket = #move try readXmpPacket(&parser) }
     var destinations: DestinationResolver
     let pageSources = sources.toSlice()
     result.outline   = #move readOutline(&parser, pageSources, &destinations, retainUntitled: true)

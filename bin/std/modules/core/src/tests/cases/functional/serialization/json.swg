@@ -617,6 +617,31 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
     Swag.require(items[1].count == 27 and not items[1].valid)
 }
 
+// Escaped keys stay addressable as their storage grows and share identity with plain keys.
+#test
+{
+    var source: ConcatBuffer
+    source.addBytes("\"\\u0069d\":37")
+    for index in 64
+    {
+        source.addBytes(Format.toString(",\"\\u0061LongEscapedProperty%\":%", index, index))
+    }
+
+    source.addBytes(",\"\\u006Eame\":\"done\"")
+    let fields = source.toString()
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let valid   = Format.toString("{%}", fields)
+    let decoded = expect decoder.readAll!{JsonPayload}(valid.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.id == 37 and decoded.name == "done")
+
+    let duplicate = Format.toString("{%,\"id\":99}", fields)
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(&decoder, duplicate.toSlice()) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+}
+
 // A direct read of an invalid array preserves the contents of the destination.
 #test
 {

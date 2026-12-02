@@ -5,7 +5,8 @@ using Swag, Core.Errors
 
 internal struct JsonObject
 {
-    properties:  HashTable!{String, u64}
+    properties:  HashTable!{string, u64}
+    escapedKeys: ConcatBuffer = {granularity: 256}
     endPosition: u64
 }
 
@@ -236,6 +237,11 @@ public impl Json
             result.clear()
         }
 
+        try .readStringBody(result)
+    }
+
+    private mtd readStringBody(result: *String?) fail
+    {
         while true
         {
             let bytes  = .stream.remainingBytes()
@@ -439,7 +445,7 @@ public impl Json
         if opening == '{'
         {
             var object: JsonObject
-            try .scanObject(&object.properties, depth)
+            try .scanObject(&object, depth)
         }
         else
         {
@@ -484,7 +490,29 @@ public impl Json
         }
     }
 
-    private mtd scanObject(properties: *HashTable!{String, u64}, depth: u32) fail
+    // Plain keys borrow the input. Escaped keys borrow stable storage owned by the object.
+    private mtd readObjectKey(object: *JsonObject, scratch: *String)->string fail
+    {
+        try .expectByte('"', "JSON string is missing its opening quote")
+        let bytes = .stream.remainingBytes()
+        let plain = jsonPlainByteCount(bytes)
+        .stream.advance(plain)
+        let prefix = Swag.makeString(bytes.buffer, plain)
+        if plain < bytes.count and bytes[plain] == '"'
+        {
+            .stream.advance()
+            return prefix
+        }
+
+        scratch.clear()
+        scratch.append(prefix)
+        try .readStringBody(scratch)
+        let destination = object.escapedKeys.reserveInPlace(scratch.count)
+        Memory.copy(destination, unwrap scratch.buffer, scratch.count)
+        return Swag.makeString(destination, scratch.count)
+    }
+
+    private mtd scanObject(object: *JsonObject, depth: u32) fail
     {
         .zapBlanks()
         if .stream.peekU8() == '}'
@@ -496,8 +524,8 @@ public impl Json
         var name: String
         while true
         {
-            try .readString(&name)
-            let property = properties.findOrAdd(name)
+            let key      = try .readObjectKey(object, &name)
+            let property = object.properties.findOrAdd(key)
             if property.value
             {
                 fail .getError("JSON object contains a duplicate property")
@@ -547,7 +575,7 @@ public impl Json
 
         // Validate even unknown properties while indexing values in this object once.
         var object: JsonObject
-        try .scanObject(&object.properties, 1)
+        try .scanObject(&object, 1)
         object.endPosition = .stream.position()
         .objects.add(#move object)
         .stream.setPosition(contentStart)
@@ -786,7 +814,7 @@ public impl Json
         }
 
         let object   = .objects.backPtr()
-        let property = object.properties.tryFind(String.from(wireFieldKey(val)))
+        let property = object.properties.tryFind(wireFieldKey(val))
         if not property
         {
             .stream.setPosition(object.endPosition)

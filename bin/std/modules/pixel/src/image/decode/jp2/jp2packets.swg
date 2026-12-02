@@ -187,7 +187,7 @@ private func ceilPowerOfTwo(value: s64, exponent: u32)->u32
     return cast(u32, (value + (1_s64 << exponent) - 1) >> exponent)
 }
 
-private func resolutionBounds(tile: Rect, shift: u32)->Rect
+internal func resolutionBounds(tile: Rect, shift: u32)->Rect
 {
     return {ceilPowerOfTwo(tile.x0, shift), ceilPowerOfTwo(tile.y0, shift),
             ceilPowerOfTwo(tile.x1, shift), ceilPowerOfTwo(tile.y1, shift)}
@@ -355,7 +355,7 @@ private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, 
 }
 
 private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, layer: u32,
-                        coding: const *Coding, pending: *Array!{Contribution}) fail
+                        coding: const *Coding, pending: *Array!{Contribution}, retain: bool) fail
 {
     if coding.sop and source.remaining() >= 2 and
        source.bytes[source.offset] == 0xFF and source.bytes[source.offset + 1] == 0x91
@@ -414,30 +414,37 @@ private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, la
     for &entry in pending[]
     {
         let chunk = try source.take(entry.bytes)
-        entry.block.segments[entry.segment].bytes.add(chunk)
+        if retain
+        {
+            entry.block.segments[entry.segment].bytes.add(chunk)
+        }
     }
 }
 
 private func readLayer(source: *Cursor, tile: *TilePackets, stream: const *Stream, level, layer: u32,
-                       pending: *Array!{Contribution}) fail
+                       pending: *Array!{Contribution}, retain: bool) fail
 {
     for c in stream.geometry.count
     {
         let layout = &tile.components[c].resolutions[level]
         for precinct in layout.precinctCount
         {
-            try readPacket(source, layout, precinct, layer, &stream.coding, pending)
+            try readPacket(source, layout, precinct, layer, &stream.coding, pending, retain)
         }
     }
 }
 
-internal func readTilePackets(stream: const *Stream, part: const *TilePart)->TilePackets fail
+internal func readTilePackets(stream: const *Stream, part: const *TilePart, lastResolution: u32)->TilePackets fail
 {
+    // LRCP puts higher-resolution packets between quality layers. Their headers establish
+    // lengths for later layers even when their compressed samples will never be decoded.
+    let byLayer = stream.coding.order == .LRCP
+    let levels  = 1 + (byLayer ? stream.coding.levels : lastResolution)
     var result = TilePackets{bounds: stream.geometry.tileBounds(part.index)}
     for c in stream.geometry.count
     {
         let quantization = try readQuantization(stream.quantization[c])
-        for r in stream.coding.levels + 1
+        for r in levels
         {
             var resolution = try makeResolution(result.bounds, stream, &quantization, c, r)
             result.components[c].resolutions.add(#move resolution)
@@ -447,14 +454,13 @@ internal func readTilePackets(stream: const *Stream, part: const *TilePart)->Til
     var source = Cursor{part.data}
     var pending: Array!{Contribution}
     let layers = stream.coding.layers
-    let levels = stream.coding.levels + 1
-    if stream.coding.order == .LRCP
+    if byLayer
     {
         for layer in layers
         {
             for level in levels
             {
-                try readLayer(&source, &result, stream, level, layer, &pending)
+                try readLayer(&source, &result, stream, level, layer, &pending, level <= lastResolution)
             }
         }
     }
@@ -464,7 +470,7 @@ internal func readTilePackets(stream: const *Stream, part: const *TilePart)->Til
         {
             for layer in layers
             {
-                try readLayer(&source, &result, stream, level, layer, &pending)
+                try readLayer(&source, &result, stream, level, layer, &pending, level <= lastResolution)
             }
         }
     }
@@ -481,14 +487,14 @@ internal func readTilePackets(stream: const *Stream, part: const *TilePart)->Til
                     let layout = &result.components[c].resolutions[level]
                     for layer in layers
                     {
-                        try readPacket(&source, layout, precinct, layer, &stream.coding, &pending)
+                        try readPacket(&source, layout, precinct, layer, &stream.coding, &pending, true)
                     }
                 }
             }
         }
     }
 
-    if source.remaining()
+    if (byLayer or lastResolution == stream.coding.levels) and source.remaining()
     {
         fail InvalidFormatError{"JPEG 2000 tile part has trailing packet data"}
     }

@@ -7,6 +7,8 @@
 
 using Core, Core.Errors
 
+private const DecoderFormat: ImageFormat = {"JPEG 2000", ".jp2;.j2k;.j2c;.jpc"}
+
 internal struct Decoder {}
 
 private struct DecodeCancelledError
@@ -15,7 +17,7 @@ private struct DecodeCancelledError
 }
 
 private func(Sample) reconstructComponent(target: [..] Sample, component: const *PacketComponent,
-                                          bounds: Rect, coding: const *Coding) fail
+                                          bounds: Rect, coding: const *Coding, levels: u32) fail
 {
     const Orientations: [4] Jp2Tier1.Orientation = [.LL, .HL, .LH, .HH]
     const MaximumBlockArea = 4096
@@ -23,7 +25,7 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
     var segments: Array!{Jp2Tier1.Segment}
     let width = bounds.width()
     let height = bounds.height()
-    for &res in component.resolutions
+    for &res, index in component.resolutions where index <= levels
     {
         for &band in res.bands
         {
@@ -71,26 +73,34 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
 
     #static if Sample == s32
     {
-        try inverse53(target, width, height, bounds.x0, bounds.y0, coding.levels)
+        try inverse53(target, width, height, bounds.x0, bounds.y0, levels)
     }
     else
     {
-        try inverse97(target, width, height, bounds.x0, bounds.y0, coding.levels)
+        try inverse97(target, width, height, bounds.x0, bounds.y0, levels)
     }
 }
 
-private func(Sample) reconstructTile(image: *Image, stream: const *Stream, part: const *TilePart) fail
+private func(Sample) reconstructTile(image: *Image, stream: const *Stream, part: const *TilePart, reduction: u32) fail
 {
-    let tile = try readTilePackets(stream, part)
-    let width  = tile.bounds.width()
-    let height = tile.bounds.height()
+    let tileBounds = stream.geometry.tileBounds(part.index)
+    let bounds = resolutionBounds(tileBounds, reduction)
+    let width  = bounds.width()
+    let height = bounds.height()
+    if not width or not height
+    {
+        return
+    }
+
+    let levels = stream.coding.levels - reduction
+    let tile = try readTilePackets(stream, part, levels)
     let count  = stream.geometry.count
     var samples: [4] Array!{Sample}
     var planes: [4] OutputPlane
     for c in count
     {
         samples[c].resize(cast(u64, width) * height)
-        try reconstructComponent!{Sample}(samples[c].toSlice(), &tile.components[c], tile.bounds, &stream.coding)
+        try reconstructComponent!{Sample}(samples[c].toSlice(), &tile.components[c], bounds, &stream.coding, levels)
         planes[c].precision = stream.geometry.precisions[c]
         #static if Sample == s32
         {
@@ -104,20 +114,21 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, part:
 
     let transform: OutputTransform = not stream.coding.multipleComponent ? .None :
                                       (stream.coding.reversible ? .Reversible : .Irreversible)
-    let left = tile.bounds.x0 - stream.geometry.canvas.x0
-    let top  = tile.bounds.y0 - stream.geometry.canvas.y0
+    let canvas = resolutionBounds(stream.geometry.canvas, reduction)
+    let left = bounds.x0 - canvas.x0
+    let top  = bounds.y0 - canvas.y0
     try writeReconstructedTile(image, planes[until count], transform, left, top, width, height)
 }
 
-private func reconstructPart(image: *Image, stream: const *Stream, part: const *TilePart) fail
+private func reconstructPart(image: *Image, stream: const *Stream, part: const *TilePart, reduction: u32) fail
 {
     if stream.coding.reversible
     {
-        try reconstructTile!{s32}(image, stream, part)
+        try reconstructTile!{s32}(image, stream, part, reduction)
     }
     else
     {
-        try reconstructTile!{f32}(image, stream, part)
+        try reconstructTile!{f32}(image, stream, part, reduction)
     }
 }
 
@@ -146,7 +157,7 @@ private func readTileParts(stream: const *Stream)->Array!{TilePart} fail
     return #move parts
 }
 
-private func reconstructTiles(image: *Image, stream: const *Stream, parts: const [..] TilePart) fail
+private func reconstructTiles(image: *Image, stream: const *Stream, parts: const [..] TilePart, reduction: u32) fail
 {
     const MinParallelPixels = 2_000_000_u64
     const MaxWorkers = 4_u64
@@ -163,11 +174,11 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
                            Math.min(parts.count, budgetWorkers))
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    if pixels < MinParallelPixels or workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
+    if reduction or pixels < MinParallelPixels or workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
     {
         for &part in parts
         {
-            try reconstructPart(image, stream, part)
+            try reconstructPart(image, stream, part, reduction)
         }
 
         return
@@ -184,7 +195,7 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
                 var index = lane
                 while index < parts.count
                 {
-                    try reconstructPart(image, stream, &parts[index])
+                    try reconstructPart(image, stream, &parts[index], 0)
                     index += workers
                 }
             }
@@ -194,46 +205,101 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
     try tasks.join()
 }
 
+private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, reduction: u32)->Image fail
+{
+    let canvas = resolutionBounds(stream.geometry.canvas, reduction)
+    let width  = canvas.width()
+    let height = canvas.height()
+    var planes: [4] OutputPlane
+    for c in stream.geometry.count
+    {
+        planes[c].precision = stream.geometry.precisions[c]
+    }
+
+    let format = try outputFormat(planes[until stream.geometry.count])
+    if width > cast(u32, Swag.S32.Max) / (format.bitsPerPixel() / 8)
+    {
+        fail UnsupportedFormatError{"JPEG 2000 decoded row is too large"}
+    }
+
+    try options.checkImage(cast(s32, width), cast(s32, height), format)
+    var image = Image.describe(cast(s32, width), cast(s32, height), format)
+    if options.decodeMetadata and stream.icc.count
+    {
+        var profile: ImageMetadata
+        profile.tag = "ICC"
+        profile.value.add(stream.icc)
+        image.metadata.add(#move profile)
+    }
+
+    if not options.decodePixels
+    {
+        return #move image
+    }
+
+    let parts = try readTileParts(stream)
+    image.allocPixels()
+    try reconstructTiles(&image, stream, parts.toSlice(), reduction)
+    return #move image
+}
+
+// Reports whether the file extension selects a JPEG 2000 decoder.
+public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
+
+// Reads a reduced JPEG 2000 resolution level using the complete image area.
+//
+// Chooses the first level whose longer side fits `preferredSide`. If every
+// smaller level exceeds that size, returns the smallest one. Fails when the
+// full image already fits or there is no smaller resolution in the codestream.
+public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+{
+    if not preferredSide
+    {
+        fail BadParameterError{"JPEG 2000 preview side must be positive"}
+    }
+
+    if not matchesFileName(fileName)
+    {
+        fail UnsupportedFormatError{"no matching JPEG 2000 decoder"}
+    }
+
+    var file = try File.MappedFile.open(fileName)
+    let size = try file.size()
+    if options.maxInputBytes and size > options.maxInputBytes
+    {
+        fail UnsupportedFormatError{"JPEG 2000 exceeds the encoded byte limit"}
+    }
+
+    let region = try file.map(0, size)
+    let stream = try readStream(region.bytes(), options)
+    var reduction: u32
+    var bounds = stream.geometry.canvas
+    while Math.max(bounds.width(), bounds.height()) > preferredSide and reduction < stream.coding.levels
+    {
+        bounds = resolutionBounds(stream.geometry.canvas, reduction + 1)
+        if not bounds.width() or not bounds.height()
+        {
+            break
+        }
+
+        reduction += 1
+    }
+
+    if not reduction
+    {
+        fail UnsupportedFormatError{"JPEG 2000 has no smaller resolution level for this preview"}
+    }
+
+    return try decodeAtResolution(&stream, options, reduction)
+}
+
 internal impl IImageDecoder for Decoder
 {
-    mtd impl format()->ImageFormat => {"JPEG 2000", ".jp2;.j2k;.j2c;.jpc"}
+    mtd impl format()->ImageFormat => DecoderFormat
 
     mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
     {
         let stream = try readStream(bytes, options)
-        let canvas = stream.geometry.canvas
-        let width  = canvas.width()
-        let height = canvas.height()
-        var planes: [4] OutputPlane
-        for c in stream.geometry.count
-        {
-            planes[c].precision = stream.geometry.precisions[c]
-        }
-
-        let format = try outputFormat(planes[until stream.geometry.count])
-        if width > cast(u32, Swag.S32.Max) / (format.bitsPerPixel() / 8)
-        {
-            fail UnsupportedFormatError{"JPEG 2000 decoded row is too large"}
-        }
-
-        try options.checkImage(cast(s32, width), cast(s32, height), format)
-        var image = Image.describe(cast(s32, width), cast(s32, height), format)
-        if options.decodeMetadata and stream.icc.count
-        {
-            var profile: ImageMetadata
-            profile.tag = "ICC"
-            profile.value.add(stream.icc)
-            image.metadata.add(#move profile)
-        }
-
-        if not options.decodePixels
-        {
-            return #move image
-        }
-
-        let parts = try readTileParts(&stream)
-        image.allocPixels()
-        try reconstructTiles(&image, &stream, parts.toSlice())
-        return #move image
+        return try decodeAtResolution(&stream, options, 0)
     }
 }

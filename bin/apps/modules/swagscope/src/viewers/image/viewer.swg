@@ -198,6 +198,13 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
                 image = try loadViewerImage(fileName)
             }
         }
+        else if Jp2.matchesFileName(fileName)
+        {
+            catch { image = try Jp2.loadPreview(fileName, Math.min(side, Swag.U32.Max / 2) * 2) }
+            {
+                image = try loadViewerImage(fileName)
+            }
+        }
         else
         {
             image = try loadViewerImage(fileName)
@@ -286,10 +293,10 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     {
         let raw   = Raw.matchesFileName(fileName)
         let heif  = Video.Heif.matchesFileName(fileName)
-        let still = heif or Jpg.matchesFileName(fileName)
+        let still = heif or Jpg.matchesFileName(fileName) or Jp2.matchesFileName(fileName)
         var originalMetadata: Array!{ImageMetadata}
 
-        // RAW previews, JPEG and HEIF stills decode straight into the picture the view will own.
+        // RAW previews and still images decode straight into the picture the view will own.
         if raw
         {
             var preview = try Raw.loadPreviewWithProgress(fileName, progress)
@@ -1433,7 +1440,8 @@ private impl Panel
     mtd startContentLoad(fileName: string)
     {
         let raw = Raw.matchesFileName(fileName)
-        if not raw and not Video.Heif.matchesFileName(fileName)
+        let jp2 = Jp2.matchesFileName(fileName)
+        if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
         {
             .load.start(fileName, &loadViewerContent, me)
             return
@@ -1458,7 +1466,7 @@ private impl Panel
         }
 
         .load.fileName = fileName
-        .load.start(func|view, app, raw|()->ViewerContent fail
+        .load.start(func|view, app, raw, jp2|()->ViewerContent fail
         {
             let publish = func|view, app|(image: *Image, orientation: u32)
             {
@@ -1481,6 +1489,10 @@ private impl Panel
                 if raw
                 {
                     image = try loadEarlyRawPreview(name)
+                }
+                else if jp2
+                {
+                    image = try Jp2.loadPreview(name, 640, {decodeMetadata: false})
                 }
                 else
                 {

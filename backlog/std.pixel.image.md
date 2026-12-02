@@ -337,6 +337,14 @@ ships; history lives in Git, not here.
   In 15 paired runs, the same libjxl effort-1 FileSamples packet reads in
   7.64 ms CPU versus 12.05 ms before and 11.67 ms with libjxl. The RGBA
   control reads in 1.42 versus 1.91 and 2.36 ms. Both produce identical pixels.
+  A cached single-property gradient tree reduces the effort-2 FileSamples
+  stream from 48.54 to 21.27 ms on one core, versus 12.25 ms for libjxl.
+  Packed rANS slots further reduce the same effort-2 packet from 22.78 to
+  17.72 ms in a separate series. The weighted-only tree takes 56.18 ms on the
+  effort-3 packet versus 85.91 ms before and 39.76 ms in libjxl.
+  Single-group modular squeeze decodes four procedural layouts and six libjxl
+  effort profiles with the same pixels as FFmpeg. On the 181 × 113 photo,
+  native decode takes 2.98 and 9.00 ms at efforts 2 and 9, versus 1.45 and 2.87 ms.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
   and implement VarDCT, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and

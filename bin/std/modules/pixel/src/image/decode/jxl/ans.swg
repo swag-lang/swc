@@ -10,14 +10,10 @@ const AnsPrecision = 12_u32
 const AnsRange = 1_u32 << AnsPrecision
 const AnsMarker = 0x13_0000_u32
 
-struct AnsSlot
-{
-    symbol, frequency, offset: u16
-}
-
 struct AnsTable
 {
-    slots: Array!{AnsSlot}
+    // The slot packs symbol, offset, and frequency minus one in 8, 12, and 12 bits.
+    slots: Array!{u32}
 }
 
 func readShortVariable(input: *BitInput)->u32 fail
@@ -180,7 +176,7 @@ func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
         {
             for at in AnsRange
             {
-                table[at] = {cast(u16, symbol), cast(u16, AnsRange), cast(u16, at)}
+                table[at] = (symbol << 24) | (at << AnsPrecision) | (AnsRange - 1)
             }
             return #move result
         }
@@ -242,13 +238,13 @@ func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
         let keep = kept[symbol]
         for at in keep
         {
-            table[start + at] = {cast(u16, symbol), cast(u16, counts[][symbol]), cast(u16, at)}
+            table[start + at] = (symbol << 24) | (at << AnsPrecision) | (counts[][symbol] - 1)
         }
         let alternate = borrowed[symbol]
         for at in keep until bucket
         {
             let index = origin[symbol] + at - keep
-            table[start + at] = {cast(u16, alternate), cast(u16, counts[][alternate]), cast(u16, index)}
+            table[start + at] = (alternate << 24) | (index << AnsPrecision) | (counts[][alternate] - 1)
         }
     }
     return #move result

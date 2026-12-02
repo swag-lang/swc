@@ -183,6 +183,57 @@ private func validatePrecision(plane: const *PlaneHeader, depth: ComponentDepth)
     }
 }
 
+internal const MinimumVectorPixels = 1_000_000_u64
+
+#[Swag.Inline]
+private func narrowFourSamples(source: const [*]s64, overflow: *Math.Simd.U32x4)->Math.Simd.S32x4
+{
+    using Math.Simd
+    let lowPair  = cast #bit(U32x4, load(source))
+    let highPair = cast #bit(U32x4, load(source + 2))
+    let values   = cast #bit(S32x4, deinterleaveEven(lowPair, highPair))
+    let sign     = cast #bit(U32x4, values >> 31)
+    overflow[] |= deinterleaveOdd(lowPair, highPair) ^ sign
+    return values
+}
+
+#[Swag.Inline]
+internal func projectFourRgb8(output: [*]u8, luma, first, second: const [*]s64, scaled: bool)->bool
+{
+    using Math.Simd
+    var overflow: U32x4
+    let y         = narrowFourSamples(luma, &overflow)
+    let u         = narrowFourSamples(first, &overflow)
+    let v         = narrowFourSamples(second, &overflow)
+    let magnitude = cast #bit(U32x4, Math.abs(y) | Math.abs(u) | Math.abs(v))
+
+    // Leave room for the additions and subtractions in the inverse color transform.
+    if maximum(overflow | (magnitude >> 28))
+    {
+        return false
+    }
+
+    var g = y + ((u + 1) >> 1)
+    var r = g - u - ((v + 1) >> 1)
+    var b = r + v
+    if scaled
+    {
+        r = (r + 3) >> 3
+        g = (g + 3) >> 3
+        b = (b + 3) >> 3
+    }
+
+    const Zero = cast(S32x4, [0_s32, 0, 0, 0])
+    const Rgb  = cast(U8x16, [0_u8, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11, 0x80, 0x80, 0x80, 0x80])
+    let colors      = packUnsigned(packSigned(r + 128, g + 128), packSigned(b + 128, Zero))
+    let packed      = cast #bit(U32x4, shuffle(colors, Rgb))
+    let destination = cast([*]u32, output)
+    destination[0] = packed[0]
+    destination[1] = packed[1]
+    destination[2] = packed[2]
+    return true
+}
+
 private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     let stride       = cast(u64, stream.columns) * 16
@@ -190,6 +241,11 @@ private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *Str
     let width        = cast(u64, stream.width)
     let height       = cast(u64, stream.height)
     let packedStride = width * Channels
+    #static if Channels == 3
+    {
+        let useVectors = width * height >= MinimumVectorPixels
+    }
+
     for y in height
     {
         let at     = (stream.top + y) * stride + stream.left
@@ -207,7 +263,18 @@ private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *Str
             let first  = planes[][1].storage() + at
             let second = planes[][2].storage() + at
             let a      = Channels == 4 ? alphaSamples.buffer + (alpha.top + y) * alphaStride + alpha.left : luma
-            for x in width
+            var start: u64
+            #static if Channels == 3
+            {
+                while useVectors and
+                      start + 4 <= width and
+                      projectFourRgb8(target + start * 3, luma + start, first + start, second + start, Scaled)
+                {
+                    start += 4
+                }
+            }
+
+            for x in start until width
             {
                 let c1    = first[x]
                 let c2    = second[x]

@@ -194,9 +194,30 @@ private func(Adaptive: bool) nextOccupied(scan: const *ScanOrder?, values: const
 
 private func followingCode(current, next: u32)->u32 => next == 16 ? 0_u32 : next == current + 1 ? 1_u32 : 2_u32
 
+#[Swag.Inline]
+private func(Value) signedCoefficient(magnitude: u32, negative: bool, step, bound: s64)->Value fail
+{
+    #static if Value == s32
+    {
+        if magnitude > bound
+        {
+            fail InvalidFormatError{"JPEG XR highpass coefficient exceeds the supported range"}
+        }
+
+        let level = cast(s32, cast(s64, magnitude) * step)
+        return negative ? -level : level
+    }
+    else
+    {
+        discard step
+        discard bound
+        return negative ? -cast(s64, magnitude) : cast(s64, magnitude)
+    }
+}
+
 internal impl RunLevels
 {
-    mtd(Adaptive: bool) decode(input: *BitInput, group, start: u32, scan: *ScanOrder?, values: *[16] s64)->u32 fail
+    mtd(Adaptive: bool, Value = s64) decode(input: *BitInput, group, start: u32, scan: *ScanOrder?, values: *[16]Value, step = 1_s64, bound = 0x7FFFFFFF_s64)->u32 fail
     {
         let first    = .first[group].read(input, true)
         let minus    = input.entropyFlag()
@@ -209,7 +230,7 @@ internal impl RunLevels
             position += try readRun(input, 15 - position)
         }
 
-        let value = minus ? -cast(s64, level) : cast(s64, level)
+        let value = try signedCoefficient!{Value}(level, minus, step, bound)
         #static if Adaptive
         {
             (unwrap scan).place(values, position, value)
@@ -252,7 +273,7 @@ internal impl RunLevels
             context &= next
             let negative    = input.entropyFlag()
             let magnitude   = (index & 1) ? .magnitude[context].magnitude(input) : 1_u32
-            let coefficient = negative ? -cast(s64, magnitude) : cast(s64, magnitude)
+            let coefficient = try signedCoefficient!{Value}(magnitude, negative, step, bound)
             #static if Adaptive
             {
                 (unwrap scan).place(values, position, coefficient)
@@ -376,7 +397,7 @@ internal impl ScanOrder
     }
 
     #[Swag.Inline]
-    mtd place(dest: *[16]s64, index: u32, value: s64)
+    mtd(Value) place(dest: *[16]Value, index: u32, value: Value)
     {
         dest[][.order[index]] = value
         .record(index)

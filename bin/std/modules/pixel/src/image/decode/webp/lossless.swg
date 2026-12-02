@@ -15,6 +15,8 @@ using Core, Core.Errors
 const LOSSLESS_COLOR_CACHE_MULTIPLIER = 0x1E35A7BD_u32
 const LOSSLESS_LUT_BITS = 9_u32
 const LOSSLESS_LUT_MASK = (1 << LOSSLESS_LUT_BITS) - 1
+const LOSSLESS_PAIR_PREFIX_BITS = 12
+const LOSSLESS_PAIR_PREFIX_SIZE = 1 << LOSSLESS_PAIR_PREFIX_BITS
 
 // The largest alphabet is green with 2,048 cache entries. A direct entry
 // therefore fits a 12-bit symbol with a 4-bit length plus one.
@@ -1049,13 +1051,7 @@ private func losslessLoadReversedBytes(source: const [*] u8, shift: u8)->Math.Si
         bytes = (low & mask) | (high & ~mask)
     }
 
-    var words = cast #bit(U16x8, bytes)
-    let mask1 = splat(0x5555_u16)
-    let mask2 = splat(0x3333_u16)
-    let mask4 = splat(0x0F0F_u16)
-    words = ((words & mask1) << 1) | ((words >> 1) & mask1)
-    words = ((words & mask2) << 2) | ((words >> 2) & mask2)
-    return cast #bit(U8x16, (((words & mask4) << 4) | ((words >> 4) & mask4)))
+    return Math.reverse(bytes)
 }
 
 func(CHANNELS: u32) losslessDecodeByteLiterals(reader: *LosslessBitReader, output: [*] u32, count: u64, color: u32)->bool
@@ -1297,6 +1293,90 @@ private func losslessConstantSecondaryChannels(group: const *LosslessHuffmanGrou
            not group.trees[LOSSLESS_HUFF_ALPHA].maxLength
 }
 
+private func losslessBuildGreenRedPrefix(group: const *LosslessHuffmanGroup, table: [*] u32)->bool
+{
+    let greenTree = &group.trees[LOSSLESS_HUFF_GREEN]
+    let redTree   = &group.trees[LOSSLESS_HUFF_RED]
+    var filled: u32
+    for prefix in LOSSLESS_PAIR_PREFIX_SIZE
+    {
+        let green = cast(u32, greenTree.lut[prefix & LOSSLESS_LUT_MASK])
+        if not green or green >= LOSSLESS_LUT_NODE_BASE or (green & LOSSLESS_LUT_SYMBOL_MASK) >= LOSSLESS_LITERAL_CODES
+        {
+            continue
+        }
+
+        let gBits = (green >> LOSSLESS_LUT_SYMBOL_BITS) - 1
+        let red   = cast(u32, redTree.lut[(prefix >> gBits) & LOSSLESS_LUT_MASK])
+        if not red or red >= LOSSLESS_LUT_NODE_BASE
+        {
+            continue
+        }
+
+        let length = gBits + (red >> LOSSLESS_LUT_SYMBOL_BITS)
+        if length > LOSSLESS_PAIR_PREFIX_BITS + 1
+        {
+            continue
+        }
+
+        table[prefix] = (length << 16) | ((green & LOSSLESS_LUT_SYMBOL_MASK) << 8) | (red & LOSSLESS_LUT_SYMBOL_MASK)
+        filled += 1
+    }
+
+    return filled >= LOSSLESS_PAIR_PREFIX_SIZE / 3
+}
+
+// Values that share a short green/red prefix can reuse one lookup. Copies
+// and codes that need more bits still use the ordinary checked readers.
+#[Swag.NoInline]
+private func losslessDecodeGreenRedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64)->bool fail
+{
+    var table: [LOSSLESS_PAIR_PREFIX_SIZE] u32
+    if not losslessBuildGreenRedPrefix(group, &table[0])
+    {
+        return false
+    }
+
+    var offset: u64
+    while offset < byteCount
+    {
+        if reader.nBits < LOSSLESS_LUT_BITS and reader.ptr < reader.last
+        {
+            reader.refill()
+        }
+
+        let pair = table[reader.bits & (LOSSLESS_PAIR_PREFIX_SIZE - 1)]
+        let used = (pair >> 16) - #wrap 1
+        if used <= reader.nBits
+        {
+            reader.bits  >>= used
+            reader.nBits -= used
+            let blue  = try group.trees[LOSSLESS_HUFF_BLUE].next(reader)
+            let alpha = try group.trees[LOSSLESS_HUFF_ALPHA].next(reader)
+            cast([*] u32, output + offset)[0] = (pair & 0xFFFF) | (blue << 16) | (alpha << 24)
+            offset += 4
+            continue
+        }
+
+        let green = try group.trees[LOSSLESS_HUFF_GREEN].next!{true}(reader)
+        if green < LOSSLESS_LITERAL_CODES
+        {
+            cast([*] u32, output + offset)[0] = try group.readLiteral(reader, green)
+            offset += 4
+        }
+        else if green < LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES
+        {
+            offset += try losslessCopyBackReference(reader, group, green, width, output, offset, byteCount)
+        }
+        else
+        {
+            fail InvalidFormatError{"WebP lossless color-cache index is out of range"}
+        }
+    }
+
+    return true
+}
+
 func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width, height, minimumCapacity: s32, topLevel: bool, palette: const [*] u32? = null, expanded: *bool? = null) fail
 {
     var colorCacheBits:  u32
@@ -1382,6 +1462,13 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
             expanded[] = true
             return
         }
+    }
+
+    if topLevel and not colorCacheBits and groups.count == 1 and pixelCount >= 65_536 and
+       groupData.trees[LOSSLESS_HUFF_ALPHA].maxLength and groupData.literalTable.isEmpty() and
+       try losslessDecodeGreenRedLiterals(reader, groupData, width, output, byteCount)
+    {
+        return
     }
 
     let huffmanData = huffmanBits ? cast([*] u8, huffmanPixels.storage()) : null

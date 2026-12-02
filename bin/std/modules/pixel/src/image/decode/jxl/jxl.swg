@@ -428,11 +428,18 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
 
     var globalGroup = BitInput{source: bytes[start until start + sectionSize[0]]}
     let plan = try readTree(&globalGroup, cast(u64, width) * height >= 16_384)
-    let transforms = try readGroupHeader(&globalGroup, channels)
+    let transforms = try readGroupHeader(&globalGroup, channels, groupCount == 1 ? width : 0_u32, height)
 
     if groupCount == 1
     {
-        try readGroup(&globalGroup, &plan, &image, &transforms, 0, 0, width, height, layout, 0)
+        if transforms.squeezes.count
+        {
+            try readSqueezed(&globalGroup, &plan, &image, &transforms, width, height, layout)
+        }
+        else
+        {
+            try readGroup(&globalGroup, &plan, &image, &transforms, 0, 0, width, height, layout, 0)
+        }
         image.orient(shape.orientation, keepWorkingBuffer: false)
         return #move image
     }

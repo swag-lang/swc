@@ -280,3 +280,23 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
         }
     }
 }
+
+#test
+{
+    let rgb8 = expect Image.load(getTestDataPath("libjxl-squeeze-rgb23.jxl"))
+    Swag.require(rgb8.width == 23 and rgb8.height == 13 and rgb8.pixelFormat == .RGB8)
+    Swag.require(Hash.Crc32.compute(rgb8.pixels.toSlice()) == 0x3325A8FD_u32)
+    let grayalpha8 = expect Image.load(getTestDataPath("libjxl-squeeze-gray-alpha.jxl"))
+    Swag.require(grayalpha8.width == 37 and grayalpha8.height == 71 and grayalpha8.pixelFormat == .GrayAlpha8)
+    Swag.require(Hash.Crc32.compute(grayalpha8.pixels.toSlice()) == 0xF26A6F5C_u32)
+}
+
+#test
+{
+    for name in ["libjxl-spatial-e2.jxl", "libjxl-spatial-e3.jxl"]
+    {
+        let image = expect Image.load(getTestDataPath(name))
+        Swag.require(image.width == 71 and image.height == 67 and image.pixelFormat == .RGB8)
+        Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x94958E95_u32)
+    }
+}

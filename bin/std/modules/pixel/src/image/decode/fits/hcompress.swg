@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors
 
-private struct HSize
+internal struct HSize
 {
     width, height: u64
 }
@@ -16,18 +16,19 @@ internal struct HCompressDecoder
     tree, expanded: Array!{u8}
 }
 
+internal const HCodes: [16] u8 = [0x3E, 0x00, 0x01, 0x08, 0x02, 0x09, 0x1A, 0x1B,
+                                  0x03, 0x1C, 0x0A, 0x1D, 0x0B, 0x1E, 0x3F, 0x0C]
+internal const HLengths: [16] u8 = [6, 3, 3, 4, 3, 4, 5, 5, 3, 5, 4, 5, 4, 5, 6, 4]
+
 // Entries pack the prefix length and its four child-presence flags.
 private func buildHCodebook()->[64] u8
 {
-    const Codes: [16] u8 = [0x3E, 0x00, 0x01, 0x08, 0x02, 0x09, 0x1A, 0x1B,
-                            0x03, 0x1C, 0x0A, 0x1D, 0x0B, 0x1E, 0x3F, 0x0C]
-    const Lengths: [16] u8 = [6, 3, 3, 4, 3, 4, 5, 5, 3, 5, 4, 5, 4, 5, 6, 4]
     var result: #returntype
-    for symbol in Codes.count
+    for symbol in HCodes.count
     {
-        let length = Lengths[symbol]
+        let length = HLengths[symbol]
         let suffix = 6 - length
-        let start  = Codes[symbol] << suffix
+        let start  = HCodes[symbol] << suffix
         for index in 1_u8 << suffix
         {
             result[start + index] = (length << 4) | cast(u8, symbol)
@@ -48,7 +49,7 @@ private func readHCode(bits: *TileBits)->u8 fail
     return entry & 15
 }
 
-private func hLevels(levels: [*] HSize, width, height: u64)->u64
+internal func hLevels(levels: [*] HSize, width, height: u64)->u64
 {
     var size  = HSize{width, height}
     var count = 1_u64
@@ -191,7 +192,7 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] 
 }
 
 #[Swag.Inline]
-private func roundHCoefficient(value, unit: s64)->s64
+internal func roundHCoefficient(value, unit: s64)->s64
 {
     return (value + unit / 2 - cast(s64, value < 0 and unit > 1)) & -unit
 }

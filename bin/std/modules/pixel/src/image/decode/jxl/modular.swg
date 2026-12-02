@@ -33,9 +33,10 @@ struct GroupTransforms
     colors: [MaximumColorTransforms] ModularTransform
     beforePalette, colorCount: u32
     weights: Weights
+    squeezes: Array!{SqueezeStep}
 }
 
-func readGroupHeader(input: *BitInput, channels: u32)->GroupTransforms fail
+func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_u32)->GroupTransforms fail
 {
     const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
     try input.ensure(1, 1)  // Shared prediction tree.
@@ -46,12 +47,17 @@ func readGroupHeader(input: *BitInput, channels: u32)->GroupTransforms fail
         fail UnsupportedFormatError{"JPEG XL group exceeds its supported transform count"}
     }
     var planes = channels
-    for transforms
+    for operation in transforms
     {
         let kind = try input.read(2)
         if kind == 2
         {
-            fail UnsupportedFormatError{"JPEG XL group uses a modular squeeze transform"}
+            if not width or not height or result.palette.kind == .Palette or result.squeezes.count or operation + 1 != transforms
+            {
+                fail UnsupportedFormatError{"JPEG XL squeeze requires a single group followed by no transforms"}
+            }
+            result.squeezes = try readSqueezes(input, width, height, planes)
+            continue
         }
         if kind == 3
         {
@@ -196,6 +202,112 @@ func(Fused: bool) readGradientPlane(input: *BitInput, coding: const *EntropyCode
     }
 }
 
+// A tree that only splits on the unbounded gradient needs no other neighborhood properties.
+func readGradientContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
+                          width, height: u32, properties: *[PropertyCount] s32) fail
+{
+    const Low = -384_s32
+    const Size = 768_u32
+    var contexts: [Size] u32
+    for i in Size
+    {
+        properties[][9] = Low + cast(s32, i)
+        contexts[i] = predictionFor(plan, properties).context
+    }
+
+    let pixels = samples.buffer
+    for y in height
+    {
+        let row = pixels + y * width
+        let previous = y ? row - width : row
+        var left = y ? previous[0] : 0_s32
+        var diagonal = left
+        for x in width
+        {
+            let top = y ? previous[x] : left
+            let raw = y ? left + top - diagonal : left
+            let position = cast(u32, raw - Low)
+            var context: u32
+            if position < Size
+            {
+                context = contexts[position]
+            }
+            else
+            {
+                properties[][9] = raw
+                context = predictionFor(plan, properties).context
+            }
+            let delta = unzigzag(try readValue(input, &plan.coding, &run.state, context))
+            let guess = Math.clamp(raw, Math.min(left, top), Math.max(left, top))
+            let sample = cast(s64, guess) + delta
+            if sample < -0x100000 or sample > 0x100000
+            {
+                fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+            }
+            left = cast(s32, sample)
+            row[x] = left
+            diagonal = top
+        }
+    }
+}
+
+// A weighted-only tree selects a context from the predictor's existing error.
+func readWeightedContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
+                          width, height: u32, weights: const *Weights, properties: *[PropertyCount] s32) fail
+{
+    const Low = -384_s32
+    const Size = 768_u32
+    var contexts: [Size] u32
+    for i in Size
+    {
+        properties[][15] = Low + cast(s32, i)
+        contexts[i] = predictionFor(plan, properties).context
+    }
+
+    var state: WeightedRows
+    state.reset(width)
+    let pixels = samples.buffer
+    let useAbove = weights.coefficients[5] != 0
+    var error: s32
+    for y in height
+    {
+        let row = pixels + y * width
+        let previous = y ? row - width : row
+        var left = y ? previous[0] : 0_s32
+        var diagonal = left
+        for x in width
+        {
+            let top = y ? previous[x] : left
+            let ahead = y and x + 1 < width ? previous[x + 1] : top
+            let above = useAbove and y > 1 ? (previous - width)[x] : top
+            let nearby = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
+            let guess = try state.predict(weights, nearby, x, width, &error)
+            let position = cast(u32, error - Low)
+            var context: u32
+            if position < Size
+            {
+                context = contexts[position]
+            }
+            else
+            {
+                properties[][15] = error
+                context = predictionFor(plan, properties).context
+            }
+            let delta = unzigzag(try readValue(input, &plan.coding, &run.state, context))
+            let sample = cast(s64, guess) + delta
+            if sample < -0x100000 or sample > 0x100000
+            {
+                fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+            }
+            left = cast(s32, sample)
+            row[x] = left
+            diagonal = top
+            state.accept(x, left)
+        }
+        state.next()
+    }
+}
+
 func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
                width, height, channel, groupIndex, capacity: u32, weights: const *Weights,
                references: const *[4] (const [*] s32?)) fail
@@ -203,6 +315,16 @@ func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, s
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
     properties[1] = cast(s32, groupIndex)
+    if plan.simpleGradient and not plan.coding.lzSymbol and (plan.propertyMask & ~3_u64) == (1_u64 << 9) and width * height >= 4096
+    {
+        try readGradientContexts(input, plan, run, samples, width, height, &properties)
+        return
+    }
+    if plan.simpleWeighted and not plan.coding.lzSymbol and (plan.propertyMask & ~3_u64) == (1_u64 << 15) and width * height >= 4096
+    {
+        try readWeightedContexts(input, plan, run, samples, width, height, weights, &properties)
+        return
+    }
     let defaultNode = predictionFor(plan, &properties)
     if not plan.spatial and not plan.weighted and defaultNode.predictor == 5 and not defaultNode.offset and defaultNode.multiplier == 1
     {

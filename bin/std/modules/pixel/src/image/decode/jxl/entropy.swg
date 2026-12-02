@@ -59,12 +59,12 @@ func readToken(input: *BitInput, coding: const *EntropyCode, state: *EntropyStat
     }
 
     let slot = coding.states[cluster].slots.storage()[state.value & (AnsRange - 1)]
-    state.value = cast(u32, slot.frequency) * (state.value >> AnsPrecision) + slot.offset
+    state.value = ((slot & (AnsRange - 1)) + 1) * (state.value >> AnsPrecision) + ((slot >> AnsPrecision) & (AnsRange - 1))
     if state.value < 0x10000
     {
         state.value = (state.value << 16) | try input.read(16)
     }
-    return slot.symbol
+    return slot >> 24
 }
 
 #[Swag.Inline]
@@ -264,6 +264,9 @@ struct ResidualPlan
     coding: EntropyCode
     fused: Array!{Array!{u32}}
     spatial, weighted: bool
+    propertyMask: u64
+    simpleGradient = true
+    simpleWeighted = true
     references: u32
 }
 
@@ -289,6 +292,7 @@ func readTree(input: *BitInput, large: bool)->ResidualPlan fail
             {
                 fail UnsupportedFormatError{"JPEG XL prediction tree needs more reference channels"}
             }
+            result.propertyMask |= 1_u64 << (property - 1)
             result.spatial = result.spatial or property > 2
             result.weighted = result.weighted or property == 16
             if property > 16
@@ -315,7 +319,10 @@ func readTree(input: *BitInput, large: bool)->ResidualPlan fail
             fail UnsupportedFormatError{"JPEG XL prediction tree needs an unsupported predictor"}
         }
         result.weighted = result.weighted or predictor == 6
-        result.nodes.add({context: leaves, predictor: predictor, offset: offset, multiplier: (extra + 1) << shift})
+        let multiplier = (extra + 1) << shift
+        result.simpleGradient = result.simpleGradient and predictor == 5 and not offset and multiplier == 1
+        result.simpleWeighted = result.simpleWeighted and predictor == 6 and not offset and multiplier == 1
+        result.nodes.add({context: leaves, predictor: predictor, offset: offset, multiplier: multiplier})
         leaves += 1
     }
 

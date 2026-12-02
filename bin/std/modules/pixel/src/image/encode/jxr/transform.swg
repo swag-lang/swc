@@ -115,6 +115,23 @@ private func undoOddOdd(samples: *[16]s64)
     samples[][15] = pairA - a
 }
 
+#[Swag.Inline]
+private func liftDc(a, b, c, d, round: s64)->s64
+{
+    let sum = a + d
+    return sum + c - ((sum - b + c + round) >> 1)
+}
+
+#[Swag.Inline]
+internal func forwardDc4x4(input: const *[16]s64)->s64
+{
+    let a = liftDc(input[][0], input[][3], input[][12], input[][15], 0)
+    let b = liftDc(input[][1], input[][2], input[][13], input[][14], 0)
+    let c = liftDc(input[][4], input[][7], input[][8], input[][11], 0)
+    let d = liftDc(input[][5], input[][6], input[][9], input[][10], 0)
+    return liftDc(a, b, c, d, 1)
+}
+
 internal func forward4x4(input: *[16]s64)->[16]s64
 {
     liftEven(input, 0, 3, 12, 15, 0)

@@ -175,6 +175,20 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   53.87 versus 57.60 ms before and 266.02 ms in LibRaw. On the FileSamples
   D3, the same paired series measures 46.55 versus 48.38 and 194.03 ms.
   Five independent controls agree with LibRaw on all 69,435,776 samples.
+  With no embedded preview, Nikon D3, D3S and D4 develop calibrated Bayer previews.
+  The D3 Capture rotation keeps the derived preview upright. Matching-crop
+  RGB8 development in the public API takes 75.04, 61.06 and 87.54 ms CPU,
+  versus 303.89, 288.66 and 414.31 ms in LibRaw with its color pipeline.
+  Panasonic DC-S5 C7 sensor decoding matches all 24,288,768 samples in LibRaw.
+  Its public sensor decode takes 9.33 versus 28.77 ms. The JPEG-free RW2 develops
+  a 3000 × 2000 native RGB8 image in 41.11 versus 245.28 ms with the same crop.
+  Pixel delivers a 750 × 500 preview callback in 14.06 ms in the public API
+  comparison. In a separate interleaved series, reading the preview's Bayer
+  rows directly reduces that callback from 31.55 to 15.38 ms wall time.
+  The full image and five checked crop sizes keep the same RGB8 pixels.
+  In the headless Scope viewer, opening the 43.5 MB JPEG-free RW2 paints the
+  750 × 500 preview in 22.03 ms and the 3000 × 2000 final image in 70.83 ms.
+  Both are medians over 20 warm runs pinned to three cores.
   Sony α7R III uncompressed Bayer develops the recorded crop from a
   JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
   preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.

@@ -187,6 +187,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   0.49 ms CPU versus 1.41 ms in CFITSIO and 5.47 ms in Astropy, at 57,600 bytes.
   Direct F32 reconstruction reduces peak RSS from 42.73 to 20.48 MiB on the
   quantized Galactic Center F64 HCOMPRESS case while preserving all values.
+  The lossless HCOMPRESS writer encodes HorseHead in 12.05 ms CPU versus
+  21.41 ms in CFITSIO and 32.53 ms in Astropy. All write 1,097,280 bytes.
+  The 2047 × 1439 case takes 52.02, 98.48 and 114.78 ms with the same size
+  and pixels. Nine native outputs match both reference readers exactly.
   Identity float64 storage preserves signed zeros and NaNs when rendered
   to float32, verified by 36 values in primary, GZIP_1 and GZIP_2 files.
   PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes

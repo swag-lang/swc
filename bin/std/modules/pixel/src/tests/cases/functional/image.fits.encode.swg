@@ -201,3 +201,47 @@ using Swag, Core, Core.Errors
     discard catch real.encodeToBytes("invalid.fz", Options) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
+
+#test
+{
+    const Options = Fits.EncodeOptions{.HCompress, 5}
+    var image = Image.create(13, 11, .Gray16)
+    let words = cast([*] u16, image.pixels.storage())
+    for index in 143
+    {
+        words[index] = cast #wrap(u16, 521 * index + 2749 * (index % 12))
+    }
+
+    words[0]   = 0
+    words[142] = 65535
+    let file = expect image.encodeToBytes("lossless.fz", Options)
+    Swag.require(Memory.compare(file.storage() + 2880 + 14 * 80, "ZTILE2  ".buffer, 8) == 0)
+    Swag.require(file[2880 + 14 * 80 + 29] == '6')
+    let decoded = expect Image.decode("lossless.fz", file.toSlice())
+    Swag.require(decoded.width == 13 and decoded.height == 11 and decoded.pixelFormat == .Gray16)
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+
+    var bgr = Image.create(5, 7, .BGR8)
+    for index in bgr.byteCount
+    {
+        bgr.pixels[index] = cast #wrap(u8, 41 * index)
+    }
+
+    let color = expect bgr.encodeToBytes("color.fits", Options)
+    let rgb   = expect Image.decode("color.fits", color.toSlice())
+    Swag.require(rgb.pixelFormat == .RGB8)
+    for index in 35
+    {
+        Swag.require(rgb.pixels[index * 3] == bgr.pixels[index * 3 + 2])
+        Swag.require(rgb.pixels[index * 3 + 1] == bgr.pixels[index * 3 + 1])
+        Swag.require(rgb.pixels[index * 3 + 2] == bgr.pixels[index * 3])
+    }
+
+    let line = Image.create(3, 5, .Gray8)
+    var outcome: Swag.Error
+    discard catch line.encodeToBytes("invalid.fz", Options) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    let floating = Image.create(7, 5, .GrayF32)
+    discard catch floating.encodeToBytes("invalid.fz", Options) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}

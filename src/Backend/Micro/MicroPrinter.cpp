@@ -1158,10 +1158,10 @@ namespace
                                    regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
                                    regName(ops[2].reg, regPrintMode, encoder), ops[3].valueU64, ops[4].valueU64);
             case MicroInstrOpcode::VecClmulXorQuadRun:
-                return std::format("{} [{}], [{}], {}",
+                return std::format("{} [{}], [{}], {}, {}",
                                    tagInstructionToken("vclmulxor4x128run"),
                                    regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
-                                   regName(ops[2].reg, regPrintMode, encoder));
+                                   regName(ops[2].reg, regPrintMode, encoder), ops[3].valueU64);
             case MicroInstrOpcode::VecCarrylessProductSum16:
                 return std::format("{} [{}], [{}], [{}]",
                                    tagInstructionToken("vclmulsum16x128"),
@@ -1946,6 +1946,8 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
                         out += ", ";
                     appendRegister(out, ops[operandIndex].reg, regPrintMode, encoder);
                 }
+                if (inst.op == MicroInstrOpcode::VecClmulXorQuadRun)
+                    out += std::format(", {}", ops[3].valueU64);
                 break;
 
             case MicroInstrOpcode::JumpReg:

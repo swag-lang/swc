@@ -4230,7 +4230,7 @@ swc test -w path/to/workspace -m messages</span></div>
         }
     }
 }</span></div>
-<p>The three-argument overload of <span class="code-inline">Swag.vecCarrylessMul2XorQuad</span> folds 256-byte input groups into four 64-byte states. Rows 0 through 3 contain the states, row 4 supplies two carry-less multiplication factors per lane, and row 5 supplies the byte shuffle. The four state rows are stored after all input is read. A zero group count leaves the state untouched. Guard this overload with <span class="code-inline">.CarrylessMultiplyShuffle512</span>, which also checks for 512-bit byte shuffles.</p>
+<p>The resident overload of <span class="code-inline">Swag.vecCarrylessMul2XorQuad</span> with a six-row state folds 256-byte input groups into four 64-byte states. Rows 0 through 3 contain the states, row 4 supplies two carry-less multiplication factors per lane, and row 5 supplies the byte shuffle. The four state rows are stored after all input is read. A zero group count leaves the state untouched. Guard this overload with <span class="code-inline">.CarrylessMultiplyShuffle512</span>, which also checks for 512-bit byte shuffles.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">CarrylessMultiplyShuffle512</span>)
@@ -4251,6 +4251,20 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SNsp">Swag</span>.<span class="SFct">vecCarrylessMul2XorQuad</span>(&amp;state, input.buffer, <span class="SNum">1</span>)
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state[<span class="SNum">0</span>, <span class="SNum">0</span>] == (<span class="SNum">10</span> ^ <span class="SNum">17</span>))
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state[<span class="SNum">3</span>, <span class="SNum">6</span>] == (<span class="SNum">6</span> ^ <span class="SNum">19</span>))
+    }
+}</span></div>
+<p>The resident overload with a five-row state reads input bytes in their original order. The four state rows and shared factors follow the same layout. Guard this overload with <span class="code-inline">.CarrylessMultiply512</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">CarrylessMultiply512</span>)
+    {
+        <span class="SKwd">var</span> state: [<span class="SNum">5</span>, <span class="SNum">8</span>] <span class="STpe">u64</span>
+        <span class="SKwd">var</span> input: [<span class="SNum">256</span>] <span class="STpe">u8</span>
+        state[<span class="SNum">0</span>, <span class="SNum">0</span>] = <span class="SNum">5</span>
+        state[<span class="SNum">4</span>, <span class="SNum">0</span>] = <span class="SNum">2</span>
+        input[<span class="SNum">0</span>]    = <span class="SNum">17</span>
+        <span class="SNsp">Swag</span>.<span class="SFct">vecCarrylessMul2XorQuad</span>(&amp;state, input.buffer, <span class="SNum">1</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state[<span class="SNum">0</span>, <span class="SNum">0</span>] == (<span class="SNum">10</span> ^ <span class="SNum">17</span>))
     }
 }</span></div>
 <p><span class="code-inline">Swag.vecRotateRight</span> rotates every lane by the same constant count, reduced modulo 32 or 64 for the lane type. It supports both 16-byte and 32-byte unsigned vectors. Guard the call with <span class="code-inline">.PackedRotate</span>. <span class="code-inline">Swag.ror</span> also accepts runtime counts on systems without that feature.</p>

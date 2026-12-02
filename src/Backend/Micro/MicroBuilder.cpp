@@ -466,13 +466,14 @@ void MicroBuilder::emitXGetBv()
     addInstruction(MicroInstrOpcode::XGetBv, 0);
 }
 
-void MicroBuilder::emitVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups)
+void MicroBuilder::emitVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups, bool shuffle)
 {
-    const auto& inst = addInstruction(MicroInstrOpcode::VecClmulXorQuadRun, 3);
+    const auto& inst = addInstruction(MicroInstrOpcode::VecClmulXorQuadRun, 4);
     auto*       ops  = inst.ops(operands_);
     ops[0].reg       = state;
     ops[1].reg       = input;
     ops[2].reg       = groups;
+    ops[3].valueU64  = shuffle ? 1 : 0;
 }
 
 void MicroBuilder::emitVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, MicroReg shuffle)

@@ -250,9 +250,10 @@ namespace
             case MicroInstrOpcode::CmpRegImm:
             case MicroInstrOpcode::OpUnaryReg:
             case MicroInstrOpcode::VecGatherS32:
-            case MicroInstrOpcode::VecClmulXorQuadRun:
             case MicroInstrOpcode::VecCarrylessProductSum16:
                 return 3;
+            case MicroInstrOpcode::VecClmulXorQuadRun:
+                return 4;
 
             case MicroInstrOpcode::CallAlignedIndirect:
             case MicroInstrOpcode::TailCall:

@@ -40,6 +40,53 @@ struct PathStrokeStyle
     }
 }
 
+private struct VerticalOffsetStorage
+{
+    allocator:  Swag.IAllocator?
+    references: s32 = 1
+    points:     Array!{Math.Point}
+}
+
+// Owns immutable baseline positions only for vertical text items.
+internal struct VerticalOffsets
+{
+    private storage: *VerticalOffsetStorage?
+}
+
+internal impl VerticalOffsets
+{
+    func create(points: #move Array!{Math.Point})->VerticalOffsets
+    {
+        let allocator = Swag.getContext().allocator
+        let storage   = Memory.new!{VerticalOffsetStorage}(allocator)
+        storage.allocator = allocator
+        storage.points    = #move points
+        return {storage: storage}
+    }
+
+    mtd opPostCopy()
+    {
+        if let storage = .storage
+        {
+            Atomic.add(&storage.references, 1)
+        }
+    }
+
+    mtd opDrop()
+    {
+        let storage = .storage
+        .storage = null
+        if let storage = storage where Atomic.add(&storage.references, -1) == 1
+        {
+            Memory.delete(storage, storage.allocator)
+        }
+    }
+
+    mtd const hasValues()->bool => .storage != null
+    mtd const memoryUsage()->u64 => .storage ? #sizeof(VerticalOffsetStorage) + .storage.points.capacity * #sizeof(Math.Point) : 0
+    mtd const toSlice()->const [..] Math.Point => .storage ? .storage.points.toSlice() : []
+}
+
 // Describes one page item in Pixel's top-left coordinate system.
 //
 // Use the matching [[Gui.Pdf.Page.addText]], [[Gui.Pdf.Page.addPath]], or
@@ -108,13 +155,15 @@ struct Item
         maskImage: Image
         maskRect:  Math.Rectangle
         hasMask:   bool
+        paintBoxKnown: bool     // Whether paintBox bounds this item.
 
         // Page-space box this item's marks cannot leave, and whether it is known at all. It is
         // computed when the item joins a page and refreshed by every operation that moves or
         // widens its marks, because a frame asks for it once per item and a path answers it in
         // one pass over its segments.
         paintBox:      Math.Rectangle
-        paintBoxKnown: bool
+
+        verticalOffsets: VerticalOffsets
     }
 }
 
@@ -131,6 +180,7 @@ internal impl Item
         result += .text.capacity
         result += .textCodes.capacity * #sizeof(u32)
         result += .textAdvances.capacity * #sizeof(f32)
+        result += .verticalOffsets.memoryUsage()
         result += .path.memoryUsage()
         result += .imageClip.memoryUsage()
         if let pixels = .image.value()
@@ -160,6 +210,26 @@ internal impl Item
         return .paintBox
     }
 
+    // Encloses one em at each placed baseline origin in the run.
+    mtd const verticalTextBounds()->Math.Rectangle
+    {
+        let offsets = .verticalOffsets.toSlice()
+        let first = offsets[0]
+        var left = first.x
+        var right = first.x
+        var top = first.y
+        var bottom = first.y
+        for offset in offsets
+        {
+            left   = Math.min(left, offset.x)
+            right  = Math.max(right, offset.x)
+            top    = Math.min(top, offset.y)
+            bottom = Math.max(bottom, offset.y)
+        }
+
+        return {left, top, right - left + .fontSize, bottom - top + .fontSize}
+    }
+
     // Returns the page-space box a soft mask has to cover for this item's marks.
     //
     // A path and an image both answer from their own geometry. A text run cannot: its extent
@@ -183,7 +253,7 @@ internal impl Item
         }
 
         const EmMargin = 0.35_f32
-        var local = Math.Rectangle{0, 0, width, .fontSize}
+        var local = .verticalOffsets.hasValues() ? .verticalTextBounds() : Math.Rectangle{0, 0, width, .fontSize}
         local.applyPadding(Math.Vector4{-.fontSize * EmMargin, -.fontSize * EmMargin, -.fontSize * EmMargin, -.fontSize * EmMargin})
 
         let corners: [4] Vector2 = [

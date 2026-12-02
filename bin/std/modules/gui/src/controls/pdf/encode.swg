@@ -619,13 +619,18 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
 }
 
 // Returns the index each standard face occupies in the shared font resource dictionary.
-private func documentFonts(document: const *Document)->Array!{StandardFont}
+private func documentFonts(document: const *Document)->Array!{StandardFont} fail
 {
     var result: #returntype
     for page in document.pages
     {
         for item in page.items where item.kind == .Text
         {
+            if item.verticalOffsets.hasValues()
+            {
+                fail UnsupportedFormatError{"PDF writing needs support for vertically placed text"}
+            }
+
             var found = false
             for font in result where font == item.standardFont
             {
@@ -2742,7 +2747,7 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
 
     var nextObject = 4_u32
 
-    let fonts = documentFonts(document)
+    let fonts = try documentFonts(document)
     var fontObjects: Array!{u32}
     for fonts
     {

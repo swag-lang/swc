@@ -78,6 +78,7 @@ struct Page
         type3Paths:     ArrayPtr!{LinePathList}
         type3PathIds:   HashTable!{Type3PathKey, u32}
         type3PathBytes: u64
+        hasVerticalFonts: bool
     }
 }
 
@@ -215,6 +216,7 @@ impl Page
         .items[index].text = text
         .items[index].textCodes.clear()
         .items[index].textAdvances.clear()
+        .items[index].verticalOffsets = {}
     }
 
     // Replaces the point size of a text item.
@@ -225,6 +227,7 @@ impl Page
         .items[index].fontSize = size
         .items[index].textCodes.clear()
         .items[index].textAdvances.clear()
+        .items[index].verticalOffsets = {}
     }
 
     // Replaces the standard face a text item is written with.
@@ -234,6 +237,7 @@ impl Page
         .items[index].standardFont = font
         .items[index].textCodes.clear()
         .items[index].textAdvances.clear()
+        .items[index].verticalOffsets = {}
     }
 
     // Replaces the transform applied to an item during rendering and writing.

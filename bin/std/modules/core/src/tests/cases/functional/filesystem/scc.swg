@@ -275,6 +275,93 @@ namespace Scc
     expect File.delete(path)
 }
 
+// Every bucket of a large header contributes to its size, checksum, and metadata.
+#test
+{
+    func propertyByte(index, offset: u64)->u8 => cast(u8, ((index + (index >> 8) * 3 + offset * 7) & 0xFF))
+
+    const PropertyCount    = 257_u64
+    const PropertyBytes    = 256_u64
+    const HeaderSizeOffset = 16_u64
+    const Payloads         = ["preview", "notes", "main data", "revision payload"]
+    let path = CoreTests.makeFilesystemTestPath("core_scc_header_buckets.tmp")
+    defer discard catch File.delete(path)
+
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("1468fea9-14c3-462b-b0c0-6cc9152b2939"))
+    let identity = sccTestId("8133da51-3efc-42ad-a851-c89a61588f79")
+    let manifest = writer.manifest()
+    for index in PropertyCount
+    {
+        var property: Scc.Property
+        property.name       = Format.toString("test.property.%", index)
+        property.value.kind = .Bytes
+        property.value.bytesValue.resize(PropertyBytes)
+        for &byte, offset in property.value.bytesValue
+        {
+            byte[] = propertyByte(index, offset)
+        }
+
+        manifest.properties.add(#move property)
+    }
+
+    var chunkIds: Array!{Guid128}
+    for payload in Payloads[until 3]
+    {
+        chunkIds.add(expect writer.addChunk(payload, {}))
+    }
+
+    var previousSize = 0_u64
+    for generation in [1_u64, 2]
+    {
+        let name = generation == 1 ? "Large header" : "Large header with one more chunk"
+        manifest.name = name
+        writer.setIdentity(identity, generation)
+        if generation == 2
+        {
+            chunkIds.add(expect writer.addChunk(Payloads[3], {}))
+        }
+
+        expect writer.saveAtomic(path)
+        let bytes = expect File.readAllBytes(path)
+        let wire  = bytes.toSlice()
+        Swag.require(wire.count >= Scc.PrefixSize)
+        var prefix = ByteSource.openMemory(wire)
+        expect prefix.seek(HeaderSizeOffset)
+        let headerSize = expect prefix.readLittleEndian!{u64}()
+        let headerCrc  = expect prefix.readLittleEndian!{u32}()
+        Swag.require(headerSize > 64 * 1024 and headerSize <= wire.count - Scc.PrefixSize)
+        Swag.require(headerSize > previousSize)
+        previousSize = headerSize
+        let headerEnd = Scc.PrefixSize + headerSize
+        Swag.require(headerCrc == Hash.Crc32.compute(wire[Scc.PrefixSize until headerEnd]))
+
+        var reader: Scc.Reader
+        expect reader.initialize(path)
+        defer reader.close()
+        Swag.require(reader.id() == identity and reader.generation() == generation)
+        Swag.require(reader.manifest().name == name and reader.manifest().properties.count == PropertyCount)
+        for index in [0_u64, PropertyCount / 2, PropertyCount - 1]
+        {
+            let property = &reader.manifest().properties[index]
+            Swag.require(property.name == Format.toString("test.property.%", index))
+            Swag.require(property.value.kind == .Bytes and property.value.bytesValue.count == PropertyBytes)
+            for byte, offset in property.value.bytesValue
+            {
+                Swag.require(byte == propertyByte(index, offset))
+            }
+        }
+
+        Swag.require(reader.chunks().count == chunkIds.count)
+        Swag.require(reader.findChunk(chunkIds[0])!.offset == ((headerEnd + 7) & ~7_u64))
+        for id, index in chunkIds
+        {
+            let payload = expect reader.readChunk(id)
+            Swag.require(Slice.equals(payload.toSlice(), Payloads[index]))
+        }
+    }
+}
+
 // Empty containers remain valid and closing a reader releases the Windows file lock.
 #test
 {

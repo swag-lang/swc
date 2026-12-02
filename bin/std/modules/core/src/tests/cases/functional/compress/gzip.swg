@@ -97,3 +97,35 @@ const ReferenceText = "RFC 1952 test payload\n"
     discard catch gzip.decompressInto(members.toSlice(), members.toSlice()) as overlapError
     Swag.require(overlapError.value() is Errors.BadParameterError)
 }
+
+#test
+{
+    var data: Array!{u8}
+    data.resize(4 * 1024 * 1024 + 53)
+    for index in data.count
+    {
+        data[index] = cast(u8, (index >> 6) % 97)
+    }
+
+    var gzip: Gzip
+    let serial = expect gzip.compress(data.toSlice(), .BestSpeed)
+    let packed = expect gzip.compressParallel(data.toSlice(), .BestSpeed)
+    let plain  = expect gzip.decompress(packed.toSlice(), maxOutputSize: data.count)
+    Swag.require(Slice.equals(plain.toSlice(), data.toSlice()))
+    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Swag.workerCount() <= 1))
+
+    let chunk = data.toSlice()[until 65553]
+    let small = expect gzip.compressParallel(chunk)
+    let reference = expect gzip.compress(chunk)
+    Swag.require(Slice.equals(small.toSlice(), reference.toSlice()))
+
+    var scratch: Swag.ScratchAllocator
+    scratch.setCapacity(4096, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: Swag.IAllocator = &scratch
+    Memory.withAllocator(allocator)
+    {
+        let fallback = expect gzip.compressParallel(data.toSlice(), .BestSpeed)
+        Swag.require(Slice.equals(fallback.toSlice(), serial.toSlice()))
+    }
+}

@@ -374,6 +374,63 @@ func windows1252Rune(value: u8)->rune
     return cast(rune, value)
 }
 
+private func decodeWindows1252(bytes: const [..] u8)->String
+{
+    const VectorSize = #sizeof(Math.Simd.U8x16)
+    var result: String
+    result.reserve(bytes.count * 3 + 1)
+    let destination = unwrap result.buffer
+    var written     = 0_u64
+    var offset      = 0_u64
+    while offset < bytes.count
+    {
+        let length = Math.min(VectorSize, bytes.count - offset)
+        if length == VectorSize
+        {
+            let block = Math.Simd.load(bytes.buffer + offset)
+            if not Math.Simd.bitmask(block)
+            {
+                Math.Simd.store(destination + written, block)
+                written += length
+                offset  += length
+                continue
+            }
+
+            // Outside the Windows-1252 supplement, every high byte maps to its Latin-1 code point.
+            if Math.Simd.allTrue(block >= Math.Simd.splat(0xA0_u8))
+            {
+                let lead = (block >> 6) | Math.Simd.splat(0xC0_u8)
+                let tail = (block & Math.Simd.splat(0x3F_u8)) | Math.Simd.splat(0x80_u8)
+                Math.Simd.store(destination + written, Math.Simd.interleaveLow(lead, tail))
+                Math.Simd.store(destination + written + VectorSize, Math.Simd.interleaveHigh(lead, tail))
+                written += 2 * length
+                offset  += length
+                continue
+            }
+        }
+
+        for index in length
+        {
+            let byte = bytes[offset + index]
+            if Latin1.isAscii(byte)
+            {
+                destination[written] = byte
+                written += 1
+            }
+            else
+            {
+                written += Utf8.encodeRune(Swag.makeSlice(destination + written, 4), windows1252Rune(byte))
+            }
+        }
+
+        offset += length
+    }
+
+    destination[written] = 0
+    result.length        = written
+    return result
+}
+
 // Converts `bytes` to UTF-8, reading them as `encoding` spells characters.
 //
 // `bytes` must start and end on a character boundary; [[Core.FileStream.readTextChunk]] is what
@@ -460,14 +517,7 @@ func decode(bytes: const [..] u8, encoding: Encoding)->String
         return Utf8.fromUnicode(Unicode.fromUtf8(bytes).toSlice())
 
     case .Windows1252:
-        var runes: Array!{rune}
-        runes.reserve(bytes.count)
-        for value in bytes
-        {
-            runes.add(windows1252Rune(value))
-        }
-
-        return Utf8.fromUnicode(runes.toSlice())
+        return decodeWindows1252(bytes)
 
     case .Utf16Le:
         #static if BIG_ENDIAN

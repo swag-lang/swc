@@ -412,3 +412,47 @@ private func assertRbspBounds(data: const [..] u8, bounds: const [..] u64)
     const Repeated = [0_u8, 0, 3, 0, 0, 3, 0, 0, 0, 3, 1]
     assertRbspUnescape(Repeated)
 }
+
+// Compare the lossless NAL writer at the packed threshold and every possible escape position.
+#test
+{
+    var expected, actual: Array!{u8}
+
+    func compare(payload: const [..] u8, expected, actual: *Array!{u8})
+    {
+        expected.clear()
+        actual.clear()
+        expected.add(7_u8)
+        actual.add(7_u8)
+        H264.appendEncoderNal(expected, 0x65, payload)
+        H264.appendLosslessEncoderNal(actual, 0x65, payload)
+        Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
+    }
+
+    const Lengths = [127_u64, 128, 129, 143, 144, 145, 159, 160, 161]
+    for length in Lengths
+    {
+        var storage: [161] u8
+        let payload = storage[until length]
+        compare(payload, &expected, &actual)
+        for index in length
+        {
+            payload[index] = 127
+        }
+
+        for index in 2_u64 until length
+        {
+            payload[index - 2] = 0
+            payload[index - 1] = 0
+            for value in 5_u8
+            {
+                payload[index] = value
+                compare(payload, &expected, &actual)
+            }
+
+            payload[index - 2] = 127
+            payload[index - 1] = 127
+            payload[index]     = 127
+        }
+    }
+}

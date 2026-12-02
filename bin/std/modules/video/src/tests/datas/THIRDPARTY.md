@@ -441,6 +441,20 @@ difference shows in the samples:
 
 - License: same as this repository, as for every generated file above.
 
+`vp8-keyframes.webm` is a synthetic WebM with eight 79×53 VP8 key pictures at 25 fps,
+multiple clusters and a 733 Hz mono Opus tone at 48 kHz. The odd picture size exercises
+partial macroblocks and the final chroma row and column. For each YUV420p plane `p`
+with rank `r` and coordinate `x,y`, its input sample is
+`16 + (x*(3+2*p) + y*(2+p) + (((x+2*r)//5) XOR (y//7))*31 + 7*r + 33*p) % 220`.
+The packaged FFmpeg 7.1.5 built it with libvpx (`-c:v libvpx -deadline good -cpu-used 0
+-threads:v 1 -g 1 -keyint_min 1 -b:v 180k -crf 25 -lag-in-frames 0 -auto-alt-ref 0`),
+libopus (`-c:a libopus -b:a 24k -threads:a 1`), and `-cluster_time_limit 80
+-write_crc32 0 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact`.
+The sample source and encoded file use the repository's licence. The file is 17,777
+bytes, SHA-256 `71c7118cc7bffc465360df4f7f4c5068bc723e623dcc868c4d596e6913266e0a`.
+Native FFmpeg 9.1 decodes 50,776 bytes of visible YUV420p planes with SHA-256
+`6092666cc704a943bb0bcc1990b4c98409da76c40a67009eef94b1d8880c475c`.
+
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
 `ffmpeg-h264-eac3-5.1.mkv` combine the repository's synthetic H.264 fixture with the corresponding
 six-tone audio fixtures documented by std/audio. FFmpeg `N-126262-g1019f8f036-20260824`

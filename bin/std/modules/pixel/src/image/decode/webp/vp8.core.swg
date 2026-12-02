@@ -252,11 +252,12 @@ struct Vp8FilterParam
 
 struct Vp8Decoder
 {
-    source:   const [*] u8
-    size:     u32
-    header:   Vp8FrameHeader
-    mbWidth:  s32
-    mbHeight: s32
+    source:     const [*] u8?
+    size:       u32
+    header:     Vp8FrameHeader
+    mbWidth:    s32
+    mbHeight:   s32
+    colorSpace: bool
 
     segmentHeader:  Vp8SegmentHeader
     filterHeader:   Vp8FilterHeader
@@ -296,55 +297,56 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8) fail
 {
     if source.count < 10
     {
-        fail InvalidFormatError{"WebP VP8 data ends before the frame header"}
+        fail InvalidFormatError{"VP8 data ends before the frame header"}
     }
 
     decoder.source = source.buffer
     decoder.size   = cast(u32, source.count)
-    let data = decoder.source
+    let data = unwrap decoder.source
     if data[0] & 1
     {
-        fail UnsupportedFormatError{"WebP still image contains a non-key VP8 frame"}
+        fail UnsupportedFormatError{"VP8 predicted pictures are unsupported"}
     }
 
     decoder.header.version       = (data[0] >> 1) & 7
     decoder.header.firstPartSize = (cast(u32, data[0]) >> 5) | (cast(u32, data[1]) << 3) | (cast(u32, data[2]) << 11)
     if decoder.header.version > 3
     {
-        fail UnsupportedFormatError{"WebP VP8 frame uses a reserved version"}
+        fail UnsupportedFormatError{"VP8 frame uses a reserved version"}
     }
 
     if (data[0] & 0x10) == 0
     {
-        fail UnsupportedFormatError{"WebP VP8 frame is not marked for display"}
+        fail UnsupportedFormatError{"VP8 frame is not marked for display"}
     }
 
     if data[3] != 0x9D or data[4] != 0x01 or data[5] != 0x2A
     {
-        fail InvalidFormatError{"WebP VP8 frame does not start with the key-frame code"}
+        fail InvalidFormatError{"VP8 frame does not start with the key-frame code"}
     }
 
     decoder.header.width  = data[6] | (cast(s32, (data[7] & 0x3F)) << 8)
     decoder.header.height = data[8] | (cast(s32, (data[9] & 0x3F)) << 8)
     if decoder.header.width == 0 or decoder.header.height == 0
     {
-        fail InvalidFormatError{"WebP VP8 frame has an empty image"}
+        fail InvalidFormatError{"VP8 frame has an empty image"}
     }
 
     if cast(u64, decoder.header.width) * cast(u64, decoder.header.height) > 0x1FFFFFFF
     {
-        fail UnsupportedFormatError{"WebP image needs more than 2 GiB of decoded pixel memory"}
+        fail UnsupportedFormatError{"VP8 picture needs more than 2 GiB of decoded pixel memory"}
     }
 
     if decoder.header.firstPartSize > decoder.size - 10
     {
-        fail InvalidFormatError{"WebP data ends inside the first VP8 partition"}
+        fail InvalidFormatError{"VP8 data ends inside the control partition"}
     }
 
-    decoder.mbWidth  = (decoder.header.width + 15) >> 4
-    decoder.mbHeight = (decoder.header.height + 15) >> 4
-    decoder.segmentHeader.probability = [0xFF, 0xFF, 0xFF]
-    decoder.segment  = 0
+    decoder.mbWidth       = (decoder.header.width + 15) >> 4
+    decoder.mbHeight      = (decoder.header.height + 15) >> 4
+    decoder.filterHeader  = {}
+    decoder.segmentHeader = {probability: [0xFF, 0xFF, 0xFF]}
+    decoder.segment       = 0
     for i in VP8_TOKEN_PROB_COUNT
     {
         decoder.tokenProb[i] = VP8_DEFAULT_TOKEN_PROB[i]
@@ -416,18 +418,18 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
     let lengthBytes = cast(u32, (3 * (decoder.otherPartCount - 1)))
     if offset + lengthBytes > decoder.size
     {
-        fail InvalidFormatError{"WebP data ends inside the VP8 partition table"}
+        fail InvalidFormatError{"VP8 data ends inside the partition table"}
     }
 
     var lengths: [8] u32
     var remaining  = decoder.size - offset - lengthBytes
-    let lengthData = decoder.source + offset
+    let lengthData = (unwrap decoder.source) + offset
     for i in decoder.otherPartCount - 1
     {
         let length = readU24(lengthData + 3 * i)
         if length > remaining
         {
-            fail InvalidFormatError{"WebP VP8 partition length exceeds the image data"}
+            fail InvalidFormatError{"VP8 partition length exceeds the image data"}
         }
 
         lengths[i] = length
@@ -437,7 +439,7 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
     lengths[decoder.otherPartCount - 1] = remaining
     if remaining >= 1 << 24
     {
-        fail UnsupportedFormatError{"WebP VP8 coefficient partition is too large"}
+        fail UnsupportedFormatError{"VP8 coefficient partition is too large"}
     }
 
     var data = lengthData + lengthBytes
@@ -497,8 +499,10 @@ func vp8ParseTokenProbabilities(decoder: *Vp8Decoder)
 func vp8ParseHeaders(decoder: *Vp8Decoder) fail
 {
     let firstOffset = 10_u32
-    decoder.firstPart.init(decoder.source + firstOffset, decoder.header.firstPartSize)
-    discard decoder.firstPart.readBit(VP8_UNIFORM_PROB)
+    decoder.firstPart.init((unwrap decoder.source) + firstOffset, decoder.header.firstPartSize)
+    decoder.colorSpace = decoder.firstPart.readBit(VP8_UNIFORM_PROB)
+
+    // RFC 6386 section 9.2 signals whether reconstruction needs sample clamping.
     discard decoder.firstPart.readBit(VP8_UNIFORM_PROB)
     vp8ParseSegmentHeader(decoder)
     vp8ParseFilterHeader(decoder)
@@ -516,7 +520,23 @@ func vp8ParseHeaders(decoder: *Vp8Decoder) fail
 
     if decoder.firstPart.unexpectedEnd
     {
-        fail InvalidFormatError{"WebP data ends inside the VP8 control partition"}
+        fail InvalidFormatError{"VP8 data ends inside the control partition"}
+    }
+}
+
+func vp8CheckPartitions(decoder: const *Vp8Decoder) fail
+{
+    if decoder.firstPart.unexpectedEnd
+    {
+        fail InvalidFormatError{"VP8 data ends inside the control partition"}
+    }
+
+    for index in decoder.otherPartCount
+    {
+        if decoder.otherParts[index].unexpectedEnd
+        {
+            fail InvalidFormatError{"VP8 data ends inside a coefficient partition"}
+        }
     }
 }
 

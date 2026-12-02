@@ -155,6 +155,109 @@ func writeLargePipe(thread: const *Threading.Thread)
     Swag.require(g_pipeSignals.load() == 1 and state.total == 131072 and received == 131072)
 }
 
+struct InterruptedPipeBucketWrite
+{
+    stream:   File.FileStream
+    buffer:   ConcatBuffer
+    complete: bool
+}
+
+func writeBucketsToPipe(thread: const *Threading.Thread)
+{
+    let state = cast(*InterruptedPipeBucketWrite, unwrap thread.userParam)
+    defer state.stream.close()
+    expect state.stream.writeBuckets(&state.buffer)
+    state.complete = true
+}
+
+// A signal interrupts a vectored write inside the first bucket. The rest of the
+// buffer exceeds Linux's single-call vector limit and must arrive in order.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const BucketSize  = 8_u64
+    const TailBuckets = 1025_u64
+    var descriptors: [2] s32
+    Swag.require(Linux.pipe2(descriptors.buffer, Linux.O_CLOEXEC) == 0)
+    defer discard Linux.close(descriptors[0])
+    var state: InterruptedPipeBucketWrite
+    state.stream.open("interrupted vectored pipe", File.nativeFileHandle(descriptors[1]), false, true, false)
+    defer state.stream.close()
+
+    let pipeSize = Linux.fcntl(descriptors[1], Linux.F_GETPIPE_SZ)
+    Swag.require(pipeSize > 0)
+    let firstSize = cast(u64, pipeSize) + 1
+    var expected: Array!{u8}
+    expected.resize(firstSize + BucketSize * TailBuckets)
+    for &value, index in expected
+    {
+        value[] = Math.byteAt(index / BucketSize, index % 3) ^ cast(u8, index % BucketSize)
+    }
+
+    // The byte left in the first bucket must differ from its first byte.
+    expected[0] = 0x19
+    expected[firstSize - 1] = 0xE7
+
+    let bytes  = expected.toSlice()
+    let buffer = &state.buffer
+    buffer.setBucketSize(BucketSize)
+    buffer.addBytes(bytes[until firstSize])
+    buffer.addBytes(bytes[firstSize until bytes.count], contiguous: false)
+    var bucketCount = 0_u64
+    for bucket in buffer
+    {
+        Swag.require(bucket.count == (bucketCount == 0 ? firstSize : BucketSize))
+        bucketCount += 1
+    }
+
+    Swag.require(bucketCount == TailBuckets + 1)
+
+    var previous, action: Linux.sigaction_t
+    action.handler = cast(*void, &interruptPipeIo)
+    Swag.require(Linux.sigemptyset(&action.mask) == 0)
+    Swag.require(Linux.sigaction(Linux.SIGUSR1, &action, &previous) == 0)
+    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, &previous, null) == 0)
+    g_pipeSignals.store(0)
+
+    var writer: Threading.Thread
+    expect writer.init(&writeBucketsToPipe, &state)
+    expect writer.start()
+    Swag.require(waitForBlockedPipeThread(writer.id, "pipe_write"))
+    var pending: s32
+    Swag.require(Linux.ioctl(descriptors[0], Linux.FIONREAD, &pending) == 0)
+    Swag.require(pending == pipeSize)
+    Swag.require(Linux.tgkill(Linux.getpid(), cast(s32, writer.id), Linux.SIGUSR1) == 0)
+
+    // Keep the pipe full until the writer has returned from the interrupted call.
+    let deadline = Time.monotonicMilliseconds() + 3000
+    while g_pipeSignals.load() == 0 and Time.monotonicMilliseconds() < deadline
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(g_pipeSignals.load() == 1)
+    var received = 0_u64
+    var matches  = true
+    var chunk: [4096] u8
+    for
+    {
+        let count = Linux.read(descriptors[0], chunk.buffer, chunk.count)
+        Swag.require(count >= 0)
+        if not count
+        {
+            break
+        }
+
+        let size = cast(u64, count)
+        let end  = received + size
+        matches  = matches and end <= bytes.count and Slice.equals(chunk[until size], bytes[received until end])
+        received = end
+    }
+
+    writer.wait()
+    Swag.require(state.complete and matches and received == bytes.count)
+}
+
 struct InterruptedPipeRead
 {
     stream:   File.FileStream

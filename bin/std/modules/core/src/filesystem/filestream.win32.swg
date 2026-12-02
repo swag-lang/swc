@@ -6,6 +6,15 @@ using Win32
 
 internal impl FileStream
 {
+    // Writes each borrowed bucket completely using the ordinary file handle.
+    mtd writeBuckets(buffer: const *ConcatBuffer) fail
+    {
+        for chunk in buffer where chunk.count
+        {
+            try .writeAll(Swag.makeSlice(unwrap chunk.data, chunk.count))
+        }
+    }
+
     // Reads up to `length` bytes into caller-owned writable storage and returns the number read.
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {

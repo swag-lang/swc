@@ -600,3 +600,16 @@ func vp8Reconstruct(decoder: *Vp8Decoder, mbX, mbY, storedRow: s32)->bool
 
     return skip
 }
+
+// Reconstructs a macroblock row and records the strengths for its delayed loop filter.
+func vp8DecodeMacroblockRow(decoder: *Vp8Decoder, row, storageRow: s32)
+{
+    decoder.leftMb = {}
+    for column in decoder.mbWidth
+    {
+        let skip      = vp8Reconstruct(decoder, column, row, storageRow)
+        var parameter = decoder.filterParams[decoder.segment][decoder.usePredY16 ? 0 : 1]
+        parameter.inner = parameter.inner or not skip
+        decoder.perMbFilterParams[decoder.mbWidth * storageRow + column] = parameter
+    }
+}

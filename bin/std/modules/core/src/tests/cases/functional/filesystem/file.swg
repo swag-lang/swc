@@ -398,6 +398,53 @@ using Swag, Core.Errors
     Swag.require((expect File.readAllText(target.toString())) == "again")
 }
 
+// Whole-file reads accept an exact byte limit and reject a smaller one.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_read_limit.tmp")
+    defer discard catch File.delete(fileName)
+
+    const Bytes: [5] u8 = [0xA3, 0, 0x11, 0xFF, 0x62]
+    expect File.writeAllBytes(fileName, Bytes)
+    let bytes = expect File.readAllBytes(fileName, maxBytes: Bytes.count)
+    Swag.require(Slice.equals(bytes.toSlice(), Bytes))
+
+    var outcome: Swag.Error
+    discard catch File.readAllBytes(fileName, maxBytes: Bytes.count - 1) as outcome
+    Swag.require(outcome.value() is OverflowError)
+}
+
+// Whole-file writes preserve the order of more buckets than one Linux writev call accepts.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_write_many_buckets.tmp")
+    defer discard catch File.delete(fileName)
+
+    const BucketSize  = 8_u64
+    const BucketCount = 1027_u64
+    var expected: [BucketSize * BucketCount - 3] u8
+    for &value, index in expected
+    {
+        let bucket = index / BucketSize
+        value[] = Math.byteAt(bucket, index % 2) ^ cast(u8, index % BucketSize)
+    }
+
+    var buffer: ConcatBuffer
+    buffer.setBucketSize(BucketSize)
+    buffer.addBytes(expected, contiguous: false)
+    var bucketCount = 0_u64
+    for _ in buffer
+    {
+        bucketCount += 1
+    }
+
+    Swag.require(bucketCount == BucketCount)
+    let written = expect File.writeAllBytes(fileName, buffer)
+    Swag.require(written == expected.count)
+    let actual = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(actual.toSlice(), expected))
+}
+
 // Empty files and empty buffers need no absent pointer at the I/O boundary.
 #test
 {
@@ -406,7 +453,7 @@ using Swag, Core.Errors
     var empty: Array!{u8}
     let written = expect File.writeAllBytes(fileName, empty.toSlice())
     Swag.require(written == 0)
-    let bytes = expect File.readAllBytes(fileName)
+    let bytes = expect File.readAllBytes(fileName, maxBytes: 0)
     Swag.require(bytes.isEmpty())
 
     var stream   = expect File.open(fileName, .Open, .ReadWrite, .Read)

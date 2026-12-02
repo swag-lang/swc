@@ -189,9 +189,10 @@ struct Writer
 {
     private
     {
-        header: Header
-        chunks: Array!{PendingChunk}
-        codecs: Array!{ICodec}
+        header:       Header
+        chunks:       Array!{PendingChunk}
+        chunkIndices: HashTable!{Guid128, u64}
+        codecs:       Array!{ICodec}
     }
 }
 
@@ -290,24 +291,19 @@ private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
     return null
 }
 
-private func validateManifest(manifest: const *Manifest, chunks: const [..] ChunkInfo) fail
+private func validateManifest(manifest: const *Manifest, chunkIndices: const *HashTable!{Guid128, u64}) fail
 {
-    var chunkIds: HashSet!{Guid128}
-    for chunk in chunks
+    let count = manifest.entries.count
+    if not count
     {
-        if chunk.id.isNull() or chunkIds.contains(chunk.id)
-        {
-            fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
-        }
-
-        chunkIds.add(chunk.id)
+        return
     }
 
-    var entryKinds:  HashTable!{Guid128, EntryKind}
-    var entryParent: HashTable!{Guid128, Guid128}
-    for entry in manifest.entries
+    var entryIndices: HashTable!{Guid128, u64}
+    entryIndices.reserve(count * 2)
+    for &entry, index in manifest.entries
     {
-        if entry.id.isNull() or entryKinds.contains(entry.id)
+        if entry.id.isNull() or entryIndices.contains(entry.id)
         {
             fail InvalidFormatError{"SCC virtual entry identifiers must be non-null and unique"}
         }
@@ -317,64 +313,67 @@ private func validateManifest(manifest: const *Manifest, chunks: const [..] Chun
             fail InvalidFormatError{"SCC virtual entry cannot be its own parent"}
         }
 
-        entryKinds.add(entry.id, entry.kind)
-        entryParent.add(entry.id, entry.parentId)
-        if not entry.primaryChunk.isNull() and not chunkIds.contains(entry.primaryChunk)
+        entryIndices.add(entry.id, index)
+        if not entry.primaryChunk.isNull() and not chunkIndices.contains(entry.primaryChunk)
         {
             fail InvalidFormatError{"SCC virtual entry references an unknown primary chunk"}
         }
 
-        for chunkId in entry.variantChunks where not chunkIds.contains(chunkId)
+        for chunkId in entry.variantChunks where not chunkIndices.contains(chunkId)
         {
             fail InvalidFormatError{"SCC virtual entry references an unknown variant chunk"}
         }
     }
 
-    for entry in manifest.entries
+    const NoParent = Swag.U64.Max
+    var parents: Array!{u64}
+    parents.reserve(count)
+    for &entry in manifest.entries
     {
         if entry.parentId.isNull()
         {
+            parents.add(NoParent)
             continue
         }
 
-        let parent = entryKinds.tryFind(entry.parentId)
+        let parent = entryIndices.tryFind(entry.parentId)
         if not parent
         {
             fail InvalidFormatError{"SCC virtual entry references an unknown parent"}
         }
 
-        if parent.value != .Directory
+        if manifest.entries[parent.value].kind != .Directory
         {
             fail InvalidFormatError{"SCC virtual entry parent must be a directory"}
         }
+
+        parents.add(parent.value)
     }
 
-    var visitState: HashTable!{Guid128, u8}
-    for entry in manifest.entries
+    // Only the current chain is marked Visiting. Completed ancestors need no further checks.
+    const Visiting = 1_u8
+    const Complete = 2_u8
+    var state: Array!{u8}
+    state.resize(count)
+    for index in count
     {
-        var path: Array!{Guid128}
-        var current = entry.id
-        while not current.isNull()
+        var current = index
+        while current != NoParent and not state[current]
         {
-            let state = visitState.tryFind(current)
-            if state
-            {
-                if state.value == 1
-                {
-                    fail InvalidFormatError{"SCC virtual directory hierarchy contains a cycle"}
-                }
-
-                break
-            }
-
-            visitState.add(current, 1)
-            path.add(current)
-            current = entryParent.find(current).value
+            state[current] = Visiting
+            current        = parents[current]
         }
 
-        for id in path
+        if current != NoParent and state[current] == Visiting
         {
-            visitState.add(id, 2)
+            fail InvalidFormatError{"SCC virtual directory hierarchy contains a cycle"}
+        }
+
+        current = index
+        while current != NoParent and state[current] == Visiting
+        {
+            state[current] = Complete
+            current        = parents[current]
         }
     }
 }
@@ -387,6 +386,7 @@ impl Writer
         Swag.assert(not containerKind.isNull())
         .header = {}
         .chunks.clear()
+        .chunkIndices.clear()
         .header.containerKind = containerKind
         .header.containerId   = Guid128.random()
     }
@@ -450,7 +450,7 @@ impl Writer
             id = Guid128.random()
         }
 
-        for chunk in .chunks where chunk.info.id == id
+        if .chunkIndices.contains(id)
         {
             fail BadParameterError{"SCC chunk identifiers must be unique"}
         }
@@ -468,6 +468,7 @@ impl Writer
         pending.bytes                = try encodePayload(.codecs, options.codecId, source)
         pending.info.storedSize      = pending.bytes.count
         pending.info.storedChecksum  = options.codecId.isNull() ? pending.info.decodedChecksum : Hash.Crc32.compute(pending.bytes.toSlice())
+        .chunkIndices.add(id, .chunks.count)
         .chunks.add(#move pending)
         return id
     }
@@ -485,7 +486,7 @@ impl Writer
             fail BadParameterError{"SCC stored chunk needs an identifier"}
         }
 
-        for chunk in .chunks where chunk.info.id == info.id
+        if .chunkIndices.contains(info.id)
         {
             fail BadParameterError{"SCC chunk identifiers must be unique"}
         }
@@ -504,6 +505,7 @@ impl Writer
         pending.info      = info[]
         pending.alignment = 8
         pending.bytes.add(source)
+        .chunkIndices.add(info.id, .chunks.count)
         .chunks.add(#move pending)
     }
 
@@ -531,7 +533,7 @@ impl Writer
             .header.chunks.add(chunk.info)
         }
 
-        try validateManifest(&.header.manifest, .header.chunks.toSlice())
+        try validateManifest(&.header.manifest, &.chunkIndices)
 
         var headerBytes = try encodeHeader(&.header)
         if headerBytes.count > Swag.U64.Max - PrefixSize
@@ -770,7 +772,8 @@ impl Reader
             }
         }
 
-        try validateManifest(&header.manifest, header.chunks.toSlice())
+        try validateManifest(&header.manifest, &chunkIndices)
+        .stream.close()
         .stream       = #move stream
         .header       = #move header
         .chunkIndices = #move chunkIndices

@@ -114,6 +114,9 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
                      decoded.word == payload.word)
         Swag.require(decoded.wide == payload.wide and decoded.limit == payload.limit)
     }
+
+    xmlAssertNative(" ~42<", -42_s64)
+    xmlAssertNative(" ^17<", 17_s64)
 }
 
 // Wide integer arrays keep their exact decimal bytes across staging and output boundaries.
@@ -1008,6 +1011,24 @@ func(T) xmlRejectsOverflow(input: string)->bool
     return outcome.value() != null
 }
 
+func(T) xmlAssertIntegerOverflow(token: string)
+{
+    const Prefix = " \r\n\t"
+    var input: String = Prefix
+    input.append(token)
+    input.append("<")
+    var reader: Serialization.Read.Xml
+    expect reader.startRead(input.toSlice())
+    var outcome: Swag.Error
+    discard catch reader.readNative!{T}() as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SyntaxError, token)
+    Swag.require(Errors.message(error) == "XML number is outside the range of its type", token)
+    let syntax = assume cast(const *Errors.SyntaxError, error)
+    Swag.require(syntax.seek == Prefix.count and syntax.line == 2 and syntax.col == 2, token)
+    Swag.require(reader.stream.position() == Prefix.count and reader.stream.peekU8() == token[0], token)
+}
+
 #test
 {
     xmlAssertNative(" 1.5<", 1.5_f32)
@@ -1022,6 +1043,28 @@ func(T) xmlRejectsOverflow(input: string)->bool
     xmlAssertNative(" 65000<", 65000_u16)
     xmlAssertNative(" 4000000000<", 4000000000_u32)
     xmlAssertNative(" 18000000000000000000<", 18000000000000000000_u64)
+}
+
+// Direct signed and unsigned reads accept decimal boundaries and older spellings.
+#test
+{
+    xmlAssertNative("\t7<", 7_s64)
+    xmlAssertNative(" -42<", -42_s64)
+    xmlAssertNative(" 123<", 123_s64)
+    xmlAssertNative("\r\n-12345678<", -12345678_s64)
+    xmlAssertNative(" 9223372036854775807<", Swag.S64.Max)
+    xmlAssertNative(" -9223372036854775808<", Swag.S64.Min)
+    xmlAssertNative(" +7<", 7_s64)
+    xmlAssertNative(" 0008<", 8_s64)
+
+    xmlAssertNative(" 0<", 0_u64)
+    xmlAssertNative(" 42<", 42_u64)
+    xmlAssertNative(" 123<", 123_u64)
+    xmlAssertNative("\r\n123456789<", 123456789_u64)
+    xmlAssertNative(" 18446744073709551615<", Swag.U64.Max)
+    xmlAssertNative(" 0009<", 9_u64)
+    xmlAssertNative(" 0xff<", 255_u64)
+    xmlAssertNative(" 0b11<", 3_u64)
 }
 
 #test
@@ -1041,6 +1084,9 @@ func(T) xmlRejectsOverflow(input: string)->bool
 {
     Swag.require(xmlRejectsOverflow!{u8}("256<"))
     Swag.require(xmlRejectsOverflow!{s8}("-129<"))
+    xmlAssertIntegerOverflow!{s64}("9223372036854775808")
+    xmlAssertIntegerOverflow!{s64}("-9223372036854775809")
+    xmlAssertIntegerOverflow!{u64}("18446744073709551616")
     Swag.require(xmlRejectsOverflow!{f32}("1e39<"))
     Swag.require(xmlRejectsOverflow!{f32}("-1e39<"))
     Swag.require(xmlRejectsOverflow!{f64}("1e309<"))

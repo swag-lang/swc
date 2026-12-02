@@ -27,13 +27,6 @@ const VP8_CATEGORY_PROB: [48] u8 = [
     180, 157, 141, 134, 130, 0, 0, 0, 0, 0, 0, 0,
     254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129, 0]
 
-func vp8Pack4(values: *[4] u8, shift: s32)->u32
-{
-    let value = cast(u32, values[][0]) | (cast(u32, values[][1]) << 1) |
-                (cast(u32, values[][2]) << 2) | (cast(u32, values[][3]) << 3)
-    return value << shift
-}
-
 func vp8Clip8(value: s32)->u8 => cast(u8, vp8Clip(value, 0, 255))
 
 func vp8InverseDct4(decoder: *Vp8Decoder, y, x, coeffBase: s32)
@@ -332,75 +325,65 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
         plane = VP8_PLANE_Y1_WITH_Y2
     }
 
-    var nzDc:      [4] u8
-    var nzAc:      [4] u8
-    var nzDcMask:  u32
-    var nzAcMask:  u32
-    var coeffBase: s32
-    var coded:     u8
-    var leftNz:    [4] u8
-    var upperNz:   [4] u8
-    for i in 4
-    {
-        leftNz[i]  = (decoder.leftMb.nzMask >> i) & 1
-        upperNz[i] = (decoder.upMb[mbX].nzMask >> i) & 1
-    }
+    const BlockCount = 24
+    var residualMasks: u64
+    var coeffBase:     s32
+    var coded:         u8
+    var leftNz  = decoder.leftMb.nzMask
+    let upperNz = decoder.upMb[mbX].nzMask
+    var upperY  = upperNz & 0xF
 
-    for y in 4
+    // Rotate each column context to the back after replacing it with the coded state.
+    // Each block appends one flag to each half of the two packed 24-bit masks.
+    for 4
     {
-        var nz = leftNz[y]
-        for x in 4
+        var nz = leftNz & 1
+        for 4
         {
-            let count = vp8ParseResidual4(decoder, partition, plane, nz + upperNz[x], quant.y1[0], quant.y1[1], decoder.usePredY16, coeffBase)
-            nz         = count == 0 ? 0 : 1
-            coded      = coded | nz
-            upperNz[x] = nz
-            nzAc[x]    = count > 1 ? 1 : 0
-            nzDc[x]    = decoder.coeff[coeffBase] != 0 ? 1 : 0
-            coeffBase  += 16
+            let count = vp8ParseResidual4(decoder, partition, plane, nz + (upperY & 1), quant.y1[0], quant.y1[1], decoder.usePredY16, coeffBase)
+            nz     = cast(u8, count != 0)
+            upperY = (upperY >> 1) | (nz << 3)
+            coded  |= count
+            let dc = cast(u64, decoder.coeff[coeffBase] != 0)
+            let ac = cast(u64, count > 1)
+            residualMasks = (residualMasks >> 1) | (dc << (BlockCount - 1)) | (ac << (2 * BlockCount - 1))
+            coeffBase     += 16
         }
 
-        leftNz[y] = nz
-        nzDcMask  |= vp8Pack4(&nzDc, y * 4)
-        nzAcMask  |= vp8Pack4(&nzAc, y * 4)
+        leftNz = (leftNz >> 1) | (nz << 7)
     }
 
-    let leftMask  = vp8Pack4(&leftNz, 0)
-    var upperMask = vp8Pack4(&upperNz, 0)
-
-    for i in 4
+    var upperMask = upperY
+    var shift     = 4
+    while shift < 8
     {
-        leftNz[i]  = (decoder.leftMb.nzMask >> (i + 4)) & 1
-        upperNz[i] = (decoder.upMb[mbX].nzMask >> (i + 4)) & 1
-    }
-
-    var chroma = 0
-    while chroma < 4
-    {
-        for y in 2
+        var upperUv = (upperNz >> shift) & 3
+        for 2
         {
-            var nz = leftNz[y + chroma]
-            for x in 2
+            var nz = leftNz & 1
+            for 2
             {
-                let count = vp8ParseResidual4(decoder, partition, VP8_PLANE_UV, nz + upperNz[x + chroma], quant.uv[0], quant.uv[1], false, coeffBase)
-                nz                  = count == 0 ? 0 : 1
-                coded               = coded | nz
-                upperNz[x + chroma] = nz
-                nzAc[y * 2 + x]     = count > 1 ? 1 : 0
-                nzDc[y * 2 + x]     = decoder.coeff[coeffBase] != 0 ? 1 : 0
-                coeffBase           += 16
+                let count = vp8ParseResidual4(decoder, partition, VP8_PLANE_UV, nz + (upperUv & 1), quant.uv[0], quant.uv[1], false, coeffBase)
+                nz      = cast(u8, count != 0)
+                upperUv = (upperUv >> 1) | (nz << 1)
+                coded   |= count
+                let dc = cast(u64, decoder.coeff[coeffBase] != 0)
+                let ac = cast(u64, count > 1)
+                residualMasks = (residualMasks >> 1) | (dc << (BlockCount - 1)) | (ac << (2 * BlockCount - 1))
+                coeffBase     += 16
             }
 
-            leftNz[y + chroma] = nz
+            leftNz = (leftNz >> 1) | (nz << 7)
         }
 
-        nzDcMask |= vp8Pack4(&nzDc, 16 + chroma * 2)
-        nzAcMask |= vp8Pack4(&nzAc, 16 + chroma * 2)
-        chroma   += 2
+        upperMask |= upperUv << shift
+        shift     += 2
     }
 
-    decoder.leftMb.nzMask    = cast(u8, (leftMask | (vp8Pack4(&leftNz, 4))))
-    decoder.upMb[mbX].nzMask = cast(u8, (upperMask | vp8Pack4(&upperNz, 4)))
+    let nzDcMask = cast(u32, (residualMasks & ((1_u64 << BlockCount) - 1)))
+    let nzAcMask = cast(u32, (residualMasks >> BlockCount))
+    decoder.leftMb.nzMask    = leftNz
+    decoder.upMb[mbX].nzMask = upperMask
     decoder.nzDcMask         = nzDcMask
     decoder.nzAcMask         = nzAcMask
     return nzDcMask == 0 and coded == 0

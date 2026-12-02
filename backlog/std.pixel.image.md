@@ -431,6 +431,10 @@ ships; history lives in Git, not here.
   A detailed VP8 photo took 64.40 ms for Swag and 56.21 ms for libwebp. The independent
   repeat also found a FileSamples gain. Lossless photo alpha remains slower at 33.84
   vs 28.47 ms, as does noisy VP8L at 3.56 vs 3.09 ms.
+  Packing the residual contexts and coefficient masks lowers FileSamples from 69.31 to
+  66.76 ms in a 21-pair comparison, with libwebp at 56.15 ms and unchanged RGBA output.
+  An instrumented Release build attributes 33.6 ms of FileSamples and 50.4 ms of the
+  detailed VP8 photo to residual parsing.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

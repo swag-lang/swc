@@ -983,6 +983,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   21.48 instead of 33.34 ms at 1200 px and 82.28 instead of 128.21 ms at
   2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
   the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
+- The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
+  pages render in both engines. The vertical-text fixture uses a predefined CMap
+  and produces no Swag ink. At 1200 px, render dominates the total times of the
+  rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
+  at 1.56 and 4.43 ms.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

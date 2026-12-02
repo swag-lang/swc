@@ -2424,6 +2424,7 @@ internal struct FileIndex
     soundStage:       u32
     currentSeekSound: u64
     seekSoundEnd:     s64     // Where the published window stops carrying sound.
+    vp8OriginKnown:   bool    // A cold key preview read the first displayed timestamp.
 }
 
 internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track})
@@ -3428,9 +3429,28 @@ impl IKeyPictureDecoder for Decoder
         }
 
         let layout = unwrap fileIndex.progressive
+        let bytes  = fileIndex.region.bytes()
+        let video  = &layout.tracks[layout.selectedVideo]
+        if video.codecId == Vp8CodecId and not .streamOpen and not fileIndex.vp8OriginKnown
+        {
+            // The first cue can name a key packet before the first displayed picture. Read
+            // that displayed timestamp before converting the requested time to the cue timeline.
+            if not (try layout.indexUntil(bytes, 1, &fileIndex.cancel))
+            {
+                fail BadParameterError{"video reader operation was cancelled"}
+            }
+
+            if video.videoSamples.isEmpty()
+            {
+                fail InvalidFormatError{"Matroska VP8 track has no displayed pictures"}
+            }
+
+            .presentationOrigin     = video.videoSamples.front().presentationTime
+            fileIndex.vp8OriginKnown = true
+        }
+
         let time   = cast(f64, .presentationOrigin) + Math.max(seconds, 0) * 1_000_000_000.0
         let target = cast(u64, Math.min(Math.max(time, 0), cast(f64, Swag.S64.Max)))
-        let bytes  = fileIndex.region.bytes()
 
         // Without a cue table the cluster comes from an offset estimated from the duration, which
         // writers start on a clean picture just as they start the clusters a cue names.
@@ -3461,7 +3481,6 @@ impl IKeyPictureDecoder for Decoder
 
         // A cue names a cluster that opens on a clean picture; a few clusters of slack cover a
         // writer that put it a little further in.
-        let video = &layout.tracks[layout.selectedVideo]
         for KeyPictureClusters
         {
             if layout.indexComplete

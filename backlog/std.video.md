@@ -13,6 +13,13 @@ The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures 
 QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
 NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
 
+The H.264 reader also accepts progressive 8-bit monochrome with CAVLC and CABAC.
+The 51 × 35 fixtures cover weighted prediction, reordering and seeks in MP4 and
+Annex B. Planar output supplies neutral half-width, half-height chroma. The 48
+camera pictures in 1080p match all 149,299,200 output samples against FFmpeg 9.1.
+On seven one-worker pairs, Swag produces the packed output in 11.82 ms CPU per
+picture, against 8.65 for FFmpeg. Four ordinary colour clips remain sample-exact.
+
 The remaining work covers codec and container breadth, decoding cost, and the lifecycle of
 bounded sound windows.
 

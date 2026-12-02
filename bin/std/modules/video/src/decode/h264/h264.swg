@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Separate colour planes: CAVLC IDR pictures with one complete slice per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
@@ -934,6 +934,11 @@ impl Decoder
             fail UnsupportedFormatError{"H.264 stream changes whether its colour planes are coded separately"}
         }
 
+        if first and first.isMonochrome() != parsed.isMonochrome()
+        {
+            fail UnsupportedFormatError{"H.264 stream changes between monochrome and colour"}
+        }
+
         if .spsSet.count <= id
         {
             .spsSet.resize(id + 1)
@@ -995,7 +1000,7 @@ impl Decoder
 
         let sps   = unwrap .sps
         let frame = found
-        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY())
+        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
         frame.setColorSignal(sps)
         frame.frameNum = frameNum
         frame.poc      = poc
@@ -1003,7 +1008,7 @@ impl Decoder
 
         let mbCount     = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight)
         let blocks      = mbCount * 16
-        let chromaCells = blocks >> (sps.chromaShift() + sps.chromaShiftY())
+        let chromaCells = sps.isMonochrome() ? 0_u64 : blocks >> (sps.chromaShift() + sps.chromaShiftY())
         if .mbInfo.count != mbCount or .nonZeroCb.count != chromaCells
         {
             .mbInfo.resize(mbCount)

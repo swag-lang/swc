@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns CABAC arithmetic contexts and syntax decoding.
 //
 #global namespace H264
@@ -334,7 +334,7 @@ impl Slice
         if mb.class != MbClassIntra16x16
         {
             mb.cbpLuma   = .cbpLumaCabac(mb)
-            mb.cbpChroma = dec.sps!.is444() ? 0 : .cbpChromaCabac(mb)
+            mb.cbpChroma = dec.sps!.hasSubsampledChroma() ? .cbpChromaCabac(mb) : 0
 
             if mb.cbpLuma != 0 and
                pps.transform8x8 and

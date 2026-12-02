@@ -38,7 +38,7 @@
     }
 }
 
-// A final partial UTF-16 or UTF-32 unit is consumed and shown as a replacement character.
+// Whole-file and segmented reads replace a partial final unit. Only the former skips the BOM.
 #test
 {
     let fileName = CoreTests.makeFilesystemTestPath("core_truncated_text_unit.tmp")
@@ -46,20 +46,23 @@
 
     for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
     {
-        var bytes = expect Text.encode("A", encoding)
-        let unit  = Text.unitSize(encoding)
+        var bytes    = expect Text.encode("A", encoding, includeBom: true)
+        let unit     = Text.unitSize(encoding)
+        let complete = bytes.count
         for tailLength in 1 until unit
         {
-            bytes.resize(unit)
+            bytes.resize(complete)
             for tailLength
             {
                 bytes.add(0xA5)
             }
 
             discard expect File.writeAllBytes(fileName, bytes.toSlice())
-            var stream = expect File.openRead(fileName)
+            let whole = expect File.readAllText(fileName, encoding: encoding)
+            Swag.check(whole == "A\uFFFD", "explicit encoding skips the BOM and replaces the final partial unit")
 
-            Swag.require(expect stream.readTextChunk(4, encoding) == "A")
+            var stream = expect File.openRead(fileName)
+            Swag.require(expect stream.readTextChunk(2 * unit, encoding) == "\uFEFFA")
             Swag.require(expect stream.readTextChunk(4, encoding) == "\uFFFD")
             Swag.require(expect stream.position() == bytes.count)
             Swag.require(expect stream.readTextChunk(4, encoding).isEmpty())

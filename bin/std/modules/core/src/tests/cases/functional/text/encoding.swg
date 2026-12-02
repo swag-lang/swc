@@ -370,6 +370,30 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     Swag.require(Text.decode(invalidUtf8, .Utf8) == "a�b")
 }
 
+// A malformed complete unit and an incomplete final unit each become a replacement character.
+#test
+{
+    func checkPartial(bytes: const [..] u8, encoding: Text.Encoding)
+    {
+        let complete = Text.unitSize(encoding) * 3
+        for length in complete + 1 until bytes.count + 1
+        {
+            Swag.check(Text.decode(bytes[until length], encoding) == "\uFEFFA\uFFFD\uFFFD", "BOM, complete invalid unit, and partial unit")
+            Swag.check(Text.decode(bytes[complete until length], encoding) == "\uFFFD", "partial unit alone")
+        }
+    }
+
+    // BOM, ASCII A, an isolated low surrogate or a code point above U+10FFFF, and dangling bytes.
+    const Le16: [7] u8  = [0xFF, 0xFE, 'A', 0, 0, 0xDC, 0xA5]
+    const Be16: [7] u8  = [0xFE, 0xFF, 0, 'A', 0xDC, 0, 0xA5]
+    const Le32: [15] u8 = [0xFF, 0xFE, 0, 0, 'A', 0, 0, 0, 0, 0, 0x11, 0, 0xA5, 0xBB, 0xCC]
+    const Be32: [15] u8 = [0, 0, 0xFE, 0xFF, 0, 0, 0, 'A', 0, 0x11, 0, 0, 0xA5, 0xBB, 0xCC]
+    checkPartial(Le16, .Utf16Le)
+    checkPartial(Be16, .Utf16Be)
+    checkPartial(Le32, .Utf32Le)
+    checkPartial(Be32, .Utf32Be)
+}
+
 // UTF-8 recovery emits one replacement for each malformed byte across scanning boundaries.
 #test
 {

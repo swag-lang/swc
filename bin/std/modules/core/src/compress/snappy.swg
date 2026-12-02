@@ -16,6 +16,11 @@ private alias WideMatchFinder = LzWindowMatchFinder!{22_u32, u32}
 // ```
 func compress(buffer: const [..] u8)->Array!{u8} fail
 {
+    if buffer.count <= 64 * 1024
+    {
+        return try encode!{LzBlockMatchFinder!{16}}(buffer)
+    }
+
     return try encode!{LzMatchFinder}(buffer)
 }
 

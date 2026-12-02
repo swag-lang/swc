@@ -476,7 +476,8 @@ impl Painter
         .sharedRoundTmp.add({factor: angle1, pos: endPos})
 
         var point: Math.Vector2
-        for var i = 0_u64; i < .sharedRoundTmp.count - 1; i += 1
+        var i = 0_u64
+        while i < .sharedRoundTmp.count - 1
         {
             let angle = (.sharedRoundTmp[i].factor + .sharedRoundTmp[i + 1].factor) * 0.5
             point.x = center.x + (Math.cos(angle) * radius)
@@ -484,11 +485,11 @@ impl Painter
             let dist = Math.Geometry.distanceFromPointToLine(point, .sharedRoundTmp[i].pos, .sharedRoundTmp[i + 1].pos)
             if dist < minDist
             {
+                i += 1
                 continue
             }
 
             .sharedRoundTmp.insertAt(cast(u64, i) + 1, {factor: angle, pos: point})
-            i -= 1
         }
 
         if .scanStroke

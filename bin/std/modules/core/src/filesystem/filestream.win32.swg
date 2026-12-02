@@ -61,9 +61,14 @@ internal impl FileStream
     }
 
     // Closes the underlying Windows handle; the caller must not reuse that handle.
-    mtd closeNative()
+    mtd closeNative(handle: FileHandle)->bool => CloseHandle(handle) != 0
+
+    mtd closeCheckedNative(handle: FileHandle) fail
     {
-        CloseHandle(.handle)
+        if not .closeNative(handle)
+        {
+            try failWinError(GetLastError())
+        }
     }
 
     // Returns the current file size in bytes.

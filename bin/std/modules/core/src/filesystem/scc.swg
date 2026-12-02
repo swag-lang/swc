@@ -614,7 +614,7 @@ impl Writer
         }
 
         try output.flush()
-        output.close()
+        try output.closeChecked()
         try File.move(fileName, temporary)
         ownsTemporary = false
     }

@@ -127,15 +127,30 @@ impl FileStream
     // Closes the stream; repeated calls do nothing.
     mtd close()
     {
+        let owned = .takeHandle()
+        if owned
+        {
+            discard .closeNative(owned)
+        }
+    }
+
+    // Completes a write operation, surfacing a native close failure after releasing the handle.
+    internal mtd closeChecked() fail
+    {
+        let owned = .takeHandle()
+        if owned
+        {
+            try .closeCheckedNative(owned)
+        }
+    }
+
+    private mtd takeHandle()->FileHandle
+    {
+        let owned = .handle
+        .handle       = null
         .liveRead     = false
         .livePosition = 0
-        if not .handle
-        {
-            return
-        }
-
-        .closeNative()
-        .handle = null
+        return owned
     }
 
     // Returns the current file length in bytes.

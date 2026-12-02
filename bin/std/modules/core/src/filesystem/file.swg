@@ -284,6 +284,7 @@ func writeAllBytes(fullName: string, buffer: const [..] u8)->u64 fail
 {
     var stream = try openWrite(fullName)
     try stream.writeAll(buffer)
+    try stream.closeChecked()
     return buffer.count
 }
 
@@ -293,6 +294,7 @@ func writeAllBytes(fullName: string, buffer: ConcatBuffer)->u64 fail
 {
     var stream = try openWrite(fullName)
     try stream.writeBuckets(&buffer)
+    try stream.closeChecked()
     return buffer.count()
 }
 

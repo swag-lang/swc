@@ -1378,8 +1378,59 @@ impl Deflate
         }
     }
 
-    // Literal-only and distance-one parsing need no match index.
-    mtd(DetectRuns: bool) compressWithoutDictionary(source: const [..] u8)
+    mtd compressLiterals(source: const [..] u8)
+    {
+        let d = unwrap .state
+        let input = source.buffer
+        let size  = cast(u32, source.count)
+        var origin = 0_u32
+        while origin < size
+        {
+            let count   = Math.min(size - origin, StoredBlockBytes)
+            let current = input + origin
+            let groups  = count >> 3
+            let tail    = count & 7
+            var target  = cast([*] u8, &d.lzCodeBuf[0])
+            for index in count
+            {
+                d.huffCount[0, current[index]] += 1
+            }
+
+            // Each group starts with a zero flag byte and holds eight literal bytes.
+            for index in groups
+            {
+                let word = cast(const [*] u64, current + index * 8)[0]
+                target[0] = 0
+                cast([*] u64, target + 1)[0] = word
+                target += 9
+            }
+
+            target[0] = 0
+            if tail
+            {
+                Memory.copy(target + 1, current + groups * 8, tail)
+            }
+
+            d.lzCodeBufAddr = target + 1 + tail
+            d.lzFlags       = target
+            d.numFlagsLeft  = 8 - tail
+            d.totalLzBytes  = count
+            origin += count
+            if count == StoredBlockBytes
+            {
+                let lookahead  = Math.min(size - (origin - 1), MaxMatchLen)
+                d.lookaheadPos = origin
+                d.dictSize     = Math.min(origin - 1, LzDictSize - lookahead) + 1
+                .flushBlock(source, finish: false)
+            }
+        }
+
+        d.lookaheadPos = origin
+        d.dictSize     = Math.min(origin, LzDictSize)
+    }
+
+    // Distance-one parsing needs no match index.
+    mtd compressRuns(source: const [..] u8)
     {
         let d      = unwrap .state
         let input  = source.buffer
@@ -1389,33 +1440,30 @@ impl Deflate
         {
             let lookahead = Math.min(size - origin, MaxMatchLen)
             var run       = 0_u32
-            #static if DetectRuns
+            if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
             {
-                if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
+                let current = input + origin
+                let pattern = cast(const [*] u32, current - 1)[0]
+                if pattern == (pattern & 255) * 0x01010101
                 {
-                    let current = input + origin
-                    let pattern = cast(const [*] u32, current - 1)[0]
-                    if pattern == (pattern & 255) * 0x01010101
+                    let value    = cast(u8, (pattern & 255))
+                    let repeated = Simd.splat(value)
+                    run = MinMatchLen
+                    while lookahead - run >= 16
                     {
-                        let value    = cast(u8, (pattern & 255))
-                        let repeated = Simd.splat(value)
-                        run = MinMatchLen
-                        while lookahead - run >= 16
+                        let mask = Simd.bitmask(Simd.load(current + run) == repeated)
+                        if mask != 0xFFFF
                         {
-                            let mask = Simd.bitmask(Simd.load(current + run) == repeated)
-                            if mask != 0xFFFF
-                            {
-                                run += Math.trailingZeros((~mask) & 0xFFFF)
-                                break
-                            }
-
-                            run += 16
+                            run += Math.trailingZeros((~mask) & 0xFFFF)
+                            break
                         }
 
-                        while run < lookahead and current[run] == value
-                        {
-                            run += 1
-                        }
+                        run += 16
+                    }
+
+                    while run < lookahead and current[run] == value
+                    {
+                        run += 1
                     }
                 }
             }
@@ -1789,11 +1837,11 @@ public impl Deflate
             d.outBufOfs = result.count
             if d.compressFlags & RleMatches
             {
-                .compressWithoutDictionary!{true}(source)
+                .compressRuns(source)
             }
             else if not (d.compressFlags & MaxProbesMask)
             {
-                .compressWithoutDictionary!{false}(source)
+                .compressLiterals(source)
             }
             else
             {

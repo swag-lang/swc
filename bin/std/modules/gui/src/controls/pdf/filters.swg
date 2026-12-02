@@ -307,93 +307,55 @@ private const LzwEndCode   = 257_u32
 private const LzwFirstCode = 258_u32
 private const LzwMaxCode   = 4096_u32
 
-// Dictionary entries chain to their prefix instead of storing whole sequences, so the
-// table stays a fixed 4096 entries whatever the stream expands to.
+// Each entry refers to its first occurrence in the decoded output, so growing the
+// output may move the array without invalidating the dictionary.
 private struct LzwDictionary
 {
-    prefix: [LzwMaxCode] u32
-    suffix: [LzwMaxCode] u8
-    length: [LzwMaxCode] u32
-}
-
-private impl LzwDictionary
-{
-    mtd reset()
-    {
-        for i in LzwClearCode
-        {
-            .suffix[i] = cast(u8, i)
-            .length[i] = 1
-        }
-    }
-
-    // Appends the byte sequence of `code`, written back to front through the prefix chain.
-    mtd const expand(code: u32, result: *Array!{u8})
-    {
-        let start = result.count
-        result.resize(start + .length[code])
-        var write = result.count
-        var walk  = code
-        for
-        {
-            write         -= 1
-            result[write] = .suffix[walk]
-            if walk < LzwClearCode
-            {
-                break
-            }
-
-            walk = .prefix[walk]
-        }
-    }
-
-    mtd const firstByte(code: u32)->u8
-    {
-        var walk = code
-        while walk >= LzwClearCode
-        {
-            walk = .prefix[walk]
-        }
-
-        return cast(u8, walk)
-    }
+    positions: [LzwMaxCode] u64
+    lengths:   [LzwMaxCode] u16
 }
 
 // Decodes an LZWDecode stream.
 //
-// `earlyChange` matches the filter parameter of the same name: when set, the code width
-// grows one code before the dictionary is actually full, which is what almost every
-// producer emits.
+// EarlyChange grows the code width one entry before the dictionary fills that width.
 internal func decodeLzw(data: const [..] u8, earlyChange = true)->Array!{u8} fail
 {
     var result:     #returntype
     var dictionary: LzwDictionary
-    dictionary.reset()
 
-    var next      = LzwFirstCode
-    var codeBits  = 9_u32
-    var previous  = Swag.U32.Max
-    var bitBuffer = 0_u32
-    var bitCount  = 0_u32
-    var pos       = 0_u64
+    let advance    = earlyChange ? 1_u32 : 0_u32
+    var next       = LzwFirstCode
+    var codeBits   = 9_u32
+    var codeMask   = 511_u32
+    var previous   = Swag.U64.Max
+    var priorLength: u32
+    var bitBuffer  = 0_u32
+    var bitCount   = 0_u32
+    var pos        = 0_u64
 
     for
     {
-        while bitCount < codeBits and pos < data.count
+        if bitCount < codeBits and pos + 2 <= data.count
+        {
+            bitBuffer = bitBuffer << 16 | cast(u32, data[pos]) << 8 | data[pos + 1]
+            bitCount += 16
+            pos      += 2
+        }
+        else if bitCount < codeBits and pos < data.count
         {
             bitBuffer = bitBuffer << 8 | data[pos]
-            bitCount  += 8
-            pos       += 1
+            bitCount += 8
+            pos      += 1
         }
 
-        // A stream that stops mid-code is padding, not a failure.
+        // A stream that stops mid-code is padding.
         if bitCount < codeBits
         {
             break
         }
 
         bitCount -= codeBits
-        let code = (bitBuffer >> bitCount) & ((1_u32 << codeBits) - 1)
+        let code = (bitBuffer >> bitCount) & codeMask
         if code == LzwEndCode
         {
             break
@@ -403,63 +365,60 @@ internal func decodeLzw(data: const [..] u8, earlyChange = true)->Array!{u8} fai
         {
             next     = LzwFirstCode
             codeBits = 9
-            previous = Swag.U32.Max
+            codeMask = 511
+            previous = Swag.U64.Max
             continue
         }
 
-        if previous == Swag.U32.Max
+        let start = result.count
+        var length = 1_u32
+        if code < LzwClearCode
         {
-            if code >= LzwClearCode
+            result.add(cast(u8, code))
+        }
+        else
+        {
+            if previous == Swag.U64.Max
             {
                 fail InvalidFormatError{"LZWDecode stream starts with an undefined code"}
             }
 
-            dictionary.expand(code, &result)
-            previous = code
-            continue
+            if code < next
+            {
+                length = dictionary.lengths[code]
+                let output = result.emplaceAddress(length)
+                Memory.copy(output, result.storage() + dictionary.positions[code], length)
+            }
+            else if code == next
+            {
+                // A code can name the entry this step defines: the previous word followed by its first byte.
+                length = priorLength + 1
+                let output = result.emplaceAddress(length)
+                let prior  = result.storage() + previous
+                Memory.copy(output, prior, priorLength)
+                output[priorLength] = prior[0]
+            }
+            else
+            {
+                fail InvalidFormatError{"LZWDecode stream uses an undefined code"}
+            }
         }
 
-        if code < next
+        if previous != Swag.U64.Max and next < LzwMaxCode
         {
-            dictionary.expand(code, &result)
-        }
-        else if code == next
-        {
-            dictionary.expand(previous, &result)
-            result.add(dictionary.firstByte(previous))
-        }
-        else
-        {
-            fail InvalidFormatError{"LZWDecode stream uses an undefined code"}
-        }
-
-        if next < LzwMaxCode
-        {
-            dictionary.prefix[next] = previous
-            dictionary.suffix[next] = code < next ? dictionary.firstByte(code) : dictionary.firstByte(previous)
-            dictionary.length[next] = dictionary.length[previous] + 1
+            // A newly defined word is the prior word plus the first byte just appended.
+            dictionary.positions[next] = previous
+            dictionary.lengths[next]   = cast(u16, priorLength + 1)
             next += 1
+            if next + advance == codeMask + 1 and codeBits < 12
+            {
+                codeBits += 1
+                codeMask  = (codeMask << 1) | 1
+            }
         }
 
-        previous = code
-
-        let limit = earlyChange ? next + 1 : next
-        if limit >= 2048
-        {
-            codeBits = 12
-        }
-        else if limit >= 1024
-        {
-            codeBits = 11
-        }
-        else if limit >= 512
-        {
-            codeBits = 10
-        }
-        else
-        {
-            codeBits = 9
-        }
+        previous    = start
+        priorLength = length
     }
 
     return result

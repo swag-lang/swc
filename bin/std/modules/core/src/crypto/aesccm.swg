@@ -242,24 +242,21 @@ private func aesCcmComputeTag(aes: *Aes, nonce: const [..] u8, associatedData, p
     return try aesCcmFinishTag(aes, &counter, &state, tagSize)
 }
 
-private func aesCcmEncryptMacHardware(aes: *Aes, counterZero: [AesBlockSize] u8, source: const [..] u8, destination: [..] u8, state: *[AesBlockSize] u8)
+#[Swag.NoInline]
+private func aesCcmEncryptMacFullBlocksHardware(aes: *Aes, prefix: U64x2, source: const [*] u8, destination: [*] u8, state: *[AesBlockSize] u8, blocks: u64)
 {
-    var initialCounter = counterZero
-    initialCounter[15] = 1
-    let prefix             = cast #bit (U64x2, load(&initialCounter[0]))
     let low                = Swag.byteSwap(prefix[1])
-    let blocks             = source.count / AesBlockSize
     let rounds             = aes[].hardwareRoundCount()
     let initialKey         = aes[].roundKey(0)
     let finalKey           = aes[].roundKey(rounds)
-    var chained: [1] U8x16 = [load(&state[][0])]
+    var chained = load(&state[][0])
     for block in blocks
     {
         let offset    = block * AesBlockSize
-        let plaintext = load(source.buffer + offset)
+        let plaintext = load(source + offset)
         var counter   = prefix
         counter[1] = Swag.byteSwap(low + block)
-        var auth   = chained[0] ^ plaintext ^ initialKey
+        var auth   = chained ^ plaintext ^ initialKey
         var stream = cast #bit (U8x16, counter) ^ initialKey
 
         // Both operations use the same schedule and their round pipelines are independent.
@@ -270,12 +267,54 @@ private func aesCcmEncryptMacHardware(aes: *Aes, counterZero: [AesBlockSize] u8,
             stream = Swag.vecAesEncryptRound(stream, key)
         }
 
-        chained[0] = Swag.vecAesEncryptLastRound(auth, finalKey)
-        store(destination.buffer + offset, plaintext ^ Swag.vecAesEncryptLastRound(stream, finalKey))
+        chained = Swag.vecAesEncryptLastRound(auth, finalKey)
+        store(destination + offset, plaintext ^ Swag.vecAesEncryptLastRound(stream, finalKey))
     }
 
-    store(&state[][0], chained[0])
-    Crypto.secureClear(chained)
+    store(&state[][0], chained)
+}
+
+private func aesCcmEncryptMacHardware(aes: *Aes, counterZero: [AesBlockSize] u8, source: const [..] u8, destination: [..] u8, state: *[AesBlockSize] u8)
+{
+    var initialCounter = counterZero
+    initialCounter[15] = 1
+    let prefix             = cast #bit (U64x2, load(&initialCounter[0]))
+    let blocks = source.count / AesBlockSize
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        let low                = Swag.byteSwap(prefix[1])
+        let rounds             = aes[].hardwareRoundCount()
+        let initialKey         = aes[].roundKey(0)
+        let finalKey           = aes[].roundKey(rounds)
+        var chained: [1] U8x16 = [load(&state[][0])]
+        for block in blocks
+        {
+            let offset    = block * AesBlockSize
+            let plaintext = load(source.buffer + offset)
+            var counter   = prefix
+            counter[1] = Swag.byteSwap(low + block)
+            var auth   = chained[0] ^ plaintext ^ initialKey
+            var stream = cast #bit (U8x16, counter) ^ initialKey
+
+            // Both operations use the same schedule and their round pipelines are independent.
+            for round in 1 until rounds
+            {
+                let key = aes[].roundKey(round)
+                auth   = Swag.vecAesEncryptRound(auth, key)
+                stream = Swag.vecAesEncryptRound(stream, key)
+            }
+
+            chained[0] = Swag.vecAesEncryptLastRound(auth, finalKey)
+            store(destination.buffer + offset, plaintext ^ Swag.vecAesEncryptLastRound(stream, finalKey))
+        }
+
+        store(&state[][0], chained[0])
+        Crypto.secureClear(chained)
+    }
+    else
+    {
+        aesCcmEncryptMacFullBlocksHardware(aes, prefix, source.buffer, destination.buffer, state, blocks)
+    }
     let fullBlockBytes = blocks * AesBlockSize
     if fullBlockBytes != source.count
     {

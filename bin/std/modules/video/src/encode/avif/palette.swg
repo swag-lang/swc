@@ -91,6 +91,75 @@ func paletteIndex(palette: const *Palette, sample: u8)->u8
 
 func bitWidth(value: u32)->u32 => 32 - Math.leadingZeros(value)
 
+struct PaletteCache
+{
+    samples: [16] u8
+    count:   u32
+}
+
+func paletteCache(above, left: const *Palette)->PaletteCache
+{
+    var result: PaletteCache
+    var a, l: u32
+    while a < above.count or l < left.count
+    {
+        let upper = a < above.count ? cast(u32, above.samples[a]) : 256
+        let side  = l < left.count ? cast(u32, left.samples[l]) : 256
+        let color = Math.min(upper, side)
+        a += cast(u32, upper == color)
+        l += cast(u32, side == color)
+        if result.count == 0 or result.samples[result.count - 1] != color
+        {
+            result.samples[result.count] = cast(u8, color)
+            result.count += 1
+        }
+    }
+    return result
+}
+
+func paletteContext(indexes: const [*] u8, stride, x, y, count: u32, order: [*] u8)->u32
+{
+    let offset = y * stride + x
+    var scores: [8] u8
+    for index in 8
+    {
+        order[index] = cast(u8, index)
+    }
+    if x
+    {
+        scores[indexes[offset - 1]] += 2
+    }
+    if y
+    {
+        scores[indexes[offset - stride]] += 2
+        if x
+        {
+            scores[indexes[offset - stride - 1]] += 1
+        }
+    }
+
+    // The highest three scores come first, with ties left in input order.
+    for rank in Math.min(count, 3)
+    {
+        var best = rank
+        for next in rank + 1 until count where scores[next] > scores[best]
+        {
+            best = next
+        }
+        let score = scores[best]
+        let color = order[best]
+        for var next = best; next > rank; next -= 1
+        {
+            scores[next] = scores[next - 1]
+            order[next]  = order[next - 1]
+        }
+        scores[rank] = score
+        order[rank]  = color
+    }
+    let hash = scores[0] + 2 * scores[1] + 2 * scores[2]
+    return cast(u32, PaletteContexts[hash])
+}
+
 impl SymbolWriter
 {
     mtd writeUniform(value, count: u32)
@@ -109,24 +178,23 @@ impl SymbolWriter
 
     mtd writePalette(palette, above, left: const *Palette)
     {
+        let cache = paletteCache(above, left)
         var cached: [8] bool
-        var included, a, l: u32
-        while included < palette.count and (a < above.count or l < left.count)
+        var included: u32
+        for index in cache.count
         {
-            let upper = a < above.count ? cast(u32, above.samples[a]) : 256
-            let side  = l < left.count ? cast(u32, left.samples[l]) : 256
-            let color = Math.min(upper, side)
-            a += cast(u32, upper == color)
-            l += cast(u32, side == color)
-            var found = false
-            for index in palette.count where palette.samples[index] == color
+            if included == palette.count
             {
-                cached[index] = true
+                break
+            }
+            var found = false
+            for color in palette.count where palette.samples[color] == cache.samples[index]
+            {
+                cached[color] = true
                 included     += 1
                 found         = true
                 break
             }
-
             .writeLiteral(cast(u32, found), 1)
         }
 
@@ -171,45 +239,9 @@ impl SymbolWriter
             let last  = Math.max(0, d - 7)
             for var x = first; x >= last; x -= 1
             {
-                let offset = (d - x) * 8 + x
-                var scores: [8] u8
-                var order: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
-                if x
-                {
-                    scores[indexes[offset - 1]] += 2
-                }
-                if d != x
-                {
-                    scores[indexes[offset - 8]] += 2
-                    if x
-                    {
-                        scores[indexes[offset - 9]] += 1
-                    }
-                }
-
-                // The first three ranks are ordered by score, with ties left in input order.
-                for rank in Math.min(count, 3)
-                {
-                    var best = rank
-                    for next in rank + 1 until count where scores[next] > scores[best]
-                    {
-                        best = next
-                    }
-
-                    let score = scores[best]
-                    let color = order[best]
-                    for var next = best; next > rank; next -= 1
-                    {
-                        scores[next] = scores[next - 1]
-                        order[next]  = order[next - 1]
-                    }
-
-                    scores[rank] = score
-                    order[rank]  = color
-                }
-
-                let hash    = scores[0] + 2 * scores[1] + 2 * scores[2]
-                let context = PaletteContexts[hash]
+                let offset  = (d - x) * 8 + x
+                var order: [8] u8
+                let context = paletteContext(indexes, 8, cast(u32, x), cast(u32, d - x), count, order)
                 let row     = PaletteColorCdf[count - 2][context]
                 let sample  = indexes[offset]
                 var symbol: u32

@@ -832,13 +832,34 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     advanceText(state, advance * state.horizScale)
 }
 
-private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32, allowJpxPreview = false) fail
+#[Swag.Inline]
+private func prepareImageItem(page: *Page, state: const *GraphicsState)->Item
 {
     var item = Item.createImage()
     let top    = transformPoint(state, page, 0, 1)
     let right  = transformPoint(state, page, 1, 1)
     let bottom = transformPoint(state, page, 0, 0)
     item.transform = Transform2{right.x - top.x, right.y - top.y, bottom.x - top.x, bottom.y - top.y, top.x, top.y}
+    item.clip      = state.clip
+    item.hasClip   = state.hasClip
+    item.clipPath  = state.clipPath
+
+    // An image carries no colour of its own to dim, so the constant alpha travels as the tint the
+    // painter modulates its texture by.
+    item.fillColor = dimmed(Color.fromArgb(Argb.White), state.fillAlpha)
+    return #move item
+}
+
+private func appendDecodedImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, image: #move ImageReference, depth: u32)
+{
+    var item = #move prepareImageItem(page, state)
+    item.image = #move image
+    appendPaintedItem(parser, page, state, #move item, depth, .Complete)
+}
+
+private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32, allowJpxPreview = false) fail
+{
+    var item = #move prepareImageItem(page, state)
     if allowJpxPreview and parser.jpxPreviewScale and not depth and not state.softMask.isActive()
     {
         item.image = #move decodeJpxRasterPreview(parser, imageId, resourcesId, item.transform)
@@ -849,13 +870,6 @@ private func appendImageItem(parser: *PdfParser, page: *Page, state: const *Grap
         item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
     }
 
-    item.clip      = state.clip
-    item.hasClip   = state.hasClip
-    item.clipPath  = state.clipPath
-
-    // An image carries no colour of its own to dim, so the constant alpha travels as the tint the
-    // painter modulates its texture by.
-    item.fillColor = dimmed(Color.fromArgb(Argb.White), state.fillAlpha)
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
 }
 
@@ -1006,12 +1020,34 @@ private func inlineImageKey(key: string)->string
     return key
 }
 
+// A complete content stream supplies one resource dictionary and owns the compared bytes.
+private struct InlineJpegCache
+{
+    bytes: const [..] u8
+    image: ImageReference
+}
+
 // Reads one `BI ... ID ... EI` inline image and paints it.
 //
 // The dictionary is rebuilt inside the document parser so a named color space still
 // resolves through the page resources, and so the image decoder sees one representation.
-private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, depth: u32, decode: PageDecode) fail
+private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, cache: *InlineJpegCache, depth: u32, decode: PageDecode) fail
 {
+    let entry = content.pos
+    let bytes = cache.bytes
+    if bytes.count and bytes.count <= content.bytes.count - entry
+    {
+        let end = entry + bytes.count
+        if (end == content.bytes.count or isDelimiter(content.bytes[end])) and
+           not Memory.compare(content.bytes.buffer + entry, bytes.buffer, bytes.count)
+        {
+            content.pos = end
+            var image   = cache.image
+            appendDecodedImageItem(parser, page, state, #move image, depth)
+            return
+        }
+    }
+
     var node: Node
     node.kind = .Dictionary
     var imported: HashTable!{u32, u32}
@@ -1079,7 +1115,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
     }
 
     content.pos = end
-    discard content.consumeWord("EI")
+    let closed = content.consumeWord("EI")
     if decode == .TextOnly
     {
         return
@@ -1088,7 +1124,19 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
     // The content buffer is alive throughout the synchronous image decode.
     parser.nodes[imageId].stream = Swag.makeSlice(content.bytes.buffer + start, end - start)
     defer { parser.nodes[imageId].stream = [] }
-    try appendImageItem(parser, page, state, imageId, resourcesId, depth)
+    var image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
+    if closed and content.pos - entry <= 64 * 1024
+    {
+        let filter = parser.name(parser.dict(imageId, "Filter"))
+        if (filter == "DCT" or filter == "DCTDecode") and
+           not parser.boolean(parser.dict(imageId, "ImageMask"))
+        {
+            cache.bytes = Swag.makeSlice(content.bytes.buffer + entry, content.pos - entry)
+            cache.image = image
+        }
+    }
+
+    appendDecodedImageItem(parser, page, state, #move image, depth)
 }
 
 // Finds the `EI` that closes an inline image whose length cannot be computed.
@@ -1542,6 +1590,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
     var stack:    Array!{GraphicsState}
     var path:     LinePathList
     var current:  *LinePath?
+    var jpeg = InlineJpegCache{bytes: [], image: {}}
 
     // A `W` operator names the path under construction as the next clip, and the painting
     // operator that ends the path is what puts it into effect.
@@ -2055,7 +2104,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
             }
 
         case "BI":
-            try appendInlineImage(parser, &content, page, resourcesId, &state, depth, decode)
+            try appendInlineImage(parser, &content, page, resourcesId, &state, &jpeg, depth, decode)
 
         default:
             break

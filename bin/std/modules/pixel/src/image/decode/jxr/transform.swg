@@ -150,6 +150,7 @@ internal func sampleByte(value: s64, scaled: bool)->u8
     return cast(u8, Math.clamp(sample + 128, 0, 255))
 }
 
+#[Swag.Inline]
 internal func sampleWord(value: s64, shift: u32, scaled: bool)->u16
 {
     let sample = scaled ? (value + 4) >> 3 : value

@@ -73,6 +73,33 @@ private func unshuffleTile(output, input: [*] u8, count, bytesPerSample: u64)
             pixel += 16
         }
     }
+    else if bytesPerSample == 8
+    {
+        let second  = input + count
+        let third   = second + count
+        let fourth  = third + count
+        let fifth   = fourth + count
+        let sixth   = fifth + count
+        let seventh = sixth + count
+        let eighth  = seventh + count
+        while count - pixel >= 16
+        {
+            let firstBytes   = load(input + pixel)
+            let secondBytes  = load(second + pixel)
+            let thirdBytes   = load(third + pixel)
+            let fourthBytes  = load(fourth + pixel)
+            let fifthBytes   = load(fifth + pixel)
+            let sixthBytes   = load(sixth + pixel)
+            let seventhBytes = load(seventh + pixel)
+            let eighthBytes  = load(eighth + pixel)
+            let target       = output + pixel * 8
+            PackedPixel.storeQuads!{U16x8, U32x4}(target, interleaveLow(firstBytes, secondBytes), interleaveLow(thirdBytes, fourthBytes),
+                                                  interleaveLow(fifthBytes, sixthBytes), interleaveLow(seventhBytes, eighthBytes))
+            PackedPixel.storeQuads!{U16x8, U32x4}(target + 64, interleaveHigh(firstBytes, secondBytes), interleaveHigh(thirdBytes, fourthBytes),
+                                                  interleaveHigh(fifthBytes, sixthBytes), interleaveHigh(seventhBytes, eighthBytes))
+            pixel += 16
+        }
+    }
 
     for byte in bytesPerSample
     {
@@ -103,7 +130,7 @@ private func unpackGzipTile(codec: *Compress.Gzip, output: [*] u8, count: u64, e
     }
 }
 
-internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords = false) fail
+private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords: bool, first, end: u64) fail
 {
     let tiles          = &layout.tile
     let width          = cast(u64, layout.width)
@@ -116,104 +143,157 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
     let planeBytes     = rowBytes * height
     var scratch, reordered, storedIntegers: Array!{u8}
     var gzip: Compress.Gzip
-    var row:  u64
     let step           = tiles.size
-    for layer in 1 + (planes - 1) / step[2]
+    let across         = 1 + (width - 1) / step[0]
+    let down           = 1 + (height - 1) / step[1]
+    let tilesPerLayer  = across * down
+    for row in first until end
     {
-        let z = layer * step[2]
-        let d = Math.min(step[2], planes - z)
-        for acrossY in 1 + (height - 1) / step[1]
+        let z       = (row / tilesPerLayer) * step[2]
+        let d       = Math.min(step[2], planes - z)
+        let y       = ((row / across) % down) * step[1]
+        let h       = Math.min(step[1], height - y)
+        let x       = (row % across) * step[0]
+        let w       = Math.min(step[0], width - x)
+        let encoded = try compressedTile(data, tiles, tiles.payload, row, quantized)
+
+        let sampleCount  = w * h * d
+        let decodedBytes = sampleCount * bytesPerSample
+        let output       = target + z * planeBytes + y * rowBytes + x * bytesPerSample
+        let contiguous   = w == width and (d == 1 or h == height)
+        var decoded      = output
+        if not contiguous or shuffled
         {
-            let y = acrossY * step[1]
-            let h = Math.min(step[1], height - y)
-            for acrossX in 1 + (width - 1) / step[0]
+            scratch.reserve(decodedBytes)
+            decoded = scratch.storage()
+        }
+
+        if quantized and encoded.count
+        {
+            storedIntegers.reserve(sampleCount * 4)
+            var integers = storedIntegers.storage()
+            if tiles.compression == .Rice
             {
-                let x       = acrossX * step[0]
-                let w       = Math.min(step[0], width - x)
-                let encoded = try compressedTile(data, tiles, tiles.payload, row, quantized)
-
-                let sampleCount  = w * h * d
-                let decodedBytes = sampleCount * bytesPerSample
-                let output       = target + z * planeBytes + y * rowBytes + x * bytesPerSample
-                let contiguous   = w == width and (d == 1 or h == height)
-                var decoded      = output
-                if not contiguous or shuffled
+                try decodeRice(integers, sampleCount, encoded, 32, tiles)
+            }
+            else
+            {
+                try unpackGzipTile(&gzip, integers, sampleCount * 4, encoded)
+                if tiles.compression == .ShuffledGzip
                 {
-                    scratch.reserve(decodedBytes)
-                    decoded = scratch.storage()
+                    reordered.reserve(sampleCount * 4)
+                    unshuffleTile(reordered.storage(), integers, sampleCount, 4)
+                    integers = reordered.storage()
+                }
+            }
+
+            let entry = data.buffer + row * tiles.rowSize
+            try reconstructQuantized(decoded, integers, sampleCount, entry, row, layout)
+        }
+        else if tiles.compression == .Rice and not quantized
+        {
+            try decodeRice(decoded, sampleCount, encoded, layout.bitpix, tiles, riceWords)
+        }
+        else
+        {
+            var packet = encoded
+            if not packet.count
+            {
+                if not tiles.quantized.gzip.descriptorBytes
+                {
+                    fail InvalidFormatError{"FITS quantized tile has no pixel data"}
                 }
 
-                if quantized and encoded.count
-                {
-                    storedIntegers.reserve(sampleCount * 4)
-                    var integers = storedIntegers.storage()
-                    if tiles.compression == .Rice
-                    {
-                        try decodeRice(integers, sampleCount, encoded, 32, tiles)
-                    }
-                    else
-                    {
-                        try unpackGzipTile(&gzip, integers, sampleCount * 4, encoded)
-                        if tiles.compression == .ShuffledGzip
-                        {
-                            reordered.reserve(sampleCount * 4)
-                            unshuffleTile(reordered.storage(), integers, sampleCount, 4)
-                            integers = reordered.storage()
-                        }
-                    }
+                packet = try compressedTile(data, tiles, tiles.quantized.gzip, row)
+            }
 
-                    let entry = data.buffer + row * tiles.rowSize
-                    try reconstructQuantized(decoded, integers, sampleCount, entry, row, layout)
-                }
-                else if tiles.compression == .Rice and not quantized
-                {
-                    try decodeRice(decoded, sampleCount, encoded, layout.bitpix, tiles, riceWords)
-                }
-                else
-                {
-                    var packet = encoded
-                    if not packet.count
-                    {
-                        if not tiles.quantized.gzip.descriptorBytes
-                        {
-                            fail InvalidFormatError{"FITS quantized tile has no pixel data"}
-                        }
+            try unpackGzipTile(&gzip, decoded, decodedBytes, packet)
+        }
 
-                        packet = try compressedTile(data, tiles, tiles.quantized.gzip, row)
-                    }
+        if shuffled
+        {
+            if contiguous
+            {
+                unshuffleTile(output, decoded, sampleCount, bytesPerSample)
+            }
+            else
+            {
+                reordered.reserve(decodedBytes)
+                unshuffleTile(reordered.storage(), decoded, sampleCount, bytesPerSample)
+                decoded = reordered.storage()
+            }
+        }
 
-                    try unpackGzipTile(&gzip, decoded, decodedBytes, packet)
-                }
-
-                row += 1
-                if shuffled
+        if not contiguous
+        {
+            let tileRow = w * bytesPerSample
+            for plane in d
+            {
+                let top = output + plane * planeBytes
+                for line in h
                 {
-                    if contiguous
-                    {
-                        unshuffleTile(output, decoded, sampleCount, bytesPerSample)
-                    }
-                    else
-                    {
-                        reordered.reserve(decodedBytes)
-                        unshuffleTile(reordered.storage(), decoded, sampleCount, bytesPerSample)
-                        decoded = reordered.storage()
-                    }
-                }
-
-                if not contiguous
-                {
-                    let tileRow = w * bytesPerSample
-                    for plane in d
-                    {
-                        let top = output + plane * planeBytes
-                        for line in h
-                        {
-                            Memory.copy(top + line * rowBytes, decoded, tileRow)
-                            decoded += tileRow
-                        }
-                    }
+                    Memory.copy(top + line * rowBytes, decoded, tileRow)
+                    decoded += tileRow
                 }
             }
         }
     }
+}
+
+internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords = false) fail
+{
+    const MaxWorkers      = 4_u32
+    const MinEncodedBytes = 512_u64 * 1024
+    const MinRasterBytes  = 4_u64 * 1024 * 1024
+
+    // The inflated, shuffled and quantized tile buffers each fit this bound.
+    const MaxTileBytes = 1024_u64 * 1024
+    let tiles     = &layout.tile
+    let step      = tiles.size
+    let width     = cast(u64, layout.width)
+    let height    = cast(u64, layout.height)
+    let planes    = cast(u64, layout.planes)
+    let across    = 1 + (width - 1) / step[0]
+    let rows      = 1 + (height - 1) / step[1]
+    let layers    = 1 + (planes - 1) / step[2]
+    let count     = across * rows * layers
+    let allocator = Swag.getContext().allocator
+    let defaultAllocator: typeinfo = Swag.Allocator
+    let bytes     = cast(u64, Math.abs(layout.bitpix) / 8)
+    let tileBytes = step[0] * step[1] * step[2] * bytes
+    if count >= 2 and
+       data.count >= MinEncodedBytes and
+       layout.samples * planes * bytes >= MinRasterBytes and
+       tileBytes <= MaxTileBytes and
+       tiles.compression != .Rice and
+       allocator and
+       Swag.kindOf(allocator) == defaultAllocator and
+       not Swag.jit()
+    {
+        let jobs = Math.min(count, cast(u64, Math.min(Swag.workerCount(), MaxWorkers)))
+        if jobs >= 2
+        {
+            var errors: [MaxWorkers] Swag.Error
+            let failure = cast([*] Swag.Error, errors)
+            parallel for |target, data, layout, count, jobs, failure| index in jobs
+            {
+                let first = index * count / jobs
+                let end   = (index + 1) * count / jobs
+                catch decodeTileRange(target, data, layout, false, first, end)
+                {
+                    failure[index].capture(Swag.err)
+                }
+            }
+
+            // Raise errors in tile order after all workers have finished writing.
+            for index in jobs
+            {
+                try errors[index].raise()
+            }
+
+            return
+        }
+    }
+
+    try decodeTileRange(target, data, layout, riceWords, 0, count)
 }

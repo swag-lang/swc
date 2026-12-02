@@ -22,7 +22,7 @@ public func murmur3(h: u32)->u32
 }
 
 // Returns the MurmurHash3 64-bit finalizer mix of the integer `h`.
-#[Safety(.All, false)]
+#[Inline, Safety(.All, false)]
 public func murmur3(h: u64)->u64
 {
     var key = h ^ (h >> 33)
@@ -45,7 +45,7 @@ public func murmur3(a, b: u32)->u32
 }
 
 // Combines the 64-bit hashes `a` and `b` into one hash.
-#[Safety(.All, false)]
+#[Inline, Safety(.All, false)]
 public func murmur3(a, b: u64)->u64
 {
     const K = 0x9DDFEA08EB382D69

@@ -125,12 +125,12 @@ impl TileWriter
         let context = cast(u32, x > 0) + cast(u32, y > 0)
         .writer.writeSymbol(1, SkipCdf[context])
         .writer.writeSymbol(0, DcModeCdf)
-        .writer.writeSymbol(1, PaletteModeCdf[context])
+        .writer.writeSymbol(1, PaletteModeCdf[0][context])
 
         var block: [64] u8
         .readBlock(x, y, block)
         let palette = makePalette(block)
-        .writer.writeSymbol(palette.count - 2, PaletteSizeCdf)
+        .writer.writeSymbol(palette.count - 2, PaletteSizeCdf[0])
 
         let blocksPerRow = .paddedWidth / 8
         let slot         = (y / 8) * blocksPerRow + x / 8
@@ -179,15 +179,7 @@ impl TileWriter
         else if rows or columns
         {
             // At an edge, AV1 combines the infeasible partitions into a binary split choice.
-            const Vertical   = [2, 3, 4, 6, 7, 9]
-            const Horizontal = [1, 3, 4, 5, 6, 8]
-            let merged = columns ? Vertical : Horizontal
-            var probability: u32
-            for index in merged
-            {
-                probability += cast(u32, cdf[index] - cdf[index - 1])
-            }
-            let edge: [2] u16 = [cast(u16, 32768 - probability), 32768]
+            let edge = splitEdgeCdf(cdf, columns)
             .writer.writeSymbol(1, edge)
         }
 

@@ -11,6 +11,9 @@ internal struct Encoder {}
 public struct EncodeOptions
 {
     quantizer: u8
+
+    // Apply reversible overlap to pixels at level 1 and to pixels and lowpass at level 2.
+    overlap: u8
 }
 
 private struct WriteQuantizer
@@ -47,18 +50,34 @@ private func quantizeAcBlock(values: *[16]s64, quantizer: const *WriteQuantizer)
 private struct TileLayout
 {
     columns, rows, across, down: u32
+    commonSpan: u32
 }
 
-private func tileLayout(width, height: u32)->TileLayout
+private func tileLayout(width, height: u32, prefilter: bool)->TileLayout
 {
     let columns = (width + 15) / 16
     let rows    = (height + 15) / 16
-    if cast(u64, width) * height < 1_000_000
+    let area    = prefilter ? cast(u64, columns) * rows * 256 : cast(u64, width) * height
+    if area < 1_000_000
     {
-        return {columns, rows, 1, 1}
+        return {columns, rows, 1, 1, 0}
     }
 
-    return {columns, rows, Math.clamp(columns / 32, 1_u32, 4096_u32), Math.clamp(rows / 32, 1_u32, 4096_u32)}
+    if prefilter
+    {
+        // Some readers transpose the cut coordinates when filtering hard edges.
+        // Sharing the interior cuts preserves the reconstructed raster in those readers.
+        let span  = Math.min(columns, rows)
+        let count = Math.clamp(span / 32, 1_u32, 4096_u32)
+        return {columns, rows, count, count, span}
+    }
+
+    return {columns, rows, Math.clamp(columns / 32, 1_u32, 4096_u32), Math.clamp(rows / 32, 1_u32, 4096_u32), 0}
+}
+
+private func tileCut(index, count, extent, commonSpan: u32)->u32
+{
+    return index == count ? extent : index * (commonSpan ? commonSpan : extent) / count
 }
 
 private func putDirectoryEntry(output: *ConcatBuffer, tag, typeId: u16, count, value: u32)
@@ -149,15 +168,15 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, wi
     return fields
 }
 
-private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wide: bool, tiles: TileLayout, quantizer: u8)
+private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wide: bool, tiles: TileLayout, options: EncodeOptions)
 {
     let short = tiles.columns <= 255 and tiles.rows <= 255
     let size  = short ? 16_u32 : 32_u32
     let tiled = tiles.across > 1 or tiles.down > 1
     output.put(0x574D5048, 32)
     output.put(0x4F544F00, 32)
-    output.put(0x11, 8)     // Version one, soft tile boundaries.
-    output.put(tiled ? 0x84_u32 : 0_u32, 8)        // Indexed spatial tiles, identity orientation, no overlap.
+    output.put(options.overlap ? 0x19_u32 : 0x11_u32, 8)     // Each filtered tile has its own hard edges.
+    output.put((tiled ? 0x84_u32 : 0_u32) | options.overlap, 8)
     output.put(short ? 0xC0_u32 : 0x40_u32, 8)     // Long coefficient words.
     output.put((gray ? 0_u32 : 0x70_u32) | (wide ? 2_u32 : 1_u32), 8)
     output.put(width - 1, size)
@@ -169,15 +188,15 @@ private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wid
         output.put(tiles.down - 1, 12)
         for i in 1 until tiles.across
         {
-            let first = cast(u32, i - 1) * tiles.columns / tiles.across
-            let last  = cast(u32, i) * tiles.columns / tiles.across
+            let first = tileCut(cast(u32, i - 1), tiles.across, tiles.columns, tiles.commonSpan)
+            let last  = tileCut(cast(u32, i), tiles.across, tiles.columns, tiles.commonSpan)
             output.put(last - first, extentBits)
         }
 
         for i in 1 until tiles.down
         {
-            let first = cast(u32, i - 1) * tiles.rows / tiles.down
-            let last  = cast(u32, i) * tiles.rows / tiles.down
+            let first = tileCut(cast(u32, i - 1), tiles.down, tiles.rows, tiles.commonSpan)
+            let last  = tileCut(cast(u32, i), tiles.down, tiles.rows, tiles.commonSpan)
             output.put(last - first, extentBits)
         }
     }
@@ -206,7 +225,7 @@ private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wid
             output.put(0, 2)     // One quantizer shared by all components.
         }
 
-        output.put(quantizer, 8)
+        output.put(options.quantizer, 8)
     }
 
     output.align()
@@ -230,6 +249,34 @@ private func writeTileOffset(output: *BitOutput, offset: u32)
     {
         output.put(0xFB, 8)
         output.put(offset, 32)
+    }
+}
+
+#[Swag.Inline]
+private func(Channel) readColor(source: const [*]Channel, blueFirst: bool)->[3]s64
+{
+    const Bias = 1_s64 << (#sizeof(Channel) * 8 - 1)
+    let red   = cast(s64, source[blueFirst ? 2 : 0]) - Bias
+    let green = cast(s64, source[1]) - Bias
+    let blue  = cast(s64, source[blueFirst ? 0 : 2]) - Bias
+    let v     = blue - red
+    let u     = green - red - ((v + 1) >> 1)
+    return [green + ((-u) >> 1), u, v]
+}
+
+private func(Color: bool) finishWriteLowpass(lows: *LowMacroblock, quantizer: const *WriteQuantizer)
+{
+    for component in (Color ? 3 : 1)
+    {
+        let coefficients = &lows.coefficients[component]
+        coefficients[] = forward4x4(coefficients)
+        if quantizer.step > 1
+        {
+            coefficients[][0] = quantizeForWriting(coefficients[][0], quantizer, quantizer.dcBias)
+            quantizeAcBlock(coefficients, quantizer)
+        }
+
+        lows.dc[component] = coefficients[][0]
     }
 }
 
@@ -258,15 +305,10 @@ private func(Channel, Color: bool) transformMacroblock(image: const *Image, left
                     let sample  = y * 4 + x
                     #static if Color
                     {
-                        let src   = source + sourceX * samplesPerPixel
-                        let red   = cast(s64, src[blueFirst ? 2 : 0]) - Bias
-                        let green = cast(s64, src[1]) - Bias
-                        let blue  = cast(s64, src[blueFirst ? 0 : 2]) - Bias
-                        let v     = blue - red
-                        let u     = green - red - ((v + 1) >> 1)
-                        samples[0][sample] = green + ((-u) >> 1)
-                        samples[1][sample] = u
-                        samples[2][sample] = v
+                        let components = readColor!{Channel}(source + sourceX * samplesPerPixel, blueFirst)
+                        samples[0][sample] = components[0]
+                        samples[1][sample] = components[1]
+                        samples[2][sample] = components[2]
                     }
                     else
                     {
@@ -288,18 +330,133 @@ private func(Channel, Color: bool) transformMacroblock(image: const *Image, left
         }
     }
 
-    for component in (Color ? 3 : 1)
+    finishWriteLowpass!{Color}(lows, quantizer)
+}
+
+private struct PrefilteredTile
+{
+    coefficients, lowpass: [3]Array!{s64}
+    width: u64
+}
+
+private func(Channel, Color: bool) prepareOverlap(image: const *Image, left, top, width, height: u64, overlap: u8, opacity: bool)->PrefilteredTile
+{
+    const Bias = 1_s64 << (#sizeof(Channel) * 8 - 1)
+    let samplesPerPixel = cast(u64, image.bytesPerPixel) / #sizeof(Channel)
+    let stride          = cast(u64, image.rowStride)
+    let colors          = Color ? 3 : 1
+    let frameWidth      = cast(u64, image.width)
+    let frameHeight     = cast(u64, image.height)
+    let grayIndex       = opacity ? samplesPerPixel - 1 : 0
+    let blueFirst       = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
+    let pixels          = image.pixels.storage()
+    let filterLowpass   = overlap == 2
+    var tile: PrefilteredTile
+    tile.width = width
+    for component in colors
     {
-        let coefficients = &lows.coefficients[component]
-        coefficients[] = forward4x4(coefficients)
-        if quantizer.step > 1
+        tile.coefficients[component].resize(width * height)
+        if filterLowpass
         {
-            coefficients[][0] = quantizeForWriting(coefficients[][0], quantizer, quantizer.dcBias)
-            quantizeAcBlock(coefficients, quantizer)
+            tile.lowpass[component].resize(width * height / 16)
+        }
+    }
+
+    for y in height
+    {
+        let row = cast(const [*]Channel, pixels + (frameHeight - 1 - Math.min(top + y, frameHeight - 1)) * stride)
+        for x in width
+        {
+            let source = row + Math.min(left + x, frameWidth - 1) * samplesPerPixel
+            let index  = y * width + x
+            #static if Color
+            {
+                let values = readColor!{Channel}(source, blueFirst)
+                tile.coefficients[0][index] = values[0]
+                tile.coefficients[1][index] = values[1]
+                tile.coefficients[2][index] = values[2]
+            }
+            else
+            {
+                tile.coefficients[0][index] = cast(s64, source[grayIndex]) - Bias
+            }
+        }
+    }
+
+    let lowWidth  = width / 4
+    let lowHeight = height / 4
+    for component in colors
+    {
+        let values = tile.coefficients[component].storage()
+        let low    = tile.lowpass[component].storage()
+        prefilterRegion(values, width, height)
+        for y in lowHeight
+        {
+            for x in lowWidth
+            {
+                let target = values + (y * width + x) * 4
+                var samples: [16]s64
+                for blockRow in 4
+                {
+                    Memory.copy(samples.buffer + blockRow * 4, target + blockRow * width, 4 * #sizeof(s64))
+                }
+
+                let coefficients = forward4x4(&samples)
+                if filterLowpass
+                {
+                    low[y * lowWidth + x] = coefficients[0]
+                }
+
+                // Reuse the prefiltered pixel grid as the highpass coefficient grid.
+                for blockRow in 4
+                {
+                    Memory.copy(target + blockRow * width, coefficients.buffer + blockRow * 4, 4 * #sizeof(s64))
+                }
+            }
         }
 
-        lows.dc[component] = coefficients[][0]
+        if filterLowpass
+        {
+            prefilterRegion(low, lowWidth, lowHeight)
+        }
     }
+
+    return #move tile
+}
+
+private func(Color: bool) loadPrefilteredMacroblock(tile: const *PrefilteredTile, x, y: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, quantizer: const *WriteQuantizer)
+{
+    let width    = tile.width
+    let lowWidth = width / 4
+    for component in (Color ? 3 : 1)
+    {
+        let plane         = tile.coefficients[component].storage()
+        let low           = tile.lowpass[component].storage()
+        let filterLowpass = tile.lowpass[component].count != 0
+        for row in 4
+        {
+            for column in 4
+            {
+                let col          = x * 4 + column
+                let line         = y * 4 + row
+                let source       = plane + (line * width + col) * 4
+                let block        = row * 4 + column
+                let coefficients = &highs[][component][block]
+                for blockRow in 4
+                {
+                    Memory.copy(coefficients[].buffer + blockRow * 4, source + blockRow * width, 4 * #sizeof(s64))
+                }
+
+                lows.coefficients[component][block] = filterLowpass ? low[line * lowWidth + col] : coefficients[][0]
+                if quantizer.step > 1
+                {
+                    quantizeAcBlock(coefficients, quantizer)
+                }
+            }
+        }
+    }
+
+    finishWriteLowpass!{Color}(lows, quantizer)
 }
 
 private func subtractHighPrediction(highs: *[3][16][16]s64, prediction: HighPrediction, channels: u8)
@@ -332,7 +489,7 @@ private func subtractHighPrediction(highs: *[3][16][16]s64, prediction: HighPred
     }
 }
 
-private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *Image, tileId, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer)
+private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *Image, tileId, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer, overlap: u8)
 {
     output.put(0x100 | ((tileId & 31) << 3), 32)
     let plane = PlaneHeader{model: Color ? .Yuv444 : .Gray, channels: Color ? 3 : 1}
@@ -347,14 +504,27 @@ private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *I
     previous.resize(columns)
     masks.resize(columns)
     let edge = LowMacroblock{}
-    var diagonal: LowMacroblock
+    var diagonal:    LowMacroblock
+    var prefiltered: PrefilteredTile
+    if overlap
+    {
+        prefiltered = prepareOverlap!{Channel, Color}(image, leftEdge * 16, topEdge * 16, columns * 16, rows * 16, overlap, opacity)
+    }
+
     for y in rows
     {
         for x in columns
         {
             var block: LowMacroblock
             var highs: [3][16][16]s64
-            transformMacroblock!{Channel, Color}(image, (leftEdge + x) * 16, (topEdge + y) * 16, &block, &highs, opacity, quantizer)
+            if overlap
+            {
+                loadPrefilteredMacroblock!{Color}(&prefiltered, x, y, &block, &highs, quantizer)
+            }
+            else
+            {
+                transformMacroblock!{Channel, Color}(image, (leftEdge + x) * 16, (topEdge + y) * 16, &block, &highs, opacity, quantizer)
+            }
 
             let left   = x ? &previous[x - 1] : &edge
             let above  = y ? &previous[x] : &edge
@@ -402,6 +572,7 @@ private struct TileWriteWork
     packets:   [..]ConcatBuffer
     opacity:   bool
     quantizer: WriteQuantizer
+    overlap:   u8
 }
 
 private func(Channel, Color: bool) writeTileLane(work: const *TileWriteWork, lane, lanes: u32)
@@ -413,12 +584,12 @@ private func(Channel, Color: bool) writeTileLane(work: const *TileWriteWork, lan
     {
         let x      = index % tiles.across
         let y      = index / tiles.across
-        let left   = x * tiles.columns / tiles.across
-        let top    = y * tiles.rows / tiles.down
-        let right  = (x + 1) * tiles.columns / tiles.across
-        let bottom = (y + 1) * tiles.rows / tiles.down
+        let left   = tileCut(x, tiles.across, tiles.columns, tiles.commonSpan)
+        let top    = tileCut(y, tiles.down, tiles.rows, tiles.commonSpan)
+        let right  = tileCut(x + 1, tiles.across, tiles.columns, tiles.commonSpan)
+        let bottom = tileCut(y + 1, tiles.down, tiles.rows, tiles.commonSpan)
         var bits   = BitOutput{output: &work.packets[index]}
-        writeTile!{Channel, Color}(&bits, work.image, index, left, top, right - left, bottom - top, work.opacity, &work.quantizer)
+        writeTile!{Channel, Color}(&bits, work.image, index, left, top, right - left, bottom - top, work.opacity, &work.quantizer, work.overlap)
         bits.finish()
         index += lanes
     }
@@ -451,23 +622,23 @@ private func(Channel, Color: bool) writeTilePackets(work: const *TileWriteWork)
     writeTileLane!{Channel, Color}(work, 0, lanes)
 }
 
-private func(Channel, Color: bool) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, opacity: bool, quantizer: u8)
+private func(Channel, Color: bool) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, opacity: bool, options: EncodeOptions)
 {
     var bits         = BitOutput{output}
-    let quantization = makeQuantizer(quantizer)
-    writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), not Color, #sizeof(Channel) == 2, tiles, quantizer)
+    let quantization = makeQuantizer(options.quantizer)
+    writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), not Color, #sizeof(Channel) == 2, tiles, options)
     let count = tiles.across * tiles.down
     if count == 1
     {
         writeProfile(&bits)
-        writeTile!{Channel, Color}(&bits, image, 0, 0, 0, tiles.columns, tiles.rows, opacity, &quantization)
+        writeTile!{Channel, Color}(&bits, image, 0, 0, 0, tiles.columns, tiles.rows, opacity, &quantization, options.overlap)
         bits.finish()
         return
     }
 
     var packets: Array!{ConcatBuffer}
     packets.resize(count)
-    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization}
+    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization, options.overlap}
     writeTilePackets!{Channel, Color}(&work)
     bits.put(1, 16)     // Index table marker.
     var offset: u32
@@ -508,6 +679,11 @@ internal impl IImageEncoder for Encoder
             settings = cast(const *EncodeOptions, opt.buffer)[]
         }
 
+        if settings.overlap > 2
+        {
+            fail BadParameterError{"JPEG XR overlap must be between zero and two"}
+        }
+
         let format = img.pixelFormat
         let gray   = format == .Gray8 or format == .Gray16
         let alpha  = format == .RGBA8 or format == .BGRA8 or format == .RGBA16
@@ -519,7 +695,7 @@ internal impl IImageEncoder for Encoder
 
         let width  = cast(u32, img.width)
         let height = cast(u32, img.height)
-        let tiles  = tileLayout(width, height)
+        let tiles  = tileLayout(width, height, settings.overlap != 0)
         if not width or not height or cast(u64, tiles.columns) * tiles.rows > 524288
         {
             fail UnsupportedFormatError{"JPEG XR transform grid exceeds the pixel limit"}
@@ -546,32 +722,33 @@ internal impl IImageEncoder for Encoder
         {
             if gray
             {
-                writeImageStream!{u16, false}(buf, &img, tiles, false, settings.quantizer)
+                writeImageStream!{u16, false}(buf, &img, tiles, false, settings)
             }
             else
             {
-                writeImageStream!{u16, true}(buf, &img, tiles, false, settings.quantizer)
+                writeImageStream!{u16, true}(buf, &img, tiles, false, settings)
             }
         }
         else if gray
         {
-            writeImageStream!{u8, false}(buf, &img, tiles, false, settings.quantizer)
+            writeImageStream!{u8, false}(buf, &img, tiles, false, settings)
         }
         else
         {
-            writeImageStream!{u8, true}(buf, &img, tiles, false, settings.quantizer)
+            writeImageStream!{u8, true}(buf, &img, tiles, false, settings)
         }
 
         let alphaStart = buf.count()
         if alpha
         {
+            let opacitySettings = EncodeOptions{overlap: settings.overlap}
             if wide
             {
-                writeImageStream!{u16, false}(buf, &img, tiles, true, 0)
+                writeImageStream!{u16, false}(buf, &img, tiles, true, opacitySettings)
             }
             else
             {
-                writeImageStream!{u8, false}(buf, &img, tiles, true, 0)
+                writeImageStream!{u8, false}(buf, &img, tiles, true, opacitySettings)
             }
         }
 

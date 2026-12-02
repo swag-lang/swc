@@ -464,3 +464,46 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     discard catch Image.decode("missing-scales.fz", file.toSlice()) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
+#test
+{
+    const Primary: [5] string = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const TileRows  = 256_u64
+    const Width     = 1024_u64
+    const TileCount = 4_u64
+    var tile: Array!{u8}
+    tile.resize(TileRows * Width * 4)
+    var gzip:       Compress.Gzip
+    let packet    = expect gzip.compress(tile.toSlice(), .NoCompression)
+    let byteCount = Format.toString("PCOUNT  = %", packet.count)
+    let compressed: [20] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 4",
+        byteCount.toString(), "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = -32",
+        "ZNAXIS  = 2", "ZNAXIS1 = 1024", "ZNAXIS2 = 1024", "ZTILE1  = 1024", "ZTILE2  = 256",
+        "ZCMPTYPE= 'GZIP_1'", "ZQUANTIZ= 'NONE'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
+    var table: Array!{u8}
+    table.resize(TileCount * 8)
+    let descriptors = cast([*] u32, table.storage())
+    for index in TileCount
+    {
+        descriptors[index * 2] = Math.nativeToBigEndian(cast(u32, packet.count))
+    }
+
+    table.add(packet.toSlice())
+
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, compressed, table.toSlice())
+    let image = expect Image.decode("reused-tile.fz", file.toSlice())
+    Swag.require(image.pixelFormat == .GrayF32 and image.pixels.count == TileCount * tile.count)
+    for index in TileCount
+    {
+        let offset = index * tile.count
+        Swag.require(Slice.equals(image.pixels.toSlice()[offset until offset + tile.count], tile.toSlice()))
+    }
+
+    file[2 * 2880 + table.count - 8] ^= 1
+    var outcome: Swag.Error
+    discard catch Image.decode("bad-tile-crc.fz", file.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}

@@ -369,6 +369,83 @@ private func p256OrderInverse(value: P256Field)->P256Field
     return result
 }
 
+#[Swag.Inline]
+private func p256ShiftRightOne(value: P256Field, high: u64 = 0)->P256Field
+{
+    let x0 = value.limbs[0]
+    let x1 = value.limbs[1]
+    let x2 = value.limbs[2]
+    let x3 = value.limbs[3]
+    return P256Field{limbs: [(x0 >> 1) | (x1 << 63), (x1 >> 1) | (x2 << 63),
+                             (x2 >> 1) | (x3 << 63), (x3 >> 1) | (high << 63)]}
+}
+
+private func p256HalfOrderResidue(value: P256Field)->P256Field
+{
+    if not (value.limbs[0] & 1)
+    {
+        return p256ShiftRightOne(value)
+    }
+
+    var sum = value
+    var carry = 0_u64
+    for index in 4
+    {
+        let word = p256AddWord(value.limbs[index], P256Order[index], carry)
+        sum.limbs[index] = word.word
+        carry = word.carry
+    }
+
+    return p256ShiftRightOne(sum, carry)
+}
+
+// Binary inversion is used only for a public, nonzero signature scalar.
+// The branch decisions depend on that input. Signing uses p256OrderInverse.
+private func p256InvertPublicScalar(value: P256Field)->P256Field
+{
+    const One = P256Field{limbs: [1, 0, 0, 0]}
+    var left = value
+    var right = P256Field{limbs: P256Order}
+    var leftFactor = One
+    var rightFactor: P256Field
+    while true
+    {
+        while not (left.limbs[0] & 1)
+        {
+            left = p256ShiftRightOne(left)
+            leftFactor = p256HalfOrderResidue(leftFactor)
+        }
+
+        while not (right.limbs[0] & 1)
+        {
+            right = p256ShiftRightOne(right)
+            rightFactor = p256HalfOrderResidue(rightFactor)
+        }
+
+        if p256FieldEqual(left, One)
+        {
+            return leftFactor
+        }
+
+        if p256FieldEqual(right, One)
+        {
+            return rightFactor
+        }
+
+        // Two odd residuals have an even difference.
+        if p256LessThan(left, right.limbs)
+        {
+            right = p256ShiftRightOne(p256OrderSubtract(right, left))
+            rightFactor = p256HalfOrderResidue(p256OrderSubtract(rightFactor, leftFactor))
+        }
+        else
+        {
+            left = p256ShiftRightOne(p256OrderSubtract(left, right))
+            leftFactor = p256HalfOrderResidue(p256OrderSubtract(leftFactor, rightFactor))
+        }
+    }
+}
+
 private func p256OrderReduce(value: P256Field)->P256Field => p256Reduce(value, P256Order, 0)
 
 private func p256WriteInteger(value: P256Field, destination: [..] u8)
@@ -1146,9 +1223,7 @@ func p256EcdsaVerify(publicKey, message, signature: const [..] u8)->bool fail
     defer Crypto.secureClear(Swag.makeSlice(&z, 1))
     var rMontgomery = p256OrderToMontgomery(r)
     defer Crypto.secureClear(Swag.makeSlice(&rMontgomery, 1))
-    var sMontgomery = p256OrderToMontgomery(s)
-    defer Crypto.secureClear(Swag.makeSlice(&sMontgomery, 1))
-    var inverseS = p256OrderInverse(sMontgomery)
+    var inverseS = p256OrderToMontgomery(p256InvertPublicScalar(s))
     defer Crypto.secureClear(Swag.makeSlice(&inverseS, 1))
     var zMontgomery = p256OrderToMontgomery(z)
     defer Crypto.secureClear(Swag.makeSlice(&zMontgomery, 1))

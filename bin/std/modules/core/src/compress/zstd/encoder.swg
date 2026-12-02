@@ -349,3 +349,60 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     appendLittle(&result, contentChecksum(buffer), 4)
     return result
 }
+
+// Compresses `buffer` into an owned sequence of Zstandard frames with content checksums.
+//
+// Uses the runtime worker pool to compress independent 1 MiB chunks at `level`. The
+// frames appear in input order regardless of scheduling. Small buffers and calls under
+// custom allocators use a single frame, as in [[Core.Compress.Zstd.compress]].
+// [[Core.Compress.Zstd.decompress]] reads the complete sequence.
+public func compressParallel(buffer: const [..] u8, level = CompressionLevel.Fast)->Array!{u8}
+{
+    const ChunkBytes = 1024_u64 * 1024
+    const BatchSize  = 16_u64
+    if buffer.count <= ChunkBytes
+    {
+        return compress(buffer, level)
+    }
+
+    let allocator = Swag.getContext().allocator
+    let allocatorType: typeinfo = Swag.Allocator
+    if not allocator or Swag.kindOf(allocator) != allocatorType
+    {
+        return compress(buffer, level)
+    }
+
+    var result: #returntype
+    let chunkCount = (buffer.count - 1) / ChunkBytes + 1
+    var first      = 0_u64
+    while first < chunkCount
+    {
+        var frames: [BatchSize] Array!{u8}
+        let count = Math.min(BatchSize, chunkCount - first)
+        parallel for |&frames, buffer, first, level, allocator| index in count
+        {
+            let start = (first + index) * ChunkBytes
+            let size  = Math.min(ChunkBytes, buffer.count - start)
+            Memory.withAllocator(allocator)
+            {
+                frames[index] = #move compress(buffer[start until start + size], level)
+            }
+        }
+
+        var size = result.count
+        for index in count
+        {
+            size += frames[index].count
+        }
+
+        result.grow(size)
+        for index in count
+        {
+            result.add(frames[index].toSlice())
+        }
+
+        first += count
+    }
+
+    return result
+}

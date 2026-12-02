@@ -4267,7 +4267,7 @@ private impl RenderCpu
         let srcY      = blend ? 0 : cast(s32, params.texturePixelBounds.y)
         let srcRight  = blend ? source.width : cast(s32, params.texturePixelBounds.z) + 1
         let srcBottom = blend ? source.height : cast(s32, params.texturePixelBounds.w) + 1
-        let sourceBytes = gray ? 1 : (rgb ? 3 : 4)
+        let sourceBytes: u64 = gray ? 1 : (rgb ? 3 : 4)
         let width     = dstRight - dstX
         let height    = dstBottom - dstY
         let sourceWidth  = srcRight - srcX
@@ -4305,7 +4305,7 @@ private impl RenderCpu
         {
             let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * cast(f32, sourceHeight) / cast(f32, height)), srcY, srcBottom - 1) : srcY + y - dstY
             let sourceX = scaledCopy ? 0 : srcX + left - dstX
-            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * cast(u64, sourceBytes)
+            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
             if copy
@@ -4390,7 +4390,7 @@ private impl RenderCpu
                 {
                     for column in right - left
                     {
-                        let sourcePixel = sourceRow + column * sourceBytes
+                        let sourcePixel = sourceRow + cast(u64, column) * sourceBytes
                         let targetPixel = targetRow + column * 4
                         if gray
                         {

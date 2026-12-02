@@ -456,6 +456,47 @@ public func parseF64Invariant(str: string)->{ value: f64, eat: u32, ovf: bool } 
     return try StrConv.Atod.parse(str, numberFormat)
 }
 
+// Matches the ASCII spelling in a bounded span. Text conversions also accept 0/1 and
+// the capitalized forms. The JSON scanner can ask for null while skipping an untyped value.
+#[Swag.Inline]
+internal func booleanLiteralWidth(start, end: const [*] u8, includeNull = false, legacy = false)->u64
+{
+    let available = end - start
+    if legacy and available and (start[] == '0' or start[] == '1')
+    {
+        return 1
+    }
+
+    if available < 4
+    {
+        return 0
+    }
+
+    var word: u32
+    Memory.copy(&word, start, #sizeof(word))
+    word = Math.nativeToLittleEndian(word)
+    if word == 0x6575_7274 or
+       (includeNull and word == 0x6C6C_756E) or
+       (legacy and (word == 0x4555_5254 or word == 0x6575_7254))
+    {
+        return 4
+    }
+
+    if available < 5
+    {
+        return 0
+    }
+
+    let last = start[4]
+    if (word == 0x736C_6166 and last == 'e') or
+       (legacy and ((word == 0x736C_6146 and last == 'e') or (word == 0x534C_4146 and last == 'E')))
+    {
+        return 5
+    }
+
+    return 0
+}
+
 // Parses the boolean word at the start of `str`.
 //
 // Accepts `1`, `true`, `TRUE` and `True` for true, and `0`, `false`, `FALSE` and `False` for
@@ -463,18 +504,32 @@ public func parseF64Invariant(str: string)->{ value: f64, eat: u32, ovf: bool } 
 // [[Core.Errors.SyntaxError]] for any other word.
 func parseBool(str: string)->{ value: bool, eat: u32 } fail
 {
-    var result: #returntype
-
-    let word = Tokenize.alphanumericPrefix(str)
-    switch word
+    if not str.count
     {
-    case "1", "true", "TRUE", "True":    result.value = true
-    case "0", "false", "FALSE", "False": result.value = false
-    default: fail SyntaxError{}
+        fail SyntaxError{}
     }
 
-    result.eat = cast(u32, word.count)
-    return result
+    let start = str.buffer
+    let end   = start + str.count
+    let width = booleanLiteralWidth(start, end, legacy: true)
+    if not width
+    {
+        fail SyntaxError{}
+    }
+
+    let suffix = start + width
+    if suffix != end
+    {
+        let first     = suffix[]
+        let character = Latin1.isAscii(first) ? cast(rune, first) :
+                        Utf8.decodeRune(Swag.makeSlice(suffix, cast(u64, end - suffix))).c
+        if Unicode.isLatin1(character) and Latin1.isLetterOrDigit(cast(u8, character))
+        {
+            fail SyntaxError{}
+        }
+    }
+
+    return {value: width == 4 or (width == 1 and start[] == '1'), eat: cast(u32, width)}
 }
 
 // Decodes the rune at the start of `str` and returns it with the number of bytes it occupies.

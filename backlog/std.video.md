@@ -339,8 +339,8 @@ ms with a maximum per-sample difference of one level.
   Swag and FFmpeg 9.1 medians of 30.88 and 18.25 ms CPU on a 4K pattern,
   69.88 and 24.39 ms on the camera clip upscaled to 4K, and 62.55 and 28.97 ms
   on a native-size fractal. All three are six-slice High and their 132 pictures
-  match. An experimental concurrent CABAC path with reused slice buffers
-  retains exact output across 582 pictures on four physical workers. Its
+  match. A separate concurrent CABAC prototype built with `236d93b96d`
+  reuses slice buffers and remains exact across 582 pictures on four workers. Its
   paired elapsed time drops 33.24% on the 4K pattern versus +3.16% for a
   same-binary control. Deltas are −0.62% versus −5.19% on the camera and
   −4.85% versus −1.88% on the fractal. The experiment stays outside production.
@@ -681,6 +681,13 @@ ms with a maximum per-sample difference of one level.
   The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
   3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
   pictures retain their Swag MP4 bytes and three plane hashes.
+- Landed: the QP-0 chroma exactness check uses the packed inverse 4x4 transform
+  when the coefficients bound both passes to signed 16-bit lanes. Larger
+  coefficients keep the wide check. Seven single-worker brackets reduce paired
+  CPU time by 11.55% on 1080p camera, 12.15% on the 4K pattern, and 5.29% on
+  the camera clip upscaled to 4K. Same-binary controls vary by +5.60%, −4.63%,
+  and +3.54% respectively. All 552 regression packets and reconstructed
+  pictures remain exact, and the 66 focused native Release tests pass.
 - Evidence: a follow-up lossless comparison with Release compiler `e5e32c3bae` uses
   seven paired runs on one worker, four slices, and identical NV12 inputs. Swag
   and x264 veryfast preserve every 4:2:0 sample. On twelve 1080p camera pictures,

@@ -31,7 +31,7 @@ private impl Crc32
                     return ~foldDirect(cur, current, length)
                 }
 
-                if length < 768
+                if length < 1024
                 {
                     if length >= 384 and Swag.hasCpuFeature(.WideCarrylessMultiply)
                     {

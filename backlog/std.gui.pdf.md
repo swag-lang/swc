@@ -655,7 +655,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   700-placement page saves in about 1.5 instead of 47.25 ms of CPU time. Six
   distinct codestreams and shared resource names reduce the output from 464,995
   to 20,199 bytes. The source and rewritten PDFium rasters match at three scales.
-  The alpha and graphics-mask fallbacks retain their generated PDFs byte for byte.
+  Constant alpha and blend modes can retain the same stencils through ExtGState.
+  The 700-placement transparency control takes 1.43 instead of 32.67 ms to save
+  and falls from 318,577 to 20,894 bytes. Its six Flate streams and the PDFium
+  source raster at three scales match. Graphical soft masks keep their rendered coverage.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -1023,6 +1026,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   21.48 instead of 33.34 ms at 1200 px and 82.28 instead of 128.21 ms at
   2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
   the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
+- Advanced blending batches four samples on the opaque BGRA CPU surface.
+  Solid spans with identical covered backdrops share the scalar result. Other
+  spans keep scalar quantization for channels near integer boundaries. At
+  2400 px, the blend chart takes 206.46 instead of 285.80 ms and the knockout
+  page takes 18.46 instead of 44.48 ms. PDFium takes 241.91 and 34.71 ms.
+  All 220 supported Swag bitmaps and item counts match at 1200 and 2400 px.
 - The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
   pages render in both engines. The vertical-text fixture now draws two runs and
   extracts `Hello World!`. At 1200 px, render dominates the total times of the

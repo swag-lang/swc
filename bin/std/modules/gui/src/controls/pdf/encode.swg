@@ -741,8 +741,8 @@ private var g_UnencodedImageSource: EncodedImageStream
 private func imageWriteSource(item: const *Item)->const *EncodedImageStream
 {
     let encoded = item.image.encoded()
-    // A group can still attenuate an image after it was decoded.
-    if encoded.stencilTint and (item.fillColor.a != 255 or item.hasMask or item.blend != .Alpha)
+    // A rasterized graphics mask must stay in the image samples.
+    if encoded.stencilTint and item.hasMask
     {
         return &g_UnencodedImageSource
     }

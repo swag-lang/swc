@@ -442,6 +442,36 @@ public impl Xml
         .stream.advance(cast(u64, next - start))
     }
 
+    private mtd readBooleanSequence(values: *Array!{bool}, length: u64) fail
+    {
+        let origin = .stream.position()
+        let start  = .stream.remainingBytes().buffer
+        let end    = start + length
+        var next   = skipAsciiBlanks(start, end)
+        while next < end
+        {
+            let width = StrConv.booleanLiteralWidth(next, end, legacy: true)
+
+            let suffix = next + width
+            if width and (suffix == end or isAsciiBlank(suffix[]))
+            {
+                values.add(width == 4 or (width == 1 and next[] == '1'))
+                next = suffix
+            }
+            else
+            {
+                // The scalar parser retains the legacy spellings and exact malformed-token errors.
+                .stream.setPosition(origin + cast(u64, next - start))
+                values.add(try .readNative!{bool}())
+                next = start + (.stream.position() - origin)
+            }
+
+            next = skipAsciiBlanks(next, end)
+        }
+
+        .stream.setPosition(origin + length)
+    }
+
     private mtd(NT) readFloatingSequence(values: *Array!{NT}, length: u64) fail
     {
         let origin = .stream.position()
@@ -558,7 +588,11 @@ public impl Xml
         var values: Array!{NT}
         values.allocator = destination.allocator
         values.reserve(Math.min(destination.count, offset / 2 + 1))
-        #static if Reflection.isFloat(NT)
+        #static if NT == bool
+        {
+            try .readBooleanSequence(&values, offset)
+        }
+        else if Reflection.isFloat(NT)
         {
             try .readFloatingSequence(&values, offset)
         }

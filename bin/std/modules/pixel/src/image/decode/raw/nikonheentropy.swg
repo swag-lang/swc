@@ -102,9 +102,60 @@ private struct NikonHePrecinct
     row:      u32
 }
 
+private func readNikonHeNibbles(codes: *NikonHeBits, groups: [*] u8, count: u32) fail
+{
+    using Math.Simd
+
+    let size  = cast(u64, count) * 4
+    let start = codes.position
+    if size > codes.source.count * 8 - start
+    {
+        fail InvalidFormatError{"Nikon HE code group sub-packet is truncated"}
+    }
+
+    var source = codes.source.buffer + (start >> 3)
+    // A previous band can consume a high nibble in the first source byte.
+    var written: u32
+    if count and start & 4
+    {
+        groups[0] = source[0] & 15
+        source += 1
+        written = 1
+    }
+    let mask = splat(15_u8)
+    while count - written >= 16
+    {
+        let word   = cast(const *u64, source)[]
+        let bytes  = cast #bit(U8x16, cast(U64x2, [word, 0_u64]))
+        let high   = cast #bit(U8x16, cast #bit(U16x8, bytes) >> 4) & mask
+        store(groups + written, interleaveLow(high, bytes & mask))
+        source += 8
+        written   += 16
+    }
+    while count - written >= 2
+    {
+        let packed = source[0]
+        groups[written]     = packed >> 4
+        groups[written + 1] = packed & 15
+        source += 1
+        written   += 2
+    }
+    if written < count
+    {
+        groups[written] = source[0] >> 4
+    }
+    codes.position += size
+}
+
 private func readNikonHeGroups(flags, codes: *NikonHeBits, groups: [*] u8, count: u32, mode: u8,
                               level, aboveLevel: s32, hasAbove, raw: bool, layout: const *NikonHeLayout) fail
 {
+    if raw and count >= 32 and layout.rawBits == 4 and layout.maxGroup >= 15
+    {
+        try readNikonHeNibbles(codes, groups, count)
+        return
+    }
+
     let vertical = hasAbove and (mode & 1) != 0
     let significance = (mode & 2) != 0
     let floor = Math.max(level, aboveLevel)

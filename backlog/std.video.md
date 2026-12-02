@@ -661,6 +661,13 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   before and 1.756 ms after the copy path, with a median paired gain of 22.34%.
   In the same runs, FFmpeg 9.1 measures 0.822 ms with a borrowed AVFrame and 0.844 ms
   when copying the visible planes into a reused packed buffer.
+  SIMD six-tap interpolation for 4-, 8- and 16-wide blocks matches FFmpeg 9.1 on
+  the same stream and a second 180-picture 720p stream that rotates the generated source
+  with bilinear subpixel displacement. On one core after the range-decoder change in
+  `1631bb87be`, seven interleaved runs measure 1.821 to 1.180 ms of CPU time per
+  picture on the first clip and 3.214 to 1.577 ms on the rotating clip. Paired gains
+  are 36.02% and 55.84%. FFmpeg 9.1 with packed output takes 0.852 and
+  0.995 ms.
 - Next: keep invisible reference pictures in the VP8 decode order without adding them to the
   presentation timeline. Extend the decoder to the other VP8 versions and their interpolation
   and loop-filter rules.

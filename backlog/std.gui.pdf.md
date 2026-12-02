@@ -699,6 +699,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The dense curves page has 5.14 million intervals at 2400 px, and only 4.6 percent of
   nonempty subrows have more than four. The page takes 936 instead of 972 ms in the same
   paired series, and 130 corpus rasters match their previous checksums at 1200 px.
+- Recording a complete square- or round-capped dash as one contour leaves fewer short
+  overlaps for the CPU scan converter. The dense curves page takes 417 instead of 470 ms
+  at 1200 px and 844 instead of 936 ms at 2400 px. PDFium takes 238 and 468 ms in the
+  same comparisons. At 1200 px, 129 of 130 rasters are identical, and the dense curves
+  page differs by one level on 37 pixels. At 2400 px, the curves page differs by one
+  level on 89 pixels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

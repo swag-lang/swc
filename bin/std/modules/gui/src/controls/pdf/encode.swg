@@ -766,11 +766,12 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     let swapRedBlue = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
     let hasAlpha    = image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8 or image.pixelFormat == .GrayAlpha8
 
+    let pixelCount = width * height
     result.isGray = true
     var bilevel     = true
     var transparent = false
     var pixel       = source
-    for width * height
+    for pixelCount
     {
         let gray = pixel[grayChannel]
         if not nativeGray and (pixel[0] != gray or pixel[2] != gray)
@@ -812,10 +813,17 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     let components = result.isGray ? 1_u64 : 3_u64
     let rowBytes   = packBits ? (width + 7) / 8 : width * components
     result.bitsPerComponent = packBits ? 1 : 8
-    result.samples.resize(rowBytes * height)
-    if transparent
+    let sampleCount = rowBytes * height
+    let alphaCount  = transparent ? pixelCount : 0_u64
+    result.samples.reserve(sampleCount)
+    if packBits
     {
-        result.alpha.resize(width * height)
+        Memory.clear(result.samples.storage(), sampleCount)
+    }
+
+    if alphaCount
+    {
+        result.alpha.reserve(alphaCount)
     }
 
     for y in height
@@ -848,6 +856,12 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
         {
             Memory.copy(out, row, rowBytes)
         }
+        else if image.pixelFormat == .BGR8
+        {
+            let input  = Swag.makeSlice(row, rowBytes)
+            let output = Swag.makeSlice(out, rowBytes)
+            Swag.require(Pixel.PackedPixel.swapRedBlue24Row(input, output))
+        }
         else
         {
             for x in width
@@ -870,6 +884,8 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
         }
     }
 
+    result.samples.count = sampleCount
+    result.alpha.count   = alphaCount
     return result
 }
 
@@ -995,18 +1011,20 @@ private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, 
     let up       = bits == 8 and allowUp and (try preferUpPredictor(zlib, samples, width, components, sub))
     if up or sub
     {
-        residuals.resize(samples.count + samples.count / rowBytes)
+        let count = samples.count + samples.count / rowBytes
+        residuals.reserve(count)
+        let output = Swag.makeSlice(residuals.storage(), count)
         if up
         {
-            Swag.require(Pixel.Png.filterUpPredictorRows(samples, residuals.toSlice(), rowBytes))
+            Swag.require(Pixel.Png.filterUpPredictorRows(samples, output, rowBytes))
         }
         else
         {
-            Swag.require(Pixel.Png.filterSubPredictorRows(samples, residuals.toSlice(), rowBytes, components))
+            Swag.require(Pixel.Png.filterSubPredictorRows(samples, output, rowBytes, components))
         }
 
         result.predicted = true
-        input = residuals.toSlice()
+        input = output
     }
 
     // Prediction lowers entropy enough for a short greedy match search to save space.

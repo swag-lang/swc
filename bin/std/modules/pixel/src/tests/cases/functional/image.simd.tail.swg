@@ -233,7 +233,8 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
 
             if bytesPerPixel == 3
             {
-                PackedPixel.swapRedBlue24Row(source.storage() + 1, actual.storage() + 3, pixelCount)
+                let bytes = pixelCount * bytesPerPixel
+                Swag.require(PackedPixel.swapRedBlue24Row(source[1 until 1 + bytes], actual[3 until 3 + bytes]))
             }
             else
             {
@@ -246,6 +247,10 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
             }
         }
     }
+
+    var overlapping: [6] u8 = [1, 2, 3, 4, 5, 6]
+    Swag.require(not PackedPixel.swapRedBlue24Row(overlapping[0 until 3], overlapping[1 until 4]))
+    Swag.require(Slice.equals(overlapping, [1_u8, 2, 3, 4, 5, 6]))
 }
 
 #test

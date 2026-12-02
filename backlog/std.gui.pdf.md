@@ -441,6 +441,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   two keyed RGB fixtures save in 0.74 to 0.75 ms, down from 358 to 423 ms, with identical
   PDFium rasters at scales 1 and 0.44. Distinct transform, decode and interpolation
   settings keep separate image objects.
+- Packed BGR rows use the Pixel channel shuffle and fully written sample buffers start
+  uninitialized. The large photo takes 313 instead of 343 ms of encode CPU time. The
+  progressive RGB control takes 108 instead of 115 ms to save. Twelve PDFs keep the same bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

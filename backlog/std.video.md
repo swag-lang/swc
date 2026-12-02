@@ -632,16 +632,16 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   stays bounded, audio timestamps remain aligned, and `.webm` is advertised by the reader.
 - Related: std.video.010, std.video.011
 
-### std.video.038 — Extend Annex B video decoding to open groups and parameter changes
+### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
-  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS, SPS and PPS
-  in closed IDR groups. Both reorder by picture order, seek from IDRs, and use the
-  SPS VUI rate or 25 frames per second. The AVC and HEVC reference fixtures cover
-  reordered B pictures, multiple slices and streams without nominal timing. The
-  HEVC reader rejects a valid open-GOP CRA fixture before playback begins.
-- Next: support CRA and BLA in raw HEVC. Index the leading RADL and RASL pictures
-  consistently across playback and seeking. Extend indexing across parameter changes
-  and codec picture-order resets without losing seek setup.
-- Done when: open groups and configuration changes decode and seek against reference
-  planes, with stable display numbering and bounded handling of incomplete access units.
+  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS, SPS and PPS.
+  Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
+  IDR and CRA access points and preserves RADL and internal RASL in the display
+  index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
+  cover 72 pictures through a POC wrap, three CRA entry points and an IDR with RADL.
+- Next: add BLA and handle an HEVC CRA after an explicit end-of-sequence marker.
+  Extend indexing across parameter changes and AVC picture-order resets without
+  losing seek setup.
+- Done when: these access points and configuration changes preserve stable
+  display numbering and decode and seek against bounded reference fixtures.

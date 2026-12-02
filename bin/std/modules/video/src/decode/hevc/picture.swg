@@ -255,21 +255,6 @@ impl Decoder
         .finishedFrame = try .finishPicture()
         try .activate(sps, pps)
 
-        // A random access point after a break in the stream drops the pictures that would have
-        // predicted from what came before it, clause 8.1.3.
-        .noRaslOutput = isIdrNal(nalType) or nalType == NalCraNut or .firstPicture
-
-        // A random access point that begins a stream, one reached after a break, and one that
-        // states the link is broken all leave nothing for their skipped leading pictures to
-        // predict from: those are decoded from references that were never there and are not shown,
-        // clause 8.1.3. They precede the point in output order, so keeping them would put wrong
-        // pictures before the first real one. A clean random access point met in the middle of a
-        // stream is not in that position: what its leading pictures predict from is right there.
-        if isIrapNal(nalType)
-        {
-            .raslSuppressed = isIdrNal(nalType) or isBlaNal(nalType) or .firstPicture
-        }
-
         .updatePictureOrder(nalType, header.temporalId, header.pocLsb, sps)
 
         let frame = .acquireFrame()

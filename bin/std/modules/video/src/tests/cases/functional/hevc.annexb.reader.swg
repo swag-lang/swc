@@ -91,13 +91,122 @@ func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: const
     }
 }
 
+const DigestSize = 32_u64
+
+func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8, index: u64)
+{
+    Swag.require(picture.width == Width and picture.height == Height)
+    Swag.require(picture.luma.count == Luma and
+                 picture.chromaB.count == Chroma and
+                 picture.chromaR.count == Chroma)
+    Swag.require(index < digests.count / DigestSize)
+
+    var hash: Hash.Sha256
+    hash.reset()
+    hash.update(picture.luma.toSlice())
+    hash.update(picture.chromaB.toSlice())
+    hash.update(picture.chromaR.toSlice())
+    let actual = hash.finalize()
+    let offset = index * DigestSize
+    for word in 8_u64
+    {
+        let at       = offset + word * 4
+        let expected = (cast(u32, digests[at]) << 24) |
+                       (cast(u32, digests[at + 1]) << 16) |
+                       (cast(u32, digests[at + 2]) << 8) |
+                       cast(u32, digests[at + 3])
+        Swag.require(actual[word] == expected)
+    }
+}
+
+// The internal CRAs retain their RASLs, including the groups on both sides of the POC wrap.
 #test
 {
-    let openGop = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("open.hevc", openGop.toSlice()) as rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream requires closed IDR groups")
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    Swag.require(reader.frameCount() == 72 and reader.frameRate() == expect FrameRate.create(24, 1))
+    Swag.require(reader.syncFrameAt(1) == 6 and reader.syncFrameAt(63) == 66 and reader.syncFrameAt(70) == 72)
+    Swag.require(hashes.count == reader.frameCount() * DigestSize)
+
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+}
+
+// A CRA is its own seek anchor. An earlier-displayed RASL needs the preceding anchor.
+#test
+{
+    let bytes                   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes                  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var source                  = ByteSource.openMemory(bytes.toSlice())
+    var reader:  Hevc.AnnexBReader
+    let decoder: IDecoder       = &reader
+    let planar:  IPlanarDecoder = &reader
+    discard expect decoder.open(&source)
+
+    expect decoder.seekFrame(&source, 66)
+    Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[66])
+
+    var picture: PlanarFrame
+    for index in [66_u64, 67, 69, 71, 65, 66, 67, 68, 64, 6, 4, 0]
+    {
+        expect decoder.seekFrame(&source, index)
+        if index == 65
+        {
+            Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[60])
+        }
+
+        expect planar.decodeFramePlanes(&source, &picture)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+}
+
+// FFmpeg's standalone decode of each CRA cut equals the uninterrupted reference
+// starting at that CRA's display rank. The two leading RASLs of the cut never get ranks.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    for cut in [{offset: 1636_u64, rank: 6_u64},
+                {offset: 15894_u64, rank: 42_u64},
+                {offset: 25311_u64, rank: 66_u64}]
+    {
+        var reader = expect Reader.openMemory("cut.hevc", bytes.toSlice()[cut.offset to])
+        Swag.require(reader.frameCount() == 72 - cut.rank and reader.syncFrameAt(0) == 0)
+        var picture: PlanarFrame
+        for index in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), cut.rank + index)
+        }
+    }
+}
+
+// Leading RADLs can be decoded from the IDR itself and therefore keep their places
+// before it in display order, even when the stream opens at that IDR.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    var full   = expect Reader.openMemory("radl.h265", bytes.toSlice())
+    Swag.require(full.frameCount() == 14 and full.syncFrameAt(4) == 6)
+    var picture: PlanarFrame
+    for index in [0_u64, 4, 5, 6, 8, 12, 11, 10, 3]
+    {
+        expect full.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+
+    var cut = expect Reader.openMemory("radl-cut.h265", bytes.toSlice()[1633 to])
+    Swag.require(cut.frameCount() == 10 and cut.syncFrameAt(0) == 2)
+    for index in cut.frameCount()
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), 4 + index)
+    }
 }
 
 #test

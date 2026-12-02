@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
-//! Supported: Progressive Main and Main 10 pictures, stable parameter sets, multiple slices, picture reordering, and IDR seeks.
-//! Not supported: Open groups of pictures, picture output suppression, and parameter-set changes.
+//! Supported: Progressive Main and Main 10 pictures, stable parameter sets, multiple slices, IDR and CRA seeks, and leading pictures.
+//! Not supported: BLA pictures, explicit picture output suppression, and parameter-set changes.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
 #global namespace Hevc
@@ -23,6 +23,9 @@ private struct AnnexIndex
     start:         u64
     group:         s64
     order:         s64
+    pictures:      u64
+    irapPoc:       s32
+    irapType:      u32
     nalType:       u32
     temporalId:    u32
     hasPicture:    bool
@@ -131,18 +134,16 @@ impl AnnexIndex
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
     {
-        let idr = isIdrNal(kind)
-
-        // TSA and STSA pictures stay within the group. RADL, RASL, CRA and BLA may
-        // lead or cross its IDR display boundary, which this fixed index avoids.
-        if kind > 5 and not idr
+        let idr  = isIdrNal(kind)
+        let irap = idr or kind == NalCraNut
+        if kind > NalRaslR and not irap
         {
-            fail UnsupportedFormatError{"H.265 Annex B stream requires closed IDR groups"}
+            fail UnsupportedFormatError{"H.265 Annex B stream carries an unsupported coded picture type"}
         }
 
-        if idr and temporal
+        if irap and temporal
         {
-            fail InvalidFormatError{"H.265 Annex B IDR has a nonzero temporal ID"}
+            fail InvalidFormatError{"H.265 Annex B random access point has a nonzero temporal ID"}
         }
 
         if not .videoSet.count or not .sequence.count or not .pictureSet.count
@@ -157,7 +158,7 @@ impl AnnexIndex
         var reader: BitReader
         reader.init(.probe.rbsp.toSlice())
         let first   = reader.bit() != 0
-        let noPrior = idr and reader.bit() != 0
+        let noPrior = irap and reader.bit() != 0
         let ppsId   = reader.ue()
         if reader.overran or ppsId >= 64 or not .probe.pps[ppsId].valid
         {
@@ -179,12 +180,17 @@ impl AnnexIndex
             try .finishPicture(unit.start)
         }
 
-        if (not .frames.count or .endedSequence) and not idr
+        if not .pictures and not irap
         {
-            fail UnsupportedFormatError{"H.265 Annex B sequence must start with an IDR picture"}
+            fail UnsupportedFormatError{"H.265 Annex B stream needs an initial IDR or CRA picture"}
         }
 
-        if .frames.count and noPrior
+        if .endedSequence and not idr
+        {
+            fail UnsupportedFormatError{"H.265 Annex B sequence after an end marker needs an IDR picture"}
+        }
+
+        if .pictures and idr and noPrior
         {
             fail UnsupportedFormatError{"H.265 Annex B IDR suppresses earlier pictures"}
         }
@@ -197,12 +203,7 @@ impl AnnexIndex
             fail InvalidFormatError{"H.265 Annex B slice header is truncated"}
         }
 
-        if not fields.output
-        {
-            fail UnsupportedFormatError{"H.265 Annex B stream suppresses a picture"}
-        }
-
-        if not .frames.count
+        if not .pictures
         {
             if sps.vpsId != cast(u32, (.videoSet[2] >> 4))
             {
@@ -217,19 +218,21 @@ impl AnnexIndex
             .rate = try nominalFrameRate(sps)
         }
 
-        if idr and .frames.count
+        if idr and .pictures
         {
             .group += 1
         }
 
         .probe.updatePictureOrder(kind, temporal, fields.pocLsb, sps)
-        if not idr and .probe.pocValue <= 0
+        .probe.firstPicture = false
+        try .validatePictureOrder(kind, irap)
+        if not fields.output and not (isRaslNal(kind) and .probe.raslSuppressed)
         {
-            fail InvalidFormatError{"H.265 Annex B trailing picture has a nonpositive order count"}
+            fail UnsupportedFormatError{"H.265 Annex B stream suppresses a picture"}
         }
 
-        // IDRs restart POC at zero. The group prefix leaves the entire signed
-        // POC range so decode order and display order can differ within a group.
+        // An IDR starts a new POC range, including any negative POC of its RADL
+        // pictures. An internal CRA keeps the same range as its preceding pictures.
         .order         = .group * (1_s64 << 32) + cast(s64, .probe.pocValue)
         .nalType       = kind
         .temporalId    = temporal
@@ -237,15 +240,47 @@ impl AnnexIndex
         .endedSequence = false
     }
 
+    private mtd validatePictureOrder(kind: u32, irap: bool) fail
+    {
+        let poc = .probe.pocValue
+        if irap
+        {
+            .irapType = kind
+            .irapPoc  = poc
+        }
+        else if isLeadingNal(kind)
+        {
+            let permitted = isRaslNal(kind) ? .irapType == NalCraNut : .irapType != NalIdrNLp
+            if not permitted or poc >= .irapPoc
+            {
+                fail InvalidFormatError{"H.265 Annex B leading picture is outside its random access group"}
+            }
+        }
+        else
+        {
+            if poc <= .irapPoc
+            {
+                fail InvalidFormatError{"H.265 Annex B trailing picture precedes its random access point"}
+            }
+        }
+    }
+
     private mtd finishPicture(end: u64) fail
     {
         let size = end - .start
-        if size > MaxAnnexAccessUnit or .frames.count == MaxAnnexFrames
+        if size > MaxAnnexAccessUnit or .pictures == MaxAnnexFrames
         {
             fail UnsupportedFormatError{"H.265 Annex B index exceeds the decoder limits"}
         }
 
-        .frames.add({.start, size, .order, isIdrNal(.nalType)})
+        let rasl = isRaslNal(.nalType)
+        if not (rasl and .probe.raslSuppressed)
+        {
+            .frames.add({offset: .start, size: size, presentationTime: .order,
+                         isSync: isIrapNal(.nalType), needsBeforeSync: rasl})
+        }
+
+        .pictures   += 1
         .start      = end
         .hasPicture = false
     }

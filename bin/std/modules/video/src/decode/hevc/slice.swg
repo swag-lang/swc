@@ -21,6 +21,8 @@ func deriveChromaOffset(deltaOffset, weight: s32, denominator: u32)->s32
 
 // Network abstraction layer unit types, Table 7-1. Only the ones this decoder acts on are named.
 const NalTrailN            = 0_u32
+const NalRadlN             = 6_u32
+const NalRaslN             = 8_u32
 const NalRaslR             = 9_u32
 const NalBlaWLp            = 16_u32
 const NalIdrWRadl          = 19_u32
@@ -54,8 +56,11 @@ func isIrapNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalRes
 // Reports whether a unit type starts an instantaneous decoding refresh picture.
 func isIdrNal(nalType: u32)->bool => nalType == NalIdrWRadl or nalType == NalIdrNLp
 
-// Reports whether a unit type carries a picture that is skipped after a random access point.
-func isRaslNal(nalType: u32)->bool => nalType == 8 or nalType == NalRaslR
+// Reports whether a unit type carries a leading picture, which precedes its random access point in display order.
+func isLeadingNal(nalType: u32)->bool => nalType >= NalRadlN and nalType <= NalRaslR
+
+// Reports whether a leading picture may need references from before its random access point.
+func isRaslNal(nalType: u32)->bool => nalType == NalRaslN or nalType == NalRaslR
 
 // Reports whether a unit type starts a broken link access picture.
 //

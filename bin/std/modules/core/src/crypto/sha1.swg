@@ -127,19 +127,28 @@ impl Sha1
 
     mtd transformPortable(buf: const [*] u8)
     {
-        var w: [80] u32
+        using Math
 
+        var w: [80] u32
+        let words = w.buffer
         let input = cast(const [*] u32, buf)
-        for index in 16
+        for group in 4
         {
-            w[index] = Math.bigEndianToNative(input[index])
+            let index = group * 4
+            Simd.store(words + index, Math.bigEndianToNative(Simd.load(input + index)))
         }
 
-        var i = 16_u32
-        while i < 80
+        let zero = Simd.splat(0_u32)
+        for group in 16
         {
-            w[i] = Swag.rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
-            i    += 1
+            let index = 16 + group * 4
+            let previous = Simd.align(Simd.load(words + index - 4), zero, 4)
+            let older = Simd.load(words + index - 8) ^ Simd.load(words + index - 14) ^ Simd.load(words + index - 16)
+            let first = Swag.rol(previous ^ older, 1_u8)
+
+            // The fourth lane also depends on the newly computed first lane.
+            let correction = Simd.align(zero, Swag.rol(first, 1_u8), 4)
+            Simd.store(words + index, first ^ correction)
         }
 
         var a = .state[0]
@@ -148,38 +157,65 @@ impl Sha1
         var d = .state[3]
         var e = .state[4]
 
-        i = 0
-        while i < 80
+        #[Swag.Inline]
+        func(Phase: u64) roundValue(a, b, c, d, e, word: u32)->u32
         {
-            var f, k: u32
-            if i < 20
+            const Constants = [0x5A827999_u32, 0x6ED9EBA1_u32, 0x8F1BBCDC_u32, 0xCA62C1D6_u32]
+            var mixed: u32
+            #static if Phase == 0
             {
-                f = f1(b, c, d)
-                k = 0x5A827999
+                mixed = Sha1.f1(b, c, d)
             }
-            else if i < 40
+            else if Phase == 1
             {
-                f = f2(b, c, d)
-                k = 0x6ED9EBA1
+                mixed = Sha1.f2(b, c, d)
             }
-            else if i < 60
+            else if Phase == 2
             {
-                f = f3(b, c, d)
-                k = 0x8F1BBCDC
+                mixed = Sha1.f3(b, c, d)
             }
             else
             {
-                f = f4(b, c, d)
-                k = 0xCA62C1D6
+                mixed = Sha1.f4(b, c, d)
             }
 
-            let temp = Swag.rol(a, 5) + f + e + k + w[i]
-            e = d
-            d = c
-            c = Swag.rol(b, 30)
-            b = a
-            a = temp
-            i += 1
+            return (Swag.rol(a, 5) + mixed) + (e + word + Constants[Phase])
+        }
+
+        // Five rounds restore the original roles of the five chaining words.
+        #[Swag.Mixin]
+        func(Phase: u64) runGroup(index: u64)
+        {
+            e = roundValue!{Phase}(a, b, c, d, e, w[index])
+            b = Swag.rol(b, 30)
+            d = roundValue!{Phase}(e, a, b, c, d, w[index + 1])
+            a = Swag.rol(a, 30)
+            c = roundValue!{Phase}(d, e, a, b, c, w[index + 2])
+            e = Swag.rol(e, 30)
+            b = roundValue!{Phase}(c, d, e, a, b, w[index + 3])
+            d = Swag.rol(d, 30)
+            a = roundValue!{Phase}(b, c, d, e, a, w[index + 4])
+            c = Swag.rol(c, 30)
+        }
+
+        for group in 4
+        {
+            runGroup!{0}(group * 5)
+        }
+
+        for group in 4
+        {
+            runGroup!{1}(20 + group * 5)
+        }
+
+        for group in 4
+        {
+            runGroup!{2}(40 + group * 5)
+        }
+
+        for group in 4
+        {
+            runGroup!{3}(60 + group * 5)
         }
 
         .state[0] += a

@@ -412,6 +412,7 @@ SWC_TOKEN_DEF(IntrinsicVecSelect, "Swag.vecSelect", TokenIdKindE::Intrinsic | To
 SWC_TOKEN_DEF(IntrinsicVecMask, "Swag.vecMask", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecAny, "Swag.vecAny", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecAll, "Swag.vecAll", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecRotateRight, "Swag.vecRotateRight", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 
 // NATIVE TYPES
 

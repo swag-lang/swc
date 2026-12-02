@@ -1378,7 +1378,7 @@ impl Slice
 
             // A pattern that names no chroma block is a shorter code with a mapping of its own,
             // Table 9-4 stating one column per chroma format.
-            if dec.sps!.is444()
+            if not dec.sps!.hasSubsampledChroma()
             {
                 if code >= 16
                 {
@@ -1523,13 +1523,13 @@ impl Slice
 
             // The chroma part of the type says nothing in 4:4:4: the colour planes take the
             // luma pattern, and the residual syntax never reads a chroma pattern again.
-            mb.cbpChroma = dec.sps!.is444() ? 0 : helper % 3
+            mb.cbpChroma = dec.sps!.hasSubsampledChroma() ? helper % 3 : 0
             mb.cbpLuma   = helper >= 3 ? 15 : 0
         }
 
         // A 4:4:4 colour plane is predicted with the luma modes of the macroblock, so no chroma
         // prediction mode is coded at all.
-        if dec.sps!.is444()
+        if not dec.sps!.hasSubsampledChroma()
         {
             return
         }
@@ -1645,15 +1645,18 @@ impl Slice
             }
         }
 
-        let chromaMbWidth  = 16 >> dec.sps!.chromaShift()
-        let chromaMbHeight = 16 >> dec.sps.chromaShiftY()
-        for plane in 2_u32
+        if dec.sps!.chromaArrayType != 0
         {
-            for row in chromaMbHeight
+            let chromaMbWidth  = 16 >> dec.sps.chromaShift()
+            let chromaMbHeight = 16 >> dec.sps.chromaShiftY()
+            for plane in 2_u32
             {
-                for column in chromaMbWidth
+                for row in chromaMbHeight
                 {
-                    frame.pixChroma(plane, mb.mbX * chromaMbWidth + column, mb.mbY * chromaMbHeight + row)[0] = cast(u8, .bits.read(8))
+                    for column in chromaMbWidth
+                    {
+                        frame.pixChroma(plane, mb.mbX * chromaMbWidth + column, mb.mbY * chromaMbHeight + row)[0] = cast(u8, .bits.read(8))
+                    }
                 }
             }
         }
@@ -2227,7 +2230,7 @@ impl Slice
                 dec.nonZeroCr[index] = mb.nzCr[cast(u64, block)]
             }
         }
-        else
+        else if dec.sps.chromaArrayType != 0
         {
             // Two chroma blocks of a row are adjacent in both grids: one 16-bit word each.
             let cw       = cast(u64, (dec.sps.mbWidth * 2))
@@ -2618,7 +2621,7 @@ impl Slice
             return BypassScale4.buffer
         }
 
-        let list = cast(u64, plane) + (mb.class == MbClassInter ? 3_u64 : 0_u64)
+        let list = cast(u64, plane + cast(u32, .header.colourPlaneId)) + (mb.class == MbClassInter ? 3_u64 : 0_u64)
         return cast([*] u32, &.pps!.dequant4[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 
@@ -2631,7 +2634,7 @@ impl Slice
             return BypassScale8.buffer
         }
 
-        let list = cast(u64, plane) * 2 + (mb.class == MbClassInter ? 1_u64 : 0_u64)
+        let list = cast(u64, plane + cast(u32, .header.colourPlaneId)) * 2 + (mb.class == MbClassInter ? 1_u64 : 0_u64)
         return cast([*] u32, &.pps!.dequant8[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 

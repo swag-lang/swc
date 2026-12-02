@@ -4373,6 +4373,17 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
     SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
     SWC_ASSERT(value <= 0xFF);
 
+    // VPRORD/Q uses ModRM.reg /0. The destination occupies EVEX.vvvv.
+    if (op == MicroOp::VecRotateRight32 || op == MicroOp::VecRotateRight64)
+    {
+        const auto length = opBits == MicroOpBits::B256 ? EvexVectorLength::Ymm : EvexVectorLength::Xmm;
+        emitEvex(store_, 0x66, VEX_MAP_0F, X64Reg::Rax, microRegToX64Reg(regDst), microRegToX64Reg(regSrc), length, op == MicroOp::VecRotateRight64);
+        emitCpuOp(store_, 0x72);
+        emitModRm(store_, 0, regSrc);
+        emitValue(store_, value, MicroOpBits::B8);
+        return;
+    }
+
     // pshuflw/pshufhw each permute one 64-bit half and preserve the other.
     // Together with control B1 they rotate every 32-bit lane by 16 bits.
     if (op == MicroOp::VecShuffleLow16 || op == MicroOp::VecShuffleHigh16)

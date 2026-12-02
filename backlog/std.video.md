@@ -131,6 +131,13 @@ See std.pixel.image.054 for the matched-quality comparison.
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Landed: packed B-picture prediction blends preserve separate weight truncations
+  and rounded averaging. All 5,795 pictures and timestamps match FFmpeg 9.1.
+  After 30 warmup pictures, 19 interleaved runs on the current Release compiler
+  reduce paired CPU time by 7.16% for the 2,880-picture I/P/B stream, with +0.21%
+  for the identical-binary control. Swag writes packed planes in 0.0707 ms per
+  picture; FFmpeg returns borrowed surfaces in 0.0347 ms. The 2,860-picture
+  weighted multi-slice control reduces paired CPU time by 6.43% in 17 runs.
 - Evidence: transposing four rows lets vertical edges use the same packed filter.
   On 2,880 pictures at one worker the two paired runs improve by 13.3% and 14.9%.
   The confirmation medians are 0.0736 ms per picture for Swag and 0.0343 ms
@@ -233,15 +240,22 @@ See std.pixel.image.054 for the matched-quality comparison.
   measured scheduling overhead improves on the same fixture, and the one-slice path does not regress.
 - Related: std.video.001, language.parallelism.001
 
-### std.video.014 — H.264 separate colour-plane pictures are not decoded
+### std.video.014 — Extend H.264 separate colour planes beyond CAVLC IDRs
 
-- Evidence: split from std.video.012. `decode/h264/sets.swg` reads `separate_colour_plane_flag`
-  only for `chroma_format_idc == 3` and explicitly rejects it. This is a 4:4:4 picture-coding
-  feature, distinct from the 4:2:2 chroma geometry that entry owns.
-- Next: establish a redistributable separate-plane fixture and define slice/plane identity,
-  reference state and picture completion before extending the decoder.
-- Done when: the chosen separate-plane stream matches reference planes, incomplete plane
-  sets fail safely, and ordinary 4:2:0/4:4:4 fixtures retain their output.
+- Landed: progressive High 4:4:4 Predictive 8-bit CAVLC IDR pictures can carry one
+  complete slice per plane. The three planes share picture identity. The decoder
+  reconstructs and filters each plane before publishing a frame and rejects a
+  missing plane without producing output.
+- Evidence: a procedural 48×32 Annex B fixture matches all 18,432 native samples
+  against JM 19.0 over four pictures and three out-of-order seeks. FFmpeg 9.1
+  rejects its SPS. On four ordinary clips, all 408 pictures match FFmpeg 9.1.
+  Thirteen paired single-worker runs give changes of −5.47% to −0.45% for Swag
+  CPU time, with an identical-executable control spanning −8.78% to +10.33%.
+  The FFmpeg comparison returns borrowed surfaces.
+- Next: build separate-plane inter, CABAC and multiple-slice fixtures. Model the
+  per-plane motion state of reference pictures before adding P and B pictures.
+- Done when: fixtures match reference planes across the newly supported slice
+  forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
 - Related: std.video.012
 
 ### std.video.010 — Decode VP9 pictures in Matroska and WebM

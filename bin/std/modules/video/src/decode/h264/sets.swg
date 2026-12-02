@@ -79,8 +79,10 @@ struct Sps
 
     // `chroma_format_idc`: 1 for 4:2:0, 2 for 4:2:2, and 3 for 4:4:4. It determines the
     // plane dimensions and whether the chroma planes follow luma syntax.
-    chromaFormat:    u8
-    transformBypass: bool     // A zero luma QP stores spatial residuals without quantization.
+    chromaFormat:         u8
+    chromaArrayType:      u8
+    separateColourPlanes: bool
+    transformBypass:      bool     // A zero luma QP stores spatial residuals without quantization.
 
     pocType:              u8
     log2MaxFrameNum:      u32
@@ -277,7 +279,8 @@ impl Sps
             value[] = 16
         }
 
-        .transformBypass = false
+        .transformBypass      = false
+        .separateColourPlanes = false
         var chromaFormat = 1_u32
         if .profile == 100 or
            .profile == 110 or
@@ -294,10 +297,9 @@ impl Sps
            .profile == 135
         {
             chromaFormat = bits.ue()
-            var separateColourPlanes = false
             if chromaFormat == 3
             {
-                separateColourPlanes = bits.bit() != 0
+                .separateColourPlanes = bits.bit() != 0
             }
 
             let bitDepthLuma    = bits.ue() + 8
@@ -308,11 +310,9 @@ impl Sps
                 fail UnsupportedFormatError{"video decoder only supports 4:2:0, 4:2:2, and 4:4:4 H.264 streams"}
             }
 
-            // Separate colour planes code each plane as its own monochrome picture with its own
-            // slice headers, which is a different picture structure and not merely a sampling.
-            if separateColourPlanes
+            if .separateColourPlanes and .profile != 244
             {
-                fail UnsupportedFormatError{"video decoder does not support H.264 streams coding their colour planes separately"}
+                fail UnsupportedFormatError{"H.264 separate colour planes require the High 4:4:4 Predictive profile"}
             }
 
             if bitDepthLuma != 8 or bitDepthChroma != 8
@@ -334,7 +334,8 @@ impl Sps
             }
         }
 
-        .chromaFormat = cast(u8, chromaFormat)
+        .chromaFormat    = cast(u8, chromaFormat)
+        .chromaArrayType = .separateColourPlanes ? 0_u8 : .chromaFormat
 
         let log2MaxFrameNumMinus4 = bits.ue()
         if log2MaxFrameNumMinus4 > 12
@@ -500,13 +501,16 @@ impl Sps
         .frameRate = try FrameRate.create(cast(u32, (scale / divisor)), cast(u32, (ticks / divisor)))
     }
 
-    // Reports whether the sequence codes its two colour planes at the resolution of luma.
+    // Reports whether the sequence codes all three planes in one 4:4:4 macroblock.
     //
     // In 4:4:4 a colour plane is not merely larger: it is predicted, transformed, entropy coded
     // and filtered exactly as luma is, so almost every place that asks this question then takes
     // the luma path with a plane index rather than the chroma one.
     #[Swag.Inline]
-    mtd const is444()->bool => .chromaFormat == 3
+    mtd const is444()->bool => .chromaArrayType == 3
+
+    #[Swag.Inline]
+    mtd const hasSubsampledChroma()->bool => .chromaArrayType == 1 or .chromaArrayType == 2
 
     // Reports whether chroma has half luma's width and its full height.
     #[Swag.Inline]
@@ -518,7 +522,7 @@ impl Sps
 
     // Returns the shift from vertical luma coordinates to chroma coordinates.
     #[Swag.Inline]
-    mtd const chromaShiftY()->s32 => .is422() or .is444() ? 0 : 1
+    mtd const chromaShiftY()->s32 => .chromaFormat == 1 ? 1 : 0
 
     // Returns the number of chroma transform block rows in a macroblock.
     #[Swag.Inline]
@@ -662,7 +666,7 @@ impl Pps
                 var listCount = 6_u64
                 if .transform8x8
                 {
-                    listCount += sps.is444() ? 6 : 2
+                    listCount += sps.chromaFormat == 3 ? 6 : 2
                 }
 
                 parseScalingMatrices(&bits, sps, scaling4, scaling8, fromSps: false, listCount: listCount)

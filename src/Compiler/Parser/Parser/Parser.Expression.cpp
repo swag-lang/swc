@@ -920,6 +920,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicVecMulHi:
         case TokenId::IntrinsicVecGather:
         case TokenId::IntrinsicVecPerm:
+        case TokenId::IntrinsicVecRotateRight:
         case TokenId::IntrinsicVecShuffle:
         case TokenId::IntrinsicVecAesEncryptRound:
         case TokenId::IntrinsicVecAesEncryptLastRound:

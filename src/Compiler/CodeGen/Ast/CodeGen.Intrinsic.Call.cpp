@@ -2571,6 +2571,20 @@ namespace
                 return Result::Continue;
             }
 
+            case TokenId::IntrinsicVecRotateRight:
+            {
+                SWC_ASSERT(children.size() == 2 && (laneBits == 32 || laneBits == 64));
+                SWC_RESULT(SemaCheck::isConstant(codeGen.sema(), children[1]));
+                const SemaNodeView countView = codeGen.viewTypeConstant(children[1]);
+                const auto         count     = static_cast<uint8_t>(countView.cst()->getIntLike().as64());
+                const MicroReg      srcReg        = loadArg(0);
+                CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+                resultPayload.reg                 = codeGen.nextVirtualFloatRegister();
+                builder.emitOpBinaryRegRegImm(resultPayload.reg, srcReg, ApInt(count, 8), laneBits == 32 ? MicroOp::VecRotateRight32 : MicroOp::VecRotateRight64, vectorBits);
+                outHandled = true;
+                return Result::Continue;
+            }
+
             case TokenId::IntrinsicVecClmul:
             {
                 SWC_ASSERT(children.size() == 3);

@@ -153,6 +153,12 @@ impl AvcStream
             .laneCount = Math.max(1_u32, Math.min(.laneCount, cast(u32, Math.max(AvcLaneMemoryBudget / laneBytes, 1_u64))))
         }
 
+        // Separate IDR pictures publish their state after the three planes decode.
+        if sps.separateColourPlanes
+        {
+            .laneCount = 1
+        }
+
         try .installFrames(#move frames)
     }
 

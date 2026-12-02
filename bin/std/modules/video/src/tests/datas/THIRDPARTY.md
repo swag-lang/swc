@@ -141,6 +141,27 @@ on MP4 or FFmpeg 7.1.5 on raw Annex B.
 
 The fixture and reference use the same license as this repository.
 
+## H.264 separate colour planes
+
+The fixture `jm19-separate-planes-idr-cavlc.h264` and its `goldens/jm19-separate-planes-idr-cavlc.yuv`
+reference use only procedurally generated samples. No third-party footage is used. JM 19.0
+encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4 Predictive,
+`SeparateColourPlane=1`, CAVLC, luma QP 28, one IDR per picture and one slice per plane.
+JM 19.0 reconstructs all 18,432 samples identically in its encoder and decoder.
+
+For each frame `f`, plane `p` and sample `(x,y)`, form a byte from `22 + 15*p + t + 34*b + s`.
+`t = (x*(p+1) + y*(4-p) + 13*f) % 70`. `b` is the low bit of `((x+2*f)//8) XOR ((y-f)//6)`
+with floor division. `s` is 36 for `6+3*f <= x < 20+3*f` and `7 <= y < 22`, otherwise zero.
+Write the samples in frame, plane, row and column order. Use the resulting planar 8-bit YUV as
+JM input, with `ProfileIDC=244`, `LevelIDC=30`, `YUVFormat=3`, `SymbolMode=0`, `SliceMode=0`,
+`NumberBFrames=0`, `HierarchicalCoding=0`, `NumberReferenceFrames=1`, `IntraPeriod=1`,
+`IDRPeriod=1`, `AdaptiveIntraPeriod=0`, `AdaptiveIDRPeriod=0`, `GenerateMultiplePPS=0`, `QPISlice=28` and `OutFileMode=0`.
+Decode with JM `ldecod`, with `FileFormat=0` and `ConcealMode=0`.
+
+The H.264 SHA-256 is `c7137dfda42338959642784e04fdfc32cc96905cbe1e823813775f30206d5263`.
+The planar SHA-256 is `a00b6806e75b18d773dc8db477a929d4a11e09ebd2767fabed48cf7f15275bf1`.
+[JM reference software](https://iphome.hhi.de/suehring/tml/)
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.

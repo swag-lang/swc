@@ -575,6 +575,11 @@ namespace
         ENCODE_CASE("vec_broadcast64_256_vex", "C4 42 7D 59 CA", b.emitVecUnaryRegReg(XMM9, XMM10, MicroOp::VecBroadcast64, MicroOpBits::B256););
         ENCODE_CASE("vec_shuffle32_256_vex", "C4 41 7D 70 CA 1B", b.emitVecShuffleRegRegImm(XMM9, XMM10, 0x1B, MicroOpBits::B256););
 
+        ENCODE_CASE("vec_ror32_128_evex", "62 D1 35 08 72 C2 07", b.emitOpBinaryRegRegImm(XMM9, XMM10, ApInt(7, 8), MicroOp::VecRotateRight32, MicroOpBits::B128););
+        ENCODE_CASE("vec_ror32_256_evex", "62 D1 55 28 72 C4 18", b.emitOpBinaryRegRegImm(MicroReg::floatReg(5), MicroReg::floatReg(12), ApInt(24, 8), MicroOp::VecRotateRight32, MicroOpBits::B256););
+        ENCODE_CASE("vec_ror64_128_evex", "62 F1 9D 08 72 C3 3F", b.emitOpBinaryRegRegImm(MicroReg::floatReg(12), XMM3, ApInt(63, 8), MicroOp::VecRotateRight64, MicroOpBits::B128););
+        ENCODE_CASE("vec_ror64_256_evex", "62 F1 C5 28 72 C7 FF", b.emitOpBinaryRegRegImm(MicroReg::floatReg(7), MicroReg::floatReg(7), ApInt(255, 8), MicroOp::VecRotateRight64, MicroOpBits::B256););
+
         // 0F map, 66 prefix, three-operand integer arithmetic.
         ENCODE_CASE("vec_add8_vex", "C5 E9 FC CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecAdd8, MicroOpBits::B128););
         ENCODE_CASE("vec_add16_vex", "C5 E9 FD CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecAdd16, MicroOpBits::B128););

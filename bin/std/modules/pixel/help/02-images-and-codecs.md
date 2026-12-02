@@ -10,6 +10,8 @@ DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.
 Image codecs are implemented in Swag. External codecs serve as test and benchmark references.
 The lossless WebP encoder accepts Gray8 and GrayAlpha8 directly, including exact alpha.
+[[Pixel.Webp.EncodeOptions]] also selects lossy VP8 for opaque RGB8 with
+4:2:0 chroma and quality from 0 to 100. The default writes lossless VP8L.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
@@ -64,6 +66,7 @@ Pass-through groups support opacity, masks, and clipping, and isolated groups
 support the same separable RGB blend modes as layers.
 Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
 Color Erase, Erase, Merge, and Split.
+Older projects also support the legacy HSV and HSL component modes.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
@@ -105,6 +108,7 @@ when its embedded previews are unavailable.
 [[Pixel.Raw.loadSonySensor]] reads the original camera-linearized Bayer samples of
 14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a
 single packed strip with complete 32-sample groups.
+It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files.
 Sony α7 III ARW2 can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF

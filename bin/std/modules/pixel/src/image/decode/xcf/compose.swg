@@ -5,13 +5,14 @@ using Swag, Core, Core.Errors
 
 private struct Canvas
 {
-    storage:       Array!{[4] f32}
-    pixels:        [..] [4] f32 = []
-    packed:        [*] u8?
-    blendTable:    const [*] u8?
-    width, height: u64
-    x, y:          s64
-    linear:        bool
+    storage:         Array!{[4] f32}
+    pixels:          [..] [4] f32 = []
+    packed:          [*] u8?
+    blendTable:      const [*] u8?
+    labColorOpacity: f32
+    width, height:   u64
+    x, y:            s64
+    linear:          bool
 }
 
 private enum SourceClip: u32
@@ -695,7 +696,93 @@ private func blendColor(mode: u32, below, source: f32)->f32
 
 private func isLegacyBlend(mode: u32)->bool
 {
-    return (mode >= 3 and mode <= 10) or (mode >= 15 and mode <= 21)
+    return mode >= 3 and mode <= 21
+}
+
+private const LegacyHue        = 11_u32
+private const LegacySaturation = 12_u32
+private const LegacyColor      = 13_u32
+private const LegacyValue      = 14_u32
+
+private func legacyHue(color: [3] f64, maximum, delta: f64)->f64
+{
+    if maximum == color[0]
+    {
+        let hue = (color[1] - color[2]) / delta
+        return hue < 0 ? hue + 6 : hue
+    }
+
+    return maximum == color[1] ? 2 + (color[2] - color[0]) / delta : 4 + (color[0] - color[1]) / delta
+}
+
+private func legacyHsvRgb(hue, saturation, value: f64)->[3] f64
+{
+    if not saturation
+    {
+        return [value, value, value]
+    }
+
+    let sector = cast(u32, hue)
+    let part   = hue - cast(f64, sector)
+    let low    = value * (1 - saturation)
+    let rise   = value * (1 - saturation * (1 - part))
+    let fall   = value * (1 - saturation * part)
+    switch sector
+    {
+    case 1: return [fall, value, low]
+    case 2: return [low, value, rise]
+    case 3: return [low, fall, value]
+    case 4: return [rise, low, value]
+    case 5: return [value, low, fall]
+    }
+
+    return [value, rise, low]
+}
+
+private func legacyHslHue(hue, low, high: f64)->f64
+{
+    let position = hue < 0 ? hue + 6 : (hue > 6 ? hue - 6 : hue)
+    if position < 1
+    {
+        return low + (high - low) * position
+    }
+
+    if position < 3
+    {
+        return high
+    }
+
+    return position < 4 ? low + (high - low) * (4 - position) : low
+}
+
+private func blendLegacyComponents(mode: u32, below, source: [3] f64)->[3] f64
+{
+    let belowMax   = Math.max(below[0], Math.max(below[1], below[2]))
+    let belowMin   = Math.min(below[0], Math.min(below[1], below[2]))
+    let sourceMax  = Math.max(source[0], Math.max(source[1], source[2]))
+    let sourceMin  = Math.min(source[0], Math.min(source[1], source[2]))
+    let sourceSpan = sourceMax - sourceMin
+    if mode == LegacyColor
+    {
+        let lightness = (belowMax + belowMin) * 0.5
+        if not sourceSpan
+        {
+            return [lightness, lightness, lightness]
+        }
+
+        let hue        = legacyHue(source, sourceMax, sourceSpan)
+        let saturation = sourceSpan / (sourceMax + sourceMin <= 1 ? sourceMax + sourceMin : 2 - sourceMax - sourceMin)
+        let high       = lightness <= 0.5 ? lightness * (1 + saturation) : lightness + saturation - lightness * saturation
+        let low        = 2 * lightness - high
+        return [legacyHslHue(hue + 2, low, high), legacyHslHue(hue, low, high), legacyHslHue(hue - 2, low, high)]
+    }
+
+    let belowSpan = belowMax - belowMin
+    let painted   = sourceSpan > 0.0001
+    let colored   = belowSpan > 0.0001
+    let hue       = mode == LegacyHue and painted ? legacyHue(source, sourceMax, sourceSpan) : (colored ? legacyHue(below, belowMax, belowSpan) : 0)
+    let sat       = mode == LegacySaturation ? (painted ? sourceSpan / sourceMax : 0) : (colored ? belowSpan / belowMax : 0)
+    return legacyHsvRgb(hue, sat, mode == LegacyValue ? sourceMax : belowMax)
 }
 
 private func legacyRatio(numerator, denominator: f32)->f32
@@ -1231,6 +1318,24 @@ private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: co
     }
 
     let previous = 1 - weight
+    if paint.blend >= LegacyHue and paint.blend <= LegacyValue
+    {
+        var below, source: [3] f64
+        for channel in 3
+        {
+            below[channel]  = cast(f64, target[][channel])
+            source[channel] = cast(f64, sampleColor(values[channel], sourceLinear, targetLinear))
+        }
+
+        let result = blendLegacyComponents(paint.blend, below, source)
+        for channel in 3
+        {
+            target[][channel] = cast(f32, result[channel] * cast(f64, weight) + cast(f64, target[][channel] * previous))
+        }
+
+        return
+    }
+
     for channel in 3
     {
         let source = sampleColor(values[channel], sourceLinear, targetLinear)
@@ -1324,6 +1429,157 @@ private func(HAS_ALPHA: bool) writeNormalPlanarFloatRow(tile: const *Tile, pixel
             output[x][2] = b * weight + output[x][2] * remaining
             output[x][3] = combined
         }
+    }
+}
+
+private func labRootValues(inverse: bool)->[LabRootCells + 1] f32
+{
+    var result: #returntype
+    for index in result.count
+    {
+        result[index] = cast(f32, inverse ? LabRootSamples[index].inverse : LabRootSamples[index].root)
+    }
+
+    return result
+}
+
+private const LabRoot32    = #run labRootValues(false)
+private const LabInverse32 = #run labRootValues(true)
+
+private func srgbWords()->[SrgbBuckets + 1] s32
+{
+    var result: #returntype
+    for index in result.count
+    {
+        result[index] = cast(s32, SrgbBytes[index])
+    }
+
+    return result
+}
+
+private const SrgbWords = #run srgbWords()
+
+#[Swag.Inline]
+private func gatherFloat(values: const [*] f32, indices: Math.Simd.U32x4)->Math.Simd.F32x4
+{
+    return cast #bit(Math.Simd.F32x4, Swag.vecGather(cast(const [*] s32, values), indices))
+}
+
+#[Swag.Inline]
+private func linearFour(source: const [*] u8, stride: u64)->Math.Simd.F32x4
+{
+    let indices = cast(Math.Simd.U32x4, [cast(u32, source[0]), cast(u32, source[stride]), cast(u32, source[stride * 2]), cast(u32, source[stride * 3])])
+    return gatherFloat(SrgbToLinear.buffer, indices)
+}
+
+#[Swag.Inline]
+private func labCurveFour(value: Math.Simd.F32x4)->Math.Simd.F32x4
+{
+    using Math.Simd
+    const Base      = 120_u32 << 23
+    const Threshold = cast(f32, LabDelta * LabDelta * LabDelta)
+    let bounded  = Swag.min(Swag.max(value, splat(Threshold)), splat(1_f32))
+    let bits     = cast #bit(U32x4, bounded)
+    let index    = (bits - Base) >> 15
+    let sampled  = cast #bit(F32x4, splat(Base) + (index << 15))
+    let fraction = (value - sampled) * gatherFloat(LabInverse32.buffer, index)
+    let cubic    = gatherFloat(LabRoot32.buffer, index) * (1 + fraction * (1.0 / 3.0 + fraction * (-1.0 / 9.0 + fraction * (5.0 / 81.0))))
+    let linear   = value * cast(f32, 1 / (3 * LabDelta * LabDelta)) + 4.0 / 29.0
+    return Swag.vecSelect(value > splat(Threshold), cubic, linear)
+}
+
+#[Swag.Inline]
+private func labInverseFour(value: Math.Simd.F32x4)->Math.Simd.F32x4
+{
+    return Swag.vecSelect(value > Math.Simd.splat(cast(f32, LabDelta)), value * value * value, (value - 4.0 / 29.0) * cast(f32, 3 * LabDelta * LabDelta))
+}
+
+#[Swag.Inline]
+private func linearBytesFour(values, tolerance: Math.Simd.F32x4)->{bytes: Math.Simd.U32x4, nearBoundary: Math.Simd.U32x4}
+{
+    using Math.Simd
+    let clamped        = Math.saturate(values)
+    let index          = cast #bit(U32x4, Swag.vecTruncToS32(clamped * SrgbBuckets))
+    let candidate      = cast #bit(U32x4, Swag.vecGather(SrgbWords.buffer, index))
+    let threshold      = gatherFloat(SrgbThresholds.buffer, Swag.min(candidate, splat(254_u32)))
+    let roundUp        = (candidate < splat(255_u32)) & (clamped >= threshold)
+    let adjacent       = Swag.vecSelect(roundUp, Swag.min(candidate + 1_u32, splat(254_u32)), Swag.max(candidate, splat(1_u32)) - 1_u32)
+    let otherThreshold = gatherFloat(SrgbThresholds.buffer, adjacent)
+    let difference     = Swag.min(Swag.abs(clamped - threshold), Swag.abs(clamped - otherThreshold))
+    return {candidate + (roundUp & 1_u32), difference <= tolerance}
+}
+
+private func writePackedLabColorPixel(pixel: [*] u8, prior: u32, red, green, blue: u8, opacity, remaining: f32)
+{
+    let below: [3] f32 = [SrgbToLinear[prior & 255], SrgbToLinear[(prior >> 8) & 255], SrgbToLinear[(prior >> 16) & 255]]
+    let above: [3] f32 = [SrgbToLinear[red], SrgbToLinear[green], SrgbToLinear[blue]]
+    let mixed = blendLab(BlendLchColor, below, above)
+    for channel in 3
+    {
+        pixel[channel] = linearByte(mixed[channel] * opacity + below[channel] * remaining)
+    }
+}
+
+private func writePackedLabColorRow(tile: const *Tile, column, width: u64, output: [*] u8, opacity: f32)
+{
+    using Math.Simd
+    let red       = tile.data.buffer + column
+    let green     = red + tile.planeStride
+    let blue      = green + tile.planeStride
+    let remaining = 1 - opacity
+    let blocks    = width / 4
+    for block in blocks
+    {
+        let at      = block * 4
+        let pixel   = output + at * 4
+        let r       = linearFour(red + at, 1)
+        let g       = linearFour(green + at, 1)
+        let b       = linearFour(blue + at, 1)
+        let dstR    = linearFour(pixel, 4)
+        let dstG    = linearFour(pixel + 1, 4)
+        let dstB    = linearFour(pixel + 2, 4)
+        let sourceX = labCurveFour((r * 0.4360348582 + g * 0.3851166666 + b * 0.1430513710) / cast(f32, WhiteX))
+        let sourceY = labCurveFour(r * 0.2224879400 + g * 0.7169038389 + b * 0.0606082572)
+        let sourceZ = labCurveFour((r * 0.0139158843 + g * 0.0970605090 + b * 0.7139289379) / cast(f32, WhiteZ))
+        let dstY    = labCurveFour(dstR * 0.2224879400 + dstG * 0.7169038389 + dstB * 0.0606082572)
+        let fx      = dstY + (sourceX - sourceY)
+        let fz      = dstY + (sourceZ - sourceY)
+        let x       = labInverseFour(fx) * cast(f32, WhiteX)
+        let y       = labInverseFour(dstY)
+        let z       = labInverseFour(fz) * cast(f32, WhiteZ)
+
+        // Cubic conversion error grows with the square of the Lab coordinates.
+        let magnitude = Swag.max(splat(cast(f32, LabDelta)), Swag.max(dstY, Swag.max(Swag.abs(fx), Swag.abs(fz))))
+        let tolerance = 0.000001 + 0.000034 * magnitude * magnitude
+        let outR      = linearBytesFour((3.13427555 * x - 1.61727657 * y - 0.49072405 * z) * opacity + dstR * remaining, tolerance)
+        let outG      = linearBytesFour((-0.97879354 * x + 1.91616041 * y + 0.03345237 * z) * opacity + dstG * remaining, tolerance)
+        let outB      = linearBytesFour((0.07197633 * x - 0.22898311 * y + 1.40571687 * z) * opacity + dstB * remaining, tolerance)
+        let packed    = outR.bytes | (outG.bytes << 8) | (outB.bytes << 16) | splat(0xFF00_0000_u32)
+        var ambiguous = Swag.vecMask(outR.nearBoundary | outG.nearBoundary | outB.nearBoundary)
+        if ambiguous
+        {
+            // Resolve quantization boundaries with the same conversion as the general renderer.
+            let previous = cast #bit([4] u32, load(cast(const [*] u32, pixel)))
+            store(cast([*] u32, pixel), packed)
+            while ambiguous
+            {
+                let lane   = cast(u64, Swag.trailingZeros(ambiguous))
+                let sample = at + lane
+                writePackedLabColorPixel(pixel + lane * 4, previous[lane], red[sample], green[sample], blue[sample], opacity, remaining)
+                ambiguous &= ambiguous - 1
+            }
+        }
+        else
+        {
+            store(cast([*] u32, pixel), packed)
+        }
+    }
+
+    for at in blocks * 4 until width
+    {
+        let pixel = output + at * 4
+        let prior = cast(const [*] u32, pixel)[0]
+        writePackedLabColorPixel(pixel, prior, red[at], green[at], blue[at], opacity, remaining)
     }
 }
 
@@ -1530,6 +1786,13 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                         {
                             let column = source + cast(u64, minX - tileLeft)
                             writePackedBlendRow(&tile, column, cast(u64, maxX - minX), output, table)
+                            continue
+                        }
+
+                        if canvas.labColorOpacity
+                        {
+                            let column = source + cast(u64, minX - tileLeft)
+                            writePackedLabColorRow(&tile, column, cast(u64, maxX - minX), output, canvas.labColorOpacity)
                             continue
                         }
 
@@ -1961,11 +2224,10 @@ private func canBlendPacked(layout: const *Layout, top, bottom: const *Layer)->b
            top.kind == 0 and
            not top.mask and
            not top.hasEffects and
-           isModernBlend(top.mode) and
-           not isComponentBlend(top.mode) and
+           (top.mode == BlendLchColor or (isModernBlend(top.mode) and not isComponentBlend(top.mode))) and
            (not top.compMode or top.compMode == 2 or top.compMode == -2) and
            isLinearSpace(top.compSpace) and
-           isRgbSpace(top.blendSpace) and
+           validBlendSpace(top.mode, top.blendSpace) and
            bottom.kind == 0 and
            not bottom.mask and
            not bottom.hasEffects and
@@ -1982,6 +2244,14 @@ private func canBlendPacked(layout: const *Layout, top, bottom: const *Layer)->b
 private func paintPackedLayerPair(bytes: const [..] u8, layout: const *Layout, top, bottom: const *Layer, canvas: *Canvas, options: DecodeOptions) fail
 {
     try paintLayer!{true, u8}(bytes, layout, bottom, canvas, true, options, null)
+
+    if top.mode == BlendLchColor
+    {
+        canvas.labColorOpacity = top.opacity
+        defer canvas.labColorOpacity = 0
+        try paintLayer!{true, u8}(bytes, layout, top, canvas, false, options, null)
+        return
+    }
 
     // The opaque full-frame base is represented exactly by the packed output.
     let table = Memory.new!{[65536] u8}()

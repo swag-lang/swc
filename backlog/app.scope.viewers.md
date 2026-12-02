@@ -178,6 +178,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Twenty-two files with HSV, HSL, luminance and LCH modes match GIMP channels
   to within one level. Seventeen of twenty Color Erase, Erase, Merge and Split
   projections in five compositing modes match exactly.
+  Eight legacy HSV/HSL GIMP projections match exactly at 0.48–0.66 ms in
+  Swag versus 4.24–4.86 ms in GIMP. SIMD LCH Color gives the same pixels as
+  the Swag scalar path on a 1921 × 1281 photo and brings CPU time from
+  223 to 75 ms versus 105 ms in GIMP.
   Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
   and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
   17 color components differ by one level. On two overlapping 1921 × 1281

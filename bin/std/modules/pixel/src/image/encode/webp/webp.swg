@@ -1,7 +1,7 @@
 //! Format: WebP still-image encoder component.
-//! Supported: Lossless VP8L output from 8-bit RGB, BGR and grayscale images with optional alpha and up to 16384 pixels per dimension.
-//! Not supported: Lossy VP8, animation, metadata chunks, and dimensions above 16384.
-//! Role: This file owns RIFF chunk emission, lossless VP8L payloads, and top-level encoding.
+//! Supported: VP8L from 8-bit RGB, BGR and grayscale with optional alpha, and opaque VP8 from RGB8.
+//! Not supported: Animation, metadata chunks, and lossy alpha.
+//! Role: This file owns shared RIFF chunk emission, VP8L payloads, and encoder dispatch.
 //
 #global namespace Webp
 
@@ -398,7 +398,25 @@ impl EncodeRawSampler
     }
 }
 
-// Encodes lossless VP8L WebP images in a RIFF container.
+// Chooses the bitstream written by the WebP encoder.
+public enum Compression
+{
+    Lossless     // VP8L with exact pixels.
+    Lossy        // Intra-only VP8 with 4:2:0 chroma for RGB8 images.
+}
+
+// Configures WebP compression.
+//
+// These options apply to [[Pixel.Image.encodeToBytes]] and [[Pixel.Image.save]]
+// when the filename extension is `.webp`. Lossy output supports RGB8 images up
+// to 16383 pixels per dimension. VP8L supports images up to 16384 pixels per dimension.
+public struct EncodeOptions
+{
+    public compression = Compression.Lossless     // Bitstream selection.
+    public quality     = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
+}
+
+// Encodes WebP images in a RIFF container.
 internal struct Encoder {}
 
 impl Encoder
@@ -409,6 +427,30 @@ impl Encoder
         destination[1] = cast(u8, ((value >> 8) & 0xFF))
         destination[2] = cast(u8, ((value >> 16) & 0xFF))
         destination[3] = cast(u8, (value >> 24))
+    }
+
+    func reserveRiffChunk(result: *ConcatBuffer, chunk: u32, payloadSize: u64)->[*] u8 fail
+    {
+        let paddedSize = payloadSize + (payloadSize & 1)
+        if paddedSize > Swag.U32.Max - 12
+        {
+            fail UnsupportedFormatError{"WebP encoded data does not fit in a RIFF chunk"}
+        }
+
+        // Write one bucket so encodeToBytes can transfer its storage.
+        const HeaderSize = 20
+        let destination = result.reserveInPlace(HeaderSize + paddedSize)
+        writeU32(destination, WEBP_FOURCC_RIFF)
+        writeU32(destination + 4, cast(u32, (12 + paddedSize)))
+        writeU32(destination + 8, WEBP_FOURCC_WEBP)
+        writeU32(destination + 12, chunk)
+        writeU32(destination + 16, cast(u32, payloadSize))
+        if payloadSize & 1
+        {
+            destination[HeaderSize + payloadSize] = 0
+        }
+
+        return destination + HeaderSize
     }
 
     func(BGR: bool, ALPHA: bool) packRow(destination: [*] u32, source: const [*] u8, width: s32)
@@ -2646,7 +2688,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"WebP - Google WebP", ".webp"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
     {
         if image.width <= 0 or
            image.height <= 0 or
@@ -2654,6 +2696,23 @@ internal impl IImageEncoder for Encoder
            image.pixels.count != image.byteCount
         {
             fail InvalidFormatError{"WebP encoder needs a non-empty image"}
+        }
+
+        var settings: EncodeOptions
+        if options.buffer != null
+        {
+            if Swag.kindOf(options) != EncodeOptions
+            {
+                fail BadParameterError{"WebP encoder options must be Webp.EncodeOptions"}
+            }
+
+            settings = cast(const *EncodeOptions, unwrap options.buffer)[]
+        }
+
+        if settings.compression == .Lossy
+        {
+            try encodeLossyVp8(result, &image, settings.quality)
+            return
         }
 
         if image.width > WEBP_ENCODE_MAX_DIMENSION or image.height > WEBP_ENCODE_MAX_DIMENSION
@@ -2677,24 +2736,8 @@ internal impl IImageEncoder for Encoder
             fail InvalidFormatError{"WebP image pixel buffer ends before its declared dimensions"}
         }
 
-        let payload    = Encoder.encodeLossless(image)
-        let paddedSize = payload.count + (payload.count & 1)
-        if paddedSize > Swag.U32.Max - 12
-        {
-            fail UnsupportedFormatError{"WebP encoded data does not fit in a RIFF chunk"}
-        }
-
-        const Header: [20] u8 = ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 0, 0, 0, 0]
-
-        // Write one bucket so encodeToBytes can transfer its storage.
-        let destination = result.reserveInPlace(Header.count + paddedSize)
-        Memory.copy(destination, &Header[0], Header.count)
-        Encoder.writeU32(destination + 4, cast(u32, (4 + 8 + paddedSize)))
-        Encoder.writeU32(destination + 16, cast(u32, payload.count))
-        Memory.copy(destination + Header.count, payload.storage(), payload.count)
-        if payload.count & 1
-        {
-            destination[Header.count + payload.count] = 0
-        }
+        let payload     = Encoder.encodeLossless(image)
+        let destination = try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8L, payload.count)
+        Memory.copy(destination, payload.storage(), payload.count)
     }
 }

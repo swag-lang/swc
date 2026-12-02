@@ -1,6 +1,7 @@
 //! Format: Lossless JPEG strips in DNG sensor directories.
 //! Supported: Huffman-coded SOF3 Bayer scans with one or two samples and optional row-aligned restarts.
 //! Tiled LinearRaw RGB uses three samples and predictor seven.
+//! Sony lossless ARW tiles store the four photosites of each Bayer cell together.
 //! Role: Reconstructs stored integer samples from their spatial prediction differences.
 
 #global namespace Raw
@@ -288,7 +289,7 @@ private struct LosslessFrame
 {
     width, height, bitDepth, predictor, pointTransform: u32
     components:      u32
-    componentIds, dcSelectors: [3] u8
+    componentIds, dcSelectors: [4] u8
     tables:          [4] LosslessHuffman
     entropy:         LosslessEntropy
     restartInterval: u32
@@ -296,7 +297,7 @@ private struct LosslessFrame
 
 private impl LosslessFrame
 {
-    mtd readFrame(bytes: const [..] u8) fail
+    mtd(MaxComponents: u32) readFrame(bytes: const [..] u8) fail
     {
         if bytes.count < 6
         {
@@ -304,9 +305,9 @@ private impl LosslessFrame
         }
 
         let components = cast(u32, bytes[5])
-        if not components or components > 3
+        if not components or components > MaxComponents
         {
-            fail UnsupportedFormatError{"DNG lossless JPEG needs one to three sample components"}
+            fail UnsupportedFormatError{"lossless JPEG frame has unsupported sample components"}
         }
 
         if bytes.count != 6 + 3 * components or .width
@@ -395,7 +396,7 @@ private impl LosslessFrame
         }
     }
 
-    func(Lookahead: u32 = LosslessLookahead) open(bytes: const [..] u8)->LosslessFrame fail
+    func(Lookahead: u32 = LosslessLookahead, MaxComponents: u32 = 3) open(bytes: const [..] u8)->LosslessFrame fail
     {
         if bytes.count < 4 or
            bytes[0] != 0xFF or
@@ -438,7 +439,7 @@ private impl LosslessFrame
             switch marker
             {
             case 0xC3:
-                try result.readFrame(segment)
+                try result.readFrame!{MaxComponents}(segment)
 
             case 0xC4:
                 try result.readTables!{Lookahead}(segment)
@@ -857,4 +858,75 @@ internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits
     try frame.reconstructImage(result.storage(), true)
     result.count = sampleCount
     return #move result
+}
+
+private impl LosslessFrame
+{
+    mtd reconstructSonyBayer(destination: [*] u16, pitch: u32) fail
+    {
+        let table0 = &.tables[.dcSelectors[0]]
+        let table1 = &.tables[.dcSelectors[1]]
+        let table2 = &.tables[.dcSelectors[2]]
+        let table3 = &.tables[.dcSelectors[3]]
+        let limit  = 1_u32 << .bitDepth
+        let middle = cast(s32, limit >> 1)
+        var first0, first1, first2, first3 = middle
+        for row in .height
+        {
+            try Jpg.checkDecodeCancellation()
+            let top = destination + cast(u64, row) * pitch * 2
+            let bottom = top + pitch
+
+            // Predictor one keeps the first spatial sample of each color lane for the next row.
+            first0 = try .entropy.reconstructSample(table0, first0, limit)
+            first1 = try .entropy.reconstructSample(table1, first1, limit)
+            first2 = try .entropy.reconstructSample(table2, first2, limit)
+            first3 = try .entropy.reconstructSample(table3, first3, limit)
+            top[0] = cast(u16, first0)
+            top[1] = cast(u16, first1)
+            bottom[0] = cast(u16, first2)
+            bottom[1] = cast(u16, first3)
+
+            var left0 = first0
+            var left1 = first1
+            var left2 = first2
+            var left3 = first3
+            for col in 1 until .width
+            {
+                left0 = try .entropy.reconstructSample(table0, left0, limit)
+                left1 = try .entropy.reconstructSample(table1, left1, limit)
+                left2 = try .entropy.reconstructSample(table2, left2, limit)
+                left3 = try .entropy.reconstructSample(table3, left3, limit)
+                let at = col * 2
+                top[at] = cast(u16, left0)
+                top[at + 1] = cast(u16, left1)
+                bottom[at] = cast(u16, left2)
+                bottom[at + 1] = cast(u16, left3)
+            }
+        }
+    }
+}
+
+internal func decodeSonyLosslessTile(destination: [*] u16, bytes: const [..] u8, pitch, bits, width, height: u32) fail
+{
+    // Sony fills up to fifteen bytes after EOI to align the TIFF tile on sixteen bytes.
+    var length = bytes.count
+    while length and bytes.count - length < 15 and bytes[length - 1] == 0xFF
+    {
+        length -= 1
+    }
+    var frame = try LosslessFrame.open!{LosslessLookahead, 4}(bytes[0 until length])
+    if frame.components != 4 or frame.width * 2 != width or frame.height * 2 != height or frame.bitDepth != bits
+    {
+        fail InvalidFormatError{"Sony lossless JPEG frame differs from its Bayer tile"}
+    }
+    if frame.predictor != 1 or frame.pointTransform or frame.restartInterval
+    {
+        fail UnsupportedFormatError{"Sony lossless JPEG needs predictor one with no restart or point transform"}
+    }
+    try frame.reconstructSonyBayer(destination, pitch)
+    if frame.entropy.count > 7 or frame.entropy.next != frame.entropy.bytes.count
+    {
+        fail InvalidFormatError{"Sony lossless JPEG has surplus coded sample data"}
+    }
 }

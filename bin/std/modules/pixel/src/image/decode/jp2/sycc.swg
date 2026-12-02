@@ -99,7 +99,7 @@ private func syccChromaOffsets8(cb, cr: Math.Simd.S32x4)->[3] Math.Simd.S32x4
             truncateToS32(uf * splat(1.772_f32))]
 }
 
-private func(Sample, ChromaShift: u32) writeSyccRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] Sample)->u32 fail
+private func(Sample, ChromaShift: u32) writeSyccRow8(target: [*] u8, width: u32, luma, cb, cr: const [*] Sample, alpha: const [*] Sample?)->u32 fail
 {
     using Math.Simd
 
@@ -140,24 +140,36 @@ private func(Sample, ChromaShift: u32) writeSyccRgb8(target: [*] u8, width: u32,
             }
         }
 
-        PackedPixel.storeTriplets16(target + x * 3,
-                                    packUnsigned(packSigned(red[0], red[1]), packSigned(red[2], red[3])),
-                                    packUnsigned(packSigned(green[0], green[1]), packSigned(green[2], green[3])),
-                                    packUnsigned(packSigned(blue[0], blue[1]), packSigned(blue[2], blue[3])))
+        let redBytes   = packUnsigned(packSigned(red[0], red[1]), packSigned(red[2], red[3]))
+        let greenBytes = packUnsigned(packSigned(green[0], green[1]), packSigned(green[2], green[3]))
+        let blueBytes  = packUnsigned(packSigned(blue[0], blue[1]), packSigned(blue[2], blue[3]))
+        if let alphaSamples = alpha
+        {
+            let a0         = try syccRgb8Samples(alphaSamples + x) + splat(128_s32)
+            let a1         = try syccRgb8Samples(alphaSamples + x + 4) + splat(128_s32)
+            let a2         = try syccRgb8Samples(alphaSamples + x + 8) + splat(128_s32)
+            let a3         = try syccRgb8Samples(alphaSamples + x + 12) + splat(128_s32)
+            let alphaBytes = packUnsigned(packSigned(a0, a1), packSigned(a2, a3))
+            PackedPixel.storeQuads16(target + x * 4, redBytes, greenBytes, blueBytes, alphaBytes)
+        }
+        else
+        {
+            PackedPixel.storeTriplets16(target + x * 3, redBytes, greenBytes, blueBytes)
+        }
     }
 
     return columns
 }
 
 #[Swag.Inline]
-private func(Sample) writeSyccRgb8Prefix(target: [*] u8, width, dx: u32, luma, cb, cr: const [*] Sample)->u32 fail
+private func(Sample) writeSyccRow8Prefix(target: [*] u8, width, dx: u32, luma, cb, cr: const [*] Sample, alpha: const [*] Sample?)->u32 fail
 {
     if dx == 1
     {
-        return try writeSyccRgb8!{Sample, 0}(target, width, luma, cb, cr)
+        return try writeSyccRow8!{Sample, 0}(target, width, luma, cb, cr, alpha)
     }
 
-    return try writeSyccRgb8!{Sample, 1}(target, width, luma, cb, cr)
+    return try writeSyccRow8!{Sample, 1}(target, width, luma, cb, cr, alpha)
 }
 
 private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
@@ -179,10 +191,26 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
     let zero    = -cast(s32, scale.midpoint)
     let missing = syccOffsets(zero, zero)
     var alphaScale: OutputScale
+    var alpha53:    const [*] s32?
+    var alpha97:    const [*] f32?
     if planes.count == 4
     {
-        let precision = planes[3].plane.precision
-        alphaScale = {1_s64 << (precision - 1), (1_u32 << precision) - 1, TargetMax}
+        let alpha = &planes[3].plane
+        alphaScale = {1_s64 << (alpha.precision - 1), (1_u32 << alpha.precision) - 1, TargetMax}
+        #static if T == u8
+        {
+            if alpha.precision == 8
+            {
+                if let integers = alpha.samples53
+                {
+                    alpha53 = integers.buffer
+                }
+                else
+                {
+                    alpha97 = (unwrap alpha.samples97).buffer
+                }
+            }
+        }
     }
 
     let stride = planes.count
@@ -200,30 +228,44 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
             pixel += stride
         }
 
+        var alphaStart: u32
         if lead < width
         {
             let chromaStart = cast(u64, (y - padY) / dy) * cb.width
             var prefix: u32
             #static if T == u8
             {
-                if stride == 3 and scale.range == 255
+                if scale.range == 255
                 {
-                    if luma.samples53 and cb.plane.samples53 and cr.samples53
+                    if (stride == 3 or alpha53) and
+                       luma.samples53 and
+                       cb.plane.samples53 and
+                       cr.samples53
                     {
                         let ySamples = (unwrap luma.samples53).buffer + rowStart + lead
                         let uSamples = (unwrap cb.plane.samples53).buffer + chromaStart
                         let vSamples = (unwrap cr.samples53).buffer + chromaStart
-                        prefix = try writeSyccRgb8Prefix(pixel, width - lead, dx, ySamples, uSamples, vSamples)
+                        let aSamples = alpha53 ? alpha53 + rowStart + lead : null
+                        prefix = try writeSyccRow8Prefix(pixel, width - lead, dx, ySamples, uSamples, vSamples, aSamples)
                     }
-                    else if luma.samples97 and cb.plane.samples97 and cr.samples97
+                    else if (stride == 3 or alpha97) and
+                            luma.samples97 and
+                            cb.plane.samples97 and
+                            cr.samples97
                     {
                         let ySamples = (unwrap luma.samples97).buffer + rowStart + lead
                         let uSamples = (unwrap cb.plane.samples97).buffer + chromaStart
                         let vSamples = (unwrap cr.samples97).buffer + chromaStart
-                        prefix = try writeSyccRgb8Prefix(pixel, width - lead, dx, ySamples, uSamples, vSamples)
+                        let aSamples = alpha97 ? alpha97 + rowStart + lead : null
+                        prefix = try writeSyccRow8Prefix(pixel, width - lead, dx, ySamples, uSamples, vSamples, aSamples)
                     }
 
                     pixel += cast(u64, prefix) * stride
+                    if stride == 4 and prefix
+                    {
+                        try writePlaneRow!{T}(target + 3, rowStart, lead, stride, &planes[3].plane, alphaScale)
+                        alphaStart = lead + prefix
+                    }
                 }
             }
 
@@ -244,9 +286,10 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
             }
         }
 
-        if stride == 4
+        if stride == 4 and alphaStart < width
         {
-            try writePlaneRow!{T}(target + 3, rowStart, width, stride, &planes[3].plane, alphaScale)
+            try writePlaneRow!{T}(target + cast(u64, alphaStart) * stride + 3, rowStart + alphaStart,
+                                  width - alphaStart, stride, &planes[3].plane, alphaScale)
         }
     }
 }

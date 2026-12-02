@@ -469,6 +469,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
   7.13 ms and retains its 415 kB source representation, compared with 186 kB after
   recompression.
+- Large Up-predicted image streams use a faster Deflate match search when four sampled row
+  bands predict comparable compression. The photo takes 246 instead of 304 ms of save CPU
+  time with one worker and 158 instead of 191 ms elapsed with two. The file grows by
+  about 0.4 percent. The three changed documents keep identical image samples and PDFium
+  rasters. The compared grayscale, Flate and retained JPEG files keep their bytes.
+- Page operator streams of at least 16 KiB use a shorter Deflate search. Save CPU falls
+  from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
+  forms page. All 76 rewritten corpus documents preserve their decompressed operators.
+  The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -563,6 +572,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   rows and 16-bit carries. Seven Flate, LZW and wrapped streams match their unpredicted
   controls. The 3K RGB fixture loads in 22.83 instead of 28.06 ms of CPU time and needs
   about 19 MB less reallocation. PNG and six control rasters keep their checksums.
+- Filter dispatch keeps compact codes and borrows the stored bytes for the first filter.
+  A 3K ASCII85/Flate image loads in 23.40 instead of 27.31 ms of CPU time. A Flate
+  image declaring Predictor 1 loads in 12.68 instead of 14.39 ms and requests 26 MB
+  less reallocation. Eleven controls, including 900 inline images, keep their checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

@@ -963,21 +963,28 @@ private func(Vertical: bool) hasSmallPredictorResiduals(samples: const [..] u8, 
     return sourceTotal and residualTotal * 4 < sourceTotal
 }
 
+private enum UpPredictor
+{
+    Disabled
+    Standard
+    Fast
+}
+
 // A small set of rectangles preserves consecutive pixels and their vertical neighbors.
 // Compare the compressed samples because small residuals alone miss repeated sequences.
-private func preferUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, sub: bool)->bool fail
+private func selectUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, sub: bool)->UpPredictor fail
 {
     const PatchCount  = 4_u64
     const PatchBudget = 24 * 1024_u64
     if samples.count < 2 * 1024 * 1024 or width < 16
     {
-        return false
+        return .Disabled
     }
 
     let rowBytes = width * components
     if not hasSmallPredictorResiduals!{true}(samples, rowBytes, components)
     {
-        return false
+        return .Disabled
     }
 
     let rows       = samples.count / rowBytes
@@ -986,7 +993,7 @@ private func preferUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, wid
     let patchRows  = Math.min(32_u64, PatchBudget / patchBytes)
     if rows <= patchRows
     {
-        return false
+        return .Disabled
     }
 
     let tagged = patchBytes + 1
@@ -1029,7 +1036,22 @@ private func preferUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, wid
     const SubLevel = cast(Compress.Deflate.CompressionLevel, 2)
     let baseline  = #move try zlib.compress(current.toSlice(), sub ? SubLevel : .Default)
     let predicted = #move try zlib.compress(vertical.toSlice(), .BestSpeed)
-    return predicted.count * 32 < baseline.count * 31
+    if predicted.count * 32 >= baseline.count * 31
+    {
+        return .Disabled
+    }
+
+    // Reuse the predictor bands to compare the two match searches before encoding the image.
+    if samples.count > 4 * 1024 * 1024
+    {
+        let fast = #move try zlib.compress(vertical.toSlice(), .BestSpeed, .FastMatches)
+        if fast.count * 100 <= predicted.count * 102
+        {
+            return .Fast
+        }
+    }
+
+    return .Standard
 }
 
 private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Compress.ZLibChunks, predicted: bool} fail
@@ -1039,13 +1061,13 @@ private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, 
     var residuals: Array!{u8}
     var input    = samples
     let sub      = bits == 8 and hasSmallPredictorResiduals!{false}(samples, rowBytes, components)
-    let up       = bits == 8 and allowUp and (try preferUpPredictor(zlib, samples, width, components, sub))
-    if up or sub
+    let up       = bits == 8 and allowUp ? (try selectUpPredictor(zlib, samples, width, components, sub)) : UpPredictor.Disabled
+    if up != .Disabled or sub
     {
         let count = samples.count + samples.count / rowBytes
         residuals.reserve(count)
         let output = Swag.makeSlice(residuals.storage(), count)
-        if up
+        if up != .Disabled
         {
             Swag.require(Pixel.Png.filterUpPredictorRows(samples, output, rowBytes))
         }
@@ -1060,7 +1082,9 @@ private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, 
 
     // Prediction lowers entropy enough for a short greedy match search to save space.
     const SubLevel = cast(Compress.Deflate.CompressionLevel, 2)
-    result.bytes = #move try zlib.compressParallelChunks(input, up ? .BestSpeed : (sub ? SubLevel : .Default))
+    let level:    Compress.Deflate.CompressionLevel    = up != .Disabled ? .BestSpeed : (sub ? SubLevel : .Default)
+    let strategy: Compress.Deflate.CompressionStrategy = up == .Fast ? .FastMatches : .Default
+    result.bytes = #move try zlib.compressParallelChunks(input, level, strategy)
     return result
 }
 
@@ -1344,7 +1368,10 @@ private impl Writer
         .append(Format.toString(" >> /Contents % 0 R >>\n", objects.content).toString())
         .endObject()
 
-        let compressed = #move try .zlib.compress(cast(const [..] u8, content))
+        // A shorter lazy search reduces save time for long operator streams.
+        const ContentCompressionLevel = cast(Compress.Deflate.CompressionLevel, 5)
+        let level      = content.count >= 16 * 1024 ? ContentCompressionLevel : Compress.Deflate.CompressionLevel.Default
+        let compressed = #move try .zlib.compress(cast(const [..] u8, content), level)
         .streamObject(objects.content, compressed.toSlice(), "/Filter /FlateDecode")
 
         var imageIndex = 0_u64

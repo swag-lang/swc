@@ -501,6 +501,13 @@ See std.pixel.image.054 for the matched-quality comparison.
   Hadamard scores cut median paired encode wall time by 11-20% across the four 640x360
   clips, with bitstreams unchanged. The High profile also exposes
   compression headroom from coding tools unavailable in Baseline.
+- Evidence: the lossless slice writer scans long payloads for emulation-prevention triplets
+  and copies uninterrupted spans in one call. The lossless NV12 comparison against x264
+  veryfast High 4:4:4 Predictive preserves every decoded 4:2:0 sample. On one core, the
+  camera clip drops 32.7% in paired CPU time to 26.49 ms per picture versus 67.73 for x264.
+  The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
+  3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
+  pictures retain their Swag MP4 bytes and three plane hashes.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

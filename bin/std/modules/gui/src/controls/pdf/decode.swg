@@ -662,7 +662,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
 
     let imageId = parser.addNode(#move node)
     var length  = parser.integer(parser.dict(imageId, "Length"), -1)
-    if length < 0 and not parser.streamFilters(imageId).count
+    if length < 0 and not parser.hasStreamFilters(imageId)
     {
         // Unfiltered samples have a length the dictionary already implies.
         let width   = parser.integer(parser.dict(imageId, "Width"))

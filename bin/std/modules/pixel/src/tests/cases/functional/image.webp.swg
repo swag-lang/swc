@@ -502,11 +502,11 @@ func assertEncodedWebpRoundtrip(source: Image)
     Swag.require(Image.canSave("image.webp"))
 }
 
-// Formats outside the encoder's RGB/BGR layouts are rejected explicitly.
+// The encoder rejects source samples wider than eight bits.
 #test
 {
-    var image = Image.create(1, 1, .Gray8)
-    image.pixels.storage()[0] = 128_u8
+    var image = Image.create(1, 1, .Gray16)
+    cast([*] u16, image.pixels.storage())[0] = 0x1234
     var errorOutcome: Swag.Error
     catch { discard try image.encodeToBytes("unsupported.webp") } as errorOutcome
     Swag.require(errorOutcome.value() != null)

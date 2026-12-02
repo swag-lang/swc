@@ -138,7 +138,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   15.28 ms for OpenJPEG's converter and RGB8 packing. Full one-core decoding
   takes 397 vs 322 ms. Two ITU conformance images decode in 85 vs 66 ms and
   46 vs 37 ms, respectively. All three packed images match exactly. Profiling
-  continues on packet and coefficient decoding for these codestreams.
+  continues on packet and coefficient decoding for these codestreams. A SIMD
+  RGBA8 path takes 1.90 ms on 1080p 4:2:0 and 0.70 ms on 768 × 512 4:4:4,
+  down from 14.61 and 5.73 ms with identical pixels.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
@@ -151,7 +153,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   They render in 1.47–5.80 ms with Swag and 18.96–30.43 ms with warm GIMP.
   Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
   and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
-  17 color components differ by one level.
+  17 color components differ by one level. On two overlapping 1921 × 1281
+  photo layers, perceptual Overlay and Screen fall from 324 to 208 ms and
+  309 to 157 ms with the same RGB8 output, versus 477 and 341 ms in GIMP.
+  Eighteen 16-bit RGB and gray projections match GIMP’s floating projection
+  within 1/65535 after rounding. RLE cases take 0.19–2.25 ms with Swag versus
+  1.75–8.82 ms in the GIMP process.
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest
   JPEG chroma, with at most three RGB8 levels of difference.
@@ -442,7 +449,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
-| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection with nested groups, masks and supported modern blends | Floating selections, higher bit depths, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
+| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray to 16 bits, nested groups, masks and modern blends | Floating selections, floating-point samples, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 

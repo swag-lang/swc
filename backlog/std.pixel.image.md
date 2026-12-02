@@ -315,7 +315,11 @@ ships; history lives in Git, not here.
   Choosing horizontal prediction for the 640 × 426 FileSamples photograph reduces the VP8L
   output from 458,084 to 430,276 bytes. Paired one-core encode time falls by 7.8% and decode
   time falls from 4.95 to 4.66 ms, with identical pixels. Libwebp 1.6 preset 0 writes 392,988
-  bytes in about 10 ms in the same benchmark harness.
+  bytes in about 10 ms in the same benchmark harness. Native Gray8 and
+  GrayAlpha8 inputs avoid caller expansion to RGB or RGBA. A large Gray8
+  photo drops from 61.32 to 48.29 ms and from 5,424,318 to 3,252,404 bytes,
+  with exact pixels. Libwebp takes 402.39 ms and writes 3,992,824 bytes.
+  A large GrayAlpha8 photo writes 32.7% fewer bytes at comparable encode time.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
@@ -485,7 +489,10 @@ ships; history lives in Git, not here.
   the square photo, and 2.63 to 2.46 ms on odd-width RGBA noise. Libwebp takes 29.63,
   21.80 and 2.36 ms respectively. Fifteen decoded fixtures match libwebp and the
   previous decoder. The 2,600-group fixture adds 516 KiB of median peak RSS. The
-  two large photos and RGBA noise also improve through ImageReader.
+  two large photos and RGBA noise also improve through ImageReader. The green
+  secondary table can consume the primary prefix and matched suffix together.
+  Five photos and alpha images improve by 3.1–4.8% with exact pixels and the
+  2,600-group fixture uses the same median resident memory.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

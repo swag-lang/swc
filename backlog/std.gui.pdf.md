@@ -512,6 +512,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   284.85 ms with the scan alone. A follow-up against that scan brings the partially
   transparent photograph from 293.38 to 261.14 ms. Six files and their PDFium rasters
   retain the same bytes across both changes.
+- Authored gray and RGB images preserve native 16-bit words in PDF byte order. Alpha
+  uses its own 16-bit mask when needed. Floating-point inputs convert to normalized
+  16-bit samples after undoing premultiplication. Seven reference images preserve
+  their expected sample planes and PDFium rasters, including the public 900 by 1160
+  RGB16 control. Seven existing eight-bit outputs retain identical PDF bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

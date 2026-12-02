@@ -43,6 +43,7 @@ private struct EncodedImage
     alpha:   Array!{u8}
     palette: Array!{u8}
     bitsPerComponent: u8 = 8
+    alphaBits:        u8 = 8
     isGray:  bool
 }
 
@@ -862,7 +863,7 @@ private func(WriteAlpha: bool) writeRgbaPdfRow(source: const [*] u8, rgb: [*] u8
 }
 
 // Writes samples in PDF row order and keeps any non-opaque coverage.
-private func encodeImagePixels(image: const *Image)->EncodedImage
+private func encodeImageSamples8(image: const *Image)->EncodedImage
 {
     var result: #returntype
     let width       = cast(u64, image.width)
@@ -1020,6 +1021,126 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     result.samples.count = sampleCount
     result.alpha.count   = alphaCount
     return result
+}
+
+// Converts one row of consecutive native words to the PDF sample byte order.
+private func writePdfWords(source: const [*] u16, target: [*] u16, count: u64)
+{
+    using Math.Simd
+    var x: u64
+    while count - x >= 8
+    {
+        store(target + x, Math.nativeToBigEndian(load(source + x)))
+        x += 8
+    }
+
+    for word in x until count
+    {
+        target[word] = Math.nativeToBigEndian(source[word])
+    }
+}
+
+// Native integer images keep every sample. PDF stores the alpha plane separately from colors.
+private func encodeImageSamples16(image: const *Image)->EncodedImage
+{
+    var result: #returntype
+    let width       = cast(u64, image.width)
+    let height      = cast(u64, image.height)
+    let sourceStep  = cast(u64, image.pixelFormat.channels())
+    let source      = cast(const [*] u16, image.pixels.storage())
+    let hasAlpha    = image.pixelFormat.hasAlpha()
+    let pixelCount  = width * height
+    result.isGray   = sourceStep <= 2
+    result.bitsPerComponent = 16
+    result.alphaBits = 16
+
+    let colors      = result.isGray ? 1_u64 : 3_u64
+    let rowWords    = width * colors
+    let sampleCount = pixelCount * colors * 2
+    var transparent = false
+    if hasAlpha
+    {
+        for pixel in pixelCount where source[pixel * sourceStep + colors] != Swag.U16.Max
+        {
+            transparent = true
+            break
+        }
+    }
+
+    result.samples.reserve(sampleCount)
+    let alphaCount = transparent ? pixelCount * 2 : 0_u64
+    if transparent
+    {
+        result.alpha.reserve(alphaCount)
+    }
+
+    let samples = cast([*] u16, result.samples.storage())
+    for y in height
+    {
+        let input  = source + (height - y - 1) * width * sourceStep
+        let output = samples + y * rowWords
+        if not hasAlpha
+        {
+            writePdfWords(input, output, rowWords)
+            continue
+        }
+
+        let coverage = transparent ? cast([*] u16, result.alpha.storage()) + y * width : null
+        for x in width
+        {
+            let pixel  = input + x * sourceStep
+            let target = output + x * colors
+            for channel in colors
+            {
+                target[channel] = Math.nativeToBigEndian(pixel[channel])
+            }
+
+            if coverage
+            {
+                coverage[x] = Math.nativeToBigEndian(pixel[colors])
+            }
+        }
+    }
+
+    result.samples.count = sampleCount
+    result.alpha.count   = alphaCount
+    return result
+}
+
+private func encodeImagePixels(image: const *Image)->EncodedImage
+{
+    var format = image.pixelFormat
+    switch format
+    {
+    case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
+        break
+    case .GrayF16, .GrayF32:
+        format = .Gray16
+    case .GrayAlphaF16, .GrayAlphaF32:
+        format = .GrayAlpha16
+    case .RGBF16, .RGBF32:
+        format = .RGB16
+    case .RGBAF16, .RGBAF32:
+        format = .RGBA16
+    default:
+        return encodeImageSamples8(image)
+    }
+
+    // Convert association before quantizing floating-point colors at low alpha.
+    if image.alphaMode == .Premultiplied
+    {
+        var straight = #move image.convertedAlphaTo(.Straight)
+        straight.convertTo(format)
+        return encodeImageSamples16(&straight)
+    }
+
+    if format == image.pixelFormat
+    {
+        return encodeImageSamples16(image)
+    }
+
+    let converted = #move image.convertedTo(format)
+    return encodeImageSamples16(&converted)
 }
 
 // Samples adjacent pixels at several positions. Smooth channels become a narrow residual
@@ -1670,8 +1791,8 @@ private impl Writer
 
             if maskObject
             {
-                var maskData = #move try compressImageSamples(&.zlib, encoded.alpha.toSlice(), width, 1)
-                var maskDict = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", image.width, image.height)
+                var maskData = #move try compressImageSamples(&.zlib, encoded.alpha.toSlice(), width, 1, encoded.alphaBits)
+                var maskDict = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent % /Filter /FlateDecode", image.width, image.height, encoded.alphaBits)
                 if maskData.predicted
                 {
                     maskDict.appendFormat(" /DecodeParms << /Predictor 15 /Colors 1 /Columns % >>", width)

@@ -529,6 +529,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   CCITT streams up to eight bits per sample. CPU save time on the two-bit gray control
   falls from 27.21 to 0.096 ms, and the RGB image with a soft mask takes 0.293 instead
   of 100.18 ms. Four sources retain their dictionaries, payloads and PDFium rasters.
+- Opaque eight-bit Gray and RGB JPEG 2000 can retain their codestream and interpolation
+  setting. The two PDFBox images save in 0.088 and 0.084 ms of CPU time, down from 3.50
+  and 9.73 ms. Four sources preserve their dictionaries, codestreams, and PDFium rasters.
+  Two synthetic gradient codestreams retain their original file sizes. Recomposing those
+  gradients as Flate produced files about 0.21 and 0.51 MB smaller.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

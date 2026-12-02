@@ -31,21 +31,19 @@ impl Encoder
         using Math.Simd
 
         #[Swag.Inline]
-        func(A: s32, B: s32, Rounding: s32) pairComponent(first, second: S16x8)->S16x8
+        func(A: s32, B: s32, Rounding: s32) pairComponent(lowPairs, highPairs: S16x8)->S16x8
         {
             const Weights = cast(S16x8, [cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B),
                                          cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B)])
-            let a    = cast #bit(U16x8, first)
-            let b    = cast #bit(U16x8, second)
-            let low  = mulAddPairs(cast #bit(S16x8, interleaveLow(a, b)), Weights)
-            let high = mulAddPairs(cast #bit(S16x8, interleaveHigh(a, b)), Weights)
+            let low  = mulAddPairs(lowPairs, Weights)
+            let high = mulAddPairs(highPairs, Weights)
             return packSigned((low + Rounding) >> 16, (high + Rounding) >> 16)
         }
 
         var edge: [32] u8
-        let luma   = cast([*] s16, &.duY[0])
-        let blue   = cast([*] s16, &.duCb[0])
-        let red    = cast([*] s16, &.duCr[0])
+        let luma = cast([*] s16, &.duY[0])
+        let blue = cast([*] s16, &.duCb[0])
+        let red  = cast([*] s16, &.duCr[0])
 
         let redLanes   = .redLanes
         let greenLanes = .greenLanes
@@ -66,8 +64,8 @@ impl Encoder
                 if columns < 8
                 {
                     let padded = cast([*] u8, edge)
-                    let bytes = columns * .pixelSize
-                    let last  = bytes - .pixelSize
+                    let bytes  = columns * .pixelSize
+                    let last   = bytes - .pixelSize
                     Memory.copy(padded, row, bytes)
                     for column in columns until 8
                     {
@@ -85,13 +83,19 @@ impl Encoder
             let bluePixels  = packSigned(channelOf(low, blueLanes), channelOf(high, .blueLanesHigh))
 
             // The luma weights sum to 65536 and each chroma row sums to zero.
-            // Channel differences keep both weights of each dot product in signed 16-bit lanes.
+            // The three components can therefore share the same channel differences.
             let redGreen  = redPixels - greenPixels
             let blueGreen = bluePixels - greenPixels
-            let redBlue   = redGreen - blueGreen
-            let y         = pairComponent!{CoeffYR, CoeffYB, 32_768}(redGreen, blueGreen) + greenPixels - 128_s16
-            let cb        = pairComponent!{CoeffCbR, -CoeffCbG, 32_767}(redBlue, blueGreen)
-            let cr        = pairComponent!{-CoeffCrG, -CoeffCrB, 32_767}(redGreen, redBlue)
+            let redWords  = cast #bit(U16x8, redGreen)
+            let blueWords = cast #bit(U16x8, blueGreen)
+            let lowPairs  = cast #bit(S16x8, interleaveLow(redWords, blueWords))
+            let highPairs = cast #bit(S16x8, interleaveHigh(redWords, blueWords))
+            let y         = pairComponent!{CoeffYR, CoeffYB, 32_768}(lowPairs, highPairs) + greenPixels - 128_s16
+
+            // Move one whole unit out of each positive one-half weight. Adding
+            // the corresponding sample after rounding keeps both weights signed.
+            let cb = pairComponent!{CoeffCbR, -CoeffCbB, 32_767}(lowPairs, highPairs) + blueGreen
+            let cr = pairComponent!{-CoeffCrR, CoeffCrB, 32_767}(lowPairs, highPairs) + redGreen
             store(luma + pos, y)
             store(blue + pos, cb)
             store(red + pos, cr)

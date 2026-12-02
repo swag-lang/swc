@@ -185,5 +185,10 @@ public impl Image
     Image.registerEncoder!{Exr.Encoder}()
     Image.registerEncoder!{Dpx.Encoder}()
     Image.registerEncoder!{Cineon.Encoder}()
+    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Auto}}()
+    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Bitmap}}()
+    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Gray}}()
+    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Color}}()
+    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Arbitrary}}()
     Image.registerEncoder!{Jp2.Encoder}()
 }

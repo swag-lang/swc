@@ -1097,4 +1097,17 @@ and `gray10le` / `main444-10`. The HEIF files store the first MP4 sample and its
 - `edited-hevc-alpha-monochrome.heic`: 2,593 bytes, SHA-256 `b5872621e9babf4fcc631ae728df6ae3e7e84830b123055f0346d2fa10aef589`.
 - `edited-hevc-alpha-premultiplied.heic`: 3,030 bytes, SHA-256 `c980c1720bbccc614537e510015bc130e3b9569f0e580be2534f6fdf785ca124`.
 - `edited-hevc-alpha-identity.heic`: 2,693 bytes, SHA-256 `b0092a55820ef195c037a385b40b9dea383346221b57f92c21a1a0a6728cb83c`.
+- `edited-hevc-alpha-grid.heic`: 5,187 bytes, SHA-256 `799d37a479871ef7918b631902a859025f687d66ae501e1374715dfbf5a484f3`. Two grids of 40x32 tiles produce a 77x29 raster. The second alpha tile uses the inverted ramp `255-3*X-4*Y`.
+- License: same as this repository.
+
+## HEIF 4:4:4 stills and grids
+
+These files remux the first 4:4:4 frames of the synthetic 8- and 10-bit HEVC videos documented above.
+The still stores the 107x73 eight-bit frame as its primary picture and the 96x64 ten-bit frame as a thumbnail.
+The grid stores two copies of the eight-bit frame with centered, 105x71 clean apertures.
+The odd crop offset and tile width exercise full-resolution chroma. The grid cuts the second tile
+and both bottom edges to give a 207x69 picture.
+
+- `edited-hevc-444-still.heic`: 3,883 bytes, SHA-256 `88701b479fc41aff27a891361d0df3cfc157a6595a344ac6610cce7071d7da34`.
+- `edited-hevc-444-grid.heic`: 5,213 bytes, SHA-256 `380bd6bcb40c9b7cd254bd4002917d549f26013cd1ca740dc77d61f75368de49`.
 - License: same as this repository.

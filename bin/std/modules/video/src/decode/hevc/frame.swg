@@ -342,8 +342,10 @@ impl Frame
     }
 
     // Copies original luma samples as full-range alpha, respecting the visible crop.
-    mtd const writeAlphaRegion(target: *Image, x, y, sourceX, sourceY, width, height: s32)
+    mtd const writeAlphaRegion(target: *Image, x, y, sourceX, sourceY, sourceWidth, sourceHeight: s32)
     {
+        let width  = Math.min(sourceWidth, target.width - x)
+        let height = Math.min(sourceHeight, target.height - y)
         let left  = cast(s32, .cropLeft * .subWidthC) + sourceX
         let top   = cast(s32, .cropTop * .subHeightC) + sourceY
         let shift = .bitDepth - 8

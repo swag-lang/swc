@@ -1,5 +1,5 @@
 //! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
-//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, identity-derived items, embedded thumbnails, and whole-pixel apertures.
+//! Supported: HEVC Main and Main 10, supported intra 4:2:2 and 4:4:4, grids, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: HEVC alpha auxiliary images as full-range opacity, including monochrome HEVC.
 //! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
@@ -17,7 +17,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
-// The decoder reads HEVC Main, Main 10, and supported intra 4:2:2 images and grids as upright RGB8 pixels.
+// Reads HEVC Main, Main 10, and supported intra 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
 // An HEVC alpha auxiliary image produces RGBA8 and preserves the container's alpha mode.
 // Identity-derived images apply their source transformations first. The decoder applies
 // whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
@@ -250,9 +250,9 @@ impl Container
             fail InvalidFormatError{"HEIF alpha auxiliary image has another alpha image"}
         }
 
-        if mask.source.kind != Hvc1Id and mask.source.kind != Hev1Id
+        if mask.source.kind != Hvc1Id and mask.source.kind != Hev1Id and mask.source.kind != GridId
         {
-            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires coded HEVC"}
+            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires coded HEVC or a grid of HEVC tiles"}
         }
 
         let dimensions = mask.outputLayout().displaySize()
@@ -275,11 +275,18 @@ impl Container
         }
 
         try checkDecodeCancellation()
-        var decoder: ItemDecoder = {}
-        decoder.decoder.allowMonochrome = true
-        let frame = try decoder.decode(me, alpha.source, layout, options)
         var mask = Image.create(layout.width, layout.height, .Gray8)
-        frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
+        if alpha.source.kind == GridId
+        {
+            try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
+        }
+        else
+        {
+            var decoder: ItemDecoder = {}
+            decoder.decoder.allowMonochrome = true
+            let frame = try decoder.decode(me, alpha.source, layout, options)
+            frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
+        }
         layout.transform(&mask)
         for &step in alpha.transforms
         {
@@ -744,7 +751,7 @@ impl Container
         return result
     }
 
-    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame) fail
+    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null) fail
     {
         var storage: Array!{u8}
         let descriptor = try .itemBytes(item, &storage)
@@ -772,9 +779,9 @@ impl Container
         var sharesSource = true
         for sourceId in item.sources
         {
-            let tile = try .resolveGridTile(sourceId, id, options)
+            let tile = try .resolveGridTile(sourceId, id, options, mask != null)
             if tiles.count and (tile.region.width != tiles[0].region.width or tile.region.height != tiles[0].region.height or
-                                tile.fullHeightChroma != tiles[0].fullHeightChroma)
+                                (picture and tile.chromaFormat != tiles[0].chromaFormat))
             {
                 fail InvalidFormatError{"HEIF grid has inconsistent tile geometry or chroma"}
             }
@@ -785,25 +792,36 @@ impl Container
         }
 
         let tile = &tiles[0]
-        let fullHeightChroma = tile.fullHeightChroma
+        let subsampledWidth = tile.chromaFormat != 3
+        let subsampledHeight = tile.chromaFormat == 1
         let tileWidth  = tile.region.width
         let tileHeight = tile.region.height
         let fullWidth  = cast(u64, tileWidth) * cast(u64, columns)
         let fullHeight = cast(u64, tileHeight) * cast(u64, rows)
         if width > fullWidth or height > fullHeight or width <= fullWidth - cast(u64, tileWidth) or
-           height <= fullHeight - cast(u64, tileHeight) or (columns > 1 and (tileWidth & 1) != 0) or
-           (rows > 1 and not fullHeightChroma and (tileHeight & 1) != 0)
+           height <= fullHeight - cast(u64, tileHeight) or
+           (picture and ((columns > 1 and subsampledWidth and (tileWidth & 1) != 0) or
+                         (rows > 1 and subsampledHeight and (tileHeight & 1) != 0)))
         {
             fail InvalidFormatError{"HEIF grid has inconsistent tile dimensions"}
         }
 
-        picture.resize(layout.width, layout.height, fullHeightChroma: fullHeightChroma)
+        if picture
+        {
+            picture.resize(layout.width, layout.height, chromaShift: subsampledWidth ? 1 : 0,
+                           fullHeightChroma: tile.chromaFormat == 2)
+        }
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
         let laneCount = sharesSource ? 1_u64 : Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
-        var context = GridDecode{me, tiles.toSlice(), layout, picture, options, columns, tileWidth, tileHeight, laneCount}
+        var context = GridDecode{me, tiles.toSlice(), layout, picture, mask, options, columns, tileWidth, tileHeight, laneCount}
         try parallel for |&context| lane in laneCount
         {
             try context.decodeLane(lane)
+        }
+
+        if not picture
+        {
+            return
         }
 
         let color = context.colors[0]
@@ -819,7 +837,7 @@ impl Container
         picture.matrix      = layout.hasColor ? layout.matrix : color.matrix
 
     }
-    mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions)->GridTile fail
+    mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions, alpha: bool)->GridTile fail
     {
         let resolved = try .resolveImage(id, ancestor: gridId)
         if resolved.alpha.item
@@ -833,9 +851,13 @@ impl Container
         }
 
         var layout = resolved.sourceLayout
-        try checkGeometry(layout.width, layout.height, options)
+        try checkGeometry(layout.width, layout.height, options, alpha ? .Gray8 : .RGB8)
         let configuration = layout.configuration
-        let fullHeightChroma = configuration.count >= 23 and (configuration[16] & 3) == 2
+        let chromaFormat = configuration.count >= 23 ? configuration[16] & 3 : 1_u8
+        if not alpha and not chromaFormat
+        {
+            fail UnsupportedFormatError{"HEIF color grid tile has no chroma"}
+        }
         var region = TileRegion{width: layout.width, height: layout.height}
         try region.applyCrop(&layout)
         for &step in resolved.transforms
@@ -843,7 +865,7 @@ impl Container
             try region.applyCrop(step)
         }
 
-        if (region.left & 1) != 0 or (not fullHeightChroma and (region.top & 1) != 0)
+        if not alpha and ((chromaFormat != 3 and (region.left & 1) != 0) or (chromaFormat == 1 and (region.top & 1) != 0))
         {
             fail UnsupportedFormatError{"HEIF grid tile aperture is not aligned with its chroma samples"}
         }
@@ -852,7 +874,7 @@ impl Container
         layout.hasColor  = output.hasColor
         layout.fullRange = output.fullRange
         layout.matrix    = output.matrix
-        return GridTile{resolved.source, layout, region, fullHeightChroma}
+        return GridTile{resolved.source, layout, region, chromaFormat}
     }
 
 }
@@ -889,7 +911,7 @@ private struct GridTile
     item:             const *Item
     layout:           Layout
     region:           TileRegion
-    fullHeightChroma: bool
+    chromaFormat:     u8
 }
 
 private struct GridDecode
@@ -897,7 +919,8 @@ private struct GridDecode
     container:  const *Container
     tiles:      const [..] GridTile
     layout:     const *Layout
-    picture:    *PlanarFrame
+    picture:    *PlanarFrame?
+    mask:       *Image?
     options:    DecodeOptions
     columns:    u32
     tileWidth:  s32
@@ -913,6 +936,8 @@ impl GridDecode
     {
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
+        let mask = .mask
+        decoder.decoder.allowMonochrome = mask != null
         var previous: const *Item?
         var decoded: *Hevc.Frame?
         var index = lane
@@ -928,25 +953,34 @@ impl GridDecode
             }
 
             let frame = unwrap decoded
-            if .picture.fullHeightChroma != (frame.subHeightC == 1)
-            {
-                fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
-            }
-
-            let color = decoder.color(&tile.layout, frame)
-            if index == lane
-            {
-                .colors[lane] = color
-            }
-            else if not .layout.hasColor and (.colors[lane].studioRange != color.studioRange or .colors[lane].matrix != color.matrix)
-            {
-                fail UnsupportedFormatError{"HEIF grid tiles use inconsistent color encoding"}
-            }
-
-            let left = cast(s32, index % cast(u64, .columns)) * .tileWidth
-            let top  = cast(s32, index / cast(u64, .columns)) * .tileHeight
+            let left  = cast(s32, index % cast(u64, .columns)) * .tileWidth
+            let top   = cast(s32, index / cast(u64, .columns)) * .tileHeight
             let region = &tile.region
-            frame.writePlanarRegion(.picture, left, top, region.left, region.top, region.width, region.height)
+            if mask
+            {
+                frame.writeAlphaRegion(mask, left, top, region.left, region.top, region.width, region.height)
+            }
+            else
+            {
+                let picture = unwrap .picture
+                if frame.subWidthC != (tile.chromaFormat == 3 ? 1 : 2) or
+                   frame.subHeightC != (tile.chromaFormat == 1 ? 2 : 1)
+                {
+                    fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
+                }
+
+                let color = decoder.color(&tile.layout, frame)
+                if index == lane
+                {
+                    .colors[lane] = color
+                }
+                else if not .layout.hasColor and (.colors[lane].studioRange != color.studioRange or .colors[lane].matrix != color.matrix)
+                {
+                    fail UnsupportedFormatError{"HEIF grid tiles use inconsistent color encoding"}
+                }
+
+                frame.writePlanarRegion(picture, left, top, region.left, region.top, region.width, region.height)
+            }
             index += .lanes
         }
     }
@@ -972,12 +1006,12 @@ private struct TileColor
 }
 
 // Tests the hvcC precision and subsampling before a thumbnail is chosen. A HIF file
-// can expose 4:2:2, 4:2:0 and JPEG alternatives for the same primary image.
+// can expose multiple HEVC sampling formats and JPEG alternatives for the same primary image.
 private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
 {
     return configuration.count >= 23 and
            configuration[0] == 1 and
-           ((configuration[16] & 3) == 1 or (configuration[16] & 3) == 2) and
+           (configuration[16] & 3) != 0 and
            (configuration[17] & 7) <= 2 and
            (configuration[17] & 7) == (configuration[18] & 7)
 }
@@ -1156,11 +1190,6 @@ impl ItemDecoder
             if sequence.visibleWidth() != cast(u32, layout.width) or sequence.visibleHeight() != cast(u32, layout.height)
             {
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
-            }
-
-            if sequence.chromaFormatIdc == 3 and not .decoder.allowMonochrome
-            {
-                fail UnsupportedFormatError{"HEIF image items accept only 4:2:0 or 4:2:2 chroma"}
             }
 
             if not .decoder.allowMonochrome and (sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18)

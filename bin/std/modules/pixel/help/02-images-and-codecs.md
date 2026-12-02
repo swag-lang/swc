@@ -10,8 +10,9 @@ DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.
 Image codecs are implemented in Swag. External codecs serve as test and benchmark references.
 The lossless WebP encoder accepts Gray8 and GrayAlpha8 directly, including exact alpha.
-[[Pixel.Webp.EncodeOptions]] also selects lossy VP8 for opaque RGB8 with
-4:2:0 chroma and quality from 0 to 100. The default writes lossless VP8L.
+[[Pixel.Webp.EncodeOptions]] also selects lossy VP8 for RGB8, BGR8, RGBA8,
+BGRA8, Gray8, and GrayAlpha8, with 4:2:0 chroma and quality from 0 to 100.
+VP8 output stores the alpha samples exactly. The default writes lossless VP8L.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
@@ -23,6 +24,8 @@ Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samp
 alpha in PAM and linear floating-point samples in PFM.
 [[Pixel.Pfm.EncodeOptions]] writes GrayF32 and RGBF32 in either byte order.
 PFM output preserves the stored floating-point bits.
+PBM, PGM and PPM export binary bitmap, grayscale and RGB. PAM also writes
+alpha, and `.pnm` selects grayscale or RGB according to the source image.
 PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
 Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
 and true-color images with raw or byte-run storage.
@@ -70,6 +73,7 @@ Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
 Color Erase, Erase, Merge, and Split.
 Older projects also support the legacy HSV and HSL component modes.
 Dissolve uses a deterministic pattern at the layer's canvas position.
+Floating selections attached to a raster layer render before that layer is composited.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
@@ -115,6 +119,7 @@ It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files.
 The same API reads uncompressed 14-bit Sony Bayer strips directly.
 Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
+Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

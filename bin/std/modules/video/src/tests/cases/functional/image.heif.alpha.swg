@@ -62,6 +62,14 @@ func checkAlpha(name: string, mode: AlphaMode, turned: bool)
     discard catch Image.decode(path, data.toSlice(), DecodeOptions{maxDecodedBytes: 40 * 32 * 3}) as rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 
+    // Select the auxiliary as primary and change its existing reference to target itself.
+    const Primary = 0x52_u64
+    Swag.require(data[Primary] == 1)
+    data[Primary] = 2
+    data[Auxiliary + 5] = 2
+    discard catch Image.decode(path, data.toSlice(), geometry) as rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+
     let associated = videoFixturePath(AssociatedPicture)
     var prem = expect File.readAllBytes(associated)
     const Premultiplication = 0xAD_u64
@@ -69,4 +77,24 @@ func checkAlpha(name: string, mode: AlphaMode, turned: bool)
     prem[Premultiplication + 5] = 1
     discard catch Image.decode(associated, prem.toSlice(), geometry) as rejected
     Swag.require(rejected.value() is InvalidFormatError)
+}
+
+#test
+{
+    Heif.registerImageDecoder()
+    let path = videoFixturePath("edited-hevc-alpha-grid.heic")
+    let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
+    let image = expect Image.load(path)
+    Swag.require(probe.pixelFormat == .RGBA8 and probe.width == 77 and probe.height == 29)
+    Swag.require(image.width == probe.width and image.height == probe.height and image.pixelFormat == .RGBA8)
+    for y in image.height
+    {
+        let start = cast(u64, image.height - 1 - y) * cast(u64, image.rowStride)
+        for x in image.width
+        {
+            let alpha = image.pixels[start + cast(u64, 4 * x + 3)]
+            let expected = x < 40 ? 3 * x + 4 * y : 255 - 3 * (x - 40) - 4 * y
+            Swag.require(alpha == expected)
+        }
+    }
 }

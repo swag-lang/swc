@@ -169,6 +169,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   alpha sample. At one core with bilinear chroma and RGBA8 output, Swag uses
   30.39 and 31.42 ms CPU versus 35.45 and 35.48 ms for libheif 1.23.2 with
   libde265 1.1.3. Monochrome 8- and 10-bit controls also preserve their alpha.
+  A 3840 × 2160 grid assembled from Nokia tiles takes 297.81 ms in Swag and
+  341.26 ms in libheif. A separate cropped grid matches alpha at every pixel.
+  For the 2048 × 2048 Nokia MIAF003 HEVC 4:4:4 still, Swag takes 53.79 ms CPU
+  versus 57.92 ms with libheif. At matching RGB8 settings, the mean and
+  maximum channel differences are 0.53 and two levels.
   Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
   stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
   The 10-bit normalization into RGB16 differs by at most one level. Ginsu
@@ -193,6 +198,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Eighteen Dissolve projections agree on visible RGBA, including masks,
   groups and offsets. The 1921 × 1281 fixture takes 95.2 ms in Swag and
   200.5 ms in GIMP.
+  A packed two-layer path keeps byte-identical Dissolve pixels. It reduces
+  the 1921 × 1281 photo from 96.14 to 39.08 ms in a separate CPU run.
+  Four floating selections attached to raster layers take 1.48–2.80 ms
+  versus 7.08–13.84 ms in GIMP. Five components differ by one level.
   Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
   and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
   17 color components differ by one level. On two overlapping 1921 × 1281
@@ -524,7 +533,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, direct HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, gridded alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 and 4:4:4 stills, grids and identity-derived items, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

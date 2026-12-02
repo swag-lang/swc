@@ -168,7 +168,7 @@ impl Encoder
         .writeBytes(.dqtInfo.tableCb)
     }
 
-    mtd writeSOF0info(image: const *Image)
+    mtd writeSOF0info(image: const *Image, lumaSampling: u8)
     {
         .writeWord(SOF0info.marker)
         .writeWord(SOF0info.length)
@@ -177,7 +177,7 @@ impl Encoder
         .writeWord(cast(u16, image.width))
         .writeByte(SOF0info.numComponents)
         .writeByte(SOF0info.idy)
-        .writeByte(SOF0info.hvy)
+        .writeByte(lumaSampling)
         .writeByte(SOF0info.qty)
         .writeByte(SOF0info.idcb)
         .writeByte(SOF0info.hvcb)

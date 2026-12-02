@@ -82,11 +82,13 @@ encoders do. Pass it to [[Video.Clip.save]], [[Video.Clip.encode]] or [[Video.Wr
 passing nothing takes the defaults of the selected format.
 
 ```swag
-try clip.save("capture.avi", Video.Avi.EncodeOptions{quality: 80})
+try clip.save("capture.avi", Video.Avi.EncodeOptions{quality: 80, chroma: .Yuv420})
 ```
 
-[[Avi.EncodeOptions]] and [[Mp4.EncodeOptions]] both select the JPEG quality of their Motion JPEG
-frames. MP4 options can also set `pixelAspectWidth` and `pixelAspectHeight` to write a `pasp` pixel
+[[Avi.EncodeOptions]] and [[Mp4.EncodeOptions]] select JPEG quality and chroma sampling for each
+Motion JPEG frame. Both default to 4:4:4 and can write 4:2:2 or 4:2:0.
+Odd dimensions retain their original size and repeat the edge samples for chroma averaging.
+MP4 options can also set `pixelAspectWidth` and `pixelAspectHeight` to write a `pasp` pixel
 aspect ratio; leave both zero to omit it. It preserves coded frame dimensions while readers report
 the corresponding display geometry. [[Y4m.EncodeOptions]] selects 4:1:1, 4:2:0, 4:2:2, or 4:4:4
 planar chroma output; the default is 4:4:4. Subsampled output averages chroma over its sampling

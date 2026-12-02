@@ -513,7 +513,7 @@ private func(PackedRotate: bool) chacha20XorEightChunks(seed, slots, stream: [*]
 }
 
 #[Swag.NoInline]
-private func chacha20XorWideBatches(key, nonce, source: const [*] u8, destination: [*] u8,
+internal func chacha20XorWideBatches(key, nonce, source: const [*] u8, destination: [*] u8,
                                       firstCounter: u32, batches: u64, packedRotate: bool)
 {
     const Zero: ChaChaWide = [0, 0, 0, 0, 0, 0, 0, 0]
@@ -773,16 +773,8 @@ private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..
     }
 }
 
-// XORs `source` with the IETF ChaCha20 key stream into `destination`.
-//
-// The first block uses the key-stream counter `initialCounter`. Source and destination can be
-// the same slice; other overlapping ranges are not supported. Large inputs share the runtime
-// worker pool, and all output is complete before the call returns.
-//
-// Fails with [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes, `nonce` 12,
-// or `destination` as many bytes as `source`, and with [[Core.Errors.OverflowError]] when the
-// input needs more blocks than the counter range starting at `initialCounter` provides.
-func chacha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initialCounter = 0_u32) fail
+#[Swag.Inline]
+internal func validateChaCha20Xor(key, nonce: const [..] u8, sourceSize, destinationSize: u64, initialCounter: u32) fail
 {
     if key.count != ChaCha20KeySize
     {
@@ -794,16 +786,30 @@ func chacha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initia
         fail Errors.BadParameterError{"ChaCha20 needs a 12-byte nonce"}
     }
 
-    if source.count != destination.count
+    if sourceSize != destinationSize
     {
         fail Errors.BadParameterError{"ChaCha20 source and destination need the same length"}
     }
 
-    let blockCount = source.count ? ((source.count - 1) / ChaCha20BlockSize) + 1 : 0
+    let blockCount = sourceSize ? ((sourceSize - 1) / ChaCha20BlockSize) + 1 : 0
     if blockCount and blockCount - 1 > Swag.U32.Max - initialCounter
     {
         fail Errors.OverflowError{"ChaCha20 input exceeds the counter range"}
     }
+}
+
+// XORs `source` with the IETF ChaCha20 key stream into `destination`.
+//
+// The first block uses the key-stream counter `initialCounter`. Source and destination can be
+// the same slice; other overlapping ranges are not supported. Large inputs share the runtime
+// worker pool, and all output is complete before the call returns.
+//
+// Fails with [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes, `nonce` 12,
+// or `destination` as many bytes as `source`, and with [[Core.Errors.OverflowError]] when the
+// input needs more blocks than the counter range starting at `initialCounter` provides.
+func chacha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initialCounter = 0_u32) fail
+{
+    try validateChaCha20Xor(key, nonce, source.count, destination.count, initialCounter)
 
     #static if not #safety(Swag.SafetyWhat.ValueBorrow)
     {

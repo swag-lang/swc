@@ -105,6 +105,69 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     }
 }
 
+// Wide integer arrays keep their exact decimal bytes across staging and output boundaries.
+#test
+{
+    const Repetitions  = 32_u64
+    const SignedValues = [Swag.S64.Min, 0_s64, Swag.S64.Max, -10_s64]
+    const FixedValues  = [Swag.U64.Max, 0_u64, 9223372036854775808_u64, 7_u64]
+    const SignedTokens = "-9223372036854775808 0 9223372036854775807 -10"
+    const FixedTokens  = "18446744073709551615 0 9223372036854775808 7"
+    #assert(SignedTokens.count * Repetitions > 1024 and FixedTokens.count * Repetitions > 1024)
+
+    struct IntegerArrays
+    {
+        values: Array!{s64}
+        fixed:  [Repetitions * FixedValues.count] u64
+        tail:   u32
+    }
+
+    func appendTokenGroups(output: *String, tokens: string, count: u64)
+    {
+        for index in count
+        {
+            if index
+            {
+                output.append(" ")
+            }
+
+            output.append(tokens)
+        }
+    }
+
+    var payload: IntegerArrays
+    for Repetitions
+    {
+        payload.values.add(SignedValues)
+    }
+
+    for &value, index in payload.fixed
+    {
+        value[] = FixedValues[index % FixedValues.count]
+    }
+
+    payload.tail = 71
+
+    var expected: String = "<root><values>"
+    appendTokenGroups(&expected, SignedTokens, Repetitions)
+    expected.append("</values><fixed>")
+    appendTokenGroups(&expected, FixedTokens, Repetitions)
+    expected.append("</fixed><tail>71</tail></root>")
+
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    output.setBucketSize(11)
+    expect encoder.writeAll(&output, payload)
+    let wire = output.toString()
+    Swag.require(wire == expected)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{IntegerArrays}(wire.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.values.toSlice(), payload.values.toSlice()))
+    Swag.require(Slice.equals(decoded.fixed, payload.fixed) and decoded.tail == 71)
+}
+
 // XML writes floating-point values with an invariant decimal separator.
 #test
 {

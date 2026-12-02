@@ -14,7 +14,7 @@ public enum PreviewFormat
 {
     JPEG        // Rendered JPEG with the camera's color conversion.
     TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
-    Developed   // sRGB rendered from calibrated DNG samples.
+    Developed   // sRGB rendered from calibrated camera sensor samples.
     Kodak       // Display RGB rendered from a stored Kodak DCR preview.
 }
 
@@ -52,6 +52,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
+// Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
 // is rendered at half resolution.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
@@ -163,7 +164,7 @@ internal struct Candidate
     orientation: u32
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
-    dngSensorDirectory, dngProfileDirectory: u32
+    dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
     dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
@@ -1159,6 +1160,15 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         return {orientation: rgb.orientation ? rgb.orientation : reader.orientation, tiffRgb: rgb}
     }
 
+    let previewSide = Math.max(selected.jpeg.width, selected.jpeg.height)
+    if reader.orf and previewSide <= 160 and (not preferredSide or preferredSide > previewSide) and
+       (catch isOrfInterlacedSensor(&reader, &root) orelse false)
+    {
+        selected.orfSensorDirectory = first
+        selected.orientation = selected.orientation ? selected.orientation : reader.orientation
+        return selected
+    }
+
     if not selected.data.length
     {
         if reader.dngSensorCount == 1
@@ -1236,6 +1246,30 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: selected.tiffRgb.encodedBytes,
                 format: .TiffRgb}
+    }
+
+    if selected.orfSensorDirectory
+    {
+        var preview: Preview
+        var sensorError: Swag.Error
+        catch
+        {
+            let sensor = try inspectOrfSensorPreview(bytes, selected.orfSensorDirectory, selected.orientation)
+            preview = {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
+                       orientation: selected.orientation ? selected.orientation : 1,
+                       encodedBytes: sensor.stripBytes, format: .Developed}
+        } as sensorError
+
+        if preview.format == .Developed
+        {
+            return #move preview
+        }
+
+        let cause = sensorError.value()
+        if not selected.data.length or not (cause is UnsupportedFormatError or cause is InvalidFormatError)
+        {
+            try sensorError.raise()
+        }
     }
 
     if selected.dngSensorDirectory

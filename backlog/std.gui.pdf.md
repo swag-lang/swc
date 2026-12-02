@@ -183,6 +183,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Decoded text outside Windows-1252 can keep its horizontal CID TrueType program, glyph
   mapping and Unicode map when saved. This allows the FileSamples Wingdings and Symbol runs
   to be saved with the original font bytes and extracted characters.
+- Horizontal CID TrueType fonts can also name a local Encoding CMap with one- and
+  two-byte codes. The reader uses the physical code width for text and resolves CID
+  addresses for glyphs and metrics. The writer preserves the original streams,
+  CID map and code sequence. The Mozilla mixed document draws its 50 horizontal
+  runs. Three source documents keep their PDFium and Swag rasters on save at
+  600, 1200, and 2400 px. Vertical and inherited CMaps remain open.
 - Authored text and edited runs still use Windows-1252 and the standard faces. The writer
   cannot author new runs in Greek, Cyrillic, Hebrew, CJK or emoji.
 - Next: embed and subset TrueType/OpenType fonts with composite encoding and `ToUnicode` while

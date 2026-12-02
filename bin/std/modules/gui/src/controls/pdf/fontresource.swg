@@ -69,6 +69,7 @@ struct FontResource
     // A composite font whose descendant is a CIDFontType0 addresses a CID-keyed CFF through
     // its charset rather than through a glyph index.
     cidKeyed: bool
+    cidMap:   FontCidMap
 
     defaultWidth: f32          = 0.5
     codeBytes:    u32          = 1
@@ -98,11 +99,25 @@ impl FontResource
                             unicode: .unicode,
                             encoding: .encoding,
                             widths: .widths,
+                            cidMap: .cidMap,
                             defaultWidth: .defaultWidth,
                             codeBytes: .codeBytes,
                             standard: .standard,
                             hasStandard: .hasStandard,
                             baseEncoding: .baseEncoding}
+    }
+
+    // Source CID glyphs can be written with the retained single-face quadratic font.
+    mtd const hasWritableCidProgram()->bool
+    {
+        let bytes = .programBytes()
+        if not .hasCidDescriptor or .baseName.isEmpty() or .cidKeyed or bytes.count < 4 or
+           (not .identityGlyphs and .glyphIndices.isEmpty())
+        {
+            return false
+        }
+
+        return isSingleTrueTypeProgram(bytes)
     }
 
     // Returns the advance width of one character code, in fractions of the text size.
@@ -155,7 +170,7 @@ impl FontResource
         {
             if not .cidKeyed
             {
-                return .glyphIndex(code)
+                return .glyphIndex(.cidMap.isActive() ? .cidMap.cid(code) : code)
             }
 
             let mapped = font.glyphIndexByCid(code)
@@ -248,10 +263,53 @@ impl FontResource
         return 0
     }
 
+    // A composite CMap supplies the code width and the CID separately from its Unicode map.
+    private mtd const decodeMappedRun(bytes: string, fontSize, charSpacing, wordSpacing: f32, item: *Item)->f32
+    {
+        var advance: f32
+        var position: u64
+        item.textCodes.reserve(bytes.count)
+        item.textAdvances.reserve(bytes.count)
+        while position < bytes.count
+        {
+            let first = bytes[position]
+            let size  = .cidMap.codeBytes(first)
+            if not size or size > bytes.count - position
+            {
+                break
+            }
+
+            let code = size == 1 ? cast(u32, first) : (cast(u32, first) << 8) | bytes[position + 1]
+            position += size
+            if let text = .unicode.tryFind(code)
+            {
+                item.text += text.value
+            }
+
+            var width = .codeWidth(.cidMap.cid(code)) * fontSize + charSpacing
+            advance += width
+            if size == 1 and code == 32
+            {
+                width   += wordSpacing
+                advance += wordSpacing
+            }
+
+            item.textCodes.add(code)
+            item.textAdvances.add(width)
+        }
+
+        return advance
+    }
+
     // Decodes one shown string, retaining the font addresses and advances used to draw it.
     // Accumulate the text matrix advance in the same order as the individual PDF operations.
     mtd const decodeRun(bytes: string, fontSize, charSpacing, wordSpacing: f32, item: *Item)->f32
     {
+        if .cidMap.isActive()
+        {
+            return .decodeMappedRun(bytes, fontSize, charSpacing, wordSpacing, item)
+        }
+
         let size       = Math.max(.codeBytes, 1)
         let count      = bytes.count / size
         var runAdvance = 0.0_f32
@@ -339,6 +397,14 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
 
                 if parser.name(parser.dict(cid, "Subtype")) == "CIDFontType2"
                 {
+                    let encoding = parser.dict(fontId, "Encoding")
+                    if encoding != InvalidNode and parser.nodes[encoding].kind == .Dictionary and
+                       isIdentityCidCollection(parser, parser.dict(cid, "CIDSystemInfo")) and
+                       parser.dictRaw(parser.dict(fontId, "ToUnicode"), "UseCMap") == InvalidNode
+                    {
+                        catch { result.cidMap = #move try readFontCidMap(parser, encoding) }
+                    }
+
                     let mapping = parser.dict(cid, "CIDToGIDMap")
                     if mapping == InvalidNode or (parser.nodes[mapping].kind == .Name and parser.nodes[mapping].text == "Identity")
                     {
@@ -387,8 +453,12 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
     let toUnicode = parser.dict(fontId, "ToUnicode")
     if toUnicode != InvalidNode
     {
-        let cmap = #move try parser.decodeStream(toUnicode)
+        var cmap = #move try parser.decodeStream(toUnicode)
         readToUnicode(&result, cmap.toSlice())
+        if result.cidMap.isActive()
+        {
+            result.cidMap.setUnicode(#move cmap)
+        }
     }
 
     return result
@@ -475,7 +545,7 @@ internal func loadFontProgram(parser: *PdfParser, font: *FontResource) fail
     }
 
     try readFontProgram(parser, font, descriptor)
-    if font.identityHorizontal and font.program == .TrueType
+    if (font.identityHorizontal or font.cidMap.isActive()) and font.program == .TrueType
     {
         font.hasCidDescriptor = readCidDescriptor(parser, descriptor, &font.cidDescriptor)
     }

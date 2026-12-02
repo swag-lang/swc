@@ -799,7 +799,9 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, font, &item, depth) }
     }
 
-    if not item.text.isEmpty()
+    let mappedGlyphs = decode == .Complete and font and font.cidMap.isActive() and
+                       font.hasWritableCidProgram() and item.textCodes.count
+    if not item.text.isEmpty() or mappedGlyphs
     {
         var combined = Transform2{state.horizScale, 0, 0, 1, 0, state.rise}
         combined.multiply(state.textMatrix)

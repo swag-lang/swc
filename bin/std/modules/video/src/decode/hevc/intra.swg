@@ -405,6 +405,46 @@ func blendAngularTopEdge(reference: const *IntraReference, destination: [*] u16,
 
 impl Decoder
 {
+    // Twelve-bit planar numerators can exceed an unsigned sixteen-bit lane.
+    private mtd predictPlanar12(reference: const *IntraReference, size, log2Size: u32)
+    {
+        let right = cast(u32, reference.top(size))
+        let bottom = cast(u32, reference.left(size))
+        for y in size
+        {
+            let left = cast(u32, reference.left(y))
+            let bias = (y + 1) * bottom + size
+            for x in size
+            {
+                let top = cast(u32, reference.top(x))
+                let value = (size - 1 - x) * left + (x + 1) * right + (size - 1 - y) * top + bias
+                .predSamples[y * size + x] = cast(u16, (value >> (log2Size + 1)))
+            }
+        }
+    }
+
+    private mtd predictAngular12(main: const [*] u16, size: u32, angle: s32, vertical: bool)
+    {
+        for line in size
+        {
+            let position = (cast(s32, line) + 1) * angle
+            let start    = (position >> 5) + 1
+            let fraction = cast(u32, (position & 31))
+            for column in size
+            {
+                let a = cast(u32, main[start + cast(s32, column)])
+                var value = a
+                if fraction
+                {
+                    let b = cast(u32, main[start + cast(s32, column) + 1])
+                    value = (((32 - fraction) * a + fraction * b + 16) >> 5)
+                }
+                let index = vertical ? line * size + column : column * size + line
+                .predSamples[index] = cast(u16, value)
+            }
+        }
+    }
+
     // Predicts one intra transform block into `.predSamples`, clause 8.4.4.2.
     //
     // `(x, y)` is the position of the block in samples of its own component, and `xLuma`,
@@ -422,7 +462,11 @@ impl Decoder
         switch
         {
         case mode == IntraPlanar:
-            if size >= 8
+            if bitDepth == 12 and size >= 8
+            {
+                .predictPlanar12(reference, size, log2Size)
+            }
+            else if size >= 8
             {
                 predictPlanarPacked(reference, &.predSamples[0], size, log2Size)
             }
@@ -432,7 +476,7 @@ impl Decoder
             }
 
         case mode == IntraDc:
-            .predictDc(reference, size, log2Size, component)
+            .predictDc(reference, size, log2Size, component, bitDepth)
 
         default:
             .predictAngular(reference, size, component, mode, bitDepth)
@@ -654,30 +698,45 @@ impl Decoder
     }
 
     // Predicts a flat block, clause 8.4.4.2.5.
-    mtd predictDc(reference: const *IntraReference, size, log2Size, component: u32)
+    mtd predictDc(reference: const *IntraReference, size, log2Size, component: u32, bitDepth = 10_u32)
     {
         // The left samples run in reverse order, but their sum is unchanged.
         // Eight 10-bit top/left pairs accumulated over a 32-wide block sum
         // to at most 65472, which fits in unsigned 16-bit lanes.
-        var sums = Simd.splat(0_u16)
-        if size == 4
+        var total = 0_u32
+        if bitDepth == 12
         {
-            let top  = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, &reference.samples[2 * size + 1])[0]))
-            let left = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, &reference.samples[size])[0]))
-            sums = top + left
+            for index in size
+            {
+                total += cast(u32, reference.top(index)) + cast(u32, reference.left(index))
+            }
         }
         else
         {
-            var index = 0_u32
-            while index < size
+            var sums = Simd.splat(0_u16)
+            if size == 4
             {
-                sums  += Simd.load(&reference.samples[2 * size + 1 + index]) + Simd.load(&reference.samples[size + index])
-                index += 8
+                let top  = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, &reference.samples[2 * size + 1])[0]))
+                let left = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, &reference.samples[size])[0]))
+                sums = top + left
+            }
+            else
+            {
+                var index = 0_u32
+                while index < size
+                {
+                    sums  += Simd.load(&reference.samples[2 * size + 1 + index]) + Simd.load(&reference.samples[size + index])
+                    index += 8
+                }
+            }
+
+            total = cast(u32, Simd.sum(sums))
+            if size == 4
+            {
+                total >>= 1
             }
         }
-
-        let total = cast(u32, Simd.sum(sums))
-        let sum   = size + (size == 4 ? total >> 1 : total)
+        let sum   = size + total
         let dc    = sum >> (log2Size + 1)
 
         let values = Simd.splat(cast(u16, dc))
@@ -760,7 +819,11 @@ impl Decoder
             }
         }
 
-        if vertical
+        if bitDepth == 12 and angle != 0
+        {
+            .predictAngular12(&main[origin], size, angle, vertical)
+        }
+        else if vertical
         {
             predictAngularVertical(&main[origin], &.predSamples[0], size, angle)
         }

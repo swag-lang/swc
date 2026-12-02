@@ -610,6 +610,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
   repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs
   retain their bytes. Equal-size streams with different pixel formats stay separate.
+- Coordinate decimals emit fractional digits in pairs. A vector control saves in
+  13.49 instead of 13.81 ms, and eight PDFs retain their bytes. Preformatted byte
+  color components take the thin-line fixture from 30.66 to 29.61 ms, with
+  all 256 channel values and nine PDFs byte-identical. Adjacent text runs reuse
+  the nonstroking color. In its paired series, `sample3.pdf` saves in 16.43
+  instead of 17.58 ms. Nine PDFium rasters, text and character positions match.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -978,6 +984,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and produces no Swag ink. At 1200 px, render dominates the total times of the
   rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
   at 1.56 and 4.43 ms.
+- Substitute text that uses glyph outlines reads the same reference advances without
+  generating an MSDF atlas. At 1200 px, the Chromium rotated-text fixture takes
+  1.24 instead of 7.23 ms and split-stream text takes 3.53 instead of 15.27 ms.
+  PDFium takes 1.50 and 3.78 ms. All 202 supported corpus bitmaps and seven
+  focus bitmaps at 2400 px retain their checksums.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

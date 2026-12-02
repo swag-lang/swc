@@ -240,7 +240,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   product (`pmaddubsw`) are the baseline forms and are already selected.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
   sequence still runs everywhere else, and both answer the same on the differential tests.
-- Related: platform.portability.103, compiler.codegen.023, std.core.052, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
+- Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
 
 ### compiler.codegen.023 — Packed code generation misses idiomatic hardware forms
 

@@ -12,20 +12,33 @@ internal struct TagBinStructPrefix
 
 #assert(#sizeof(TagBinStructPrefix) == 24)
 
+#[Swag.Inline]
+internal func jsonEscapeMask(block: Simd.U8x16)->u32
+{
+    return Simd.bitmask((block < Simd.splat(0x20_u8)) |
+                        (block == Simd.splat('"'_u8)) |
+                        (block == Simd.splat('\\'_u8)))
+}
+
+#[Swag.Inline]
+internal func jsonNeedsEscape(byte: u8)->bool => byte < 0x20 or byte == '"' or byte == '\\'
+
 // Returns the run of JSON string bytes that can be copied verbatim.
 internal func jsonPlainByteCount(bytes: const [..] u8)->u64
 {
+    if bytes.count and jsonNeedsEscape(bytes[0])
+    {
+        return 0
+    }
+
     const VectorSize = #sizeof(Simd.U8x16)
     var length = 0_u64
     if bytes.count >= VectorSize
     {
-        let control   = Simd.splat(0x20_u8)
-        let quote     = Simd.splat('"'_u8)
-        let backslash = Simd.splat('\\'_u8)
         while bytes.count - length >= VectorSize
         {
             let block   = Simd.load(bytes.buffer + length)
-            let special = Simd.bitmask((block < control) | (block == quote) | (block == backslash))
+            let special = jsonEscapeMask(block)
             if special
             {
                 return length + Math.trailingZeros(special)
@@ -37,8 +50,7 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
 
     while length < bytes.count
     {
-        let byte = bytes[length]
-        if byte < 0x20 or byte == '"' or byte == '\\'
+        if jsonNeedsEscape(bytes[length])
         {
             break
         }

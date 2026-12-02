@@ -568,6 +568,39 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(errorOutcome.value() is Errors.SyntaxError)
 }
 
+// Every escaped lane is written in order, even when a group spans a block edge.
+#test
+{
+    const Dense = "\"\\\x00\t\b\f\n\r\"\\\x01\x0B\x1F\"\\\n\x00"
+    const DenseWire = #raw """\"\\\u0000\t\b\f\n\r\"\\\u0001\u000B\u001F\"\\\n\u0000"""
+    const Sparse = "\"x\\y"
+    const SparseWire = #raw """\"x\\y"""
+    const Utf8  = "\u00E9\u20AC\U0001F642"
+    const Plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    const Tail  = "\\\x00"
+    const TailWire = #raw """\\\u0000"}"""
+    let gap = Plain[7 until 49]
+
+    for boundary in [15_u64, 16, 17, 31, 32, 33]
+    {
+        let prefix   = Plain[until boundary]
+        let payload  = JsonStringPayload{text: String.join(prefix, Dense, gap, Sparse, Utf8, Dense, prefix, Tail)}
+        let expected = String.join("{\"text\":\"", prefix, DenseWire, gap, SparseWire, Utf8, DenseWire, prefix, TailWire)
+
+        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        var output:  ConcatBuffer
+        output.setBucketSize(11)
+        expect encoder.writeAll(&output, payload)
+        let wire = output.toString()
+        Swag.require(Slice.equals(wire.toSlice(), expected.toSlice()))
+
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let decoded = expect decoder.readAll!{JsonStringPayload}(wire.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(Slice.equals(decoded.text.toSlice(), payload.text.toSlice()))
+    }
+}
+
 #test
 {
     const InvalidJson = [

@@ -361,16 +361,21 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel)
     Swag.require(overlong is Errors.InvalidFormatError)
 }
 
-// Distance symbols 30 and 31 are reserved; a fixed-Huffman stream that selects 30 fails.
+// Fixed length-three matches with reserved distance symbols or missing distance extra bits.
 #test
 {
-    let reservedDistance: [3] u8 = [0x03, 0x1F, 0x00]
-    var inflater:         Compress.Inflate
-    var decoded:          Array!{u8}
-    var errorOutcome:     Swag.Error
-    catch inflater.decompress(&decoded, reservedDistance) as errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
-    Swag.require(decoded.isEmpty())
+    const Invalid: [3][4] u8 = [
+        [0x73, 0x04, 0x3E, 0x00],
+        [0x73, 0x04, 0x7E, 0x00],
+        [0x73, 0x04, 0x5E, 0x00]]
+    for index in 3
+    {
+        var inflater: Compress.Inflate
+        var decoded: Array!{u8}
+        var error: Swag.Error
+        catch inflater.decompress(&decoded, Invalid[index]) as error
+        Swag.require(error.value() is Errors.InvalidFormatError and decoded.isEmpty())
+    }
 }
 
 // Literal/length symbols 286 and 287 are reserved even when the decoded length would be zero.

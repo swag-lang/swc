@@ -55,7 +55,7 @@ impl MappedFile
 
     // Copies a file to temporary storage and opens that copy for read-only mapping.
     //
-    // The copy uses a bounded buffer and releases the source before returning. Later writes,
+    // The copy uses a bounded buffer as needed and releases the source before returning. Later writes,
     // truncation, deletion, or replacement of the source do not affect the mapped bytes. The
     // source must remain unchanged during the copy. Temporary storage is reclaimed after this
     // value and its last region close. The returned name remains the original source path.
@@ -80,7 +80,7 @@ impl MappedFile
         ownsTemporary = true
 
         var buffer: [64 * 1024] u8
-        let extent    = try snapshotExtentNative(&source, maxBytes)
+        let extent    = try beginSnapshotCopyNative(&source, &result.stream, maxBytes)
         var remaining = extent.remaining
         while remaining
         {

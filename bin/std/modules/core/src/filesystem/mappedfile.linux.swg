@@ -1,10 +1,11 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
 
-internal func snapshotExtentNative(source: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
+internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
 {
-    let info = try nativeDescriptorInfo(nativeFileDescriptor(source.handle), source.name)
-    let size = cast(u64, info.st_size)
+    let input = nativeFileDescriptor(source.handle)
+    let info  = try nativeDescriptorInfo(input, source.name)
+    let size  = cast(u64, info.st_size)
 
     // Some procfs and sysfs regular files report no byte length despite having readable content.
     if not size and (info.st_mode & Linux.S_IFMT) == Linux.S_IFREG
@@ -12,7 +13,42 @@ internal func snapshotExtentNative(source: *FileStream, maxBytes: u64)->{ remain
         return {remaining: maxBytes, readToEof: true}
     }
 
-    return {remaining: Math.min(size, maxBytes), readToEof: false}
+    let output    = nativeFileDescriptor(destination.handle)
+    var remaining = Math.min(size, maxBytes)
+    while remaining
+    {
+        // Linux limits each transfer to MAX_RW_COUNT even when the file is larger.
+        let copied = Linux.sendfile(output, input, null, Math.min(remaining, 0x7FFFF000_u64))
+        if copied > 0
+        {
+            remaining -= cast(u64, copied)
+            continue
+        }
+
+        if not copied
+        {
+            break
+        }
+
+        let error = Linux.errno()
+        if error == Linux.EINTR
+        {
+            continue
+        }
+
+        if error == Linux.EINVAL or
+           error == Linux.ENOSYS or
+           error == Linux.ENOTSUP or
+           error == Linux.EXDEV
+        {
+            break
+        }
+
+        try Errors.failLinuxError(error, source.name)
+    }
+
+    // Both descriptors now point to the first byte the buffered loop still needs to copy.
+    return {remaining, readToEof: false}
 }
 
 internal impl MappedRegion

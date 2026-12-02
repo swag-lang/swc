@@ -4,7 +4,7 @@
 
 using Win32
 
-internal func snapshotExtentNative(source: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
+internal func beginSnapshotCopyNative(source: *FileStream, _: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
 {
     return {remaining: Math.min(try source.size(), maxBytes), readToEof: false}
 }

@@ -1,7 +1,7 @@
 //! Format: YUV4MPEG2 (Y4M) decoder component.
 //! Supported: Progressive 8-bit mono, 4:1:1, 4:2:0, 4:2:2, and 4:4:4 planar frames with limited or full range and display geometry from aspect tags.
 //! Not supported: Interlaced streams, bit depths above 8, alpha, and other chroma modes.
-//! Role: This file owns stream headers, frame markers, planar decoding, seeking, and top-level decoding.
+//! Role: This file owns stream headers, frame markers, seeking, and planar and RGB output.
 //
 #global namespace Y4m
 
@@ -643,15 +643,7 @@ impl IDecoder for Decoder
 
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
     {
-        let current = .nextIndex
-        .nextIndex = NoFrameIndex
-
-        discard try .readMarker(source)
-        if .payloadSize > source.remaining()
-        {
-            fail InvalidFormatError{"YUV4MPEG2 frame payload is truncated"}
-        }
-
+        let current = try .beginFrame(source)
         if .payload.count != .payloadSize
         {
             .payload.resize(.payloadSize)
@@ -663,8 +655,56 @@ impl IDecoder for Decoder
     }
 }
 
+impl IPlanarDecoder for Decoder
+{
+    mtd impl hasPlanarFrames()->bool => .header.chromaMode != .Yuv411
+
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let mode = .header.chromaMode
+        if mode == .Yuv411
+        {
+            fail UnsupportedFormatError{"YUV4MPEG2 4:1:1 chroma requires RGB output"}
+        }
+
+        let current = try .beginFrame(source)
+        target.resize(.header.info.width, .header.info.height,
+                      chromaShift: mode == .Yuv444 ? 0 : 1, fullHeightChroma: mode == .Yuv422)
+        target.matrix      = .Bt601
+        target.studioRange = .header.colorRange == .Limited
+        try source.readExact(target.luma.toSlice())
+        if mode == .Mono
+        {
+            Memory.set(target.chromaB.storage(), 128, target.chromaB.count)
+            Memory.set(target.chromaR.storage(), 128, target.chromaR.count)
+        }
+        else
+        {
+            try source.readExact(target.chromaB.toSlice())
+            try source.readExact(target.chromaR.toSlice())
+        }
+
+        .nextIndex = current + 1
+    }
+}
+
 private impl Decoder
 {
+    // Consumes the marker and invalidates cursor state until the whole payload has been read.
+    #[Swag.Inline]
+    mtd beginFrame(source: *ByteSource)->u64 fail
+    {
+        let current = .nextIndex
+        .nextIndex = NoFrameIndex
+        discard try .readMarker(source)
+        if .payloadSize > source.remaining()
+        {
+            fail InvalidFormatError{"YUV4MPEG2 frame payload is truncated"}
+        }
+
+        return current
+    }
+
     // Reads one frame marker and returns the number of bytes it occupies.
     //
     // A marker may carry per-frame parameters after `FRAME`. They change nothing in the payload

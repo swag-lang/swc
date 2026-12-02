@@ -45,8 +45,10 @@ The built-in formats cover these streams.
 
 - YUV4MPEG2 (`.y4m`) reads progressive 8-bit monochrome, 4:1:1, 4:2:0, 4:2:2 and 4:4:4
   YCbCr frames, reports display geometry from valid sample aspect tags, and writes 4:1:1, 4:2:0,
-  4:2:2, or 4:4:4 frames. It does not compress, so it favors a small
-  implementation over the size of what it produces.
+  4:2:2, or 4:4:4 frames. [[Video.Reader.decodeFramePlanesInto]] preserves the stored
+  samples of 4:2:0, 4:2:2 and 4:4:4 frames with their range and the BT.601 matrix.
+  The planar layout does not carry chroma siting. Monochrome frames use neutral 4:2:0
+  chroma planes. Use RGB output for 4:1:1. The format stores each frame uncompressed.
 - AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
   frames and exposes integer PCM and MPEG Layer III sound tracks. The reader follows OpenDML
   frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI

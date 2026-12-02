@@ -102,6 +102,89 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
     }
 }
 
+func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, reference: Hash.Sha256.Digest)
+{
+    var reader = expect Reader.open(videoFixturePath(file))
+    Swag.require(reader.hasPlanarFrames() and reader.frameCount() == 3)
+
+    var picture: PlanarFrame
+    var hash: Hash.Sha256
+    hash.reset()
+    for index in [2_u64, 0, 1]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        Swag.require(picture.isValid() and picture.width == 32 and picture.height == 24)
+        Swag.require(picture.chromaShift == chromaShift and picture.fullHeightChroma == fullHeight)
+        Swag.require(picture.matrix == .Bt601 and picture.studioRange == not mono)
+        Swag.require(picture.strideLuma == 32 and picture.strideChroma == (32_u32 >> chromaShift))
+        hash.update(picture.luma.toSlice())
+        if mono
+        {
+            for sample in picture.chromaB.toSlice()
+            {
+                Swag.require(sample == 128)
+            }
+
+            for sample in picture.chromaR.toSlice()
+            {
+                Swag.require(sample == 128)
+            }
+
+            // The caller can change its own buffers before decoding the next frame.
+            picture.chromaB[0] = 0
+            picture.chromaR[0] = 255
+        }
+        else
+        {
+            hash.update(picture.chromaB.toSlice())
+            hash.update(picture.chromaR.toSlice())
+        }
+    }
+
+    let actual = hash.finalize()
+    for value, word in reference
+    {
+        Swag.require(actual[word] == value)
+    }
+}
+
+// FFmpeg 9.1 raw samples in display ranks 2, 0, and 1, with only Y for mono.
+#test
+{
+    checkY4mPlanes("ffmpeg-ntsc-c420.y4m", 1, false, false,
+                   [0xada2527f, 0x37edf9f9, 0xfff3a519, 0x8c549f2b, 0x23d638dc, 0xb2cd4cfa, 0xbf4e6925, 0x84408e5c])
+    checkY4mPlanes("ffmpeg-c422.y4m", 1, true, false,
+                   [0x58279c83, 0x4d2265e8, 0xce75fa53, 0x59c95588, 0x20bc7fec, 0x9fd4f260, 0x87d2c73b, 0x31739078])
+    checkY4mPlanes("ffmpeg-c444.y4m", 0, false, false,
+                   [0xaf0e5221, 0x58efa3e5, 0xd4376e74, 0x40ab200a, 0x58b7f2b6, 0x5173174d, 0xce336b78, 0x22db2ab8])
+    checkY4mPlanes("ffmpeg-mono.y4m", 1, false, true,
+                   [0x613257c2, 0xebf57b71, 0xfeda1606, 0x9dc75c08, 0xf379465b, 0xc26af0fe, 0xecff067c, 0x391c78cf])
+}
+
+// A 3x3 picture carries two chroma samples on each row in 4:2:2, including both odd edges.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add(cast(const [..] u8, "YUV4MPEG2 W3 H3 F1:1 Ip A2:1 C422 XCOLORRANGE=FULL\nFRAME\n"))
+    const Y: [9] u8  = [0, 16, 32, 48, 64, 96, 128, 192, 255]
+    const Cb: [6] u8 = [0, 8, 16, 24, 32, 40]
+    const Cr: [6] u8 = [255, 247, 239, 231, 223, 215]
+    bytes.add(Y)
+    bytes.add(Cb)
+    bytes.add(Cr)
+
+    var reader = expect Reader.openMemory("odd-422.y4m", bytes.toSlice())
+    var picture: PlanarFrame
+    expect reader.decodeFramePlanesInto(&picture, 0)
+    Swag.require(reader.displayWidth() == 6 and reader.displayHeight() == 3)
+    Swag.require(picture.isValid() and picture.width == 3 and picture.height == 3)
+    Swag.require(picture.strideLuma == 3 and picture.strideChroma == 2 and picture.chromaHeight() == 3)
+    Swag.require(picture.matrix == .Bt601 and not picture.studioRange)
+    Swag.require(Memory.compare(picture.luma.storage(), &Y[0], Y.count) == 0)
+    Swag.require(Memory.compare(picture.chromaB.storage(), &Cb[0], Cb.count) == 0)
+    Swag.require(Memory.compare(picture.chromaR.storage(), &Cr[0], Cr.count) == 0)
+}
+
 // Two sequences of the standard research corpus, which are what this format is used for.
 //
 // Neither carries a chroma tag, so both exercise the implicit 4:2:0 default of the
@@ -146,7 +229,11 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
         bytes.add(cast(const [..] u8, Format.toString("YUV4MPEG2 W2 H2 F1:1 Ip%\nFRAME\n", mode).toString()))
         bytes.add([81_u8, 81, 81, 81, 90, 240])
         var reader = expect Reader.openMemory("subsampled.y4m", bytes.toSlice())
-        let frame  = expect reader.decodeFrame(0)
+        var picture: PlanarFrame
+        expect reader.decodeFramePlanesInto(&picture, 0)
+        Swag.require(picture.chromaShift == 1 and picture.chromaHeight() == 1)
+        Swag.require(picture.luma[3] == 81 and picture.chromaB[0] == 90 and picture.chromaR[0] == 240)
+        let frame = expect reader.decodeFrame(0)
         videoAssertColor(frame.pixelColor(1, 1), 255, 0, 0, tolerance: 0)
     }
 }
@@ -186,7 +273,12 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
     bytes.add(cast(const [..] u8, "YUV4MPEG2 W8 H1 F1:1 Ip C411\nFRAME\n"))
     bytes.add([81_u8, 81, 81, 81, 41, 41, 41, 41, 90, 240, 240, 110])
     var reader = expect Reader.openMemory("4:1:1.y4m", bytes.toSlice())
-    let frame  = expect reader.decodeFrame(0)
+    Swag.require(not reader.hasPlanarFrames())
+    var picture: PlanarFrame
+    var unsupported: Swag.Error
+    discard catch reader.decodeFramePlanesInto(&picture, 0) as unsupported
+    Swag.require(unsupported.value() is UnsupportedFormatError)
+    let frame = expect reader.decodeFrame(0)
     videoAssertColor(frame.pixelColor(1, 0), 255, 0, 0, tolerance: 0)
     videoAssertColor(frame.pixelColor(6, 0), 0, 0, 255, tolerance: 0)
 }
@@ -315,6 +407,14 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
     Swag.require((truncated is InvalidFormatError))
     Swag.require((truncatedAgain is InvalidFormatError))
 
+    var picture: PlanarFrame
+    expect reader.decodeFramePlanesInto(&picture, 0)
+    Swag.require(picture.luma[0] == 81 and picture.chromaB[0] == 90 and picture.chromaR[0] == 240)
+
+    // The planar read also resets the cursor after failure, so an RGB seek may follow it.
+    var truncatedPlanes: Swag.Error
+    discard catch reader.decodeFramePlanesInto(&picture, 1) as truncatedPlanes
+    Swag.require(truncatedPlanes.value() is InvalidFormatError)
     let again = expect reader.decodeFrame(0)
     videoAssertColor(again.pixelColor(0, 0), 255, 0, 0)
 }

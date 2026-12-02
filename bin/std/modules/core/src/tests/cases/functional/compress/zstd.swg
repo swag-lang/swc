@@ -309,3 +309,31 @@ func fillLetters(output: [..] u8)
         }
     }
 }
+
+#test
+{
+    var table: Zstd.HuffmanTable
+    discard expect table.read([129_u8, 0x21])
+
+    // The four streams contain 33, 33, 33, and 30 one-bit codes.
+    var streams: Array!{u8}
+    streams.add([5_u8, 0, 5, 0, 5, 0])
+    for 3
+    {
+        streams.add([255_u8, 255, 255, 255, 3])
+    }
+    streams.add([255_u8, 255, 255, 127])
+    var output: [129] u8
+    Memory.set(&output[0], 255, output.count)
+    expect table.decodeFour(output, streams.toSlice())
+    for symbol in output
+    {
+        Swag.require(symbol == 0)
+    }
+
+    // Move the final stream's end marker back one bit while retaining its size.
+    streams[streams.count - 1] >>= 1
+    var truncated: Swag.Error
+    catch table.decodeFour(output, streams.toSlice()) as truncated
+    Swag.require(truncated.value() is Errors.InvalidFormatError)
+}

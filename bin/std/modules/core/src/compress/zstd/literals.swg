@@ -131,6 +131,14 @@ impl HuffmanTable
     }
 
     #[Swag.Inline]
+    private mtd const decodeFullByte(bits: *ReverseBits, width, mask: u32)->u8
+    {
+        let entry = .entries[bits.peekFull(width, mask)]
+        bits.remaining -= entry.bits
+        return entry.symbol
+    }
+
+    #[Swag.Inline]
     private mtd const decodeByte(bits: *ReverseBits, mask: u32)->u8 fail
     {
         let entry = .entries[bits.peekPadded(.log, mask)]
@@ -188,8 +196,33 @@ impl HuffmanTable
         let output2 = output1 + segment
         let output3 = output2 + segment
         let common  = output.count - segment * 3
-        let mask    = (1_u32 << .log) - 1
-        for index in common
+        let width   = .log
+        let mask    = (1_u32 << width) - 1
+        var position = 0_u64
+        while position < common
+        {
+            // Bound the run by the longest code that any stream can consume per symbol.
+            let firstPair  = Math.min(bits[0].remaining, bits[1].remaining)
+            let secondPair = Math.min(bits[2].remaining, bits[3].remaining)
+            let run        = cast(u64, Math.min(firstPair, secondPair) / width)
+            if not run
+            {
+                break
+            }
+
+            let end = position + Math.min(run, common - position)
+            for index in position until end
+            {
+                output0[index] = .decodeFullByte(&bits[0], width, mask)
+                output1[index] = .decodeFullByte(&bits[1], width, mask)
+                output2[index] = .decodeFullByte(&bits[2], width, mask)
+                output3[index] = .decodeFullByte(&bits[3], width, mask)
+            }
+
+            position = end
+        }
+
+        for index in position until common
         {
             output0[index] = try .decodeByte(&bits[0], mask)
             output1[index] = try .decodeByte(&bits[1], mask)

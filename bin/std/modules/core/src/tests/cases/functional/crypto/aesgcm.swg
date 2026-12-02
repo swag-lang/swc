@@ -418,3 +418,41 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 
     Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
 }
+
+#test
+{
+    // OpenSSL AES-192-GCM with 96-bit nonce bytes and a partial counter group.
+    let key      = aesGcmHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
+    let nonce    = aesGcmHexBytes("c0c1c2c3c4c5c6c7d8d9dadb")
+    let aad      = "wide counter test"
+    let expectedTag = aesGcmHexBytes("6d2371f51a205275fdc664d26a44e42d")
+    let expected: Hash.Sha256.Digest = [0xd1bd120b, 0xbf217991, 0x93b94a12, 0x63b551fa, 0x0627bf40, 0x9181af45, 0xba5589bd, 0x11b68e21]
+    var storage: [8211] u8
+    storage[0]    = 0xA5
+    storage[8210] = 0x5A
+    let data = storage[1 until 8210]
+    for index in data.count
+    {
+        data[index] = cast(u8, (index * 73 + 11) & 0xFF)
+    }
+
+    var tag: [Crypto.AesGcmTagSize] u8
+    expect Crypto.aesGcmEncrypt(key.toSlice(), nonce.toSlice(), aad, data, data, tag)
+    Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
+    Swag.require(Slice.equals(Hash.Sha256.compute(data), expected))
+
+    tag[0] ^= 1_u8
+    var error: Swag.Error
+    discard catch Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad, data, tag, data) as error
+    Swag.require(error.value() is Errors.BadParameterError)
+    Swag.require(Slice.equals(Hash.Sha256.compute(data), expected))
+
+    tag[0] ^= 1_u8
+    expect Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad, data, tag, data)
+    for index in data.count
+    {
+        Swag.require(data[index] == cast(u8, (index * 73 + 11) & 0xFF))
+    }
+
+    Swag.require(storage[0] == 0xA5 and storage[8210] == 0x5A)
+}

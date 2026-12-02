@@ -87,7 +87,7 @@ private func aesCtrSwapCounterPair(counters: AesCtrCounters)->AesCtrWords
 }
 
 #[Swag.NoInline]
-private func aesCtrXorCounterPairsHardware(aes: *Aes, highNetwork, firstCounter: u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+private func aesXorCounterPairsHardware(aes: *Aes, prefixFirst, prefixSecond, firstCounter: u64, input: const [*] u8, output: [*] u8, blockCount: u64)
 {
     const Two:   AesCtrCounters = [0, 2, 0, 2]
     const Four:  AesCtrCounters = [0, 4, 0, 4]
@@ -95,7 +95,7 @@ private func aesCtrXorCounterPairsHardware(aes: *Aes, highNetwork, firstCounter:
     const Eight: AesCtrCounters = [0, 8, 0, 8]
     let schedule    = aes[].hardwareRoundKeyWords()
     let rounds      = cast(u32, schedule.count / 4) - 1
-    let nonce       = cast #bit (AesCtrWords, cast(AesCtrCounters, [highNetwork, 0_u64, highNetwork, 0_u64]))
+    let nonce       = cast #bit (AesCtrWords, cast(AesCtrCounters, [prefixFirst, prefixSecond, prefixFirst, prefixSecond]))
     let initial     = aesRoundKeyPair!{false}(schedule.buffer, 0) ^ nonce
     let final       = aesRoundKeyPair!{true}(schedule.buffer, rounds)
     let source      = cast(const [*] AesCtrWords, input)
@@ -142,13 +142,15 @@ internal func(CounterBits: u32) aesXorCounterBlocksHardware(aes: *Aes, prefix: U
     let endBlock         = firstBlock + blockCount
     let fullBlockEnd     = Math.min(endBlock, source.count / AesBlockSize)
     var block            = firstBlock
-    #static if CounterBits == 64 and not #safety(Swag.SafetyWhat.ValueBorrow)
+    #static if (CounterBits == 32 or CounterBits == 64) and not #safety(Swag.SafetyWhat.ValueBorrow)
     {
         if block + 32 <= fullBlockEnd and Swag.hasCpuFeature(.WideAes)
         {
-            let count  = (fullBlockEnd - block) & ~7_u64
-            let offset = block * AesBlockSize
-            aesCtrXorCounterPairsHardware(aes, prefix[0], low + block, sourceBytes + offset, destinationBytes + offset, count)
+            let count        = (fullBlockEnd - block) & ~7_u64
+            let offset       = block * AesBlockSize
+            let prefixSecond = CounterBits == 32 ? prefix[1] & 0xFFFF_FFFF_u64 : 0_u64
+            let firstCounter = CounterBits == 32 ? block + 2 : low + block
+            aesXorCounterPairsHardware(aes, prefix[0], prefixSecond, firstCounter, sourceBytes + offset, destinationBytes + offset, count)
             block += count
         }
     }

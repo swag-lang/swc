@@ -1,5 +1,17 @@
 #global namespace Serialization
 
+// Version and shaped section prefix before a struct's field bytes.
+internal struct TagBinStructPrefix
+{
+    signature: Write.TagBinSignature
+    version:   u32
+    fat:       Write.TagBinSignature
+    shape:     u32
+    fatSeek:   u64
+}
+
+#assert(#sizeof(TagBinStructPrefix) == 24)
+
 // Returns the run of JSON string bytes that can be copied verbatim.
 internal func jsonPlainByteCount(bytes: const [..] u8)->u64
 {

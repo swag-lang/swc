@@ -95,3 +95,66 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
         }
     }
 }
+
+// A lossless image samples the top and bottom rows of a differently sized JPEG mask.
+#test
+{
+    const Width  = 7
+    const Height = 5
+    let bytes  = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let source = expect Image.decode(".jpg", bytes.toSlice(), {keepJpegGrayscale: true})
+    var samples: [Width * Height] u8
+    for i in samples.count
+    {
+        samples[i] = cast(u8, i * 7)
+    }
+
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
+    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", bytes.toSlice())
+    let content  = cast(const [..] u8, "q 7 0 0 5 0 0 cm /Im0 Do Q")
+    let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice())
+    let document = expect Document.decode(pdf.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for y in Height
+    {
+        for x in Width
+        {
+            let coverage = source.pixelColor(x * source.width / Width, y * source.height / Height).r
+            let level    = samples[y * Width + x]
+            Swag.require(image.pixelColor(x, y) == Color.fromArgb(coverage, level, level, level))
+        }
+    }
+}
+
+// JPEG color rows stay in place when a smaller JPEG mask supplies resampled coverage.
+#test
+{
+    const Width  = 53
+    const Height = 37
+    var samples: [Width * Height * 3] u8
+    for i in Width * Height
+    {
+        samples[i * 3]     = cast(u8, 24 + i % Width * 3)
+        samples[i * 3 + 1] = cast(u8, 52 + i / Width * 5)
+        samples[i * 3 + 2] = cast(u8, 166 - i / Width * 3)
+    }
+
+    let photo = Image.create(Width, Height, .RGB8, samples)
+    let jpeg  = (expect photo.encode(".jpg")).toArray()
+    let plain = expect Image.decode(".jpg", jpeg.toSlice())
+    let alpha = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let mask  = expect Image.decode(".jpg", alpha.toSlice(), {keepJpegGrayscale: true})
+
+    let document = dctDecodeDocument(Width, Height, "RGB", "", jpeg.toSlice(), alpha.toSlice(), "/Decode [1 0]")
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for y in Height
+    {
+        for x in Width
+        {
+            let coverage = mask.pixelColor(x * mask.width / Width, y * mask.height / Height).r
+            let color    = plain.pixelColor(x, y)
+            Swag.require(image.pixelColor(x, y) == Color.fromArgb(255 - coverage, color.r, color.g, color.b))
+        }
+    }
+}

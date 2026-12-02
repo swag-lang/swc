@@ -288,8 +288,9 @@ struct TagBinShape
 
     internal
     {
-        checkedPlan: const *Plan?
-        matchesPlan: bool
+        checkedPlan:         const *Plan?
+        matchesPlan:         bool
+        hasCompressedFields: bool
     }
 }
 
@@ -791,14 +792,7 @@ private impl TagBin
         // building a lookup table. Ignored and custom fields force keyed lookup.
         if plan and not plan.hasCustom and .ignoreElements.isEmpty()
         {
-            // Repeated instances of the same shape share the compatibility check.
-            if shape.checkedPlan != plan
-            {
-                shape.matchesPlan = .shapeMatchesPlan(shape, plan)
-                shape.checkedPlan = plan
-            }
-
-            if shape.matchesPlan
+            if .matchesPlan(shape, plan)
             {
                 sec.positional = true
                 return
@@ -806,6 +800,107 @@ private impl TagBin
         }
 
         try .loadShapedFat(sec)
+    }
+
+    // Repeated instances of a shape share its compatibility check.
+    mtd matchesPlan(shape: *TagBinShape, plan: const *Plan)->bool
+    {
+        if shape.checkedPlan != plan
+        {
+            shape.matchesPlan = .shapeMatchesPlan(shape, plan)
+            shape.checkedPlan = plan
+        }
+
+        return shape.matchesPlan
+    }
+
+    // Checks every record before allocating or touching storage so compatibility can retry the same input.
+    mtd readNumericRecords(valueType: typeinfo?, data: *u8?, count: u64, dynamicArray: bool)->bool
+    {
+        if not valueType or not data or not count or not .ignoreElements.isEmpty()
+        {
+            return false
+        }
+
+        let type = Reflection.resolveAliases(valueType)
+        if not Reflection.isStruct(type) or type == String or Reflection.isDynamicArray(type)
+        {
+            return false
+        }
+
+        let plan = catch planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        {
+            return false
+        }
+
+        if not plan.numericSize
+        {
+            return false
+        }
+
+        const PrefixSize = #sizeof(TagBinStructPrefix)
+        let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
+        let rowSize     = PrefixSize + plan.numericSize + offsetsSize
+        if count > .remainingPayload() / rowSize
+        {
+            return false
+        }
+
+        let start = .stream.position()
+        let input = .stream.data() + start
+        var prefix: TagBinStructPrefix
+        Memory.copy(&prefix, input, PrefixSize)
+        if prefix.signature != .Version or
+           prefix.version != plan.version or
+           prefix.fat != .Fat or
+           prefix.shape >= .shapes.count
+        {
+            return false
+        }
+
+        let shape = .shapes.storage() + prefix.shape
+        if shape.hasCompressedFields or not .matchesPlan(shape, plan)
+        {
+            return false
+        }
+
+        prefix.fatSeek = start + PrefixSize + plan.numericSize
+        let offsets = plan.numericOffsets.storage()
+        var record  = input
+        for count
+        {
+            if Memory.compare(record, &prefix, PrefixSize) != 0 or
+               Memory.compare(record + PrefixSize + plan.numericSize, offsets, offsetsSize) != 0
+            {
+                return false
+            }
+
+            prefix.fatSeek += rowSize
+            record         += rowSize
+        }
+
+        var destination = cast([*] u8, data)
+        if dynamicArray
+        {
+            Reflection.reserveDynamicArray(data, valueType, count)
+            destination = cast(*Array!{u8}, data).storage()
+        }
+
+        var source = input + PrefixSize
+        for count
+        {
+            Memory.copyOverlapping(destination, source, plan.numericSize)
+            destination += plan.numericSize
+            source      += rowSize
+        }
+
+        if dynamicArray
+        {
+            cast(*Array!{u8}, data).count = count
+        }
+
+        .stream.setPosition(start + count * rowSize)
+        return true
     }
 
     // Pairs the shape entries of a section with the per-field offsets of the current
@@ -1173,6 +1268,7 @@ private impl TagBin
                     fail SerializationError{"invalid shape field flags"}
                 }
 
+                shape.hasCompressedFields = shape.hasCompressedFields or sf.flags.has(.Compressed)
                 shape.fields.add(sf)
                 fieldCount -= 1
             }
@@ -1307,11 +1403,11 @@ impl TagBin
         .releaseSection()
     }
 
-    // Opens the struct `structType` and returns false, so the decoder reads its fields.
+    // Opens the struct `structType` and returns whether it read all of its fields.
     //
     // Fails with [[Core.Errors.InvalidVersion]] when the stream holds a newer version of the
     // struct and `options.tryForward` is not set.
-    mtd beginStruct(structType: typeinfo?, _: [*] u8?)->bool fail
+    mtd beginStruct(structType: typeinfo?, data: [*] u8?)->bool fail
     {
         var sig = try .stream.readNative!{u32}()
         if sig == Write.TagBinSignature.Raw
@@ -1359,7 +1455,25 @@ impl TagBin
 
         try .openSection(.Unordered, plan)
 
-        .sections.back()!.version = streamVersion
+        let section = unwrap .sections.back()
+        section.version = streamVersion
+        if data and
+           plan and
+           plan.numericSize and
+           section.positional and
+           not section.shape!.hasCompressedFields and
+           section.fatSeek - section.payloadStart == plan.numericSize
+        {
+            let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
+            let input       = .stream.data()
+            if Memory.compare(input + section.fatSeek, plan.numericOffsets.storage(), offsetsSize) == 0
+            {
+                Memory.copyOverlapping(data, input + section.payloadStart, plan.numericSize)
+                .stream.setPosition(section.fatSeek)
+                return true
+            }
+        }
+
         return false
     }
 
@@ -1676,6 +1790,8 @@ impl TagBin
                 bufArr.count = countElem[]
                 return true
             }
+
+            return .readNumericRecords(valueType, data, countElem[], dynamicArray: true)
         }
         // Static array
         else
@@ -1737,6 +1853,11 @@ impl TagBin
                 }
 
                 return true
+            }
+
+            if orgCount == streamCount
+            {
+                return .readNumericRecords(typeElem, data, streamCount, dynamicArray: false)
             }
         }
 

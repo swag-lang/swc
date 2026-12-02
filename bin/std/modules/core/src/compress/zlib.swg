@@ -148,7 +148,7 @@ impl ZLib
             result.grow(start + hintSize)
         }
 
-        try .decoder.decompress(result, bs.remainingBytes(), winSize, maxOutputSize)
+        try .decoder.decompressBlocks(result, bs.remainingBytes(), winSize, maxOutputSize, computeAdler: true)
 
         // The Adler-32 trailer follows the Deflate data at the next byte boundary.
         .decoder.stream.discardToNextByte()

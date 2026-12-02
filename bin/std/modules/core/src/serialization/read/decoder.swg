@@ -470,7 +470,12 @@ impl Decoder
                     try itf.postRead(data, idecoder)
                 }
 
-                try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
+                // TagBin's bulk structs contain only plain numeric fields.
+                #static if T != Read.TagBin
+                {
+                    try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
+                }
+
                 return
             }
 

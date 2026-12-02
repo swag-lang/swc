@@ -36,11 +36,12 @@ private struct PageObjects
     images:  Array!{ImageObject}
 }
 
-// One image reduced to what the writer stores: gray or RGB samples, plus coverage.
+// One image reduced to gray, RGB, or indexed samples and any coverage.
 private struct EncodedImage
 {
     samples: Array!{u8}
     alpha:   Array!{u8}
+    palette: Array!{u8}
     bitsPerComponent: u8 = 8
     isGray:  bool
 }
@@ -553,7 +554,194 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
     return result
 }
 
-// Writes gray or RGB samples in PDF row order and keeps any non-opaque coverage.
+// Packs complete groups of indices with the first sample in the high bits.
+private func(Bits: u8) packIndexedRows(result: *Array!{u8}, indices: const [*] u8, width, height: u64)
+{
+    const SamplesPerByte = 8 / Bits
+    let fullBytes = width / SamplesPerByte
+    let tail      = width % SamplesPerByte
+    let rowBytes  = fullBytes + cast(u64, tail != 0)
+    result.grow(rowBytes * height)
+    result.count = rowBytes * height
+    var target = result.storage()
+    for y in height
+    {
+        var row = indices + y * width
+        for fullBytes
+        {
+            // Each multiplication places one sample from each little-endian byte in a different output bit group.
+            #static if Bits == 1
+            {
+                let word = cast(const *u64, row)[]
+                target[0] = cast(u8, (word * #wrap 0x8040201008040201_u64) >> 56)
+            }
+            else if Bits == 2
+            {
+                let word = cast(const *u32, row)[]
+                target[0] = cast(u8, (word * #wrap 0x40100401_u32) >> 24)
+            }
+            else
+            {
+                target[0] = (row[0] << 4) | row[1]
+            }
+
+            row    += SamplesPerByte
+            target += 1
+        }
+
+        if tail
+        {
+            var packed: u8
+            for x in tail
+            {
+                packed |= row[x] << (8 - Bits * cast(u8, x + 1))
+            }
+
+            target[0] = packed
+            target    += 1
+        }
+    }
+}
+
+// Detects an exact RGB palette and writes indices in PDF row order.
+private func(PixelBytes: u8) encodeIndexedPixels(image: const *Image, swapRedBlue: bool)->EncodedImage
+{
+    const PaletteSlots = 512_u32
+
+    #[Swag.Inline]
+    func rgbKey(source: const [*] u8)->u32
+    {
+        #static if PixelBytes == 4
+        {
+            return cast(const *u32, source)[] & 0x00FFFFFF
+        }
+        else
+        {
+            return cast(u32, cast(const *u16, source)[]) | (cast(u32, source[2]) << 16)
+        }
+    }
+
+    #[Swag.Inline]
+    func paletteIndex(map: *[PaletteSlots] u64, palette: *Array!{u8}, key: u32, source: const [*] u8, swapRedBlue: bool)->s32
+    {
+        // The low nine bits store a one-based index. The remaining bits store the full key.
+        var slot  = (key * #wrap 0x9E3779B9_u32) >> 23
+        var entry = map[][slot]
+        while entry and (entry >> 9) != key
+        {
+            slot  = (slot + 1) & (PaletteSlots - 1)
+            entry = map[][slot]
+        }
+
+        if entry
+        {
+            return cast(s32, (entry & 0x1FF) - 1)
+        }
+
+        let count = palette.count / 3
+        if count == 256
+        {
+            return -1
+        }
+
+        palette.add([source[swapRedBlue ? 2 : 0], source[1], source[swapRedBlue ? 0 : 2]])
+        map[][slot] = (cast(u64, key) << 9) | (count + 1)
+        return cast(s32, count)
+    }
+
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    let pixels = width * height
+    if pixels < 128
+    {
+        return {}
+    }
+
+    let source = image.pixels.storage()
+    var map:    [PaletteSlots] u64
+    var result: #returntype
+
+    // Reject a photograph before allocating an index plane, even if its first rows are flat.
+    let probes = Math.min(pixels, 1024_u64)
+    for i in probes
+    {
+        let pixel = source + (i * pixels / probes) * PixelBytes
+        if paletteIndex(&map, &result.palette, rgbKey(pixel), pixel, swapRedBlue) < 0
+        {
+            return {}
+        }
+    }
+
+    // Keep a smooth, high-color gradient eligible for the existing RGB Sub predictor.
+    if result.palette.count > 16 * 3 and preferSubPredictor(image.pixels.toSlice(), width * PixelBytes, 3, PixelBytes)
+    {
+        return {}
+    }
+
+    var indices: Array!{u8}
+    indices.grow(pixels)
+    indices.count = pixels
+    var target   = indices.storage()
+    var previous = Swag.U32.Max
+    var index: u8
+    for y in height
+    {
+        var pixel = source + (height - y - 1) * width * PixelBytes
+        for width
+        {
+            let key = rgbKey(pixel)
+            if key != previous
+            {
+                let next = paletteIndex(&map, &result.palette, key, pixel, swapRedBlue)
+                if next < 0
+                {
+                    return {}
+                }
+
+                index    = cast(u8, next)
+                previous = key
+            }
+
+            target[0] = index
+            target    += 1
+            pixel     += PixelBytes
+        }
+    }
+
+    let count    = result.palette.count / 3
+    let bits     = count <= 2 ? 1_u8 : (count <= 4 ? 2_u8 : (count <= 16 ? 4_u8 : 8_u8))
+    let rowBytes = (width * bits + 7) / 8
+    if rowBytes * height + result.palette.count * 2 + 32 >= pixels * 3
+    {
+        return {}
+    }
+
+    result.bitsPerComponent = bits
+    switch bits
+    {
+    case 1:  packIndexedRows!{1}(&result.samples, indices.storage(), width, height)
+    case 2:  packIndexedRows!{2}(&result.samples, indices.storage(), width, height)
+    case 4:  packIndexedRows!{4}(&result.samples, indices.storage(), width, height)
+    default: result.samples = #move indices
+    }
+
+    return result
+}
+
+private func indexedImageDictionary(width, height: s32, bits: u8, filter, base: string, palette: const [..] u8, baseChannels: u8)->String
+{
+    let hival  = palette.count / baseChannels - 1
+    var result = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /BitsPerComponent % /Filter /% /ColorSpace [/Indexed /Device% % <", width, height, bits, filter, base, hival)
+    for byte in palette
+    {
+        appendHexByte(&result, byte)
+    }
+
+    result += ">]"
+    return result
+}
+
+// Writes samples in PDF row order and keeps any non-opaque coverage.
 private func encodeImagePixels(image: const *Image)->EncodedImage
 {
     var result: #returntype
@@ -594,6 +782,18 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
         }
 
         pixel += sourceStep
+    }
+
+    if not result.isGray and
+       not transparent and
+       (image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8 or swapRedBlue)
+    {
+        var indexed = #move (sourceStep == 4 ? encodeIndexedPixels!{4}(image, swapRedBlue) :
+                             encodeIndexedPixels!{3}(image, swapRedBlue))
+        if indexed.palette.count
+        {
+            return #move indexed
+        }
     }
 
     let packBits   = result.isGray and bilevel
@@ -663,9 +863,10 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
 
 // Samples adjacent pixels at several positions. Smooth channels become a narrow residual
 // distribution, which gives Deflate more matches and cheaper literals.
-private func preferSubPredictor(samples: const [..] u8, rowBytes, components: u64)->bool
+private func preferSubPredictor(samples: const [..] u8, rowBytes, components: u64, pixelStride = 0_u64)->bool
 {
-    if samples.count < 256 * 1024 or rowBytes < components * 16
+    let stride = pixelStride ? pixelStride : components
+    if samples.count < 256 * 1024 or rowBytes < stride * 16
     {
         return false
     }
@@ -683,8 +884,8 @@ private func preferSubPredictor(samples: const [..] u8, rowBytes, components: u6
         let row = samples.buffer + (y * rows / 8) * rowBytes
         for x in 8
         {
-            let pixel    = row + (1 + x * (rowBytes / components - 1) / 8) * components
-            let previous = pixel - components
+            let pixel    = row + (1 + x * (rowBytes / stride - 1) / 8) * stride
+            let previous = pixel - stride
             for c in components
             {
                 let value = cast(s32, pixel[c])
@@ -961,15 +1162,8 @@ private impl Writer
                 var dictionary: String
                 if source.paletteChannels
                 {
-                    let base  = source.paletteChannels == 1 ? "Gray" : (source.paletteChannels == 4 ? "CMYK" : "RGB")
-                    let hival = source.palette.count / source.paletteChannels - 1
-                    dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /BitsPerComponent % /Filter /% /ColorSpace [/Indexed /Device% % <", image.width, image.height, source.bits, filter, base, hival)
-                    for byte in source.palette
-                    {
-                        appendHexByte(&dictionary, byte)
-                    }
-
-                    dictionary += ">]"
+                    let base = source.paletteChannels == 1 ? "Gray" : (source.paletteChannels == 4 ? "CMYK" : "RGB")
+                    dictionary = indexedImageDictionary(image.width, image.height, source.bits, filter, base, source.palette.toSlice(), source.paletteChannels)
                 }
                 else
                 {
@@ -1053,7 +1247,7 @@ private impl Writer
 
             let encoded    = encodeImagePixels(image)
             let width      = cast(u64, image.width)
-            let components = encoded.isGray ? 1_u64 : 3_u64
+            let components = encoded.isGray or encoded.palette.count ? 1_u64 : 3_u64
             let samples    = #move try compressImageSamples(&.zlib, encoded.samples.toSlice(), width, components, encoded.bitsPerComponent)
             var maskObject: u32
             if encoded.alpha.count
@@ -1062,7 +1256,16 @@ private impl Writer
                 nextObject[] += 1
             }
 
-            var dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /FlateDecode", image.width, image.height, encoded.isGray ? "Gray" : "RGB", encoded.bitsPerComponent)
+            var dictionary: String
+            if encoded.palette.count
+            {
+                dictionary = indexedImageDictionary(image.width, image.height, encoded.bitsPerComponent, "FlateDecode", "RGB", encoded.palette.toSlice(), 3)
+            }
+            else
+            {
+                dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /FlateDecode", image.width, image.height, encoded.isGray ? "Gray" : "RGB", encoded.bitsPerComponent)
+            }
+
             if maskObject
             {
                 dictionary.appendFormat(" /SMask % 0 R", maskObject)

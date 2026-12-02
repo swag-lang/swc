@@ -36,6 +36,12 @@ public struct Plan
         fields:     Array!{PlanField}               // The serializable fields, in declaration order.
         keyToIndex: HashTable!{string, u64}         // Maps a field key to its index in 'fields'.
     }
+
+    internal
+    {
+        numericSize:    u64
+        numericOffsets: Array!{u32}
+    }
 }
 
 public impl Plan
@@ -95,6 +101,51 @@ public impl Plan
             .fields.add(#move planned)
             .keyToIndex.add(.fields.backPtr().key.toString(), index)
         }
+
+        .setNumericLayout(structType)
+    }
+
+    // A native span is valid only when it contains every field and no padding or conversions.
+    private mtd setNumericLayout(structType: const *Swag.TypeInfoStruct)
+    {
+        if .podFinal or
+           .hasCustom or
+           not Reflection.isPod(structType) or
+           .fields.isEmpty() or
+           .fields.count != structType.fields.count
+        {
+            return
+        }
+
+        var size = 0_u64
+        for &field in .fields
+        {
+            let type = Reflection.resolveAliases(unwrap field.value.pointedType)
+            if field.compressed or
+               field.value.offset != size or
+               not Reflection.isNative(type) or
+               Reflection.isRune(type) or
+               Reflection.isBool(type) or
+               not (Reflection.isInteger(type) or Reflection.isFloat(type))
+            {
+                return
+            }
+
+            size += type.sizeof
+        }
+
+        if size != structType.sizeof or size > Swag.U32.Max
+        {
+            return
+        }
+
+        .numericOffsets.reserve(.fields.count)
+        for &field in .fields
+        {
+            .numericOffsets.add(cast(u32, field.value.offset))
+        }
+
+        .numericSize = size
     }
 
     // Returns the plan field whose wire key is `key`, or null when there is none.

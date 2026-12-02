@@ -44,16 +44,13 @@
     let fileName = CoreTests.makeFilesystemTestPath("core_truncated_text_unit.tmp")
     defer discard catch File.delete(fileName)
 
-    for encoding in [Text.Encoding.Utf16Le, .Utf32Le]
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
     {
-        var bytes: Array!{u8}
-        bytes.add('A')
-        bytes.resize(encoding == .Utf16Le ? 2 : 4)
-        let tailCount = encoding == .Utf16Le ? 1 : 3
-        for tailIndex in tailCount
+        var bytes = expect Text.encode("A", encoding)
+        let unit  = Text.unitSize(encoding)
+        for tailLength in 1 until unit
         {
-            let tailLength = tailIndex + 1
-            bytes.resize(encoding == .Utf16Le ? 2 : 4)
+            bytes.resize(unit)
             for tailLength
             {
                 bytes.add(0xA5)
@@ -69,4 +66,20 @@
             stream.close()
         }
     }
+}
+
+// Live text streams count input bytes even when each returned segment uses more UTF-8 bytes.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_live_windows1252_chunks.tmp")
+    defer discard catch File.delete(fileName)
+
+    const Bytes: [7] u8 = [0xE9, 0x80, 'a', '!', 0x93, 'z', 0x94]
+    discard expect File.writeAllBytes(fileName, Bytes)
+    var stream = expect File.openReadLive(fileName)
+    Swag.require(expect stream.readTextChunk(4, .Windows1252) == "é€a!")
+    Swag.require(expect stream.position() == 4)
+    Swag.require(expect stream.readTextChunk(4, .Windows1252) == "“z”")
+    Swag.require(expect stream.position() == 7)
+    Swag.require(expect stream.readTextChunk(4, .Windows1252).isEmpty())
 }

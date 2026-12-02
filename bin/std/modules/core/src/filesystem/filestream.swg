@@ -338,7 +338,6 @@ impl FileStream
         let completeCount = count - count % unit
         if not count
         {
-            try .seek(.Begin, start)
             return {}
         }
 
@@ -357,16 +356,17 @@ impl FileStream
             }
         }
 
-        let decoded = Text.decode(bytes.toSlice(), encoding)
-        if count != completeCount
+        if bytes.count != completeCount
         {
-            try .seek(.Begin, start + count)
-            var result = decoded
-            result += "\uFFFD"
-            return result
+            try .seek(.Begin, start + bytes.count)
         }
 
-        try .seek(.Begin, start + bytes.count)
+        var decoded = Text.decode(bytes.toSlice(), encoding)
+        if count != completeCount
+        {
+            decoded += "\uFFFD"
+        }
+
         return decoded
     }
 

@@ -175,7 +175,34 @@ interface IDecoder
 enum DecoderFlags
 {
     None = 0     // No optional decoding behavior.
-    IgnoreStructFieldError     // Skips a struct field that fails to decode, leaving it at its default value, instead of failing the read.
+    // A malformed field resets to its type default. A required string enum keeps its previous
+    // value. If neither recovery is available, the field error propagates.
+    IgnoreStructFieldError
+}
+
+// Save and restore only the descriptor of a required string enum. Its text belongs to the
+// original value and the snapshot is used exclusively to restore the same field.
+private func isStringEnum(type: typeinfo)->bool
+{
+    let enumType = Reflection.resolveAliases(type)
+    return Reflection.isEnum(enumType) and Reflection.isString(Reflection.enumUnderlyingType(enumType))
+}
+
+private func restoreFailedField(data: [*] u8, type: typeinfo?, savedEnum: const [*] u8?)->bool
+{
+    if savedEnum
+    {
+        Memory.copy(data, savedEnum, #sizeof(string))
+        return true
+    }
+
+    if not Reflection.canDefaultInit(type)
+    {
+        return false
+    }
+
+    Reflection.reset(data, type)
+    return true
 }
 
 private struct DecodedInterfaceAllocation
@@ -499,12 +526,21 @@ impl Decoder
             {
                 let fieldType = field.value.pointedType
                 let fieldData = cast([*] u8, data) + field.value.offset
+                var enumStorage: [#sizeof(string)] u8
+                var savedEnum: const [*] u8?
+                if (.flags & .IgnoreStructFieldError) and fieldType and
+                   (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and isStringEnum(unwrap fieldType)
+                {
+                    Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
+                    savedEnum = enumStorage.buffer
+                }
+
                 if itf and
                    (try itf.readElement(field.value, fieldData, idecoder))
                 {
                     catch validateDecodedEnumOrBooleans(fieldType, fieldData)
                     {
-                        if not (.flags & .IgnoreStructFieldError)
+                        if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                         {
                             fail Swag.err
                         }
@@ -513,8 +549,6 @@ impl Decoder
                         {
                             .serializer.diag.fieldErrors += 1
                         }
-
-                        Reflection.reset(fieldData, fieldType)
                     }
 
                     continue
@@ -565,7 +599,7 @@ impl Decoder
                     try .endStructField(field.value)
                 }
                 {
-                    if not (.flags & .IgnoreStructFieldError)
+                    if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                     {
                         fail Swag.err
                     }
@@ -576,7 +610,6 @@ impl Decoder
                         .serializer.recoverElement()
                     }
 
-                    Reflection.reset(fieldData, fieldType)
                     continue
                 }
             }

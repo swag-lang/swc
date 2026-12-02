@@ -680,6 +680,86 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
+// Direct reads decode escaped enum text and recover from an unknown value in permissive mode.
+#test
+{
+    enum Label: string
+    {
+        Ready   = "ready"
+        Checked = "done <&>"
+    }
+
+    enum OptionalLabel: string?
+    {
+        Absent = null
+        Ready  = "ready"
+    }
+
+    struct Record
+    {
+        label:    Label         = .Ready
+        optional: OptionalLabel = .Ready
+        tail:     u32
+    }
+
+    const Valid   = "<r><label>done &lt;&amp;&gt;</label><optional>ready</optional><tail>37</tail></r>"
+    const Unknown = "<r><label>unknown &amp; unchecked</label><optional>unknown</optional><tail>73</tail></r>"
+    var payload: Record
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+
+    expect decoder.start(Valid)
+    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.end()
+    Swag.require(payload.label == .Checked and payload.tail == 37)
+
+    expect decoder.start(Unknown)
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&payload, Record) as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SerializationError)
+    Swag.require(Errors.message(error) == "serialized value is not a member of the requested enum")
+    Swag.require(payload.label == .Checked and payload.tail == 37)
+
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start(Unknown)
+    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.end()
+    Swag.require(payload.label == .Checked and payload.optional == .Absent and payload.tail == 73)
+
+    // The value was assigned before the unexpected child made the field fail.
+    expect decoder.start("<r><label>ready<extra>x</extra></label><optional>ready</optional><tail>83</tail></r>")
+    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.end()
+    Swag.require(payload.label == .Checked and payload.optional == .Ready and payload.tail == 83)
+
+    var missing: Record
+    expect decoder.start("<r><tail>91</tail></r>")
+    expect decoder.readTypedContent(&missing, Record)
+    expect decoder.end()
+    Swag.require(missing.label == .Ready and missing.optional == .Ready and missing.tail == 91)
+}
+
+// Permissive mode reports the original error when it cannot recover a required field.
+#test
+{
+    struct BorrowedRecord
+    {
+        text: string
+        tail: u32
+    }
+
+    var payload = BorrowedRecord{text: "retained", tail: 97}
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start("<r><text>new &amp; text</text><tail>73</tail></r>")
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&payload, BorrowedRecord) as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SerializationError)
+    Swag.require(Errors.message(error) == "deserializing a borrowed string is unsupported")
+    Swag.require(payload.text == "retained" and payload.tail == 97)
+}
+
 // Permissive recovery discards malformed field payloads with matching tags.
 #test
 {

@@ -426,6 +426,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   it pays to store one. Save CPU time falls by 39 to 49 percent on the four fixtures, and the
   encoded streams reconstruct the original RGB samples. The large photo keeps the same bytes
   and takes 367 ms of save CPU time with either writer.
+- The writer transfers large newly compressed images and masks to the file flush. The large
+  authored photo takes 364 ms of save CPU time, down from 377 ms in an interleaved tmpfs series.
+  The seven measured PDFs have identical bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

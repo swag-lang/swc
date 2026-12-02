@@ -133,7 +133,7 @@ internal impl DngSensorIfd
             switch kind
             {
             case 1, 7:  size = 1
-            case 3:     size = 2
+            case 3, 8:  size = 2
             case 4, 11: size = 4
             case 5, 10: size = 8
             default:    fail InvalidFormatError{"DNG field has an unsupported TIFF value type"}

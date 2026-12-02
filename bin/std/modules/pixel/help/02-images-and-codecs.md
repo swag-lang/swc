@@ -98,6 +98,8 @@ when its embedded previews are unavailable.
 [[Pixel.Raw.loadSonySensor]] reads the original camera-linearized Bayer samples of
 14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a
 single packed strip with complete 32-sample groups.
+Sony α7 III ARW2 can develop a calibrated half-resolution preview when its embedded
+previews are unavailable. A reduced preview can read only the required sensor rows.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

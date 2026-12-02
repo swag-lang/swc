@@ -116,6 +116,11 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 - The Sony ARW2 sensor path reproduces 24,337,152 camera-linearized Bayer samples
   from an α7 III and 5,271,552 from an α7S exactly against LibRaw. On one core,
   native Swag takes 10.23 and 2.21 ms versus 129.31 and 23.61 ms for LibRaw.
+  Without a stored JPEG, the α7 III develops a calibrated 3000 × 2000 preview
+  in 36.77 ms versus 279.01 ms in LibRaw at the same crop using its own color
+  processing. Seven preview sizes match a reference DNG built from LibRaw's
+  sensor samples with the same calibration. Scope first displays 750 × 500
+  in 27.3 ms and the full preview in 130.2 ms across warm headless opens.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

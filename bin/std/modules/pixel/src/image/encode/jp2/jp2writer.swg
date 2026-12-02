@@ -303,39 +303,107 @@ private func writePacket(output: *ConcatBuffer, bands: const [..] EncodedBand) f
     }
 }
 
-private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes: const *[4] Array!{s32}, width, height: u32) fail
+private func encodeComponentPacket(output: *ConcatBuffer, plan: const *WritePlan, plane: const [..] s32,
+                                   width, height, resolution: u32) fail
 {
-    for resolution in plan.levels + 1
+    let shift = plan.levels - resolution
+    let round = (1_u32 << shift) - 1
+    let w = (width + round) >> shift
+    let h = (height + round) >> shift
+    let lowWidth  = (w + 1) / 2
+    let lowHeight = (h + 1) / 2
+    let count = resolution ? 3_u32 : 1_u32
+    var bands: [3] EncodedBand
+    for b in count
     {
-        let shift = plan.levels - resolution
-        let round = (1_u32 << shift) - 1
-        let w = (width + round) >> shift
-        let h = (height + round) >> shift
-        let lowWidth  = (w + 1) / 2
-        let lowHeight = (h + 1) / 2
-        let count = resolution ? 3_u32 : 1_u32
-        for component in plan.channels
-        {
-            let plane = planes[][component].toSlice()
-            var bands: [3] EncodedBand
-            for b in count
-            {
-                let orientation = resolution ? b + 1 : 0_u32
-                let highX = (orientation & 1) != 0
-                let highY = (orientation & 2) != 0
-                let left = highX ? lowWidth : 0_u32
-                let top  = highY ? lowHeight : 0_u32
-                let bandWidth  = resolution ? (highX ? w / 2 : lowWidth) : w
-                let bandHeight = resolution ? (highY ? h / 2 : lowHeight) : h
-                let gain = cast(u32, highX) + cast(u32, highY)
-                bands[b] = encodeBand(plane, width, left, top, bandWidth, bandHeight, orientation, plan.precision + gain + GuardBits - 1)
-            }
-            try writePacket(output, bands[until count])
-        }
+        let orientation = resolution ? b + 1 : 0_u32
+        let highX = (orientation & 1) != 0
+        let highY = (orientation & 2) != 0
+        let left = highX ? lowWidth : 0_u32
+        let top  = highY ? lowHeight : 0_u32
+        let bandWidth  = resolution ? (highX ? w / 2 : lowWidth) : w
+        let bandHeight = resolution ? (highY ? h / 2 : lowHeight) : h
+        let gain = cast(u32, highX) + cast(u32, highY)
+        bands[b] = encodeBand(plane, width, left, top, bandWidth, bandHeight, orientation, plan.precision + gain + GuardBits - 1)
+    }
+    try writePacket(output, bands[until count])
+}
+
+private func appendChunks(output: *ConcatBuffer, source: const *ConcatBuffer)
+{
+    for bucket in source[] where bucket.count
+    {
+        output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
     }
 }
 
-private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const *WritePlan, tileX, tileY: u32) fail
+private struct ComponentWriteWork
+{
+    plan: const *WritePlan
+    planes: [*] Array!{s32}
+    packets: [*] ConcatBuffer
+    width, height: u32
+}
+
+private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes: *[4] Array!{s32},
+                           width, height: u32, useComponents: bool) fail
+{
+    let workers = useComponents and cast(u64, width) * height >= 96_000 ?
+                  Math.min(plan.channels, Swag.workerCount()) : 1_u32
+    let allocator = workers > 1 ? Swag.getContext().allocator : null
+    let allocatorType: typeinfo = Swag.Allocator
+    if not allocator or Swag.kindOf(allocator) != allocatorType
+    {
+        for c in plan.channels
+        {
+            forward53(planes[][c].toSlice(), width, height, plan.levels)
+        }
+        for r in plan.levels + 1
+        {
+            for c in plan.channels
+            {
+                try encodeComponentPacket(output, plan, planes[][c].toSlice(), width, height, r)
+            }
+        }
+        return
+    }
+
+    // Components are processed independently but emitted in resolution/component order.
+    const MaximumResolutions = 11
+    var packets: [4 * MaximumResolutions] ConcatBuffer
+    let work = ComponentWriteWork{plan, planes[].buffer, packets.buffer, width, height}
+    let input = &work
+    var tasks: Swag.TaskGroup
+    for lane in workers
+    {
+        tasks.spawn(func|input, lane, workers, allocator|() fail
+        {
+            Memory.withAllocator(allocator)
+            {
+                let format = input.plan
+                var c = lane
+                while c < format.channels
+                {
+                    let plane = input.planes[c].toSlice()
+                    forward53(plane, input.width, input.height, format.levels)
+                    for r in format.levels + 1
+                    {
+                        try encodeComponentPacket(&input.packets[r * format.channels + c], format,
+                                                  plane, input.width, input.height, r)
+                    }
+                    c += workers
+                }
+            }
+        })
+    }
+    try tasks.join()
+    for at in (plan.levels + 1) * plan.channels
+    {
+        appendChunks(output, &packets[at])
+    }
+}
+
+private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const *WritePlan, tileX, tileY: u32, useComponents = false) fail
 {
     let left = tileX * plan.tileSide
     let top  = tileY * plan.tileSide
@@ -350,11 +418,6 @@ private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const 
     {
         planes = loadTile!{u16}(image, plan, left, top, width, height)
     }
-    for c in plan.channels
-    {
-        forward53(planes[c].toSlice(), width, height, plan.levels)
-    }
-
     let start = output.count()
     word(output, 0xFF90)
     word(output, 10)
@@ -362,7 +425,7 @@ private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const 
     let partLength = cast(*u32, output.reserveInPlace(4))
     output.addBytes([0_u8, 1])
     word(output, 0xFF93)
-    try encodePackets(output, plan, &planes, width, height)
+    try encodePackets(output, plan, &planes, width, height, useComponents)
     let length = output.count() - start
     if length > Swag.U32.Max
     {
@@ -395,28 +458,40 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
     {
         for tile in count
         {
-            try encodeTile(output, image, plan, tile % plan.tilesX, tile / plan.tilesX)
+            try encodeTile(output, image, plan, tile % plan.tilesX, tile / plan.tilesX, true)
         }
         return
     }
 
-    var chunks: [MaxWorkers] ConcatBuffer
+    const MaxBatch = MaxWorkers * 2
+    var chunks: [MaxBatch] ConcatBuffer
     let work = TileWriteWork{image, plan, chunks.buffer}
     let input = &work
+    let batch = plan.tileSide <= 512 ? workers * 2 : workers
     var first: u32
     while first < count
     {
-        let active = Math.min(workers, count - first)
+        let active = Math.min(batch, count - first)
+        var cursor: u32
+        let next = &cursor
         var tasks: Swag.TaskGroup
-        for lane in active
+        for Math.min(workers, active)
         {
-            let tile = first + lane
-            tasks.spawn(func|input, tile, lane, allocator|() fail
+            tasks.spawn(func|input, next, active, first, allocator|() fail
             {
                 Memory.withAllocator(allocator)
                 {
                     let width = input.plan.tilesX
-                    try encodeTile(&input.chunks[lane], input.image, input.plan, tile % width, tile / width)
+                    while true
+                    {
+                        let at = Swag.atomicAdd(next, 1_u32)
+                        if at >= active
+                        {
+                            break
+                        }
+                        let tile = first + at
+                        try encodeTile(&input.chunks[at], input.image, input.plan, tile % width, tile / width)
+                    }
                 }
             })
         }
@@ -424,10 +499,7 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
         for lane in active
         {
             let chunk = &chunks[lane]
-            for bucket in chunk[] where bucket.count
-            {
-                output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
-            }
+            appendChunks(output, chunk)
             chunk.clear()
         }
         first += active

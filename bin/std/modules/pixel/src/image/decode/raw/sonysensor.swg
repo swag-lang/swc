@@ -257,10 +257,24 @@ private func unpackSonyPacket(packet: const [*] u8, curve: const *SonyCurve)->So
     return {linearizeSonyValues(valuesLow, curve), linearizeSonyValues(valuesHigh, curve)}
 }
 
-internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
+#[Swag.Inline]
+private func unpackSonyRow(source: const [*] u8, target: [*] u16, width: u64, curve: const *SonyCurve) fail
 {
     using Math.Simd
+    for column in width / 32
+    {
+        let at = column * 32
+        let even = try unpackSonyPacket(source + at, curve)
+        let odd  = try unpackSonyPacket(source + at + 16, curve)
+        store(target + at, interleaveLow(even.first, odd.first))
+        store(target + at + 8, interleaveHigh(even.first, odd.first))
+        store(target + at + 16, interleaveLow(even.second, odd.second))
+        store(target + at + 24, interleaveHigh(even.second, odd.second))
+    }
+}
 
+internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
+{
     let curve = buildSonyCurve(&layout.curveBounds)
     let first = bytes.buffer + layout.data.offset
     let width = cast(u64, layout.width)
@@ -271,15 +285,51 @@ internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLa
             fail SonyDecodeCancelledError{"Sony ARW2 decoding was cancelled"}
         }
         let offset = cast(u64, row) * width
-        for column in width / 32
+        try unpackSonyRow(first + offset, target + offset, width, &curve)
+    }
+}
+
+// Collect the central Bayer cells of the reduced raster directly from its packed rows.
+// A single raw row is reused, and rows outside those cells are never expanded.
+internal func unpackReducedSonySensor(bytes: const [..] u8, sensor: const *SonySensorLayout,
+                                      crop: const *DngSensorPreview, step, width, height: u32,
+                                      target: [*] u16) fail
+{
+    let curve = buildSonyCurve(&sensor.curveBounds)
+    let first = bytes.buffer + sensor.data.offset
+    let pitch = cast(u64, sensor.width)
+    var scratch: Array!{u16}
+    scratch.reserve(pitch)
+    let samples = scratch.storage()
+    var output  = target
+    let firstX = crop.cropX + 2 * (step / 2)
+    let lastX  = (width - 1) * step
+    let lastCellX = crop.cropX + 2 * (lastX + Math.min(step, crop.width - lastX) / 2)
+    for row in height
+    {
+        if Swag.isCancelled()
         {
-            let at = offset + column * 32
-            let even = try unpackSonyPacket(first + at, &curve)
-            let odd  = try unpackSonyPacket(first + at + 16, &curve)
-            store(target + at, interleaveLow(even.first, odd.first))
-            store(target + at + 8, interleaveHigh(even.first, odd.first))
-            store(target + at + 16, interleaveLow(even.second, odd.second))
-            store(target + at + 24, interleaveHigh(even.second, odd.second))
+            fail SonyDecodeCancelledError{"Sony ARW2 decoding was cancelled"}
+        }
+        let y = row * step
+        let cellY = y + Math.min(step, crop.height - y) / 2
+        let sourceY = crop.cropY + 2 * cellY
+        for dy in 2_u32
+        {
+            let source = first + cast(u64, sourceY + dy) * pitch
+            try unpackSonyRow(source, samples, pitch, &curve)
+            var sourceX = firstX
+            for width - 1
+            {
+                output[0] = samples[sourceX]
+                output[1] = samples[sourceX + 1]
+                output += 2
+                sourceX += 2 * step
+            }
+            // A partial region at the right edge can select a different center.
+            output[0] = samples[lastCellX]
+            output[1] = samples[lastCellX + 1]
+            output += 2
         }
     }
 }

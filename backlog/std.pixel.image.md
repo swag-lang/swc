@@ -305,6 +305,9 @@ ships; history lives in Git, not here.
 - Evidence: WebP decode covers VP8 and VP8L, but the encoder writes only VP8L. A caller cannot make
   the ordinary quality/size tradeoff for photographic WebP output despite the module already
   understanding the lossy bitstream on input.
+  For a 64-color VP8L input, specializing palette collection and packed rows brings
+  Linux Release encoding from 5.23 to 3.74 ms with an identical 4,832-byte bitstream.
+  Libwebp 1.6 preset 0 takes 22.72 ms and writes 4,282 bytes with the same pixels.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement or adopt a VP8 still encoder independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,

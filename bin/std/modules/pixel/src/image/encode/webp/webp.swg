@@ -725,31 +725,30 @@ impl Encoder
         let secondRed = previous & 0xFF
         if firstRed != secondRed
         {
-            // Use the red component until different colors share its value.
-            var byRed: [256] u16
-            byRed[firstRed]  = 1
-            byRed[secondRed] = 2
+            // The extra bit distinguishes an absent entry from a transparent black pixel.
+            const Present = 1_u64 << 32
+            var byRed: [256] u64
+            byRed[firstRed]  = Present | firstColor
+            byRed[secondRed] = Present | previous
             while cursor < pixels.count
             {
                 let color = pixels[cursor]
                 let red   = color & 0xFF
+                let key   = Present | color
                 let entry = byRed[red]
-                if entry
+                if key != entry
                 {
-                    if palette.colors[entry - 1] != color
+                    if entry
                     {
                         break
                     }
-                }
-                else
-                {
-                    let entryIndex = palette.indexOf(color)
-                    if entryIndex < 0
+
+                    if palette.indexOf(color) < 0
                     {
                         return false
                     }
 
-                    byRed[red] = cast(u16, (entryIndex + 1))
+                    byRed[red] = key
                 }
 
                 cursor += 1
@@ -1109,6 +1108,43 @@ impl Encoder
         return -1
     }
 
+    func(GroupSize: s32) packPaletteChannelRow(output: [*] u8, input: const [*] u32, width, shift: s32, indices: const *[256] u8)
+    {
+        const IndexBits = 8 / GroupSize
+        let fullGroups     = width / GroupSize
+        let trailingPixels = width % GroupSize
+        for group in fullGroups
+        {
+            let at     = cast(s32, group) * GroupSize
+            var packed = cast(u32, indices[][(input[at] >> shift) & 0xFF])
+            #static if GroupSize >= 2
+            {
+                packed |= cast(u32, indices[][(input[at + 1] >> shift) & 0xFF]) << IndexBits
+            }
+
+            #static if GroupSize == 4
+            {
+                packed |= cast(u32, indices[][(input[at + 2] >> shift) & 0xFF]) << (2 * IndexBits)
+                packed |= cast(u32, indices[][(input[at + 3] >> shift) & 0xFF]) << (3 * IndexBits)
+            }
+
+            output[group] = cast(u8, packed)
+        }
+
+        if trailingPixels
+        {
+            let inputTail = input + fullGroups * GroupSize
+            var packed: u32
+            for i in trailingPixels
+            {
+                let index = indices[][(inputTail[i] >> shift) & 0xFF]
+                packed |= cast(u32, index) << (i * IndexBits)
+            }
+
+            output[fullGroups] = cast(u8, packed)
+        }
+    }
+
     func packPalette(palette: *EncodePalette, pixels: const [..] u32, width, height, packedWidth: s32, bits: u32)->Array!{u8}
     {
         using Math.Simd
@@ -1174,6 +1210,19 @@ impl Encoder
                 continue
             }
 
+            if channel >= 0
+            {
+                switch bits
+                {
+                case 0:  packPaletteChannelRow!{1}(outputRow, inputRow, width, channel, &indices)
+                case 1:  packPaletteChannelRow!{2}(outputRow, inputRow, width, channel, &indices)
+                case 2:  packPaletteChannelRow!{4}(outputRow, inputRow, width, channel, &indices)
+                default: unreachable
+                }
+
+                continue
+            }
+
             for group in packedWidth
             {
                 let x    = cast(s32, group) * groupSize
@@ -1182,11 +1231,7 @@ impl Encoder
                 for i in span
                 {
                     let color = inputRow[x + i]
-                    if channel >= 0
-                    {
-                        paletteIndex = indices[(color >> channel) & 0xFF]
-                    }
-                    else if color != previous
+                    if color != previous
                     {
                         paletteIndex = cast(u32, palette.indexOf(color))
                         previous     = color

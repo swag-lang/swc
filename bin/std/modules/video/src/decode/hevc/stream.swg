@@ -296,7 +296,8 @@ impl HevcStream
         order.reserve(count)
         for index in count
         {
-            if .readsAnnexB and .frames[index].presentationTime == AnnexBNoDisplayPoc
+            if .frames[index].presentationTime == NoDisplaySampleTime or
+               (.readsAnnexB and .frames[index].presentationTime == AnnexBNoDisplayPoc)
             {
                 continue
             }
@@ -382,13 +383,15 @@ impl HevcStream
         .shutdownFrameThreads()
     }
 
+    mtd const isSyncRank(rank: u64)->bool => .syncFlags[cast(u64, .sampleAtRank[rank])] != 0
+
     // Returns the first display rank at or after `rank` whose sample starts a clean decode.
     mtd const syncRankAt(rank: u64)->u64
     {
         var scan = rank
         while scan < .sampleAtRank.count
         {
-            if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
+            if .isSyncRank(scan)
             {
                 return scan
             }
@@ -484,6 +487,12 @@ impl HevcStream
         }
 
         .pending.clear()
+    }
+
+    // A caller asking for one picture needs its references but has no later pictures to prefetch.
+    mtd limitDecodeToNextPicture()
+    {
+        .decodeLimit = cast(u64, .sampleAtRank[.nextRank]) + 1
     }
 
     // Reports one picture as shown, so the decoded picture buffer can take its storage back.

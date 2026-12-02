@@ -5,6 +5,9 @@
 //
 #global internal
 
+// A stored picture that the container needs for decoding but excludes from display.
+const NoDisplaySampleTime = Swag.S64.Min
+
 // One stored access unit of a coded video track in decode order.
 //
 // The payload stays in the source. The reader indexes its location and presentation order.

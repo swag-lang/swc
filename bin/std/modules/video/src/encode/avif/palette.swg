@@ -138,7 +138,7 @@ struct(Sample) PaletteCache
 func(Sample) paletteCache(above, left: const *SamplePalette!{Sample})->PaletteCache!{Sample}
 {
     var result: PaletteCache!{Sample}
-    const Missing = #sizeof(Sample) == 1 ? 256_u32 : 1024_u32
+    const Missing = #sizeof(Sample) == 1 ? 256_u32 : 65536_u32
     var a, l: u32
     while a < above.count or l < left.count
     {

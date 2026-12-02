@@ -177,7 +177,7 @@ The same prediction and transform restrictions apply at 12 bits.
 Their planar output retains the decoded luma and supplies neutral 4:2:0
 chroma planes.
 
-[[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`, `.hej2k`)
+[[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
 with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 12 bits. It handles single
 pictures, tiled grids, overlays, and identity-derived images.
@@ -189,8 +189,8 @@ profiles and in explicit pixel-, component-, row-, or tile-component-interleaved
 The explicit layouts also preserve unsigned Gray8, Gray16, RGB16, and RGBA16 samples.
 Monochrome items with an embedded opacity channel preserve both channels in RGBA8 or RGBA16.
 The same explicit layouts support 8- and 16-bit YCbCr 4:4:4. The compact `v308` profile
-stores 8-bit 4:4:4. The explicit layouts and the compact `v408` profile support 8-bit YCbCr
-4:4:4 with straight alpha.
+stores 8-bit 4:4:4. The explicit layouts support 8- and 16-bit YCbCr 4:4:4 with straight alpha.
+The compact `v408` profile stores 8-bit YCbCr and alpha.
 One tile can use 8-bit 4:2:0 or 4:2:2 with planar or interleaved chroma, including the compact
 `i420`, `yv20`, `yu22`, `yv22`, `nv12`, and `nv21` profiles. Packed 8-bit 4:2:2 also supports
 `2vuy`, `yuv2`, `yvyu`, and `vyuy`. Explicit 16-bit 4:2:0 and 4:2:2 items with planar or
@@ -208,9 +208,12 @@ retain their highest 8- or 16-bit precision in RGBA, including straight and prem
 Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC, JPEG, JPEG 2000, or uncompressed thumbnail
-without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
-fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
-saving one still in a `.heif` container. It writes opaque JPEG by default. Use
+without decoding the primary picture. The decoder handles SDR pictures with whole-pixel apertures.
+If an HEIF file contains a picture track without a primary item, the image reader displays its first
+HEVC picture. [[Video.Reader]] opens `.heics` and `.heifs` and reads the HEVC track in display order.
+Samples marked as reference-only remain available for decoding. The picture-track reader applies
+normal-rate edit-list segments, including repeated segments and empty intervals.
+[[Video.Heif.registerImageEncoder]] enables saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
 [[Video.Heif.UncompressedEncodeOptions]] to store packed Gray8, Gray16, RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
 [[Video.Heif.encodeUncompressedYuv]] writes planar 8-bit YCbCr 4:2:0, 4:2:2, and
@@ -228,7 +231,7 @@ are quantized to local palettes. In RGB8, the optional compact mode in
 [[Video.Avif.registerImageDecoder]] reads the corresponding single-tile still
 images and compatible external streams with square palette blocks and zero
 transform coefficients. It supports fixed or adaptive entropy models and retains
-full-range samples. Ten-bit luma is normalized to Gray16.
+full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

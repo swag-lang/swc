@@ -1069,3 +1069,49 @@ func assertEncodedWebpRoundtrip(source: Image)
         Swag.require(Hash.Crc64.compute(decoded.pixels.toSlice()) == Hash.Crc64.compute(expected.pixels.toSlice()))
     }
 }
+
+// Compact WebP output preserves channel order and skips already smaller or ineligible streams.
+#test
+{
+    const Width  = 517
+    const Height = 513
+    let settings = Webp.EncodeOptions{compactLossless: true}
+    var image    = Image.create(Width, Height, .RGBA8)
+    let pixels   = cast([*] u32, image.pixels.storage())
+    var state    = 0xABA42E2D_u32
+    for i in Width * Height
+    {
+        state ^= state << 13
+        state ^= state >> 17
+        state ^= state << 5
+        let green = state & 0xFF
+        let blue  = (state >> 16) & 0xFF
+        pixels[i] = 0xFF000000_u32 | (blue << 16) | (green << 8) | green
+    }
+
+    for layout in [PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.RGBA8]
+    {
+        let source  = image.convertedTo(layout)
+        let regular = expect source.encodeToBytes("compact.webp")
+        let compact = expect source.encodeToBytes("compact.webp", settings)
+        if layout == .RGBA8
+        {
+            Swag.require(compact.count == regular.count and Memory.compare(compact.storage(), regular.storage(), compact.count) == 0)
+        }
+        else
+        {
+            Swag.require(compact.count < regular.count)
+        }
+
+        let decoded = expect Image.decode("compact.webp", compact.toSlice())
+        Swag.require(decoded.width == Width and decoded.height == Height)
+        Swag.require(decoded.pixels.count == image.pixels.count)
+        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.pixels.count) == 0)
+    }
+
+    let solid   = Image.create(Width, Height, .RGB8)
+    Memory.clear(solid.pixels.storage(), solid.pixels.count)
+    let regular = expect solid.encodeToBytes("solid.webp")
+    let compact = expect solid.encodeToBytes("solid.webp", settings)
+    Swag.require(compact.count == regular.count and Memory.compare(compact.storage(), regular.storage(), compact.count) == 0)
+}

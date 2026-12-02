@@ -211,3 +211,49 @@ internal func decodePanasonicC8Tile(output: [..] u16, bytes: const [..] u8, imag
         }
     }
 }
+
+private struct PanasonicC8Work
+{
+    output: [..] u16
+    bytes: const [..] u8
+    width, height: u32
+    tiles: const [..] PanasonicC8Tile
+    table: const *PanasonicC8Lookup
+    seeds: const *[4] u16
+    maximum: u16
+}
+
+internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, width, height: u32,
+                                     tiles: const [..] PanasonicC8Tile, table: const *PanasonicC8Lookup,
+                                     seeds: const *[4] u16, maximum: u16) fail
+{
+    const MaxTiles = 12_u32
+    if tiles.count > MaxTiles
+    {
+        fail InvalidFormatError{"Panasonic C8 has too many encoded tiles"}
+    }
+    if tiles.count > 1 and cast(u64, width) * height >= 1_000_000 and Swag.workerCount() > 1
+    {
+        // Metadata validation makes the destination rectangle of each tile disjoint.
+        var work = PanasonicC8Work{output, bytes, width, height, tiles, table, seeds, maximum}
+        var errors: [MaxTiles] Swag.Error
+        parallel for |&work, &errors| index in tiles.count
+        {
+            catch decodePanasonicC8Tile(work.output, work.bytes, work.width, work.height, &work.tiles[index], work.table, work.seeds, work.maximum)
+            {
+                errors[index].capture(Swag.err)
+            }
+        }
+        for index in tiles.count
+        {
+            try errors[index].raise()
+        }
+    }
+    else
+    {
+        for &tile in tiles
+        {
+            try decodePanasonicC8Tile(output, bytes, width, height, tile, table, seeds, maximum)
+        }
+    }
+}

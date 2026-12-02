@@ -2,7 +2,7 @@
 //! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, overlays, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
-//! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
+//! Supported: The first displayable HEVC image when the container holds a picture track without a primary item.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
 #global namespace Heif
@@ -10,7 +10,7 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-const DecoderFormat = ImageFormat{"HEIF - High Efficiency Image File Format", ".heic;.heif;.hif;.hej2k"}
+const DecoderFormat = ImageFormat{"HEIF - High Efficiency Image File Format", ".heic;.heif;.hif;.hej2k;.heics;.heifs"}
 
 // Reports whether `fileName` has a registered HEIF still-image extension, ignoring case.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
@@ -24,7 +24,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
 // with their chroma sampling grid.
 // Call during startup, before using the shared image registry from worker threads. Registration
-// is idempotent. Files are selected by `.heic`, `.heif`, `.hif`, or `.hej2k`.
+// is idempotent. File extensions include `.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, and `.heifs`.
 public func registerImageDecoder()
 {
     Image.registerDecoder!{Decoder}()
@@ -85,9 +85,39 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
     {
-        let container = try openContainer(bytes)
-        return try container.decodeItem(container.primary, options)
+        let container = try openContainer(bytes, allowSequence: true)
+        if container.primary
+        {
+            return try container.decodeItem(container.primary, options)
+        }
+        return try decodeFirstSequenceImage(bytes, options)
     }
+}
+
+private func decodeFirstSequenceImage(bytes: const [..] u8, options: DecodeOptions)->Image fail
+{
+    try checkDecodeCancellation()
+    var source = ByteSource.openMemory(bytes)
+    let decoder = Memory.new!{Mp4.Decoder}()
+    defer Memory.delete(decoder)
+    let reader: IDecoder = decoder
+    let info = try reader.open(&source)
+    if decoder.video.kind != PictureHevc
+    {
+        fail UnsupportedFormatError{"HEIF image sequence requires an HEVC picture track"}
+    }
+    try checkGeometry(info.width, info.height, options, .RGB8)
+    if not options.decodePixels
+    {
+        return Image.describe(info.width, info.height, .RGB8)
+    }
+
+    try reader.seekFrame(&source, 0)
+    decoder.video.hevc.limitDecodeToNextPicture()
+    var picture: Image
+    try reader.decodeFrame(&source, &picture)
+    try checkGeometry(picture.width, picture.height, options, .RGB8)
+    return #move picture
 }
 
 private struct ThumbnailCandidate

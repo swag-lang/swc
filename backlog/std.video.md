@@ -78,6 +78,15 @@ ms with a maximum per-sample difference of one level.
 - Evidence: a packed-output replay with Release compiler `e5e32c3bae` matches
   all 180 pictures of the 720p rotation stream. The medians of seven one-worker
   pairs are 1.31 ms CPU per picture for Swag and 1.15 for FFmpeg 9.1.
+- Evidence: the `00c6722625` Release compiler and `fc9696fb86` library give
+  1.33 ms CPU per picture on the same rotation fixture, versus 0.95 for
+  FFmpeg 9.1. All 180 packed pictures remain exact.
+- Evidence: direct six-line source reads for strictly vertical interpolation preserve all
+  774 comparison pictures and timestamps, including the version 1 and 3 controls.
+  Restricting the path to version 0 and 16 × 16 luma blocks changes paired CPU
+  time by -2.65% on rotation, -0.21% on the static clip and +3.08% on camera
+  across nine pairs. The identical-baseline controls change by -1.42%, +0.84%
+  and -1.50%. The direct-read path stays outside the decoder.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
@@ -179,6 +188,10 @@ ms with a maximum per-sample difference of one level.
   across 258 pictures including the WPP and all-intra controls. On the
   camera clip its CPU delta is +0.73% across thirteen brackets, versus
   +2.07% for the same-binary control. The experiment stays outside production.
+- Evidence: with Release compiler `00c6722625`, the packed-output replay
+  gives 40.96 and 28.43 ms CPU per picture on the upscaled Main10 camera
+  for Swag and FFmpeg 9.1, and 11.25 and 13.23 ms on Main12 monochrome
+  1080p. All 60 output pictures match, including neutral chroma.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -367,6 +380,15 @@ ms with a maximum per-sample difference of one level.
   it, and 7.41 ms for packed-output FFmpeg 9.1. All 558 comparison pictures
   and timestamps match at one and four workers. The 128 native H.264 Release
   tests also cover the separate-colour-plane reference against JM.
+- Evidence: a one-worker replay of the compact residuals with compiler
+  `00c6722625` and library `fc9696fb86` matches FFmpeg on the 84 pictures
+  from the six-slice camera and fractal clips. Medians across seven pairs
+  are 48.86 and 32.06 ms CPU per camera picture for Swag and FFmpeg 9.1,
+  and 48.55 and 25.37 ms for the fractal, with the same packed planes.
+- Evidence: in three one-core samples of the same Swag binary, plane intra
+  prediction accounts for 8.59–9.67% of captured CPU samples on the camera.
+  CABAC residual decoding accounts for 12.94–14.08% on the fractal and
+  4.64–6.80% on the camera. Sampling includes startup and warm-up.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,
@@ -746,6 +768,10 @@ ms with a maximum per-sample difference of one level.
   159.18 to 166.04 ms at equal luma PSNR in that sweep. Both experiments
   use four quantizers and three one-worker rotations on each of five clips.
   FFmpeg decodes both Swag variants to the planes reconstructed by their encoders.
+- Evidence: pairing opposite halves in the bounded SAD of a full block
+  preserves bytes and reconstructed samples in 22 MP4 regression cases.
+  The 1080p camera's initial 12.99% CPU reduction falls to 1.59% in nine
+  isolated brackets. Three of the nine improve after control correction.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

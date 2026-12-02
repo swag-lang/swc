@@ -234,6 +234,51 @@ internal func projectFourRgb8(output: [*]u8, luma, first, second: const [*]s64, 
     return true
 }
 
+#[Swag.Inline]
+internal func(Sample) projectFourGrayAlpha(output: [*]u8, gray, opacity: const [*]s64, scaled, alphaScaled: bool, alphaBias: s64)->bool
+{
+    using Math.Simd
+    const Wide  = Sample == u16
+    const Round = Wide ? 4 : 3
+    const Bias  = Wide ? 32768 : 128
+    var overflow: U32x4
+    var color     = narrowFourSamples(gray, &overflow)
+    var alpha     = narrowFourSamples(opacity, &overflow)
+    let magnitude = cast #bit(U32x4, Math.abs(color) | Math.abs(alpha))
+    if maximum(overflow | (magnitude >> 28))
+    {
+        return false
+    }
+
+    if scaled
+    {
+        color = (color + Round) >> 3
+    }
+
+    if alphaScaled
+    {
+        alpha = (alpha + (Round + cast(s32, alphaBias))) >> 3
+    }
+
+    #static if Wide
+    {
+        const Lo = cast(U8x16, [0_u8, 1, 0, 1, 0, 1, 8, 9, 2, 3, 2, 3, 2, 3, 10, 11])
+        const Hi = cast(U8x16, [4_u8, 5, 4, 5, 4, 5, 12, 13, 6, 7, 6, 7, 6, 7, 14, 15])
+        let values = cast #bit(U8x16, packUnsigned(color + Bias, alpha + Bias))
+        store(output, shuffle(values, Lo))
+        store(output + 16, shuffle(values, Hi))
+    }
+    else
+    {
+        const Zero = cast(S16x8, [0_s16, 0, 0, 0, 0, 0, 0, 0])
+        const Rgba = cast(U8x16, [0_u8, 0, 0, 4, 1, 1, 1, 5, 2, 2, 2, 6, 3, 3, 3, 7])
+        let values = packUnsigned(packSigned(color + Bias, alpha + Bias), Zero)
+        store(output, shuffle(values, Rgba))
+    }
+
+    return true
+}
+
 private func(IsWord: bool, Scaled: bool, HasAlpha: bool) packGrayRgbRows(stream, alpha: const *StreamHeader, lumaSamples, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     const Channels = HasAlpha ? 4_u64 : 3_u64
@@ -624,6 +669,20 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
        (bilevel or container.depth == .Byte or (container.depth == .Word and not stream.primary.sampleShift))
     {
         try projectSpatialFrame(stream, output, container.channels, bottomUp)
+        return
+    }
+
+    if container.channels == 3 and
+       stream.primary.model == .Gray and
+       stream.alphaPlane and
+       not stream.overlap and
+       not stream.left and
+       not stream.top and
+       not container.orientation and
+       pixels >= 262144 and
+       (container.depth == .Byte or container.depth == .Word)
+    {
+        try projectSpatialFrame(stream, output, 4, bottomUp)
         return
     }
 

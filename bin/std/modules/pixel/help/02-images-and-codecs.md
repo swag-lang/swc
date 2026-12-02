@@ -13,6 +13,10 @@ The lossless WebP encoder accepts Gray8 and GrayAlpha8 directly, including exact
 [[Pixel.Webp.EncodeOptions]] also selects lossy VP8 for RGB8, BGR8, RGBA8,
 BGRA8, Gray8, and GrayAlpha8, with 4:2:0 chroma and quality from 0 to 100.
 VP8 output stores the alpha samples exactly. The default writes lossless VP8L.
+In lossless mode, `compactLossless` can select an adaptive packet for RGB8 or
+BGR8 images of at least 262,144 pixels. It selects the packet only when it
+reduces the file size. Encoding takes longer, and decoding time depends on
+how well the adaptive codes match the image.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
@@ -152,9 +156,10 @@ Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
 groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
 high-frequency color coefficients. Band selection can write DC, low frequency,
 and high frequency independently of the optional refinement bits. Alpha stays exact. The `packing` option
-writes RGB555, RGB565, or RGB101010 from unsigned RGB samples. The default writes
-lossless spatial tiles. Writing retains an ICC
-profile carried in image metadata.
+writes RGB555, RGB565, or RGB101010 from unsigned RGB samples, or RGBE from
+RGBF32. The `fixedPoint` option writes signed 16- or 32-bit fixed-point samples
+from floating-point input. The default writes lossless spatial tiles. The reader
+and writer preserve ICC and XMP image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

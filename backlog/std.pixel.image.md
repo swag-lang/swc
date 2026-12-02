@@ -302,6 +302,14 @@ ships; history lives in Git, not here.
   The single-tile writer reaches 4096 pixels per side and 8,912,896 pixels.
   UHD RGB8 and the exact Gray8 area limit round-trip through the public writer
   and decoder, dav1d, and libaom without changing the source samples.
+  Gray10 and Gray12 read independent libaom palette files and reproduce
+  dav1d's normalized samples. Gray16 input writes 10-bit monochrome. The
+  exact 1024 × 768 Gray10 case takes 16.68 ms CPU and 99,597 bytes against
+  137.23 ms and 186,063 bytes with libaom speed 10. Normalizing output with
+  table entries reduces Gray10 decode from 18.58 to 17.46 ms versus 16.49 ms
+  with dav1d on the same packet in a separate series. The compact photo
+  refit reaches 56,264 and 115,720 bytes at 35.332 and 38.999 dB. The matched
+  libaom controls still yield smaller files.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
@@ -646,7 +654,24 @@ ships; history lives in Git, not here.
   In the integrated comparison, it reduces grass-texture encoding from 7.39 to
   4.63 ms and RGBA noise from 0.63 to 0.53 ms, versus 4.50 ms for libwebp on
   noise with a 0.26% smaller file. The native grass packet holds 4.29 MB versus
-  3.28 MB in libwebp.
+  3.28 MB in libwebp. The same group-coded RGBA noise from libwebp reads in
+  6.69 versus 15.16 ms before mixed-table dispatch and 10.50 ms with libwebp
+  reusing its output buffer. On the native RGB grass stream, batched short
+  green codes take 3.88 versus 13.49 ms, against 19.00 ms in reusable libwebp.
+  Sixteen rasters match exactly. The synthetic all-long-green control is 2.65%
+  slower in a paired comparison.
+  The optional compact VP8L packet writes the grass raster in 3,252,002 bytes,
+  down from 4,287,682, compared with 3,278,400 in libwebp preset 0. The optional
+  path takes 14.15 ms versus 4.65 ms in the standard native encoder and
+  52.67 ms in libwebp. Native decode takes 20.61 versus 4.17 ms on the Swag
+  packets. On brick, the optional mode reduces 2,131,718 to 1,656,960 bytes
+  in 11.05 ms versus 40.42 ms and 1,634,102 bytes in libwebp. Native decode
+  takes 14.03 versus 17.95 ms on the Swag packets. The Olympus, small grass
+  and metal controls keep their standard packets. All decoded pixels agree.
+  The FileSamples VP8 stream decodes to the same RGBA in 69.26 ms CPU,
+  versus 70.95 ms in libwebp with output allocation and 59.36 ms with a
+  reused buffer. Residual token parsing accounts for 46% of Swag's sampled
+  CPU locations on this file and 69% on the detailed photo control.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

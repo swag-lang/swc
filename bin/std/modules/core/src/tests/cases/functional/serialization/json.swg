@@ -180,6 +180,24 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(errorOutcome.value() != null)
 }
 
+// Permissive reading leaves a required string enum valid and continues with the next field.
+#test
+{
+    struct Record
+    {
+        state: JsonStringState = .Busy
+        tail:  u32
+    }
+
+    var payload: Record
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start("{\"state\":\"unknown\",\"tail\":73}")
+    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.end()
+    Swag.require(payload.state == .Busy and payload.tail == 73)
+}
+
 #test
 {
     var decoder: Serialization.Decoder!{Serialization.Read.Json}

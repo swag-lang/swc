@@ -96,14 +96,16 @@ struct Container
     descriptions: Array!{ItemReference}
 }
 
-private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or kind == boxType("heic") or kind == boxType("heix") or kind == boxType("hevc") or kind == boxType("hevx") or kind == boxType("unif") or kind == boxType("j2ki")
+private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or kind == boxType("heic") or kind == boxType("heix") or kind == boxType("hevc") or kind == boxType("hevx") or kind == boxType("unif") or kind == boxType("j2ki") or isSequenceBrand(kind)
 
-func openContainer(bytes: const [..] u8)->Container fail
+private func isSequenceBrand(kind: u32)->bool => kind == boxType("msf1") or kind == boxType("hevc") or kind == boxType("hevx")
+
+func openContainer(bytes: const [..] u8, allowSequence = false)->Container fail
 {
     var result = Container{bytes: bytes}
     var source = ByteSource.openMemory(bytes)
     var meta: Mp4.Box
-    var matchesBrand: bool
+    var matchesBrand, sequence, movie: bool
     while source.position() < bytes.count
     {
         let box = try Mp4.readBox(&source, bytes.count)
@@ -111,13 +113,18 @@ func openContainer(bytes: const [..] u8)->Container fail
         {
         case FileTypeId:
             var reader = result.reader(box)
-            matchesBrand = isImageBrand(try reader.readBigEndian!{u32}())
+            let major = try reader.readBigEndian!{u32}()
+            matchesBrand = isImageBrand(major)
+            sequence = allowSequence and isSequenceBrand(major)
             discard try reader.readBigEndian!{u32}()    // The minor version is not a brand.
             while reader.remainingBytes().count
             {
                 let brand = try reader.readBigEndian!{u32}()
                 matchesBrand = matchesBrand or isImageBrand(brand)
+                sequence = sequence or (allowSequence and isSequenceBrand(brand))
             }
+        case Mp4.MovieId:
+            movie = true
         case MetadataId:
             if meta.kind
             {
@@ -135,12 +142,15 @@ func openContainer(bytes: const [..] u8)->Container fail
         fail UnsupportedFormatError{"file has no supported HEIF brand"}
     }
 
-    if not meta.kind
+    let pictureTrack = sequence and movie
+    if meta.kind
+    {
+        try result.readMetadata(meta, requirePrimary: not pictureTrack)
+    }
+    else if not pictureTrack
     {
         fail InvalidFormatError{"HEIF has no image metadata"}
     }
-
-    try result.readMetadata(meta)
     return #move result
 }
 
@@ -197,7 +207,7 @@ impl Container
         return &.items.findOrAdd(id).value
     }
 
-    private mtd readMetadata(meta: Mp4.Box) fail
+    private mtd readMetadata(meta: Mp4.Box, requirePrimary: bool) fail
     {
         var reader = .reader(meta)
         if try reader.readBigEndian!{u32}() != 0
@@ -236,7 +246,7 @@ impl Container
             try source.seek(box.end)
         }
 
-        if not .primary
+        if requirePrimary and not .primary
         {
             fail InvalidFormatError{"HEIF has no primary image item"}
         }

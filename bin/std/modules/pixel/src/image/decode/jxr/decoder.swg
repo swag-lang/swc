@@ -54,6 +54,14 @@ internal impl IImageDecoder for Decoder
             image.metadata.add(#move profile)
         }
 
+        if options.decodeMetadata and container.xmp.count
+        {
+            var record: ImageMetadata
+            record.tag = "XMP"
+            record.value.add(container.xmp)
+            image.metadata.add(#move record)
+        }
+
         return #move image
     }
 }

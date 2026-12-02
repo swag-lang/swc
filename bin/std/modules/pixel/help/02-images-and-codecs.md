@@ -46,7 +46,8 @@ can select reduced uncompressed RGB thumbnails for smaller preview requests.
 Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
 only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
-packed and Huffman-coded Nikon NEF and NRW files, with their CFA pattern and orientation.
+packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
+with their CFA pattern and orientation.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

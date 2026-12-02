@@ -27,7 +27,7 @@ private func xcfProperties(data: *Array!{u8}, kind: u32, values: const [..] u32)
     }
 }
 
-private func xcfHeader(width, height: u32, compression: u8, wide = false, extended = false)->Array!{u8}
+private func xcfHeader(width, height: u32, compression: u8, wide = false, extended = false, precision = 150_u32)->Array!{u8}
 {
     var result: Array!{u8}
     result.add(cast(const [..] u8, "gimp xcf "))
@@ -38,7 +38,7 @@ private func xcfHeader(width, height: u32, compression: u8, wide = false, extend
     addXcfWord(&result, 0)
     if wide or extended
     {
-        addXcfWord(&result, 150)
+        addXcfWord(&result, precision)
     }
 
     addXcfWord(&result, 17)
@@ -266,6 +266,52 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
         var outcome: Swag.Error
         catch { discard try Image.decode("effect.xcf", data.toSlice()) } as outcome
+        Swag.require(outcome.value() is UnsupportedFormatError)
+    }
+}
+
+// Wide XCF tiles preserve all sample bits. Every byte of a multibyte sample has its own RLE plane.
+#test
+{
+    const Samples: [16] u8 = [0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x80, 0x01,
+                              0xE2, 0x10, 0x98, 0x01, 0x44, 0x33, 0xFF, 0xFF]
+    const Expected: [8] u16 = [0x1234, 0x5678, 0x9ABC, 0x8001, 0xE210, 0x9801, 0x4433, 0xFFFF]
+    for compression in 3
+    {
+        var payload: Array!{u8}
+        switch compression
+        {
+        case 0:
+            payload.add(Samples)
+
+        case 1:
+            for index in 8
+            {
+                payload.add(254)
+                payload.add(Samples[index])
+                payload.add(Samples[index + 8])
+            }
+
+        case 2:
+            var zlib: Compress.ZLib
+            payload = expect zlib.compress(Samples)
+        }
+
+        var data  = xcfHeader(2, 1, cast(u8, compression), extended: true, precision: 250)
+        let layer = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), layer, cast(u32, data.count))
+        xcfLayer(&data, 2, 1, 1, 8, payload.toSlice(), wide: true, extended: true)
+        let image = expect Image.decode("wide.xcf", data.toSlice())
+        Swag.require(image.pixelFormat == .RGBA16 and image.byteCount == 16)
+        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
+        let probe = expect Image.decode("wide.xcf", data.toSlice(), {decodePixels: false})
+        Swag.require(probe.pixelFormat == .RGBA16 and not probe.isValid())
+
+        var outcome: Swag.Error
+        catch { discard try Image.decode("wide.xcf", data.toSlice(), {maxDecodedBytes: 15}) } as outcome
         Swag.require(outcome.value() is UnsupportedFormatError)
     }
 }

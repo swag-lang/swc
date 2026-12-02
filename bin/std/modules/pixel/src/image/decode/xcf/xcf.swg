@@ -1,5 +1,5 @@
 //! GIMP XCF layers and visible raster projection.
-//! Supports 8-bit RGB, grayscale and indexed images, layer offsets, opacity and masks.
+//! Supports RGB and grayscale up to 16 bits, indexed images, layer offsets, opacity and masks.
 #global namespace Xcf
 
 using Swag, Core, Core.Errors
@@ -24,6 +24,7 @@ internal struct Layout
     width, height: s32
     compression:   Compression = .Raw
     linearSamples: bool
+    sampleBytes:   u64         = 1
     offsetBytes:   u64
     hasEffectList: bool
     layerTable:    u64
@@ -163,8 +164,10 @@ private func readVersion(header: const [..] u8)->u32 fail
     return result
 }
 
-private impl Layout
+internal impl Layout
 {
+    mtd const outputFormat()->PixelFormat => .sampleBytes == 1 ? .RGBA8 : .RGBA16
+
     func read(bytes: const [..] u8)->Layout fail
     {
         var input: Input = {bytes: bytes}
@@ -176,24 +179,31 @@ private impl Layout
         }
 
         var result: Layout
-        result.width  = try dimension(read32(header.buffer + 14))
-        result.height = try dimension(read32(header.buffer + 18))
-        if result.width > Swag.S32.Max / 4
-        {
-            fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
-        }
-
+        result.width         = try dimension(read32(header.buffer + 14))
+        result.height        = try dimension(read32(header.buffer + 18))
         result.offsetBytes   = version >= 11 ? 8 : 4
         result.hasEffectList = version >= 20
         if version >= 4
         {
             let precision = try input.word()
-            if version == 4 ? precision != 0 : (precision != 100 and precision != 150)
+            if version == 4 ? precision != 0 : (precision != 100 and precision != 150 and precision != 175)
             {
-                fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                if version < 12 or
+                   read32(header.buffer + 22) == 2 or
+                   (precision != 200 and precision != 250 and precision != 275)
+                {
+                    fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                }
+
+                result.sampleBytes = 2
             }
 
-            result.linearSamples = precision == 100
+            result.linearSamples = precision == 100 or precision == 200
+        }
+
+        if cast(u64, result.width) > Swag.S32.Max / (4 * result.sampleBytes)
+        {
+            fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
         }
 
         while true
@@ -383,10 +393,10 @@ internal impl IImageDecoder for Decoder
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {
         let layout = try Layout.read(buffer)
-        try options.checkImage(layout.width, layout.height, .RGBA8)
+        try options.checkImage(layout.width, layout.height, layout.outputFormat())
         if not options.decodePixels
         {
-            return Image.describe(layout.width, layout.height, .RGBA8)
+            return Image.describe(layout.width, layout.height, layout.outputFormat())
         }
 
         var directory: Input = {buffer, layout.layerTable}

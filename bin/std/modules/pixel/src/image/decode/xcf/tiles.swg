@@ -15,14 +15,14 @@ internal struct TileLevel
 
 internal struct Tile
 {
-    data:        [TilePixels * 4] u8
+    data:        [TilePixels * 8] u8
     pixelStride: u64
     planeStride: u64
 }
 
 internal impl TileLevel
 {
-    func read(bytes: const [..] u8, hierarchy, offsetBytes: u64, width, height: s32, channels: u64)->TileLevel fail
+    func read(bytes: const [..] u8, hierarchy, offsetBytes: u64, width, height: s32, pixelBytes: u64)->TileLevel fail
     {
         if not hierarchy
         {
@@ -33,7 +33,7 @@ internal impl TileLevel
         let geometry     = try input.take(12)
         if read32(geometry) != cast(u32, width) or
            read32(geometry + 4) != cast(u32, height) or
-           read32(geometry + 8) != channels
+           read32(geometry + 8) != pixelBytes
         {
             fail InvalidFormatError{"XCF pixel hierarchy does not match its layer"}
         }
@@ -108,10 +108,12 @@ internal func maskHierarchy(bytes: const [..] u8, offset, offsetBytes: u64, widt
     }
 }
 
-private func decodeRle(source: const [..] u8, target: [*] u8, pixels, channels: u64) fail
+private func decodeRle(source: const [..] u8, target: [*] u8, pixels, pixelBytes: u64) fail
 {
     var input: Input = {bytes: source}
-    for component in channels
+
+    // Each byte position in a pixel is a separate RLE plane.
+    for component in pixelBytes
     {
         var output    = target + component * pixels
         var remaining = pixels
@@ -143,10 +145,10 @@ private func decodeRle(source: const [..] u8, target: [*] u8, pixels, channels: 
 
 internal impl Tile
 {
-    mtd load(bytes: const [..] u8, level: const *TileLevel, index, pixels, channels: u64, layout: const *Layout, zlib: *Compress.ZLib?) fail
+    mtd load(bytes: const [..] u8, level: const *TileLevel, index, pixels, pixelBytes: u64, layout: const *Layout, zlib: *Compress.ZLib?) fail
     {
-        let size = pixels * channels
-        .pixelStride = layout.compression == .Rle ? 1 : channels
+        let size = pixels * pixelBytes
+        .pixelStride = layout.compression == .Rle ? 1 : pixelBytes
         .planeStride = layout.compression == .Rle ? pixels : 1
         if not level.populated
         {
@@ -154,7 +156,7 @@ internal impl Tile
             return
         }
 
-        let source = try level.payload(bytes, index, layout.offsetBytes, TilePixels * channels * 3 / 2)
+        let source = try level.payload(bytes, index, layout.offsetBytes, TilePixels * pixelBytes * 3 / 2)
         switch layout.compression
         {
         case .Raw:
@@ -166,7 +168,7 @@ internal impl Tile
             Memory.copy(.data.buffer, source.buffer, size)
 
         case .Rle:
-            try decodeRle(source, .data.buffer, pixels, channels)
+            try decodeRle(source, .data.buffer, pixels, pixelBytes)
 
         case .Zlib:
             let written = try (unwrap zlib).decompressInto(.data[until size], source)

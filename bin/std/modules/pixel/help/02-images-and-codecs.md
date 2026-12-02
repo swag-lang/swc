@@ -9,6 +9,7 @@ The filename extension selects the decoder or encoder. Built-in decoding covers 
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.
 Image codecs are implemented in Swag. External codecs serve as test and benchmark references.
+The lossless WebP encoder accepts Gray8 and GrayAlpha8 directly, including exact alpha.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
@@ -40,9 +41,9 @@ Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
-versions 0 through 23, including nested groups, group masks, normal pass-through,
-offsets, opacity, and supported legacy and modern blend modes. Versions with
-non-destructive filters require those filters to be inactive.
+versions 0 through 23. Version 12 or later can also render unsigned 16-bit RGB
+and grayscale. The decoder applies nested groups, masks, normal pass-through,
+offsets, opacity, and supported blend modes. Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
@@ -70,7 +71,8 @@ packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed 
 with their CFA pattern and orientation.
 Nikon Z6III High Efficiency SDR, D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF,
 and COOLPIX P1000 NRW can develop a Bayer preview when their embedded previews are
-absent and the camera calibration is available.
+absent and the camera calibration is available. Nikon D4S sRGB small NEF can
+develop the packed YCbCr image at its stored dimensions.
 [[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
 R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
 when its embedded previews are unavailable.

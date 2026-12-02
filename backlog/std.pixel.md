@@ -520,7 +520,8 @@ ships; history lives in Git, not here.
   24-bit and gray inputs expand with a short scalar row loop. Clipped channel and alpha checks
   cover the conversions. A Linux Release run of eight 1024x768 `RGB8` copies measured 8.2 ms
   through the direct path and 143.3 ms through triangle sampling across two direct and one fallback
-  sample.
+  sample. A staged-buffer SIMD conversion measured 10.9 ms on the same workload, so the scalar
+  expansion stays in place.
 - Next: extend profitable horizontal spans to those remaining cases, specializing by program,
   blending and format rather than adding branches to one universal loop.
 - Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately

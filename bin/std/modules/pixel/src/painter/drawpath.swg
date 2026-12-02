@@ -26,6 +26,7 @@ struct Context
     beginLine:       bool
     firstLine:       bool
     lastLineInvalid: bool
+    dashEndRecorded: bool
     normalPrev:      Math.Vector2
     normalFirst:     Math.Vector2
     normal:          Math.Vector2
@@ -641,6 +642,12 @@ impl Painter
 
     mtd drawDashEndCap(cxt: *Context, posCap, normalCap: Math.Vector2)
     {
+        if cxt.dashEndRecorded
+        {
+            cxt.dashEndRecorded = false
+            return
+        }
+
         if cxt.beginLine or cxt.lastLineInvalid
         {
             return
@@ -689,7 +696,39 @@ impl Painter
         }
     }
 
-    mtd drawLineInternal(cxt: *Context, pos: Math.Vector2)
+    // A round dash contained in one segment is a convex capsule.
+    private mtd recordRoundDash(first, last, normal: Math.Vector2)->bool
+    {
+        const Diagonal = 0.7071067811865476_f32
+        const Error    = [1.0, 0.2928932188134524, 0.0761204674887133]
+        const Arc: [5] Math.Vector2 = [{1, 0}, {Diagonal, Diagonal}, {0, 1}, {-Diagonal, Diagonal}, {-1, 0}]
+        let radius    = cast(f64, normal.length())
+        let tolerance = cast(f64, LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale)
+        for error, depth in Error
+        {
+            if radius * error < tolerance
+            {
+                let outward = Math.Vector2{normal.y, -normal.x}
+                let steps   = 1_u64 << depth
+                let stride  = 4 / steps
+                var contour: [10] Math.Vector2
+                for i in steps + 1
+                {
+                    let unit   = Arc[i * stride]
+                    let offset = -normal * unit.x + outward * unit.y
+                    contour[i] = first + offset
+                    contour[i + steps + 1] = last - offset
+                }
+
+                .recordStrokeContour(contour[until (steps + 1) * 2])
+                return true
+            }
+        }
+
+        return false
+    }
+
+    mtd drawLineInternal(cxt: *Context, pos: Math.Vector2, finishDash = false)
     {
         // Compute line (half width on each side)
         let newPos = pos
@@ -712,9 +751,20 @@ impl Painter
             return
         }
 
+        // One outline covers the body and caps of a complete dash within this segment.
+        let fullDash   = .scanStroke and finishDash and cxt.beginLine and not cxt.firstLine
+        let squareDash = fullDash and cxt.pen.dashBegCapStyle == .Square and cxt.pen.dashEndCapStyle == .Square
+        let roundDash  = fullDash and
+                         cxt.pen.dashBegCapStyle == .Round and
+                         cxt.pen.dashEndCapStyle == .Round and
+                         .recordRoundDash(cxt.prev, newPos, cxt.normal)
+        cxt.dashEndRecorded = false
+
         // First line cap
         var flatBegin = not cxt.path.isClosed or cxt.pen.dashStyle != .None
-        if cxt.pen.dashStyle != .None and
+        if not squareDash and
+           not roundDash and
+           cxt.pen.dashStyle != .None and
            (not cxt.firstLine or cxt.path.isClosed) and
            cxt.beginLine and
            cxt.pen.dashBegCapStyle != .None
@@ -741,7 +791,17 @@ impl Painter
         let v2 = newPos + cxt.normal
 
         let antialiased = .curState.paintParams & .Antialiased
-        if .scanStroke
+        if squareDash
+        {
+            let start = Math.Vector2{cxt.normal.y, -cxt.normal.x}
+            .recordStrokeContour([v0 + start, v1 - start, v2 - start, v3 + start])
+            cxt.dashEndRecorded = true
+        }
+        else if roundDash
+        {
+            cxt.dashEndRecorded = true
+        }
+        else if .scanStroke
         {
             .recordStrokeContour([v0, v1, v2, v3])
         }
@@ -946,7 +1006,7 @@ impl Painter
                 }
                 else
                 {
-                    .drawLineInternal(cxt, nextp)
+                    .drawLineInternal(cxt, nextp, finishDash: true)
                 }
 
                 // Start a new fresh pattern index

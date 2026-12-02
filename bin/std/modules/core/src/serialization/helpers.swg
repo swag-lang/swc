@@ -107,11 +107,12 @@ internal func writeDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
     var remaining = value
     while remaining >= 100
     {
-        let pair = (remaining % 100) * 2
+        let quotient = remaining / 100
+        let pair     = (remaining - quotient * 100) * 2
         current    -= 2
         current[0] = DigitPairs[pair]
         current[1] = DigitPairs[pair + 1]
-        remaining  /= 100
+        remaining  = quotient
     }
 
     if remaining < 10

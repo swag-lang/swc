@@ -460,6 +460,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   public soft-mask page saves in 0.66 instead of 58.18 ms. The resulting 2.31 MB preserves
   the source streams, while recompression produces 1.50 MB. PDFium produces identical
   rasters at scales 0.25, 0.44, 1, and 2. Derived JPEG/Flate pairs save in about 0.16 ms.
+- Supported JPEG and Flate soft masks also retain `/Matte`. The isolated FileSamples
+  photograph saves in 0.13 instead of 0.81 ms. Its twenty occurrences preserve the
+  original encoded samples and matte. Five isolated fixtures have identical PDFium
+  rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
+  7.13 ms and retains its 415 kB source representation, compared with 186 kB after
+  recompression.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

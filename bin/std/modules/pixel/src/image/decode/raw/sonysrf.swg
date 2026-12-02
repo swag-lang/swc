@@ -1,5 +1,5 @@
 //! Format: The Sony DSC-F828 scrambled SRF sensor strip.
-//! Role: Restores the camera's stored four-color mosaic words.
+//! Role: Restores Sony sensor words and private TIFF metadata.
 
 #global namespace Raw
 
@@ -159,4 +159,22 @@ internal func unpackSonySrfWords(bytes: const [..] u8, seed: u32, target: [*] u1
     {
         out[index] = try unswapSonySrfWords(input[index] ^ pad.next())
     }
+}
+
+internal func descrambleSonyMetadata(bytes: const [..] u8, seed: u32)->Array!{u8}
+{
+    var result: #returntype
+    result.resize(bytes.count)
+    let input = cast(const [*] u32, bytes.buffer)
+    let target = cast([*] u32, result.storage())
+    let words = bytes.count / 4
+    var pad: SonySrfPad
+    pad.reset(seed)
+    for index in words
+    {
+        target[index] = input[index] ^ pad.next()
+    }
+    let tail = words * 4
+    Memory.copy(result.storage() + tail, bytes.buffer + tail, bytes.count - tail)
+    return #move result
 }

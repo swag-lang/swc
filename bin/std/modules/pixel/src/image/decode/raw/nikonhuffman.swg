@@ -18,7 +18,6 @@ private const NikonCodebooks: [6][25] u8 = [
 ]
 
 private const NikonLookahead  = 12_u32
-private const NikonPrefixMask = (1_u32 << NikonLookahead) - 1
 private const CompleteDelta   = 32_u32
 private alias NikonLookup = [1 << NikonLookahead] u32
 
@@ -86,7 +85,7 @@ private struct NikonBits
 {
     bytes: const [..] u8
     next:  u64
-    bits:  u64
+    bits:  u64  // The next unread bit is at the most significant end.
     left:  u32
 }
 
@@ -103,7 +102,7 @@ private impl NikonBits
         if .bytes.count - .next >= 8
         {
             let source = cast(const [*] u64, .bytes.buffer + .next)[0]
-            .bits = (.bits << #wrap 48) | (Math.bigEndianToNative(source) >> 16)
+            .bits |= (Math.bigEndianToNative(source) & 0xFFFF_FFFF_FFFF_0000_u64) >> .left
             .left += 48
             .next += 6
             return
@@ -111,7 +110,7 @@ private impl NikonBits
 
         while .left < need and .next < .bytes.count
         {
-            .bits = (.bits << #wrap 8) | .bytes[.next]
+            .bits |= cast(u64, .bytes[.next]) << (56 - .left)
             .left += 8
             .next += 1
         }
@@ -121,14 +120,15 @@ private impl NikonBits
     mtd difference(table: const *NikonLookup)->s32 fail
     {
         .fill(NikonLookahead)
-        let prefix = .left >= NikonLookahead ? cast #wrap(u32, .bits >> (.left - NikonLookahead)) : cast #wrap(u32, .bits << #wrap (NikonLookahead - .left))
-        let entry  = table[][prefix & NikonPrefixMask]
+        let prefix = cast(u32, .bits >> (64 - NikonLookahead))
+        let entry  = table[][prefix]
         let width  = entry & 31
         if not width or width > .left
         {
             fail InvalidFormatError{"Nikon sensor Huffman code is invalid or truncated"}
         }
 
+        .bits <<= #wrap width
         .left -= width
         if entry & CompleteDelta
         {
@@ -145,8 +145,9 @@ private impl NikonBits
             fail InvalidFormatError{"Nikon sensor Huffman difference is truncated"}
         }
 
+        let amplitude = cast(u32, .bits >> (64 - residual))
+        .bits <<= #wrap residual
         .left -= residual
-        let amplitude = cast #wrap(u32, .bits >> .left) & ((1_u32 << residual) - 1)
         return nikonDelta(amplitude, bits, implied)
     }
 }

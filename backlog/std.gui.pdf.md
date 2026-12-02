@@ -574,7 +574,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The writer expands the owned buffer in place for row tags. The large RGB8
   photograph takes 234.75 instead of 251.24 ms and peak RSS falls from 137 to
   104 MiB in that comparison. Seven outputs keep their PDF bytes.
-- Next: retain fractional JPEG decode ranges.
+- Sixteen-bit Up rows test a stronger Deflate search on sampled bands. The public
+  RGB16 output shrinks from 1.13 to 1.04 MB and its Inflate CPU time falls
+  from 12.07 to 8.27 ms. Save CPU rises from 40.96 to 42.13 ms. Sub rows also
+  write into their owned buffer. The large RGB8 Sub photo retains its PDF bytes
+  and saves with about 34 MiB less peak RSS.
+- Direct unmasked Gray and RGB JPEGs retain fractional decode bounds and source bytes.
+  The public-derived large RGB case saves in 0.503 instead of 429.47 ms of CPU time
+  and shrinks from 14.37 to 1.43 MB. Four sources preserve exact PDFium pixels at
+  scales 0.25, 0.44, and 1. Distinct bounds and explicit interpolation stay separate.
+- Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
@@ -699,6 +708,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   SIMD comparison against the native 16-bit color key takes the combined case from
   17.58 to 12.28 ms of load. At 1200 px it takes 17.60 ms end to end against
   PDFium at 36.80 ms. Eight paired bitmaps keep their checksums.
+- Gray color keys compare packed native 1-, 2-, 4- and 16-bit samples. The one-bit
+  key fixture loads in 20.23 instead of 63.24 ms of CPU time. A packed lookup
+  also applies fractional Gray decode ranges through four bits. The two-bit
+  case loads in 7.83 instead of 62.93 ms and renders in 12.97 ms end to end
+  at 1200 px, against PDFium at 42.44 ms. Twelve paired rasters keep their
+  checksums, including keyed, masked, and default-range controls.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -919,6 +934,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page from 38.80 to 32.00 ms of CPU time and the 80-column variant from 43.28
   to 34.37 ms. PDFium takes 41.44 and 39.73 ms. Seven paired bitmaps retain their
   checksums, including a narrow-line control and a wrapped JPEG.
+- LZW dictionaries refer to words already written to the decoded output. An RGB
+  page with EarlyChange 0 loads in 25.77 instead of 46.28 ms of CPU time. On
+  the deep-chain fixture, load falls from 29.66 to 2.41 ms and the 1200 px
+  total is 6.96 ms, against PDFium at 36.23 ms. Nine paired bitmaps match.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

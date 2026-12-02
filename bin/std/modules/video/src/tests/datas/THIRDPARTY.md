@@ -1275,3 +1275,28 @@ done
 | `ffmpeg-hevc-main444-12.yuv` | 421794 | `e10343fae6e77e0ace6e7cbf42d53c18970676e28ffe60f6276e96e094e783f1` |
 
 These fixtures use the same license as this repository.
+
+## HEVC Main12 stills in HEIF
+
+The primary, thumbnail and grid use the first access unit of the
+`ffmpeg-hevc-main12.mp4` fixture above, with full-range BT.709 color. The thumbnail
+crops it to 48x32. The grid assembles four copies with separate item identifiers and
+clips the outer edges to 190x126. The RGB tests use the independently reconstructed
+12-bit samples in `ffmpeg-hevc-main12.yuv`, with rounding and 4:2:0 chroma interpolation.
+
+The alpha fixture attaches a 96x64 full-range opacity ramp encoded by FFmpeg 7.1.5
+and libx265 from `nullsrc=s=96x64:r=1,format=yuv420p12le`. The `geq` expression
+`min(4095,32*X+19*Y+7)` supplies luma and the two chroma planes contain 2048.
+The encoder uses `-profile:v main12 -pix_fmt yuv420p12le -tag:v hvc1` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+
+The HLG fixture encodes one frame of `testsrc2=s=32x32:r=1,format=yuv420p12le`
+with the same Main12 format and lossy defaults. FFmpeg's `hevc_metadata` filter
+sets SPS color primaries and matrix coefficients to BT.2020 and the transfer
+characteristics to 18. The container leaves the transfer signal in the SPS.
+
+- `edited-hevc-main12-still.heic`: 9,456 bytes, SHA-256 `62eacafb9bcf9ca77f48a5be7c48a6f86b905cda24648671f64777f59194303a`.
+- `edited-hevc-main12-grid.heic`: 18,767 bytes, SHA-256 `8d1b19876d1490571a27e0a614b26fc1e57ef21b1f88ef3834949b7772d4a488`.
+- `edited-hevc-main12-alpha.heic`: 9,877 bytes, SHA-256 `c2f8b41700d79e639536e07dfe46e42df8b0f1adcd4f721a75e8e12837005e7c`.
+- `edited-hevc-main12-hlg.heic`: 797 bytes, SHA-256 `a7a878afd81b53c84c353c56fb83d96ae3e5ae1ce40715a64e896231c7ef0364`.
+- License: same as this repository.

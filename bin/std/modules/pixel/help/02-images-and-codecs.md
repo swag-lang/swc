@@ -49,11 +49,12 @@ RGB color and an optional matte. It preserves up to 16 bits of unsigned
 integer precision and accepts little-endian 32-bit floating samples written
 by IMGLIB and OpenImageIO. The decoder reads the first image and skips
 auxiliary channels. Field-rendered images are unsupported.
-FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
-and applies the stored scale and zero offset. Three-plane primary images use the
-planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
-An image reader browses compatible image HDUs as pages in file order and displays
-their extension names and versions. MNG (`.mng`) opens full-canvas PNG and JNG frames
+FITS (`.fits`, `.fts`, `.fit`, `.fz`) opens grayscale primary images, IMAGE extensions,
+and tile-compressed image tables. It applies the stored scale and zero offset.
+Three-plane primary images use the planar RGB convention. IMAGE extensions declare
+that convention with `CTYPE3='RGB'`. Tile-compressed images support Rice integer
+and lossless GZIP_1 or GZIP_2 storage. An image reader browses compatible image HDUs
+as pages in file order and displays their extension names and versions. MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
 JNG uses its 8-bit JPEG stream.
@@ -130,6 +131,8 @@ Sony DSC-F828 SRF supplies 14-bit sensor words and the camera’s four-color RGB
 Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
 Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.
+Sony α7S ARW2 and DSC-R1 SR2 develop calibrated previews using their recorded
+white balance and sensor levels. Their active sensor margins come from their camera profiles.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

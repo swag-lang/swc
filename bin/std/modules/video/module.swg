@@ -168,16 +168,19 @@ and transform tools, unscaled sample-adaptive offset and transform skip up to 4Ã
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
-to the Pixel image registry. It reads HEVC Main, Main 10 and supported monochrome, intra 4:2:2
-and 4:4:4 stills as single pictures, tiled grids, or identity-derived images. This includes direct
-GBR samples declared by the identity color matrix. It reads JPEG still
+to the Pixel image registry. The decoder reads HEVC Main, Main 10, Main12 4:2:0 and supported
+monochrome, intra 4:2:2 and 4:4:4 as single pictures, tiled grids, or identity-derived images.
+It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
+declared by the identity color matrix. It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
 alpha images assembled from a grid. Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
-without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
-fractional apertures, and image encoding are outside its scope.
+without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
+fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
+saving one opaque JPEG still in a `.heif` container. Use [[Pixel.Jpg.EncodeOptions]]
+to select quality, subsampling, and progressive coding.
 
 H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

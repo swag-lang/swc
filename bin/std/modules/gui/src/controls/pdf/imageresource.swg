@@ -63,6 +63,7 @@ struct EncodedImageStream
     interpolatePresent: bool
     private softMasks:  Array!{EncodedSoftMask}     // Holds a descriptor only when a source mask was retained.
     fax:                EncodedFaxParameters
+    decodeBounds:       Array!{f64}     // Exact noncanonical JPEG /Decode bounds.
 }
 
 impl EncodedImageStream
@@ -78,7 +79,7 @@ impl EncodedImageStream
     mtd const byteCount()->u64
     {
         let mask = .softMask()
-        return .bytes.count + .palette.count + .colorKey.count * #sizeof(s64) +
+        return .bytes.count + .palette.count + .colorKey.count * #sizeof(s64) + .decodeBounds.count * #sizeof(f64) +
                (mask ? mask.bytes.count + mask.intent.count + mask.imageIntent.count : 0)
     }
 }

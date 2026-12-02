@@ -580,6 +580,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   A 3K ASCII85/Flate image loads in 23.40 instead of 27.31 ms of CPU time. A Flate
   image declaring Predictor 1 loads in 12.68 instead of 14.39 ms and requests 26 MB
   less reallocation. Eleven controls, including 900 inline images, keep their checksums.
+- Eight-bit TIFF prediction uses packed, in-place prefix sums. The grayscale 4K fixture
+  loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
+  instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
+  retain their previous rasters. The PNG predictor control also retains its raster.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

@@ -4487,8 +4487,9 @@ void X64Encoder::encodeOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg
 {
     if (op == MicroOp::VecMultiplyAdd52Low || op == MicroOp::VecMultiplyAdd52High)
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128 && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
-        emitEvex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), EvexVectorLength::Xmm, true);
+        SWC_ASSERT((opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256) && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
+        const auto length = opBits == MicroOpBits::B256 ? EvexVectorLength::Ymm : EvexVectorLength::Xmm;
+        emitEvex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), length, true);
         emitCpuOp(store_, op == MicroOp::VecMultiplyAdd52Low ? 0xB4 : 0xB5);
         emitModRm(store_, reg0, reg2);
         return;

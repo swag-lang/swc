@@ -54,17 +54,6 @@ See std.pixel.image.054 for the matched-quality comparison.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures
   match byte for byte or an explicit chroma-siting decision explains every changed fixture.
 
-### std.video.043 — Measure row-band scaling in the Y4M writer
-
-- Evidence: a packed 4:1:1 conversion, including the final twelve RGB24 bytes of each
-  row, keeps the previous Swag bitstreams. On 4K RGB the confirmation measures
-  17.70 ms CPU per picture, versus 27.70 ms for single-threaded FFmpeg 9.1.
-  The three planes differ from FFmpeg by at most one sample level.
-- Next: separately measure conversion and output buffering on the same 1080p and
-  4K input with one and two active workers in 4:2:0, 4:2:2, and 4:4:4.
-- Done when: retained row-band paths lower paired elapsed time with stable
-  serial controls and identical Y4M streams across all four packed layouts.
-
 ### std.video.042 — Narrow the Motion JPEG decoding gap on textured 4:2:2
 
 - Evidence: the RGB comparison measures the retained reader at 2.58 ms per textured 720p picture, against 2.80 ms

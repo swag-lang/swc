@@ -624,13 +624,16 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
     var values:  Array!{u8}
     values.add([42_u8, 43, 44])
 
-    expect decoder.start("[1,256]")
-    var outcome: Swag.Error
-    catch decoder.readTypedContent(&values, #typeof(values)) as outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
-    Swag.require(Slice.equals(values.toSlice(), [42, 43, 44]))
+    for input in ["[1,256]", "[1 2]", "[1,,2]", "[1,]", "[1,2", "[1.2]", "[01]", "[1,\f2]"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(values.toSlice(), [42, 43, 44]), input)
+    }
 
-    expect decoder.start("[3,5]")
+    expect decoder.start(" \n[\r\n3,\t5 ] ")
     expect decoder.readTypedContent(&values, #typeof(values))
     expect decoder.end()
     Swag.require(Slice.equals(values.toSlice(), [3, 5]))

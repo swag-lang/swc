@@ -115,6 +115,23 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
 
 #test
 {
+    const RunBytes = 259_u64
+    var input: Array!{u8}
+    input.resize(2 * 32768 + 17)
+    for run in (input.count + RunBytes - 1) / RunBytes
+    {
+        let start = run * RunBytes
+        Memory.set(input.storage() + start, cast(u8, run), Math.min(RunBytes, input.count - start))
+    }
+
+    for size in [4_u64, 18, 19, RunBytes, 32769, input.count]
+    {
+        assertDeflateRoundTrip(input.toSlice()[until size], .Default, .Rle)
+    }
+}
+
+#test
+{
     let tooSmall:       [5] u8 = [0x78, 0x9C, 0, 0, 0]
     var reader:         Compress.ZLib
     var errAOutcome:    Swag.Error

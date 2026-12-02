@@ -1355,6 +1355,69 @@ impl Deflate
         }
     }
 
+    // The RLE strategy only needs the preceding byte, so it can skip the match index.
+    mtd compressRle(source: const [..] u8)
+    {
+        let d     = unwrap .state
+        let input = source.buffer
+        let size  = cast(u32, source.count)
+        var origin = 0_u32
+        while origin < size
+        {
+            let lookahead = Math.min(size - origin, MaxMatchLen)
+            var run       = 0_u32
+            if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
+            {
+                let current = input + origin
+                let pattern = cast(const [*] u32, current - 1)[0]
+                if pattern == (pattern & 255) * 0x01010101
+                {
+                    let value    = cast(u8, (pattern & 255))
+                    let repeated = Simd.splat(value)
+                    run = MinMatchLen
+                    while lookahead - run >= 16
+                    {
+                        let mask = Simd.bitmask(Simd.load(current + run) == repeated)
+                        if mask != 0xFFFF
+                        {
+                            run += Math.trailingZeros((~mask) & 0xFFFF)
+                            break
+                        }
+
+                        run += 16
+                    }
+
+                    while run < lookahead and current[run] == value
+                    {
+                        run += 1
+                    }
+                }
+            }
+
+            var length = 1_u32
+            if run >= MinMatchLen
+            {
+                .recordMatch(run, 1)
+                length = run
+            }
+            else
+            {
+                .recordLiteral(input[origin])
+            }
+
+            origin += length
+            if .shouldFlushBlock()
+            {
+                d.lookaheadPos = origin
+                d.dictSize     = Math.min(origin - length, LzDictSize - lookahead) + length
+                .flushBlock(source, finish: false)
+            }
+        }
+
+        d.lookaheadPos = origin
+        d.dictSize     = Math.min(origin, LzDictSize)
+    }
+
     mtd(DETECT_RUNS: bool) compress(source: const [..] u8)
     {
         let d         = unwrap .state
@@ -1401,39 +1464,10 @@ impl Deflate
 
             let current = input + origin
             let curPos  = origin & LzDictSizeMask
-            if d.compressFlags & RleMatches
+            .findMatch!{DETECT_RUNS}(current, origin, history, lookahead, &curMatchDist, &curMatchLen)
+            if not curMatchDist and history and lookahead >= MinMatchLen
             {
-                if history
-                {
-                    let c = (current - 1)[0]
-                    curMatchLen = 0
-                    while curMatchLen < lookahead
-                    {
-                        if current[curMatchLen] != c
-                        {
-                            break
-                        }
-
-                        curMatchLen += 1
-                    }
-
-                    if curMatchLen < MinMatchLen
-                    {
-                        curMatchLen = 0
-                    }
-                    else
-                    {
-                        curMatchDist = 1
-                    }
-                }
-            }
-            else
-            {
-                .findMatch!{DETECT_RUNS}(current, origin, history, lookahead, &curMatchDist, &curMatchLen)
-                if not curMatchDist and history and lookahead >= MinMatchLen
-                {
-                    .findShortMatch(current, origin, history, &curMatchDist, &curMatchLen)
-                }
+                .findShortMatch(current, origin, history, &curMatchDist, &curMatchLen)
             }
 
             if ((curMatchLen == MinMatchLen) and (curMatchDist >= ShortMatchLimit)) or
@@ -1473,7 +1507,7 @@ impl Deflate
             {
                 .recordLiteral(current[0])
             }
-            else if d.greedyParsing or (d.compressFlags & RleMatches) or (curMatchLen >= 128)
+            else if d.greedyParsing or (curMatchLen >= 128)
             {
                 .recordMatch(curMatchLen, curMatchDist)
                 lenToMove = curMatchLen
@@ -1600,15 +1634,22 @@ public impl Deflate
             let d = unwrap .state
             d.result    = result
             d.outBufOfs = result.count
-            .prepareMatchIndex(source)
-
-            if Deflate.hasRepeatedRuns(source)
+            if d.compressFlags & RleMatches
             {
-                .compress!{true}(source)
+                .compressRle(source)
             }
             else
             {
-                .compress!{false}(source)
+                .prepareMatchIndex(source)
+
+                if Deflate.hasRepeatedRuns(source)
+                {
+                    .compress!{true}(source)
+                }
+                else
+                {
+                    .compress!{false}(source)
+                }
             }
 
             .flushBlock(source, finish: true)

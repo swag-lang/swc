@@ -619,12 +619,13 @@ func stripJsonFixtureBlanks(input: string)->String
     const Sparse = "\"x\\y"
     const SparseWire = #raw """\"x\\y"""
     const Utf8  = "\u00E9\u20AC\U0001F642"
-    const Plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    const Plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~"
     const Tail  = "\\\x00"
     const TailWire = #raw """\\\u0000"}"""
     let gap = Plain[7 until 49]
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
 
-    for boundary in [15_u64, 16, 17, 31, 32, 33]
+    for boundary in [15_u64, 16, 17, 31, 32, 33, 63, 64, 65]
     {
         let prefix   = Plain[until boundary]
         let payload  = JsonStringPayload{text: String.join(prefix, Dense, gap, Sparse, Utf8, Dense, prefix, Tail)}
@@ -637,11 +638,23 @@ func stripJsonFixtureBlanks(input: string)->String
         let wire = output.toString()
         Swag.require(Slice.equals(wire.toSlice(), expected.toSlice()))
 
-        var decoder: Serialization.Decoder!{Serialization.Read.Json}
         let decoded = expect decoder.readAll!{JsonStringPayload}(wire.toSlice())
         defer Memory.delete(decoded)
         Swag.require(Slice.equals(decoded.text.toSlice(), payload.text.toSlice()))
     }
+
+    // The raw control is in the last lane after the initial 16-byte probe.
+    const ObjectPrefix = "\r\n  {\"text\":\""
+    let prefix  = Plain[until 47]
+    let invalid = String.join(ObjectPrefix, prefix, "\x01after\"}")
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(&decoder, invalid.toSlice()) as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SyntaxError)
+    Swag.require(Errors.message(error) == "JSON string contains an unescaped control character")
+    let position = assume cast(const *Errors.SyntaxError, error)
+    let seek     = ObjectPrefix.count + prefix.count + 1
+    Swag.require(position.seek == seek and position.line == 2 and position.col == seek - 1)
 }
 
 // Handwritten escapes adjacent to a long plain span decode in the original byte order.

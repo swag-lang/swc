@@ -21,6 +21,15 @@ internal func jsonEscapeMask(block: Simd.U8x16)->u32
 }
 
 #[Swag.Inline]
+internal func jsonEscapeMask(block: #simd [32] u8)->u32
+{
+    var zero: #simd [32] u8
+    return Swag.vecMask((block < (zero | 0x20_u8)) |
+                        (block == (zero | '"'_u8)) |
+                        (block == (zero | '\\'_u8)))
+}
+
+#[Swag.Inline]
 internal func jsonNeedsEscape(byte: u8)->bool => byte < 0x20 or byte == '"' or byte == '\\'
 
 // Returns the run of JSON string bytes that can be copied verbatim.
@@ -31,21 +40,43 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
         return 0
     }
 
-    const VectorSize = #sizeof(Simd.U8x16)
+    alias WideBlock = #simd [32] u8
+    const WideSize = #sizeof(WideBlock)
+    const TailSize = #sizeof(Simd.U8x16)
     var length = 0_u64
-    if bytes.count >= VectorSize
+    if bytes.count >= TailSize
     {
-        while bytes.count - length >= VectorSize
+        // Most property names and escaped spans end in the first few bytes.
+        let special = jsonEscapeMask(Simd.load(bytes.buffer))
+        if special
         {
-            let block   = Simd.load(bytes.buffer + length)
-            let special = jsonEscapeMask(block)
-            if special
-            {
-                return length + Math.trailingZeros(special)
-            }
-
-            length += VectorSize
+            return Math.trailingZeros(special)
         }
+
+        length = TailSize
+    }
+
+    while bytes.count - length >= WideSize
+    {
+        let block   = cast(const [*] WideBlock, bytes.buffer + length)[0]
+        let special = jsonEscapeMask(block)
+        if special
+        {
+            return length + Math.trailingZeros(special)
+        }
+
+        length += WideSize
+    }
+
+    if bytes.count - length >= TailSize
+    {
+        let special = jsonEscapeMask(Simd.load(bytes.buffer + length))
+        if special
+        {
+            return length + Math.trailingZeros(special)
+        }
+
+        length += TailSize
     }
 
     while length < bytes.count

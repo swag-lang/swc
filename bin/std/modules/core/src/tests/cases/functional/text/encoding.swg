@@ -244,6 +244,36 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     }
 }
 
+// Big-endian decoding also accepts bytes that start at an unaligned address.
+#test
+{
+    const Utf16: [22] u8 = [
+        0, 'A', 0, 'B', 0, 'C', 0, 'D', 0, 'E', 0, 'F', 0, 'G',
+        0xD8, 0x3D, 0xDE, 0x00,
+        0xD8, 0, 0, 'H']
+
+    const Utf32: [36] u8 = [
+        0, 0, 0, 'A', 0, 0, 0, 'B', 0, 0, 0, 'C', 0, 0, 0, 'D',
+        0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0x20, 0xAC, 0, 1, 0xF6, 0, 0, 0, 0, 'Z',
+        0x80, 0, 0, 0]
+
+    var backing: [Utf32.count + 15] u8
+    let base   = cast(u64, &backing[0])
+    let offset = (17 - (base & 15)) & 15
+    var bytes  = backing[offset to]
+    Swag.require((cast(u64, &bytes[0]) & 15) == 1)
+
+    // The pair straddles the eighth unit, while the later high surrogate leaves H intact.
+    Memory.copy(bytes.buffer, Utf16.buffer, Utf16.count)
+    let utf16 = bytes[until Utf16.count]
+    Swag.require(Text.decode(utf16, .Utf16Be) == "ABCDEFG😀�H")
+    Swag.require(Text.decode(utf16[until 16], .Utf16Be) == "ABCDEFG�")
+
+    Memory.copy(bytes.buffer, Utf32.buffer, Utf32.count)
+    let utf32 = bytes[until Utf32.count]
+    Swag.require(Text.decode(utf32, .Utf32Be) == "ABCD�€😀Z�")
+}
+
 // Code page 1252 is Latin-1 plus the punctuation an actual document uses, where Latin-1 leaves
 // unused controls.
 #test

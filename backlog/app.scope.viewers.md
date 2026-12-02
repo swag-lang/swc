@@ -150,6 +150,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   packets that overlap between progression ranges. Seven mixed-precision
   sYCC fixtures match independent rational conversion of the decoded planes.
   They include 4:4:4, 4:2:2, and 4:2:0, optional alpha, and odd tile origins.
+  The lossless JP2 encoder matches OpenJPEG 2.5.3 codestream bytes outside its
+  author comment on four fixtures with 8- or 16-bit gray, RGB, or RGBA. On four
+  cores, the FileSamples 641 × 873 photo encodes in 94.77 ms in Swag against
+  101.76 ms in OpenJPEG. The 1331 × 1009 crop takes 179.85 versus 144.69 ms.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
@@ -198,6 +202,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Cineon 160 × 90 takes 5.69 µs versus 138.40 and 133.16 µs respectively.
   The DPX Nuke RGB10 takes 126 µs versus 561 µs in FFmpeg native layout
   or 870 µs at matching RGB16. The stored codes remain exact.
+  Native Cineon encodes the Nuke RGB10 in 8.89 µs versus 71.07 µs for
+  ImageMagick, with 43,200 sample codes verified by OpenImageIO. A 1080p
+  RGB10 frame takes 1.38 ms in Swag versus 9.14 ms in ImageMagick. Dense
+  RGB10 packs the Nuke fixture into 56,048 bytes versus 59,648 bytes for
+  filled packing, with exact codes in OpenImageIO.
   [Nuke DPX fixtures](https://github.com/OpenImageIO/oiio-images/tree/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/dpx)
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest

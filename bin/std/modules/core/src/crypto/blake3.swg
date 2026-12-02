@@ -138,6 +138,20 @@ private func(LittleEndian: bool) blake3StoreWords(destination: [*] u32, value: B
     }
 }
 
+#[Swag.NoInline]
+private func blake3HashPartialBlock(data: const [..] u8, destination: [*] u32)
+{
+    const Flags = Blake3ChunkStart | Blake3ChunkEnd | Blake3Root
+    var block: [Blake3BlockSize / #sizeof(u32)] u32
+    if data.count
+    {
+        Swag.memcpy(block.buffer, data.buffer, data.count)
+    }
+
+    blake3CompressTo!{8, true}(&Blake3Iv[0], block.buffer, 0, cast(u32, data.count), Flags, destination)
+    Crypto.secureClear(block)
+}
+
 private func(Count: u64) blake3ReadWords(block: const [*] u8)->[Count] u32
 {
     let source = cast(const [*] u32, block)
@@ -927,6 +941,24 @@ public impl Blake3
     // Computes an unkeyed BLAKE3 output in one operation. The destination length selects the XOF length.
     func compute(data: const [..] u8, destination: [..] u8) fail
     {
+        #static if not BIG_ENDIAN
+        {
+            if data.count <= Blake3BlockSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
+            {
+                let words = cast([*] u32, destination.buffer)
+                if data.count == Blake3BlockSize
+                {
+                    const Flags = Blake3ChunkStart | Blake3ChunkEnd | Blake3Root
+                    blake3CompressTo!{8, true}(&Blake3Iv[0], cast(const [*] u32, data.buffer), 0, Blake3BlockSize, Flags, words)
+                }
+                else
+                {
+                    blake3HashPartialBlock(data, words)
+                }
+                return
+            }
+        }
+
         try Blake3.computeWithKeyAndFlags(data, Blake3Iv, 0, destination)
     }
 

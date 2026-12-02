@@ -1120,6 +1120,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   preparation. The two paths apply different tessellation and edge coverage.
   PDFium takes 477.51 ms for the whole page in the corresponding one-core
   series. The number of stroke fragments is a major cost before pixel blending.
+- Short fixed dash runs can share one outline across their caps and joins.
+  The 2400 px curves page records 436,932 contours and 2,038,712 vertices,
+  down from 579,290 contours and 2,398,348 vertices in the paired build.
+  Its CPU time goes from 345.05 to 321.88 ms at 1200 px and from 778.73 to
+  748.39 ms at 2400 px. PDFium takes 214.64 and 487.72 ms in these series.
+  At 4800 px, Swag takes 2.23 instead of 2.43 seconds, against 1.22 seconds.
+  At 2400 px, 846 of 4,452,000 pixels differ from the prior Swag raster by
+  one level. Mean RGB error against PDFium remains 3.249 levels. The stroke
+  walk buffers at most four segments before using the individual fragments.
 - RunLength packets write repeated bytes in one bulk operation. The gray test takes
   7.21 instead of 33.63 ms of load and 14.58 ms end to end at 1200 px, against
   PDFium at 24.52 ms. The mixed RGB page loads in 9.41 instead of 31.16 ms,

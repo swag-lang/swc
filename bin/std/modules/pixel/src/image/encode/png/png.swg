@@ -391,6 +391,22 @@ impl Encoder
     }
 }
 
+internal impl Encoder
+{
+    // Writes the PNG image data of an eight-bit grayscale image without the still PNG envelope.
+    func writeGrayscalePayload(sink: *ByteSink, image: Image, options: EncodeOptions) fail
+    {
+        var encoder: Encoder
+        encoder.userOptions = options
+        encoder.ihdr        = {width: cast(u32, image.width), height: cast(u32, image.height), bitDepth: 8}
+        try encoder.encodeScanlines(image)
+
+        var compressor: Compress.ZLib
+        let payload = try compressor.compress(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        try writeFramedChunk(sink, TypeIDat, payload.toSlice())
+    }
+}
+
 // Configures PNG filtering, Deflate behavior, and Adam7 interlacing.
 public struct EncodeOptions
 {

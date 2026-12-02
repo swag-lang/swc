@@ -175,7 +175,7 @@ impl HevcStream
         let wanted = cast(u32, Math.min((pixels + HevcPixelsPerLane - 1) / HevcPixelsPerLane, cast(u64, HevcMaxFrameThreads)))
         .laneCount = Math.min(.laneCount, Math.max(wanted, HevcMinFrameThreads))
         var laneBytes = pixels * HevcBytesPerLanePixel
-        for &sequence in .decoders[0].sps where sequence.valid and sequence.subHeightC == 1
+        for &sequence in .decoders[0].sps where sequence.valid and sequence.chromaArrayType and sequence.subHeightC == 1
         {
             // Compared with 4:2:0, the padded 16-bit surfaces have one additional
             // byte per luma sample in 4:2:2 and three in 4:4:4.

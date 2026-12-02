@@ -102,17 +102,10 @@ private func filterEdge(values: [*]s64, i, j, k: u64)
     values[k] = d
 }
 
-private func filterRegion(values: [*]s64, stride, width, height: u64)
+private func filterRegionRows(values: [*]s64, stride, width, first, last: u64)
 {
-    // Overlap windows are disjoint, including these four 2×2 corners.
-    let lastRow = (height - 2) * stride
-    filterEdge(values, 1, stride, stride + 1)
-    filterEdge(values + width - 2, 1, stride, stride + 1)
-    filterEdge(values + lastRow, 1, stride, stride + 1)
-    filterEdge(values + lastRow + width - 2, 1, stride, stride + 1)
     let across = width / 4 - 1
-    let down   = height / 4 - 1
-    for y in down
+    for y in first until last
     {
         let row = values + (y * 4 + 2) * stride
         for x in across
@@ -142,8 +135,45 @@ private func filterRegion(values: [*]s64, stride, width, height: u64)
         filterEdge(row + width - 2, stride, 2 * stride, 3 * stride)
         filterEdge(row + width - 1, stride, 2 * stride, 3 * stride)
     }
+}
 
-    for x in across
+private func filterRegionParallel(values: [*]s64, stride, width, rows, lanes: u64)
+{
+    var jobs: Swag.TaskGroup
+    for lane in 1 until lanes
+    {
+        let first = rows * lane / lanes
+        let last  = rows * (lane + 1) / lanes
+        jobs.spawn(func|values, stride, width, first, last|()
+        {
+            filterRegionRows(values, stride, width, first, last)
+        })
+    }
+
+    filterRegionRows(values, stride, width, 0, rows / lanes)
+}
+
+private func filterRegion(values: [*]s64, stride, width, height: u64)
+{
+    // The four corners and the inner strips occupy disjoint windows.
+    let rows  = height / 4 - 1
+    let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
+    if lanes >= 2 and width * height >= 1_000_000
+    {
+        filterRegionParallel(values, stride, width, rows, lanes)
+    }
+    else
+    {
+        filterRegionRows(values, stride, width, 0, rows)
+    }
+
+    let lastRow = (height - 2) * stride
+    filterEdge(values, 1, stride, stride + 1)
+    filterEdge(values + width - 2, 1, stride, stride + 1)
+    filterEdge(values + lastRow, 1, stride, stride + 1)
+    filterEdge(values + lastRow + width - 2, 1, stride, stride + 1)
+
+    for x in width / 4 - 1
     {
         let top    = values + x * 4 + 2
         let bottom = top + (height - 2) * stride

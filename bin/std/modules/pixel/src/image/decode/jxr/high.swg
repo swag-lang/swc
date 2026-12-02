@@ -3,18 +3,23 @@
 
 using Swag, Core, Core.Errors
 
-private const GroupCodes: [2][5]VlcCode = [
+internal const GroupCodes: [2][5]VlcCode = [
     [{bits: 1, size: 1}, {bits: 1, size: 2}, {bits: 1, size: 3}, {bits: 0, size: 4}, {bits: 1, size: 4}],
     [{bits: 1, size: 1}, {bits: 0, size: 3}, {bits: 1, size: 3}, {bits: 2, size: 3}, {bits: 3, size: 3}]]
-private const ColorCodes: [2][9]VlcCode = [
+internal const ColorCodes: [2][9]VlcCode = [
     [{bits: 2, size: 3}, {bits: 0, size: 5}, {bits: 2, size: 4}, {bits: 1, size: 5}, {bits: 2, size: 5}, {bits: 1, size: 1}, {bits: 3, size: 3}, {bits: 3, size: 5}, {bits: 3, size: 4}],
     [{bits: 1, size: 1}, {bits: 1, size: 3}, {bits: 2, size: 3}, {bits: 1, size: 4}, {bits: 1, size: 6}, {bits: 3, size: 3}, {bits: 1, size: 5}, {bits: 0, size: 7}, {bits: 1, size: 7}]]
-private const ThreeCodes:  [3]VlcCode = [{bits: 1, size: 1}, {bits: 1, size: 2}, {bits: 0, size: 2}]
-private const ChromaCodes: [4]VlcCode = [{bits: 1, size: 1}, {bits: 1, size: 2}, {bits: 0, size: 3}, {bits: 1, size: 3}]
-private const GroupDelta:  [5]s32     = [0, -1, 0, 1, 1]
-private const ColorDelta:  [9]s32     = [2, 2, 1, 1, -1, -2, -2, -2, -3]
-private const BlockOrder:  [16]u8     = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15]
-private const Transpose:   [16]u8     = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+internal const ThreeCodes:  [3]VlcCode = [{bits: 1, size: 1}, {bits: 1, size: 2}, {bits: 0, size: 2}]
+internal const ChromaCodes: [4]VlcCode = [{bits: 1, size: 1}, {bits: 1, size: 2}, {bits: 0, size: 3}, {bits: 1, size: 3}]
+internal const GroupDelta:  [5]s32     = [0, -1, 0, 1, 1]
+internal const ColorDelta:  [9]s32     = [2, 2, 1, 1, -1, -2, -2, -2, -3]
+internal const BlockOrder:  [16]u8     = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15]
+internal const Transpose:   [16]u8     = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+
+internal const PatternExtraBits: [6]u32  = [0, 2, 1, 2, 2, 0]
+internal const PatternStart:     [6]u32  = [0, 4, 2, 8, 12, 1]
+internal const BlockPatterns:    [16]u32 = [0, 15, 3, 12, 1, 2, 4, 8, 5, 6, 9, 10, 7, 11, 13, 14]
+internal const TwoBitPatterns:   [6]u32  = [3, 5, 6, 9, 10, 12]
 
 private const GroupLookup  = #run compileVlcSet!{4, 2, 5}(GroupCodes)
 private const ColorLookup  = #run compileVlcSet!{7, 2, 9}(ColorCodes)
@@ -32,9 +37,8 @@ private func refinePattern(input: *BitInput, count: u32)->u32
         return 1_u32 << (input.entropy(2))
 
     case 2:
-        const Patterns: [6]u32 = [3, 5, 6, 9, 10, 12]
         let prefix = input.entropy(2)
-        return Patterns[prefix < 2 ? prefix : (prefix << 1) - 2 + (input.entropy(1))]
+        return TwoBitPatterns[prefix < 2 ? prefix : (prefix << 1) - 2 + (input.entropy(1))]
 
     case 3:
         return 15 ^ (1_u32 << (input.entropy(2)))
@@ -44,14 +48,14 @@ private func refinePattern(input: *BitInput, count: u32)->u32
     }
 }
 
-private struct PatternModel
+internal struct PatternModel
 {
     ones:  s32 = -4
     zeros: s32 = 4
     state: u32
 }
 
-private impl PatternModel
+internal impl PatternModel
 {
     mtd predict(residual, seed, blocks: u32)->u32
     {
@@ -180,9 +184,6 @@ internal impl HighContext
 
     mtd decodePattern(input: *BitInput, output: *[16]u32, left, above: const *[16]u32?, plane: const *PlaneHeader)
     {
-        const ExtraBits: [6]u32  = [0, 2, 1, 2, 2, 0]
-        const Start:     [6]u32  = [0, 4, 2, 8, 12, 1]
-        const Patterns:  [16]u32 = [0, 15, 3, 12, 1, 2, 4, 8, 5, 6, 9, 10, 7, 11, 13, 14]
         let joint         = plane.model == .Yuv444 or subsampled(plane.model)
         let encodedPlanes = joint ? 1_u8 : plane.channels
         for encoded in encodedPlanes
@@ -221,8 +222,8 @@ internal impl HighContext
                     }
                 }
 
-                let index = Start[count] + (input.entropy(ExtraBits[count]))
-                output[][encoded] |= Patterns[index] << (groupIndex * 4)
+                let index = PatternStart[count] + (input.entropy(PatternExtraBits[count]))
+                output[][encoded] |= BlockPatterns[index] << (groupIndex * 4)
                 for component in 1 until plane.channels
                 {
                     if (chroma >> (component - 1)) & 1

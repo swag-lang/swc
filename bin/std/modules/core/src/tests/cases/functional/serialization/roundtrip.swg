@@ -82,6 +82,58 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
     }
 }
 
+// The shortest floating-point wire keeps its notation thresholds and binary precision.
+#test
+{
+    func(Writer, Reader) checkFloatWire(expected: string)
+    {
+        struct Floats
+        {
+            doubles: [9] f64
+            singles: [3] f32
+            tail:    u32
+        }
+
+        var source: Floats
+        source.doubles = [0.0001_f64, 0.00001, 100000, 999999, 1000000,
+                          cast #bit (f64, 0x8000_0000_0000_0000_u64),
+                          Swag.F64.Max, Swag.F64.MinNormal, cast #bit (f64, 1_u64)]
+        source.singles = [0.1_f32, 0.0001, Swag.F32.Max]
+        source.tail    = 37
+        var output:  ConcatBuffer
+        var encoder: Serialization.Encoder!{Writer}
+        output.setBucketSize(11)
+        expect encoder.writeAll(&output, source)
+        let wire = output.toString()
+        Swag.check(wire == expected, wire)
+
+        var decoder: Serialization.Decoder!{Reader}
+        let decoded = expect decoder.readAll!{Floats}(wire.toSlice())
+        defer Memory.delete(decoded)
+        for value, index in source.doubles
+        {
+            Swag.require(cast #bit (u64, decoded.doubles[index]) == cast #bit (u64, value))
+        }
+
+        for value, index in source.singles
+        {
+            Swag.require(cast #bit (u32, decoded.singles[index]) == cast #bit (u32, value))
+        }
+
+        Swag.require(decoded.tail == source.tail)
+    }
+
+    let json = String.join("{\"doubles\":[0.0001,1e-05,100000,999999,1e+06,-0,",
+                           "1.7976931348623157e+308,2.2250738585072014e-308,5e-324],",
+                           "\"singles\":[0.10000000149011612,9.999999747378752e-05,3.4028234663852886e+38],\"tail\":37}")
+    let xml = String.join("<root><doubles>0.0001 1e-05 100000 999999 1e+06 -0 ",
+                          "1.7976931348623157e+308 2.2250738585072014e-308 5e-324</doubles>",
+                          "<singles>0.10000000149011612 9.999999747378752e-05 3.4028234663852886e+38</singles>",
+                          "<tail>37</tail></root>")
+    checkFloatWire!{Serialization.Write.Json, Serialization.Read.Json}(json)
+    checkFloatWire!{Serialization.Write.Xml, Serialization.Read.Xml}(xml)
+}
+
 // TagBin carries the same values unchanged.
 #test
 {

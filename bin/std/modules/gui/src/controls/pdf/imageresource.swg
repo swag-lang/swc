@@ -38,6 +38,7 @@ struct EncodedSoftMask
     width:              s32
     height:             s32
     filter:             EncodedImageFilter
+    bits:               u8 = 8
     predictor:          u8 = 1
     matte:              SoftMaskMatte
     inverted:           bool

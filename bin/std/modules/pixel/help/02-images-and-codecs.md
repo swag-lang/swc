@@ -59,6 +59,10 @@ GZIP fallback tiles. An image reader browses compatible image HDUs
 as pages in file order and displays their extension names and versions.
 The `.fits`, `.fit`, and `.fts` writers store a primary grayscale or RGB image
 as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples.
+The `.fz` writer uses Rice for integers and lossless GZIP_1 for floating-point samples.
+Pass [[Pixel.Fits.EncodeOptions]] to select a compression method and the number of
+rows per tile. The available methods are RICE_1 for integers and lossless GZIP_1
+or GZIP_2 for integers and floating-point samples.
 MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
@@ -113,6 +117,8 @@ Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
 Fixed-point and RGBE pictures convert to floating-point output.
 Windows Imaging Component layouts include premultiplied RGBA8 and RGB
 with a padding sample in the integer and floating layouts.
+The JPEG XR writer stores lossless Gray8, RGB8, and BGR8 images
+through the same three extensions.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -164,6 +170,8 @@ The loader uses the container's directory offsets to access the preview directly
 It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma
 maker notes and in Ricoh DNG private data.
 Nikon Scan NEFs can reference the stored JPEG from outside the declared maker note.
+[[Pixel.Raw.loadPentaxSensor]] reads the original Huffman-coded 12-bit K10D and 14-bit K-5 Bayer mosaics.
+The K10D and K-5 develop calibrated half-resolution previews when their stored previews are unavailable.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent
@@ -241,6 +249,12 @@ to an APNG file. Supply one canvas image and a rational duration per frame. The
 writer encodes the changed rectangle of each subsequent frame and keeps the
 first frame readable by a static PNG decoder.
 
+Use [[Pixel.Mng.AnimationWriter]] to stream a lossless MNG-LC animation with full-canvas
+PNG frames. Supply one canvas image and a positive duration in milliseconds per frame.
+[[Pixel.Mng.AnimationOptions]] sets the loop count and PNG encoding options. Call
+[[Pixel.Mng.AnimationWriter.end]] after the final frame. To write a still MNG image,
+save with the `.mng` extension and optional [[Pixel.Png.EncodeOptions]].
+
 Use [[Pixel.Webp.AnimationWriter]] to stream full-canvas VP8L or VP8 frames
 to an animated WebP file. Supply one canvas image and a duration in milliseconds
 per frame. [[Pixel.Webp.AnimationOptions]] selects the loop count and compression.
@@ -317,6 +331,10 @@ layers. An optional alpha channel is retained. PSB files and indexed, CMYK, or L
 are rejected instead of being misinterpreted; layer effects and masks are not rendered.
 
 ## Encoding options
+
+Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
+lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color
+quality and sampling independently from alpha compression.
 
 Pass the encoder-specific options value as the second argument of
 [[Pixel.Image.save]]. A null option value selects the encoder defaults. Decode

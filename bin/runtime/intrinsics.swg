@@ -459,6 +459,15 @@ func atomicStore(addr: *u64, value: u64)
 
     // Folds `groups` groups of 256 bytes across four 64-byte states.
     //
+    // Rows 0 through 3 of `state` hold the states and row 4 holds a shared
+    // vector of factors. Each step multiplies matching halves of state and
+    // factors and XORs the products with input. Zero groups leave `state`
+    // untouched. Only the four state rows are written, after all input is read.
+    // Call when [[hasCpuFeature]] reports `.CarrylessMultiply512`.
+    func vecCarrylessMul2XorQuad(state: *[5, 8] u64, input: const [*] u8, groups: u64)
+
+    // Folds `groups` groups of 256 bytes across four 64-byte states.
+    //
     // The six rows of `state` hold the four states, a shared vector of factors,
     // and a lane-local byte shuffle. Each step multiplies the matching halves of
     // the state and factors, then XORs the products with the shuffled input.

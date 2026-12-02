@@ -180,6 +180,11 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   with 59.41 ms CPU in Swag and 262.43 ms in LibRaw. The revised entropy
   reservoir reduces the native kernel from 48.35 to 43.47 ms and preserves
   the complete Bayer mosaic.
+  Pentax K10D and K-5 PEF reproduce their Bayer samples exactly in
+  36.71 and 80.61 ms on one core, against 166.50 and 297.60 ms in
+  LibRaw. Without usable JPEG data, matched-crop development takes
+  52.84 and 101.73 ms versus 252.79 and 417.47 ms, with fully developed
+  RGB checked against equivalent DNGs.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

@@ -170,7 +170,7 @@ internal struct LowMacroblock
     quant:        u8
 }
 
-private func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock, mode: DcPrediction, plane: const *PlaneHeader)
+internal func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock, mode: DcPrediction, plane: const *PlaneHeader)
 {
     let fromLeft  = mode == .Left and block.quant == left.quant
     let fromAbove = mode == .Above and block.quant == above.quant
@@ -442,12 +442,23 @@ private struct ParallelTiles
     allocator:    IAllocator?
 }
 
+private func decodeTileLane(work: const *ParallelTiles, lane, lanes: u64) fail
+{
+    var index = lane
+    while index < work.tiles.count
+    {
+        let tile = work.tiles[index]
+        try decodeLowTile(work.stream, index, tile.left, tile.top, tile.width, tile.height, work.color, work.alpha)
+        index += lanes
+    }
+}
+
 private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]ReconstructedPlane) fail
 {
     const MinimumParallelPixels = 262144_u64
     const MaximumWorkers        = 4_u64
     let count     = stream.tileWidths.count * stream.tileHeights.count
-    let workers   = Math.min(Math.min(cast(u64, Swag.workerCount()), MaximumWorkers), count)
+    let workers   = Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaximumWorkers), count)
     let pixels    = cast(u64, stream.width) * stream.height
     let allocator = Swag.getContext().allocator
     let defaultAllocator: typeinfo = Swag.Allocator
@@ -494,21 +505,22 @@ private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]Reconstr
     // Packet contexts and predictor rows belong to one tile. After all tiles have written
     // their disjoint rectangles, the frame reconstruction applies cross-tile overlap.
     var tasks: Swag.TaskGroup
-    for lane in workers
+    for lane in 1 until workers
     {
         tasks.spawn(func|work, lane, workers|() fail
         {
             Memory.withAllocator(work.allocator)
             {
-                var index = lane
-                while index < work.tiles.count
-                {
-                    let tile = work.tiles[index]
-                    try decodeLowTile(work.stream, index, tile.left, tile.top, tile.width, tile.height, work.color, work.alpha)
-                    index += workers
-                }
+                try decodeTileLane(work, lane, workers)
             }
         })
+    }
+
+    var error: Swag.Error
+    catch { try decodeTileLane(work, 0, workers) } as error
+    {
+        tasks.cancel()
+        try error.raise()
     }
 
     try tasks.join()

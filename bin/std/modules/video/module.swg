@@ -166,6 +166,9 @@ The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
 and transform tools, unscaled sample-adaptive offset and transform skip up to 4×4.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
+The readers also accept progressive 8-bit and 10-bit monochrome H.265.
+Their planar output retains the decoded luma and supplies neutral 4:2:0
+chroma planes.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
@@ -174,8 +177,8 @@ pictures, tiled grids, overlays, and identity-derived images.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
 declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
 The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
-It reads single-tile, packed RGB8 and RGBA8 uncompressed items, including compact RGB,
-RGBA, and ABGR profiles and explicit pixel-interleaved layouts.
+It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
+profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
@@ -184,8 +187,9 @@ whole-pixel crops aligned with their chroma samples. Associated ICC profiles and
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
 fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
-saving one opaque JPEG still in a `.heif` container. Use [[Pixel.Jpg.EncodeOptions]]
-to select quality, subsampling, and progressive coding.
+saving one still in a `.heif` container. It writes opaque JPEG by default. Use
+[[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
+[[Video.Heif.UncompressedEncodeOptions]] to store RGB8 or RGBA8 as packed samples.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

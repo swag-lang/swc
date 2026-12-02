@@ -291,7 +291,7 @@ saving the 512-bit register state.
 }
 
 /**
-The three-argument overload of 'Swag.vecCarrylessMul2XorQuad' folds 256-byte
+The resident overload of 'Swag.vecCarrylessMul2XorQuad' with a six-row state folds 256-byte
 input groups into four 64-byte states. Rows 0 through 3 contain the states,
 row 4 supplies two carry-less multiplication factors per lane, and row 5
 supplies the byte shuffle. The four state rows are stored after all input is
@@ -318,6 +318,25 @@ read. A zero group count leaves the state untouched. Guard this overload with
         Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
         Swag.require(state[0, 0] == (10 ^ 17))
         Swag.require(state[3, 6] == (6 ^ 19))
+    }
+}
+
+/**
+The resident overload with a five-row state reads input bytes in their original
+order. The four state rows and shared factors follow the same layout. Guard
+this overload with '.CarrylessMultiply512'.
+*/
+#test
+{
+    if Swag.hasCpuFeature(.CarrylessMultiply512)
+    {
+        var state: [5, 8] u64
+        var input: [256] u8
+        state[0, 0] = 5
+        state[4, 0] = 2
+        input[0]    = 17
+        Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
+        Swag.require(state[0, 0] == (10 ^ 17))
     }
 }
 

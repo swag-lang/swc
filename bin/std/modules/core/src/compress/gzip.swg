@@ -32,10 +32,18 @@ impl Gzip
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
     mtd compress(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
+        return try .compress(buffer, level, .Default)
+    }
+
+    // Compresses one gzip member with the specified [[Core.Compress.Deflate.CompressionStrategy]].
+    //
+    // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
+    mtd compress(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
+    {
         var result: #returntype
         result.add(GzipHeader)
 
-        .encoder.init(level, flags: .Zero)
+        .encoder.init(level, strategy, flags: .Zero)
         try .encoder.compress(&result, buffer)
 
         appendGzipTrailer(&result, buffer)
@@ -51,7 +59,7 @@ impl Gzip
     mtd compressParallel(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
         let allocator = Swag.getContext().allocator
-        let count = deflateFragmentCount(buffer.count, level, allocator)
+        let count     = deflateFragmentCount(buffer.count, level, allocator)
         if count == 1
         {
             return try .compress(buffer, level)

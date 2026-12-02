@@ -307,7 +307,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader, allowMonochrome = false, allowIdentityMatrix = false) fail
+    mtd read(reader: *BitReader, allowIdentityMatrix = false) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -323,7 +323,7 @@ impl Sps
             .separateColour = reader.bit() != 0
         }
 
-        if (.chromaFormatIdc == 0 and not allowMonochrome) or .chromaFormatIdc > 3 or .separateColour
+        if .chromaFormatIdc > 3 or .separateColour
         {
             fail UnsupportedFormatError{"HEVC decoder accepts YCbCr with jointly coded color planes"}
         }

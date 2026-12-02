@@ -509,48 +509,50 @@ private impl Crc64
 
     // Keep the four independent vectors live across complete 256-byte groups.
     #[Swag.NoInline]
-    func(Polynomial: u64, Reflected: bool) foldResidentQuadBlocks(bytes: const [*] u8, length, initial: u64)->u64
+    func(Polynomial: u64, Reflected: bool, State) foldResidentQuadBlocks(bytes: const [*] u8, length, initial: u64)->u64
     {
         const LowDegree   = Reflected ? 64_u64 : 0_u64
         const HighDegree  = 64 - LowDegree
         const LowPower    = #run foldPower(2048 + LowDegree, Polynomial, Reflected)
         const HighPower   = #run foldPower(2048 + HighDegree, Polynomial, Reflected)
-        const ShuffleLow  = Reflected ? 0x0706_0504_0302_0100_u64 : 0x0809_0A0B_0C0D_0E0F_u64
-        const ShuffleHigh = Reflected ? 0x0F0E_0D0C_0B0A_0908_u64 : 0x0001_0203_0405_0607_u64
-        const Alignment   = #alignof(Crc64ResidentQuadState)
-        const ScratchSize = #sizeof(Crc64ResidentQuadState) + Alignment - 1
+        const Alignment   = #alignof(State)
+        const ScratchSize = #sizeof(State) + Alignment - 1
         var scratch: [ScratchSize] u8
         let address = (cast(u64, scratch.buffer) + Alignment - 1) & ~(Alignment - 1)
-        let state   = cast(*Crc64ResidentQuadState, address)
+        let state   = cast(*State, address)
         state.factors = [LowPower, HighPower, LowPower, HighPower, LowPower, HighPower, LowPower, HighPower]
-        state.shuffle = [ShuffleLow, ShuffleHigh, ShuffleLow, ShuffleHigh, ShuffleLow, ShuffleHigh, ShuffleLow, ShuffleHigh]
 
-        let words = cast([*] u64, &state.lanes)
+        let words    = cast([*] u64, &state.lanes)
+        let complete = length & ~255_u64
+        let groups   = complete / 256 - 1
         #static if Reflected
         {
             Memory.copy(cast([*] void, &state.lanes), cast(const [*] void, bytes), #sizeof(state.lanes))
             state.lanes[0, 0] ^= initial
+            Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), bytes + 256, groups)
         }
         else
         {
+            const ShuffleLow  = 0x0809_0A0B_0C0D_0E0F_u64
+            const ShuffleHigh = 0x0001_0203_0405_0607_u64
+            state.shuffle = [ShuffleLow, ShuffleHigh, ShuffleLow, ShuffleHigh, ShuffleLow, ShuffleHigh, ShuffleLow, ShuffleHigh]
             for index in 16
             {
                 Simd.store(words + index * 2, readFoldBlock!{false}(bytes + index * 16))
             }
 
             state.lanes[0, 1] ^= Swag.byteSwap(initial)
+            Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, state), bytes + 256, groups)
         }
-        let complete = length & ~255_u64
-        Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, state), bytes + 256, complete / 256 - 1)
         return finishQuadFold!{Polynomial, Reflected}(words, bytes, length, complete)
     }
 
     #[Swag.Inline]
     func(Polynomial: u64) foldReflectedQuadBlocks(bytes: const [*] u8, length, initial: u64)->u64
     {
-        if length >= 2048 and Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
+        if length >= 2048
         {
-            return foldResidentQuadBlocks!{Polynomial, true}(bytes, length, initial)
+            return foldResidentQuadBlocks!{Polynomial, true, Crc64FoldQuadState}(bytes, length, initial)
         }
 
         return foldQuadBlocks!{Polynomial, true}(bytes, length, initial)
@@ -599,7 +601,7 @@ private impl Crc64
             {
                 if Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
                 {
-                    return foldResidentQuadBlocks!{Polynomial, false}(bytes, length, initial)
+                    return foldResidentQuadBlocks!{Polynomial, false, Crc64ResidentQuadState}(bytes, length, initial)
                 }
 
                 if Swag.hasCpuFeature(.CarrylessMultiply512)

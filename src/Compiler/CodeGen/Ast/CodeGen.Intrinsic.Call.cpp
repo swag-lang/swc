@@ -753,7 +753,13 @@ namespace
             const MicroReg input  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
             const MicroReg groups = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
             SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, state, 4 * 8 * sizeof(uint64_t)));
-            codeGen.builder().emitVecClmulXorQuadRun(state, input, groups);
+            const SemaNodeView stateView    = codeGen.viewType(children[0]);
+            const TypeRef      stateTypeRef = codeGen.typeMgr().unwrapAliasEnum(codeGen.ctx(), stateView.type()->payloadTypeRef());
+            const TypeInfo&    stateType    = codeGen.typeMgr().get(stateTypeRef);
+            constexpr uint64_t rowBytes     = 8 * sizeof(uint64_t);
+            const uint64_t     storageBytes = stateType.sizeOf(codeGen.ctx());
+            SWC_ASSERT(storageBytes == 5 * rowBytes || storageBytes == 6 * rowBytes);
+            codeGen.builder().emitVecClmulXorQuadRun(state, input, groups, storageBytes == 6 * rowBytes);
             return Result::Continue;
         }
 

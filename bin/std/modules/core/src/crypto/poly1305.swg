@@ -20,7 +20,8 @@ private const ScalarWideBlockThreshold = 8
 private const IfmaBlockThreshold       = 20
 private const TileBlockBits            = 13
 private const TileBlocks               = 1 << TileBlockBits
-private const TileSize                 = TileBlocks * Poly1305BlockSize
+internal const Poly1305TileSize      = TileBlocks * Poly1305BlockSize
+internal const Poly1305TilesPerGroup = 32_u64
 
 #[Swag.Inline]
 private func load32Le(data: const [*] u8)->u64
@@ -492,6 +493,12 @@ public struct Poly1305
     initialized: bool
 }
 
+internal struct ChaCha20SealTiles
+{
+    key, nonce, source: const [*] u8
+    destination: [*] u8
+}
+
 public impl Poly1305
 {
     // Creates a sequence keyed by the 32-byte one-time key `key`.
@@ -570,8 +577,8 @@ public impl Poly1305
             if blocks >= 2 * TileBlocks and Swag.workerCount() > 1
             {
                 let tiles = blocks / TileBlocks
-                .absorbTiles(data.buffer + offset, tiles, useIfma)
-                offset += tiles * TileSize
+                .absorbTiles!{false}(data.buffer + offset, tiles, useIfma)
+                offset += tiles * Poly1305TileSize
                 blocks %= TileBlocks
             }
 
@@ -910,11 +917,15 @@ public impl Poly1305
         }
     }
 
-    private mtd absorbTiles(bytes: const [*] u8, tileCount: u64, useIfma: bool)
+    internal mtd absorbSealedTiles(inputs: const *ChaCha20SealTiles, tileCount: u64)
+    {
+        me.absorbTiles!{true}(inputs.destination, tileCount, true, inputs)
+    }
+
+    private mtd(Seal: bool) absorbTiles(bytes: const [*] u8, tileCount: u64, useIfma: bool, inputs: const *ChaCha20SealTiles? = null)
     {
         // A tile can start with zero and run independently. Concatenation
         // advances the running accumulator by r^TileBlocks, then adds the tile.
-        const MaxTiles = 32
         let key     = &.r
         var advance = .r
         for TileBlockBits
@@ -922,24 +933,39 @@ public impl Poly1305
             advance = poly1305MultiplyReduced(advance, advance)
         }
 
-        var results: [MaxTiles][5] u64
+        var results: [Poly1305TilesPerGroup][5] u64
         var sum:     [5] u64
         var processed = 0_u64
         while processed < tileCount
         {
-            let count  = Math.min(tileCount - processed, MaxTiles)
-            let source = bytes + processed * TileSize
-            parallel for |source, key, &results, useIfma| tile in count
+            let count = Math.min(tileCount - processed, Poly1305TilesPerGroup)
+            let begin = processed * Poly1305TileSize
+            let source = bytes + begin
+            parallel for |source, key, &results, useIfma, begin, inputs| tile in count
             {
-                var state: Poly1305
-                state.r = key[]
-                if useIfma
+                #static if Seal
                 {
-                    state.absorbIfmaQuads(source + tile * TileSize, TileBlocks / 4)
+                    const Batches = Poly1305TileSize / (8 * ChaCha20BlockSize)
+                    let cipher = unwrap inputs
+                    let start  = begin + tile * Poly1305TileSize
+                    let counter = 1 + cast(u32, start / ChaCha20BlockSize)
+                    chacha20XorWideBatches(cipher.key, cipher.nonce, cipher.source + start,
+                                          cipher.destination + start, counter, Batches, packedRotate: true)
                 }
                 else
                 {
-                    state.absorbQuads(source + tile * TileSize, TileBlocks / 4)
+                    discard begin, inputs
+                }
+
+                var state: Poly1305
+                state.r = key[]
+                if Seal or useIfma
+                {
+                    state.absorbIfmaQuads(source + tile * Poly1305TileSize, TileBlocks / 4)
+                }
+                else
+                {
+                    state.absorbQuads(source + tile * Poly1305TileSize, TileBlocks / 4)
                 }
 
                 results[tile] = state.accumulator

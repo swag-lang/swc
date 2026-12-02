@@ -106,6 +106,40 @@ internal impl BinaryVlc
 
         return 2 + (1_u32 << bits) + (input.entropy(bits))
     }
+
+    mtd writeMagnitude(output: *BitOutput, value: u32)
+    {
+        var symbol = 6_u32
+        for index in MagnitudeBase.count
+        {
+            if value < MagnitudeBase[index] + (1_u32 << MagnitudeBits[index])
+            {
+                symbol = cast(u32, index)
+                break
+            }
+        }
+
+        output.code(MagnitudeCodes[.table][symbol])
+        .score += MagnitudeDelta[symbol]
+        if symbol < 6
+        {
+            output.put(value - MagnitudeBase[symbol], MagnitudeBits[symbol])
+            return
+        }
+
+        let bits = 31 - Swag.leadingZeros(value - 2)
+        output.put(Math.min(bits - 4, 15_u32), 4)
+        if bits >= 19
+        {
+            output.put(Math.min(bits - 19, 3_u32), 2)
+            if bits >= 22
+            {
+                output.put(bits - 22, 3)
+            }
+        }
+
+        output.put(value - 2 - (1_u32 << bits), bits)
+    }
 }
 
 internal struct CoefficientModel
@@ -202,6 +236,61 @@ internal impl DcContext
             let bits  = .model.bits[group]
             let value = cast(s64, (cast(u64, magnitude) << bits) | (input.entropy(bits)))
             output[][component] = value and (input.entropyFlag()) ? -value : value
+        }
+
+        .model.update(0, plane, count)
+        if adapt
+        {
+            .levels[0].adapt()
+            .levels[1].adapt()
+        }
+    }
+
+    mtd encode(output: *BitOutput, plane: const *PlaneHeader, residual: const *[16]s64, adapt: bool)
+    {
+        let joint = plane.channels == 3
+        var pattern:   u32
+        var count:     [2]u32
+        var magnitude: [3]u32
+        for component in plane.channels
+        {
+            let group = component ? 1 : 0
+            let value = cast(u32, Math.abs(residual[][component]))
+            magnitude[component] = value >> .model.bits[group]
+            if magnitude[component]
+            {
+                pattern      |= 1_u32 << (2 - cast(u32, component))
+                count[group] += 1
+            }
+        }
+
+        if joint
+        {
+            output.code(DcPatternCodes[pattern])
+        }
+
+        for component in plane.channels
+        {
+            let group = component ? 1 : 0
+            let high  = magnitude[component]
+            if not joint
+            {
+                output.bit(high != 0)
+            }
+
+            if high
+            {
+                .levels[group].writeMagnitude(output, high + 1)
+            }
+
+            let bits  = .model.bits[group]
+            let value = residual[][component]
+            let low   = cast(u32, Math.abs(value)) & ((1_u32 << bits) - 1)
+            output.put(low, bits)
+            if value
+            {
+                output.bit(value < 0)
+            }
         }
 
         .model.update(0, plane, count)

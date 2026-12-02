@@ -121,6 +121,40 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     }
 }
 
+// Large horizontal glyphs keep their holes and the authored advance at high zoom.
+#test
+{
+    const FontBytes = #include("../../../theme/inter-regular.ttf")
+    const Scale = 12
+    var objects: Array!{u8}
+    addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
+    addObject(&objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
+    addStreamObject(&objects, 7, "", FontBytes)
+
+    let text     = "BT /F0 24 Tf 1 0 0 1 20 36 Tm (OO) Tj ET"
+    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, text), objects.toSlice(), "[0 0 100 80]")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+    let image    = expect page.render({scale: Scale})
+    for glyph in 2
+    {
+        let left = 20 + 24 * cast(s32, glyph)
+        var ink: u32
+        for y in 22 * Scale until 44 * Scale
+        {
+            for x in left * Scale until (left + 24) * Scale where image.pixelColor(x, y).r < 128
+            {
+                ink += 1
+            }
+        }
+
+        Swag.require(ink > 30 * Scale * Scale)
+        Swag.require(image.pixelColor((left + 9) * Scale, 35 * Scale).r == 255)
+    }
+
+    Swag.require(image.pixelColor(42 * Scale, 35 * Scale).r == 255)
+}
+
 // Saving decoded CID text retains its character mapping, outlines and advances.
 #test
 {

@@ -1682,26 +1682,82 @@ func visitRunes(buffer: const [..] u8, stmt: #code(c: rune, charIdx: u64, byteId
     }
 }
 
+// Validates up to one vector, returning complete rune bytes or zero for a malformed block.
+#[Swag.Inline]
+private func validUtf8Block(block: Simd.U8x16)->u64
+{
+    const VectorSize = #sizeof(Simd.U8x16)
+    const ByteMask   = 0xFFFF_u32
+    let high = Simd.bitmask(block)
+    if not high
+    {
+        return VectorSize
+    }
+
+    let continuation = Simd.bitmask((block >= Simd.splat(0x80_u8)) & (block < Simd.splat(0xC0_u8)))
+    let two          = Simd.bitmask((block >= Simd.splat(0xC2_u8)) & (block < Simd.splat(0xE0_u8)))
+    let three        = Simd.bitmask((block >= Simd.splat(0xE0_u8)) & (block < Simd.splat(0xF0_u8)))
+    let four         = Simd.bitmask((block >= Simd.splat(0xF0_u8)) & (block <= Simd.splat(0xF4_u8)))
+    let leaders      = two | three | four
+    let required     = (leaders << 1) | ((three | four) << 2) | (four << 3)
+    if high != (leaders | continuation) or (required & ByteMask) != continuation
+    {
+        return 0
+    }
+
+    if three
+    {
+        let belowA0   = Simd.bitmask(block < Simd.splat(0xA0_u8))
+        let overlong  = (Simd.bitmask(block == Simd.splat(0xE0_u8)) << 1) & belowA0
+        let surrogate = (Simd.bitmask(block == Simd.splat(0xED_u8)) << 1) & (ByteMask ^ belowA0)
+        if overlong or surrogate
+        {
+            return 0
+        }
+    }
+
+    if four
+    {
+        let below90    = Simd.bitmask(block < Simd.splat(0x90_u8))
+        let overlong   = (Simd.bitmask(block == Simd.splat(0xF0_u8)) << 1) & below90
+        let outOfRange = (Simd.bitmask(block == Simd.splat(0xF4_u8)) << 1) & (ByteMask ^ below90)
+        if overlong or outOfRange
+        {
+            return 0
+        }
+    }
+
+    // Leave a rune that crosses the boundary for the next block or the scalar tail.
+    let partial = (two & 0x8000) | (three & 0xC000) | (four & 0xE000)
+    return partial ? cast(u64, Math.trailingZeros(partial)) : VectorSize
+}
+
 // Returns the first invalid or incomplete rune's byte offset, or the full byte count.
 internal func validPrefixLength(buffer: const [..] u8)->u64
 {
     const VectorSize = #sizeof(Simd.U8x16)
     var p         = buffer.buffer
     var remaining = buffer.count
+    while remaining >= VectorSize
+    {
+        let valid = validUtf8Block(Simd.load(p))
+        if not valid
+        {
+            // Report the exact start of the first invalid rune.
+            break
+        }
+
+        p         += valid
+        remaining -= valid
+    }
+
     while remaining
     {
         let first = p[]
         if first < 0x80
         {
-            var bytes = 1_u64
-            if remaining >= VectorSize
-            {
-                let nonAscii = Simd.bitmask(Simd.load(p))
-                bytes = nonAscii ? cast(u64, Math.trailingZeros(nonAscii)) : VectorSize
-            }
-
-            p         += bytes
-            remaining -= bytes
+            p         += 1
+            remaining -= 1
             continue
         }
 

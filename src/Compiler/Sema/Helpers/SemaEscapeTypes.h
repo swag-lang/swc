@@ -161,7 +161,7 @@ struct SemaEscapeSummaryEdge
 
     // A caller can release a global pointee by passing the value read from this
     // exact global pointer slot to a freeing callee.
-    const SymbolVariable* callerGlobalPointer = nullptr;
+    const SymbolVariable* callerGlobalPointer                 = nullptr;
     bool                  callerGlobalWasWrittenBeforeRelease = false;
 
     SemaEscapeSummaryEdgeKind kind           = SemaEscapeSummaryEdgeKind::ReturnToReturn;
@@ -193,13 +193,13 @@ struct SemaEscapeSummaryEdge
 // One unresolved release forwarding, reduced to what closing the module's frees summaries needs.
 struct SemaEscapeFreesForwarding
 {
-    SymbolFunction*       caller           = nullptr;
-    const SymbolFunction* callee           = nullptr;
-    uint32_t              callerParamIndex = 0;
-    uint32_t              calleeParamIndex = 0;
-    bool                  callerIndirect   = false;
-    bool                  calleeIndirect   = false;
-    const SymbolVariable* callerGlobalPointer = nullptr;
+    SymbolFunction*       caller                              = nullptr;
+    const SymbolFunction* callee                              = nullptr;
+    uint32_t              callerParamIndex                    = 0;
+    uint32_t              calleeParamIndex                    = 0;
+    bool                  callerIndirect                      = false;
+    bool                  calleeIndirect                      = false;
+    const SymbolVariable* callerGlobalPointer                 = nullptr;
     bool                  callerGlobalWasWrittenBeforeRelease = false;
 };
 
@@ -207,13 +207,13 @@ struct SemaEscapeGlobalSummaryForwarding
 {
     struct GlobalArgument
     {
-        const SymbolVariable* global = nullptr;
+        const SymbolVariable* global     = nullptr;
         uint32_t              paramIndex = 0;
-        bool                  indirect = false;
+        bool                  indirect   = false;
     };
 
-    SymbolFunction*                  caller = nullptr;
-    const SymbolFunction*            callee = nullptr;
+    SymbolFunction*                    caller = nullptr;
+    const SymbolFunction*              callee = nullptr;
     std::vector<const SymbolVariable*> callerWrittenGlobalsBeforeCall;
     std::vector<GlobalArgument>        globalArguments;
 };

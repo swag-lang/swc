@@ -39,12 +39,13 @@ internal impl IImageEncoder for Encoder
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: any?) fail
     {
-        let color = image.pixelFormat == .RGB8
+        let color  = image.pixelFormat == .RGB8
         let gray10 = image.pixelFormat == .Gray16
         if (image.pixelFormat != .Gray8 and not gray10 and not color) or image.metadata.count
         {
             fail UnsupportedFormatError{"AVIF still encoding requires untagged Gray8, Gray16 or RGB8 samples"}
         }
+
         var compact: bool
         if options
         {
@@ -52,9 +53,11 @@ internal impl IImageEncoder for Encoder
             {
                 fail UnsupportedFormatError{"AVIF encoder options must be Avif.EncodeOptions"}
             }
+
             let settings = cast(const *EncodeOptions, options.buffer)
             compact = settings.compact
         }
+
         if compact and not color
         {
             fail UnsupportedFormatError{"AVIF compact palette encoding requires RGB8 samples"}
@@ -62,7 +65,7 @@ internal impl IImageEncoder for Encoder
 
         let width  = cast(u32, image.width)
         let height = cast(u32, image.height)
-        let pixels  = image.pixels.toSlice()
+        let pixels = image.pixels.toSlice()
         var payload: Array!{u8}
         if compact
         {
@@ -80,6 +83,7 @@ internal impl IImageEncoder for Encoder
         {
             payload = try encodeAv1(width, height, pixels, bottomUp: true)
         }
+
         let depth = gray10 ? 10_u8 : 8_u8
         try Heif.writeAvif(buffer, width, height, cast(u8, imageLevel(width, height)), payload.toSlice(), color, depth)
     }

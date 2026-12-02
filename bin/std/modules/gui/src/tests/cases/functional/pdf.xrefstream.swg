@@ -18,7 +18,11 @@ private func appendXrefField(bytes: *Array!{u8}, value: u64, width: u64)
     {
         let fields = widths[0] + widths[1] + widths[2]
         let header = Format.toString("100 0 obj\n<< /Type /XRef /Size 101 /W [% % %] /Index [5 %] /Length % >>\nstream\n",
-                                     widths[0], widths[1], widths[2], Rows, Rows * fields)
+                                     widths[0],
+                                     widths[1],
+                                     widths[2],
+                                     Rows,
+                                     Rows * fields)
         var bytes: Array!{u8}
         bytes.add(cast(const [..] u8, header.toString()))
         let generation = widths[2] == 3 ? 65536_u64 : 255_u64
@@ -30,7 +34,7 @@ private func appendXrefField(bytes: *Array!{u8}, value: u64, width: u64)
         }
 
         bytes.add(cast(const [..] u8, "\nendstream\nendobj\n"))
-        var parser = PdfParser{bytes: bytes.toSlice()}
+        var parser  = PdfParser{bytes: bytes.toSlice()}
         let section = parser.readXrefStreamSection(0)
         Swag.require(section.ok and parser.xref.count == Rows)
         let last = unwrap parser.xref.tryFind(cast(u32, 5 + Rows - 1))

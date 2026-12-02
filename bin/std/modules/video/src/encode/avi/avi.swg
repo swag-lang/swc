@@ -154,7 +154,7 @@ impl IEncoder for Encoder
     mtd impl addFrame(sink: *ByteSink, image: Image) fail
     {
         let frameOptions = Jpg.EncodeOptions{quality: .options.quality, chroma: .options.chroma}
-        var encoded = image.encode(JpegName, frameOptions)
+        var encoded      = image.encode(JpegName, frameOptions)
         encoded.makeLinear()
 
         let payload = unwrap encoded.toSlice()

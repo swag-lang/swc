@@ -21,6 +21,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
     let header = buffer.storage()
     setRlaWord(header + 2, width - 1)
     setRlaWord(header + 6, height - 1)
+
     // The active window can be offset or extend outside the full window.
     setRlaWord(header + 8, 0xFFFE)
     setRlaWord(header + 10, width - 1 - 2)
@@ -43,6 +44,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
         0, 2, 2, 10, 0, 4, 0xFD, 20, 21, 22, 0, 2, 2, 30, 0, 4, 0xFD, 40, 41, 42,
         0, 2, 2, 50, 0, 2, 2, 60, 0, 2, 2, 70, 0, 1, 0]
     var data = makeRla(Raster, 3, 2, 3, 1, 8, 8)
+
     // The active window has its own row addresses, independent of physical order.
     let top = cast(u32, 740 + 8 + 20)
     setRlaOffset(data.storage() + 740, top)
@@ -72,7 +74,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
 {
     // One 10-bit color plane stored most significant byte first, and one 8-bit matte.
     const Raster: [16] u8 = [0, 8, 0xFD, 0, 2, 3, 0xFD, 9, 0, 255, 0, 4, 0xFD, 0, 128, 255]
-    let data = makeRla(Raster, 3, 1, 1, 1, 10, 8)
+    let data  = makeRla(Raster, 3, 1, 1, 1, 10, 8)
     let image = expect Image.decode("mixed.rla", data.toSlice())
     Swag.require(image.width == 3 and image.height == 1 and image.pixelFormat == .GrayAlpha16)
     const Expected: [6] u16 = [577, 0, 32800, 32896, 65535, 65535]
@@ -90,7 +92,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
         0, 12, 0, 0, 0x80, 0x3F, 0, 0, 0, 0xC0, 0, 0, 0x80, 0x40,
         0, 12, 0, 0, 0, 0x3F, 0, 0, 0x80, 0x3F, 0, 0, 0x80, 0xBF,
         0, 12, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0xC0, 0x3F]
-    let data = makeRla(Raster, 3, 1, 3, 0, 32, 0)
+    let data  = makeRla(Raster, 3, 1, 3, 0, 32, 0)
     let image = expect Image.decode("float.rla", data.toSlice())
     Swag.require(image.pixelFormat == .RGBF32)
     let samples = cast(const [*] f32, image.pixels.storage())

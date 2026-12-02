@@ -639,7 +639,10 @@ private func(const Vertical: bool) filterChroma422Edge(dec: *Decoder, frame: *Fr
         }
         else
         {
-            if strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
+            if strengths.bs[0] < 4 and
+               strengths.bs[1] < 4 and
+               strengths.bs[2] < 4 and
+               strengths.bs[3] < 4
             {
                 filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
             }

@@ -314,8 +314,7 @@ impl Frame
         let visibleHeight = cast(s32, .visibleHeight)
         let monochrome    = not .chromaWidth
         let chromaShift   = monochrome or .subWidthC != 1 ? 1_s32 : 0_s32
-        target.resize(visibleWidth, visibleHeight, chromaShift,
-                      fullHeightChroma: not monochrome and chromaShift != 0 and .subHeightC == 1)
+        target.resize(visibleWidth, visibleHeight, chromaShift, fullHeightChroma: not monochrome and chromaShift != 0 and .subHeightC == 1)
         target.studioRange = .studioRange
         target.matrix      = .matrix
 
@@ -367,15 +366,15 @@ impl Frame
     {
         let width  = Math.min(sourceWidth, target.width - x)
         let height = Math.min(sourceHeight, target.height - y)
-        let left  = cast(s32, .cropLeft * .subWidthC) + sourceX
-        let top   = cast(s32, .cropTop * .subHeightC) + sourceY
-        let shift = .bitDepth - 8
+        let left   = cast(s32, .cropLeft * .subWidthC) + sourceX
+        let top    = cast(s32, .cropTop * .subHeightC) + sourceY
+        let shift  = .bitDepth - 8
         for row in height
         {
-            let samples = unwrap .lumaAt(left, top + row)
+            let samples  = unwrap .lumaAt(left, top + row)
             let position = cast(u64, target.height - 1 - y - row) * cast(u64, target.rowStride) + cast(u64, x)
-            let output = target.pixels.storage() + position
-            var column = 0_s32
+            let output   = target.pixels.storage() + position
+            var column   = 0_s32
             while column + 16 <= width
             {
                 let low  = cast #bit(Simd.S16x8, Simd.load(samples + column) >> shift)
@@ -387,7 +386,7 @@ impl Frame
             while column < width
             {
                 output[column] = cast(u8, samples[column] >> shift)
-                column += 1
+                column         += 1
             }
         }
     }

@@ -15,21 +15,23 @@ using Swag, Core, Core.Errors, Pixel
             image.pixels[index] = cast(u8, (index * 37 + 25) & 255)
         }
 
-        let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{})
+        let bytes   = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{})
         let decoded = expect Image.decode("picture.heif", bytes.toSlice())
-        Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == format)
+        Swag.require(decoded.width == image.width and
+                     decoded.height == image.height and
+                     decoded.pixelFormat == format)
         Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
 
         let container = expect Heif.openContainer(bytes.toSlice())
-        let item = expect container.requireItem(container.primary)
+        let item      = expect container.requireItem(container.primary)
         var storage: Array!{u8}
-        let payload = expect container.itemBytes(item, &storage)
+        let payload   = expect container.itemBytes(item, &storage)
         Swag.require(item.kind == Heif.UncompressedId and payload.count == image.byteCount)
         let stride = cast(u64, image.rowStride)
         for y in cast(u64, image.height)
         {
             let fromRow = (cast(u64, image.height - 1) - y) * stride
-            let toRow = y * stride
+            let toRow   = y * stride
             Swag.require(Slice.equals(payload[toRow until toRow + stride], image.pixels.toSlice()[fromRow until fromRow + stride]))
         }
     }
@@ -53,15 +55,17 @@ using Swag, Core, Core.Errors, Pixel
             words[index] = cast(u16, (index * 19013 + 351) & 65535)
         }
 
-        let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{})
+        let bytes   = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{})
         let decoded = expect Image.decode("picture.heif", bytes.toSlice())
-        Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == format)
+        Swag.require(decoded.width == image.width and
+                     decoded.height == image.height and
+                     decoded.pixelFormat == format)
         Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
 
         let container = expect Heif.openContainer(bytes.toSlice())
-        let item = expect container.requireItem(container.primary)
+        let item      = expect container.requireItem(container.primary)
         var storage: Array!{u8}
-        let payload = expect container.itemBytes(item, &storage)
+        let payload   = expect container.itemBytes(item, &storage)
         Swag.require(payload.count == image.byteCount)
         let lastRow = cast(u64, image.height - 1) * cast(u64, image.rowStride) / 2
         Swag.require(payload[0] == cast(u8, words[lastRow] >> 8))
@@ -86,12 +90,13 @@ using Swag, Core, Core.Errors, Pixel
             let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{compression: method})
             Swag.require(bytes.count < image.byteCount / 3)
             let decoded = expect Image.decode("picture.heif", bytes.toSlice())
-            Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+            Swag.require(decoded.width == image.width and
+                         decoded.height == image.height and
+                         decoded.pixelFormat == image.pixelFormat)
             Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
         }
     }
 }
-
 
 #test
 {
@@ -107,9 +112,11 @@ using Swag, Core, Core.Errors, Pixel
 
         for method in [Heif.UncompressedCompressionMode.None, .Deflate, .Zlib]
         {
-            let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{compression: method})
+            let bytes   = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{compression: method})
             let decoded = expect Image.decode("picture.heif", bytes.toSlice())
-            Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == format)
+            Swag.require(decoded.width == image.width and
+                         decoded.height == image.height and
+                         decoded.pixelFormat == format)
             Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
         }
     }

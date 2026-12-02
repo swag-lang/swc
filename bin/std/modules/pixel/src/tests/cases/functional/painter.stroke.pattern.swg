@@ -53,7 +53,7 @@ func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
         cpu.begin(176, 100)
         let renderer: IRenderer = &cpu
         defer renderer.end()
-        var outputs: [2] Image
+        var outputs:  [2] Image
         var contours: [2] u64
         for index in outputs.count
         {
@@ -63,6 +63,7 @@ func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
             painter.clear(Color.fromArgb(Argb.White))
             painter.setColorMaskColor()
             painter.setAntialiased()
+
             // This shear is below f32 position precision here, and selects the ordinary walk.
             let shear = index ? 1e-12_f32 : 0_f32
             painter.setTransform(Math.Transform2{1, shear, 0, 1, 0, 0})
@@ -80,11 +81,11 @@ func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
             path.lineTo(120, 60)
             path.lineTo(146, 70)
             var pen = Pen.createDash(.Pattern, Color.fromArgb(197_u8, 41, 81, 146), 4)
-            pen.begCapStyle = .None
-            pen.endCapStyle = .None
-            pen.dashBegCapStyle = .Round
-            pen.dashEndCapStyle = .Round
-            pen.joinStyle = .Round
+            pen.begCapStyle      = .None
+            pen.endCapStyle      = .None
+            pen.dashBegCapStyle  = .Round
+            pen.dashEndCapStyle  = .Round
+            pen.joinStyle        = .Round
             pen.dashFitPerimeter = false
             pen.pattern.add([dash, 3.0_f32])
             painter.drawPath(&path, pen)

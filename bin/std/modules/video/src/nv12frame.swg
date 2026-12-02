@@ -243,7 +243,10 @@ impl Nv12Frame
             fail BadParameterError{"NV12 conversion needs a valid planar picture with even dimensions"}
         }
 
-        if frame.chromaShift != 1 or frame.fullHeightChroma or frame.matrix != .Bt709 or not frame.studioRange
+        if frame.chromaShift != 1 or
+           frame.fullHeightChroma or
+           frame.matrix != .Bt709 or
+           not frame.studioRange
         {
             fail UnsupportedFormatError{"NV12 conversion needs BT.709 studio-range 4:2:0 planes"}
         }

@@ -24,9 +24,9 @@ private func unpackPanasonic14(destination: [*] u16, packed: u64)
 internal func readPanasonicC7Sample(bytes: const [*] u8, index: u64)->u32
 {
     const WordOffset: [9] u8 = [0, 0, 0, 0, 7, 7, 7, 7, 8]
-    const Shift: [9] u8 = [0, 14, 28, 42, 0, 14, 28, 42, 48]
-    let block = index / 9
-    let lane = cast(u32, index - block * 9)
+    const Shift:      [9] u8 = [0, 14, 28, 42, 0, 14, 28, 42, 48]
+    let block  = index / 9
+    let lane   = cast(u32, index - block * 9)
     let source = bytes + block * 16 + WordOffset[lane]
     let packed = Math.littleEndianToNative(cast(const [*] u64, source)[0])
     return cast(u32, packed >> Shift[lane] & 0x3FFF)
@@ -36,17 +36,17 @@ internal func readPanasonicC7Sample(bytes: const [*] u8, index: u64)->u32
 internal func readPanasonicC7Pair(bytes: const [*] u8, index: u64)->u32
 {
     const Mask = 0x3FFF_u32
-    let block = index / 9
-    let lane = cast(u32, index - block * 9)
+    let block  = index / 9
+    let lane   = cast(u32, index - block * 9)
     let source = bytes + block * 16
     if lane == 8
     {
-        let first = cast(u32, Math.littleEndianToNative(cast(const [*] u16, source + 14)[0])) & Mask
+        let first  = cast(u32, Math.littleEndianToNative(cast(const [*] u16, source + 14)[0])) & Mask
         let second = cast(u32, Math.littleEndianToNative(cast(const [*] u16, source + 16)[0])) & Mask
         return first | (second << 14)
     }
 
-    let bit = lane * 14
+    let bit    = lane * 14
     let offset = Math.min(bit >> 3, 8_u32)
     let packed = Math.littleEndianToNative(cast(const [*] u64, source + offset)[0])
     return cast(u32, (packed >> (bit - offset * 8)) & 0x0FFF_FFFF)
@@ -56,8 +56,12 @@ internal func decodePanasonicC7(output: [..] u16, data: const [..] u8, width, he
 {
     let blocks = width / 9
     let stride = cast(u64, blocks) * 16
-    if not width or not height or width % 9 or output.count != cast(u64, width) * height or
-       stride > data.count / height or stride * height != data.count
+    if not width or
+       not height or
+       width % 9 or
+       output.count != cast(u64, width) * height or
+       stride > data.count / height or
+       stride * height != data.count
     {
         fail InvalidFormatError{"Panasonic C7 blocks do not cover the sensor"}
     }
@@ -69,11 +73,11 @@ internal func decodePanasonicC7(output: [..] u16, data: const [..] u8, width, he
             fail PanasonicDecodeCancelledError{"Panasonic sensor decoding was cancelled"}
         }
 
-        let input = data.buffer + cast(u64, y) * stride
+        let input   = data.buffer + cast(u64, y) * stride
         let samples = output.buffer + cast(u64, y) * width
         for block in blocks
         {
-            let packed = input + cast(u64, block) * 16
+            let packed  = input + cast(u64, block) * 16
             let decoded = samples + cast(u64, block) * 9
             unpackPanasonic14(decoded, Math.littleEndianToNative(cast(const [*] u64, packed)[0]))
             unpackPanasonic14(decoded + 4, Math.littleEndianToNative(cast(const [*] u64, packed + 7)[0]))

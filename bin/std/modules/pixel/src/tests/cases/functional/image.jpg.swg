@@ -835,8 +835,8 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Each sampling mode averages the expected component samples through odd and partial blocks.
 #test
 {
-    const Sizes: [6, 2] s32 = [[1, 1], [5, 7], [9, 8], [16, 16], [19, 17], [35, 19]]
-    const Colors: [4, 3] u8 = [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 255, 255]]
+    const Sizes:      [6, 2] s32 = [[1, 1], [5, 7], [9, 8], [16, 16], [19, 17], [35, 19]]
+    const Colors:     [4, 3] u8  = [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 255, 255]]
     const Components: [4, 3] s32 = [[76, 85, 255], [29, 255, 107], [150, 44, 21], [255, 128, 128]]
 
     for size in 6
@@ -876,19 +876,19 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
             {
                 for x in width
                 {
-                    let color = (y & 1) * 2 + (x & 1)
+                    let color  = (y & 1) * 2 + (x & 1)
                     let firstX = x & ~1
                     let lastX  = Math.min(firstX + 1, width - 1)
                     let firstY = mode == .Yuv420 ? y & ~1 : y
                     let lastY  = mode == .Yuv420 ? Math.min(firstY + 1, height - 1) : firstY
-                    let a = (firstY & 1) * 2 + (firstX & 1)
-                    let b = (firstY & 1) * 2 + (lastX & 1)
-                    let c = (lastY & 1) * 2 + (firstX & 1)
-                    let d = (lastY & 1) * 2 + (lastX & 1)
+                    let a      = (firstY & 1) * 2 + (firstX & 1)
+                    let b      = (firstY & 1) * 2 + (lastX & 1)
+                    let c      = (lastY & 1) * 2 + (firstX & 1)
+                    let d      = (lastY & 1) * 2 + (lastX & 1)
 
                     let actual = result.pixelColor(x, y)
-                    let cb = cast(u8, (Components[a, 1] + Components[b, 1] + Components[c, 1] + Components[d, 1] + 2) / 4)
-                    let cr = cast(u8, (Components[a, 2] + Components[b, 2] + Components[c, 2] + Components[d, 2] + 2) / 4)
+                    let cb     = cast(u8, (Components[a, 1] + Components[b, 1] + Components[c, 1] + Components[d, 1] + 2) / 4)
+                    let cr     = cast(u8, (Components[a, 2] + Components[b, 2] + Components[c, 2] + Components[d, 2] + 2) / 4)
                     assertNearByte(actual.r, cast(u8, Components[color, 0]), 3)
                     assertNearByte(actual.g, cb, 3)
                     assertNearByte(actual.b, cr, 3)

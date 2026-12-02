@@ -15,7 +15,9 @@ using Swag, Core
 
         let encoded = expect image.encodeToBytes("photo.wdp")
         let decoded = expect Image.decode("photo.wdp", encoded.toSlice())
-        Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+        Swag.require(decoded.width == image.width and
+                     decoded.height == image.height and
+                     decoded.pixelFormat == image.pixelFormat)
         Swag.require(decoded.byteCount == image.byteCount)
         Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
     }
@@ -24,7 +26,7 @@ using Swag, Core
 #test
 {
     var image = Image.create(2, 1, .BGR8)
-    const Input: [6]u8  = [5, 95, 250, 54, 236, 191]
+    const Input:  [6]u8 = [5, 95, 250, 54, 236, 191]
     const Output: [6]u8 = [250, 95, 5, 191, 236, 54]
     Memory.copy(image.pixels.storage(), Input.buffer, Input.count)
     let encoded = expect image.encodeToBytes("bgr.hdp")

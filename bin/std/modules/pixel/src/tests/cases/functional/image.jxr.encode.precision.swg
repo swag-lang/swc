@@ -23,11 +23,13 @@ using Swag, Core
             }
         }
 
-        let encoded = expect image.encodeToBytes("precision.jxr")
+        let encoded   = expect image.encodeToBytes("precision.jxr")
         let container = expect Jxr.readContainer(encoded.toSlice())
         Swag.require((container.alpha.count != 0) == format.hasAlpha())
         let decoded = expect Image.decode("precision.jxr", encoded.toSlice())
-        Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+        Swag.require(decoded.width == image.width and
+                     decoded.height == image.height and
+                     decoded.pixelFormat == image.pixelFormat)
         Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
     }
 }

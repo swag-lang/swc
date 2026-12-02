@@ -156,7 +156,7 @@ impl IEncoder for Encoder
         }
 
         let frameOptions = Jpg.EncodeOptions{quality: .options.quality, chroma: .options.chroma}
-        var encoded = try image.encode(JpegName, frameOptions)
+        var encoded      = try image.encode(JpegName, frameOptions)
         encoded.makeLinear()
         let payload = unwrap encoded.toSlice()
         if payload.count > Swag.U32.Max

@@ -46,7 +46,9 @@ impl LzBlockMatchFinder
             // An empty slot has all its position bits set, beyond any valid match.
             // It fails the same wrapped distance check as an expired position.
             let distance = at - #wrap previous
-            if (entry & TagMask) == tag and distance <= Swag.U16.Max and cast(const [*] u32, source + previous)[0] == word
+            if (entry & TagMask) == tag and
+               distance <= Swag.U16.Max and
+               cast(const [*] u32, source + previous)[0] == word
             {
                 let length = matchLength(source + at, source + previous, matchEnd - at)
                 let end    = at + length
@@ -155,11 +157,11 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
     {
         if distance < 8 and length >= 16 and history >= 8
         {
-            let seed = cast(const [*] u64, output - 8)[0]
-            let bytes = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
+            let seed    = cast(const [*] u64, output - 8)[0]
+            let bytes   = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
             let pattern = Math.Simd.shuffle(bytes, ShortMatchMasks[distance - 2])
-            let step = ShortMatchSteps[distance - 2]
-            var cursor = 0_u64
+            let step    = ShortMatchSteps[distance - 2]
+            var cursor  = 0_u64
             while length - cursor >= 16
             {
                 Math.Simd.store(output + cursor, pattern)

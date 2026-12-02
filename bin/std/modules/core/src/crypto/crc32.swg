@@ -134,10 +134,10 @@ private
     // @ORIGIN: Chromium zlib, https://github.com/chromium/chromium/blob/main/third_party/zlib/crc32_simd.c
     // @MODIFIED: Ported to Swag vector intrinsics.
     // @NOTICE: /bin/THIRDPARTY.md#zlib
-    const FoldK1K2      = cast(Math.Simd.U64x2, [0x0154442BD4_u64, 0x01C6E41596])
-    const FoldK3K4      = cast(Math.Simd.U64x2, [0x01751997D0_u64, 0x00CCAA009E])
-    const FoldZero      = cast(Math.Simd.U64x2, [0_u64, 0])
-    const CrcPolynomial = 0x04C1_1DB7_u32
+    const FoldK1K2             = cast(Math.Simd.U64x2, [0x0154442BD4_u64, 0x01C6E41596])
+    const FoldK3K4             = cast(Math.Simd.U64x2, [0x01751997D0_u64, 0x00CCAA009E])
+    const FoldZero             = cast(Math.Simd.U64x2, [0_u64, 0])
+    const CrcPolynomial        = 0x04C1_1DB7_u32
     const CastagnoliPolynomial = 0x1EDC_6F41_u32
 
     // The full-width Barrett reduction and fractional fold follow libdeflate's technique.
@@ -165,9 +165,9 @@ private
     {
         // Fold the portion below x^64 into the upper half. The full-width
         // reflected Barrett reciprocal then removes the quotient in two products.
-        const FoldLow = cast(Math.Simd.U64x2, [0_u64, (#run reflectedFoldPower(96, Polynomial)) >> 31])
+        const FoldLow        = cast(Math.Simd.U64x2, [0_u64, (#run reflectedFoldPower(96, Polynomial)) >> 31])
         const BarrettFactors = cast(Math.Simd.U64x2, [#run reflectedBarrettQuotient(Polynomial),
-                                                     (cast(u64, #run Math.reverse(Polynomial)) << 1) | 1])
+                                                      (cast(u64, #run Math.reverse(Polynomial)) << 1) | 1])
         let folded  = Math.Simd.clmulLowHigh(value, FoldLow) ^ Swag.vecAlign(value, FoldZero, 8)
         let removed = Math.Simd.clmulLowLow(folded, BarrettFactors)
         let reduced = folded ^ Math.Simd.clmulLowHigh(removed, BarrettFactors)
@@ -254,7 +254,7 @@ private
     func(Polynomial: u32 = CrcPolynomial) foldDirect(crcReg: u32, buffer: const [*] u8, length: u64)->u32
     {
         const Powers = #run buildDirectBlockPowers(Polynomial)
-        let seed     = cast(Math.Simd.U64x2, [cast(u64, crcReg), 0_u64])
+        let seed   = cast(Math.Simd.U64x2, [cast(u64, crcReg), 0_u64])
         let first  = Math.Simd.load(cast(const [*] u64, buffer)) ^ seed
         let second = Math.Simd.load(cast(const [*] u64, buffer + 16))
         if length == 64
@@ -270,10 +270,10 @@ private
         var current  = second
         while distance >= 16
         {
-            result    = foldBlock(current, Powers[distance], result)
+            result   = foldBlock(current, Powers[distance], result)
             source   += 16
             distance -= 16
-            current   = Math.Simd.load(cast(const [*] u64, source))
+            current  = Math.Simd.load(cast(const [*] u64, source))
         }
 
         if distance
@@ -295,7 +295,7 @@ private
     {
         // The products advance the low and high halves by different powers.
         return cast(Math.Simd.U64x2, [reflectedFoldPower(bits + 32, polynomial) >> 31,
-                                    reflectedFoldPower(bits - 32, polynomial) >> 31])
+                                      reflectedFoldPower(bits - 32, polynomial) >> 31])
     }
 
     #[Swag.Inline]
@@ -397,8 +397,8 @@ private
         }
         else
         {
-            let end    = bytes + offset
-            var next   = bytes + 256
+            let end  = bytes + offset
+            var next = bytes + 256
             while next != end
             {
                 Swag.vecCarrylessMul2XorQuad(&state.lanes[0], &state.factors, cast(const *FoldQuad, next), 0x00, 0x11)
@@ -539,8 +539,8 @@ private
                     {
                         let prefix = 64 - residue
                         initial = advancePrefix(initial, bytes, prefix)
-                        bytes  += prefix
-                        count  -= prefix
+                        bytes   += prefix
+                        count   -= prefix
                     }
                 }
 
@@ -691,13 +691,13 @@ internal func crc32c(bytes: const [..] u8)->u32
 #[Swag.NoInline]
 private func crc32cVector(buffer: const [*] u8, size: u64)->u32
 {
-    let seed  = cast(Math.Simd.U64x2, [cast(u64, Swag.U32.Max), 0_u64])
-    let first = Math.Simd.load(cast(const [*] u64, buffer)) ^ seed
+    let seed   = cast(Math.Simd.U64x2, [cast(u64, Swag.U32.Max), 0_u64])
+    let first  = Math.Simd.load(cast(const [*] u64, buffer)) ^ seed
     var offset = size & ~63_u64
     var value  = foldTailGroups!{CastagnoliPolynomial}(first, buffer + 16, offset - 16)
     while size - offset >= 16
     {
-        value = advanceBlock!{128, CastagnoliPolynomial}(value) ^ Math.Simd.load(cast(const [*] u64, buffer + offset))
+        value  = advanceBlock!{128, CastagnoliPolynomial}(value) ^ Math.Simd.load(cast(const [*] u64, buffer + offset))
         offset += 16
     }
 

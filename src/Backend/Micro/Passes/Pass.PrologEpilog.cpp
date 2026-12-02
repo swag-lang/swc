@@ -105,7 +105,7 @@ namespace
                 pendingRegs |= 1ull << bit;
         }
 
-        const auto& operands = *context.operands;
+        const auto&      operands = *context.operands;
         MicroInstrUseDef explicitEffects, allEffects;
         for (const auto& inst : context.instructions->view())
         {

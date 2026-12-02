@@ -171,14 +171,14 @@ private func predictUnshifted(state: *Webp.Vp8Decoder, reference: const *Referen
         Math.Simd.store(&state.ybr[line + 1][8], Math.Simd.load(ySource + line * yStride))
     }
 
-    let cStride = state.cStride
-    let cOffset = (row * cStride + column) * 8
+    let cStride  = state.cStride
+    let cOffset  = (row * cStride + column) * 8
     let cbSource = reference.cb.storage() + cOffset
     let crSource = reference.cr.storage() + cOffset
     for line in 8
     {
         let at = line * cStride
-        cast([*] u64, &state.ybr[line + 18][8])[0] = cast(const [*] u64, cbSource + at)[0]
+        cast([*] u64, &state.ybr[line + 18][8])[0]  = cast(const [*] u64, cbSource + at)[0]
         cast([*] u64, &state.ybr[line + 18][24])[0] = cast(const [*] u64, crSource + at)[0]
     }
 }

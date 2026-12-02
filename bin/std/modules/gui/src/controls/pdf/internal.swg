@@ -73,7 +73,7 @@ struct Type3Stencil
 
 struct JpxPreviewKey
 {
-    imageKey:     u64
+    imageKey:      u64
     width, height: s32
 }
 
@@ -95,7 +95,7 @@ struct FormSyntax
 {
     commands: Array!{FormCommand}
     operands: Array!{ContentOperand}
-    checked: bool
+    checked:  bool
 }
 
 struct PdfParser

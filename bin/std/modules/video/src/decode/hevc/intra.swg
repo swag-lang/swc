@@ -411,7 +411,7 @@ impl Decoder
     // Twelve-bit planar numerators can exceed an unsigned sixteen-bit lane.
     private mtd predictPlanar12(reference: const *IntraReference, size, log2Size: u32)
     {
-        let right = cast(u32, reference.top(size))
+        let right  = cast(u32, reference.top(size))
         let bottom = cast(u32, reference.left(size))
         for y in size
         {
@@ -419,7 +419,7 @@ impl Decoder
             let bias = (y + 1) * bottom + size
             for x in size
             {
-                let top = cast(u32, reference.top(x))
+                let top   = cast(u32, reference.top(x))
                 let value = (size - 1 - x) * left + (x + 1) * right + (size - 1 - y) * top + bias
                 .predSamples[y * size + x] = cast(u16, (value >> (log2Size + 1)))
             }
@@ -473,7 +473,7 @@ impl Decoder
             var x = 0_u32
             while x < size
             {
-                let source = main + y
+                let source  = main + y
                 var columns = [
                     angularColumn12(source, x, angle),
                     angularColumn12(source, x + 1, angle),
@@ -482,8 +482,7 @@ impl Decoder
                     angularColumn12(source, x + 4, angle),
                     angularColumn12(source, x + 5, angle),
                     angularColumn12(source, x + 6, angle),
-                    angularColumn12(source, x + 7, angle)
-                ]
+                    angularColumn12(source, x + 7, angle)]
                 Simd.transpose8x8(&columns)
                 Simd.store(destination + y * size + x, columns[0])
                 Simd.store(destination + (y + 1) * size + x, columns[1])
@@ -567,7 +566,7 @@ impl Decoder
         }
 
         // The left column, downward.
-        let left = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
+        let left   = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
         var offset = 0_u32
         while offset < total
         {
@@ -696,7 +695,10 @@ impl Decoder
     mtd filterReference(reference: *IntraReference, size, log2Size, component, mode, bitDepth: u32)
     {
         let sps = unwrap .activeSps
-        if (component != 0 and sps.chromaFormatIdc != 3) or size == 4 or mode == IntraDc or sps.intraSmoothingDisabled
+        if (component != 0 and sps.chromaFormatIdc != 3) or
+           size == 4 or
+           mode == IntraDc or
+           sps.intraSmoothingDisabled
         {
             return
         }
@@ -791,8 +793,9 @@ impl Decoder
                 total >>= 1
             }
         }
-        let sum   = size + total
-        let dc    = sum >> (log2Size + 1)
+
+        let sum = size + total
+        let dc  = sum >> (log2Size + 1)
 
         let values = Simd.splat(cast(u16, dc))
         var index  = 0_u32

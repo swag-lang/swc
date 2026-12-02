@@ -2,10 +2,10 @@
 
 using Core.Errors
 
-internal const Magic    = 0xFD2FB528_u32
-internal const MaxBlock = 128_u64 * 1024
-private const MinParallelBytes  = 1024_u64 * 1024
-private const MaxBufferedBytes  = 16 * MinParallelBytes
+internal const Magic           = 0xFD2FB528_u32
+internal const MaxBlock        = 128_u64 * 1024
+private const MinParallelBytes = 1024_u64 * 1024
+private const MaxBufferedBytes = 16 * MinParallelBytes
 
 private struct FrameHeader
 {
@@ -70,8 +70,11 @@ private func(Owned: bool) decode(result: *Array!{u8}, buffer: const [..] u8, lim
 {
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    if limit >= MinParallelBytes and buffer.count and Swag.workerCount() > 1 and
-       allocator and Swag.kindOf(allocator) == allocatorType
+    if limit >= MinParallelBytes and
+       buffer.count and
+       Swag.workerCount() > 1 and
+       allocator and
+       Swag.kindOf(allocator) == allocatorType
     {
         try decodeParallelFrames!{Owned}(result, buffer, limit, allocator)
     }
@@ -315,13 +318,15 @@ private func(TrackExact: bool) scanFrame(frame: const [..] u8, header: FrameHead
             {
                 return {consumed: 0, size: 0, inexact: false}
             }
-            size    += bound
+
+            size += bound
             #static if TrackExact
             {
                 // Stored and run-length blocks provide exact sizes.
                 inexact = inexact or block.kind == 2
             }
         }
+
         cursor = block.end
         if block.last
         {
@@ -349,7 +354,7 @@ private func(TrackExact: bool) scanFrame(frame: const [..] u8, header: FrameHead
 
 private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64, allocator: Swag.IAllocator) fail
 {
-    const BatchSize = 16_u64
+    const BatchSize     = 16_u64
     const MaxKnownBytes = Owned ? MaxBufferedBytes : Swag.U64.Max
     var workspace: Array!{u8}
     var offset = 0_u64
@@ -386,10 +391,10 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
 
             let next = offset + scan.consumed
             ranges[count] = {packedStart: offset, packedEnd: next, outputStart: planned, size: scan.size}
-            count  += 1
-            offset  = next
-            planned += scan.size
-            inexact  = inexact or scan.inexact
+            count         += 1
+            offset        = next
+            planned       += scan.size
+            inexact       = inexact or scan.inexact
         }
 
         if count < 2 or planned < MinParallelBytes
@@ -402,6 +407,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
             {
                 offset += try decodeNextFrame(result, buffer[offset to], limit)
             }
+
             continue
         }
 
@@ -416,6 +422,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
         {
             result.grow(result.count + planned)
         }
+
         let destination = staged ? workspace.storage() : result.storage() + result.count
         try parallel for |&ranges, destination, buffer, allocator| index in count
         {
@@ -424,7 +431,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
             context.allocator = allocator
             defer context.allocator = previous
 
-            let range = ranges[index]
+            let range   = ranges[index]
             var segment = Array!{u8}{buffer: destination + range.outputStart, capacity: range.size}
             defer segment.buffer = null
             discard try decodeFrame(&segment, buffer[range.packedStart until range.packedEnd], range.size)
@@ -447,6 +454,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
                 {
                     Memory.copyOverlapping(target, from, range.decoded)
                 }
+
                 result.count += range.decoded
             }
             else

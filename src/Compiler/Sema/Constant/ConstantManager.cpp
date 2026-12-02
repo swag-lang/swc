@@ -326,9 +326,9 @@ namespace
         const TypeRef   typeRef    = value.typeRef();
         const TypeInfo& type       = ctx.typeMgr().get(ctx.typeMgr().get(typeRef).unwrap(ctx, typeRef, TypeExpandE::Alias));
         SWC_ASSERT(!value.isSlice() || type.isSlice());
-        const TypeInfo& storage    = value.isSlice() ? ctx.typeMgr().get(type.payloadTypeRef()) : type;
+        const TypeInfo& storage = value.isSlice() ? ctx.typeMgr().get(type.payloadTypeRef()) : type;
         // An aggregate literal may be interned before Sema completes its element layout.
-        const uint32_t  alignment  = storage.isCompleted(mutableCtx) ? std::max(storage.alignOf(mutableCtx), 1u) : 1;
+        const uint32_t alignment = storage.isCompleted(mutableCtx) ? std::max(storage.alignOf(mutableCtx), 1u) : 1;
 
         ConstantValue stored     = value;
         uint32_t      localIndex = INVALID_REF;

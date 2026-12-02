@@ -5,13 +5,13 @@ using Core
 // Selects how a PDF page label adds a number after its prefix.
 public enum PageLabelStyle
 {
-    Automatic       // Uses the page's one-based position without a prefix.
-    PrefixOnly      // Uses only the prefix, which may be empty.
-    Decimal         // Uses decimal digits.
-    UppercaseRoman  // Uses uppercase Roman numerals.
-    LowercaseRoman  // Uses lowercase Roman numerals.
-    UppercaseLetter // Uses A through Z, then AA through ZZ, and so on.
-    LowercaseLetter // Uses a through z, then aa through zz, and so on.
+    Automatic           // Uses the page's one-based position without a prefix.
+    PrefixOnly          // Uses only the prefix, which may be empty.
+    Decimal             // Uses decimal digits.
+    UppercaseRoman      // Uses uppercase Roman numerals.
+    LowercaseRoman      // Uses lowercase Roman numerals.
+    UppercaseLetter     // Uses A through Z, then AA through ZZ, and so on.
+    LowercaseLetter     // Uses a through z, then aa through zz, and so on.
 }
 
 // Gives an editable page its displayed label.
@@ -22,9 +22,9 @@ public struct PageLabel
 {
     public
     {
-        style:  PageLabelStyle = .Automatic // Numbering style.
-        prefix: String                      // UTF-8 text before any number.
-        number: u64 = 1                     // Positive number for the selected style.
+        style:  PageLabelStyle = .Automatic     // Numbering style.
+        prefix: String      // UTF-8 text before any number.
+        number: u64 = 1     // Positive number for the selected style.
     }
 }
 
@@ -69,11 +69,11 @@ internal func decodePdfTextString(text: string)->String
         return Text.decode(bytes[3 until], .Utf8)
     }
 
-    const Diacritics: [8] rune = [0x02D8, 0x02C7, 0x02C6, 0x02D9, 0x02DD, 0x02DB, 0x02DA, 0x02DC]
-    const Special: [33] rune = [0xFFFD, 0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192,
-                               0x2044, 0x2039, 0x203A, 0x2212, 0x2030, 0x201E, 0x201C, 0x201D,
-                               0x2018, 0x2019, 0x201A, 0x2122, 0xFB01, 0xFB02, 0x0141, 0x0152,
-                               0x0160, 0x0178, 0x017D, 0x0131, 0x0142, 0x0153, 0x0161, 0x017E, 0xFFFD]
+    const Diacritics: [8] rune  = [0x02D8, 0x02C7, 0x02C6, 0x02D9, 0x02DD, 0x02DB, 0x02DA, 0x02DC]
+    const Special:    [33] rune = [0xFFFD, 0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192,
+                                   0x2044, 0x2039, 0x203A, 0x2212, 0x2030, 0x201E, 0x201C, 0x201D,
+                                   0x2018, 0x2019, 0x201A, 0x2122, 0xFB01, 0xFB02, 0x0141, 0x0152,
+                                   0x0160, 0x0178, 0x017D, 0x0131, 0x0142, 0x0153, 0x0161, 0x017E, 0xFFFD]
     var result: String
     for byte in bytes
     {
@@ -143,7 +143,7 @@ internal func readPageLabelRanges(parser: *PdfParser)->Array!{PageLabelRange}
                 }
 
                 let labelId = parser.resolve(pairs[index + 1])
-                var label = PageLabel{}
+                var label   = PageLabel{}
                 label.style  = pageLabelStyle(parser.name(parser.dict(labelId, "S")))
                 label.prefix = #move decodePdfTextString(parser.stringValue(parser.dict(labelId, "P")))
                 label.number = cast(u64, Math.max(parser.integer(parser.dict(labelId, "St"), 1), 1))

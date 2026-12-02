@@ -6,8 +6,8 @@ using Swag, Core, Pixel
 #test
 {
     Heif.registerImageDecoder()
-    const Width  = 34
-    const Height = 22
+    const Width       = 34
+    const Height      = 22
     const ChromaWidth = Width / 2
     var luma: [Width * Height] u8
     for y in Height
@@ -34,13 +34,13 @@ using Swag, Core, Pixel
                                chromaShift: 1, matrix: .Bt601, studioRange: false, fullHeightChroma: true}
     var expected: Image
     planes.convertToRgb(&expected)
-    let path = videoFixturePath("edited-unci-2vuy.heif")
+    let path  = videoFixturePath("edited-unci-2vuy.heif")
     let image = expect Image.load(path)
     Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))
 
-    var bytes = expect File.readAllBytes(path)
+    var bytes  = expect File.readAllBytes(path)
     let config = Slice.findSubslice(bytes.toSlice(), "uncC")
-    let data = Slice.findSubslice(bytes.toSlice(), "mdat")
+    let data   = Slice.findSubslice(bytes.toSlice(), "mdat")
     Swag.require(config != U64.Max and data != U64.Max)
     const Formats = [{name: "yuv2", order: [0_u8, 1, 3, 2]},
                      {name: "yvyu", order: [0_u8, 3, 1, 2]},
@@ -51,6 +51,7 @@ using Swag, Core, Pixel
         {
             bytes[config + 8 + n] = cast(u8, variant.name[n])
         }
+
         for i in cb.count
         {
             let at = data + 4 + 4 * i
@@ -59,6 +60,7 @@ using Swag, Core, Pixel
             bytes[at + variant.order[2]] = cr[i]
             bytes[at + variant.order[3]] = luma[2 * i + 1]
         }
+
         let converted = expect Image.decode(path, bytes.toSlice())
         Swag.require(converted.width == Width and converted.height == Height and converted.pixelFormat == .RGB8)
         Swag.require(Slice.equals(converted.pixels.toSlice(), expected.pixels.toSlice()))

@@ -5,7 +5,7 @@ using Core, Pdf
 // Packed groups recognize both cases, with scalar handling of spaces and the final digit.
 #test
 {
-    const Encoded = "0123456789aBcDeF0123456789aBcDeF 0123456789aBcDeF0123456789aBcDeF C> ignored"
+    const Encoded         = "0123456789aBcDeF0123456789aBcDeF 0123456789aBcDeF0123456789aBcDeF C> ignored"
     const Pattern: [8] u8 = [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]
     let decoded = expect decodeAsciiHex(Encoded)
     Swag.require(decoded.count == 33)

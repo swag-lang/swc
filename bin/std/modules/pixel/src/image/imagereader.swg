@@ -331,13 +331,14 @@ impl ImageReader
         let input  = cast(const [*] u32, source)
         let output = cast([*] u32, target)
         let zero   = splat(0_u32)
-        var x = 0
+        var x      = 0
         while width - x >= 4
         {
             let colors = load(input + x)
             store(output + x, colors & ((colors >> 24) != zero))
             x += 4
         }
+
         for pixel in x until width
         {
             let color = input[pixel]
@@ -608,12 +609,19 @@ public impl ImageReader
                 let prior = &.info.frames[cast(u32, .lastIndex)]
                 switch prior.disposal
                 {
-                case .Keep:       break
+                case .Keep:
+                    break
+
                 case .Background:
                     .clearRectangle(prior[])
-                    transparentBackground = not .info.background.a and prior.x == 0 and prior.y == 0 and
-                                            prior.width == .canvas.width and prior.height == .canvas.height
-                case .Previous:   .copyPreviousRectangle!{false}(prior[])
+                    transparentBackground = not .info.background.a and
+                                            prior.x == 0 and
+                                            prior.y == 0 and
+                                            prior.width == .canvas.width and
+                                            prior.height == .canvas.height
+
+                case .Previous:
+                    .copyPreviousRectangle!{false}(prior[])
                 }
             }
 

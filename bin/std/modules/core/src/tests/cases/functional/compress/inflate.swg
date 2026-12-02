@@ -371,8 +371,8 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel)
     for index in 3
     {
         var inflater: Compress.Inflate
-        var decoded: Array!{u8}
-        var error: Swag.Error
+        var decoded:  Array!{u8}
+        var error:    Swag.Error
         catch inflater.decompress(&decoded, Invalid[index]) as error
         Swag.require(error.value() is Errors.InvalidFormatError and decoded.isEmpty())
     }

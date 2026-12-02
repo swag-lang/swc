@@ -6,7 +6,7 @@ using Swag, Core, Core.Errors
 #test
 {
     // One picture with black and white pixels on both rows. Only the high bit of the last byte counts.
-    const Data: [8] u8 = [0, 0, 9, 2, 0x81, 0xFF, 0x42, 0x7F]
+    const Data:     [8] u8  = [0, 0, 9, 2, 0x81, 0xFF, 0x42, 0x7F]
     const Expected: [18] u8 = [0, 255, 0, 0, 0, 0, 255, 0, 0,
                                255, 0, 0, 0, 0, 0, 0, 255, 255]
     Swag.require(Image.canLoad("image.WBMP"))

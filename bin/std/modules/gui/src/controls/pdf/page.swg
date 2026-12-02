@@ -75,10 +75,10 @@ struct Page
         // into the painter's clipping region once.
         clipPaths: ArrayPtr!{ClipPath}
 
-        type3Paths:     ArrayPtr!{LinePathList}
-        type3PathIds:   HashTable!{Type3PathKey, u32}
-        type3PathBytes: u64
-        axialShadings: Array!{AxialShading}
+        type3Paths:       ArrayPtr!{LinePathList}
+        type3PathIds:     HashTable!{Type3PathKey, u32}
+        type3PathBytes:   u64
+        axialShadings:    Array!{AxialShading}
         hasVerticalFonts: bool
     }
 }
@@ -266,7 +266,7 @@ impl Page
         .items[index].fillColor = color
         if .items[index].hasAxialShading
         {
-            .items[index].hasAxialShading = false
+            .items[index].hasAxialShading    = false
             .items[index].paintResourceIndex = Swag.U32.Max
         }
     }
@@ -440,6 +440,7 @@ internal impl Page
     mtd appendItem(item: #move Item)
     {
         item.refreshPaintBounds()
+
         // The shading program is still expressed under its original clip on save.
         if item.hasClip and not item.hasAxialShading and item.clip.contains(item.paintBounds())
         {
@@ -456,7 +457,7 @@ internal impl Page
     {
         const Budget = 1024 * 1024_u64
         let key = Type3PathKey{stencil.stream, [cast #bit(u32, transform.m11), cast #bit(u32, transform.m12),
-                                              cast #bit(u32, transform.m21), cast #bit(u32, transform.m22)]}
+                                                cast #bit(u32, transform.m21), cast #bit(u32, transform.m22)]}
         if let cached = .type3PathIds.tryFind(key)
         {
             return cached.value
@@ -475,7 +476,7 @@ internal impl Page
         path[] = (unwrap stencil.outline.path())[]
         path.transform(linear)
         .type3PathIds[key] = index
-        .type3PathBytes += stencil.bytes
+        .type3PathBytes    += stencil.bytes
         return index
     }
 

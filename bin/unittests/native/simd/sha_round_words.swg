@@ -21,7 +21,7 @@ func two(first, second, left, right: Quad, output: *[2] Quad)
     let second: Quad = [17, 91, 123, 521]
     let left:   Quad = [23, 55, 187, 299]
     let right:  Quad = [29, 86, 903, 1337]
-    var found: [2] Quad
+    var found:  [2] Quad
     two(first, second, left, right, &found)
     const FirstExpected:  Quad = [0x67602E34, 0xA70677CC, 0xB7A052A6, 0x609DACAB]
     const SecondExpected: Quad = [0x67602E3A, 0x9EC672F5, 0xB7A052AC, 0xD88D8FD4]

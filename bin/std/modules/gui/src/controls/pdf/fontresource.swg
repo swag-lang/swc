@@ -99,7 +99,7 @@ struct FontResource
     italic:     bool
     bold:       bool
 
-    writingMode:    FontWritingMode
+    writingMode:     FontWritingMode
     verticalMetrics: HashTable!{u32, VerticalMetric}
     verticalAdvance: f32 = -1
     verticalOriginY: f32 = 0.88
@@ -134,7 +134,10 @@ impl FontResource
     mtd const hasWritableCidProgram()->bool
     {
         let bytes = .programBytes()
-        if not .hasCidDescriptor or .baseName.isEmpty() or .cidKeyed or bytes.count < 4 or
+        if not .hasCidDescriptor or
+           .baseName.isEmpty() or
+           .cidKeyed or
+           bytes.count < 4 or
            (not .identityGlyphs and .glyphIndices.isEmpty())
         {
             return false
@@ -324,7 +327,7 @@ impl FontResource
     // A composite CMap supplies the code width and the CID separately from its Unicode map.
     private mtd const decodeMappedRun(bytes: string, fontSize, charSpacing, wordSpacing: f32, item: *Item)->f32
     {
-        var advance: f32
+        var advance:  f32
         var position: u64
         item.textCodes.reserve(bytes.count)
         item.textAdvances.reserve(bytes.count)
@@ -362,7 +365,7 @@ impl FontResource
     // A vertical origin locates the glyph's horizontal baseline relative to the text position.
     private mtd const decodeVerticalRun(bytes: string, fontSize, charSpacing: f32, item: *Item)->f32
     {
-        var cursor: u64
+        var cursor:   u64
         var position: f32
         let count = bytes.count / 2
         item.textCodes.reserve(count)
@@ -373,12 +376,15 @@ impl FontResource
         {
             var code = (cast(u32, bytes[cursor]) << 8) | bytes[cursor + 1]
             cursor += 2
-            if .writingMode == .VerticalGbAscii and code >= 0xD800 and code <= 0xDBFF and cursor + 1 < bytes.count
+            if .writingMode == .VerticalGbAscii and
+               code >= 0xD800 and
+               code <= 0xDBFF and
+               cursor + 1 < bytes.count
             {
                 let low = (cast(u32, bytes[cursor]) << 8) | bytes[cursor + 1]
                 if low >= 0xDC00 and low <= 0xDFFF
                 {
-                    code = (code << 16) | low
+                    code   = (code << 16) | low
                     cursor += 2
                 }
             }
@@ -484,8 +490,8 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
     }
     else if subtype == "Type0"
     {
-        result.codeBytes          = 2
-        result.defaultWidth       = 1
+        result.codeBytes    = 2
+        result.defaultWidth = 1
         let encodingName = parser.name(parser.dict(fontId, "Encoding"))
         result.identityHorizontal = encodingName == "Identity-H"
         if encodingName == "Identity-V"
@@ -516,7 +522,8 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
                     }
 
                     let encoding = parser.dict(fontId, "Encoding")
-                    if encoding != InvalidNode and parser.nodes[encoding].kind == .Dictionary and
+                    if encoding != InvalidNode and
+                       parser.nodes[encoding].kind == .Dictionary and
                        isIdentityCidCollection(parser, parser.dict(cid, "CIDSystemInfo")) and
                        parser.dictRaw(parser.dict(fontId, "ToUnicode"), "UseCMap") == InvalidNode
                     {
@@ -749,8 +756,11 @@ private func readType3Font(parser: *PdfParser, font: *FontResource, fontId: u32)
 {
     let procs  = parser.dict(fontId, "CharProcs")
     let matrix = parser.dict(fontId, "FontMatrix")
-    if procs == InvalidNode or parser.nodes[procs].kind != .Dictionary or
-       matrix == InvalidNode or parser.nodes[matrix].kind != .Array or parser.nodes[matrix].values.count != 6
+    if procs == InvalidNode or
+       parser.nodes[procs].kind != .Dictionary or
+       matrix == InvalidNode or
+       parser.nodes[matrix].kind != .Array or
+       parser.nodes[matrix].values.count != 6
     {
         return
     }
@@ -862,7 +872,9 @@ private func readVerticalMetric(parser: *PdfParser, values: const [..] u32, fall
 private func readCidVerticalMetrics(parser: *PdfParser, font: *FontResource, metricsId: u32)
 {
     let defaults = parser.dict(metricsId, "DW2")
-    if defaults != InvalidNode and parser.nodes[defaults].kind == .Array and parser.nodes[defaults].values.count == 2
+    if defaults != InvalidNode and
+       parser.nodes[defaults].kind == .Array and
+       parser.nodes[defaults].values.count == 2
     {
         let values = parser.nodes[defaults].values
         font.verticalOriginY = verticalNumber(parser, values[0], font.verticalOriginY)
@@ -875,7 +887,7 @@ private func readCidVerticalMetrics(parser: *PdfParser, font: *FontResource, met
         return
     }
 
-    let values = parser.nodes[widths].values
+    let values    = parser.nodes[widths].values
     var index: u64
     var remaining = 65_536_u64
     while index + 1 < values.count
@@ -909,7 +921,10 @@ private func readCidVerticalMetrics(parser: *PdfParser, font: *FontResource, met
         }
 
         let last = parser.integer(next, -1)
-        if values.count - index < 5 or last < first or last > 65_535 or cast(u64, last - first + 1) > remaining
+        if values.count - index < 5 or
+           last < first or
+           last > 65_535 or
+           cast(u64, last - first + 1) > remaining
         {
             return
         }

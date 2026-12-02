@@ -35,7 +35,7 @@ func foldReference(state: *State, input: const [*] u8, groups: u64)
         {
             let source = input + group * 256 + lane * 64
             var prepared: Words
-            let words = cast([*] u8, prepared.buffer)
+            let words  = cast([*] u8, prepared.buffer)
             for index in 64
             {
                 let selector = mask[index]
@@ -81,8 +81,8 @@ func requireSame(actual, expected: const *State)
     {
         for offset in [0_u64, 1, 7, 31, 63]
         {
-            let source = data.buffer + offset
-            var actual = sampleState()
+            let source   = data.buffer + offset
+            var actual   = sampleState()
             var expected = actual
             foldReference(&expected, source, groups)
             Swag.vecCarrylessMul2XorQuad(&actual, source, groups)
@@ -90,9 +90,9 @@ func requireSame(actual, expected: const *State)
         }
     }
 
-    var actual = sampleState()
+    var actual   = sampleState()
     var expected = actual
-    let overlap = cast(const [*] u8, &actual[0, 0])
+    let overlap  = cast(const [*] u8, &actual[0, 0])
     foldReference(&expected, overlap, 1)
     Swag.vecCarrylessMul2XorQuad(&actual, overlap, 1)
     requireSame(&actual, &expected)
@@ -147,7 +147,7 @@ func foldWindows(state: *State, input: const [*] u8, groups: u64, source: const 
                         original[0, 2] ^ expected[0, 2], original[0, 3] ^ expected[0, 3],
                         original[1, 2] ^ expected[1, 2], original[3, 5] ^ expected[3, 5]]
 
-    var native = original
+    var native  = original
     var windows = original
     var nativeLive, windowsLive: [6] u64
     foldSystemV(&native, data.buffer + 31, 3, cast(const *Vec, &native[0, 0]), &nativeLive)
@@ -211,7 +211,7 @@ func rawFoldWithLiveValues(state: *RawState, input: const [*] u8, groups: u64,
     let first  = state[][1, 2]
     let second = state[][3, 5]
     Swag.vecCarrylessMul2XorQuad(state, input, groups)
-    let after  = before ^ source[]
+    let after = before ^ source[]
     output[][0] = after[0]
     output[][1] = after[1]
     output[][2] = after[2]
@@ -253,9 +253,9 @@ func rawFoldWindows(state: *RawState, input: const [*] u8, groups: u64, source: 
     {
         for offset in [0_u64, 1, 31, 63]
         {
-            var actual = sampleRawState()
+            var actual   = sampleRawState()
             var expected = actual
-            let source = input.buffer + offset
+            let source   = input.buffer + offset
             foldRawReference(&expected, source, groups)
             Swag.vecCarrylessMul2XorQuad(&actual, source, groups)
             requireSameRaw(&actual, &expected)
@@ -276,7 +276,7 @@ func rawFoldWindows(state: *RawState, input: const [*] u8, groups: u64, source: 
                         original[0, 2] ^ expected[0, 2], original[0, 3] ^ expected[0, 3],
                         original[1, 2] ^ expected[1, 2], original[3, 5] ^ expected[3, 5]]
 
-    var native = original
+    var native  = original
     var windows = original
     var nativeLive, windowsLive: [6] u64
     rawFoldSystemV(&native, source, 3, cast(const *Vec, &native[0, 0]), &nativeLive)

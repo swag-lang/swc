@@ -14,8 +14,7 @@ private const NikonCodebooks: [6][25] u8 = [
     [0, 1, 4, 2, 3, 1, 2, 0, 0, 0, 5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10, 11, 12, 0, 0],
     [0, 1, 4, 3, 1, 1, 1, 1, 1, 2, 5, 6, 4, 7, 8, 3, 9, 2, 1, 0, 10, 11, 12, 13, 14],
     [0, 1, 5, 1, 1, 1, 1, 1, 1, 2, 8, 0x5C, 0x4B, 0x3A, 0x29, 7, 6, 5, 4, 3, 2, 1, 0, 13, 14],
-    [0, 1, 4, 2, 2, 3, 1, 2, 0, 0, 7, 6, 8, 5, 9, 4, 10, 3, 11, 12, 2, 0, 1, 13, 14],
-]
+    [0, 1, 4, 2, 2, 3, 1, 2, 0, 0, 7, 6, 8, 5, 9, 4, 10, 3, 11, 12, 2, 0, 1, 13, 14]]
 
 private const NikonLookahead   = 12_u32
 private const NikonSplitMargin = 16_s32
@@ -58,10 +57,10 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                 let fill = extra - residual
                 for amplitude in 1_u32 << residual
                 {
-                    let delta = nikonDelta(amplitude, bits, implied)
+                    let delta     = nikonDelta(amplitude, bits, implied)
                     let deltaBits = cast(u32, delta & 0xFFFF_s32)
                     let value     = (deltaBits << 16) | CompleteDelta | (width + residual)
-                    let start = first + (amplitude << fill)
+                    let start     = first + (amplitude << fill)
                     for entry in 1_u32 << fill
                     {
                         table[][start + entry] = value
@@ -86,7 +85,7 @@ private struct NikonBits
 {
     bytes: const [..] u8
     next:  u64
-    bits:  u64  // The next unread bit is at the most significant end.
+    bits:  u64     // The next unread bit is at the most significant end.
     left:  u32
 }
 
@@ -136,9 +135,9 @@ private impl NikonBits
             return cast #wrap(s32, entry) >> 16
         }
 
-        let symbol = (entry >> 8) & 255
-        let bits = symbol & 15
-        let implied = symbol >> 4
+        let symbol   = (entry >> 8) & 255
+        let bits     = symbol & 15
+        let implied  = symbol >> 4
         let residual = bits - implied
         .fill(residual)
         if residual > .left
@@ -155,11 +154,11 @@ private impl NikonBits
 
 private struct NikonCurve
 {
-    values:    Array!{u16}
-    predictors:[4] s32
-    table:     u32
-    maxCode:   s32
-    split:     u32
+    values:     Array!{u16}
+    predictors: [4] s32
+    table:      u32
+    maxCode:    s32
+    split:      u32
 }
 
 private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: bool)->NikonCurve fail
@@ -185,7 +184,7 @@ private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: b
         result.predictors[i] = cast(s32, Tiff.rd16(metadata.buffer + start + i * 2, littleEndian))
     }
 
-    result.table = (bits == 14 ? 3_u32 : 0_u32) + (exact ? 2_u32 : 0_u32)
+    result.table   = (bits == 14 ? 3_u32 : 0_u32) + (exact ? 2_u32 : 0_u32)
     result.maxCode = cast(s32, nominal)
     if exact
     {
@@ -247,21 +246,20 @@ private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: b
     // A split row can produce sixteen codes past either end of the sensor range.
     for index in cast(u32, NikonSplitMargin)
     {
-        result.values[index] = values[0]
+        result.values[index]        = values[0]
         values[nominal + 1 + index] = values[nominal]
     }
 
     return #move result
 }
 
-private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: const [..] u8, width, height: u32,
-                                                          curve: *NikonCurve) fail
+private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: const [..] u8, width, height: u32, curve: *NikonCurve) fail
 {
     var entropy = NikonBits{bytes: bytes}
     var first, second: NikonLookup
     buildNikonLookup(&first, curve.table)
     var table = &first
-    let split  = curve.split
+    let split = curve.split
     #static if ApplyCurve
     {
         if split and split < height
@@ -284,9 +282,9 @@ private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: 
         {
             if split and y == split
             {
-                table = &second
+                table   = &second
                 minimum = -NikonSplitMargin
-                limit  += NikonSplitMargin
+                limit   += NikonSplitMargin
             }
         }
 

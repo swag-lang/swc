@@ -8,15 +8,15 @@ using Swag, Core, Core.Errors
 
 internal struct Decoder {}
 
-private const PecHeaderSize = 512_u64
+private const PecHeaderSize    = 512_u64
 private const StitchHeaderSize = 16_u64
 private const ColorCountOffset = 48_u64
-private const Border = 1
+private const Border           = 1
 
 private struct Pattern
 {
-    stitches: const [..] u8
-    colors: [255] u32
+    stitches:   const [..] u8
+    colors:     [255] u32
     colorCount: u32
 }
 
@@ -31,10 +31,10 @@ private struct Bounds
 private struct Raster
 {
     pixels: [*] u32
-    width: s32
+    width:  s32
     height: s32
-    minX: s64
-    minY: s64
+    minX:   s64
+    minY:   s64
 }
 
 private enum Command
@@ -47,7 +47,7 @@ private enum Command
 
 private struct StitchReader
 {
-    bytes: const [..] u8
+    bytes:  const [..] u8
     offset: u64
 }
 
@@ -68,10 +68,10 @@ private func readCustomThreads(header: const [..] u8, version: string, colors: [
     {
     case "0050", "0055", "0056": offsets = {24, 24, false}
     case "0060", "0070":         offsets = {36, 24, false}
-    case "0080":                offsets = {38, 26, false}
-    case "0090":                offsets = {30, 34, true}
-    case "0100":                offsets = {38, 34, true}
-    default:                    return 0
+    case "0080":                 offsets = {38, 26, false}
+    case "0090":                 offsets = {30, 34, true}
+    case "0100":                 offsets = {38, 34, true}
+    default:                     return 0
     }
 
     try source.skip(4)
@@ -89,6 +89,7 @@ private func readCustomThreads(header: const [..] u8, version: string, colors: [
     try source.skip(offsets.afterMetadata)
     try skipString(&source)
     try source.skip(offsets.afterImage)
+
     // These optional design objects precede the custom threads. Their colors can still
     // be represented by the mandatory Brother chart in the PEC block.
     for 3
@@ -99,7 +100,7 @@ private func readCustomThreads(header: const [..] u8, version: string, colors: [
         }
     }
 
-    let count = cast(u32, (try source.readLittleEndian!{u16}()))
+    let count  = cast(u32, (try source.readLittleEndian!{u16}()))
     let needed = Math.min(cast(u64, count), colors.count)
     for i in needed
     {
@@ -125,8 +126,8 @@ private func readPattern(bytes: const [..] u8)->Pattern fail
         fail InvalidFormatError{"PES or PEC signature is truncated"}
     }
 
-    let signature = cast(string, bytes[until 8])
-    var offset = 8_u64
+    let signature       = cast(string, bytes[until 8])
+    var offset          = 8_u64
     var version: string = ""
     if signature != "#PEC0001"
     {
@@ -144,7 +145,7 @@ private func readPattern(bytes: const [..] u8)->Pattern fail
         }
 
         version = cast(string, bytes[4 until 8])
-        offset = little24(bytes.buffer + 8) | (cast(u32, bytes[11]) << 24)
+        offset  = little24(bytes.buffer + 8) | (cast(u32, bytes[11]) << 24)
         if offset < 12 or offset > bytes.count
         {
             fail InvalidFormatError{"PES offset to the PEC block is invalid"}
@@ -157,7 +158,7 @@ private func readPattern(bytes: const [..] u8)->Pattern fail
         fail InvalidFormatError{"PEC header is invalid or truncated"}
     }
 
-    let block = offset + PecHeaderSize
+    let block     = offset + PecHeaderSize
     let blockSize = little24(bytes.buffer + block + 2)
     if blockSize <= StitchHeaderSize or blockSize > bytes.count - block
     {
@@ -165,25 +166,24 @@ private func readPattern(bytes: const [..] u8)->Pattern fail
     }
 
     let colorsOffset = offset + ColorCountOffset
-    let colorField = bytes[colorsOffset]
-    var pattern = Pattern{
+    let colorField   = bytes[colorsOffset]
+    var pattern      = Pattern{
         stitches: bytes[block + StitchHeaderSize until block + blockSize],
-        colorCount: colorField == 255 ? 0_u32 : cast(u32, colorField) + 1,
-    }
+        colorCount: colorField == 255 ? 0_u32 : cast(u32, colorField) + 1}
     if not pattern.colorCount
     {
         return pattern
     }
 
     var custom: [255] u32
-    var count: u32
+    var count:  u32
     if version.count
     {
         count = try readCustomThreads(bytes[12 until offset], version, custom[until pattern.colorCount])
     }
 
     var colorMap: [BrotherColors.count] u32
-    var next: u32
+    var next:     u32
     for i in pattern.colorCount
     {
         let code = cast(u32, bytes[colorsOffset + 1 + i]) % cast(u32, BrotherColors.count)
@@ -241,7 +241,7 @@ impl StitchReader
         }
 
         let second = try .readByte()
-        let value = ((first & 0x0F) << 8) | second
+        let value  = ((first & 0x0F) << 8) | second
         return cast(s32, value ^ 0x800) - 0x800
     }
 
@@ -257,13 +257,13 @@ impl StitchReader
         if first == 0xFE and .offset < .bytes.count and .bytes[.offset] == 0xB0
         {
             .offset += 1
-            discard try .readByte()  // Machine-specific alternating color-change marker.
+            discard try .readByte()     // Machine-specific alternating color-change marker.
             return {0, 0, .ColorChange}
         }
 
         var kind = Command.Stitch
-        let dx = try .readAxis(first, &kind)
-        let dy = try .readAxis(try .readByte(), &kind)
+        let dx   = try .readAxis(first, &kind)
+        let dy   = try .readAxis(try .readByte(), &kind)
         return {dx, dy, kind}
     }
 }
@@ -284,21 +284,21 @@ impl Bounds
 // keeps the minor-axis neighbors in bounds, including points on the design boundary.
 private func drawStitch(raster: const *Raster, x, y: s64, dx, dy: s32, color: u32)
 {
-    let stride  = raster.width
-    let column  = cast(s32, x - raster.minX) + Border
-    let row     = raster.height - 1 - (cast(s32, y - raster.minY) + Border)
-    var pixel   = raster.pixels + cast(u64, row) * cast(u64, stride) + cast(u64, column)
-    let stepX   = dx < 0 ? -1 : 1
-    let stepY   = dy < 0 ? stride : -stride
-    let adx     = Math.abs(dx)
-    let ady     = Math.abs(dy)
-    let xMajor  = adx > ady
-    let length  = xMajor ? adx : ady
-    let minor   = xMajor ? ady : adx
+    let stride    = raster.width
+    let column    = cast(s32, x - raster.minX) + Border
+    let row       = raster.height - 1 - (cast(s32, y - raster.minY) + Border)
+    var pixel     = raster.pixels + cast(u64, row) * cast(u64, stride) + cast(u64, column)
+    let stepX     = dx < 0 ? -1 : 1
+    let stepY     = dy < 0 ? stride : -stride
+    let adx       = Math.abs(dx)
+    let ady       = Math.abs(dy)
+    let xMajor    = adx > ady
+    let length    = xMajor ? adx : ady
+    let minor     = xMajor ? ady : adx
     let majorStep = xMajor ? stepX : stepY
     let minorStep = xMajor ? stepY : stepX
-    let span    = xMajor ? stride : 1
-    var error   = 2 * minor - length
+    let span      = xMajor ? stride : 1
+    var error     = 2 * minor - length
 
     for length
     {
@@ -323,10 +323,10 @@ private func drawStitch(raster: const *Raster, x, y: s64, dx, dy: s32, color: u3
 private func(Draw: bool) walkStitches(pattern: const *Pattern, bounds: *Bounds, raster: const *Raster? = null) fail
 {
     var reader = StitchReader{pattern.stitches, 0}
-    var x, y: s64
-    var thread: u32
+    var x, y:        s64
+    var thread:      u32
     var autoConnect: bool
-    var work: u64
+    var work:        u64
     while true
     {
         let stitch = try reader.read()
@@ -334,13 +334,16 @@ private func(Draw: bool) walkStitches(pattern: const *Pattern, bounds: *Bounds, 
         {
         case .End:
             return
+
         case .ColorChange:
             thread += 1
             if thread >= pattern.colorCount
             {
                 fail InvalidFormatError{"PEC stitch stream changes to an undeclared thread"}
             }
+
             autoConnect = false
+
         case .Move:
             x += stitch.dx
             y += stitch.dy
@@ -348,7 +351,9 @@ private func(Draw: bool) walkStitches(pattern: const *Pattern, bounds: *Bounds, 
             {
                 bounds.add(x, y)
             }
+
             autoConnect = false
+
         case .Stitch:
             if not pattern.colorCount
             {
@@ -377,6 +382,7 @@ private func(Draw: bool) walkStitches(pattern: const *Pattern, bounds: *Bounds, 
             {
                 bounds.add(x, y)
             }
+
             autoConnect = true
         }
     }
@@ -411,7 +417,7 @@ internal impl IImageDecoder for Decoder
             return Image.describe(imageWidth, imageHeight, .RGBA8)
         }
 
-        var image = Image.create(imageWidth, imageHeight, .RGBA8)
+        var image  = Image.create(imageWidth, imageHeight, .RGBA8)
         let pixels = image.pixels.storage()
         Memory.set(pixels, 0, image.byteCount)
         let raster = Raster{cast([*] u32, pixels), imageWidth, imageHeight, bounds.minX, bounds.minY}

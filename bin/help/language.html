@@ -4079,8 +4079,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(back[<span class="SNum">0</span>] == <span class="SNum">1</span> <span class="SLgc">and</span> back[<span class="SNum">2</span>] == <span class="SNum">2</span>)
 
     <span class="SKwd">let</span> words: [<span class="SNum">8</span>] <span class="STpe">u32</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>]
-    <span class="SKwd">let</span> vector = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>, words)
-    <span class="SKwd">let</span> pairs  = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u64</span>, vector)
+    <span class="SKwd">let</span> vector         = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>, words)
+    <span class="SKwd">let</span> pairs          = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u64</span>, vector)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pairs[<span class="SNum">3</span>] == <span class="SNum">0x0000_0008_0000_0007</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Element-Wise_Operators">Element-Wise Operators</h3>
@@ -4273,8 +4273,8 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">WideByteDot</span>)
     {
-        <span class="SKwd">var</span> result: [<span class="SNum">2</span>, <span class="SNum">16</span>] <span class="STpe">u32</span>
-        <span class="SKwd">var</span> input: [<span class="SNum">128</span>] <span class="STpe">u8</span>
+        <span class="SKwd">var</span> result:  [<span class="SNum">2</span>, <span class="SNum">16</span>] <span class="STpe">u32</span>
+        <span class="SKwd">var</span> input:   [<span class="SNum">128</span>] <span class="STpe">u8</span>
         <span class="SKwd">var</span> weights: [<span class="SNum">64</span>] <span class="STpe">s8</span>
         input[<span class="SNum">0</span>]   = <span class="SNum">3</span>
         input[<span class="SNum">64</span>]  = <span class="SNum">5</span>
@@ -4346,7 +4346,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">alias</span> <span class="SCst">Bytes</span> = <span class="SItr">#simd</span> [<span class="SNum">32</span>] <span class="STpe">u8</span>
     <span class="SKwd">let</span> values: <span class="SCst">Bytes</span> = [<span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>, <span class="SNum">9</span>, <span class="SNum">10</span>, <span class="SNum">11</span>, <span class="SNum">12</span>, <span class="SNum">13</span>, <span class="SNum">14</span>, <span class="SNum">15</span>,
-                        <span class="SNum">32</span>, <span class="SNum">33</span>, <span class="SNum">34</span>, <span class="SNum">35</span>, <span class="SNum">36</span>, <span class="SNum">37</span>, <span class="SNum">38</span>, <span class="SNum">39</span>, <span class="SNum">40</span>, <span class="SNum">41</span>, <span class="SNum">42</span>, <span class="SNum">43</span>, <span class="SNum">44</span>, <span class="SNum">45</span>, <span class="SNum">46</span>, <span class="SNum">47</span>]
+                         <span class="SNum">32</span>, <span class="SNum">33</span>, <span class="SNum">34</span>, <span class="SNum">35</span>, <span class="SNum">36</span>, <span class="SNum">37</span>, <span class="SNum">38</span>, <span class="SNum">39</span>, <span class="SNum">40</span>, <span class="SNum">41</span>, <span class="SNum">42</span>, <span class="SNum">43</span>, <span class="SNum">44</span>, <span class="SNum">45</span>, <span class="SNum">46</span>, <span class="SNum">47</span>]
     <span class="SKwd">let</span> table: <span class="SCst">Bytes</span> = [<span class="SNum">15</span>, <span class="SNum">14</span>, <span class="SNum">13</span>, <span class="SNum">12</span>, <span class="SNum">11</span>, <span class="SNum">10</span>, <span class="SNum">9</span>, <span class="SNum">8</span>, <span class="SNum">7</span>, <span class="SNum">6</span>, <span class="SNum">5</span>, <span class="SNum">4</span>, <span class="SNum">3</span>, <span class="SNum">2</span>, <span class="SNum">1</span>, <span class="SNum">0x80</span>,
                         <span class="SNum">0x30</span>, <span class="SNum">0x31</span>, <span class="SNum">0x32</span>, <span class="SNum">0x33</span>, <span class="SNum">0x34</span>, <span class="SNum">0x35</span>, <span class="SNum">0x36</span>, <span class="SNum">0x37</span>,
                         <span class="SNum">0x38</span>, <span class="SNum">0x39</span>, <span class="SNum">0x3A</span>, <span class="SNum">0x3B</span>, <span class="SNum">0x3C</span>, <span class="SNum">0x3D</span>, <span class="SNum">0x3E</span>, <span class="SNum">0xFF</span>]
@@ -4449,9 +4449,9 @@ swc test -w path/to/workspace -m messages</span></div>
     }
 
     <span class="SKwd">alias</span> <span class="SCst">Block</span> = <span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>
-    <span class="SKwd">alias</span> <span class="SCst">Pair</span> = <span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>
+    <span class="SKwd">alias</span> <span class="SCst">Pair</span>  = <span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>
     <span class="SKwd">let</span> state: <span class="SCst">Pair</span> = [<span class="SNum">0x0302_0100</span>, <span class="SNum">0x0804_4113</span>, <span class="SNum">0x0182_4019</span>, <span class="SNum">0x1770_B36F</span>, <span class="SNum">0x7654_3210</span>, <span class="SNum">0xFEDC_BA98</span>, <span class="SNum">0x091C_DB1E</span>, <span class="SNum">0x90A6_2835</span>]
-    <span class="SKwd">let</span> key: <span class="SCst">Pair</span>   = [<span class="SNum">0xDDE0_A523</span>, <span class="SNum">0x3394_95C6</span>, <span class="SNum">0xAC29_BBDE</span>, <span class="SNum">0x3821_F1C2</span>, <span class="SNum">0x99FE_A41B</span>, <span class="SNum">0x2A8D_E67F</span>, <span class="SNum">0xF114_F09D</span>, <span class="SNum">0x82A2_BD63</span>]
+    <span class="SKwd">let</span> key:   <span class="SCst">Pair</span> = [<span class="SNum">0xDDE0_A523</span>, <span class="SNum">0x3394_95C6</span>, <span class="SNum">0xAC29_BBDE</span>, <span class="SNum">0x3821_F1C2</span>, <span class="SNum">0x99FE_A41B</span>, <span class="SNum">0x2A8D_E67F</span>, <span class="SNum">0xF114_F09D</span>, <span class="SNum">0x82A2_BD63</span>]
     <span class="SKwd">let</span> states      = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, state)
     <span class="SKwd">let</span> keys        = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, key)
     <span class="SKwd">let</span> encrypted   = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAesEncryptRound</span>(state, key))
@@ -11886,7 +11886,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1182</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1183</div>
 </footer>
 </section>
 </main>

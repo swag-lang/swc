@@ -53,7 +53,7 @@ namespace
 
         info.resultTypeRef = codeGen.curViewType().typeRef();
         info.opBits        = info.storageTypeInfo->isSimd() ? CodeGenTypeHelpers::scalarStoreBits(*info.storageTypeInfo, codeGen.ctx())
-                                                           : CodeGenTypeHelpers::compareBits(*info.storageTypeInfo, codeGen.ctx());
+                                                            : CodeGenTypeHelpers::compareBits(*info.storageTypeInfo, codeGen.ctx());
         SWC_ASSERT(info.opBits != MicroOpBits::Zero);
         return info;
     }

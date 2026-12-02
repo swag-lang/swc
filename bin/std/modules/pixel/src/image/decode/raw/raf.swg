@@ -38,6 +38,7 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         {
             return {rafSensor: true}
         }
+
         fail UnsupportedFormatError{"Fujifilm RAF has no embedded JPEG preview"}
     }
 
@@ -59,6 +60,7 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         {
             return {rafSensor: true}
         }
+
         fail UnsupportedFormatError{"Fujifilm RAF has no supported embedded JPEG preview"}
     }
 
@@ -77,6 +79,7 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         {
             thumbnail = {}
         }
+
         if thumbnail.data.length and (not selected.data.length or betterPreview(thumbnail.jpeg, selected.jpeg, preferredSide))
         {
             thumbnail.data.offset += offset + exif.offset
@@ -90,6 +93,7 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         {
             return {rafSensor: true}
         }
+
         fail InvalidFormatError{"Fujifilm RAF JPEG preview has no end marker"}
     }
 

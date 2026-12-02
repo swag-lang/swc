@@ -890,10 +890,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 // Removing a texture can move the last entry. Each surviving handle keeps its pixels.
 #test
 {
-    let red   = Image.create(1, 1, .RGBA8, [255_u8, 0, 0, 255])
-    let green = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
-    let blue  = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
-    var cpu: RenderCpu
+    let red    = Image.create(1, 1, .RGBA8, [255_u8, 0, 0, 255])
+    let green  = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
+    let blue   = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
+    var cpu:      RenderCpu
     let renderer: IRenderer = &cpu
     var first  = cpu.addBorrowedImage(&red)
     let second = cpu.addBorrowedImage(&green)
@@ -965,8 +965,8 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 #test
 {
     const Pixels = [255_u8, 131, 43, 0, 79, 45, 205, 127, 198, 158, 36, 255,
-                     31, 206, 210, 0, 90, 43, 89, 46, 156, 71, 240, 218]
-    let source = Image.create(3, 2, .RGBA8, Pixels)
+                    31, 206, 210, 0, 90, 43, 89, 46, 156, 71, 240, 218]
+    let source     = Image.create(3, 2, .RGBA8, Pixels)
     let background = Color.fromArgb(231_u8, 140, 70, 193)
     var cpu: RenderCpu
     cpu.begin(47, 29)

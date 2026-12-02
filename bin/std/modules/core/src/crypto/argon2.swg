@@ -53,7 +53,7 @@ private const Argon2Diagonal1: Argon2Order = [2, 3, 4, 5, 6, 7, 0, 1]
 private const Argon2Diagonal2: Argon2Order = [4, 5, 6, 7, 0, 1, 2, 3]
 private const Argon2Diagonal3: Argon2Order = [6, 7, 0, 1, 2, 3, 4, 5]
 
-private const Argon2LowHalves:  Argon2Order = [0, 1, 2, 3,  8,  9, 10, 11]
+private const Argon2LowHalves:  Argon2Order = [0, 1, 2, 3, 8, 9, 10, 11]
 private const Argon2HighHalves: Argon2Order = [4, 5, 6, 7, 12, 13, 14, 15]
 
 #[Swag.Inline]
@@ -144,9 +144,9 @@ private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target
 
     if accumulate
     {
-        target[0] ^= joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
-        target[4] ^= joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
-        target[8] ^= joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
+        target[0]  ^= joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
+        target[4]  ^= joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
+        target[8]  ^= joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
         target[12] ^= joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
         target[16] ^= joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
         target[20] ^= joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
@@ -155,9 +155,9 @@ private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target
     }
     else
     {
-        target[0] = joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
-        target[4] = joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
-        target[8] = joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
+        target[0]  = joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
+        target[4]  = joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
+        target[8]  = joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
         target[12] = joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
         target[16] = joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
         target[20] = joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]

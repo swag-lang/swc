@@ -1,4 +1,5 @@
 #global if #command == Swag.CompilerCommand.Test
+
 using Swag, Core
 
 #test
@@ -13,10 +14,11 @@ using Swag, Core
             state = state * #wrap 1664525 + #wrap 1013904223
             let sourceAlpha = x == 3 ? 0_u32 : (x == 8 ? 255_u32 : cast(u32, a))
             source[x] = (sourceAlpha << 24) | ((state >> 3) & 0xFFFFFF)
-            state = state * #wrap 1664525 + #wrap 1013904223
+            state     = state * #wrap 1664525 + #wrap 1013904223
             behind[x] = (state >> 3) & 0xFFFFFF
         }
-        let input = cast(const [*] u8, source.buffer)
+
+        let input  = cast(const [*] u8, source.buffer)
         let canvas = cast([*] u8, behind.buffer)
         let output = cast([*] u8, expected.buffer)
         for x in Width
@@ -25,6 +27,7 @@ using Swag, Core
             let prior = readPixelValue(canvas + x * 4, .RGBA8)
             writePixelValue(output + x * 4, .RGBA8, ImageReader.blendOver(value, prior))
         }
+
         ImageReader.copyOverTransparentRgba8(input, canvas, Width)
         Swag.require(Memory.compare(output, canvas, Width * 4) == 0)
     }

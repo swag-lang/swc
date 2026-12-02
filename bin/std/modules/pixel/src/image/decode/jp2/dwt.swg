@@ -5,15 +5,15 @@
 
 using Swag, Core, Core.Errors
 
-private const WaveletScale = 1.230174104914001_f32
+private const WaveletScale    = 1.230174104914001_f32
 private const WaveletInvScale = 1.0_f32 / WaveletScale
-private const DwtAlpha = -1.586134342059924_f32
-private const DwtBeta  = -0.052980118572961_f32
-private const DwtGamma = 0.882911075530934_f32
-private const DwtDelta = 0.443506852043971_f32
+private const DwtAlpha        = -1.586134342059924_f32
+private const DwtBeta         = -0.052980118572961_f32
+private const DwtGamma        = 0.882911075530934_f32
+private const DwtDelta        = 0.443506852043971_f32
 
 private const MaxDecompositions = 32
-private const ColumnBlockWidth = 16_u64
+private const ColumnBlockWidth  = 16_u64
 
 // JPEG 2000 alternates sample parity on the absolute component grid. These counts
 // therefore differ by one when an odd-length line starts at an odd coordinate.
@@ -25,7 +25,7 @@ private func(T) mirrorEndpoints(line: [*] T, length: u64)
 {
     // One reflected sample suffices for each lifting stage, since it updates only one parity.
     (line - 1)[0] = line[1]
-    line[length] = line[length - 2]
+    line[length]  = line[length - 2]
 }
 
 private func lift53(line: [*] s64, length, phase: u64)
@@ -36,6 +36,7 @@ private func lift53(line: [*] s64, length, phase: u64)
         {
             line[0] /= 2
         }
+
         return
     }
 
@@ -74,6 +75,7 @@ private func(T) lift97(line: [*] T, length, phase: u64)
         {
             line[0] *= 0.5_f32
         }
+
         return
     }
 
@@ -82,6 +84,7 @@ private func(T) lift97(line: [*] T, length, phase: u64)
     {
         line[2 * i + phase] *= WaveletScale
     }
+
     for i in length - low
     {
         line[2 * i + (1 - phase)] *= WaveletInvScale
@@ -105,6 +108,7 @@ private func analyze97(source: [*] f32, count, step: u64, line: [*] f32)
     {
         line[i] = source[i * step]
     }
+
     liftFloat(line, count, 1, DwtAlpha)
     liftFloat(line, count, 0, DwtBeta)
     liftFloat(line, count, 1, DwtGamma)
@@ -115,6 +119,7 @@ private func analyze97(source: [*] f32, count, step: u64, line: [*] f32)
     {
         source[i * step] = line[2 * i] * WaveletInvScale
     }
+
     for i in count - low
     {
         source[(low + i) * step] = line[2 * i + 1] * WaveletScale
@@ -138,22 +143,25 @@ private func analyze97ColumnGroup(source: [*] f32, count, step: u64, line: [*] M
     {
         return
     }
+
     using Math.Simd
     for i in count
     {
         line[i] = load(source + i * step)
     }
+
     liftFourAnalysisColumns(line, count, 1, DwtAlpha)
     liftFourAnalysisColumns(line, count, 0, DwtBeta)
     liftFourAnalysisColumns(line, count, 1, DwtGamma)
     liftFourAnalysisColumns(line, count, 0, DwtDelta)
-    let low = lowCount(count, 0)
+    let low       = lowCount(count, 0)
     let evenScale = splat(WaveletInvScale)
     let oddScale  = splat(WaveletScale)
     for i in low
     {
         store(source + i * step, line[2 * i] * evenScale)
     }
+
     for i in count - low
     {
         store(source + (low + i) * step, line[2 * i + 1] * oddScale)
@@ -163,29 +171,32 @@ private func analyze97ColumnGroup(source: [*] f32, count, step: u64, line: [*] M
 private func analyze97Row(row: [*] f32, width: u64, scratch: [*] f32)
 {
     using Math.Simd
-    let low = lowCount(width, 0)
-    let high = width - low
-    let even = scratch + 1
-    let odd = even + low + 2
+    let low    = lowCount(width, 0)
+    let high   = width - low
+    let even   = scratch + 1
+    let odd    = even + low + 2
     let groups = high / 4
-    let words = cast(const [*] u32, row)
+    let words  = cast(const [*] u32, row)
     for group in groups
     {
         let start = 4 * group
         let first = load(words + start * 2)
-        let last = load(words + start * 2 + 4)
+        let last  = load(words + start * 2 + 4)
         store(even + start, cast #bit(F32x4, deinterleaveEven(first, last)))
         store(odd + start, cast #bit(F32x4, deinterleaveOdd(first, last)))
     }
+
     for i in groups * 4 until high
     {
         even[i] = row[i * 2]
-        odd[i] = row[i * 2 + 1]
+        odd[i]  = row[i * 2 + 1]
     }
+
     if width & 1
     {
         even[high] = row[2 * high]
     }
+
     liftFloatBand(odd, even, high, low, 1, DwtAlpha)
     liftFloatBand(even, odd, low, high, 0, DwtBeta)
     liftFloatBand(odd, even, high, low, 1, DwtGamma)
@@ -203,16 +214,16 @@ internal func forward97(samples: [..] f32, width, height, levels: u32)
     }
 
     var picture = samples
-    let matrix = picture.buffer
-    let stride = cast(u64, width)
+    let matrix  = picture.buffer
+    let stride  = cast(u64, width)
     var scratch: Array!{f32}
     scratch.reserve(cast(u64, Math.max(width, height)) + 4)
     var columns: Array!{Math.Simd.F32x4}
     columns.reserve(cast(u64, height) + 2)
-    let line = scratch.storage() + 1
+    let line   = scratch.storage() + 1
     let column = columns.storage() + 1
-    var w = cast(u64, width)
-    var h = cast(u64, height)
+    var w      = cast(u64, width)
+    var h      = cast(u64, height)
     for levels
     {
         let groups = w / 4
@@ -220,10 +231,12 @@ internal func forward97(samples: [..] f32, width, height, levels: u32)
         {
             analyze97ColumnGroup(matrix + x * 4, h, stride, column)
         }
+
         for x in groups * 4 until w
         {
             analyze97(matrix + x, h, stride, line)
         }
+
         if w >= 16
         {
             for y in h
@@ -238,6 +251,7 @@ internal func forward97(samples: [..] f32, width, height, levels: u32)
                 analyze97(matrix + y * stride, w, 1, line)
             }
         }
+
         w = (w + 1) / 2
         h = (h + 1) / 2
     }
@@ -266,6 +280,7 @@ private func(T, Scratch) narrow(value: Scratch)->T fail
             fail InvalidFormatError{"JPEG 2000 inverse wavelet coefficient exceeds its signed range"}
         }
     }
+
     return cast(T, value)
 }
 
@@ -286,7 +301,7 @@ private func(Update: bool, Fast: bool) lift53Vector(before, left, right: Math.Si
     #static if Update
     {
         let correction = (middle >> 1) + (middle & 1)
-        let after = before - correction
+        let after      = before - correction
         overflow[] |= (before ^ correction) & (before ^ after)
         return after
     }
@@ -300,12 +315,13 @@ private func(Update: bool, Fast: bool) lift53Vector(before, left, right: Math.Si
 
 private func copyFloatBand(target: [*] f32, from: const [*] f32, count: u64, coefficient: f32)
 {
-    let scale = Math.Simd.splat(coefficient)
+    let scale  = Math.Simd.splat(coefficient)
     let groups = count / 4
     for i in groups
     {
         Math.Simd.store(target + i * 4, scale * Math.Simd.load(from + i * 4))
     }
+
     for i in groups * 4 until count
     {
         target[i] = from[i] * coefficient
@@ -315,10 +331,10 @@ private func copyFloatBand(target: [*] f32, from: const [*] f32, count: u64, coe
 private func liftFloatBand(target, other: [*] f32, targetCount, count, phase: u64, coefficient: f32)
 {
     (other - 1)[0] = other[0]
-    other[count] = other[count - 1]
+    other[count]   = other[count - 1]
     let neighbor = other + phase - 1
-    let groups = targetCount / 4
-    let factor = Math.Simd.splat(coefficient)
+    let groups   = targetCount / 4
+    let factor   = Math.Simd.splat(coefficient)
     for group in groups
     {
         let i = group * 4
@@ -335,22 +351,24 @@ private func liftFloatBand(target, other: [*] f32, targetCount, count, phase: u6
 
 private func interleaveFloatRow(row, first, second: [*] f32, width: u64)
 {
-    let pairs = width / 2
-    let groups = pairs / 4
+    let pairs       = width / 2
+    let groups      = pairs / 4
     let destination = cast([*] u32, row)
     for group in groups
     {
-        let i = group * 4
+        let i     = group * 4
         let left  = Math.Simd.load(cast(const [*] u32, first + i))
         let right = Math.Simd.load(cast(const [*] u32, second + i))
         Math.Simd.store(destination + i * 2, Math.Simd.interleaveLow(left, right))
         Math.Simd.store(destination + i * 2 + 4, Math.Simd.interleaveHigh(left, right))
     }
+
     for i in groups * 4 until pairs
     {
         row[i * 2]     = first[i]
         row[i * 2 + 1] = second[i]
     }
+
     if width & 1
     {
         row[width - 1] = first[pairs]
@@ -359,8 +377,8 @@ private func interleaveFloatRow(row, first, second: [*] f32, width: u64)
 
 private func reconstructFloatRows(matrix: [*] f32, stride, width, height, phase: u64, scratch: [*] f32)
 {
-    let low = lowCount(width, phase)
-    let high = width - low
+    let low      = lowCount(width, phase)
+    let high     = width - low
     let lowBand  = scratch + 1
     let highBand = lowBand + low + 2
     for y in height
@@ -373,7 +391,7 @@ private func reconstructFloatRows(matrix: [*] f32, stride, width, height, phase:
         liftFloatBand(lowBand, highBand, low, high, phase, -DwtBeta)
         liftFloatBand(highBand, lowBand, high, low, 1 - phase, -DwtAlpha)
 
-        let first = phase ? highBand : lowBand
+        let first  = phase ? highBand : lowBand
         let second = phase ? lowBand : highBand
         interleaveFloatRow(row, first, second, width)
     }
@@ -382,60 +400,64 @@ private func reconstructFloatRows(matrix: [*] f32, stride, width, height, phase:
 #[Swag.Inline]
 private func scalarLow53(rawLow, rawHigh: const [*] s32, i, highCount, phase: u64)->s32 fail
 {
-    let next = i + phase
+    let next  = i + phase
     let left  = next ? Math.min(next - 1, highCount - 1) : 0_u64
     let right = Math.min(next, highCount - 1)
-    let sum = cast(s64, rawHigh[left]) + rawHigh[right]
+    let sum   = cast(s64, rawHigh[left]) + rawHigh[right]
     return try narrow!{s32, s64}(cast(s64, rawLow[i]) - ((sum + 2) >> 2))
 }
 
 private func(Fast: bool) reconstructIntegerRows(matrix: [*] s32, stride, width, height, phase: u64, lowBand: [*] s32) fail
 {
-    let low   = lowCount(width, phase)
-    let high  = width - low
-    let first = 1 - phase
-    let groups = Math.min(low - first, high - 1) / 4
-    let pairs = width / 2
+    let low        = lowCount(width, phase)
+    let high       = width - low
+    let first      = 1 - phase
+    let groups     = Math.min(low - first, high - 1) / 4
+    let pairs      = width / 2
     let pairGroups = pairs / 4
     for y in height
     {
-        let row = matrix + y * stride
-        let rawHigh = row + low
+        let row      = matrix + y * stride
+        let rawHigh  = row + low
         var overflow = Math.Simd.splat(0_s32)
         if first
         {
             lowBand[0] = try scalarLow53(row, rawHigh, 0, high, phase)
         }
+
         for group in groups
         {
-            let index = group * 4 + first
-            let delta = rawHigh + group * 4
+            let index    = group * 4 + first
+            let delta    = rawHigh + group * 4
             let lowValue = Math.Simd.load(row + index)
             let left     = Math.Simd.load(delta)
             let right    = Math.Simd.load(delta + 1)
             Math.Simd.store(lowBand + index, lift53Vector!{true, Fast}(lowValue, left, right, &overflow))
         }
+
         for index in first + groups * 4 until low
         {
             lowBand[index] = try scalarLow53(row, rawHigh, index, high, phase)
         }
 
         (lowBand - 1)[0] = lowBand[0]
-        lowBand[low]    = lowBand[low - 1]
-        let neighbor = lowBand - phase
+        lowBand[low]     = lowBand[low - 1]
+        let neighbor    = lowBand - phase
         let destination = cast([*] u32, row)
+
         // Forward interleaving consumes each original high-pass value before overwriting it.
         for group in pairGroups
         {
-            let index = group * 4
+            let index      = group * 4
             let evenValues = Math.Simd.load(lowBand + index)
             let oddValues  = lift53Vector!{false, Fast}(Math.Simd.load(rawHigh + index),
-                           Math.Simd.load(neighbor + index), Math.Simd.load(neighbor + index + 1), &overflow)
+                                                        Math.Simd.load(neighbor + index), Math.Simd.load(neighbor + index + 1), &overflow)
             let left  = cast #bit(Math.Simd.U32x4, phase ? oddValues : evenValues)
             let right = cast #bit(Math.Simd.U32x4, phase ? evenValues : oddValues)
             Math.Simd.store(destination + index * 2, Math.Simd.interleaveLow(left, right))
             Math.Simd.store(destination + index * 2 + 4, Math.Simd.interleaveHigh(left, right))
         }
+
         for index in pairGroups * 4 until pairs
         {
             let sum = cast(s64, neighbor[index]) + neighbor[index + 1]
@@ -443,6 +465,7 @@ private func(Fast: bool) reconstructIntegerRows(matrix: [*] s32, stride, width, 
             row[index * 2 + phase]     = lowBand[index]
             row[index * 2 + 1 - phase] = odd
         }
+
         if width & 1
         {
             if phase
@@ -477,6 +500,7 @@ private func(T, Scratch, Fast: bool) reconstructRows(matrix: [*] T, stride, widt
         {
             reconstructFloatRows(matrix, stride, width, height, phase, line - 1)
         }
+
         return
     }
 
@@ -489,6 +513,7 @@ private func(T, Scratch, Fast: bool) reconstructRows(matrix: [*] T, stride, widt
                 matrix[y * stride] /= 2
             }
         }
+
         return
     }
 
@@ -500,6 +525,7 @@ private func(T, Scratch, Fast: bool) reconstructRows(matrix: [*] T, stride, widt
         {
             line[2 * i + phase] = cast(Scratch, row[i])
         }
+
         for i in width - low
         {
             line[2 * i + (1 - phase)] = cast(Scratch, row[i + low])
@@ -523,46 +549,47 @@ private func(T, Scratch, Fast: bool) reconstructRows(matrix: [*] T, stride, widt
 private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, blocks, height, phase: u64, scratch: [*] Math.Simd.S32x4) fail
 {
     const VectorsPerBlock = ColumnBlockWidth / 4
-    let low = lowCount(height, phase)
+    let low      = lowCount(height, phase)
     let lastHigh = height - low - 1
     let endsHigh = ((height - 1) & 1) != phase
     var block: u64
     while block < blocks
     {
-        let count = Math.min(VectorsPerBlock, blocks - block)
+        let count     = Math.min(VectorsPerBlock, blocks - block)
         let inputLow  = matrix + block * 4
         let inputHigh = inputLow + low * stride
-        var previousLow: [VectorsPerBlock] Math.Simd.S32x4
+        var previousLow:  [VectorsPerBlock] Math.Simd.S32x4
         var previousHigh: [VectorsPerBlock] Math.Simd.S32x4
-        var overflow = Math.Simd.splat(0_s32)
+        var overflow  = Math.Simd.splat(0_s32)
         for lane in count
         {
-            let start = lane * 4
-            let delta = Math.Simd.load(inputHigh + start)
-            let right = Math.Simd.load(inputHigh + Math.min(phase, lastHigh) * stride + start)
+            let start   = lane * 4
+            let delta   = Math.Simd.load(inputHigh + start)
+            let right   = Math.Simd.load(inputHigh + Math.min(phase, lastHigh) * stride + start)
             let initial = lift53Vector!{true, Fast}(Math.Simd.load(inputLow + start), delta, right, &overflow)
             scratch[phase * count + lane] = initial
             if phase
             {
                 scratch[lane] = lift53Vector!{false, Fast}(delta, initial, initial, &overflow)
             }
+
             previousLow[lane]  = initial
             previousHigh[lane] = right
         }
 
         for row in 1 until low
         {
-            let source = inputLow + row * stride
-            let high   = inputHigh + Math.min(row + phase, lastHigh) * stride
-            let lowOutput = scratch + (2 * row + phase) * count
+            let source     = inputLow + row * stride
+            let high       = inputHigh + Math.min(row + phase, lastHigh) * stride
+            let lowOutput  = scratch + (2 * row + phase) * count
             let highOutput = lowOutput - count
             for lane in count
             {
                 let delta = previousHigh[lane]
                 let right = Math.Simd.load(high + lane * 4)
                 let next  = lift53Vector!{true, Fast}(Math.Simd.load(source + lane * 4), delta, right, &overflow)
-                highOutput[lane] = lift53Vector!{false, Fast}(delta, previousLow[lane], next, &overflow)
-                lowOutput[lane] = next
+                highOutput[lane]   = lift53Vector!{false, Fast}(delta, previousLow[lane], next, &overflow)
+                lowOutput[lane]    = next
                 previousLow[lane]  = next
                 previousHigh[lane] = right
             }
@@ -595,6 +622,7 @@ private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, bloc
                 Math.Simd.store(target + lane * 4, source[lane])
             }
         }
+
         block += count
     }
 }
@@ -602,12 +630,12 @@ private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, bloc
 private func reconstructFloatColumns(matrix: [*] f32, stride, blocks, height, phase, pitch: u64, line: [*] Math.Simd.F32x4)
 {
     const VectorsPerBlock = ColumnBlockWidth / 4
-    let low = lowCount(height, phase)
+    let low  = lowCount(height, phase)
     let high = height - low
     var block: u64
     while block < blocks
     {
-        let count = Math.min(VectorsPerBlock, blocks - block)
+        let count  = Math.min(VectorsPerBlock, blocks - block)
         let column = matrix + block * 4
         for row in low
         {
@@ -618,6 +646,7 @@ private func reconstructFloatColumns(matrix: [*] f32, stride, blocks, height, ph
                 target[lane * pitch] = Math.Simd.load(source + lane * 4)
             }
         }
+
         for row in high
         {
             let source = column + (row + low) * stride
@@ -643,6 +672,7 @@ private func reconstructFloatColumns(matrix: [*] f32, stride, blocks, height, ph
                 Math.Simd.store(target + lane * 4, source[lane * pitch])
             }
         }
+
         block += count
     }
 }
@@ -658,6 +688,7 @@ private func(T, Scratch, Fast: bool) reconstructColumns(matrix: [*] T, stride, w
                 matrix[x] /= 2
             }
         }
+
         return
     }
 
@@ -676,7 +707,7 @@ private func(T, Scratch, Fast: bool) reconstructColumns(matrix: [*] T, stride, w
     }
 
     let low = lowCount(height, phase)
-    var x = blocks * 4
+    var x   = blocks * 4
     while x < width
     {
         let count = Math.min(ColumnBlockWidth, width - x)
@@ -714,6 +745,7 @@ private func(T, Scratch, Fast: bool) reconstructColumns(matrix: [*] T, stride, w
                 output[lane] = try narrow!{T, Scratch}(line[lane * pitch])
             }
         }
+
         x += count
     }
 }
@@ -733,6 +765,7 @@ private func(T, Scratch, Fast: bool) synthesize(coefficients: [..] T, width, hei
 
     let xLimit = cast(u64, x0) + width
     let yLimit = cast(u64, y0) + height
+
     // Horizontal lines reuse the first lane. Columns use the same scratch in cache-sized blocks.
     let pitch = Math.max(stride, cast(u64, height)) + 2
     let total = pitch * Math.min(ColumnBlockWidth, stride)
@@ -781,13 +814,14 @@ private func simpleAddsFit53(coefficients: const [..] s32, levels: u32)->bool
 
     var minimum = Math.Simd.splat(0_s32)
     var maximum = minimum
-    let groups = coefficients.count / 4
+    let groups  = coefficients.count / 4
     for group in groups
     {
         let values = Math.Simd.load(coefficients.buffer + group * 4)
         minimum = Math.min(minimum, values)
         maximum = Math.max(maximum, values)
     }
+
     if Math.Simd.minimum(minimum) < -limit or Math.Simd.maximum(maximum) > limit
     {
         return false
@@ -801,6 +835,7 @@ private func simpleAddsFit53(coefficients: const [..] s32, levels: u32)->bool
             return false
         }
     }
+
     return true
 }
 

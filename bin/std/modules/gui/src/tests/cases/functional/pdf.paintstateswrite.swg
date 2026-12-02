@@ -15,10 +15,10 @@ using Core, Pixel, Pdf
                      q /S gs 30 0 0 30 60 20 cm /Im Do Q
                      BT /F 18 Tf 1 0 0 1 20 70 Tm (Faded) Tj ET
                      Q 0 1 0 rg 90 30 60 40 re f"""
-    let source  = expect Document.decode(singlePagePdf(resources, cast(const [..] u8, content), objects.toSlice()).toSlice())
-    let encoded = expect source.encode()
-    let decoded = expect Document.decode(encoded.toSlice())
-    let page    = &decoded.pages[0]
+    let source    = expect Document.decode(singlePagePdf(resources, cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let encoded   = expect source.encode()
+    let decoded   = expect Document.decode(encoded.toSlice())
+    let page      = &decoded.pages[0]
     Swag.require(page.items.count == 4)
     Swag.require(page.items[0].kind == .Path and page.items[0].blend == .Multiply)
     Swag.require(page.items[0].itemFillColor() == Color.fromArgb(128, 255, 0, 0))

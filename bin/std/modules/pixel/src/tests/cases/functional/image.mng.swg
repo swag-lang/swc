@@ -25,8 +25,8 @@ func appendMngChunk(out: *Array!{u8}, kind: string, data: const [..] u8)
     let png = expect source.encodeToBytes("frame.png")
     const Signature: [8] u8 = [0x8A, 'M', 'N', 'G', 13, 10, 26, 10]
     var header: [28] u8
-    header[3] = 9
-    header[7] = 3
+    header[3]  = 9
+    header[7]  = 3
     header[27] = 1
     var mng: Array!{u8}
     mng.add(Signature)
@@ -55,23 +55,23 @@ func appendMngChunk(out: *Array!{u8}, kind: string, data: const [..] u8)
     var mng: Array!{u8}
     mng.add(Signature)
     var header: [28] u8
-    header[3] = 2
-    header[7] = 1
+    header[3]  = 2
+    header[7]  = 1
     header[11] = 100
     header[27] = 11
     appendMngChunk(&mng, "MHDR", header)
     appendMngChunk(&mng, "TERM", [3_u8, 0, 0, 0, 0, 15, 0, 0, 0, 3])
 
-    const First: [8] u8 = [255, 0, 0, 255, 0, 0, 0, 0]
-    const Second: [8] u8 = [0, 0, 0, 0, 0, 0, 255, 255]
-    const Third: [8] u8 = [255, 255, 0, 255, 0, 0, 0, 0]
+    const First:    [8] u8 = [255, 0, 0, 255, 0, 0, 0, 0]
+    const Second:   [8] u8 = [0, 0, 0, 0, 0, 0, 255, 255]
+    const Third:    [8] u8 = [255, 255, 0, 255, 0, 0, 0, 0]
     const Combined: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
     let source1 = Image.create(2, 1, .RGBA8, First)
     let source2 = Image.create(2, 1, .RGBA8, Second)
     let source3 = Image.create(2, 1, .RGBA8, Third)
-    let png1 = expect source1.encodeToBytes("first.png")
-    let png2 = expect source2.encodeToBytes("second.png")
-    let png3 = expect source3.encodeToBytes("third.png")
+    let png1    = expect source1.encodeToBytes("first.png")
+    let png2    = expect source2.encodeToBytes("second.png")
+    let png3    = expect source3.encodeToBytes("third.png")
     appendMngChunk(&mng, "FRAM", [1_u8, 0, 2, 0, 0, 0, 0, 0, 0, 5])
     mng.add(png1.toSlice()[8 to])
     appendMngChunk(&mng, "FRAM", [1_u8, 0, 1, 0, 0, 0, 0, 0, 0, 12])
@@ -107,14 +107,15 @@ func appendMngChunk(out: *Array!{u8}, kind: string, data: const [..] u8)
     var mng: Array!{u8}
     mng.add(Signature)
     var header: [28] u8
-    header[3] = 2
-    header[7] = 1
+    header[3]  = 2
+    header[7]  = 1
     header[27] = 11
     appendMngChunk(&mng, "MHDR", header)
     appendMngChunk(&mng, "PLTE", [16_u8, 48, 96, 128, 64, 32])
     appendMngChunk(&mng, "tRNS", [255_u8, 0])
     appendMngChunk(&mng, "IHDR", [0_u8, 0, 0, 2, 0, 0, 0, 1, 8, 3, 0, 0, 0])
     appendMngChunk(&mng, "PLTE", "")
+
     // One unfiltered row of palette indices 0 and 1.
     appendMngChunk(&mng, "IDAT", [0x78_u8, 0x9C, 0x63, 0x60, 0x60, 0x04, 0x00, 0x00, 0x04, 0x00, 0x02])
     appendMngChunk(&mng, "IEND", "")

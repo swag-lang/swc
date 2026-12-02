@@ -2,8 +2,8 @@
 
 using Core, Core.Errors
 
-private const OutOfBand = Swag.S64.Min
-private const MaxSymbols = 65_536_u32
+private const OutOfBand    = Swag.S64.Min
+private const MaxSymbols   = 65_536_u32
 private const MaxInstances = 1_000_000_u32
 
 // A decoded JBIG2 symbol. Scanlines are top-down, packed most significant bit first,
@@ -42,7 +42,7 @@ private func readInteger(coder: *Mq.Decoder, contexts: *[512] Mq.Context)->s64
 {
     const Bits = [2_u32, 4, 6, 8, 12, 32]
     const Base = [0_s64, 4, 20, 84, 340, 4436]
-    var context = 1_u32
+    var context  = 1_u32
     let negative = readIntegerBits(coder, contexts, &context, 1)
     var range: u32
     while range < 5 and readIntegerBits(coder, contexts, &context, 1)
@@ -173,7 +173,7 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
 
     var result: #returntype
     result.reserve(exports)
-    var index, runs: u64
+    var index, runs:   u64
     var exportSymbols: bool
     while index < bitmaps.count
     {
@@ -196,8 +196,8 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
             }
         }
 
-        index += cast(u64, length)
-        runs += 1
+        index         += cast(u64, length)
+        runs          += 1
         exportSymbols = not exportSymbols
     }
 
@@ -229,17 +229,17 @@ private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol
         let dest   = target + cast(u64, row) * stride
         for column in left until right
         {
-            let at = cast(u64, column - x)
-            let ink = (source[at / 8] & (0x80_u8 >> (at & 7))) != 0
+            let at     = cast(u64, column - x)
+            let ink    = (source[at / 8] & (0x80_u8 >> (at & 7))) != 0
             let cursor = cast(u64, column) / 8
-            let mask = 0x80_u8 >> (cast(u64, column) & 7)
-            let old = (dest[cursor] & mask) != 0
+            let mask   = 0x80_u8 >> (cast(u64, column) & 7)
+            let old    = (dest[cursor] & mask) != 0
             var value: bool
             switch op
             {
-            case 0: value = old or ink
-            case 1: value = old and ink
-            case 2: value = old != ink
+            case 0:  value = old or ink
+            case 1:  value = old and ink
+            case 2:  value = old != ink
             default: value = old == ink
             }
 
@@ -283,7 +283,7 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
         }
     }
 
-    var coder = try startTextArithmetic(input.remainingBytes())
+    var coder  = try startTextArithmetic(input.remainingBytes())
     let stride = (cast(u64, width) + 7) / 8
     var result: #returntype
     result.resize(stride * height)
@@ -316,12 +316,12 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
 
     let available = Math.min(pixelBudget[], DecodeOptions{}.maxPixels)
     var remaining = available
-    var strip = -(try readRequiredInteger(&coder, &strips))
-    var firstX: s64
+    var strip     = -(try readRequiredInteger(&coder, &strips))
+    var firstX:    s64
     var instances: u32
     while instances < count
     {
-        strip += try readRequiredInteger(&coder, &strips)
+        strip  += try readRequiredInteger(&coder, &strips)
         firstX += try readRequiredInteger(&coder, &firstColumns)
         var x = firstX
         while true

@@ -10,7 +10,8 @@
 
 using Swag, Core, Core.Errors
 
-private const LosslessLookahead  = 12_u32
+private const LosslessLookahead = 12_u32
+
 // RGB tiles use three tables, with mostly short residual codes.
 private const LinearRgbLookahead = 10_u32
 private const CompleteDifference = 0x20_u32
@@ -87,8 +88,10 @@ private impl LosslessHuffman
                     {
                         let value = amplitude < 1_u32 << (category - 1) ?
                                     cast(s32, amplitude) - cast(s32, (1_u32 << category) - 1) : cast(s32, amplitude)
-                        let packed = ((cast #bit(u32, value) & 0xFFFF) << 16) | CompleteDifference | (length + category)
-                        let index  = key + (amplitude << suffixBits)
+                        let packed = ((cast #bit(u32, value) & 0xFFFF) << 16) |
+                                     CompleteDifference |
+                                     (length + category)
+                        let index = key + (amplitude << suffixBits)
                         for suffix in 1_u32 << suffixBits
                         {
                             .lookup[index + suffix] = packed
@@ -115,7 +118,7 @@ private struct LosslessEntropy
 {
     bytes: const [..] u8
     next:  u64
-    bits:  u64 // Available bits occupy the high end. The unused low bits are zero.
+    bits:  u64     // Available bits occupy the high end. The unused low bits are zero.
     count: u32
 }
 
@@ -212,7 +215,7 @@ private impl LosslessEntropy
         }
 
         let value = cast(u32, .bits >> (64 - need))
-        .bits = .bits << #wrap need
+        .bits  = .bits << #wrap need
         .count -= need
         return value
     }
@@ -228,14 +231,14 @@ private impl LosslessEntropy
             let packed = table.lookup[prefix]
             if packed & CompleteDifference
             {
-                .bits = .bits << #wrap (packed & 31)
+                .bits  = .bits << #wrap (packed & 31)
                 .count -= packed & 31
                 return cast #bit(s32, packed) >> 16
             }
 
             if packed
             {
-                .bits = .bits << #wrap (packed & 31)
+                .bits  = .bits << #wrap (packed & 31)
                 .count -= packed & 31
                 return try .readAmplitude(packed >> 8)
             }
@@ -323,7 +326,7 @@ private impl LosslessFrame
 
         for component in components
         {
-            let at = 6 + 3 * component
+            let at       = 6 + 3 * component
             let sampling = CanonSmall and not component ? 0x21 : 0x11
             if bytes[at + 1] != sampling or bytes[at + 2] != 0
             {
@@ -881,16 +884,16 @@ private impl LosslessFrame
         for row in .height
         {
             try Jpg.checkDecodeCancellation()
-            let top = destination + cast(u64, row) * pitch * 2
+            let top    = destination + cast(u64, row) * pitch * 2
             let bottom = top + pitch
 
             // Predictor one keeps the first spatial sample of each color lane for the next row.
-            first0 = try .entropy.reconstructSample(table0, first0, limit)
-            first1 = try .entropy.reconstructSample(table1, first1, limit)
-            first2 = try .entropy.reconstructSample(table2, first2, limit)
-            first3 = try .entropy.reconstructSample(table3, first3, limit)
-            top[0] = cast(u16, first0)
-            top[1] = cast(u16, first1)
+            first0    = try .entropy.reconstructSample(table0, first0, limit)
+            first1    = try .entropy.reconstructSample(table1, first1, limit)
+            first2    = try .entropy.reconstructSample(table2, first2, limit)
+            first3    = try .entropy.reconstructSample(table3, first3, limit)
+            top[0]    = cast(u16, first0)
+            top[1]    = cast(u16, first1)
             bottom[0] = cast(u16, first2)
             bottom[1] = cast(u16, first3)
 
@@ -905,9 +908,9 @@ private impl LosslessFrame
                 left2 = try .entropy.reconstructSample(table2, left2, limit)
                 left3 = try .entropy.reconstructSample(table3, left3, limit)
                 let at = col * 2
-                top[at] = cast(u16, left0)
-                top[at + 1] = cast(u16, left1)
-                bottom[at] = cast(u16, left2)
+                top[at]        = cast(u16, left0)
+                top[at + 1]    = cast(u16, left1)
+                bottom[at]     = cast(u16, left2)
                 bottom[at + 1] = cast(u16, left3)
             }
         }
@@ -922,15 +925,21 @@ internal func decodeSonyLosslessTile(destination: [*] u16, bytes: const [..] u8,
     {
         length -= 1
     }
+
     var frame = try LosslessFrame.open!{LosslessLookahead, 4}(bytes[0 until length])
-    if frame.components != 4 or frame.width * 2 != width or frame.height * 2 != height or frame.bitDepth != bits
+    if frame.components != 4 or
+       frame.width * 2 != width or
+       frame.height * 2 != height or
+       frame.bitDepth != bits
     {
         fail InvalidFormatError{"Sony lossless JPEG frame differs from its Bayer tile"}
     }
+
     if frame.predictor != 1 or frame.pointTransform or frame.restartInterval
     {
         fail UnsupportedFormatError{"Sony lossless JPEG needs predictor one with no restart or point transform"}
     }
+
     if frame.dcSelectors[0] == frame.dcSelectors[1] and
        frame.dcSelectors[0] == frame.dcSelectors[2] and
        frame.dcSelectors[0] == frame.dcSelectors[3]
@@ -941,6 +950,7 @@ internal func decodeSonyLosslessTile(destination: [*] u16, bytes: const [..] u8,
     {
         try frame.reconstructSonyBayer!{false}(destination, pitch)
     }
+
     if frame.entropy.count > 7 or frame.entropy.next != frame.entropy.bytes.count
     {
         fail InvalidFormatError{"Sony lossless JPEG has surplus coded sample data"}
@@ -958,25 +968,33 @@ private func openCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLa
     let frame = try LosslessFrame.open!{LosslessLookahead, 4}(bytes)
     if (frame.components != 2 and frame.components != 4) or
        (frame.bitDepth != 12 and frame.bitDepth != 14) or
-       frame.predictor != 1 or frame.pointTransform or frame.restartInterval
+       frame.predictor != 1 or
+       frame.pointTransform or
+       frame.restartInterval
     {
         fail UnsupportedFormatError{"Canon CR2 needs two- or four-component lossless Bayer JPEG"}
     }
 
-    let samples = cast(u64, frame.width) * frame.height * frame.components
+    let samples    = cast(u64, frame.width) * frame.height * frame.components
     let sliceWidth = cast(u64, layout.fullCount) * layout.fullWidth + layout.lastWidth
-    if not layout.width or not layout.height or not layout.lastWidth or
-       (layout.fullCount and not layout.fullWidth) or sliceWidth != layout.width or
-       layout.fullWidth % frame.components or layout.lastWidth % frame.components or
+    if not layout.width or
+       not layout.height or
+       not layout.lastWidth or
+       (layout.fullCount and not layout.fullWidth) or
+       sliceWidth != layout.width or
+       layout.fullWidth % frame.components or
+       layout.lastWidth % frame.components or
        samples != cast(u64, layout.width) * layout.height
     {
         fail InvalidFormatError{"Canon CR2 slice geometry differs from the lossless JPEG"}
     }
+
     // A JPEG Huffman difference takes at least one bit per sample.
     if frame.entropy.bytes.count < (samples + 7) / 8
     {
         fail InvalidFormatError{"Canon CR2 lossless JPEG has too little coded sample data"}
     }
+
     return frame
 }
 
@@ -1004,42 +1022,44 @@ private impl LosslessFrame
             while sample < scanWidth
             {
                 // A scan row can cross several rows of a vertical sensor slice.
-                let count = Math.min(scanWidth - sample, width - column)
+                let count  = Math.min(scanWidth - sample, width - column)
                 let target = destination + cast(u64, row) * layout.width + origin + column
                 var at: u32
                 if not sample
                 {
-                    first0 = try .entropy.reconstructSample(table0, first0, limit)
-                    first1 = try .entropy.reconstructSample(table1, first1, limit)
-                    left0 = first0
-                    left1 = first1
+                    first0    = try .entropy.reconstructSample(table0, first0, limit)
+                    first1    = try .entropy.reconstructSample(table1, first1, limit)
+                    left0     = first0
+                    left1     = first1
                     target[0] = cast(u16, left0)
                     target[1] = cast(u16, left1)
                     #static if Components == 4
                     {
-                        first2 = try .entropy.reconstructSample(table2, first2, limit)
-                        first3 = try .entropy.reconstructSample(table3, first3, limit)
-                        left2 = first2
-                        left3 = first3
+                        first2    = try .entropy.reconstructSample(table2, first2, limit)
+                        first3    = try .entropy.reconstructSample(table3, first3, limit)
+                        left2     = first2
+                        left3     = first3
                         target[2] = cast(u16, left2)
                         target[3] = cast(u16, left3)
                     }
+
                     at = Components
                 }
 
                 while at < count
                 {
-                    left0 = try .entropy.reconstructSample(table0, left0, limit)
-                    left1 = try .entropy.reconstructSample(table1, left1, limit)
-                    target[at] = cast(u16, left0)
+                    left0          = try .entropy.reconstructSample(table0, left0, limit)
+                    left1          = try .entropy.reconstructSample(table1, left1, limit)
+                    target[at]     = cast(u16, left0)
                     target[at + 1] = cast(u16, left1)
                     #static if Components == 4
                     {
-                        left2 = try .entropy.reconstructSample(table2, left2, limit)
-                        left3 = try .entropy.reconstructSample(table3, left3, limit)
+                        left2          = try .entropy.reconstructSample(table2, left2, limit)
+                        left3          = try .entropy.reconstructSample(table3, left3, limit)
                         target[at + 2] = cast(u16, left2)
                         target[at + 3] = cast(u16, left3)
                     }
+
                     at += Components
                 }
 
@@ -1048,12 +1068,12 @@ private impl LosslessFrame
                 if column == width
                 {
                     column = 0
-                    row += 1
+                    row    += 1
                     if row == layout.height
                     {
-                        row = 0
+                        row    = 0
                         origin += width
-                        slice += 1
+                        slice  += 1
                         if slice == layout.fullCount
                         {
                             width = layout.lastWidth
@@ -1062,6 +1082,7 @@ private impl LosslessFrame
                 }
             }
         }
+
         if .entropy.count > 7 or .entropy.next != .entropy.bytes.count
         {
             fail InvalidFormatError{"Canon CR2 has surplus coded sample data"}
@@ -1097,14 +1118,16 @@ private impl LosslessFrame
                 return false
             }
         }
+
         return true
     }
 }
 
 internal func decodeCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout, destination: [*] u16)->u32 fail
 {
-    var frame = try openCanonLossless(bytes, layout)
-    let uniform = layout.fullCount and layout.fullWidth == layout.lastWidth and
+    var frame   = try openCanonLossless(bytes, layout)
+    let uniform = layout.fullCount and
+                  layout.fullWidth == layout.lastWidth and
                   (frame.width * frame.components) % layout.fullWidth == 0
     let shared = uniform and frame.hasSharedCanonTable()
 
@@ -1127,28 +1150,36 @@ internal func decodeCanonLossless(bytes: const [..] u8, layout: const *CanonSlic
     {
         try frame.reconstructCanon!{4}(destination, layout)
     }
+
     return frame.bitDepth
 }
 
 private func openCanonSmallLossless(bytes: const [..] u8, layout: const *CanonSliceLayout)->LosslessFrame fail
 {
     let frame = try LosslessFrame.open!{LosslessLookahead, 3, true}(bytes)
-    if frame.components != 3 or frame.bitDepth != 15 or
-       frame.predictor != 1 or frame.pointTransform or frame.restartInterval
+    if frame.components != 3 or
+       frame.bitDepth != 15 or
+       frame.predictor != 1 or
+       frame.pointTransform or
+       frame.restartInterval
     {
         fail UnsupportedFormatError{"Canon sRAW needs a three-component 15-bit lossless JPEG"}
     }
 
-    let slices = cast(u64, layout.fullCount) * layout.fullWidth + layout.lastWidth
+    let slices  = cast(u64, layout.fullCount) * layout.fullWidth + layout.lastWidth
     let samples = cast(u64, frame.width) * frame.height * 2
-    if not layout.width or not layout.height or not layout.lastWidth or
-       (layout.fullCount and not layout.fullWidth) or slices != layout.width or
+    if not layout.width or
+       not layout.height or
+       not layout.lastWidth or
+       (layout.fullCount and not layout.fullWidth) or
+       slices != layout.width or
        (layout.fullWidth | layout.lastWidth | frame.width) & 1 or
        samples != cast(u64, layout.width) * layout.height * 2 or
        frame.entropy.bytes.count < (samples + 7) / 8
     {
         fail InvalidFormatError{"Canon sRAW slice geometry differs from the lossless JPEG"}
     }
+
     return frame
 }
 
@@ -1167,39 +1198,39 @@ private impl LosslessFrame
         {
             try Jpg.checkDecodeCancellation()
 
-            var sample: u32
+            var sample:    u32
             var y, cb, cr: s32
             while sample < .width
             {
-                let count = Math.min(.width - sample, width - column)
+                let count  = Math.min(.width - sample, width - column)
                 let target = destination + 2 * (cast(u64, row) * layout.width + origin + column)
                 var at: u32
                 if not sample
                 {
-                    firstY  = try .entropy.reconstructSample(lumaTable, firstY, Limit)
-                    y       = try .entropy.reconstructSample(lumaTable, firstY, Limit)
-                    firstCb = try .entropy.reconstructSample(blueTable, firstCb, Limit)
-                    firstCr = try .entropy.reconstructSample(redTable, firstCr, Limit)
-                    cb      = firstCb
-                    cr      = firstCr
+                    firstY    = try .entropy.reconstructSample(lumaTable, firstY, Limit)
+                    y         = try .entropy.reconstructSample(lumaTable, firstY, Limit)
+                    firstCb   = try .entropy.reconstructSample(blueTable, firstCb, Limit)
+                    firstCr   = try .entropy.reconstructSample(redTable, firstCr, Limit)
+                    cb        = firstCb
+                    cr        = firstCr
                     target[0] = cast(u16, firstY)
                     target[1] = cast(u16, y)
                     target[2] = cast(u16, cb)
                     target[3] = cast(u16, cr)
-                    at = 2
+                    at        = 2
                 }
 
                 while at < count
                 {
                     let y0 = try .entropy.reconstructSample(lumaTable, y, Limit)
-                    y      = try .entropy.reconstructSample(lumaTable, y0, Limit)
-                    cb     = try .entropy.reconstructSample(blueTable, cb, Limit)
-                    cr     = try .entropy.reconstructSample(redTable, cr, Limit)
+                    y                  = try .entropy.reconstructSample(lumaTable, y0, Limit)
+                    cb                 = try .entropy.reconstructSample(blueTable, cb, Limit)
+                    cr                 = try .entropy.reconstructSample(redTable, cr, Limit)
                     target[at * 2]     = cast(u16, y0)
                     target[at * 2 + 1] = cast(u16, y)
                     target[at * 2 + 2] = cast(u16, cb)
                     target[at * 2 + 3] = cast(u16, cr)
-                    at += 2
+                    at                 += 2
                 }
 
                 sample += count
@@ -1207,12 +1238,12 @@ private impl LosslessFrame
                 if column == width
                 {
                     column = 0
-                    row += 1
+                    row    += 1
                     if row == layout.height
                     {
-                        row = 0
+                        row    = 0
                         origin += width
-                        slice += 1
+                        slice  += 1
                         if slice == layout.fullCount
                         {
                             width = layout.lastWidth
@@ -1221,6 +1252,7 @@ private impl LosslessFrame
                 }
             }
         }
+
         if .entropy.count > 7 or .entropy.next != .entropy.bytes.count
         {
             fail InvalidFormatError{"Canon sRAW JPEG has surplus coded sample data"}

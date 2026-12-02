@@ -1727,9 +1727,9 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
         // fires — a callee-saved save/restore would run on every entry. A
         // caller-saved pick crossing any call parks the value in its slot for
         // the call's duration (saveRestorePinnedAcrossCall).
-        const bool crossesCall       = intervalHasCall(lo, hi);
-        const bool partialPreserve   = states_[cand.denseIndex].floatBits == MicroOpBits::B256;
-        const bool needsPersistent   = isFloat ? !partialPreserve && intervalHasHotCall(lo, hi) : crossesCall;
+        const bool crossesCall     = intervalHasCall(lo, hi);
+        const bool partialPreserve = states_[cand.denseIndex].floatBits == MicroOpBits::B256;
+        const bool needsPersistent = isFloat ? !partialPreserve && intervalHasHotCall(lo, hi) : crossesCall;
 
         // Headroom is accounted per pool, not per class. The caller-saved
         // budget protects the local allocator's scratch supply — every
@@ -2287,8 +2287,8 @@ void MicroRegisterAllocationPass::analyzeLiveness()
         if (packedBits != MicroOpBits::Zero && (!usesV.empty() || !defsV.empty()))
         {
             // Carry the complete live value across a spill even when it occupies YMM.
-            const auto inputBits = inst->packedFloatInputBits(ops);
-            const auto& regs     = denseVirtualRegs_.regs();
+            const auto  inputBits = inst->packedFloatInputBits(ops);
+            const auto& regs      = denseVirtualRegs_.regs();
             for (const uint32_t denseIndex : usesV)
             {
                 if (regs[denseIndex].isVirtualFloat())
@@ -4399,7 +4399,7 @@ void MicroRegisterAllocationPass::rewriteInstructions()
             if (requestDenseIndex < callSpillFlags_.size())
                 // Native calls can clobber the upper half even of a callee-saved XMM register.
                 callSpillFlags_[requestDenseIndex] = liveAcrossCall &&
-                                                    (states_[requestDenseIndex].floatBits == MicroOpBits::B256 || !isPersistentPhysReg(physReg));
+                                                     (states_[requestDenseIndex].floatBits == MicroOpBits::B256 || !isPersistentPhysReg(physReg));
 
             if (request.isDef)
             {

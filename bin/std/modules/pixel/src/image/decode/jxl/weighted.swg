@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
 struct Weights
 {
     coefficients: [7] s64 = [16, 10, 7, 7, 7, 0, 0]
-    balance: [4] u32 = [13, 12, 12, 12]
+    balance:      [4] u32 = [13, 12, 12, 12]
 }
 
 func readWeights(input: *BitInput)->Weights fail
@@ -21,11 +21,13 @@ func readWeights(input: *BitInput)->Weights fail
         {
             coefficient[] = try input.read(5)
         }
+
         for &balance in result.balance
         {
             balance[] = try input.read(4)
         }
     }
+
     return result
 }
 
@@ -38,20 +40,19 @@ const Reciprocals: [64] u32 = [
     508400, 493447, 479349, 466033, 453438, 441505, 430185, 419430,
     409200, 399457, 390167, 381300, 372827, 364722, 356962, 349525,
     342392, 335544, 328965, 322638, 316551, 310689, 305040, 299593,
-    294337, 289262, 284359, 279620, 275036, 270600, 266305, 262144,
-]
+    294337, 289262, 284359, 279620, 275036, 270600, 266305, 262144]
 
 struct PredictionErrors
 {
     individual: [4] u32
-    combined: s64
+    combined:   s64
 }
 
 struct WeightedRows
 {
-    line: Array!{PredictionErrors}
+    line:       Array!{PredictionErrors}
     candidates: [4] s64
-    combined: s64
+    combined:   s64
     rowSize, current, previous: u32
 }
 
@@ -67,30 +68,31 @@ impl WeightedRows
     internal mtd next()
     {
         let completed = .current
-        .current = .previous
+        .current  = .previous
         .previous = completed
     }
 
     internal mtd predict(config: const *Weights, samples: Neighbors, x, width: u32, property: *s32)->s32 fail
     {
-        let west = x ? .line[.current + x - 1].combined : 0_s64
-        let north = &.line[.previous + x]
+        let west      = x ? .line[.current + x - 1].combined : 0_s64
+        let north     = &.line[.previous + x]
         let northWest = &.line[.previous + (x ? x - 1 : x)]
         let northEast = &.line[.previous + (x + 1 < width ? x + 1 : x)]
-        var extreme = west
+        var extreme   = west
         for candidate in [north.combined, northWest.combined, northEast.combined] where Math.abs(candidate) > Math.abs(extreme)
         {
             extreme = candidate
         }
+
         property[] = cast(s32, extreme)
 
-        let left = cast(s64, samples.left) * 8
-        let top = cast(s64, samples.top) * 8
-        let ahead = cast(s64, samples.ahead) * 8
-        let diagonal = cast(s64, samples.diagonal) * 8
-        let above = cast(s64, samples.above) * 8
+        let left       = cast(s64, samples.left) * 8
+        let top        = cast(s64, samples.top) * 8
+        let ahead      = cast(s64, samples.ahead) * 8
+        let diagonal   = cast(s64, samples.diagonal) * 8
+        let above      = cast(s64, samples.above) * 8
         let totalError = north.combined + west
-        let c = &config.coefficients
+        let c          = &config.coefficients
         .candidates[0] = left + ahead - top
         .candidates[1] = top - (((totalError + northEast.combined) * c[][0]) >> 5)
         .candidates[2] = left - (((totalError + northWest.combined) * c[][1]) >> 5)
@@ -105,26 +107,29 @@ impl WeightedRows
                 fail InvalidFormatError{"JPEG XL weighted prediction exceeds the sample range"}
             }
         }
+
         var scales: [4] u32
-        var total: u32
+        var total:  u32
         for i in 4
         {
-            let error = north.individual[i] + northWest.individual[i] + northEast.individual[i]
+            let error     = north.individual[i] + northWest.individual[i] + northEast.individual[i]
             let magnitude = 31 - Math.leadingZeros(error + 1)
-            let shift = magnitude > 5 ? magnitude - 5 : 0_u32
-            let scale = 4 + ((config.balance[i] * Reciprocals[error >> shift]) >> shift)
+            let shift     = magnitude > 5 ? magnitude - 5 : 0_u32
+            let scale     = 4 + ((config.balance[i] * Reciprocals[error >> shift]) >> shift)
             scales[i] = scale
-            total += scale
+            total     += scale
         }
+
         let reduction = 27 - Math.leadingZeros(total)
-        var numerator: s64
+        var numerator:   s64
         var denominator: u32
         for i in 4
         {
             let scale = scales[i] >> reduction
-            numerator += .candidates[i] * scale
+            numerator   += .candidates[i] * scale
             denominator += scale
         }
+
         numerator += cast(s64, denominator >> 1) - 1
         .combined = (numerator * Reciprocals[denominator - 1]) >> 24
         if ((north.combined ^ west) | (north.combined ^ northWest.combined)) <= 0
@@ -133,6 +138,7 @@ impl WeightedRows
             let hi = Math.max(left, Math.max(top, ahead))
             .combined = Math.clamp(.combined, lo, hi)
         }
+
         return cast(s32, (.combined + 3) >> 3)
     }
 
@@ -140,13 +146,13 @@ impl WeightedRows
     {
         let sample = cast(s64, reconstructed) * 8
         let target = &.line[.current + x]
-        let carry = &.line[.previous + x + 1]
+        let carry  = &.line[.previous + x + 1]
         target.combined = .combined - sample
         for i in 4
         {
             let error = cast(u32, (Math.abs(.candidates[i] - sample) + 3) >> 3)
             target.individual[i] = error
-            carry.individual[i] += error
+            carry.individual[i]  += error
         }
     }
 }

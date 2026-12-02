@@ -1380,9 +1380,9 @@ impl Deflate
 
     mtd compressLiterals(source: const [..] u8)
     {
-        let d = unwrap .state
-        let input = source.buffer
-        let size  = cast(u32, source.count)
+        let d      = unwrap .state
+        let input  = source.buffer
+        let size   = cast(u32, source.count)
         var origin = 0_u32
         while origin < size
         {
@@ -1402,7 +1402,7 @@ impl Deflate
                 let word = cast(const [*] u64, current + index * 8)[0]
                 target[0] = 0
                 cast([*] u64, target + 1)[0] = word
-                target += 9
+                target    += 9
             }
 
             target[0] = 0
@@ -1415,10 +1415,10 @@ impl Deflate
             d.lzFlags       = target
             d.numFlagsLeft  = 8 - tail
             d.totalLzBytes  = count
-            origin += count
+            origin          += count
             if count == StoredBlockBytes
             {
-                let lookahead  = Math.min(size - (origin - 1), MaxMatchLen)
+                let lookahead = Math.min(size - (origin - 1), MaxMatchLen)
                 d.lookaheadPos = origin
                 d.dictSize     = Math.min(origin - 1, LzDictSize - lookahead) + 1
                 .flushBlock(source, finish: false)
@@ -1558,6 +1558,7 @@ impl Deflate
                 {
                     d.hash[key] = cast #wrap (u16, (tags << TagBits) | tag)
                 }
+
                 d.hash3[key3] = cast(u16, origin)
 
                 // A tag rules out a collision without reading the candidate bytes.
@@ -1569,7 +1570,10 @@ impl Deflate
                     let distance     = cast(u32, cast(u16, (origin - head)))
                     heads >>= 16
                     tags  >>= TagBits
-                    if (not Tagged or candidateTag == tag) and head and distance and distance <= history
+                    if (not Tagged or candidateTag == tag) and
+                       head and
+                       distance and
+                       distance <= history
                     {
                         let candidate = current - distance
                         if cast(const [*] u32, candidate)[0] == word

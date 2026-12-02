@@ -10,11 +10,11 @@ public struct CanonSensor
 {
     public
     {
-        width, height: s32        // Stored sensor dimensions.
-        bits:          u32        // Nominal precision from the lossless JPEG frame.
-        orientation:   u32        // EXIF orientation. Samples retain their stored orientation.
-        cfa:           [4] u8     // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
-        samples:       Array!{u16} // Native-endian unsigned values, top row first.
+        width, height: s32             // Stored sensor dimensions.
+        bits:          u32             // Nominal precision from the lossless JPEG frame.
+        orientation:   u32             // EXIF orientation. Samples retain their stored orientation.
+        cfa:           [4] u8          // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
+        samples:       Array!{u16}     // Native-endian unsigned values, top row first.
     }
 }
 
@@ -37,10 +37,10 @@ public func loadCanonSensor(fileName: string, options: DecodeOptions = {})->Cano
 
 internal struct CanonSensorLayout
 {
-    data:           ByteRange
-    slices:         CanonSliceLayout
-    orientation:    u32
-    cfa:            [4] u8
+    data:        ByteRange
+    slices:      CanonSliceLayout
+    orientation: u32
+    cfa:         [4] u8
 }
 
 internal func readCanonCr2Note(reader: *Reader, root: const *Directory)->Reader fail
@@ -50,8 +50,9 @@ internal func readCanonCr2Note(reader: *Reader, root: const *Directory)->Reader 
     {
         fail UnsupportedFormatError{"Canon CR2 needs an EXIF maker note for sensor geometry"}
     }
+
     let directory = try reader.readDirectory(exif)
-    let entry = directory.makerNote
+    let entry     = directory.makerNote
     if not entry or reader.read16(entry + 2) != 7
     {
         fail UnsupportedFormatError{"Canon CR2 needs an EXIF maker note for sensor geometry"}
@@ -63,6 +64,7 @@ internal func readCanonCr2Note(reader: *Reader, root: const *Directory)->Reader 
     {
         fail InvalidFormatError{"Canon CR2 maker note directory is truncated"}
     }
+
     return {bytes: reader.bytes[0 until field.offset + field.count], littleEndian: reader.littleEndian,
             headerBytes: cast(u32, field.offset)}
 }
@@ -74,34 +76,40 @@ internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->Canon
     {
         fail UnsupportedFormatError{"Canon CR2 needs a single interleaved lossless JPEG sensor strip"}
     }
+
     let offset = try fields.integer(273)
     let length = try fields.integer(279)
     if offset < reader.headerBytes or not length
     {
         fail InvalidFormatError{"Canon CR2 sensor strip has an invalid offset or length"}
     }
+
     discard try reader.checkedRange(offset, length)
 
-    let note = try readCanonCr2Note(reader, root)
+    let note       = try readCanonCr2Note(reader, root)
     let noteFields = try DngSensorIfd.open(&note, note.headerBytes)
-    let geometry = try noteFields.field(0x00E0)
+    let geometry   = try noteFields.field(0x00E0)
     if geometry.kind != 3 or geometry.count < 3
     {
         fail InvalidFormatError{"Canon CR2 is missing the stored sensor dimensions"}
     }
+
     let width  = try geometry.readInteger(1)
     let height = try geometry.readInteger(2)
-    if width < 2 or height < 2 or
-       try fields.integer(256, width) != width or try fields.integer(257, height) != height
+    if width < 2 or
+       height < 2 or
+       try fields.integer(256, width) != width or
+       try fields.integer(257, height) != height
     {
         fail InvalidFormatError{"Canon CR2 has inconsistent stored sensor dimensions"}
     }
+
     if width == 3984
     {
         fail UnsupportedFormatError{"Canon CR2 with shifted sensor columns is unsupported"}
     }
 
-    var slices = CanonSliceLayout{width, height, lastWidth: width}
+    var slices     = CanonSliceLayout{width, height, lastWidth: width}
     let sliceField = try fields.field(0xC640)
     if sliceField.kind
     {
@@ -109,6 +117,7 @@ internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->Canon
         {
             fail InvalidFormatError{"Canon CR2 slice table needs three unsigned shorts"}
         }
+
         slices.fullCount = try sliceField.readInteger(0)
         if slices.fullCount
         {
@@ -120,10 +129,10 @@ internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->Canon
     var cfa: [4] u8
     switch try fields.integer(0xC5E0)
     {
-    case 1: cfa = [0_u8, 1, 1, 2]
-    case 2: cfa = [2_u8, 1, 1, 0]
-    case 3: cfa = [1_u8, 2, 0, 1]
-    case 4: cfa = [1_u8, 0, 2, 1]
+    case 1:  cfa = [0_u8, 1, 1, 2]
+    case 2:  cfa = [2_u8, 1, 1, 0]
+    case 3:  cfa = [1_u8, 2, 0, 1]
+    case 4:  cfa = [1_u8, 0, 2, 1]
     default: fail UnsupportedFormatError{"Canon CR2 has no supported Bayer phase order"}
     }
 
@@ -138,6 +147,7 @@ internal func readCanonSensorRoot(reader: *Reader)->Directory fail
     {
         fail UnsupportedFormatError{"Canon CR2 needs a version 2.0 TIFF header"}
     }
+
     reader.headerBytes = 16
     return try reader.readExifRoot()
 }
@@ -146,13 +156,13 @@ internal func decodeCanonSensor(bytes: const [..] u8, options: DecodeOptions)->C
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
-    let root = try readCanonSensorRoot(&reader)
+    let root   = try readCanonSensorRoot(&reader)
     let layout = try inspectCanonSensor(&reader, &root)
     let width  = cast(s32, layout.slices.width)
     let height = cast(s32, layout.slices.height)
     try options.checkImage(width, height, .Gray16)
 
-    let image = bytes[layout.data.offset until layout.data.offset + layout.data.length]
+    let image  = bytes[layout.data.offset until layout.data.offset + layout.data.length]
     var result = CanonSensor{width, height, orientation: layout.orientation, cfa: layout.cfa}
     result.bits = try inspectCanonLossless(image, &layout.slices)
     if options.decodePixels
@@ -162,5 +172,6 @@ internal func decodeCanonSensor(bytes: const [..] u8, options: DecodeOptions)->C
         discard try decodeCanonLossless(image, &layout.slices, result.samples.storage())
         result.samples.count = count
     }
+
     return #move result
 }

@@ -111,7 +111,7 @@ internal func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u6
             if stride == 1 and scale.range == 255
             {
                 prefix = try writePackedGray8(target, row, width)
-                pixel += prefix
+                pixel  += prefix
             }
         }
 
@@ -128,8 +128,8 @@ private func writeRctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] s3
     using Math.Simd
 
     let batchColumns = width & ~15_u32
-    let limit         = splat(0x2000_0000_s32)
-    let bias          = splat(128_s32)
+    let limit        = splat(0x2000_0000_s32)
+    let bias         = splat(128_s32)
     for block in batchColumns / 16
     {
         let x = block * 16
@@ -215,10 +215,10 @@ private func writePackedGray8(target: [*] u8, samples: const [*] f32, width: u32
     let vectorColumns = width & ~15_u32
     for block in vectorColumns / 16
     {
-        let x = block * 16
-        let first = try roundCentered8(load(samples + x))
+        let x      = block * 16
+        let first  = try roundCentered8(load(samples + x))
         let second = try roundCentered8(load(samples + x + 4))
-        let third = try roundCentered8(load(samples + x + 8))
+        let third  = try roundCentered8(load(samples + x + 8))
         let fourth = try roundCentered8(load(samples + x + 12))
         store(target + x, packUnsigned(packSigned(first, second), packSigned(third, fourth)))
     }
@@ -329,8 +329,7 @@ private func(T) writeTile(image: *Image, planes: const [..] OutputPlane, transfo
         case .Reversible: writeRctRow!{T}(target, start, width, planes, scales)
             firstChannel = 3
 
-        case .Irreversible:
-            let packedFourth = try writeIctRow!{T}(target, start, width, planes, scales)
+        case .Irreversible: let packedFourth = try writeIctRow!{T}(target, start, width, planes, scales)
             if planes.count == 4 and packedFourth < width
             {
                 let remaining = target + cast(u64, packedFourth) * 4 + 3

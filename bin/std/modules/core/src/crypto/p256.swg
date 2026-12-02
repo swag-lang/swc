@@ -387,7 +387,7 @@ private func p256HalfOrderResidue(value: P256Field)->P256Field
         return p256ShiftRightOne(value)
     }
 
-    var sum = value
+    var sum   = value
     var carry = 0_u64
     for index in 4
     {
@@ -404,21 +404,21 @@ private func p256HalfOrderResidue(value: P256Field)->P256Field
 private func p256InvertPublicScalar(value: P256Field)->P256Field
 {
     const One = P256Field{limbs: [1, 0, 0, 0]}
-    var left = value
-    var right = P256Field{limbs: P256Order}
+    var left       = value
+    var right      = P256Field{limbs: P256Order}
     var leftFactor = One
     var rightFactor: P256Field
     while true
     {
         while not (left.limbs[0] & 1)
         {
-            left = p256ShiftRightOne(left)
+            left       = p256ShiftRightOne(left)
             leftFactor = p256HalfOrderResidue(leftFactor)
         }
 
         while not (right.limbs[0] & 1)
         {
-            right = p256ShiftRightOne(right)
+            right       = p256ShiftRightOne(right)
             rightFactor = p256HalfOrderResidue(rightFactor)
         }
 
@@ -435,12 +435,12 @@ private func p256InvertPublicScalar(value: P256Field)->P256Field
         // Two odd residuals have an even difference.
         if p256LessThan(left, right.limbs)
         {
-            right = p256ShiftRightOne(p256OrderSubtract(right, left))
+            right       = p256ShiftRightOne(p256OrderSubtract(right, left))
             rightFactor = p256HalfOrderResidue(p256OrderSubtract(rightFactor, leftFactor))
         }
         else
         {
-            left = p256ShiftRightOne(p256OrderSubtract(left, right))
+            left       = p256ShiftRightOne(p256OrderSubtract(left, right))
             leftFactor = p256HalfOrderResidue(p256OrderSubtract(leftFactor, rightFactor))
         }
     }
@@ -738,7 +738,7 @@ private func(Count: u64) p256SelectWindow(multiples: const *[Count] P256Homogene
     for index in multiples[].count
     {
         let candidate = &multiples[][index]
-        let mask = splat(0_u64 - cast(u64, cast(u64, index) == magnitude))
+        let mask      = splat(0_u64 - cast(u64, cast(u64, index) == magnitude))
         xLow  |= load(candidate.x.limbs.buffer) & mask
         xHigh |= load(candidate.x.limbs.buffer + 2) & mask
         yLow  |= load(candidate.y.limbs.buffer) & mask
@@ -773,7 +773,7 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
         let offset = window * WindowBits
         let word   = offset / 64
         let shift  = offset % 64
-        var bits = scalar.limbs[word] >> shift
+        var bits   = scalar.limbs[word] >> shift
         if shift > 64 - WindowBits and word < 3
         {
             bits |= scalar.limbs[word + 1] << (64 - shift)
@@ -785,7 +785,7 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
     }
 
     // The table depends only on the peer point. Every window scans all entries.
-    let one = P256Field{limbs: P256MontgomeryOne}
+    let one    = P256Field{limbs: P256MontgomeryOne}
     let affine = P256AffinePoint{x: point.x, y: point.y}
     var multiples: [HalfRadix + 1] P256HomogeneousPoint
     multiples[0] = P256HomogeneousPoint{y: one}
@@ -797,9 +797,9 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
 
     // The highest window holds one scalar bit and the carry from the previous
     // window. Its digit is 0, 1 or 2 and never produces another carry.
-    let top = digits[WindowCount - 1]
-    let isOne = top == 1
-    let isTwo = top == 2
+    let top    = digits[WindowCount - 1]
+    let isOne  = top == 1
+    let isTwo  = top == 2
     var result = P256HomogeneousPoint{
         x: p256FieldSelect(p256FieldSelect(P256Field{}, point.x, isOne), multiples[2].x, isTwo),
         y: p256FieldSelect(p256FieldSelect(one, point.y, isOne), multiples[2].y, isTwo),
@@ -811,11 +811,11 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
             result = p256HomogeneousDouble(result)
         }
 
-        let digit = cast(s64, digits[digits.count - 2 - window])
-        let signMask = digit >> 63
-        let negative = signMask != 0
+        let digit     = cast(s64, digits[digits.count - 2 - window])
+        let signMask  = digit >> 63
+        let negative  = signMask != 0
         let magnitude = cast(u64, (digit ^ signMask) - signMask)
-        var selected = p256SelectWindow(&multiples, magnitude)
+        var selected  = p256SelectWindow(&multiples, magnitude)
         selected.y = p256FieldSelect(selected.y, p256FieldSubtract(P256Field{}, selected.y), negative)
 
         result = p256HomogeneousAddProjective(result, selected)

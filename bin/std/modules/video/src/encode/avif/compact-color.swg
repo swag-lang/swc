@@ -17,7 +17,7 @@ private struct ColorCandidate
 {
     error:        u32
     switchWeight: u32
-    values:      [8] u16
+    values:       [8] u16
 }
 
 private struct ColorPlan
@@ -28,7 +28,7 @@ private struct ColorPlan
     indexes:    [64] u8
 }
 
-private const RateScale = 256_u32
+private const RateScale       = 256_u32
 private const DistortionScale = 64_u32
 
 // The contribution n * log2(n) in 1/256-bit units for an 8×8 block.
@@ -38,8 +38,7 @@ private const EntropyTerms: [65] u32 = [
     28170, 29721, 31286, 32866, 34459, 36066, 37685, 39317, 40960, 42615, 44281, 45958,
     47646, 49344, 51052, 52769, 54497, 56233, 57978, 59732, 61495, 63266, 65045, 66833,
     68628, 70431, 72241, 74059, 75884, 77716, 79556, 81402, 83254, 85114, 86979, 88851,
-    90730, 92614, 94505, 96402, 98304,
-]
+    90730, 92614, 94505, 96402, 98304]
 
 private func buildMeanReciprocals()->[65] u32
 {
@@ -48,6 +47,7 @@ private func buildMeanReciprocals()->[65] u32
     {
         result[count] = cast(u32, ((1_u64 << 24) + count - 1) / count)
     }
+
     return result
 }
 
@@ -66,7 +66,7 @@ private func fitMean(group: *PaletteMoment)
 {
     let blue = roundMean(group.blue, group.count)
     let red  = roundMean(group.red, group.count)
-    group.mean = cast(u16, (blue << 8) | red)
+    group.mean  = cast(u16, (blue << 8) | red)
     group.error = group.squares + (blue * blue + red * red) * group.count -
                   2 * (blue * group.blue + red * group.red)
 }
@@ -89,26 +89,27 @@ private func addMoment(moment: *PaletteMoment, blue, red: u32)
     moment.squares += blue * blue + red * red
 }
 
-private func(Chroma: bool, Sample) refineGroups(moments: *[8] PaletteMoment, samples: const [*] Sample,
-                                         indexes: [*] u8, colors: u32)
+private func(Chroma: bool, Sample) refineGroups(moments: *[8] PaletteMoment, samples: const [*] Sample, indexes: [*] u8, colors: u32)
 {
     #static if Chroma
     {
         var centers: [16] s16
-        var token: u32
+        var token:   u32
         for color in colors where moments[][color].count
         {
             let mean = moments[][color].mean
-            centers[2 * token] = cast(s16, mean >> 8)
+            centers[2 * token]     = cast(s16, mean >> 8)
             centers[2 * token + 1] = cast(s16, mean & 255)
             token += 1
         }
+
         for index in token until 8
         {
-            centers[2 * index] = centers[2 * token - 2]
+            centers[2 * index]     = centers[2 * token - 2]
             centers[2 * index + 1] = centers[2 * token - 1]
         }
-        let first = Math.Simd.load(centers)
+
+        let first  = Math.Simd.load(centers)
         let second = Math.Simd.load(&centers[8])
         for index in 64
         {
@@ -123,8 +124,10 @@ private func(Chroma: bool, Sample) refineGroups(moments: *[8] PaletteMoment, sam
             palette.samples[palette.count] = cast(u8, moments[][color].mean)
             palette.count += 1
         }
+
         mapPalette(&palette, samples, indexes)
     }
+
     Memory.clear(moments, #sizeof(moments[]))
     for index in 64
     {
@@ -141,54 +144,58 @@ private func buildCandidateThresholds(plan: *ColorPlan, rates: *[7] u32)
     var kept: u32
     for index in plan.count
     {
-        let current = plan.candidates[index]
+        let current     = plan.candidates[index]
         let currentRate = rates[][index]
         var threshold: u32
         var dominated: bool
         while kept
         {
-            let previous = &plan.candidates[kept - 1]
+            let previous     = &plan.candidates[kept - 1]
             let previousRate = rates[][kept - 1]
             if currentRate >= previousRate and current.error >= previous.error
             {
                 dominated = true
                 break
             }
+
             if currentRate <= previousRate and current.error <= previous.error
             {
                 kept -= 1
                 continue
             }
+
             threshold = ((previousRate - currentRate) * DistortionScale - 1) / (current.error - previous.error)
             if kept == 1 or threshold < previous.switchWeight
             {
                 break
             }
+
             kept -= 1
         }
+
         if not dominated
         {
             plan.candidates[kept] = current
             plan.candidates[kept].switchWeight = threshold
-            rates[][kept] = currentRate
+            rates[][kept]         = currentRate
             kept += 1
         }
     }
+
     plan.count = kept
 }
 
-private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: const [*] Sample, palette: const [*] u16,
-                           map: const [*] u8, colors, paletteCost: u32)->u32
+private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: const [*] Sample, palette: const [*] u16, map: const [*] u8, colors, paletteCost: u32)->u32
 {
-    var moments: [8] PaletteMoment
+    var moments:       [8] PaletteMoment
     var originalError: u32
     for index in 64
     {
-        let source = samples[index]
-        let token  = map[index]
-        let prior  = palette[token]
-        let blue = cast(u32, source) >> 8
-        let red  = cast(u32, source & 255)
+        let source    = samples[index]
+        let token     = map[index]
+        let prior     = palette[token]
+        let blue      = cast(u32, source) >> 8
+        let red       = cast(u32, source & 255)
         let deltaBlue = cast(s32, blue) - cast(s32, prior >> 8)
         let deltaRed  = cast(s32, red) - cast(s32, prior & 255)
         originalError += cast(u32, deltaBlue * deltaBlue + deltaRed * deltaRed)
@@ -199,6 +206,7 @@ private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: cons
     {
         plan.used |= 1_u32 << index
     }
+
     if not originalError or not (plan.used & (plan.used - 1))
     {
         plan.count = 1
@@ -214,18 +222,19 @@ private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: cons
     {
         fitMean(&moments[index])
     }
+
     refineGroups!{Chroma, Sample}(&moments, samples, plan.indexes, colors)
     var active, entropy, error: u32
-    var representatives: [8] u8
+    var representatives:        [8] u8
     plan.used = 0
     for index in colors where moments[index].count
     {
         representatives[index] = cast(u8, index)
         let group = &moments[index]
-        active += 1
+        active    += 1
         plan.used |= 1_u32 << index
         fitMean(group)
-        error += group.error
+        error   += group.error
         entropy += EntropyTerms[group.count]
     }
 
@@ -238,16 +247,18 @@ private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: cons
             penalties[first][second] = merged.error - moments[first].error - moments[second].error
         }
     }
+
     var rates: [7] u32
     while true
     {
         let choice = &plan.candidates[plan.count]
-        choice.error = error
+        choice.error      = error
         rates[plan.count] = 384 * RateScale - entropy + Math.max(active, 2) * paletteCost
         for index in colors
         {
             choice.values[index] = moments[representatives[index]].mean
         }
+
         plan.count += 1
         if active <= 2
         {
@@ -264,24 +275,25 @@ private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: cons
                 if cost < penalty
                 {
                     penalty = cost
-                    first = cast(u32, i)
-                    second = cast(u32, j)
+                    first   = cast(u32, i)
+                    second  = cast(u32, j)
                 }
             }
         }
 
         let before = EntropyTerms[moments[first].count] + EntropyTerms[moments[second].count]
-        moments[first] = mergedMoment(&moments[first], &moments[second])
+        moments[first]        = mergedMoment(&moments[first], &moments[second])
         moments[second].count = 0
-        entropy = entropy - before + EntropyTerms[moments[first].count]
-        error += penalty
-        active -= 1
+        entropy               = entropy - before + EntropyTerms[moments[first].count]
+        error                 += penalty
+        active                -= 1
         for index in colors
         {
             if representatives[index] == second
             {
                 representatives[index] = cast(u8, first)
             }
+
             if index != first and moments[index].count
             {
                 let merged = mergedMoment(&moments[first], &moments[index])
@@ -290,6 +302,7 @@ private func(Chroma: bool, Sample) makeColorPlan(plan: *ColorPlan, samples: cons
             }
         }
     }
+
     buildCandidateThresholds(plan, &rates)
     return originalError
 }
@@ -302,6 +315,7 @@ private func selectCandidate(plan: const *ColorPlan, weight: u32)->const *ColorC
     {
         selected += 1
     }
+
     return &plan.candidates[selected]
 }
 
@@ -312,6 +326,7 @@ private func totalDistortion(plans: const [..] ColorPlan, weight: u32)->u64
     {
         error += selectCandidate(&plans[index], weight).error
     }
+
     return error
 }
 
@@ -321,12 +336,14 @@ private func selectDistortionWeight(plans: const [..] ColorPlan, maximum: u64)->
     {
         return 0
     }
-    var low = 0_u32
+
+    var low  = 0_u32
     var high = 1_u32
     while totalDistortion(plans, high) > maximum
     {
         high *= 2
     }
+
     while high - low > 1
     {
         let middle = (low + high) / 2
@@ -339,13 +356,13 @@ private func selectDistortionWeight(plans: const [..] ColorPlan, maximum: u64)->
             low = middle
         }
     }
+
     return high
 }
 
 // A chosen candidate maps the prior colors to at most eight new values.
 // Sort and number those values directly without reconstructing the pixels.
-private func(Chroma: bool) remapCompactColors(plan: const *ColorPlan, candidate: const *ColorCandidate,
-                                               values: [*] u16, indexes: [*] u8)->u32
+private func(Chroma: bool) remapCompactColors(plan: const *ColorPlan, candidate: const *ColorCandidate, values: [*] u16, indexes: [*] u8)->u32
 {
     var count: u32
     for index in 8 where plan.used & (1_u32 << index)
@@ -356,25 +373,30 @@ private func(Chroma: bool) remapCompactColors(plan: const *ColorPlan, candidate:
         {
             position += 1
         }
+
         if position < count and values[position] == value
         {
             continue
         }
+
         for var write = count; write > position; write -= 1
         {
             values[write] = values[write - 1]
         }
+
         values[position] = value
         count += 1
     }
+
     if count == 1
     {
         let value = values[0]
         let other = Chroma ? value ^ 1_u16 : value ? value - 1 : 1
         values[0] = Math.min(value, other)
         values[1] = Math.max(value, other)
-        count = 2
+        count     = 2
     }
+
     var table: [8] u8
     for index in 8 where plan.used & (1_u32 << index)
     {
@@ -384,12 +406,15 @@ private func(Chroma: bool) remapCompactColors(plan: const *ColorPlan, candidate:
         {
             color += 1
         }
+
         table[index] = cast(u8, color)
     }
+
     for index in 64
     {
         indexes[index] = table[plan.indexes[index]]
     }
+
     return count
 }
 
@@ -401,21 +426,26 @@ func buildCompactBlock(block: *EncodedPaletteBlock, green, color: const *ColorPl
     {
         block.luma.samples[i] = cast(u8, values[i])
     }
+
     block.chroma.u.count = remapCompactColors!{true}(color, selectCandidate(color, weight), values, block.chromaMap)
     for i in block.chroma.u.count
     {
         block.chroma.u.samples[i] = cast(u8, values[i] >> 8)
-        block.chroma.v[i] = cast(u8, values[i] & 255)
+        block.chroma.v[i]         = cast(u8, values[i] & 255)
     }
 }
 
 func encodeCompactAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
 {
-    if width < 8 or height < 8 or not supportsPicture(width, height) or pixels.count != width * height * 3
+    if width < 8 or
+       height < 8 or
+       not supportsPicture(width, height) or
+       pixels.count != width * height * 3
     {
         return try encodeAv1!{true, true}(width, height, pixels, bottomUp)
     }
-    let blockRows = height / 8
+
+    let blockRows    = height / 8
     let blockColumns = width / 8
     var plans: Array!{ColorPlan}
     plans.resize(blockRows * blockColumns * 2)
@@ -426,8 +456,8 @@ func encodeCompactAv1(width, height: u32, pixels: const [..] u8, bottomUp = fals
         for column in blockColumns
         {
             let offset = (row * blockColumns + column) * 2
-            var luma: [64] u8
-            var pairs: [64] u16
+            var luma:        [64] u8
+            var pairs:       [64] u16
             var yMap, uvMap: [64] u8
             walker.readBlock!{true}(cast(u32, column) * 8, cast(u32, row) * 8, luma, pairs)
             let palette = makePalette(luma)
@@ -439,18 +469,20 @@ func encodeCompactAv1(width, height: u32, pixels: const [..] u8, bottomUp = fals
                 yColors[i]  = palette.samples[i]
                 uvColors[i] = (cast(u16, chroma.u.samples[i]) << 8) | chroma.v[i]
             }
+
             budget += makeColorPlan!{false, u8}(&plans[offset], luma, yColors, yMap, palette.count, 5 * RateScale)
             budget += makeColorPlan!{true, u16}(&plans[offset + 1], pairs, uvColors, uvMap, chroma.u.count, 12 * RateScale)
         }
     }
+
     if not budget
     {
         return try encodeAv1!{true, true}(width, height, pixels, bottomUp)
     }
 
-    walker.compactPlans = plans.toSlice()
+    walker.compactPlans  = plans.toSlice()
     walker.compactWeight = selectDistortionWeight(plans.toSlice(), budget)
-    walker.paddedWidth = (width + 7) & ~7_u32
-    walker.paddedHeight = (height + 7) & ~7_u32
+    walker.paddedWidth   = (width + 7) & ~7_u32
+    walker.paddedHeight  = (height + 7) & ~7_u32
     return finishAv1!{true, true, true}(&walker)
 }

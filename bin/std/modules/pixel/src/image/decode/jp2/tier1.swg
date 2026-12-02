@@ -36,7 +36,7 @@ internal const Uniform     = 18_u32
 // Four rows per column, with a surrounding column and stripe on each side.
 // The checked width and area limits keep this padded grid below MaxFlags entries.
 internal const MaxFlags         = 16384
-private const LaneStride       = 0x0001_0001_0001_0001_u64
+private const LaneStride        = 0x0001_0001_0001_0001_u64
 internal const GroupNeighbors   = Neighbors * LaneStride
 internal const GroupSignificant = Significant * LaneStride
 internal const GroupVisited     = Visited * LaneStride
@@ -163,8 +163,8 @@ private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
         {
             let shift = significanceWordShift(cast(u32, row))
             var group = SignificanceColumnMasks{(0x10_u64 | (sign << 10)) << shift,
-                                              cast(u64, Significant) << shift,
-                                              (0x08_u64 | (sign << 9)) << shift}
+                                                cast(u64, Significant) << shift,
+                                                (0x08_u64 | (sign << 9)) << shift}
             if row
             {
                 let above = significanceWordShift(cast(u32, row - 1))
@@ -172,6 +172,7 @@ private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
                 group.middle |= (0x40_u64 | (sign << 11)) << above
                 group.right  |= 0x20_u64 << above
             }
+
             if row < 3
             {
                 let below = significanceWordShift(cast(u32, row + 1))
@@ -179,9 +180,11 @@ private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
                 group.middle |= (0x02_u64 | (sign << 8)) << below
                 group.right  |= 0x01_u64 << below
             }
+
             masks[negative, row] = group
         }
     }
+
     return masks
 }
 
@@ -191,9 +194,10 @@ private const SignificanceMasks = #run buildSignificanceMasks()
 internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, verticalCausal: bool)
 {
     let signBit = cast(u16, negative)
+
     // Merge the neighbors on this stripe using one word per column.
     let columns = cast([*] u64, flag - row)
-    let group = SignificanceMasks[negative, row]
+    let group   = SignificanceMasks[negative, row]
     (columns - 1)[0] |= group.left
     columns[0]       |= group.middle
     columns[1]       |= group.right
@@ -212,7 +216,6 @@ internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, vert
         north[4]       |= 0x20
     }
 }
-
 
 private impl Block
 {

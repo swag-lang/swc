@@ -17,13 +17,18 @@ using Swag, Core, Core.Errors
         0x9E, 0x31, 0xA8, 0x8A, 0x26, 0x12, 0xD6, 0xA0, 0xD3, 0xC6, 0x7D, 0x66,
         0xFC, 0xFE, 0x0F, 0xEC, 0x8B, 0xEF, 0x23, 0x29, 0xB3, 0xD9, 0x58, 0x98,
         0xB0, 0x52, 0xBE, 0x6C, 0x99, 0x4C, 0xAA, 0xEA, 0x74, 0x79, 0xB2, 0x85,
-        0x57, 0x2B, 0xE0, 0xE5, 0xD2, 0x57, 0xF1, 0xFD, 0x9E, 0xFE, 0x90, 0x2F
-    ]
-    var reader = Raw.Reader{bytes: bytes}
-    let root   = expect reader.readExifRoot()
+        0x57, 0x2B, 0xE0, 0xE5, 0xD2, 0x57, 0xF1, 0xFD, 0x9E, 0xFE, 0x90, 0x2F]
+    var reader  = Raw.Reader{bytes: bytes}
+    let root    = expect reader.readExifRoot()
     let profile = expect Raw.readSonyPrivateCalibration(&reader, &root, false)
-    Swag.require(profile.black[0] == 512 and profile.black[1] == 513 and profile.black[2] == 514 and profile.black[3] == 515)
-    Swag.require(profile.gains[0] == 2932 and profile.gains[1] == 1024 and profile.gains[2] == 1024 and profile.gains[3] == 1372)
+    Swag.require(profile.black[0] == 512 and
+                 profile.black[1] == 513 and
+                 profile.black[2] == 514 and
+                 profile.black[3] == 515)
+    Swag.require(profile.gains[0] == 2932 and
+                 profile.gains[1] == 1024 and
+                 profile.gains[2] == 1024 and
+                 profile.gains[3] == 1372)
     Swag.require(profile.white == 15_360)
 
     bytes[68 + 10] ^= 110

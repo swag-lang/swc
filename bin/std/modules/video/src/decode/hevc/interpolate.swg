@@ -234,10 +234,10 @@ impl Decoder
     // rather than twice.
     mtd interPredict(xPb, yPb, nPbW, nPbH: s32, motion: const *PuMotion)
     {
-        let sps      = unwrap .activeSps
-        let usesL0   = (motion.predFlags & 1) != 0
-        let usesL1   = (motion.predFlags & 2) != 0
-        let weighted = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
+        let sps        = unwrap .activeSps
+        let usesL0     = (motion.predFlags & 1) != 0
+        let usesL1     = (motion.predFlags & 2) != 0
+        let weighted   = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
         let components = sps.chromaArrayType ? 3_u32 : 1_u32
         for component in components
         {
@@ -287,10 +287,7 @@ impl Decoder
                     let reference1 = .refList.frames[1, cast(u32, motion.refIdx[1])]
                     if reference0 and reference1
                     {
-                        .averageIntegerPrediction(reference0, reference1, component,
-                                                  x + (mv0X >> motionShiftX), y + (mv0Y >> motionShiftY),
-                                                  x + (mv1X >> motionShiftX), y + (mv1Y >> motionShiftY),
-                                                  x, y, width, height)
+                        .averageIntegerPrediction(reference0, reference1, component, x + (mv0X >> motionShiftX), y + (mv0Y >> motionShiftY), x + (mv1X >> motionShiftX), y + (mv1Y >> motionShiftY), x, y, width, height)
                         continue
                     }
                 }
@@ -309,8 +306,7 @@ impl Decoder
                     let reference = .refList.frames[list, cast(u32, motion.refIdx[list])]
                     if reference
                     {
-                        .copyIntegerPrediction(reference, component,
-                                               x + (mvX >> motionShiftX), y + (mvY >> motionShiftY), x, y, width, height)
+                        .copyIntegerPrediction(reference, component, x + (mvX >> motionShiftX), y + (mvY >> motionShiftY), x, y, width, height)
                         continue
                     }
                 }
@@ -1132,11 +1128,11 @@ impl Decoder
             stride      = frame.strideChroma
         }
 
-        let usesL0 = (motion.predFlags & 1) != 0
-        let usesL1 = (motion.predFlags & 2) != 0
+        let usesL0   = (motion.predFlags & 1) != 0
+        let usesL1   = (motion.predFlags & 2) != 0
         let centered = bitDepth == 12 and component == 0
-        let bias0 = centered and usesL0 and (motion.mv[0, 0] & 3) and (motion.mv[0, 1] & 3) ? LumaPredictionBias12 : 0_s32
-        let bias1 = centered and usesL1 and (motion.mv[1, 0] & 3) and (motion.mv[1, 1] & 3) ? LumaPredictionBias12 : 0_s32
+        let bias0    = centered and usesL0 and (motion.mv[0, 0] & 3) and (motion.mv[0, 1] & 3) ? LumaPredictionBias12 : 0_s32
+        let bias1    = centered and usesL1 and (motion.mv[1, 0] & 3) and (motion.mv[1, 1] & 3) ? LumaPredictionBias12 : 0_s32
 
         let weighted = not identityWeights and
                        header.hasWeights and

@@ -6,8 +6,8 @@
 
 using Swag, Core, Core.Errors
 
-const MaximumTreeNodes = 4096
-const PropertyCount = 32
+const MaximumTreeNodes          = 4096
+const PropertyCount             = 32
 const MinimumLzSymbol: [4] Tier = [{0, 224}, {0, 512}, {0, 4096}, {15, 8}]
 const MinimumLzLength: [4] Tier = [{0, 3}, {0, 4}, {2, 5}, {8, 9}]
 
@@ -39,6 +39,7 @@ func beginEntropy(input: *BitInput, coding: const *EntropyCode)->EntropyState fa
     {
         fail InvalidFormatError{"JPEG XL ANS initialization state is invalid"}
     }
+
     return {state}
 }
 
@@ -64,6 +65,7 @@ func readToken(input: *BitInput, coding: const *EntropyCode, state: *EntropyStat
     {
         state.value = (state.value << 16) | try input.read(16)
     }
+
     return slot >> 24
 }
 
@@ -84,6 +86,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
         {
             fail UnsupportedFormatError{"JPEG XL tree tokens cannot use LZ77 in this profile"}
         }
+
         result.lzSymbol = try input.tier(MinimumLzSymbol)
         result.lzLength = try input.tier(MinimumLzLength)
         result.lzConfig = try readHybrid(input, 8)
@@ -107,8 +110,9 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
             {
                 fail UnsupportedFormatError{"JPEG XL nested entropy context maps are unsupported"}
             }
-            let mtf = try input.read(1) != 0
-            let mapCode = try readEntropy(input, 1, false, false)
+
+            let mtf      = try input.read(1) != 0
+            let mapCode  = try readEntropy(input, 1, false, false)
             var mapState = try beginEntropy(input, &mapCode)
             var alphabet: [256] u8
             if mtf
@@ -118,6 +122,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
                     alphabet[i] = cast(u8, i)
                 }
             }
+
             for c in total
             {
                 let index = try readValue(input, &mapCode, &mapState, 0)
@@ -125,6 +130,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
                 {
                     fail InvalidFormatError{"JPEG XL context map index is invalid"}
                 }
+
                 if mtf
                 {
                     let symbol = alphabet[index]
@@ -132,7 +138,8 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
                     {
                         alphabet[index - i] = alphabet[index - i - 1]
                     }
-                    alphabet[0] = symbol
+
+                    alphabet[0]        = symbol
                     result.contexts[c] = symbol
                 }
                 else
@@ -140,13 +147,14 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
                     result.contexts[c] = index
                 }
             }
+
             try finishEntropy(mapState, &mapCode)
         }
     }
 
     var clusters = 1_u32
     var present: [256] bool
-    var seen: u32
+    var seen:    u32
     for cluster in result.contexts
     {
         clusters = Math.max(clusters, cluster + 1)
@@ -156,6 +164,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
             seen += 1
         }
     }
+
     if seen != clusters
     {
         fail InvalidFormatError{"JPEG XL context map omits a histogram"}
@@ -181,6 +190,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
                 fail InvalidFormatError{"JPEG XL prefix alphabet exceeds its format limit"}
             }
         }
+
         for c in clusters
         {
             result.prefixes[c] = try readPrefix(input, alphabet[c])
@@ -194,6 +204,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
             result.states[c] = try readAnsTable(input, 1_u32 << bits)
         }
     }
+
     return #move result
 }
 
@@ -201,7 +212,7 @@ struct PredictionNode
 {
     property, child, context, predictor: u32
     split, offset: s32
-    multiplier: u32
+    multiplier:    u32
 }
 
 const FusedLiteralBits = 11_u32
@@ -212,14 +223,14 @@ func makeFusedLiterals(coding: const *EntropyCode)->Array!{Array!{u32}}
     result.resize(coding.prefixes.count)
     for &table, cluster in coding.prefixes
     {
-        let config = coding.configs[cluster]
+        let config     = coding.configs[cluster]
         let firstExtra = 1_u32 << config.split
-        let known = config.most + config.least
-        let highMask = (1_u32 << config.most) - 1
-        let lowMask = (1_u32 << config.least) - 1
-        let indexMask = (1_u32 << table.width) - 1
-        let source = table.lookup.storage()
-        let entries = 1_u32 << FusedLiteralBits
+        let known      = config.most + config.least
+        let highMask   = (1_u32 << config.most) - 1
+        let lowMask    = (1_u32 << config.least) - 1
+        let indexMask  = (1_u32 << table.width) - 1
+        let source     = table.lookup.storage()
+        let entries    = 1_u32 << FusedLiteralBits
         result[cluster].reserve(entries)
         result[cluster].count = entries
         let destination = result[cluster].storage()
@@ -227,14 +238,15 @@ func makeFusedLiterals(coding: const *EntropyCode)->Array!{Array!{u32}}
         {
             destination[key] = 0
             let prefix = source[key & indexMask]
-            let token = prefix & 0xFFFF
-            let width = prefix >> 16
+            let token  = prefix & 0xFFFF
+            let width  = prefix >> 16
             if width > FusedLiteralBits or (coding.lzSymbol and token >= coding.lzSymbol)
             {
                 continue
             }
+
             var value = token
-            var bits = width
+            var bits  = width
             if token >= firstExtra
             {
                 let extra = config.split - known + ((token - firstExtra) >> known)
@@ -243,11 +255,13 @@ func makeFusedLiterals(coding: const *EntropyCode)->Array!{Array!{u32}}
                 {
                     continue
                 }
-                let high = (1_u32 << config.most) | ((token >> config.least) & highMask)
-                let low = token & lowMask
+
+                let high   = (1_u32 << config.most) | ((token >> config.least) & highMask)
+                let low    = token & lowMask
                 let suffix = (key >> width) & ((1_u32 << extra) - 1)
                 value = (((high << extra) | suffix) << config.least) | low
             }
+
             if value <= 0x03FF_FFFF
             {
                 // The low bit marks a literal, followed by its consumed bits and unsigned value.
@@ -255,28 +269,30 @@ func makeFusedLiterals(coding: const *EntropyCode)->Array!{Array!{u32}}
             }
         }
     }
+
     return #move result
 }
 
 struct ResidualPlan
 {
-    nodes: Array!{PredictionNode}
-    coding: EntropyCode
-    fused: Array!{Array!{u32}}
+    nodes:             Array!{PredictionNode}
+    coding:            EntropyCode
+    fused:             Array!{Array!{u32}}
     spatial, weighted: bool
-    propertyMask: u64
+    propertyMask:      u64
     simpleGradient = true
     simpleWeighted = true
-    references: u32
+    references:        u32
 }
 
 func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
 {
-    try input.ensure(1, 1)  // Default DC quantization.
+    try input.ensure(1, 1)     // Default DC quantization.
     if not try input.read(1)
     {
         return {}
     }
+
     return try readPredictionPlan(input, large)
 }
 
@@ -285,7 +301,7 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
     let treeCodes = try readEntropy(input, 6, false)
     var treeState = try beginEntropy(input, &treeCodes)
     var result: ResidualPlan
-    var todo = 1_u32
+    var todo      = 1_u32
     var leaves: u32
     while todo
     {
@@ -293,6 +309,7 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
         {
             fail UnsupportedFormatError{"JPEG XL prediction tree exceeds the supported node count"}
         }
+
         todo -= 1
         let property = try readValue(input, &treeCodes, &treeState, 1)
         if property
@@ -301,13 +318,15 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
             {
                 fail UnsupportedFormatError{"JPEG XL prediction tree needs more reference channels"}
             }
+
             result.propertyMask |= 1_u64 << (property - 1)
-            result.spatial = result.spatial or property > 2
-            result.weighted = result.weighted or property == 16
+            result.spatial      = result.spatial or property > 2
+            result.weighted     = result.weighted or property == 16
             if property > 16
             {
                 result.references = Math.max(result.references, (property - 17) / 4 + 1)
             }
+
             let split = unzigzag(try readValue(input, &treeCodes, &treeState, 0))
             let child = cast(u32, result.nodes.count) + todo + 1
             result.nodes.add({property: property, child: child, split: split})
@@ -316,17 +335,19 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
         }
 
         let predictor = try readValue(input, &treeCodes, &treeState, 2)
-        let offset = unzigzag(try readValue(input, &treeCodes, &treeState, 3))
-        let shift = try readValue(input, &treeCodes, &treeState, 4)
-        let extra = try readValue(input, &treeCodes, &treeState, 5)
+        let offset    = unzigzag(try readValue(input, &treeCodes, &treeState, 3))
+        let shift     = try readValue(input, &treeCodes, &treeState, 4)
+        let extra     = try readValue(input, &treeCodes, &treeState, 5)
         if shift >= 31 or extra >= (1_u32 << (31 - shift)) - 1
         {
             fail InvalidFormatError{"JPEG XL prediction multiplier is invalid"}
         }
+
         if predictor >= 14
         {
             fail UnsupportedFormatError{"JPEG XL prediction tree needs an unsupported predictor"}
         }
+
         result.weighted = result.weighted or predictor == 6
         let multiplier = (extra + 1) << shift
         result.simpleGradient = result.simpleGradient and predictor == 5 and not offset and multiplier == 1
@@ -337,10 +358,15 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
 
     try finishEntropy(treeState, &treeCodes)
     result.coding = try readEntropy(input, leaves, true)
-    if large and not result.spatial and not result.weighted and result.coding.prefix and result.coding.prefixes.count <= 8
+    if large and
+       not result.spatial and
+       not result.weighted and
+       result.coding.prefix and
+       result.coding.prefixes.count <= 8
     {
         result.fused = makeFusedLiterals(&result.coding)
     }
+
     return #move result
 }
 
@@ -353,19 +379,20 @@ func predictionFor(plan: const *ResidualPlan, properties: const *[PropertyCount]
         let value = properties[][node.property - 1]
         node = &plan.nodes[node.child + cast(u32, value <= node.split)]
     }
+
     return node
 }
 
-const LzWindow = 1_u32 << 20
+const LzWindow        = 1_u32 << 20
 const NearbyDistances = 120_u32
 
 struct ResidualRun
 {
-    last, left, produced: u32
+    last, left, produced:  u32
     copyIndex, windowMask, distanceWidth: u32
     repeatOnly, copyZeros: bool
-    history: Array!{u32}
-    state: EntropyState
+    history:               Array!{u32}
+    state:                 EntropyState
 }
 
 impl ResidualRun
@@ -376,14 +403,18 @@ impl ResidualRun
         {
             return
         }
+
         .distanceWidth = distanceWidth
         if coding.prefix
         {
             let distance = coding.contexts[coding.contexts.count - 1]
-            let table = &coding.prefixes[distance]
-            let config = coding.configs[distance]
-            .repeatOnly = not table.width and table.lookup[0] == cast(u32, distanceWidth != 0) and (config.split != 0 or not config.most and not config.least)
+            let table    = &coding.prefixes[distance]
+            let config   = coding.configs[distance]
+            .repeatOnly = not table.width and
+                          table.lookup[0] == cast(u32, distanceWidth != 0) and
+                          (config.split != 0 or not config.most and not config.least)
         }
+
         if not .repeatOnly
         {
             let size = 1_u32 << (32 - Math.leadingZeros(Math.min(capacity, LzWindow) - 1))
@@ -400,6 +431,7 @@ impl ResidualRun
         {
             .history.storage()[.produced & .windowMask] = value
         }
+
         .produced += 1
         return value
     }
@@ -412,6 +444,7 @@ impl ResidualRun
         {
             return .emit(.copyZeros ? 0_u32 : .last)
         }
+
         let value = .history.storage()[.copyIndex & .windowMask]
         .copyIndex += 1
         return .emit(value)
@@ -424,17 +457,20 @@ impl ResidualRun
         {
             return .copy()
         }
+
         let cluster = coding.contexts[context]
-        let token = try readToken(input, coding, &.state, cluster)
+        let token   = try readToken(input, coding, &.state, cluster)
         if not coding.lzSymbol or token < coding.lzSymbol
         {
             return .emit(try readInteger(input, token, coding.configs[cluster]))
         }
+
         let count = cast(u64, try readInteger(input, token - coding.lzSymbol, coding.lzConfig)) + coding.lzLength
         if count > capacity - .produced
         {
             fail InvalidFormatError{"JPEG XL modular run exceeds its group"}
         }
+
         var distance = 1_u32
         if not .repeatOnly
         {
@@ -448,8 +484,9 @@ impl ResidualRun
                 distance = Math.min(code, Swag.U32.Max - 1) + 1
             }
         }
+
         let available = Math.min(distance, Math.min(.produced, LzWindow))
-        .left = cast(u32, count)
+        .left      = cast(u32, count)
         .copyZeros = not available
         .copyIndex = .produced - available
         return .copy()
@@ -460,5 +497,4 @@ impl ResidualRun
     {
         return unzigzag(try .readUnsigned(input, coding, context, capacity))
     }
-
 }

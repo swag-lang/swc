@@ -6,8 +6,8 @@ using Swag, Core, Pixel
 #test
 {
     Heif.registerImageDecoder()
-    const Width  = 34
-    const Height = 22
+    const Width       = 34
+    const Height      = 22
     const ChromaWidth = Width / 2
     var luma: [Width * Height] u8
     for y in Height

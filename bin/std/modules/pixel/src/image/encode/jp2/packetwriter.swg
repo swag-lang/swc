@@ -7,8 +7,8 @@ using Swag, Core
 
 internal struct PacketWriter
 {
-    bytes: Array!{u8}
-    value: u8
+    bytes:     Array!{u8}
+    value:     u8
     remaining: u32 = 8
 }
 
@@ -18,12 +18,12 @@ internal impl PacketWriter
     mtd bit(value: bool)
     {
         .remaining -= 1
-        .value |= cast(u8, value) << .remaining
+        .value     |= cast(u8, value) << .remaining
         if not .remaining
         {
             .bytes.add(.value)
             .remaining = .value == 255 ? 7 : 8
-            .value = 0
+            .value     = 0
         }
     }
 
@@ -53,22 +53,26 @@ internal impl PacketWriter
             .bit(false)
             return
         }
+
         if count == 2
         {
             .field(2, 2)
             return
         }
+
         if count <= 5
         {
             .field(12 + count - 3, 4)
             return
         }
+
         if count <= 36
         {
             .field(15, 4)
             .field(count - 6, 5)
             return
         }
+
         .field(511, 9)
         .field(count - 37, 7)
     }
@@ -76,12 +80,13 @@ internal impl PacketWriter
     mtd segmentLength(bytes, passes: u32)
     {
         let necessary = 32 - Math.leadingZeros(bytes)
-        var width = 3 + 31 - Math.leadingZeros(passes)
+        var width     = 3 + 31 - Math.leadingZeros(passes)
         while width < necessary
         {
             .bit(true)
             width += 1
         }
+
         .bit(false)
         .field(bytes, width)
     }
@@ -90,13 +95,13 @@ internal impl PacketWriter
 private struct TagWriteNode
 {
     value: u32 = Swag.U32.Max
-    low: u32
-    sent: bool
+    low:   u32
+    sent:  bool
 }
 
 internal struct WriteTagTree
 {
-    nodes: Array!{TagWriteNode}
+    nodes:  Array!{TagWriteNode}
     offsets, widths: [16] u32
     levels: u32
 }
@@ -112,12 +117,13 @@ internal impl WriteTagTree
         {
             .offsets[.levels] = count
             .widths[.levels]  = width
-            .levels += 1
-            count += width * height
+            .levels           += 1
+            count             += width * height
             if width == 1 and height == 1
             {
                 break
             }
+
             width  = (width + 1) / 2
             height = (height + 1) / 2
         }
@@ -127,12 +133,13 @@ internal impl WriteTagTree
         {
             .nodes[at].value = value
         }
+
         width  = columns
         height = rows
         for level in 1 until .levels
         {
-            let base = .offsets[level - 1]
-            let parent = .offsets[level]
+            let base      = .offsets[level - 1]
+            let parent    = .offsets[level]
             let nextWidth = .widths[level]
             for y in height
             {
@@ -143,6 +150,7 @@ internal impl WriteTagTree
                     node.value = Math.min(node.value, value)
                 }
             }
+
             width  = nextWidth
             height = (height + 1) / 2
         }
@@ -150,8 +158,8 @@ internal impl WriteTagTree
 
     mtd writeBelow(writer: *PacketWriter, leaf, limit: u32)
     {
-        let x = leaf % .widths[0]
-        let y = leaf / .widths[0]
+        let x     = leaf % .widths[0]
+        let y     = leaf / .widths[0]
         var low: u32
         var level = .levels
         while level
@@ -173,6 +181,7 @@ internal impl WriteTagTree
                     low += 1
                 }
             }
+
             node.low = low
         }
     }

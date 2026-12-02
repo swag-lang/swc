@@ -7,9 +7,9 @@
 
 using Swag, Core, Core.Errors
 
-private const Magic: [5] u8 = ['S', 'F', 'W', '9', '4']
-private const StartMarker: [4] u8 = [0xFF, 0xC8, 0xFF, 0xD0]
-private const EndMarker: [2] u8 = [0xFF, 0xC9]
+private const Magic:          [5] u8 = ['S', 'F', 'W', '9', '4']
+private const StartMarker:    [4] u8 = [0xFF, 0xC8, 0xFF, 0xD0]
+private const EndMarker:      [2] u8 = [0xFF, 0xC9]
 private const JfifIdentifier: [7] u8 = ['J', 'F', 'I', 'F', 0, 1, 0]
 
 internal struct Decoder {}
@@ -18,15 +18,25 @@ private func jpegMarker(marker: u8)->u8 fail
 {
     switch marker
     {
-    case 0xD0: return 0xE0 // APP0
-    case 0xCB: return 0xDB // DQT
-    case 0xA0: return 0xC0 // SOF0
-    case 0xA4: return 0xC4 // DHT
-    case 0xCA: return 0xDA // SOS
+    case 0xD0:
+        return 0xE0     // APP0
+
+    case 0xCB:
+        return 0xDB     // DQT
+
+    case 0xA0:
+        return 0xC0     // SOF0
+
+    case 0xA4:
+        return 0xC4     // DHT
+
+    case 0xCA:
+        return 0xDA     // SOS
+
     default:
         if marker == 0xDD or marker == 0xFE or (marker >= 0xE1 and marker <= 0xEF)
         {
-            return marker // DRI, COM and additional application markers are unchanged.
+            return marker     // DRI, COM and additional application markers are unchanged.
         }
 
         fail UnsupportedFormatError{"unsupported marker in SFW JPEG header"}
@@ -64,7 +74,9 @@ private func indexedJpeg(buffer: const [..] u8)->const [..] u8? fail
 
         let offset = cast(u64, readU32(entry + 4))
         let length = cast(u64, readU32(entry + 8))
-        if offset < headerEnd or length < 2 * BlockEdge + StartMarker.count + EndMarker.count or offset + length > buffer.count
+        if offset < headerEnd or
+           length < 2 * BlockEdge + StartMarker.count + EndMarker.count or
+           offset + length > buffer.count
         {
             fail InvalidFormatError{"invalid SFW main image block"}
         }
@@ -179,9 +191,9 @@ private func flipRows(image: *Image)
     let stride = cast(u64, image.rowStride)
     var row: Array!{u8}
     row.resize(stride)
-    let tmp = row.storage()
+    let tmp   = row.storage()
     var first = image.pixels.storage()
-    var last = first + cast(u64, image.height - 1) * stride
+    var last  = first + cast(u64, image.height - 1) * stride
     for rows
     {
         Memory.copy(tmp, first, stride)
@@ -200,7 +212,7 @@ internal impl IImageDecoder for Decoder
     {
         // Abbreviated SFW scans use the JPEG decoder's standard Huffman tables. If the file
         // supplies tables, the restored DHT segments take their normal precedence.
-        let jpeg = try restoreJpeg(buffer, options.decodePixels)
+        let jpeg  = try restoreJpeg(buffer, options.decodePixels)
         var image = try Image.decode("frame.jpg", jpeg.toSlice(), options)
         if options.decodePixels
         {

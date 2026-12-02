@@ -103,6 +103,7 @@ private func(const Spaced: bool) decodeAsciiHexPacked(data: const [..] u8)->Arra
                 {
                     storeLow8(result.emplaceAddress(8), packUnsigned(bytes, bytes))
                 }
+
                 pos += 16
                 continue
             }
@@ -456,29 +457,29 @@ internal func decodeLzw(data: const [..] u8, earlyChange = true)->Array!{u8} fai
     var result:     #returntype
     var dictionary: LzwDictionary
 
-    let advance    = earlyChange ? 1_u32 : 0_u32
-    var next       = LzwFirstCode
-    var codeBits   = 9_u32
-    var codeMask   = 511_u32
-    var previous   = Swag.U64.Max
+    let advance   = earlyChange ? 1_u32 : 0_u32
+    var next      = LzwFirstCode
+    var codeBits  = 9_u32
+    var codeMask  = 511_u32
+    var previous  = Swag.U64.Max
     var priorLength: u32
-    var bitBuffer  = 0_u32
-    var bitCount   = 0_u32
-    var pos        = 0_u64
+    var bitBuffer = 0_u32
+    var bitCount  = 0_u32
+    var pos       = 0_u64
 
     for
     {
         if bitCount < codeBits and pos + 2 <= data.count
         {
             bitBuffer = bitBuffer << 16 | cast(u32, data[pos]) << 8 | data[pos + 1]
-            bitCount += 16
-            pos      += 2
+            bitCount  += 16
+            pos       += 2
         }
         else if bitCount < codeBits and pos < data.count
         {
             bitBuffer = bitBuffer << 8 | data[pos]
-            bitCount += 8
-            pos      += 1
+            bitCount  += 8
+            pos       += 1
         }
 
         // A stream that stops mid-code is padding.
@@ -503,7 +504,7 @@ internal func decodeLzw(data: const [..] u8, earlyChange = true)->Array!{u8} fai
             continue
         }
 
-        let start = result.count
+        let start  = result.count
         var length = 1_u32
         if code < LzwClearCode
         {
@@ -546,7 +547,7 @@ internal func decodeLzw(data: const [..] u8, earlyChange = true)->Array!{u8} fai
             if next + advance == codeMask + 1 and codeBits < 12
             {
                 codeBits += 1
-                codeMask  = (codeMask << 1) | 1
+                codeMask = (codeMask << 1) | 1
             }
         }
 

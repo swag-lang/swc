@@ -63,7 +63,7 @@ private func strokedPath(y: f32)->LinePathList
 
     let encoded = expect document.encode()
     let decoded = expect Document.decode(encoded.toSlice())
-    let items = decoded.pages[0].items.toSlice()
+    let items   = decoded.pages[0].items.toSlice()
     Swag.require(items.count == 6 and items[1].kind == .Text and items[2].kind == .Image)
     for index in [0_u64, 3, 4, 5]
     {
@@ -157,20 +157,20 @@ private func strokedPath(y: f32)->LinePathList
 // A saved path keeps even-odd fill, including the closing edge of a stroked `b*` path.
 #test
 {
-    let content = """
+    let content  = """
         1 0 0 rg 0 0 0 RG 2 w
         10 20 40 40 re 20 30 20 20 re f*
         70 20 40 40 re 80 30 20 20 re B*
         130 20 40 40 re 140 30 m 160 30 l 160 50 l 140 50 l b*
         """
-    let source = singlePagePdf("", cast(const [..] u8, content), "")
+    let source   = singlePagePdf("", cast(const [..] u8, content), "")
     let document = expect Document.decode(source.toSlice())
-    var page = document.pages[0]
-    let image = expect page.render()
+    var page     = document.pages[0]
+    let image    = expect page.render()
 
-    let saved = expect document.encode()
+    let saved    = expect document.encode()
     let reopened = expect Document.decode(saved.toSlice())
-    var decoded = reopened.pages[0]
+    var decoded  = reopened.pages[0]
     Swag.require(decoded.items.count == 3)
     for item in decoded.items
     {
@@ -193,7 +193,7 @@ private func strokedPath(y: f32)->LinePathList
 #test
 {
     const Scale = 4
-    let content = """
+    let content  = """
         1 J 6 w [4 8] 5 d 10 115 m 40 115 l S
         2 J 6 w [7 5] -4 d 10 85 m 47 85 l S
         """

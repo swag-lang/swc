@@ -249,7 +249,9 @@ private impl Writer
 
             .streamObject(encoding, custom.encoding.toSlice(), dictionary.toString())
             var declaration = Format.toString("<< /Type /Font /Subtype /Type0 /BaseFont % /Encoding % 0 R /DescendantFonts [% 0 R]",
-                                              encodedName, encoding, descendant)
+                                              encodedName,
+                                              encoding,
+                                              descendant)
             if unicode
             {
                 declaration.appendFormat(" /ToUnicode % 0 R", unicode)
@@ -346,6 +348,7 @@ private impl Writer
             let packedCmap = #move try .zlib.compress(cast(const [..] u8, cmap))
             .streamObject(unicode, packedCmap.toSlice(), "/Filter /FlateDecode")
         }
+
         return composite
     }
 }

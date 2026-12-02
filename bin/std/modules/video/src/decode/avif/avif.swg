@@ -5,13 +5,13 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-private const DecoderFormat = ImageFormat{"AVIF - AV1 Image File Format", ".avif"}
-private const AvifBrand = Heif.boxType("avif")
-private const SequenceBrand = Heif.boxType("avis")
+private const DecoderFormat     = ImageFormat{"AVIF - AV1 Image File Format", ".avif"}
+private const AvifBrand         = Heif.boxType("avif")
+private const SequenceBrand     = Heif.boxType("avis")
 private const SequenceSyncBrand = Heif.boxType("avio")
-private const VideoBox = Heif.boxType("moov")
-private const Av1Item = Heif.boxType("av01")
-private const Av1Config = Heif.boxType("av1C")
+private const VideoBox          = Heif.boxType("moov")
+private const Av1Item           = Heif.boxType("av01")
+private const Av1Config         = Heif.boxType("av1C")
 
 // Registers the native `.avif` palette still decoder with [[Pixel.Image]].
 //
@@ -38,6 +38,7 @@ internal impl IImageDecoder for Decoder
         {
             fail UnsupportedFormatError{"AVIF exceeds the encoded byte limit"}
         }
+
         try checkStillBrand(bytes)
         let container = try Heif.openContainer(bytes)
         let item      = try container.requireItem(container.primary)
@@ -101,6 +102,7 @@ internal impl IImageDecoder for Decoder
         {
             try decodeTile(packet, pixels, bottomUp: true)
         }
+
         return #move result
     }
 }
@@ -116,12 +118,14 @@ private func checkStillBrand(bytes: const [..] u8) fail
         {
             fail UnsupportedFormatError{"AVIF image sequences are outside the palette still profile"}
         }
+
         if box.kind == Heif.FileTypeId
         {
             if seen
             {
                 fail InvalidFormatError{"AVIF contains multiple file type boxes"}
             }
+
             seen = true
             var brands = ByteStream.openRead(bytes[box.data until box.end])
             let major  = try brands.readBigEndian!{u32}()
@@ -129,6 +133,7 @@ private func checkStillBrand(bytes: const [..] u8) fail
             {
                 fail UnsupportedFormatError{"AVIF image sequences are outside the palette still profile"}
             }
+
             discard try brands.readBigEndian!{u32}()
             still = major == AvifBrand
             while brands.remainingBytes().count
@@ -138,11 +143,14 @@ private func checkStillBrand(bytes: const [..] u8) fail
                 {
                     fail UnsupportedFormatError{"AVIF image sequences are outside the palette still profile"}
                 }
+
                 still = still or brand == AvifBrand
             }
         }
+
         try source.seek(box.end)
     }
+
     if not still
     {
         fail UnsupportedFormatError{"file has no AVIF still image brand"}
@@ -160,6 +168,7 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
         {
             continue
         }
+
         if index > container.properties.count
         {
             fail InvalidFormatError{"AVIF refers to a missing image property"}
@@ -170,37 +179,47 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
         switch property.kind
         {
         case Heif.ExtentsId:
-            if haveExtents or (try source.readBigEndian!{u32}()) or
+            if haveExtents or
+               (try source.readBigEndian!{u32}()) or
                (try source.readBigEndian!{u32}()) != sequence.width or
-               (try source.readBigEndian!{u32}()) != sequence.height or source.remainingBytes().count
+               (try source.readBigEndian!{u32}()) != sequence.height or
+               source.remainingBytes().count
             {
                 fail InvalidFormatError{"AVIF spatial extents do not match the AV1 picture"}
             }
+
             haveExtents = true
 
         case Av1Config:
             let profile         = sequence.color ? 0x20_u8 : sequence.depth == 12 ? 0x40_u8 : 0_u8
             let profileAndLevel = profile | sequence.level
             let samplingFlags   = sequence.color ? 0x00_u8 : sequence.depth == 12 ? 0x7C_u8 : sequence.depth == 10 ? 0x5C_u8 : 0x1C_u8
-            if haveConfig or (try source.readNative!{u8}()) != 0x81 or
+            if haveConfig or
+               (try source.readNative!{u8}()) != 0x81 or
                (try source.readNative!{u8}()) != profileAndLevel or
-               (try source.readNative!{u8}()) != samplingFlags or (try source.readNative!{u8}())
+               (try source.readNative!{u8}()) != samplingFlags or
+               (try source.readNative!{u8}())
             {
                 fail InvalidFormatError{"AVIF configuration does not match the AV1 sequence"}
             }
+
             if source.remainingBytes().count
             {
                 fail UnsupportedFormatError{"AVIF palette decoding requires empty AV1 configuration OBU data"}
             }
+
             haveConfig = true
 
         case Heif.PixelInfoId:
             let channels = sequence.color ? 3_u8 : 1_u8
-            if havePrecision or (try source.readBigEndian!{u32}()) or
-               (try source.readNative!{u8}()) != channels or source.remainingBytes().count != channels
+            if havePrecision or
+               (try source.readBigEndian!{u32}()) or
+               (try source.readNative!{u8}()) != channels or
+               source.remainingBytes().count != channels
             {
                 fail InvalidFormatError{"AVIF pixel information does not match the AV1 image channels"}
             }
+
             for channels
             {
                 if (try source.readNative!{u8}()) != sequence.depth
@@ -208,6 +227,7 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
                     fail InvalidFormatError{"AVIF pixel information does not match the AV1 bit depth"}
                 }
             }
+
             havePrecision = true
 
         case Heif.ColorId:
@@ -215,6 +235,7 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
             {
                 fail InvalidFormatError{"AVIF contains multiple color properties"}
             }
+
             try checkColorProperty(&source, sequence.color)
             haveColor = true
 
@@ -228,6 +249,7 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
             }
         }
     }
+
     if not haveExtents or not haveConfig
     {
         fail InvalidFormatError{"AVIF image is missing spatial extents or AV1 configuration"}
@@ -240,16 +262,20 @@ private func checkColorProperty(source: *ByteStream, color: bool) fail
     {
         fail UnsupportedFormatError{"AVIF palette decoding supports only SDR CICP color properties"}
     }
-    let primaries = try source.readBigEndian!{u16}()
-    let transfer  = try source.readBigEndian!{u16}()
-    let matrix    = try source.readBigEndian!{u16}()
-    let range     = try source.readNative!{u8}()
+
+    let primaries       = try source.readBigEndian!{u16}()
+    let transfer        = try source.readBigEndian!{u16}()
+    let matrix          = try source.readBigEndian!{u16}()
+    let range           = try source.readNative!{u8}()
     let supportedMatrix = color ? matrix == 0 : (matrix == 1 or matrix == 2)
-    if (primaries != 1 and primaries != 2) or (transfer != 13 and transfer != 2) or
-       not supportedMatrix or range != 0x80
+    if (primaries != 1 and primaries != 2) or
+       (transfer != 13 and transfer != 2) or
+       not supportedMatrix or
+       range != 0x80
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires matching full-range SDR color properties"}
     }
+
     if source.remainingBytes().count
     {
         fail InvalidFormatError{"invalid AVIF color property length"}

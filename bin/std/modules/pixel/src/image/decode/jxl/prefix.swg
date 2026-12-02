@@ -6,13 +6,13 @@
 
 using Swag, Core, Core.Errors
 
-const MaximumPrefixBits = 15
+const MaximumPrefixBits    = 15
 const LengthOrder: [18] u8 = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
 struct PrefixTable
 {
     lookup: Array!{u32}
-    width: u32
+    width:  u32
 }
 
 impl PrefixTable
@@ -20,7 +20,7 @@ impl PrefixTable
     #[Swag.Inline]
     internal mtd const read(input: *BitInput)->u32 fail
     {
-        let at = input.peek(.width)
+        let at   = input.peek(.width)
         let word = .lookup.storage()[at]
         try input.skip(word >> 16)
         return word & 0xFFFF
@@ -37,20 +37,22 @@ func constantPrefix(symbol: u32)->PrefixTable
 func makePrefix(lengths: const [..] u8)->PrefixTable fail
 {
     var counts: [MaximumPrefixBits + 1] u32
-    var width: u32
-    var count: u32
-    var only: u32
+    var width:  u32
+    var count:  u32
+    var only:   u32
     for length, symbol in lengths where length
     {
         if length > MaximumPrefixBits
         {
             fail InvalidFormatError{"JPEG XL prefix code length exceeds fifteen bits"}
         }
+
         counts[length] += 1
         width = Math.max(width, length)
         count += 1
-        only = cast(u32, symbol)
+        only  = cast(u32, symbol)
     }
+
     if count == 1
     {
         return constantPrefix(only)
@@ -65,8 +67,10 @@ func makePrefix(lengths: const [..] u8)->PrefixTable fail
         {
             fail InvalidFormatError{"JPEG XL prefix tree is oversubscribed"}
         }
+
         next[level] = code
     }
+
     let entries = 1_u32 << width
     if not width or code + counts[width] != entries
     {
@@ -80,20 +84,22 @@ func makePrefix(lengths: const [..] u8)->PrefixTable fail
     for length, symbol in lengths where length
     {
         let first = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)
-        let item = (cast(u32, length) << 16) | cast(u32, symbol)
+        let item  = (cast(u32, length) << 16) | cast(u32, symbol)
         for repeats in 1_u32 << (width - length)
         {
             table[first + (repeats << length)] = item
         }
+
         next[length] += 1
     }
+
     return #move result
 }
 
 func readSimplePrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
 {
     let count = 1 + try input.read(2)
-    let bits = 32 - Math.leadingZeros(alphabet - 1)
+    let bits  = 32 - Math.leadingZeros(alphabet - 1)
     var symbols: [4] u32
     for i in count
     {
@@ -102,12 +108,15 @@ func readSimplePrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
         {
             fail InvalidFormatError{"JPEG XL simple prefix symbol exceeds its alphabet"}
         }
+
         for j in i where symbols[j] == symbol
         {
             fail InvalidFormatError{"JPEG XL simple prefix symbol is duplicated"}
         }
+
         symbols[i] = symbol
     }
+
     if count == 1
     {
         return constantPrefix(symbols[0])
@@ -129,6 +138,7 @@ func readSimplePrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
             lengths[symbols[i]] = count == 2 or (count == 3 and not i) ? 1 : 2
         }
     }
+
     return try makePrefix(lengths.toSlice())
 }
 
@@ -152,6 +162,7 @@ func readCodeLengthAlphabet(input: *BitInput, skip: u32)->PrefixTable fail
             {
                 fail InvalidFormatError{"JPEG XL code-length tree is oversubscribed"}
             }
+
             space -= weight
             if not space
             {
@@ -159,6 +170,7 @@ func readCodeLengthAlphabet(input: *BitInput, skip: u32)->PrefixTable fail
             }
         }
     }
+
     return try makePrefix(lengths)
 }
 
@@ -169,13 +181,13 @@ func readComplexPrefix(input: *BitInput, alphabet, skip: u32)->PrefixTable fail
     lengths.resize(alphabet)
     var remaining = 1_u32 << MaximumPrefixBits
     var index, repeat: u32
-    var previous = 8_u32
-    var repeated: u32
+    var previous  = 8_u32
+    var repeated:      u32
     while index < alphabet and remaining
     {
-        let code = try codes.read(input)
+        let code   = try codes.read(input)
         var length = code
-        var count = 1_u32
+        var count  = 1_u32
         if code < 16
         {
             repeat = 0
@@ -191,20 +203,24 @@ func readComplexPrefix(input: *BitInput, alphabet, skip: u32)->PrefixTable fail
             if length != repeated
             {
                 repeated = length
-                repeat = 0
+                repeat   = 0
             }
+
             let old = repeat
             if repeat
             {
                 repeat = (repeat - 2) << bits
             }
+
             repeat += 3 + try input.read(bits)
-            count = repeat - old
+            count  = repeat - old
         }
+
         if count > alphabet - index
         {
             fail InvalidFormatError{"JPEG XL repeated code lengths exceed their alphabet"}
         }
+
         if length
         {
             let weight = count << (MaximumPrefixBits - length)
@@ -212,18 +228,23 @@ func readComplexPrefix(input: *BitInput, alphabet, skip: u32)->PrefixTable fail
             {
                 fail InvalidFormatError{"JPEG XL code lengths are oversubscribed"}
             }
+
             remaining -= weight
         }
+
         for step in count
         {
             lengths[index + step] = cast(u8, length)
         }
+
         index += count
     }
+
     if remaining
     {
         fail InvalidFormatError{"JPEG XL code lengths leave an incomplete prefix tree"}
     }
+
     return try makePrefix(lengths.toSlice())
 }
 
@@ -233,6 +254,7 @@ func readPrefix(input: *BitInput, alphabet: u32)->PrefixTable fail
     {
         return constantPrefix(0)
     }
+
     let skip = try input.read(2)
     return skip == 1 ? try readSimplePrefix(input, alphabet) : try readComplexPrefix(input, alphabet, skip)
 }
@@ -249,20 +271,24 @@ func readHybrid(input: *BitInput, range: u32)->Hybrid fail
     {
         fail InvalidFormatError{"JPEG XL hybrid integer split is outside its alphabet"}
     }
+
     if split == range
     {
         return {split, 0, 0}
     }
+
     let most = try input.read(32 - Math.leadingZeros(split))
     if most > split
     {
         fail InvalidFormatError{"JPEG XL hybrid integer high bits exceed its split"}
     }
+
     let least = try input.read(32 - Math.leadingZeros(split - most))
     if least > split - most
     {
         fail InvalidFormatError{"JPEG XL hybrid integer low bits exceed its split"}
     }
+
     return {split, most, least}
 }
 
@@ -274,14 +300,16 @@ func readInteger(input: *BitInput, token: u32, config: Hybrid)->u32 fail
     {
         return token
     }
+
     let known = config.most + config.least
     let extra = config.split - known + ((token - boundary) >> known)
     if extra + known >= 32
     {
         fail InvalidFormatError{"JPEG XL hybrid integer exceeds thirty-two bits"}
     }
-    let high = (1_u32 << config.most) | ((token >> config.least) & ((1_u32 << config.most) - 1))
-    let low = token & ((1_u32 << config.least) - 1)
+
+    let high   = (1_u32 << config.most) | ((token >> config.least) & ((1_u32 << config.most) - 1))
+    let low    = token & ((1_u32 << config.least) - 1)
     let suffix = try input.read(extra)
     return (((high << extra) | suffix) << config.least) | low
 }

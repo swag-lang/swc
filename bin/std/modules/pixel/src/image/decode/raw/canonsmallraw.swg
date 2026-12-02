@@ -33,8 +33,8 @@ private func canon40DSmallRgb(luma: u16, chroma: CanonSmallChroma, gains: [3] s3
 
 // D65 XYZ-to-camera calibration for EOS 40D sRAW, stored by columns.
 private const Canon40DSmallD65 = Math.Matrix3x3{m: [[0.6071, -0.7653, -0.2025],
-                                                   [-0.0747, 1.5365, 0.2553],
-                                                   [-0.0856, 0.2441, 0.7315]]}
+                                                    [-0.0747, 1.5365, 0.2553],
+                                                    [-0.0856, 0.2441, 0.7315]]}
 
 private struct CanonSmallLayout
 {
@@ -62,6 +62,7 @@ private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->
     {
         fail UnsupportedFormatError{"Canon sRAW is missing a calibrated preview profile"}
     }
+
     let sensor = try inspectCanonSensor(reader, root)
     var slices = sensor.slices
     if slices.width != 1944 or slices.height != 1296
@@ -74,6 +75,7 @@ private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->
     {
         fail InvalidFormatError{"Canon sRAW slice table has an odd sample count"}
     }
+
     slices.fullWidth /= 2
     slices.lastWidth /= 2
 
@@ -94,6 +96,7 @@ private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->
     {
         fail InvalidFormatError{"Canon sRAW color gains are out of range"}
     }
+
     let gain = [cast(s32, redGain * highest / 1024),
                 cast(s32, greenGain * highest / 1024),
                 cast(s32, blueGain * highest / 1024)]
@@ -104,41 +107,43 @@ private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->
     {
         fail InvalidFormatError{"Canon sRAW needs positive as-shot gains"}
     }
+
     let neutral = Math.Vector3{cast(f32, green) / cast(f32, red), 1.0, cast(f32, green) / cast(f32, blue)}
     if Math.min(neutral.x, neutral.z) < 0.001 or Math.max(neutral.x, neutral.z) > 4.0
     {
         fail InvalidFormatError{"Canon sRAW white balance is out of range"}
     }
+
     let xyz = try adaptDngColorMatrixToD50(Canon40DSmallD65, neutral)
     return {data: sensor.data, slices, gain, toSrgb: cameraXyzToSrgb(xyz, 1.0), orientation: sensor.orientation}
 }
 
-private func renderCanonSmallPreview(result: *Image, layout: const *CanonSmallLayout, source: const [*] u16,
-                                     step: u32) fail
+private func renderCanonSmallPreview(result: *Image, layout: const *CanonSmallLayout, source: const [*] u16, step: u32) fail
 {
     using Math.Simd
 
     let width  = layout.slices.width
     let height = layout.slices.height
-    let rows = cast(u32, result.height)
-    let cols = cast(u32, result.width)
+    let rows   = cast(u32, result.height)
+    let cols   = cast(u32, result.width)
     for row in rows
     {
         try Jpg.checkDecodeCancellation()
-        let offsetY = row * step
-        let y = offsetY + Math.min(step, height - offsetY) / 2
+        let offsetY   = row * step
+        let y         = offsetY + Math.min(step, height - offsetY) / 2
         let sourceRow = source + cast(u64, y) * width * 2
         let targetRow = result.pixels.storage() + cast(u64, rows - 1 - row) * cast(u64, result.rowStride)
         for col in cols
         {
             let offsetX = col * step
-            let x = offsetX + Math.min(step, width - offsetX) / 2
-            let pair = sourceRow + (x & 0xFFFF_FFFE_u32) * 2
-            var chroma = readCanonSmallChroma(pair)
+            let x       = offsetX + Math.min(step, width - offsetX) / 2
+            let pair    = sourceRow + (x & 0xFFFF_FFFE_u32) * 2
+            var chroma  = readCanonSmallChroma(pair)
             if x & 1 and x + 1 < width
             {
                 chroma = interpolateCanonSmallChroma(chroma, readCanonSmallChroma(pair + 4))
             }
+
             let rgb = canon40DSmallRgb(pair[x & 1], chroma, layout.gain)
             const InverseWhite = 1.0_f32 / 16383.0
             let linear = layout.toSrgb.transformVector({Math.min(cast(f32, rgb[0]) * InverseWhite, 1.0),
@@ -153,15 +158,15 @@ private func renderCanonSmallPreview(result: *Image, layout: const *CanonSmallLa
 internal func developCanonSmallPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32)->Preview fail
 {
     var reader = Reader{bytes: bytes}
-    let root = try readCanonSensorRoot(&reader)
+    let root   = try readCanonSensorRoot(&reader)
     let layout = try inspectCanonSmallPreview(&reader, &root)
-    let data = layout.data
-    let jpeg = bytes[data.offset until data.offset + data.length]
+    let data   = layout.data
+    let jpeg   = bytes[data.offset until data.offset + data.length]
     let width  = layout.slices.width
     let height = layout.slices.height
-    let step = rasterSide ? Math.max(Math.max(width, height) / rasterSide, 1_u32) : 1_u32
-    let cols = cast(s32, (width + step - 1) / step)
-    let rows = cast(s32, (height + step - 1) / step)
+    let step   = rasterSide ? Math.max(Math.max(width, height) / rasterSide, 1_u32) : 1_u32
+    let cols   = cast(s32, (width + step - 1) / step)
+    let rows   = cast(s32, (height + step - 1) / step)
     try options.checkImage(cols, rows, .RGB8)
     var result = Preview{orientation: layout.orientation, encodedBytes: data.length, format: .Developed}
     result.image.init(cols, rows, .RGB8)
@@ -171,12 +176,13 @@ internal func developCanonSmallPreview(bytes: const [..] u8, options: DecodeOpti
         return #move result
     }
 
-    let count = cast(u64, width) * height
+    let count       = cast(u64, width) * height
     let sampleBytes = count * 4
     if options.maxDecodedBytes and sampleBytes + result.image.byteCount > options.maxDecodedBytes
     {
         fail UnsupportedFormatError{"Canon sRAW samples exceed the decoded byte limit"}
     }
+
     var samples: Array!{u16}
     samples.reserve(count * 2)
     try decodeCanonSmallLossless(jpeg, &layout.slices, samples.storage())

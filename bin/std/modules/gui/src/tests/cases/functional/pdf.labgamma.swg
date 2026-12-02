@@ -30,8 +30,8 @@ using Core, Pixel, Pdf
 // Decode transforms the color triplet, while an image key still sees the raw eight-bit samples.
 #test
 {
-    const Width  = 17
-    const Height = 19
+    const Width         = 17
+    const Height        = 19
     const Low:  [3] f32 = [3.75, 80.25, -96.75]
     const High: [3] f32 = [94.25, -87.5, 91.25]
     var samples: [Width * Height * 3] u8
@@ -40,7 +40,7 @@ using Core, Pixel, Pdf
         samples[i] = cast(u8, (i * 73 + i / 37) & 255)
     }
 
-    const Dict = "/Type /XObject /Subtype /Image /Width 17 /Height 19 /ColorSpace [/Lab << /WhitePoint [0.9642 1 0.8249] >>] /BitsPerComponent 8 /Decode [3.75 94.25 80.25 -87.5 -96.75 91.25] /Mask [0 127 0 255 0 255]"
+    const Dict    = "/Type /XObject /Subtype /Image /Width 17 /Height 19 /ColorSpace [/Lab << /WhitePoint [0.9642 1 0.8249] >>] /BitsPerComponent 8 /Decode [3.75 94.25 80.25 -87.5 -96.75 91.25] /Mask [0 127 0 255 0 255]"
     const Content = "q 17 0 0 19 0 0 cm /Im0 Do Q"
     var objects: Array!{u8}
     addStreamObject(&objects, 5, Dict, samples)
@@ -57,7 +57,7 @@ using Core, Pixel, Pdf
         }
 
         labToRgb(normalized[0], normalized[1], normalized[2], expected)
-        let alpha = samples[i * 3] <= 127 ? 0_u8 : 255_u8
+        let alpha  = samples[i * 3] <= 127 ? 0_u8 : 255_u8
         let actual = image.pixelColor(cast(s32, i % Width), cast(s32, i / Width))
         Swag.require(actual == Color.fromArgb(alpha, expected[0], expected[1], expected[2]))
     }

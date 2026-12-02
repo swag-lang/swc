@@ -7,11 +7,11 @@ public struct OutlineEntry
 {
     public
     {
-        title:     String                 // Owned bookmark title.
-        level:     u32 = 1                // Hierarchy depth, starting at one.
-        pageIndex: u64 = Swag.U64.Max     // Zero-based destination page. Max denotes a group or an unresolved destination.
-        position:  Math.Point             // Destination in displayed page points, from its top-left corner.
-        expanded:  bool = true            // Whether descendants of this entry are initially shown.
+        title:     String                  // Owned bookmark title.
+        level:     u32  = 1                // Hierarchy depth, starting at one.
+        pageIndex: u64  = Swag.U64.Max     // Zero-based destination page. Max denotes a group or an unresolved destination.
+        position:  Math.Point              // Destination in displayed page points, from its top-left corner.
+        expanded:  bool = true             // Whether descendants of this entry are initially shown.
     }
 }
 

@@ -292,8 +292,8 @@ const InterReference: [8] [3] u32 = [
         [0x1E8AFF50, 0xDB4F851E, 0xE6F3C86A], [0x4DAAF9D6, 0x34F00281, 0x988995E4],
         [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
     const Times = [0.0, 0.04, 0.12, 0.16, 0.20, 0.24, 0.32, 0.36]
-    let path  = videoFixturePath("vp8-hidden.webm")
-    let bytes = expect File.readAllBytes(path)
+    let path   = videoFixturePath("vp8-hidden.webm")
+    let bytes  = expect File.readAllBytes(path)
     var memory = expect Reader.openMemory("hidden.webm", bytes.toSlice(), pictureOnly: true)
     Swag.require(memory.frameCount() == Crcs.count)
     Swag.require(Math.isEqualEpsilon(memory.durationInSeconds(), 0.4, 0.000001))
@@ -334,8 +334,8 @@ const InterReference: [8] [3] u32 = [
         [0xBC96FB0A, 0xDA6821D1, 0x5D8A376C], [0x4DAAF9D6, 0x34F00281, 0x988995E4],
         [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
     const Times = [0.0, 0.08, 0.12, 0.20, 0.28, 0.32]
-    let path  = videoFixturePath("vp8-hidden-keys.webm")
-    let bytes = expect File.readAllBytes(path)
+    let path   = videoFixturePath("vp8-hidden-keys.webm")
+    let bytes  = expect File.readAllBytes(path)
     var memory = expect Reader.openMemory("hidden-keys.webm", bytes.toSlice(), pictureOnly: true)
     Swag.require(memory.frameCount() == Crcs.count)
     Swag.require(memory.syncFrameAt(0) == 0 and memory.syncFrameAt(1) == 3)
@@ -346,8 +346,8 @@ const InterReference: [8] [3] u32 = [
         checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
     }
 
-    var reader = expect Reader.open(path)
-    let first = expect reader.decodeKeyPicture(0.0)
+    var reader         = expect Reader.open(path)
+    let first          = expect reader.decodeKeyPicture(0.0)
     let firstDisplayed = expect reader.decodeFrame(0)
     Swag.require(Slice.equals(first.pixels.toSlice(), firstDisplayed.pixels.toSlice()))
     for rank in [5_u64, 0, 3, 1, 4, 2]
@@ -363,16 +363,16 @@ const InterReference: [8] [3] u32 = [
     checkPicture(&reader, &picture, 1, Crcs[1], Times[1])
 
     var previewer = expect Reader.open(path, pictureOnly: true)
-    let fresh = expect previewer.decodeKeyPicture(0.18)
+    let fresh     = expect previewer.decodeKeyPicture(0.18)
     Swag.require(Slice.equals(fresh.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
     checkPicture(&previewer, &picture, 0, Crcs[0], Times[0])
 
     var source = expect ByteSource.openFile(path.toString())
-    var decoder: Matroska.Decoder
+    var decoder:  Matroska.Decoder
     let pictures: IPictureOnlyDecoder = &decoder
-    let video: IDecoder = &decoder
-    let key: IKeyPictureDecoder = &decoder
-    let planes: IPlanarDecoder = &decoder
+    let video:    IDecoder            = &decoder
+    let key:      IKeyPictureDecoder  = &decoder
+    let planes:   IPlanarDecoder      = &decoder
     pictures.skipOtherTracks()
     discard expect video.open(&source)
     Swag.require(expect key.seekKeyPicture(&source, 0.18))
@@ -396,12 +396,11 @@ const InterReference: [8] [3] u32 = [
     Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
 }
 
-
 // Retrying a preview after the index completed with zero displayed pictures reports a format error.
 #test
 {
     let fixture = videoFixturePath("vp8-hidden-keys.webm")
-    var reader = expect Reader.open(fixture, pictureOnly: true)
+    var reader  = expect Reader.open(fixture, pictureOnly: true)
     discard expect reader.decodeKeyPicture(0.18)
     reader.close()
 

@@ -133,6 +133,6 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     data[11] = 1
     requireXwdFailure(data.toSlice())
     data[11] = 2
-    data[3] = 99
+    data[3]  = 99
     requireXwdFailure(data.toSlice())
 }

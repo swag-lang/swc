@@ -59,7 +59,7 @@ func(Selector: u8) verify(actual: ProductLanes, left, right, carry: [4] u64)
         return
     }
 
-    var left: [4] u64 = [0x8000_0000_0000_0001, 0x3128_FB65_91D1_530C, 0xDD41_FAAE_7653_1017, 0xAAC2_FEDC_4D1B_942E]
+    var left:  [4] u64 = [0x8000_0000_0000_0001, 0x3128_FB65_91D1_530C, 0xDD41_FAAE_7653_1017, 0xAAC2_FEDC_4D1B_942E]
     var right: [4] u64 = [0x2001_412D_2241_0103, 0xE9A0_B793_6531_1112, 0xF123_1289_5710_0FE1, 0x7DEA_B232_F779_458A]
     let carry: [4] u64 = [0x11A2_14F2_0000_531A, 0x8220_1222_3213_0BAA, 0x8931_143A_D7CF_2791, 0xB056_1423_D02A_83CD]
     const Zero: [4] u64 = [0, 0, 0, 0]
@@ -74,7 +74,7 @@ func(Selector: u8) verify(actual: ProductLanes, left, right, carry: [4] u64)
         verify!{0x11}(selectedProduct!{0x11}(a, b), left, right, Zero)
         verify!{0x11}(systemProduct(a, b, c), left, right, carry)
         verify!{0x10}(windowsProduct(a, b, c), left, right, carry)
-        left[corner % 4] ^= 0xA155_2123_49ED_FF2C
+        left[corner % 4]        ^= 0xA155_2123_49ED_FF2C
         right[(corner + 1) % 4] ^= 0xFC12_64BC_B221_FF7A
     }
 }

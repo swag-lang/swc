@@ -6,11 +6,11 @@
 
 using Swag, Core, Core.Errors
 
-const ChannelTiers: [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
-const RctTiers: [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
+const ChannelTiers:    [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
+const RctTiers:        [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
 const PaletteChannels: [4] Tier = [{0, 1}, {0, 3}, {0, 4}, {13, 1}]
-const PaletteSizes: [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
-const DeltaSizes: [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
+const PaletteSizes:    [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
+const DeltaSizes:      [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
 
 enum TransformKind
 {
@@ -23,48 +23,56 @@ struct ModularTransform
 {
     kind: TransformKind
     first, count, value: u32
-    deltas, predictor: u32
+    deltas, predictor:   u32
 }
 
 const MaximumColorTransforms = 16
 
 struct GroupTransforms
 {
-    palette: ModularTransform
-    colors: [MaximumColorTransforms] ModularTransform
+    palette:    ModularTransform
+    colors:     [MaximumColorTransforms] ModularTransform
     beforePalette, colorCount: u32
-    weights: Weights
+    weights:    Weights
     sharedTree: bool
-    squeezes: Array!{SqueezeStep}
+    squeezes:   Array!{SqueezeStep}
 }
 
 func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_u32)->GroupTransforms fail
 {
     const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
     let sharesTree = try input.read(1) != 0
-    var result = GroupTransforms{weights: try readWeights(input), sharedTree: sharesTree}
+    var result     = GroupTransforms{weights: try readWeights(input), sharedTree: sharesTree}
     let transforms = try input.tier(CountTiers)
     if transforms > MaximumColorTransforms
     {
         fail UnsupportedFormatError{"JPEG XL group exceeds its supported transform count"}
     }
+
     var planes = channels
     for operation in transforms
     {
         let kind = try input.read(2)
         if kind == 2
         {
-            if not width or not height or result.palette.kind == .Palette or result.squeezes.count or operation + 1 != transforms
+            if not width or
+               not height or
+               result.palette.kind == .Palette or
+               result.squeezes.count or
+               operation + 1 != transforms
             {
                 fail UnsupportedFormatError{"JPEG XL squeeze requires a single group followed by no transforms"}
             }
+
             result.squeezes = try readSqueezes(input, width, height, planes)
             continue
         }
+
         if kind == 3
         {
             fail InvalidFormatError{"JPEG XL group declares a reserved modular transform"}
         }
+
         let first = try input.tier(ChannelTiers)
         if kind == 0
         {
@@ -73,31 +81,35 @@ func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_
             {
                 fail InvalidFormatError{"JPEG XL reversible color transform is invalid"}
             }
+
             result.colors[result.colorCount] = {.Color, first, 3, type}
             result.colorCount += 1
             continue
         }
-        let count = try input.tier(PaletteChannels)
-        let colors = try input.tier(PaletteSizes)
-        let deltas = try input.tier(DeltaSizes)
+
+        let count     = try input.tier(PaletteChannels)
+        let colors    = try input.tier(PaletteSizes)
+        let deltas    = try input.tier(DeltaSizes)
         let predictor = try input.read(4)
         if first + count > planes or not count or not (colors + deltas) or predictor >= 14
         {
             fail InvalidFormatError{"JPEG XL palette transform is invalid"}
         }
+
         if result.palette.kind == .Palette
         {
             fail UnsupportedFormatError{"JPEG XL group uses several palette transforms"}
         }
-        result.palette = {.Palette, first, count, colors + deltas, deltas, predictor}
+
+        result.palette       = {.Palette, first, count, colors + deltas, deltas, predictor}
         result.beforePalette = result.colorCount
-        planes = planes + 2 - count
+        planes               = planes + 2 - count
     }
+
     return result
 }
 
-func selectGroupTree(input: *BitInput, shared: const *ResidualPlan, local: *ResidualPlan,
-                     usesShared, large: bool)->const *ResidualPlan fail
+func selectGroupTree(input: *BitInput, shared: const *ResidualPlan, local: *ResidualPlan, usesShared, large: bool)->const *ResidualPlan fail
 {
     if usesShared
     {
@@ -105,8 +117,10 @@ func selectGroupTree(input: *BitInput, shared: const *ResidualPlan, local: *Resi
         {
             fail InvalidFormatError{"JPEG XL group is missing its shared prediction tree"}
         }
+
         return shared
     }
+
     local[] = #move try readPredictionPlan(input, large)
     return local
 }
@@ -122,20 +136,24 @@ func combineTransforms(sharedTransforms, local: const *GroupTransforms)->GroupTr
         {
             fail UnsupportedFormatError{"JPEG XL group uses both a shared and a local palette"}
         }
-        result.palette = local.palette
+
+        result.palette       = local.palette
         result.beforePalette = sharedTransforms.colorCount + local.beforePalette
     }
+
     if result.colorCount + local.colorCount > MaximumColorTransforms
     {
         fail UnsupportedFormatError{"JPEG XL combined group exceeds its supported transform count"}
     }
+
     for i in local.colorCount
     {
         var operation = local.colors[i]
-        operation.first += cast(u32, inherited)
+        operation.first   += cast(u32, inherited)
         result.colors[result.colorCount] = operation
         result.colorCount += 1
     }
+
     return result
 }
 
@@ -170,15 +188,14 @@ func predict(n: Neighbors, mode: u32)->s32
     }
 }
 
-func(Fused: bool) readGradientPlane(input: *BitInput, coding: const *EntropyCode, run: *ResidualRun, samples: [..] s32,
-                       width, height, context, capacity: u32, table: const [*] u32) fail
+func(Fused: bool) readGradientPlane(input: *BitInput, coding: const *EntropyCode, run: *ResidualRun, samples: [..] s32, width, height, context, capacity: u32, table: const [*] u32) fail
 {
     let pixels = samples.buffer
     for y in height
     {
-        let row = pixels + y * width
+        let row      = pixels + y * width
         let previous = y ? row - width : row
-        var left = y ? previous[0] : 0_s32
+        var left     = y ? previous[0] : 0_s32
         var diagonal = left
         for x in width
         {
@@ -201,44 +218,46 @@ func(Fused: bool) readGradientPlane(input: *BitInput, coding: const *EntropyCode
             {
                 delta = try run.read(input, coding, context, capacity)
             }
+
             let guess = Math.clamp(left + top - diagonal, Math.min(left, top), Math.max(left, top))
+
             // Along the first row the gradient reduces to the left sample.
             let sample = cast(s64, y ? guess : left) + delta
             if sample < -0x100000 or sample > 0x100000
             {
                 fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
             }
-            left = cast(s32, sample)
-            row[x] = left
+
+            left     = cast(s32, sample)
+            row[x]   = left
             diagonal = top
         }
     }
 }
 
 // A tree that only splits on the unbounded gradient needs no other neighborhood properties.
-func readGradientContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
-                          width, height: u32, properties: *[PropertyCount] s32) fail
+func readGradientContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height: u32, properties: *[PropertyCount] s32) fail
 {
-    const Low = -384_s32
+    const Low  = -384_s32
     const Size = 768_u32
     var contexts: [Size] u32
     for i in Size
     {
         properties[][9] = Low + cast(s32, i)
-        contexts[i] = predictionFor(plan, properties).context
+        contexts[i]     = predictionFor(plan, properties).context
     }
 
     let pixels = samples.buffer
     for y in height
     {
-        let row = pixels + y * width
+        let row      = pixels + y * width
         let previous = y ? row - width : row
-        var left = y ? previous[0] : 0_s32
+        var left     = y ? previous[0] : 0_s32
         var diagonal = left
         for x in width
         {
-            let top = y ? previous[x] : left
-            let raw = y ? left + top - diagonal : left
+            let top      = y ? previous[x] : left
+            let raw      = y ? left + top - diagonal : left
             let position = cast(u32, raw - Low)
             var context: u32
             if position < Size
@@ -248,53 +267,54 @@ func readGradientContexts(input: *BitInput, plan: const *ResidualPlan, run: *Res
             else
             {
                 properties[][9] = raw
-                context = predictionFor(plan, properties).context
+                context         = predictionFor(plan, properties).context
             }
-            let delta = unzigzag(try readValue(input, &plan.coding, &run.state, context))
-            let guess = Math.clamp(raw, Math.min(left, top), Math.max(left, top))
+
+            let delta  = unzigzag(try readValue(input, &plan.coding, &run.state, context))
+            let guess  = Math.clamp(raw, Math.min(left, top), Math.max(left, top))
             let sample = cast(s64, guess) + delta
             if sample < -0x100000 or sample > 0x100000
             {
                 fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
             }
-            left = cast(s32, sample)
-            row[x] = left
+
+            left     = cast(s32, sample)
+            row[x]   = left
             diagonal = top
         }
     }
 }
 
 // A weighted-only tree selects a context from the predictor's existing error.
-func readWeightedContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
-                          width, height: u32, weights: const *Weights, properties: *[PropertyCount] s32) fail
+func readWeightedContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height: u32, weights: const *Weights, properties: *[PropertyCount] s32) fail
 {
-    const Low = -384_s32
+    const Low  = -384_s32
     const Size = 768_u32
     var contexts: [Size] u32
     for i in Size
     {
         properties[][15] = Low + cast(s32, i)
-        contexts[i] = predictionFor(plan, properties).context
+        contexts[i]      = predictionFor(plan, properties).context
     }
 
     var state: WeightedRows
     state.reset(width)
-    let pixels = samples.buffer
+    let pixels   = samples.buffer
     let useAbove = weights.coefficients[5] != 0
     var error: s32
     for y in height
     {
-        let row = pixels + y * width
+        let row      = pixels + y * width
         let previous = y ? row - width : row
-        var left = y ? previous[0] : 0_s32
+        var left     = y ? previous[0] : 0_s32
         var diagonal = left
         for x in width
         {
-            let top = y ? previous[x] : left
-            let ahead = y and x + 1 < width ? previous[x + 1] : top
-            let above = useAbove and y > 1 ? (previous - width)[x] : top
-            let nearby = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
-            let guess = try state.predict(weights, nearby, x, width, &error)
+            let top      = y ? previous[x] : left
+            let ahead    = y and x + 1 < width ? previous[x + 1] : top
+            let above    = useAbove and y > 1 ? (previous - width)[x] : top
+            let nearby   = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
+            let guess    = try state.predict(weights, nearby, x, width, &error)
             let position = cast(u32, error - Low)
             var context: u32
             if position < Size
@@ -306,40 +326,53 @@ func readWeightedContexts(input: *BitInput, plan: const *ResidualPlan, run: *Res
                 properties[][15] = error
                 context = predictionFor(plan, properties).context
             }
-            let delta = unzigzag(try readValue(input, &plan.coding, &run.state, context))
+
+            let delta  = unzigzag(try readValue(input, &plan.coding, &run.state, context))
             let sample = cast(s64, guess) + delta
             if sample < -0x100000 or sample > 0x100000
             {
                 fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
             }
-            left = cast(s32, sample)
-            row[x] = left
+
+            left     = cast(s32, sample)
+            row[x]   = left
             diagonal = top
             state.accept(x, left)
         }
+
         state.next()
     }
 }
 
-func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
-               width, height, channel, groupIndex, capacity: u32, weights: const *Weights,
-               references: const *[4] (const [*] s32?)) fail
+func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: const *Weights, references: const *[4] (const [*] s32?)) fail
 {
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
     properties[1] = cast(s32, groupIndex)
-    if plan.simpleGradient and not plan.coding.lzSymbol and (plan.propertyMask & ~3_u64) == (1_u64 << 9) and width * height >= 4096
+    if plan.simpleGradient and
+       not plan.coding.lzSymbol and
+       (plan.propertyMask & ~3_u64) == (1_u64 << 9) and
+       width * height >= 4096
     {
         try readGradientContexts(input, plan, run, samples, width, height, &properties)
         return
     }
-    if plan.simpleWeighted and not plan.coding.lzSymbol and (plan.propertyMask & ~3_u64) == (1_u64 << 15) and width * height >= 4096
+
+    if plan.simpleWeighted and
+       not plan.coding.lzSymbol and
+       (plan.propertyMask & ~3_u64) == (1_u64 << 15) and
+       width * height >= 4096
     {
         try readWeightedContexts(input, plan, run, samples, width, height, weights, &properties)
         return
     }
+
     let defaultNode = predictionFor(plan, &properties)
-    if not plan.spatial and not plan.weighted and defaultNode.predictor == 5 and not defaultNode.offset and defaultNode.multiplier == 1
+    if not plan.spatial and
+       not plan.weighted and
+       defaultNode.predictor == 5 and
+       not defaultNode.offset and
+       defaultNode.multiplier == 1
     {
         if plan.fused.count
         {
@@ -352,41 +385,44 @@ func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, s
             const Empty: [1] u32 = [0]
             try readGradientPlane!{false}(input, &plan.coding, run, samples, width, height, defaultNode.context, capacity, Empty.buffer)
         }
+
         return
     }
+
     var state: WeightedRows
     if plan.weighted
     {
         state.reset(width)
     }
+
     let pixels = samples.buffer
     for y in height
     {
-        let row = pixels + y * width
+        let row      = pixels + y * width
         let previous = y ? row - width : row
         properties[2] = cast(s32, y)
         properties[9] = 0
         for x in width
         {
-            let left = x ? row[x - 1] : (y ? previous[x] : 0_s32)
-            let top = y ? previous[x] : left
-            let diagonal = x and y ? previous[x - 1] : left
-            let ahead = x + 1 < width and y ? previous[x + 1] : top
-            let behind = x > 1 ? row[x - 2] : left
-            let nextAhead = x + 2 < width and y ? previous[x + 2] : ahead
-            let above = y > 1 ? (previous - width)[x] : top
+            let left         = x ? row[x - 1] : (y ? previous[x] : 0_s32)
+            let top          = y ? previous[x] : left
+            let diagonal     = x and y ? previous[x - 1] : left
+            let ahead        = x + 1 < width and y ? previous[x + 1] : top
+            let behind       = x > 1 ? row[x - 2] : left
+            let nextAhead    = x + 2 < width and y ? previous[x + 2] : ahead
+            let above        = y > 1 ? (previous - width)[x] : top
             let neighborhood = Neighbors{left, top, diagonal, ahead, behind, nextAhead, above}
-            let weighted = plan.weighted ? try state.predict(weights, neighborhood, x, width, &properties[15]) : 0_s32
-            var node = defaultNode
+            let weighted     = plan.weighted ? try state.predict(weights, neighborhood, x, width, &properties[15]) : 0_s32
+            var node         = defaultNode
             if plan.spatial
             {
-                properties[3] = cast(s32, x)
-                properties[4] = Math.abs(top)
-                properties[5] = Math.abs(left)
-                properties[6] = top
-                properties[7] = left
-                properties[8] = left - properties[9]
-                properties[9] = left + top - diagonal
+                properties[3]  = cast(s32, x)
+                properties[4]  = Math.abs(top)
+                properties[5]  = Math.abs(left)
+                properties[6]  = top
+                properties[7]  = left
+                properties[8]  = left - properties[9]
+                properties[9]  = left + top - diagonal
                 properties[10] = left - diagonal
                 properties[11] = diagonal - top
                 properties[12] = top - ahead
@@ -397,34 +433,38 @@ func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, s
                     let reference = references[][c]
                     if reference
                     {
-                        let offset = 16 + 4 * c
-                        let position = y * width + x
-                        let value = reference[position]
-                        let west = x ? reference[position - 1] : 0_s32
-                        let north = y ? reference[position - width] : west
+                        let offset    = 16 + 4 * c
+                        let position  = y * width + x
+                        let value     = reference[position]
+                        let west      = x ? reference[position - 1] : 0_s32
+                        let north     = y ? reference[position - width] : west
                         let northWest = x and y ? reference[position - width - 1] : west
-                        let delta = residual(value, west, north, northWest)
-                        properties[offset] = Math.abs(value)
+                        let delta     = residual(value, west, north, northWest)
+                        properties[offset]     = Math.abs(value)
                         properties[offset + 1] = value
                         properties[offset + 2] = Math.abs(delta)
                         properties[offset + 3] = delta
                     }
                 }
+
                 node = predictionFor(plan, &properties)
             }
-            let delta = try run.read(input, &plan.coding, node.context, capacity)
-            let guess = node.predictor == 6 ? weighted : predict(neighborhood, node.predictor)
+
+            let delta  = try run.read(input, &plan.coding, node.context, capacity)
+            let guess  = node.predictor == 6 ? weighted : predict(neighborhood, node.predictor)
             let sample = cast(s64, guess) + node.offset + cast(s64, delta) * node.multiplier
             if sample < -0x100000 or sample > 0x100000
             {
                 fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
             }
+
             row[x] = cast(s32, sample)
             if plan.weighted
             {
                 state.accept(x, row[x])
             }
         }
+
         if plan.weighted
         {
             state.next()
@@ -435,17 +475,17 @@ func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, s
 func reverseColor(planes: *[5] Array!{s32}, transform: ModularTransform, area: u32)
 {
     let first = transform.first
-    let a = planes[][first].storage()
-    let b = planes[][first + 1].storage()
-    let c = planes[][first + 2].storage()
-    let mode = transform.value % 7
+    let a     = planes[][first].storage()
+    let b     = planes[][first + 1].storage()
+    let c     = planes[][first + 2].storage()
+    let mode  = transform.value % 7
     if mode == 6
     {
         for i in area
         {
             let partial = a[i] - (c[i] >> 1)
-            let blue = partial - (b[i] >> 1)
-            let red = blue + b[i]
+            let blue    = partial - (b[i] >> 1)
+            let red     = blue + b[i]
             b[i] = partial + c[i]
             a[i] = red
             c[i] = blue
@@ -453,7 +493,7 @@ func reverseColor(planes: *[5] Array!{s32}, transform: ModularTransform, area: u
     }
     else if mode
     {
-        let third = mode & 1
+        let third  = mode & 1
         let second = mode >> 1
         for i in area
         {
@@ -462,6 +502,7 @@ func reverseColor(planes: *[5] Array!{s32}, transform: ModularTransform, area: u
             {
                 c[i] += firstSample
             }
+
             if second
             {
                 b[i] += second == 1 ? firstSample : (firstSample + c[i]) >> 1
@@ -477,6 +518,7 @@ func reverseColor(planes: *[5] Array!{s32}, transform: ModularTransform, area: u
         {
             channels[c] = #move planes[][first + c]
         }
+
         planes[][first + permutation % 3] = #move channels[0]
         planes[][first + (permutation + 1 + permutation / 3) % 3] = #move channels[1]
         planes[][first + (permutation + 2 - permutation / 3) % 3] = #move channels[2]
@@ -497,39 +539,41 @@ func(T) toDisplay(sample: s32, maximum: u32)->T fail
     {
         fail InvalidFormatError{"JPEG XL display sample is outside its bit depth"}
     }
+
     const Full = (1_u32 << (8 * #sizeof(T))) - 1
     if maximum == Full
     {
         return cast(T, value)
     }
+
     return cast(T, (value * Full + (maximum >> 1)) / maximum)
 }
 
-func(T) writeGroupPixels(image: *Image, planes: const *[5] Array!{s32}, transform: ModularTransform,
-                         left, top, width, height: u32, layout: SampleLayout, shared: const [..] s32) fail
+func(T) writeGroupPixels(image: *Image, planes: const *[5] Array!{s32}, transform: ModularTransform, left, top, width, height: u32, layout: SampleLayout, shared: const [..] s32) fail
 {
-    let data = image.pixels.storage()
-    let stride = cast(u64, image.rowStride)
+    let data     = image.pixels.storage()
+    let stride   = cast(u64, image.rowStride)
     let channels = layout.channels
-    let palette = transform.kind == .Palette
+    let palette  = transform.kind == .Palette
     var maximum: [4] u32
     for c in channels
     {
         let depth = layout.alphaDepth and c + 1 == channels ? layout.alphaDepth : layout.depth
         maximum[c] = (1_u32 << depth) - 1
     }
+
     for y in height
     {
         let offset = cast(u64, cast(u32, image.height) - 1 - top - y) * stride + cast(u64, left) * channels * #sizeof(T)
-        let row = cast([*] T, data + offset)
-        let base = y * width
+        let row    = cast([*] T, data + offset)
+        let base   = y * width
         for c in channels
         {
             if palette and c >= transform.first and c < transform.first + transform.count
             {
                 let indices = planes[][1 + transform.first].storage() + base
-                let table = shared.count ? shared.buffer : planes[][0].storage()
-                let colors = table + (c - transform.first) * transform.value
+                let table   = shared.count ? shared.buffer : planes[][0].storage()
+                let colors  = table + (c - transform.first) * transform.value
                 for x in width
                 {
                     let index = indices[x]
@@ -547,13 +591,14 @@ func(T) writeGroupPixels(image: *Image, planes: const *[5] Array!{s32}, transfor
                         let entry = paletteValue(colors, index, transform.value, c - transform.first, layout.depth)
                         sample = Math.clamp(entry, 0_s32, cast(s32, maximum[c]))
                     }
+
                     row[x * channels + c] = try toDisplay!{T}(sample, maximum[c])
                 }
             }
             else
             {
                 let channel = not palette ? c : (c < transform.first ? c + 1 : c + 2 - transform.count)
-                let source = planes[][channel].storage() + base
+                let source  = planes[][channel].storage() + base
                 for x in width
                 {
                     row[x * channels + c] = try toDisplay!{T}(source[x], maximum[c])
@@ -567,7 +612,7 @@ func clampDisplayPlanes(planes: *[5] Array!{s32}, layout: SampleLayout)
 {
     for c in layout.channels
     {
-        let depth = layout.alphaDepth and c + 1 == layout.channels ? layout.alphaDepth : layout.depth
+        let depth   = layout.alphaDepth and c + 1 == layout.channels ? layout.alphaDepth : layout.depth
         let maximum = cast(s32, (1_u32 << depth) - 1)
         for &sample in planes[][c]
         {
@@ -576,10 +621,9 @@ func clampDisplayPlanes(planes: *[5] Array!{s32}, layout: SampleLayout)
     }
 }
 
-func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, width, height: u32,
-                   layout: SampleLayout, shared: const [..] s32, weights: const *Weights) fail
+func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, width, height: u32, layout: SampleLayout, shared: const [..] s32, weights: const *Weights) fail
 {
-    let table = shared.count ? shared.buffer : planes[][0].storage()
+    let table   = shared.count ? shared.buffer : planes[][0].storage()
     let indices = planes[][1 + palette.first].storage()
     var restored: [5] Array!{s32}
     for c in layout.channels
@@ -590,11 +634,12 @@ func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, width, h
             restored[c] = #move planes[][source]
             continue
         }
+
         let colors = table + (c - palette.first) * palette.value
         restored[c].resize(cast(u64, width) * height)
-        try restorePalettePlane(restored[c].toSlice(), indices, colors, palette,
-                                width, height, c - palette.first, layout.depth, weights)
+        try restorePalettePlane(restored[c].toSlice(), indices, colors, palette, width, height, c - palette.first, layout.depth, weights)
     }
+
     planes[] = #move restored
 }
 
@@ -608,27 +653,25 @@ func undoColorRange(planes: *[5] Array!{s32}, transforms: const *GroupTransforms
     }
 }
 
-func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, transforms: const *GroupTransforms,
-               left, top, width, height: u32, layout: SampleLayout, groupIndex: u32,
-               shared: const [..] s32 = []) fail
+func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, transforms: const *GroupTransforms, left, top, width, height: u32, layout: SampleLayout, groupIndex: u32, shared: const [..] s32 = []) fail
 {
-    let channels = layout.channels
-    var transform = transforms.palette
-    let palette = transform.kind == .Palette
-    let count = palette ? channels + 2 - transform.count : channels
-    let area = width * height
-    let inherited = cast(u32, shared.count != 0)
+    let channels       = layout.channels
+    var transform      = transforms.palette
+    let palette        = transform.kind == .Palette
+    let count          = palette ? channels + 2 - transform.count : channels
+    let area           = width * height
+    let inherited      = cast(u32, shared.count != 0)
     let paletteSamples = palette and not inherited ? transform.count * transform.value : 0_u32
-    let capacity = area * (count - cast(u32, palette)) + paletteSamples
-    var run = ResidualRun{state: try beginEntropy(input, &plan.coding)}
+    let capacity       = area * (count - cast(u32, palette)) + paletteSamples
+    var run            = ResidualRun{state: try beginEntropy(input, &plan.coding)}
     run.init(&plan.coding, capacity, paletteSamples ? Math.max(width, transform.value) : width)
     var planes: [5] Array!{s32}
 
     for plane in inherited until count
     {
         let metadata = palette and not plane
-        let w = metadata ? transform.value : width
-        let h = metadata ? transform.count : height
+        let w        = metadata ? transform.value : width
+        let h        = metadata ? transform.count : height
         planes[plane].reserve(cast(u64, w) * h)
         planes[plane].count = cast(u64, w) * h
         var references: [4] (const [*] s32?)
@@ -640,8 +683,10 @@ func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, trans
                 references[i] = planes[plane - 1 - i].storage()
             }
         }
+
         try readPlane(input, plan, &run, planes[plane].toSlice(), w, h, plane - inherited, groupIndex, capacity, &transforms.weights, &references)
     }
+
     try finishEntropy(run.state, &plan.coding)
     try input.align()
     if (input.offset >> 3) != input.source.count
@@ -659,8 +704,10 @@ func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, trans
         {
             clampDisplayPlanes(&planes, layout)
         }
+
         transform = {}
     }
+
     if layout.wide
     {
         try writeGroupPixels!{u16}(image, &planes, transform, left, top, width, height, layout, shared)
@@ -675,14 +722,13 @@ func readGlobalPalette(input: *BitInput, plan: const *ResidualPlan, transforms: 
 {
     var result: Array!{s32}
     let transform = transforms.palette
-    let count = transform.count * transform.value
+    let count     = transform.count * transform.value
     result.reserve(count)
     result.count = count
     var run = ResidualRun{state: try beginEntropy(input, &plan.coding)}
     run.init(&plan.coding, count, transform.value)
     var references: [4] (const [*] s32?)
-    try readPlane(input, plan, &run, result.toSlice(), transform.value, transform.count, 0, 0,
-                  count, &transforms.weights, &references)
+    try readPlane(input, plan, &run, result.toSlice(), transform.value, transform.count, 0, 0, count, &transforms.weights, &references)
     try finishEntropy(run.state, &plan.coding)
     return #move result
 }

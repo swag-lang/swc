@@ -113,7 +113,7 @@ public impl Md5
 
             block[bufferLen] = 0x80
 
-            let blocks = bufferLen < 56 ? 1_u64 : 2_u64
+            let blocks   = bufferLen < 56 ? 1_u64 : 2_u64
             let bitCount = cast([*] u64, block.buffer + blocks * 64 - 8)
             bitCount[0] = Math.nativeToLittleEndian(bufferLen << 3)
 

@@ -14,11 +14,13 @@ using Swag, Core
         }
     }
 
-    let encoded = expect image.encodeToBytes("tiles.jxr")
+    let encoded   = expect image.encodeToBytes("tiles.jxr")
     let container = expect Jxr.readContainer(encoded.toSlice())
-    let stream = expect Jxr.readStreamHeader(container.data)
+    let stream    = expect Jxr.readStreamHeader(container.data)
     Swag.require(stream.tileWidths.count == 2 and stream.tileHeights.count == 1 and stream.offsets.count == 2)
     let decoded = expect Image.decode("tiles.jxr", encoded.toSlice())
-    Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+    Swag.require(decoded.width == image.width and
+                 decoded.height == image.height and
+                 decoded.pixelFormat == image.pixelFormat)
     Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
 }

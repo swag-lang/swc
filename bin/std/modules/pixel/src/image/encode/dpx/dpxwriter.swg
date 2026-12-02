@@ -10,9 +10,9 @@ using Swag, Core, Core.Errors
 // Selects the sample arrangement for 10- and 12-bit DPX output.
 public enum Packing: u16
 {
-    Packed  = 0       // Consecutive samples span 32-bit words.
-    FilledA = 1       // Aligns samples toward the most significant side of each group.
-    FilledB = 2       // Aligns samples toward the least significant side of each group.
+    Packed  = 0     // Consecutive samples span 32-bit words.
+    FilledA = 1     // Aligns samples toward the most significant side of each group.
+    FilledB = 2     // Aligns samples toward the least significant side of each group.
 }
 
 // Controls the precision and byte order of a DPX frame.
@@ -20,9 +20,9 @@ public struct EncodeOptions
 {
     public
     {
-        bitDepth: u8                        // Zero selects 8 or 16 bits from the source precision.
-        packing:  Packing = .FilledA        // Applies to 10- and 12-bit samples.
-        bigEndian = true                    // Writes SDPX; false writes XPDS.
+        bitDepth: u8     // Zero selects 8 or 16 bits from the source precision.
+        packing:  Packing = .FilledA     // Applies to 10- and 12-bit samples.
+        bigEndian         = true         // Writes SDPX; false writes XPDS.
     }
 }
 
@@ -64,18 +64,19 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
     {
         fail BadParameterError{"DPX encoder sample depth must be 8, 10, 12 or 16"}
     }
+
     if cast(u16, options.packing) > cast(u16, Packing.FilledB)
     {
         fail BadParameterError{"DPX encoder packing is invalid"}
     }
 
-    let channels = input.hasAlpha() ? 4_u64 : (input.channels() == 1 ? 1_u64 : 3_u64)
-    let format = outputFormat(channels, depth)
+    let channels   = input.hasAlpha() ? 4_u64 : (input.channels() == 1 ? 1_u64 : 3_u64)
+    let format     = outputFormat(channels, depth)
     let descriptor = channels == 1 ? 6_u8 : (channels == 3 ? 50_u8 : 51_u8)
-    let width = cast(u64, source.width)
-    let height = cast(u64, source.height)
+    let width      = cast(u64, source.width)
+    let height     = cast(u64, source.height)
     let rowSamples = width * channels
-    let packing = depth == 10 or depth == 12 ? options.packing : Packing.Packed
+    let packing    = depth == 10 or depth == 12 ? options.packing : Packing.Packed
     var payload: u64
     if depth == 10 and packing != .Packed
     {
@@ -96,6 +97,7 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
     {
         fail UnsupportedFormatError{"DPX frame exceeds the file or row size limit"}
     }
+
     let swapBgr8 = depth == 8 and input == .BGR8
     return {depth, packing, options.bigEndian, descriptor, format, rowSamples, payload, pitch,
             HeaderBytes + pitch * height, swapBgr8}
@@ -103,17 +105,17 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
 
 func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
 {
-    const MagicBig    = 0x5344_5058_u32 // SDPX
-    const MagicLittle = 0x5850_4453_u32 // XPDS
-    const Version     = 0x5632_2E30_u32 // V2.0
+    const MagicBig    = 0x5344_5058_u32     // SDPX
+    const MagicLittle = 0x5850_4453_u32     // XPDS
+    const Version     = 0x5632_2E30_u32     // V2.0
     let big = layout.bigEndian
     Memory.set(header, 0, HeaderBytes)
     save32(header, big ? MagicBig : MagicLittle, true)
     save32(header + 4, cast(u32, HeaderBytes), big)
     save32(header + 8, Version, true)
     save32(header + 16, cast(u32, layout.total), big)
-    save32(header + 20, 1, big)      // A new header, independent of other frames.
-    save32(header + 24, cast(u32, HeaderBytes), big)   // Generic header length.
+    save32(header + 20, 1, big)     // A new header, independent of other frames.
+    save32(header + 24, cast(u32, HeaderBytes), big)     // Generic header length.
     save32(header + 660, Undefined, big)
     save16(header + 770, 1, big)
     save32(header + 772, cast(u32, width), big)
@@ -130,7 +132,7 @@ func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
     save32(element + 28, cast(u32, HeaderBytes), big)
     save32(element + 32, cast(u32, layout.pitch - layout.payload), big)
 
-    save32(header + 1628, 1, big) // Square sample aspect ratio.
+    save32(header + 1628, 1, big)     // Square sample aspect ratio.
     save32(header + 1632, 1, big)
 }
 
@@ -148,8 +150,9 @@ func(Bits: u32) quantizeWords(values: Math.Simd.U16x8)->Math.Simd.U16x8
     using Math.Simd
     const Maximum = cast(u16, ((1_u32 << Bits) - 1))
     let factor = splat(Maximum)
-    let low = values * factor
-    let high = mulHigh(values, factor)
+    let low    = values * factor
+    let high   = mulHigh(values, factor)
+
     // Divide the rounded product by 65535. Its high word contributes once more
     // to the remainder; a saturated sum retains the threshold for incrementing.
     return high + (addSaturating(low, high) >> 15)
@@ -158,7 +161,7 @@ func(Bits: u32) quantizeWords(values: Math.Simd.U16x8)->Math.Simd.U16x8
 func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, target: [*] u8, count: u64)
 {
     const FirstShift = Gray ? Pad : Pad + 20
-    const LastShift = Gray ? Pad + 20 : Pad
+    const LastShift  = Gray ? Pad + 20 : Pad
     using Math.Simd
     #static if Gray
     {
@@ -170,15 +173,16 @@ func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, targe
         const Paired = cast(U16x8, [0_u16, 1, 3, 4, 6, 7, 9, 10])
         const Single = cast(U16x8, [2_u16, 5, 8, 11, 0, 0, 0, 0])
     }
+
     const Weights = cast(S16x8, [1024_s16, 1, 1024, 1, 1024, 1, 1024, 1])
-    const Swap = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    const Swap    = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
     let groups = count / 3
     var x: u64
     while groups - x >= 4
     {
-        let at = source + x * 3
-        let lo = quantizeWords!{10}(load(at))
-        let hi = quantizeWords!{10}(cast #bit(U16x8, splat(cast(const *u64, at + 8)[])))
+        let at    = source + x * 3
+        let lo    = quantizeWords!{10}(load(at))
+        let hi    = quantizeWords!{10}(cast #bit(U16x8, splat(cast(const *u64, at + 8)[])))
         let pairs = cast #bit(S16x8, permute2(lo, hi, Paired))
         let upper = cast #bit(U32x4, mulAddPairs(pairs, Weights))
         let lower = widenLow(permute2(lo, hi, Single))
@@ -187,16 +191,19 @@ func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, targe
         {
             words = shuffle(words, Swap)
         }
+
         store(target + x * 4, words)
         x += 4
     }
+
     for i in x until groups
     {
-        let first = quantize!{10}(source[i * 3])
+        let first  = quantize!{10}(source[i * 3])
         let second = quantize!{10}(source[i * 3 + 1])
-        let third = quantize!{10}(source[i * 3 + 2])
+        let third  = quantize!{10}(source[i * 3 + 2])
         save32(target + i * 4, (first << FirstShift) | (second << (Pad + 10)) | (third << LastShift), Big)
     }
+
     let tail = count % 3
     if tail
     {
@@ -205,6 +212,7 @@ func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, targe
         {
             word |= quantize!{10}(source[groups * 3 + 1]) << (Pad + 10)
         }
+
         save32(target + groups * 4, word, Big)
     }
 }
@@ -212,8 +220,9 @@ func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, targe
 func(Big: bool, Bits: u32) writePacked(source: const [*] u16, target: [*] u8, count: u64)
 {
     using Math.Simd
-    var x: u64
+    var x:      u64
     var offset: u64
+
     // Complete blocks end on a 32-bit boundary, so only the tail needs a bit accumulator.
     #static if Bits == 10
     {
@@ -221,13 +230,38 @@ func(Big: bool, Bits: u32) writePacked(source: const [*] u16, target: [*] u8, co
         {
             let low  = quantizeWords!{10}(load(source + x))
             let high = quantizeWords!{10}(load(source + x + 8))
-            let out = target + offset
-            save32(out, cast(u32, low[0]) | cast(u32, low[1]) << 10 | cast(u32, low[2]) << 20 | cast(u32, low[3]) << 30, Big)
-            save32(out + 4, cast(u32, low[3]) >> 2 | cast(u32, low[4]) << 8 | cast(u32, low[5]) << 18 | cast(u32, low[6]) << 28, Big)
-            save32(out + 8, cast(u32, low[6]) >> 4 | cast(u32, low[7]) << 6 | cast(u32, high[0]) << 16 | cast(u32, high[1]) << 26, Big)
-            save32(out + 12, cast(u32, high[1]) >> 6 | cast(u32, high[2]) << 4 | cast(u32, high[3]) << 14 | cast(u32, high[4]) << 24, Big)
-            save32(out + 16, cast(u32, high[4]) >> 8 | cast(u32, high[5]) << 2 | cast(u32, high[6]) << 12 | cast(u32, high[7]) << 22, Big)
-            x += 16
+            let out  = target + offset
+            save32(out,
+                   cast(u32, low[0]) |
+                   cast(u32, low[1]) << 10 |
+                   cast(u32, low[2]) << 20 |
+                   cast(u32, low[3]) << 30,
+                   Big)
+            save32(out + 4,
+                   cast(u32, low[3]) >> 2 |
+                   cast(u32, low[4]) << 8 |
+                   cast(u32, low[5]) << 18 |
+                   cast(u32, low[6]) << 28,
+                   Big)
+            save32(out + 8,
+                   cast(u32, low[6]) >> 4 |
+                   cast(u32, low[7]) << 6 |
+                   cast(u32, high[0]) << 16 |
+                   cast(u32, high[1]) << 26,
+                   Big)
+            save32(out + 12,
+                   cast(u32, high[1]) >> 6 |
+                   cast(u32, high[2]) << 4 |
+                   cast(u32, high[3]) << 14 |
+                   cast(u32, high[4]) << 24,
+                   Big)
+            save32(out + 16,
+                   cast(u32, high[4]) >> 8 |
+                   cast(u32, high[5]) << 2 |
+                   cast(u32, high[6]) << 12 |
+                   cast(u32, high[7]) << 22,
+                   Big)
+            x      += 16
             offset += 20
         }
     }
@@ -236,11 +270,16 @@ func(Big: bool, Bits: u32) writePacked(source: const [*] u16, target: [*] u8, co
         while count - x >= 8
         {
             let value = quantizeWords!{12}(load(source + x))
-            let out = target + offset
+            let out   = target + offset
             save32(out, cast(u32, value[0]) | cast(u32, value[1]) << 12 | cast(u32, value[2]) << 24, Big)
-            save32(out + 4, cast(u32, value[2]) >> 8 | cast(u32, value[3]) << 4 | cast(u32, value[4]) << 16 | cast(u32, value[5]) << 28, Big)
+            save32(out + 4,
+                   cast(u32, value[2]) >> 8 |
+                   cast(u32, value[3]) << 4 |
+                   cast(u32, value[4]) << 16 |
+                   cast(u32, value[5]) << 28,
+                   Big)
             save32(out + 8, cast(u32, value[5]) >> 4 | cast(u32, value[6]) << 8 | cast(u32, value[7]) << 20, Big)
-            x += 8
+            x      += 8
             offset += 12
         }
     }
@@ -255,10 +294,11 @@ func(Big: bool, Bits: u32) writePacked(source: const [*] u16, target: [*] u8, co
         {
             save32(target + offset, cast #wrap(u32, word), Big)
             offset += 4
-            bits -= 32
-            word >>= 32
+            bits   -= 32
+            word   >>= 32
         }
     }
+
     if bits
     {
         save32(target + offset, cast(u32, word), Big)
@@ -277,9 +317,11 @@ func(Big: bool, Shift: u32) writeFilled12(source: const [*] u16, target: [*] u8,
         {
             words = shuffle(words, Swap)
         }
+
         store(target + x * 2, words)
         x += 8
     }
+
     for i in x until count
     {
         save16(target + i * 2, cast(u16, (quantize!{12}(source[i]) << Shift)), Big)
@@ -301,6 +343,7 @@ func(Big: bool) writeRow(source: const [*] u8, target: [*] u8, layout: const *Wr
         {
             Memory.copy(target, source, count)
         }
+
     case 10:
         if layout.packing == .Packed
         {
@@ -325,6 +368,7 @@ func(Big: bool) writeRow(source: const [*] u8, target: [*] u8, layout: const *Wr
         {
             writeFilled10!{Big, 0, false}(words, target, count)
         }
+
     case 12:
         if layout.packing == .Packed
         {
@@ -338,6 +382,7 @@ func(Big: bool) writeRow(source: const [*] u8, target: [*] u8, layout: const *Wr
         {
             writeFilled12!{Big, 0}(words, target, count)
         }
+
     case 16:
         if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
@@ -352,14 +397,14 @@ func(Big: bool) writeRow(source: const [*] u8, target: [*] u8, layout: const *Wr
 
 func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *WriteLayout)
 {
-    let height = cast(u64, image.height)
-    let stride = cast(u64, image.rowStride)
-    let pixels = image.pixels.storage()
+    let height  = cast(u64, image.height)
+    let stride  = cast(u64, image.rowStride)
+    let pixels  = image.pixels.storage()
     let padding = layout.pitch - layout.payload
     for y in height
     {
         let source = pixels + (height - 1 - y) * stride
-        let row = target + y * layout.pitch
+        let row    = target + y * layout.pitch
         writeRow!{Big}(source, row, layout)
         if padding
         {
@@ -381,16 +426,17 @@ internal impl IImageEncoder for Encoder
             {
                 fail BadParameterError{"DPX encoder options must be Dpx.EncodeOptions"}
             }
+
             settings = cast(const *EncodeOptions, options.buffer)[]
         }
 
         let layout = try planWrite(&img, settings)
         var converted: Image
-        var source: const *Image = &img
+        var source:    const *Image = &img
         if img.pixelFormat != layout.format and not layout.swapBgr8
         {
             converted = img.convertedTo(layout.format)
-            source = &converted
+            source    = &converted
         }
 
         let bytes = buf.reserveInPlace(layout.total)

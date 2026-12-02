@@ -4,7 +4,7 @@ using Core, Pixel, Pdf
 
 // A small arithmetic-coded gray page with a single generic region.
 private const Jbig2Samples = "AAAAADAAAQAAABMAAAAXAAAAFwAAAAAAAAAAAQAAAAAAAScAAQAAADYAAAAXAAAAFwAAAAAAAAAAAAAD//3/Av7+/nLGp27ufdFudh6GKMazwDz4b75jL/jivvd//6w="
-private const Jbig2Image = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 23 /Height 23 /BitsPerComponent 1 /Filter /JBIG2Decode"
+private const Jbig2Image   = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 23 /Height 23 /BitsPerComponent 1 /Filter /JBIG2Decode"
 
 #test
 {
@@ -49,7 +49,7 @@ private const Jbig2Image = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGr
     addStreamObject(&objects, 5, Jbig2Image, samples.toSlice())
     const Body = "q 23 0 0 23 0 0 cm /Im Do Q"
     const Form = "/Type /XObject /Subtype /Form /BBox [0 0 23 23] /Resources << /XObject << /Im 5 0 R >>"
-    let plain = Format.toString("% >>", Form)
+    let plain     = Format.toString("% >>", Form)
     let alternate = Format.toString("% /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 1.2 >>] >> >>", Form)
     addStreamObject(&objects, 6, plain.toString(), cast(const [..] u8, Body))
     addStreamObject(&objects, 7, alternate.toString(), cast(const [..] u8, Body))

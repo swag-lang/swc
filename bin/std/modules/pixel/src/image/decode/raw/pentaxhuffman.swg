@@ -6,7 +6,7 @@
 using Swag, Core, Core.Errors
 
 private const PentaxPrefixBits = 12_u32
-private const PentaxComplete = 32_u32
+private const PentaxComplete   = 32_u32
 
 private alias PentaxLookup = [1 << 13] u32
 
@@ -17,6 +17,7 @@ private func(Lookahead: u32) buildPentaxLookup(table: *PentaxLookup, bytes: cons
     {
         fail InvalidFormatError{"Pentax PEF Huffman table header is truncated"}
     }
+
     let symbols = (cast(u32, Tiff.rd16(bytes.buffer, littleEndian)) + 12) & 15
     if not symbols or bytes.count < HeaderSize + 3 * symbols
     {
@@ -31,20 +32,22 @@ private func(Lookahead: u32) buildPentaxLookup(table: *PentaxLookup, bytes: cons
         {
             fail InvalidFormatError{"Pentax PEF Huffman prefix length is out of range"}
         }
+
         let extra = Lookahead - length
         let span  = 1_u32 << extra
         if prefix >= 1_u32 << Lookahead or (prefix & (span - 1))
         {
             fail InvalidFormatError{"Pentax PEF Huffman prefix is out of range or misaligned"}
         }
+
         if symbol <= extra
         {
             let suffix = extra - symbol
             for amplitude in 1_u32 << symbol
             {
-                let delta = pentaxDifference(amplitude, symbol)
+                let delta  = pentaxDifference(amplitude, symbol)
                 let packed = (cast(u32, delta & 65535) << 16) | PentaxComplete | (length + symbol)
-                let first = prefix + (amplitude << suffix)
+                let first  = prefix + (amplitude << suffix)
                 try setPentaxLookup(table, first, 1_u32 << suffix, packed)
             }
         }
@@ -63,6 +66,7 @@ private func setPentaxLookup(table: *PentaxLookup, first, count, value: u32) fai
         {
             fail InvalidFormatError{"Pentax PEF Huffman prefixes overlap"}
         }
+
         table[][index] = value
     }
 }
@@ -74,13 +78,14 @@ private func pentaxDifference(amplitude, width: u32)->s32
     {
         return cast(s32, amplitude) - cast(s32, (1_u32 << width) - 1)
     }
+
     return cast(s32, amplitude)
 }
 
 private struct PentaxBits
 {
     bytes: const [..] u8
-    bits:  u64 // Available bits occupy the high end. The unused low bits are zero.
+    bits:  u64     // Available bits occupy the high end. The unused low bits are zero.
     next:  u64
     count: u32
 }
@@ -94,18 +99,20 @@ private impl PentaxBits
         {
             return
         }
+
         if .bytes.count - .next >= 8
         {
             let word = cast(const *u64, .bytes.buffer + .next)[]
-            .bits |= (Math.bigEndianToNative(word) & 0xFFFF_FFFF_FFFF_0000_u64) >> .count
-            .next += 6
+            .bits  |= (Math.bigEndianToNative(word) & 0xFFFF_FFFF_FFFF_0000_u64) >> .count
+            .next  += 6
             .count += 48
             return
         }
+
         while .count < need and .next < .bytes.count
         {
-            .bits |= cast(u64, .bytes[.next]) << (56 - .count)
-            .next += 1
+            .bits  |= cast(u64, .bytes[.next]) << (56 - .count)
+            .next  += 1
             .count += 8
         }
     }
@@ -120,39 +127,42 @@ private impl PentaxBits
         {
             fail InvalidFormatError{"Pentax PEF Huffman code is invalid or truncated"}
         }
-        .bits <<= #wrap used
+
+        .bits  <<= #wrap used
         .count -= used
         if entry & PentaxComplete
         {
             return cast #bit(s32, entry) >> 16
         }
+
         let width = entry >> 8
         .refill(width)
         if width > .count
         {
             fail InvalidFormatError{"Pentax PEF Huffman difference is truncated"}
         }
+
         let amplitude = cast(u32, .bits >> (64 - width))
-        .bits <<= #wrap width
+        .bits  <<= #wrap width
         .count -= width
         return pentaxDifference(amplitude, width)
     }
 }
 
-private func(Lookahead: u32) unpackPentaxEntropy(bytes, codebook: const [..] u8, littleEndian: bool,
-                                                 width, height, bits: u32, target: [*] u16) fail
+private func(Lookahead: u32) unpackPentaxEntropy(bytes, codebook: const [..] u8, littleEndian: bool, width, height, bits: u32, target: [*] u16) fail
 {
     var table: PentaxLookup
     try buildPentaxLookup!{Lookahead}(&table, codebook, littleEndian)
     var source = PentaxBits{bytes: bytes}
     var previous: [2][2] s32
-    let limit = 1_u32 << bits
+    let limit  = 1_u32 << bits
     for row in height
     {
         if Swag.isCancelled()
         {
             fail PentaxDecodeCancelledError{"Pentax PEF decoding was cancelled"}
         }
+
         let parity = row & 1
         var first  = previous[parity][0] + try source.difference!{Lookahead}(&table)
         var second = previous[parity][1] + try source.difference!{Lookahead}(&table)
@@ -160,21 +170,24 @@ private func(Lookahead: u32) unpackPentaxEntropy(bytes, codebook: const [..] u8,
         {
             fail InvalidFormatError{"Pentax PEF sample exceeds its recorded precision"}
         }
+
         previous[parity] = [first, second]
         let line = target + cast(u64, row) * width
         line[0] = cast(u16, first)
         line[1] = cast(u16, second)
         for pair in 1 until width / 2
         {
-            first += try source.difference!{Lookahead}(&table)
+            first  += try source.difference!{Lookahead}(&table)
             second += try source.difference!{Lookahead}(&table)
             if cast #bit(u32, first | second) >= limit
             {
                 fail InvalidFormatError{"Pentax PEF sample exceeds its recorded precision"}
             }
-            line[2 * pair] = cast(u16, first)
+
+            line[2 * pair]     = cast(u16, first)
             line[2 * pair + 1] = cast(u16, second)
         }
+
         if width & 1
         {
             first += try source.difference!{Lookahead}(&table)
@@ -182,13 +195,13 @@ private func(Lookahead: u32) unpackPentaxEntropy(bytes, codebook: const [..] u8,
             {
                 fail InvalidFormatError{"Pentax PEF sample exceeds its recorded precision"}
             }
+
             line[width - 1] = cast(u16, first)
         }
     }
 }
 
-internal func unpackPentaxHuffman(bytes, codebook: const [..] u8, littleEndian: bool,
-                                  width, height, bits: u32, target: [*] u16) fail
+internal func unpackPentaxHuffman(bytes, codebook: const [..] u8, littleEndian: bool, width, height, bits: u32, target: [*] u16) fail
 {
     // The wider lookahead also resolves the common seven-bit differences in 14-bit captures.
     if bits == 14

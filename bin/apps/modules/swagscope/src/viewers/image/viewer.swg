@@ -110,7 +110,7 @@ struct ViewerContent
 private struct EarlyPictureReadyEvent
 {
     using base: Event
-    image: Image
+    image:      Image
 }
 
 impl IEvent for EarlyPictureReadyEvent {}
@@ -180,6 +180,7 @@ private func loadHeifPreview(fileName: string, preferredSide: u32, options: Deco
     {
         preview = try Video.Heif.loadReducedPreview(fileName, preferredSide, options)
     }
+
     return #move preview
 }
 
@@ -198,7 +199,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         {
             // A camera's 160-pixel thumbnail can fill an Explorer tile of up to 320 pixels.
             let preferredSide = side / 2 + side % 2
-            var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
+            var preview       = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
             image = #move preview.image
             image.orient(preview.orientation, keepWorkingBuffer: false)
         }
@@ -331,6 +332,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
 
                 result.information.add(.EmbeddedPreview, Format.toString("% · %", encoding, Format.byteSize(preview.encodedBytes)))
             }
+
             result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))
         }
         else if still
@@ -348,6 +350,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
                 {
                     try decodeError.raise()
                 }
+
                 result.information.add(.EmbeddedPreview, "HEIF")
             }
 

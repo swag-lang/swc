@@ -16,11 +16,11 @@ alias Palette = SamplePalette!{u8}
 func(Depth: u32 = 8, Sample = u8) makePalette(block: const [*] Sample)->SamplePalette!{Sample}
 {
     var histogram: [1 << Depth] u8
-    var present: [(1 << Depth) / 64] u64
+    var present:   [(1 << Depth) / 64] u64
     for index in 64
     {
         let sample = cast(u32, block[index])
-        histogram[sample] += 1
+        histogram[sample]    += 1
         present[sample >> 6] |= 1_u64 << (sample & 63)
     }
 
@@ -35,7 +35,7 @@ func(Depth: u32 = 8, Sample = u8) makePalette(block: const [*] Sample)->SamplePa
         {
             samples[found] = cast(Sample, word * 64 + Math.trailingZeros(mask))
             found += 1
-            mask &= mask - 1
+            mask  &= mask - 1
         }
     }
 
@@ -90,13 +90,14 @@ func mapPalette(palette: const *Palette, samples: const [*] u8, indexes: [*] u8)
     var choices0, choices1, choices2, choices3: Math.Simd.U8x16
     for color in palette.count - 1
     {
-        let sum = cast(u32, palette.samples[color]) + palette.samples[color + 1]
+        let sum       = cast(u32, palette.samples[color]) + palette.samples[color + 1]
         let threshold = Math.Simd.splat(cast(u8, sum / 2))
         choices0 -= samples0 > threshold
         choices1 -= samples1 > threshold
         choices2 -= samples2 > threshold
         choices3 -= samples3 > threshold
     }
+
     Math.Simd.store(indexes, choices0)
     Math.Simd.store(indexes + 16, choices1)
     Math.Simd.store(indexes + 32, choices2)
@@ -111,15 +112,17 @@ func mapGray10Palette(palette: const *SamplePalette!{u16}, samples: const [*] u1
     {
         source[i] = load(samples + i * 8)
     }
+
     for color in palette.count - 1
     {
-        let sum = cast(u32, palette.samples[color]) + palette.samples[color + 1]
+        let sum       = cast(u32, palette.samples[color]) + palette.samples[color + 1]
         let threshold = splat(cast(u16, sum / 2))
         for i in 8
         {
             choices[i] -= source[i] > threshold
         }
     }
+
     for i in 4
     {
         let packed = packUnsigned(cast #bit(S16x8, choices[2 * i]), cast #bit(S16x8, choices[2 * i + 1]))
@@ -153,6 +156,7 @@ func(Sample) paletteCache(above, left: const *SamplePalette!{Sample})->PaletteCa
             result.count += 1
         }
     }
+
     return result
 }
 
@@ -181,6 +185,7 @@ private func(Encode: bool) buildPaletteOrders()->[9][9][9] PaletteOrder
                     {
                         inverse.indexes[order.indexes[rank]] = cast(u8, rank)
                     }
+
                     table[left][above][corner] = inverse
                 }
                 else
@@ -190,6 +195,7 @@ private func(Encode: bool) buildPaletteOrders()->[9][9][9] PaletteOrder
             }
         }
     }
+
     return table
 }
 
@@ -199,8 +205,8 @@ private const PaletteRanks  = #run buildPaletteOrders!{true}()
 private func rankPaletteNeighbors(left, above, corner: u64)->PaletteOrder
 {
     var scores: [9] u8
-    scores[left] += 2
-    scores[above] += 2
+    scores[left]   += 2
+    scores[above]  += 2
     scores[corner] += 1
     var result: PaletteOrder
     for index in 8
@@ -216,6 +222,7 @@ private func rankPaletteNeighbors(left, above, corner: u64)->PaletteOrder
         {
             best = next
         }
+
         let score = scores[best]
         let color = result.indexes[best]
         for var next = best; next > rank; next -= 1
@@ -223,14 +230,17 @@ private func rankPaletteNeighbors(left, above, corner: u64)->PaletteOrder
             scores[next]         = scores[next - 1]
             result.indexes[next] = result.indexes[next - 1]
         }
+
         scores[rank]         = score
         result.indexes[rank] = color
     }
+
     let hash = scores[0] + 2 * scores[1] + 2 * scores[2]
     if PaletteContexts[hash] >= 0
     {
         result.context = cast(u8, PaletteContexts[hash])
     }
+
     return result
 }
 
@@ -252,20 +262,21 @@ private struct MapPosition
 private func fullPalettePositions()->[63] MapPosition
 {
     var locations: [63] MapPosition
-    var index: u32
+    var index:     u32
     for diagonal in 1 until 15
     {
         let start = Math.min(cast(s32, diagonal), 7)
-        let stop = Math.max(cast(s32, diagonal) - 7, 0)
+        let stop  = Math.max(cast(s32, diagonal) - 7, 0)
         for var x = start; x >= stop; x -= 1
         {
-            let y = cast(s32, diagonal) - x
+            let y      = cast(s32, diagonal) - x
             let target = cast(u8, y * 8 + x)
             locations[index] = MapPosition{target: target, left: x ? target - 1 : 64,
                                            above: y ? target - 8 : 64, corner: x and y ? target - 9 : 64}
             index += 1
         }
     }
+
     return locations
 }
 
@@ -290,7 +301,7 @@ impl SymbolWriter
     mtd(Chroma: bool = false, Compact: bool = false, Sample = u8) writePalette(palette, above, left: const *SamplePalette!{Sample})
     {
         let cache = paletteCache(above, left)
-        var cached: [8] bool
+        var cached:   [8] bool
         var included: u32
         for index in cache.count
         {
@@ -298,14 +309,16 @@ impl SymbolWriter
             {
                 break
             }
+
             var found = false
             for color in palette.count where palette.samples[color] == cache.samples[index]
             {
                 cached[color] = true
-                included     += 1
+                included      += 1
                 found         = true
                 break
             }
+
             .writeLiteral(cast(u32, found), 1)
         }
 
@@ -315,9 +328,9 @@ impl SymbolWriter
             return
         }
 
-        const Depth = #sizeof(Sample) == 1 ? 8_u32 : 10_u32
+        const Depth       = #sizeof(Sample) == 1 ? 8_u32 : 10_u32
         const MinimumBits = Depth - 3
-        const Range = 1_u32 << Depth
+        const Range       = 1_u32 << Depth
         let bias = Chroma ? 0_u32 : 1_u32
         var bits = Depth
         #static if Compact
@@ -327,7 +340,7 @@ impl SymbolWriter
             if span > (1_u32 << MinimumBits) - 1 + bias
             {
                 var largest: u32
-                var last: s32 = -1
+                var last:    s32 = -1
                 for index in palette.count where not cached[index]
                 {
                     let sample = cast(s32, palette.samples[index])
@@ -335,11 +348,14 @@ impl SymbolWriter
                     {
                         largest = Math.max(largest, cast(u32, sample - last) - bias)
                     }
+
                     last = sample
                 }
+
                 bits = Math.max(MinimumBits, bitWidth(largest))
             }
         }
+
         var emitted, previous: u32
         for index in palette.count where not cached[index]
         {
@@ -360,7 +376,7 @@ impl SymbolWriter
             }
 
             previous = sample
-            emitted += 1
+            emitted  += 1
         }
     }
 
@@ -369,10 +385,10 @@ impl SymbolWriter
         .writeUniform(indexes[0], count)
         for i in 63
         {
-            let at = &FullPalettePositions[i]
-            let order = &PaletteRanks[indexes[at.left]][indexes[at.above]][indexes[at.corner]]
-            let row     = Chroma ? PaletteChromaColorCdf[count - 2][order.context] : PaletteColorCdf[count - 2][order.context]
-            let sample  = indexes[at.target]
+            let at     = &FullPalettePositions[i]
+            let order  = &PaletteRanks[indexes[at.left]][indexes[at.above]][indexes[at.corner]]
+            let row    = Chroma ? PaletteChromaColorCdf[count - 2][order.context] : PaletteColorCdf[count - 2][order.context]
+            let sample = indexes[at.target]
             let symbol = cast(u32, order.indexes[sample])
 
             #static if Adaptive

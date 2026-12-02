@@ -46,6 +46,7 @@ internal func inspectTiffRgbPreview(reader: const *Reader, fields: const *Direct
         {
             return {}
         }
+
         let data = try reader.entryData(fields.iccProfile, 1)
         profile = catch readTiffPreviewProfile(reader.bytes[data.offset until data.offset + data.count]) orelse {}
         if not profile.enabled
@@ -130,6 +131,7 @@ internal func decodeTiffRgbPreview(bytes: const [..] u8, candidate: TiffRgbPrevi
         {
             fail UnsupportedFormatError{"camera RAW ICC conversion needs an RGB8 preview"}
         }
+
         convertTiffPreviewToSrgb(&result, &candidate.profile)
         var index = result.metadata.count
         while index
@@ -141,5 +143,6 @@ internal func decodeTiffRgbPreview(bytes: const [..] u8, candidate: TiffRgbPrevi
             }
         }
     }
+
     return #move result
 }

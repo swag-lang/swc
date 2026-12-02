@@ -15,7 +15,7 @@ const IntraAngular34 = 34_u8
 
 // Chroma directional mode remapping for the rectangular 4:2:2 sampling grid, Table 8-2.
 private const ChromaMode422: [35] u8 = [0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20,
-                                21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31]
+                                        21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31]
 
 impl Decoder
 {
@@ -752,7 +752,7 @@ impl Decoder
     private mtd readChromaCbf(depth: u32, pair: bool)->u32
     {
         let context = CtxCbfChroma + depth
-        let first = .cabac.decision(context)
+        let first   = .cabac.decision(context)
         return pair ? first | (.cabac.decision(context) << 1) : first
     }
 
@@ -849,7 +849,7 @@ impl Decoder
             let flags = component == 1 ? cbfCb : cbfCr
             for index in subBlocks
             {
-                let coded = (flags & (1_u32 << index)) != 0
+                let coded   = (flags & (1_u32 << index)) != 0
                 let yChroma = chromaTop + cast(s32, index) * chromaSize
                 var chroma: TransformBlock
                 chroma.x         = xChroma

@@ -6,11 +6,11 @@ using Swag, Core, Core.Errors, Pixel
 #test
 {
     Heif.registerImageDecoder()
-    let path = videoFixturePath("edited-heif-jpeg-still.heif")
-    let data = expect File.readAllBytes(path)
-    let image = expect Image.load(path)
-    let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
-    let jpeg = data.toSlice()[data.count - 1066 until data.count]
+    let path      = videoFixturePath("edited-heif-jpeg-still.heif")
+    let data      = expect File.readAllBytes(path)
+    let image     = expect Image.load(path)
+    let probe     = expect Image.load(path, DecodeOptions{decodePixels: false})
+    let jpeg      = data.toSlice()[data.count - 1066 until data.count]
     var reference = expect Image.decode("source.jpg", jpeg)
     reference.convertTo(.RGB8)
 

@@ -5,12 +5,12 @@
 
 using Core, Core.Errors
 
-internal const Rw2HeaderSize     = 24_u32
+internal const Rw2HeaderSize    = 24_u32
 private const Rw2Magic: [16] u8 = [0x88, 0xE7, 0x74, 0xD8, 0xF8, 0x25, 0x1D, 0x4D, 0x94, 0x7A, 0x6E, 0x77, 0x82, 0x2B, 0x5D, 0x6A]
 
 internal struct Rw2Root
 {
-    previews:    [2] u64     // TIFF field offsets for JpgFromRaw and JpgFromRaw2.
+    previews: [2] u64     // TIFF field offsets for JpgFromRaw and JpgFromRaw2.
     orientation, directory: u32
 }
 
@@ -160,12 +160,13 @@ internal func findRw2Preview(bytes: const [..] u8, preferredSide: u32)->Candidat
             continue
         }
 
-        let tiff      = candidate.data.offset + exif.offset
+        let tiff = candidate.data.offset + exif.offset
         var thumbnail: Candidate
         catch { thumbnail = try readTiffJpegThumbnail(bytes[tiff until tiff + exif.length]) }
         {
             thumbnail = {}
         }
+
         if thumbnail.data.length and betterPreview(thumbnail.jpeg, selected.jpeg, preferredSide)
         {
             thumbnail.data.offset += tiff

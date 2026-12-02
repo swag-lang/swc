@@ -13,12 +13,12 @@ using Core, Core.Errors
 // @NOTICE: /bin/THIRDPARTY.md#go-x-image
 
 const LOSSLESS_COLOR_CACHE_MULTIPLIER = 0x1E35A7BD_u32
-const LOSSLESS_LUT_BITS = 9_u32
-const LOSSLESS_LUT_MASK = (1 << LOSSLESS_LUT_BITS) - 1
-const LOSSLESS_PAIR_PREFIX_BITS = 12
-const LOSSLESS_PAIR_PREFIX_SIZE = 1 << LOSSLESS_PAIR_PREFIX_BITS
+const LOSSLESS_LUT_BITS               = 9_u32
+const LOSSLESS_LUT_MASK               = (1 << LOSSLESS_LUT_BITS) - 1
+const LOSSLESS_PAIR_PREFIX_BITS       = 12
+const LOSSLESS_PAIR_PREFIX_SIZE       = 1 << LOSSLESS_PAIR_PREFIX_BITS
 const LOSSLESS_MAX_BYTE_LAYOUT_GROUPS = 32
-const LOSSLESS_SHORT_GREEN_SYMBOLS = 232_u32
+const LOSSLESS_SHORT_GREEN_SYMBOLS    = 232_u32
 
 // The largest alphabet is green with 2,048 cache entries. A direct entry
 // therefore fits a 12-bit symbol with a 4-bit length plus one.
@@ -1310,7 +1310,9 @@ private func losslessBuildGreenRedPrefix(group: const *LosslessHuffmanGroup, tab
     for prefix in LOSSLESS_PAIR_PREFIX_SIZE
     {
         let green = cast(u32, greenTree.lut[prefix & LOSSLESS_LUT_MASK])
-        if not green or green >= LOSSLESS_LUT_NODE_BASE or (green & LOSSLESS_LUT_SYMBOL_MASK) >= LOSSLESS_LITERAL_CODES
+        if not green or
+           green >= LOSSLESS_LUT_NODE_BASE or
+           (green & LOSSLESS_LUT_SYMBOL_MASK) >= LOSSLESS_LITERAL_CODES
         {
             continue
         }
@@ -1329,7 +1331,7 @@ private func losslessBuildGreenRedPrefix(group: const *LosslessHuffmanGroup, tab
         }
 
         table[prefix] = (length << 16) | ((green & LOSSLESS_LUT_SYMBOL_MASK) << 8) | (red & LOSSLESS_LUT_SYMBOL_MASK)
-        filled += 1
+        filled        += 1
     }
 
     return filled >= LOSSLESS_PAIR_PREFIX_SIZE / 3
@@ -1389,9 +1391,7 @@ private func losslessDecodeGreenRedLiterals(reader: *LosslessBitReader, group: *
 // Cache layout eligibility once per group. Non-byte groups still consume one
 // token at a time, and their references can advance into a later tile or row.
 #[Swag.NoInline]
-private func losslessDecodeMixedByteGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup,
-                                           width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32,
-                                           huffmanMap: const [*] u8)->bool fail
+private func losslessDecodeMixedByteGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32, huffmanMap: const [*] u8)->bool fail
 {
     var layouts: [LOSSLESS_MAX_BYTE_LAYOUT_GROUPS] LosslessByteLiteralLayout
     var anyBytes = false
@@ -1482,8 +1482,7 @@ private func losslessSaveByteCursor(reader: *LosslessBitReader, source: const [*
 }
 
 #[Swag.Inline]
-private func losslessDecodeShortGreenFallback(reader: *LosslessBitReader, group: *LosslessHuffmanGroup,
-                                              width: s32, output: [*] u8, offset, byteCount: u64)->u64 fail
+private func losslessDecodeShortGreenFallback(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, width: s32, output: [*] u8, offset, byteCount: u64)->u64 fail
 {
     let green = try group.trees[LOSSLESS_HUFF_GREEN].next!{true}(reader)
     if green < LOSSLESS_LITERAL_CODES
@@ -1503,20 +1502,19 @@ private func losslessDecodeShortGreenFallback(reader: *LosslessBitReader, group:
 // Four pixels can share the byte path as long as all four green codes are
 // short. Resume the checked entropy decoder at the first other prefix.
 #[Swag.NoInline]
-private func(Channels: u32) losslessDecodeShortGreenLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup,
-                                                           width: s32, output: [*] u8, byteCount: u64, color: u32) fail
+private func(Channels: u32) losslessDecodeShortGreenLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64, color: u32) fail
 {
     using Math.Simd
 
     const RgbOrder  = cast(U8x16, [1_u8, 0, 2, 0x80, 4, 3, 5, 0x80, 7, 6, 8, 0x80, 10, 9, 11, 0x80])
     const RgbaOrder = cast(U8x16, [1_u8, 0, 2, 3, 5, 4, 6, 7, 9, 8, 10, 11, 13, 12, 14, 15])
     const Order     = Channels == 3 ? RgbOrder : RgbaOrder
-    let colors      = splat(color)
-    var source      = reader.ptr - ((reader.nBits + 7) >> 3)
-    var shift       = cast(u8, ((8 - (reader.nBits & 7)) & 7))
+    let colors = splat(color)
+    var source = reader.ptr - ((reader.nBits + 7) >> 3)
+    var shift  = cast(u8, ((8 - (reader.nBits & 7)) & 7))
 
-    var offset: u64
-    var misses: u32
+    var offset:   u64
+    var misses:   u32
     var advanced: bool
     while offset < byteCount
     {
@@ -1527,8 +1525,8 @@ private func(Channels: u32) losslessDecodeShortGreenLiterals(reader: *LosslessBi
             if allTrue((rgba & splat(0xFF00_u32)) < splat(LOSSLESS_SHORT_GREEN_SYMBOLS << 8))
             {
                 store(output + offset, cast #bit(U8x16, (rgba | colors)))
-                source  += 4 * Channels
-                offset  += 16
+                source   += 4 * Channels
+                offset   += 16
                 advanced = true
                 misses   = 0
                 continue
@@ -1655,20 +1653,30 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         }
     }
 
-    if topLevel and not colorCacheBits and groups.count == 1 and pixelCount >= 65_536 and
-       groupData.trees[LOSSLESS_HUFF_ALPHA].maxLength and groupData.literalTable.isEmpty() and
+    if topLevel and
+       not colorCacheBits and
+       groups.count == 1 and
+       pixelCount >= 65_536 and
+       groupData.trees[LOSSLESS_HUFF_ALPHA].maxLength and
+       groupData.literalTable.isEmpty() and
        try losslessDecodeGreenRedLiterals(reader, groupData, width, output, byteCount)
     {
         return
     }
 
-    if huffmanBits >= 4 and not colorCacheBits and groups.count <= LOSSLESS_MAX_BYTE_LAYOUT_GROUPS and pixelCount / 4096 >= groups.count and
+    if huffmanBits >= 4 and
+       not colorCacheBits and
+       groups.count <= LOSSLESS_MAX_BYTE_LAYOUT_GROUPS and
+       pixelCount / 4096 >= groups.count and
        try losslessDecodeMixedByteGroups(reader, groups.toSlice(), width, output, byteCount, huffmanBits, huffmanPixels.storage())
     {
         return
     }
 
-    if topLevel and not huffmanBits and not colorCacheBits and pixelCount >= 65_536 and
+    if topLevel and
+       not huffmanBits and
+       not colorCacheBits and
+       pixelCount >= 65_536 and
        losslessUniformByteTree(&groupData.trees[LOSSLESS_HUFF_RED]) and
        losslessUniformByteTree(&groupData.trees[LOSSLESS_HUFF_BLUE]) and
        losslessHasShortGreenPrefix(&groupData.trees[LOSSLESS_HUFF_GREEN])

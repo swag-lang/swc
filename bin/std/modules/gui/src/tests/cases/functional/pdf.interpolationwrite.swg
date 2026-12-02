@@ -5,8 +5,8 @@ using Core, Pixel, Pdf
 // Re-encoding equal decoded pixels preserves each source interpolation declaration.
 #test
 {
-    const Image = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 2 /BitsPerComponent 8"
-    const Marks = """
+    const Image  = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 2 /BitsPerComponent 8"
+    const Marks  = """
         q 16 0 0 8 0 0 cm /A Do Q
         q 16 0 0 8 16 0 cm /B Do Q
         q 16 0 0 8 32 0 cm /C Do Q
@@ -18,18 +18,18 @@ using Core, Pixel, Pdf
     addStreamObject(&objects, 6, Format.toString("% /Interpolate false", Image).toString(), Pixels)
     addStreamObject(&objects, 7, Format.toString("% /Interpolate true", Image).toString(), Pixels)
 
-    let bytes   = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>", cast(const [..] u8, Marks), objects.toSlice())
-    let source  = expect Document.decode(bytes.toSlice())
+    let bytes  = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>", cast(const [..] u8, Marks), objects.toSlice())
+    let source = expect Document.decode(bytes.toSlice())
     for item in source.pages[0].items
     {
         Swag.require(not item.image.encoded().bytes.count)
     }
 
-    let encoded = expect source.encode()
-    let reopened = expect Document.decode(encoded.toSlice())
+    let encoded      = expect source.encode()
+    let reopened     = expect Document.decode(encoded.toSlice())
     let encodedAgain = expect reopened.encode()
-    let saved   = expect Document.decode(encodedAgain.toSlice())
-    let items   = saved.pages[0].items.toSlice()
+    let saved        = expect Document.decode(encodedAgain.toSlice())
+    let items        = saved.pages[0].items.toSlice()
     Swag.require(items.count == 4)
     for item, index in items
     {

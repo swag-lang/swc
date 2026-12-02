@@ -27,8 +27,8 @@ private func arrangeOutline(entries: const [..] OutlineEntry)->Array!{OutlinePla
             fail BadParameterError{"invalid PDF bookmark depth"}
         }
 
-        let offset = cast(u32, index + 1)
-        let parent = ancestors[level - 1]
+        let offset   = cast(u32, index + 1)
+        let parent   = ancestors[level - 1]
         let previous = result[parent].last
         result[offset].parent   = parent
         result[offset].previous = previous

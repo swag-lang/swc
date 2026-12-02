@@ -126,7 +126,7 @@ impl ZLib
     {
         var result: #returntype
         let allocator = Swag.getContext().allocator
-        let count = deflateFragmentCount(buffer.count, level, allocator)
+        let count     = deflateFragmentCount(buffer.count, level, allocator)
         result.partCount = count
         if count == 1
         {

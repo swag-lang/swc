@@ -528,9 +528,9 @@ namespace
         const TypeManager& typeMgr = codeGen.typeMgr();
         const TypeInfo&    vecType = typeMgr.get(encodeCtx.resultTypeRef);
         SWC_ASSERT(vecType.isSimd());
-        const auto vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(vecType.sizeOf(codeGen.ctx())));
-        const TypeInfo& laneType  = typeMgr.get(vecType.payloadSimdLaneTypeRef());
-        const bool      leftIsVec = typeMgr.get(encodeCtx.leftOperandTypeRef).isSimd();
+        const auto      vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(vecType.sizeOf(codeGen.ctx())));
+        const TypeInfo& laneType   = typeMgr.get(vecType.payloadSimdLaneTypeRef());
+        const bool      leftIsVec  = typeMgr.get(encodeCtx.leftOperandTypeRef).isSimd();
 
         MicroBuilder&       builder     = codeGen.builder();
         CodeGenNodePayload& nodePayload = codeGen.setPayloadValue(codeGen.curNodeRef(), encodeCtx.resultTypeRef);

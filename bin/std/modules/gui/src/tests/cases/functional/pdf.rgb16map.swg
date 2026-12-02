@@ -5,9 +5,10 @@ using Core, Pixel, Pdf
 // Each RGB range maps all sixteen-bit values while the key sees the source words.
 #test
 {
-    const Side  = 257
+    const Side = 257
     const Low:  [3] f32 = [0.125, 0.9, 0.04]
     const High: [3] f32 = [0.875, 0.2, 1.0]
+
     func sample(i: u64)->[3] u16
     {
         return [cast(u16, i & 65535), cast(u16, (i * 17 + 99) & 65535), cast(u16, (i * 49 + 313) & 65535)]
@@ -42,9 +43,12 @@ using Core, Pixel, Pdf
             mapped[channel] = componentByte(Low[channel] + cast(f32, values[channel]) * (High[channel] - Low[channel]) / 65535.0)
         }
 
-        let keyed = values[0] >= 12000 and values[0] <= 42000 and
-                    values[1] >= 17000 and values[1] <= 50000 and
-                    values[2] >= 100 and values[2] <= 65000
+        let keyed = values[0] >= 12000 and
+                    values[0] <= 42000 and
+                    values[1] >= 17000 and
+                    values[1] <= 50000 and
+                    values[2] >= 100 and
+                    values[2] <= 65000
         let actual = image.pixelColor(cast(s32, i % Side), cast(s32, i / Side))
         Swag.require(actual == Color.fromArgb(keyed ? 0_u8 : 255_u8, mapped[0], mapped[1], mapped[2]))
     }
@@ -59,8 +63,7 @@ using Core, Pixel, Pdf
         [-40, 66000, -40, 66000, -40, 66000],
         [-400, -1, 0, 65535, 0, 65535],
         [400, 0, 0, 65535, 0, 65535],
-        [66000, 67000, 0, 65535, 0, 65535],
-    ]
+        [66000, 67000, 0, 65535, 0, 65535]]
     var raw, words: [Count * 3] u16
     for i in raw.count
     {

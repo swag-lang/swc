@@ -13,10 +13,10 @@ private func standardAdvanceCase(font, marks: string)->Document
 // Uniform spacing keeps one editable run and is cleared before a subsequent ordinary run.
 #test
 {
-    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
-    let marks = "BT /F0 18 Tf 0.7 Tc 1.2 Tw 12 70 Td (AB CA) Tj 0 Tc 0 Tw 0 -35 Td (AB CA) Tj ET"
-    let source = standardAdvanceCase(font, marks)
-    let bytes = expect source.encode()
+    let font     = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    let marks    = "BT /F0 18 Tf 0.7 Tc 1.2 Tw 12 70 Td (AB CA) Tj 0 Tc 0 Tw 0 -35 Td (AB CA) Tj ET"
+    let source   = standardAdvanceCase(font, marks)
+    let bytes    = expect source.encode()
     let restored = expect Document.decode(bytes.toSlice())
     Swag.require(restored.pages[0].items.count == 2)
     for i in 2
@@ -35,12 +35,12 @@ private func standardAdvanceCase(font, marks: string)->Document
 // Individual widths on a simple font survive as positioning between the written glyphs.
 #test
 {
-    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 67 /Widths [621 695 756] >>"
-    let source = standardAdvanceCase(font, "BT /F0 18 Tf 12 79 Td (ABC) Tj ET")
-    let bytes = expect source.encode()
+    let font     = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 67 /Widths [621 695 756] >>"
+    let source   = standardAdvanceCase(font, "BT /F0 18 Tf 12 79 Td (ABC) Tj ET")
+    let bytes    = expect source.encode()
     let restored = expect Document.decode(bytes.toSlice())
     let original = &source.pages[0].items[0]
-    let page = &restored.pages[0]
+    let page     = &restored.pages[0]
     Swag.require(page.items.count == 3 and pageText(page) == "ABC")
     var position = original.itemTransform().tx
     for item, i in page.items

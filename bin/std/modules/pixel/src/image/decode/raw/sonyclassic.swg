@@ -9,19 +9,20 @@ private func buildSonyClassicCodes()->[32_768] u16
 {
     // The high byte gives the prefix length and the low byte gives the residual width.
     const Leaves: [18] u16 = [0x0F11, 0x0F10, 0x0E0F, 0x0D0E, 0x0C0D, 0x0B0C,
-                               0x0A0B, 0x090A, 0x0809, 0x0708, 0x0607, 0x0506,
-                               0x0405, 0x0304, 0x0303, 0x0300, 0x0202, 0x0201]
+                              0x0A0B, 0x090A, 0x0809, 0x0708, 0x0607, 0x0506,
+                              0x0405, 0x0304, 0x0303, 0x0300, 0x0202, 0x0201]
     var result: #returntype
-    var index: u32
+    var index:  u32
     for leaf in Leaves
     {
         let count = 32_768_u32 >> (leaf >> 8)
         for count
         {
             result[index] = leaf
-            index += 1
+            index         += 1
         }
     }
+
     return result
 }
 
@@ -35,23 +36,26 @@ private func buildSonyClassicDifferences()->[1 << SonyClassicLookahead] u32
     var result: #returntype
     for prefix in 1_u32 << Lookahead
     {
-        let leaf = SonyClassicCodes[prefix << (15 - Lookahead)]
-        let length = cast(u32, leaf >> 8)
+        let leaf     = SonyClassicCodes[prefix << (15 - Lookahead)]
+        let length   = cast(u32, leaf >> 8)
         let residual = cast(u32, leaf & 255)
-        let used = length + residual
+        let used     = length + residual
         if used > Lookahead
         {
             continue
         }
+
         var difference: s32
         if residual
         {
             let mask = (1_u32 << residual) - 1
-            let raw = (prefix >> (Lookahead - used)) & mask
+            let raw  = (prefix >> (Lookahead - used)) & mask
             difference = cast(s32, raw) - cast(s32, raw < 1_u32 << (residual - 1) ? mask : 0_u32)
         }
+
         result[prefix] = (cast #bit(u32, difference) << 8) | used
     }
+
     return result
 }
 
@@ -60,7 +64,7 @@ private const SonyClassicDifferences = #run buildSonyClassicDifferences()
 private struct SonyClassicBits
 {
     bytes: const [..] u8
-    bits:  u64 // Available bits occupy the high end. The unused low bits are zero.
+    bits:  u64     // Available bits occupy the high end. The unused low bits are zero.
     next:  u64
     count: u32
 }
@@ -74,19 +78,21 @@ private impl SonyClassicBits
         {
             return
         }
+
         if .bytes.count - .next >= 8
         {
             let word = cast(const *u64, .bytes.buffer + .next)[]
-            .bits = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFFFFFF0000_u64) >> .count)
+            .bits  = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFFFFFF0000_u64) >> .count)
             .count += 48
-            .next += 6
+            .next  += 6
             return
         }
+
         while .count < 15 and .next < .bytes.count
         {
-            .bits = .bits | (cast(u64, .bytes[.next]) << (56 - .count))
+            .bits  = .bits | (cast(u64, .bytes[.next]) << (56 - .count))
             .count += 8
-            .next += 1
+            .next  += 1
         }
     }
 
@@ -99,11 +105,12 @@ private impl SonyClassicBits
             let entry = SonyClassicDifferences[.bits >> (64 - SonyClassicLookahead)]
             if entry
             {
-                .bits = .bits << #wrap (entry & 31)
+                .bits  = .bits << #wrap (entry & 31)
                 .count -= entry & 31
                 return cast #bit(s32, entry) >> 8
             }
         }
+
         let prefix = .bits >> 49
         let leaf   = SonyClassicCodes[prefix]
         let length = cast(u32, leaf >> 8)
@@ -112,12 +119,14 @@ private impl SonyClassicBits
         {
             fail InvalidFormatError{"Sony ARW Huffman code exceeds its 12-bit stream"}
         }
-        .bits = .bits << #wrap length
+
+        .bits  = .bits << #wrap length
         .count -= length
         if not bits
         {
             return 0
         }
+
         if .count < bits
         {
             .refill()
@@ -126,8 +135,9 @@ private impl SonyClassicBits
                 fail InvalidFormatError{"Sony ARW residual is truncated"}
             }
         }
+
         let raw = .bits >> (64 - bits)
-        .bits = .bits << #wrap bits
+        .bits  = .bits << #wrap bits
         .count -= bits
         let mask = (1_u64 << bits) - 1
         return cast(s32, raw) - cast(s32, raw < 1_u64 << (bits - 1) ? mask : 0_u64)
@@ -142,11 +152,12 @@ internal func unpackSonyClassic(bytes: const [..] u8, width, height: u32, target
     pad.reserve(cast(u64, Math.min(GroupColumns, width)) * height)
     let scratch = pad.storage()
     var sample: s32
-    var end = width
+    var end     = width
     while end
     {
         let columns = Math.min(GroupColumns, end)
-        let first = end - columns
+        let first   = end - columns
+
         // The serialized predictor reads each column's even rows and then its odd rows.
         for index in columns
         {
@@ -154,6 +165,7 @@ internal func unpackSonyClassic(bytes: const [..] u8, width, height: u32, target
             {
                 fail SonyDecodeCancelledError{"Sony ARW decoding was cancelled"}
             }
+
             for parity in 2_u32
             {
                 var destination = scratch + parity * columns + (columns - index - 1)
@@ -164,8 +176,9 @@ internal func unpackSonyClassic(bytes: const [..] u8, width, height: u32, target
                     {
                         fail InvalidFormatError{"Sony ARW predictor exceeds twelve bits"}
                     }
+
                     destination[] = cast(u16, sample)
-                    destination += columns * 2
+                    destination   += columns * 2
                 }
             }
         }
@@ -173,9 +186,9 @@ internal func unpackSonyClassic(bytes: const [..] u8, width, height: u32, target
         // Keeping a narrow set of columns together makes the final writes contiguous per row.
         for row in height
         {
-            Memory.copy(target + cast(u64, row) * width + first, scratch + cast(u64, row) * columns,
-                        cast(u64, columns) * 2)
+            Memory.copy(target + cast(u64, row) * width + first, scratch + cast(u64, row) * columns, cast(u64, columns) * 2)
         }
+
         end = first
     }
 }

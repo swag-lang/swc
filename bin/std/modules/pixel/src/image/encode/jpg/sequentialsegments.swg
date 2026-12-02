@@ -17,10 +17,10 @@ impl Encoder
     private mtd writeEntropyFragment(first, end: u32, result: *EntropyFragment)
     {
         const McuHeight = 8_u32
-        .stream     = &result.bytes
-        .outCount   = 0
-        .bitBuffer  = 0
-        .bitCount   = 0
+        .stream    = &result.bytes
+        .outCount  = 0
+        .bitBuffer = 0
+        .bitCount  = 0
         var dcy, dccb, dccr: s16
         if first
         {
@@ -91,7 +91,8 @@ impl Encoder
         let parts = cast([*] EntropyFragment, fragments)
         for var start = 0_u32; start < rows; start += rowsPerBatch
         {
-            let count         = Math.min(rowsPerBatch, rows - start)
+            let count = Math.min(rowsPerBatch, rows - start)
+
             // One fragment per runner caps the work even on a larger worker pool.
             let fragmentCount = Math.min(count, workers)
             for i in fragmentCount

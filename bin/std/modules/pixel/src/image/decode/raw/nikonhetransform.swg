@@ -31,6 +31,7 @@ private func heSynthesizeRow(row, scratch, even: [*] s32, widths: const *[6] u32
             store(even + x, restored)
             x += 4
         }
+
         for at in x until lows
         {
             even[at] = heUpdate(row[at], high[at - 1], high[Math.min(at, highs - 1)])
@@ -47,11 +48,13 @@ private func heSynthesizeRow(row, scratch, even: [*] s32, widths: const *[6] u32
             store(scratch + x * 2 + 4, cast #bit(S32x4, interleaveHigh(a, b)))
             x += 4
         }
+
         for at in x until highs
         {
             scratch[at * 2]     = even[at]
             scratch[at * 2 + 1] = hePredict(high[at], even[at], even[Math.min(at + 1, lows - 1)])
         }
+
         if count & 1
         {
             scratch[count - 1] = even[lows - 1]
@@ -68,7 +71,7 @@ private func heSynthesizeVertical(plane: [*] s32, width, height: u32)
 
     // Widen each low line in place. The complete set of high lines is still available.
     let stride = cast(u64, width)
-    let rows = height / 2
+    let rows   = height / 2
     for y in rows
     {
         let low  = plane + (cast(u64, y) * 2) * stride
@@ -81,6 +84,7 @@ private func heSynthesizeVertical(plane: [*] s32, width, height: u32)
             store(low + x, even)
             x += 4
         }
+
         for at in x until width
         {
             low[at] = heUpdate(low[at], up[at], high[at])
@@ -100,6 +104,7 @@ private func heSynthesizeVertical(plane: [*] s32, width, height: u32)
             store(high + x, odd)
             x += 4
         }
+
         for at in x until width
         {
             high[at] = hePredict(high[at], low[at], down[at])
@@ -115,13 +120,14 @@ private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: const [*
     using Math.Simd
 
     let stride = cast(u64, width)
+
     // Undo the spatial average on the upper green site.
     for y in height
     {
-        let at     = cast(u64, y) * stride
-        let green  = yPlane + at
-        let delta  = dPlane + at
-        let above  = y ? delta - stride : delta
+        let at    = cast(u64, y) * stride
+        let green = yPlane + at
+        let delta = dPlane + at
+        let above = y ? delta - stride : delta
         var x: u32
         while x + 4 < width
         {
@@ -129,6 +135,7 @@ private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: const [*
             store(green + x, load(green + x) - (sum >> 3))
             x += 4
         }
+
         for atX in x until width
         {
             let next = Math.min(atX + 1, width - 1)
@@ -151,6 +158,7 @@ private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: const [*
             store(delta + x, load(delta + x) + (sum >> 2))
             x += 4
         }
+
         for atX in x until width
         {
             delta[atX] = delta[atX] + #wrap (heSum(green[atX - 1], green[atX], below[atX - 1], below[atX]) >> 2)
@@ -172,14 +180,15 @@ private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: const [*
         var x = 1_u32
         while x + 4 < width
         {
-            let r = load(red + x)
-            let b = load(blue + x)
+            let r     = load(red + x)
+            let b     = load(blue + x)
             let upper = r + load(red + x + 1) + load(bAbove + x) + b
             let lower = load(blue + x - 1) + b + r + load(rBelow + x)
             store(green + x, load(green + x) - (upper >> 3))
             store(delta + x, load(delta + x) - (lower >> 3))
             x += 4
         }
+
         for atX in x until width
         {
             let next = Math.min(atX + 1, width - 1)
@@ -217,17 +226,16 @@ private func writeNikonHePairs(target: [*] u16, table: const [*] s32, a, b: Math
 
     const Order = cast(U8x16, [0_u8, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15])
     let indices = cast #bit(U16x8, packSigned(a, b)) ^ splat(0x8000_u16)
-    let pairs = cast #bit(U16x8, shuffle(cast #bit(U8x16, indices), Order))
+    let pairs   = cast #bit(U16x8, shuffle(cast #bit(U8x16, indices), Order))
     store(target, packUnsigned(gather(table, widenLow(pairs)), gather(table, widenHigh(pairs))))
 }
 
-private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: const [*] s32,
-                            layout: const *NikonHeLayout) fail
+private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: const [*] s32, layout: const *NikonHeLayout) fail
 {
     using Math.Simd
 
-    let curve = buildNikonHeCurve(layout)
-    let table = curve.storage()
+    let curve  = buildNikonHeCurve(layout)
+    let table  = curve.storage()
     let width  = layout.width
     let height = layout.height
     let stride = cast(u64, width)
@@ -238,15 +246,15 @@ private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: co
             fail NikonDecodeCancelledError{"Nikon HE decoding was cancelled"}
         }
 
-        let at    = cast(u64, y) * stride
-        let green = yPlane + at
-        let delta = dPlane + at
-        let red   = rPlane + at
-        let blue  = bPlane + at
-        let above = y ? delta - stride : delta
-        let below = y + 1 < height ? green + stride : green
-        let top   = target + at * 4
-        let down  = top + stride * 2
+        let at        = cast(u64, y) * stride
+        let green     = yPlane + at
+        let delta     = dPlane + at
+        let red       = rPlane + at
+        let blue      = bPlane + at
+        let above     = y ? delta - stride : delta
+        let below     = y + 1 < height ? green + stride : green
+        let top       = target + at * 4
+        let down      = top + stride * 2
         let firstRed  = red[0] + #wrap (heSum(green[0], green[0], above[0], delta[0]) >> 2)
         let firstBlue = blue[0] + #wrap (heSum(delta[0], delta[1], green[0], below[0]) >> 2)
         top[0]  = cast(u16, table[heCurveIndex(firstRed)])
@@ -259,17 +267,18 @@ private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: co
         {
             let g = load(green + x)
             let d = load(delta + x)
-            let r = load(red + x)  + ((load(green + x - 1) + g + load(above + x) + d) >> 2)
+            let r = load(red + x) + ((load(green + x - 1) + g + load(above + x) + d) >> 2)
             let b = load(blue + x) + ((d + load(delta + x + 1) + g + load(below + x)) >> 2)
             writeNikonHePairs(top + x * 2, table, r, g)
             writeNikonHePairs(down + x * 2, table, d, b)
             x += 4
         }
+
         for atX in x until width
         {
             let next = Math.min(atX + 1, width - 1)
-            let r = red[atX]  + #wrap (heSum(green[atX - 1], green[atX], above[atX], delta[atX]) >> 2)
-            let b = blue[atX] + #wrap (heSum(delta[atX], delta[next], green[atX], below[atX]) >> 2)
+            let r    = red[atX] + #wrap (heSum(green[atX - 1], green[atX], above[atX], delta[atX]) >> 2)
+            let b    = blue[atX] + #wrap (heSum(delta[atX], delta[next], green[atX], below[atX]) >> 2)
             top[atX * 2]      = cast(u16, table[heCurveIndex(r)])
             top[atX * 2 + 1]  = cast(u16, table[heCurveIndex(green[atX])])
             down[atX * 2]     = cast(u16, table[heCurveIndex(delta[atX])])
@@ -292,6 +301,7 @@ private func restoreNikonComponent(plane: [*] s32, width, height: u32, widths: c
         {
             fail NikonDecodeCancelledError{"Nikon HE decoding was cancelled"}
         }
+
         heSynthesizeRow(plane + cast(u64, y) * width, target, even, widths, (y & 1) ? 1 : 5)
     }
 
@@ -322,6 +332,7 @@ internal func reconstructNikonHe(target: [*] u16, planes: [*] s32, layout: const
                 try restoreNikonComponent(plane, width, height, sizes)
             })
         }
+
         try group.join()
     }
     else

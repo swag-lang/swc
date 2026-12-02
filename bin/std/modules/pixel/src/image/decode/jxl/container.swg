@@ -7,8 +7,8 @@
 using Core, Core.Errors
 
 const SignatureBox: [12] u8 = [0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10]
-const CompleteBox = 0x6A786C63_u32   // jxlc
-const PartialBox  = 0x6A786C70_u32   // jxlp
+const CompleteBox = 0x6A786C63_u32     // jxlc
+const PartialBox  = 0x6A786C70_u32     // jxlp
 const ExifBox     = 0x45786966_u32
 
 struct CodestreamView
@@ -26,12 +26,13 @@ func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fai
     {
         return {bytes: data}
     }
+
     if data.count < SignatureBox.count or not Slice.equals(data[until SignatureBox.count], SignatureBox)
     {
         fail InvalidFormatError{"JPEG XL file signature is invalid"}
     }
 
-    var result: CodestreamView
+    var result:   CodestreamView
     var offset = cast(u64, SignatureBox.count)
     var nextPart: u32
     var finished: bool
@@ -42,10 +43,11 @@ func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fai
         {
             fail InvalidFormatError{"JPEG XL box header is truncated"}
         }
-        let first = data.buffer + offset
+
+        let first      = data.buffer + offset
         var headerSize = 8_u64
-        var size = cast(u64, boxWord(first))
-        let kind = boxWord(first + 4)
+        var size       = cast(u64, boxWord(first))
+        let kind       = boxWord(first + 4)
         if not size
         {
             size = remain
@@ -56,13 +58,16 @@ func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fai
             {
                 fail InvalidFormatError{"JPEG XL extended box size is truncated"}
             }
-            size = (cast(u64, boxWord(first + 8)) << 32) | boxWord(first + 12)
+
+            size       = (cast(u64, boxWord(first + 8)) << 32) | boxWord(first + 12)
             headerSize = 16
         }
+
         if size < headerSize or size > remain
         {
             fail InvalidFormatError{"JPEG XL box exceeds its file"}
         }
+
         let body = data[offset + headerSize until offset + size]
         switch kind
         {
@@ -71,25 +76,30 @@ func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fai
             {
                 fail InvalidFormatError{"JPEG XL complete codestream is empty or duplicated"}
             }
+
             result.bytes = body
-            finished = true
+            finished     = true
+
         case PartialBox:
             if finished or body.count < 4
             {
                 fail InvalidFormatError{"JPEG XL partial codestream is invalid or duplicated"}
             }
+
             let index = boxWord(body.buffer)
             if (index & 0x7FFF_FFFF) != nextPart
             {
                 fail InvalidFormatError{"JPEG XL partial codestream boxes are out of sequence"}
             }
+
             joined.add(body[4 to])
             nextPart += 1
             if index & 0x8000_0000
             {
                 result.bytes = joined.toSlice()
-                finished = true
+                finished     = true
             }
+
         case ExifBox:
             if body.count >= 4
             {
@@ -100,17 +110,20 @@ func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fai
                 }
             }
         }
+
         offset += size
     }
+
     if not finished or not result.bytes.count
     {
         fail InvalidFormatError{"JPEG XL container has no complete codestream"}
     }
+
     return result
 }
 
 const JxlFileType: [20] u8 = [0, 0, 0, 20, 'f', 't', 'y', 'p', 'j', 'x', 'l', ' ',
-                             0, 0, 0, 0, 'j', 'x', 'l', ' ']
+                              0, 0, 0, 0, 'j', 'x', 'l', ' ']
 
 func appendBoxWord(output: *ConcatBuffer, value: u32)
 {
@@ -139,7 +152,7 @@ func writeContainer(output: *ConcatBuffer, exif: const [..] u8, codestream: *Con
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)
     appendBoxHeader(output, ExifBox, exif.count + 4)
-    appendBoxWord(output, 0)  // TIFF starts immediately after the offset field.
+    appendBoxWord(output, 0)     // TIFF starts immediately after the offset field.
     output.addBytes(exif)
     appendBoxHeader(output, CompleteBox, codestream.count())
     for bucket in codestream[] where bucket.count

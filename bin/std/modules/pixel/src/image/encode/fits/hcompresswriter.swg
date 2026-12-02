@@ -34,19 +34,20 @@ func forwardHWordBlocks(top, bottom: const [*] u16, mean, detail: [*] s32, block
     var column: u64
     while blocks - column >= 4
     {
-        let upper = cast #bit(U8x16, load(top + column * 2))
-        let lower = cast #bit(U8x16, load(bottom + column * 2))
-        let a = cast #bit(S32x4, shuffle(upper, Even))
-        let b = cast #bit(S32x4, shuffle(upper, Odd))
-        let c = cast #bit(S32x4, shuffle(lower, Even))
-        let d = cast #bit(S32x4, shuffle(lower, Odd))
+        let upper     = cast #bit(U8x16, load(top + column * 2))
+        let lower     = cast #bit(U8x16, load(bottom + column * 2))
+        let a         = cast #bit(S32x4, shuffle(upper, Even))
+        let b         = cast #bit(S32x4, shuffle(upper, Odd))
+        let c         = cast #bit(S32x4, shuffle(lower, Even))
+        let d         = cast #bit(S32x4, shuffle(lower, Odd))
         let topSum    = a + b
         let bottomSum = c + d
         let across    = b - a
         let cross     = d - c
+
         // BZERO changes the sum of four samples and cancels in each difference.
-        let total     = topSum + bottomSum - 131072_s32
-        let negative  = cast #bit(S32x4, total < splat(0_s32))
+        let total    = topSum + bottomSum - 131072_s32
+        let negative = cast #bit(S32x4, total < splat(0_s32))
         store(mean + column, (total + 2_s32 - (negative & 1_s32)) & -4_s32)
         store(mean + column + lowWidth, roundHInitialDetail(across + cross))
         store(detail + column, roundHInitialDetail(bottomSum - topSum))
@@ -301,7 +302,7 @@ func buildHCodePairs()->[256] u32
         {
             let rightLength = right ? HLengths[right] : 0_u8
             let rightCode   = right ? HCodes[right] : 0_u8
-            let length = cast(u32, leftLength + rightLength)
+            let length      = cast(u32, leftLength + rightLength)
             result[left | (right << 4)] = (cast(u32, rightCode) << leftLength) | leftCode | (length << 16)
         }
     }
@@ -457,7 +458,7 @@ const HSignPacks = #run buildHSignPacks()
 func collectHWordSigns(signs: *TileBitWriter, words: [*] s32, count: u64)->s32
 {
     using Math.Simd
-    let zero = splat(0_s32)
+    let zero    = splat(0_s32)
     var largest = zero
     var index: u64
     while count - index >= 4
@@ -547,7 +548,7 @@ func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s6
     while axis > 2
     {
         axis = (axis + 1) / 2
-        dc *= 2
+        dc   *= 2
     }
 
     if dc < S32.Min or dc > S32.Max

@@ -20,8 +20,8 @@ private const ScalarWideBlockThreshold = 8
 private const IfmaBlockThreshold       = 20
 private const TileBlockBits            = 13
 private const TileBlocks               = 1 << TileBlockBits
-internal const Poly1305TileSize      = TileBlocks * Poly1305BlockSize
-internal const Poly1305TilesPerGroup = 32_u64
+internal const Poly1305TileSize        = TileBlocks * Poly1305BlockSize
+internal const Poly1305TilesPerGroup   = 32_u64
 
 #[Swag.Inline]
 private func load32Le(data: const [*] u8)->u64
@@ -496,7 +496,7 @@ public struct Poly1305
 internal struct ChaCha20SealTiles
 {
     key, nonce, source: const [*] u8
-    destination: [*] u8
+    destination:        [*] u8
 }
 
 public impl Poly1305
@@ -938,19 +938,18 @@ public impl Poly1305
         var processed = 0_u64
         while processed < tileCount
         {
-            let count = Math.min(tileCount - processed, Poly1305TilesPerGroup)
-            let begin = processed * Poly1305TileSize
+            let count  = Math.min(tileCount - processed, Poly1305TilesPerGroup)
+            let begin  = processed * Poly1305TileSize
             let source = bytes + begin
             parallel for |source, key, &results, useIfma, begin, inputs| tile in count
             {
                 #static if Seal
                 {
                     const Batches = Poly1305TileSize / (8 * ChaCha20BlockSize)
-                    let cipher = unwrap inputs
-                    let start  = begin + tile * Poly1305TileSize
+                    let cipher  = unwrap inputs
+                    let start   = begin + tile * Poly1305TileSize
                     let counter = 1 + cast(u32, start / ChaCha20BlockSize)
-                    chacha20XorWideBatches(cipher.key, cipher.nonce, cipher.source + start,
-                                          cipher.destination + start, counter, Batches, packedRotate: true)
+                    chacha20XorWideBatches(cipher.key, cipher.nonce, cipher.source + start, cipher.destination + start, counter, Batches, packedRotate: true)
                 }
                 else
                 {

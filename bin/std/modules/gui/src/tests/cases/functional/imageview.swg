@@ -85,7 +85,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let view = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view    = ImageView.create(&host.root, {0, 0, 300, 200})
     var preview = Image.create(64, 48, .RGB8)
     preview.fill(Argb.Blue)
     view.takeImage(&preview)
@@ -93,7 +93,7 @@ using Swag, Core, Pixel
     view.setPanOffset({21, -17})
     view.rotateClockwise()
     view.mirrorHorizontally()
-    let turns = view.rotationQuarterTurns
+    let turns  = view.rotationQuarterTurns
     let offset = view.panOffset
 
     var full = Image.create(256, 192, .RGB8)

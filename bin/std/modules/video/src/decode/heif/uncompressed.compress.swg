@@ -7,7 +7,7 @@
 using Swag, Core, Core.Errors
 
 private const DeflateCompressionId = boxType("defl")
-private const ZlibCompressionId = boxType("zlib")
+private const ZlibCompressionId    = boxType("zlib")
 
 enum UncompressedIndexKind
 {
@@ -27,10 +27,10 @@ struct UncompressedIndex
 
 struct UncompressedCompression
 {
-    method:              u32
-    unit:                u8
+    method: u32
+    unit:   u8
     legacyIndexRequired: bool
-    index:               UncompressedIndex
+    index:  UncompressedIndex
 }
 
 func readUncompressedCompression(stream: *ByteStream)->UncompressedCompression fail
@@ -43,10 +43,12 @@ func readUncompressedCompression(stream: *ByteStream)->UncompressedCompression f
     {
         fail UnsupportedFormatError{"HEIF uses an unsupported compression method or image unit"}
     }
+
     if stream.remainingBytes().count
     {
         fail InvalidFormatError{"HEIF compression configuration has extra fields"}
     }
+
     return {method, unit, (flags & 0x80) != 0}
 }
 
@@ -67,7 +69,7 @@ func readUncompressedIndex(stream: *ByteStream, legacy: bool)->UncompressedIndex
     }
     else
     {
-        let codes = try stream.readNative!{u8}()
+        let codes      = try stream.readNative!{u8}()
         let offsetCode = codes >> 5
         let lengthCode = (codes >> 2) & 7
         if (codes & 3) != 0 or offsetCode > 4 or lengthCode > 4
@@ -89,6 +91,7 @@ func readUncompressedIndex(stream: *ByteStream, legacy: bool)->UncompressedIndex
     {
         fail InvalidFormatError{"HEIF compressed range index does not match its unit count"}
     }
+
     return result
 }
 
@@ -104,7 +107,7 @@ impl Container
         // The draft icbr offsets are absolute. Existing row-compressed files can
         // contain an iloc offset that predates the addition of the larger index.
         var reader = ByteStream.openRead(index.records)
-        let first = try readSized(&reader, index.offsetBytes)
+        let first  = try readSized(&reader, index.offsetBytes)
         var source = ByteSource.openMemory(.bytes)
         while source.position() < .bytes.count
         {
@@ -113,16 +116,17 @@ impl Container
             {
                 return {.bytes[box.data until box.end], box.data}
             }
+
             try source.seek(box.end)
         }
+
         fail InvalidFormatError{"HEIF legacy compressed ranges have no media data box"}
     }
 }
 
-func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin: u64,
-                               compression: const *UncompressedCompression, units, unitSize: u64) fail
+func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin: u64, compression: const *UncompressedCompression, units, unitSize: u64) fail
 {
-    let index = &compression.index
+    let index        = &compression.index
     let indexedUnits = index.count ? cast(u64, index.count) : 1_u64
     if indexedUnits != units
     {
@@ -130,10 +134,10 @@ func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin
     }
 
     result.reserve(units * unitSize)
-    var reader = ByteStream.openRead(index.records)
+    var reader     = ByteStream.openRead(index.records)
     var nextOffset = 0_u64
     var inflater: Compress.Inflate
-    var zlib: Compress.ZLib
+    var zlib:     Compress.ZLib
     for units
     {
         try checkDecodeCancellation()
@@ -148,16 +152,20 @@ func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin
                 {
                     fail InvalidFormatError{"HEIF compressed range starts before its item"}
                 }
+
                 offset = position - origin
             }
+
             let length = try readSized(&reader, index.lengthBytes)
             if not length or offset > input.count or length > input.count - offset
             {
                 fail InvalidFormatError{"HEIF compressed range exceeds its item"}
             }
+
             nextOffset = offset + length
-            bytes = input[offset until nextOffset]
+            bytes      = input[offset until nextOffset]
         }
+
         let expected = result.count + unitSize
         if compression.method == DeflateCompressionId
         {
@@ -167,6 +175,7 @@ func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin
         {
             try zlib.decompress(result, bytes, maxOutputSize: unitSize)
         }
+
         if result.count != expected
         {
             fail InvalidFormatError{"HEIF compressed unit does not match its image geometry"}

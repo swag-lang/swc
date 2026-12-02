@@ -492,7 +492,7 @@ internal func decodeMmrRows(data: const [..] u8, width, height: u32)->Array!{u8}
     let columns = cast(s32, width)
     let stride  = (cast(u64, width) + 7) / 8
     var result:    #returntype
-    var bits      = CcittBits{data, 0}
+    var bits    = CcittBits{data, 0}
     var reference: Array!{s32}
     var current:   Array!{s32}
     result.reserve(stride * height)

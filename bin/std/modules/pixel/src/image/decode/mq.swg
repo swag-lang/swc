@@ -159,13 +159,14 @@ internal impl Decoder
         {
             let available = .bits
             .interval <<= available
-            .code <<= available
-            shifts -= available
+            .code     <<= available
+            shifts    -= available
             .nextByte()
         }
+
         .interval <<= shifts
-        .code <<= shifts
-        .bits -= shifts
+        .code     <<= shifts
+        .bits     -= shifts
     }
 
     // A group of zero MPS decisions needs no context update when neither the code nor

@@ -506,7 +506,7 @@ impl Decoder
         let maxima = Simd.splat(CoeffMax)
         for row in 4_u32
         {
-            let values  = (cast #bit(Simd.S32x4, rows[row]) + 64) >> 7
+            let values = (cast #bit(Simd.S32x4, rows[row]) + 64) >> 7
             rows[row] = cast #bit(Simd.U32x4, Math.max(Math.min(values, maxima), minima))
         }
 
@@ -525,13 +525,13 @@ impl Decoder
     #[Swag.Inline]
     private func inverseDst4Pass(rows: *[4] Simd.U32x4)
     {
-        let a = cast #bit(Simd.S32x4, rows[][0])
-        let b = cast #bit(Simd.S32x4, rows[][1])
-        let c = cast #bit(Simd.S32x4, rows[][2])
-        let d = cast #bit(Simd.S32x4, rows[][3])
-        let ac = a + c
-        let cd = c + d
-        let ad = a - d
+        let a      = cast #bit(Simd.S32x4, rows[][0])
+        let b      = cast #bit(Simd.S32x4, rows[][1])
+        let c      = cast #bit(Simd.S32x4, rows[][2])
+        let d      = cast #bit(Simd.S32x4, rows[][3])
+        let ac     = a + c
+        let cd     = c + d
+        let ad     = a - d
         let scaled = b * 74
         rows[][0] = cast #bit(Simd.U32x4, ac * 29 + cd * 55 + scaled)
         rows[][1] = cast #bit(Simd.U32x4, ad * 55 - cd * 29 + scaled)

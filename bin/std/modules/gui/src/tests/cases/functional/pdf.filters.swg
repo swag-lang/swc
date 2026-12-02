@@ -37,13 +37,13 @@ using Core, Pdf
 #test
 {
     const LastCode = 480_u32
-    var encoded: Array!{u8}
+    var encoded:       Array!{u8}
     var pending, bits: u32
     for i in LastCode - 254
     {
         let code = i == 0 ? 256_u32 : (i == 1 ? 65 : (i == LastCode - 255 ? 257 : i + 256))
         pending = (pending << 9) | code
-        bits   += 9
+        bits    += 9
         while bits >= 8
         {
             bits -= 8

@@ -13,8 +13,7 @@ func putDpx32(bytes: [*] u8, value: u32, big: bool)
     cast([*] u32, bytes)[0] = big ? Math.nativeToBigEndian(value) : Math.nativeToLittleEndian(value)
 }
 
-func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
-             packing, orientation: u16, big: bool, padding: u32 = 0)->Array!{u8}
+func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, packing, orientation: u16, big: bool, padding: u32 = 0)->Array!{u8}
 {
     const HeaderSize = 2048
     var result: Array!{u8}
@@ -39,13 +38,13 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
 
 #test
 {
-    const Pixels: [8] u8 = [1, 2, 3, 0xFF, 4, 5, 6, 0xFF]
+    const Pixels:   [8] u8    = [1, 2, 3, 0xFF, 4, 5, 6, 0xFF]
     const Expected: [8][6] u8 = [
         [4, 5, 6, 1, 2, 3], [6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6], [3, 2, 1, 6, 5, 4],
         [3, 6, 2, 5, 1, 4], [6, 3, 5, 2, 4, 1], [1, 4, 2, 5, 3, 6], [4, 1, 5, 2, 6, 3]]
     for i in 8
     {
-        let dpx = makeDpx(Pixels, 3, 2, 6, 8, 0, cast(u16, i), i & 1 != 0, 1)
+        let dpx   = makeDpx(Pixels, 3, 2, 6, 8, 0, cast(u16, i), i & 1 != 0, 1)
         let image = expect Image.decode("image.DPX", dpx.toSlice())
         Swag.require(image.width == (i < 4 ? 3 : 2) and image.height == (i < 4 ? 2 : 3))
         Swag.require(image.pixelFormat == .Gray8 and Slice.equals(image.pixels.toSlice(), Expected[i]))
@@ -56,9 +55,9 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
 
 #test
 {
-    const Pixels: [8] u8 = [255, 8, 24, 48, 127, 116, 22, 234]
+    const Pixels:   [8] u8 = [255, 8, 24, 48, 127, 116, 22, 234]
     const Expected: [8] u8 = [48, 24, 8, 255, 234, 22, 116, 127]
-    let dpx = makeDpx(Pixels, 2, 1, 52, 8, 0, 0, false)
+    let dpx   = makeDpx(Pixels, 2, 1, 52, 8, 0, 0, false)
     let image = expect Image.decode("image.dpx", dpx.toSlice())
     Swag.require(image.pixelFormat == .RGBA8 and Slice.equals(image.pixels.toSlice(), Expected))
 
@@ -82,7 +81,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
                 var words: [5] u32
                 for sample, i in Samples
                 {
-                    let at = i * 10
+                    let at  = i * 10
                     let bit = cast(u32, at % 32)
                     words[at / 32] |= sample << bit
                     if bit > 22
@@ -90,6 +89,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
                         words[at / 32 + 1] |= sample >> (32 - bit)
                     }
                 }
+
                 for word, i in words
                 {
                     putDpx32(raster.buffer + i * 4, word, big)
@@ -103,7 +103,8 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
                     putDpx32(raster.buffer + i * 4, word, big)
                 }
             }
-            let dpx = makeDpx(raster, 5, 1, 50, 10, packing, 0, big)
+
+            let dpx   = makeDpx(raster, 5, 1, 50, 10, packing, 0, big)
             let image = expect Image.decode("image.dpx", dpx.toSlice())
             Swag.require(image.pixelFormat == .RGB16)
             let pixels = cast(const [*] u16, image.pixels.storage())
@@ -132,6 +133,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
                 {
                     putDpx32(raster.buffer + i * 4, word, big)
                 }
+
                 length = 16
             }
             else
@@ -141,7 +143,8 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
                     putDpx16(raster.buffer + i * 2, cast(u16, sample << (packing == 1 ? 4 : 0)), big)
                 }
             }
-            let dpx = makeDpx(raster[until length], 3, 1, 50, 12, packing, 0, big)
+
+            let dpx   = makeDpx(raster[until length], 3, 1, 50, 12, packing, 0, big)
             let image = expect Image.decode("image.dpx", dpx.toSlice())
             Swag.require(image.pixelFormat == .RGB16)
             let pixels = cast(const [*] u16, image.pixels.storage())
@@ -162,7 +165,8 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
         {
             putDpx16(channels.buffer + i * 2, cast(u16, (i * 7543 + 377)), big)
         }
-        let dpx = makeDpx(channels, 3, 1, 50, 16, 0, 0, big)
+
+        let dpx   = makeDpx(channels, 3, 1, 50, 16, 0, 0, big)
         let image = expect Image.decode("image.dpx", dpx.toSlice())
         Swag.require(image.pixelFormat == .RGB16)
         let output = cast(const [*] u16, image.pixels.storage())
@@ -177,7 +181,8 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8,
         {
             putDpx32(floatRaster.buffer + i * 4, code, big)
         }
-        let floatDpx = makeDpx(floatRaster, 5, 1, 6, 32, 0, 0, big)
+
+        let floatDpx   = makeDpx(floatRaster, 5, 1, 6, 32, 0, 0, big)
         let floatImage = expect Image.decode("image.dpx", floatDpx.toSlice())
         Swag.require(floatImage.pixelFormat == .GrayF32)
         let words = cast(const [*] u32, floatImage.pixels.storage())

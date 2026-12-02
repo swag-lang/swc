@@ -1551,8 +1551,8 @@ namespace PostRaPeephole
                 return false;
             opBits = consumerBits;
         }
-        const bool widePacked    = opBits == MicroOpBits::B256 &&
-                                   ((!isPackedFloatBinaryMicroOp(op) && isPackedBinaryMemoryMicroOp(op)) || op == MicroOp::VecPermB);
+        const bool widePacked = opBits == MicroOpBits::B256 &&
+                                ((!isPackedFloatBinaryMicroOp(op) && isPackedBinaryMemoryMicroOp(op)) || op == MicroOp::VecPermB);
         const bool packed        = widePacked || (opBits == MicroOpBits::B128 && isPackedBinaryMemoryMicroOp(op));
         const bool integerPacked = packed && !isPackedFloatBinaryMicroOp(op);
         if (packed && indexed && !integerPacked)
@@ -2705,7 +2705,7 @@ namespace PostRaPeephole
                 areFloatUpperLanesDeadAfter(ctx, opRef, opOps[0].reg, opOps[3].opBits))
             {
                 bool temporaryUnused = false;
-                auto afterOperation   = MicroStorage::Iterator{ctx.storage, opRef};
+                auto afterOperation  = MicroStorage::Iterator{ctx.storage, opRef};
                 ++afterOperation;
                 for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN && afterOperation.current.isValid();
                      ++step, ++afterOperation)

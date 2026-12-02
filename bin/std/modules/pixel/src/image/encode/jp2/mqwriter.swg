@@ -8,7 +8,7 @@ using Swag, Core
 internal struct MqEncoder
 {
     contexts: [19] u8 = InitialMqContexts
-    bytes: Array!{u8}
+    bytes:    Array!{u8}
     interval, code, available: u32
 }
 
@@ -22,6 +22,7 @@ internal impl MqEncoder
     mtd start()
     {
         .bytes.count = 0
+
         // The first BYTEOUT may carry into this byte. It is not part of the segment.
         .bytes.add(0_u8)
         .interval  = 0x8000
@@ -42,13 +43,13 @@ internal impl MqEncoder
         if .bytes[previous] == 255
         {
             .bytes.add(cast(u8, .code >> 20))
-            .code &= 0x000F_FFFF
+            .code      &= 0x000F_FFFF
             .available = 7
         }
         else
         {
             .bytes.add(cast(u8, .code >> 19))
-            .code &= 0x0007_FFFF
+            .code      &= 0x0007_FFFF
             .available = 8
         }
     }
@@ -58,8 +59,8 @@ internal impl MqEncoder
     {
         while .interval < 0x8000
         {
-            .interval <<= 1
-            .code     <<= 1
+            .interval  <<= 1
+            .code      <<= 1
             .available -= 1
             if not .available
             {
@@ -72,8 +73,8 @@ internal impl MqEncoder
     mtd write(context, bit: u32)
     {
         let encoded = .contexts[context]
-        let next = mqTransition(encoded)
-        let qe   = next & 0xFFFF
+        let next    = mqTransition(encoded)
+        let qe      = next & 0xFFFF
         .interval -= qe
         if bit == (encoded & 1)
         {
@@ -82,6 +83,7 @@ internal impl MqEncoder
                 .code += qe
                 return
             }
+
             if .interval < qe
             {
                 .interval = qe
@@ -90,6 +92,7 @@ internal impl MqEncoder
             {
                 .code += qe
             }
+
             .contexts[context] = cast(u8, (next >> 16) & 255)
         }
         else
@@ -102,8 +105,10 @@ internal impl MqEncoder
             {
                 .interval = qe
             }
+
             .contexts[context] = cast(u8, next >> 24)
         }
+
         .renormalize()
     }
 
@@ -115,11 +120,12 @@ internal impl MqEncoder
         {
             .code -= 0x8000
         }
+
         .code <<= .available
         .byteOut()
         .code <<= .available
         .byteOut()
-        let end = .bytes.count - cast(u64, .bytes[.bytes.count - 1] == 255)
+        let end  = .bytes.count - cast(u64, .bytes[.bytes.count - 1] == 255)
         let data = .bytes.storage()
         Memory.copyOverlapping(data, data + 1, end - 1)
         .bytes.count = end - 1

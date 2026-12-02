@@ -13,12 +13,12 @@ func sonyClassicField(writer: *ByteStream, tag, kind: u16, count, value: u32)
 
 #test
 {
-    const Packed: [16] u8 = [0x38, 0xB1, 0x45, 0x96, 0x4D, 0x62, 0x8B, 0x2C, 0x41, 0x65, 0x8A, 0x2C, 0x9A, 0xCB, 0x14, 0x58]
+    const Packed:  [16] u8  = [0x38, 0xB1, 0x45, 0x96, 0x4D, 0x62, 0x8B, 0x2C, 0x41, 0x65, 0x8A, 0x2C, 0x9A, 0xCB, 0x14, 0x58]
     const Samples: [20] u16 = [7, 12, 10, 15, 13, 18, 16, 21, 19, 7, 22, 10, 8, 13, 11, 16, 14, 19, 17, 22]
-    const RootOffset  = 8_u32
-    const MakeOffset  = RootOffset + 2 + 16 * 12 + 4
-    const ModelOffset = MakeOffset + 6
-    const StripOffset = ModelOffset + 10
+    const RootOffset        = 8_u32
+    const MakeOffset        = RootOffset + 2 + 16 * 12 + 4
+    const ModelOffset       = MakeOffset + 6
+    const StripOffset       = ModelOffset + 10
     var fixture: Array!{u8}
     var writer = ByteStream.openWrite(&fixture)
     writer.writeBytes(cast(const [..] u8, "II"))

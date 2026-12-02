@@ -30,8 +30,7 @@ using Swag, Core, Core.Errors
         0x00, 0x03, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x8A, 0x24, 0x9B, 0x76,
         0xD4, 0x28, 0xA1, 0x45, 0x14, 0x4D, 0xCD, 0xB4, 0xD4, 0x53, 0x51, 0x51,
         0x44, 0x93, 0x6E, 0xDA, 0x8B, 0x6A, 0x14, 0x51, 0x44, 0xDC, 0xDB, 0x5F,
-        0xFF, 0xD9
-    ]
+        0xFF, 0xD9]
     const Samples: [64] u16 = [
         8189, 8194, 8192, 8190, 8188, 8191, 8194, 8190,
         8189, 8190, 8191, 8192, 8186, 8192, 8191, 8190,
@@ -40,8 +39,7 @@ using Swag, Core, Core.Errors
         8192, 8193, 8194, 8188, 8188, 8194, 8193, 8192,
         8192, 8191, 8190, 8189, 8191, 8188, 8192, 8189,
         8191, 8190, 8196, 8188, 8189, 8193, 8190, 8194,
-        8193, 8188, 8190, 8192, 8191, 8191, 8191, 8191
-    ]
+        8193, 8188, 8190, 8192, 8191, 8191, 8191, 8191]
     let header = expect Raw.decodeCanonSensor(fixture, {decodePixels: false})
     Swag.require(header.width == 16 and header.height == 4 and header.bits == 14 and header.orientation == 6)
     Swag.require(header.cfa[0] == 1 and header.cfa[1] == 2 and header.cfa[2] == 0 and header.cfa[3] == 1)
@@ -73,7 +71,6 @@ using Swag, Core, Core.Errors
     Swag.require(error.value() is InvalidFormatError)
 }
 
-
 #test
 {
     // The two DC tables have identical code lengths and different symbol orders.
@@ -85,12 +82,10 @@ using Swag, Core, Core.Errors
         0x00, 0x14, 0x0E, 0x00, 0x02, 0x00, 0x02, 0x04, 0x01, 0x11, 0x00, 0x02,
         0x11, 0x00, 0x03, 0x11, 0x00, 0x04, 0x11, 0x00, 0xFF, 0xDA, 0x00, 0x0E,
         0x04, 0x01, 0x00, 0x02, 0x10, 0x03, 0x00, 0x04, 0x10, 0x01, 0x00, 0x00,
-        0x81, 0x4A, 0x59, 0x32, 0xB0, 0xB0, 0x99, 0xFF, 0xD9
-    ]
+        0x81, 0x4A, 0x59, 0x32, 0xB0, 0xB0, 0x99, 0xFF, 0xD9]
     const Expected: [16] u16 = [
         8189, 8190, 8191, 8192, 8190, 8192, 8194, 8189,
-        8188, 8190, 8192, 8194, 8193, 8189, 8192, 8188
-    ]
+        8188, 8190, 8192, 8194, 8193, 8189, 8192, 8188]
     let layout = Raw.CanonSliceLayout{8, 2, 1, 4, 4}
     var samples: [16] u16
     Swag.require(expect Raw.decodeCanonLossless(Frame, &layout, samples.buffer) == 14)

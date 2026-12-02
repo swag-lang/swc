@@ -23,6 +23,7 @@ using Core
     {
         source[index] = cast(s32, (index * 97 + (index % Width) * 29) & 65_535) - 32_768
     }
+
     var coefficients = source
     Jp2.forward53(coefficients[until Width * Height], Width, Height, 3)
     expect Jp2.inverse53(coefficients[until Width * Height], Width, Height, 0, 0, 3)

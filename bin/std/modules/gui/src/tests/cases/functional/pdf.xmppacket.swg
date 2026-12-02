@@ -6,12 +6,12 @@ using Core, Pdf
 #test
 {
     const Markup = "<?xpacket begin=\"\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><title>Échantillon Ω</title></x:xmpmeta>   <?xpacket end=\"w\"?>"
-    let packet = expect Text.encode(Markup, .Utf16Be, includeBom: true)
+    let packet   = expect Text.encode(Markup, .Utf16Be, includeBom: true)
     var document = Document.create()
     document.metadata.title = "External Info title"
     document.xmpPacket.add(packet.toSlice())
     document.addPage(Page.create(120, 80))
-    let bytes = expect document.encode()
+    let bytes    = expect document.encode()
     let reopened = expect Document.decode(bytes.toSlice())
     Swag.require(reopened.pages.count == 1)
     Swag.require(reopened.metadata.title == "External Info title")

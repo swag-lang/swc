@@ -23,6 +23,7 @@ impl LzWindowMatchFinder
     const PositionMask = (1_u32 << (WindowLog + 1)) - 1
     const TagMask      = ~PositionMask
     const OccupiedBit  = 1_u32 << 31
+
     // The short index keeps a separate wrap period for its 16-bit distances.
     const ShortPositionMask = IndexWord == u64 ? 0xF_FFFF_u32 : Swag.U32.Max
     const ShortTagMask      = ~ShortPositionMask
@@ -73,11 +74,12 @@ impl LzWindowMatchFinder
             let slot     = .hashShort(short)
             let near     = shortPositions[slot]
             let tag      = .shortTag(short)
+
             // The compact parser stores the tag alongside the wrapped position.
             shortPositions[slot] = (position & ShortPositionMask) | tag
 
             var distance: u32
-            var length: u64
+            var length:   u64
             if canRead8
             {
                 // Each recent position shares its word with a hash tag.
@@ -94,6 +96,7 @@ impl LzWindowMatchFinder
                     heads = longPositions[key.slot]
                     longPositions[key.slot] = entry
                 }
+
                 for Probes
                 {
                     if not heads
@@ -103,17 +106,23 @@ impl LzWindowMatchFinder
 
                     let prior = cast #wrap (u32, heads)
                     heads >>= 32
+
                     // A stale position can wrap back into range, so check the source word.
                     let delta = (position - #wrap prior) & PositionMask
-                    if (prior & TagMask) == key.tag and delta and delta <= WindowSize and delta <= at and readLe64(source + at - delta) == word
+                    if (prior & TagMask) == key.tag and
+                       delta and
+                       delta <= WindowSize and
+                       delta <= at and
+                       readLe64(source + at - delta) == word
                     {
-                        let match = source + at + 4
+                        let match     = source + at + 4
                         let candidate = 4 + matchLength(match, match - delta, matchEnd - at - 4)
                         if candidate > length
                         {
                             distance = delta
                             length   = candidate
                         }
+
                         if candidate >= 64 or candidate == matchEnd - at
                         {
                             break
@@ -125,8 +134,12 @@ impl LzWindowMatchFinder
             if not distance and near and (near & ShortTagMask) == tag
             {
                 let delta = (position - #wrap near) & ShortPositionMask
+
                 // Even with a matching tag, the wrapped candidate must match its bytes.
-                if delta and delta <= Swag.U16.Max and delta <= at and readLe32(source + at - delta) == short
+                if delta and
+                   delta <= Swag.U16.Max and
+                   delta <= at and
+                   readLe32(source + at - delta) == short
                 {
                     distance = delta
                     length   = matchLength(source + at, source + at - delta, matchEnd - at)
@@ -138,8 +151,8 @@ impl LzWindowMatchFinder
                 let end = at + length
                 if end <= lastStart
                 {
-                    let before = end - 1
-                    let store  = cast #wrap (u32, end)
+                    let before    = end - 1
+                    let store     = cast #wrap (u32, end)
                     let preceding = readLe32(source + before)
                     shortPositions[.hashShort(preceding)] = (store & ShortPositionMask) | .shortTag(preceding)
                     if matchEnd - before >= 8
@@ -163,7 +176,7 @@ impl LzWindowMatchFinder
                     let boundary = Math.max(.blockStart + start, cast(u64, distance))
                     while at > boundary and source[at - 1] == source[at - distance - 1]
                     {
-                        at -= 1
+                        at     -= 1
                         length += 1
                     }
                 }

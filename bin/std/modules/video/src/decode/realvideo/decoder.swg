@@ -567,6 +567,7 @@ impl Decoder
                     var next: [64] u8
                     predictMotion(&next[0], size, &.future.planes[channel], x, y, size, vectors[][1][part], chroma)
                     let average = kind == Bidirectional or w1 == 8192
+
                     // Two-reference modes only occur in B pictures, with weights bounded by the interval check.
                     if chroma
                     {

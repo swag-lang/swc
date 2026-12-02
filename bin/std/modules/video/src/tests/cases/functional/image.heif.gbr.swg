@@ -8,8 +8,8 @@ const GbrPicture = "edited-hevc-gbr-still.heic"
 #test
 {
     Heif.registerImageDecoder()
-    let path = videoFixturePath(GbrPicture)
-    let primary = expect Image.load(path)
+    let path      = videoFixturePath(GbrPicture)
+    let primary   = expect Image.load(path)
     let thumbnail = expect Heif.loadThumbnail(path)
     const Expected = "600595E651A5C538B967CAF23FE5B154"
     Swag.require(primary.width == 40 and primary.height == 32 and primary.pixelFormat == .RGB8)
@@ -22,7 +22,7 @@ const GbrPicture = "edited-hevc-gbr-still.heic"
 {
     Heif.registerImageDecoder()
     let primary = expect Image.load(videoFixturePath(GbrPicture))
-    let grid = expect Image.load(videoFixturePath("edited-hevc-gbr-grid.heic"))
+    let grid    = expect Image.load(videoFixturePath("edited-hevc-gbr-grid.heic"))
     Swag.require(grid.width == 73 and grid.height == 29 and grid.pixelFormat == .RGB8)
     for y in grid.height
     {

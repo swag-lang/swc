@@ -46,6 +46,7 @@ impl ChainMatchFinder
             discard .insert(indexed, cast(const [*] u32, source + indexed)[0])
             indexed += 1
         }
+
         .indexedTo = indexed
 
         for at in start to lastStart
@@ -94,6 +95,7 @@ impl ChainMatchFinder
             let previous  = at - distance
             let link      = links[previous & (HistorySize - 1)]
             let candidate = source + previous
+
             // A longer match must agree through the byte after the current best.
             if cast(const [*] u32, candidate + best - 3)[0] == tail and
                (best == 3 or cast(const [*] u32, candidate)[0] == word)
@@ -116,8 +118,10 @@ impl ChainMatchFinder
             {
                 break
             }
+
             distance += link
         }
+
         return {at: at, distance: bestDistance, length: bestDistance ? best : 0}
     }
 }

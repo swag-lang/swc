@@ -197,24 +197,25 @@ impl Sha256
     #[Swag.NoInline]
     internal func compressShaDigestPair(prefix: const *[2] Math.Simd.U32x4,
                                         digest: const *[2][2] Math.Simd.U32x4,
-                                        third, fourth: Math.Simd.U32x4)->[2][2] Math.Simd.U32x4
+                                        third,
+                                        fourth: Math.Simd.U32x4)->[2][2] Math.Simd.U32x4
     {
         using Math
 
-        let abef = prefix[][0]
-        let cdgh = prefix[][1]
+        let abef      = prefix[][0]
+        let cdgh      = prefix[][1]
         var leftAbef  = abef
         var leftCdgh  = cdgh
         var rightAbef = abef
         var rightCdgh = cdgh
-        var left0 = digest[][0][0]
-        var left1 = digest[][0][1]
-        var left2 = third
-        var left3 = fourth
-        var right0 = digest[][1][0]
-        var right1 = digest[][1][1]
-        var right2 = third
-        var right3 = fourth
+        var left0     = digest[][0][0]
+        var left1     = digest[][0][1]
+        var left2     = third
+        var left3     = fourth
+        var right0    = digest[][1][0]
+        var right1    = digest[][1][1]
+        var right2    = third
+        var right3    = fourth
 
         let constants0 = Simd.load(K.buffer)
         shaRoundWords(left0, constants0, &leftAbef, &leftCdgh)
@@ -229,64 +230,64 @@ impl Sha256
         shaRoundWords(left3, constants3, &leftAbef, &leftCdgh)
         shaRoundWords(right3, constants3, &rightAbef, &rightCdgh)
 
-        left0 = shaExtendWords(left0, left1, left2, left3)
+        left0  = shaExtendWords(left0, left1, left2, left3)
         right0 = shaExtendWords(right0, right1, right2, right3)
         let constants4 = Simd.load(K.buffer + 16)
         shaRoundWords(left0, constants4, &leftAbef, &leftCdgh)
         shaRoundWords(right0, constants4, &rightAbef, &rightCdgh)
-        left1 = shaExtendWords(left1, left2, left3, left0)
+        left1  = shaExtendWords(left1, left2, left3, left0)
         right1 = shaExtendWords(right1, right2, right3, right0)
         let constants5 = Simd.load(K.buffer + 20)
         shaRoundWords(left1, constants5, &leftAbef, &leftCdgh)
         shaRoundWords(right1, constants5, &rightAbef, &rightCdgh)
-        left2 = shaExtendWords(left2, left3, left0, left1)
+        left2  = shaExtendWords(left2, left3, left0, left1)
         right2 = shaExtendWords(right2, right3, right0, right1)
         let constants6 = Simd.load(K.buffer + 24)
         shaRoundWords(left2, constants6, &leftAbef, &leftCdgh)
         shaRoundWords(right2, constants6, &rightAbef, &rightCdgh)
-        left3 = shaExtendWords(left3, left0, left1, left2)
+        left3  = shaExtendWords(left3, left0, left1, left2)
         right3 = shaExtendWords(right3, right0, right1, right2)
         let constants7 = Simd.load(K.buffer + 28)
         shaRoundWords(left3, constants7, &leftAbef, &leftCdgh)
         shaRoundWords(right3, constants7, &rightAbef, &rightCdgh)
 
-        left0 = shaExtendWords(left0, left1, left2, left3)
+        left0  = shaExtendWords(left0, left1, left2, left3)
         right0 = shaExtendWords(right0, right1, right2, right3)
         let constants8 = Simd.load(K.buffer + 32)
         shaRoundWords(left0, constants8, &leftAbef, &leftCdgh)
         shaRoundWords(right0, constants8, &rightAbef, &rightCdgh)
-        left1 = shaExtendWords(left1, left2, left3, left0)
+        left1  = shaExtendWords(left1, left2, left3, left0)
         right1 = shaExtendWords(right1, right2, right3, right0)
         let constants9 = Simd.load(K.buffer + 36)
         shaRoundWords(left1, constants9, &leftAbef, &leftCdgh)
         shaRoundWords(right1, constants9, &rightAbef, &rightCdgh)
-        left2 = shaExtendWords(left2, left3, left0, left1)
+        left2  = shaExtendWords(left2, left3, left0, left1)
         right2 = shaExtendWords(right2, right3, right0, right1)
         let constants10 = Simd.load(K.buffer + 40)
         shaRoundWords(left2, constants10, &leftAbef, &leftCdgh)
         shaRoundWords(right2, constants10, &rightAbef, &rightCdgh)
-        left3 = shaExtendWords(left3, left0, left1, left2)
+        left3  = shaExtendWords(left3, left0, left1, left2)
         right3 = shaExtendWords(right3, right0, right1, right2)
         let constants11 = Simd.load(K.buffer + 44)
         shaRoundWords(left3, constants11, &leftAbef, &leftCdgh)
         shaRoundWords(right3, constants11, &rightAbef, &rightCdgh)
 
-        left0 = shaExtendWords(left0, left1, left2, left3)
+        left0  = shaExtendWords(left0, left1, left2, left3)
         right0 = shaExtendWords(right0, right1, right2, right3)
         let constants12 = Simd.load(K.buffer + 48)
         shaRoundWords(left0, constants12, &leftAbef, &leftCdgh)
         shaRoundWords(right0, constants12, &rightAbef, &rightCdgh)
-        left1 = shaExtendWords(left1, left2, left3, left0)
+        left1  = shaExtendWords(left1, left2, left3, left0)
         right1 = shaExtendWords(right1, right2, right3, right0)
         let constants13 = Simd.load(K.buffer + 52)
         shaRoundWords(left1, constants13, &leftAbef, &leftCdgh)
         shaRoundWords(right1, constants13, &rightAbef, &rightCdgh)
-        left2 = shaExtendWords(left2, left3, left0, left1)
+        left2  = shaExtendWords(left2, left3, left0, left1)
         right2 = shaExtendWords(right2, right3, right0, right1)
         let constants14 = Simd.load(K.buffer + 56)
         shaRoundWords(left2, constants14, &leftAbef, &leftCdgh)
         shaRoundWords(right2, constants14, &rightAbef, &rightCdgh)
-        left3 = shaExtendWords(left3, left0, left1, left2)
+        left3  = shaExtendWords(left3, left0, left1, left2)
         right3 = shaExtendWords(right3, right0, right1, right2)
         let constants15 = Simd.load(K.buffer + 60)
         shaRoundWords(left3, constants15, &leftAbef, &leftCdgh)
@@ -332,17 +333,17 @@ impl Sha256
         #[Swag.Inline]
         func expandSchedule(oldest, older, newer, newest: Simd.U32x4)->Simd.U32x4
         {
-            let zero = Simd.splat(0_u32)
-            let x = Swag.vecAlign(oldest, older, 4)
-            let sigma0 = Swag.ror(x, 7_u8) ^ Swag.ror(x, 18_u8) ^ (x >> 3)
+            let zero     = Simd.splat(0_u32)
+            let x        = Swag.vecAlign(oldest, older, 4)
+            let sigma0   = Swag.ror(x, 7_u8) ^ Swag.ror(x, 18_u8) ^ (x >> 3)
             let previous = Swag.vecAlign(newest, zero, 8)
-            let partial = oldest + sigma0 + Swag.vecAlign(newer, newest, 4) + smallSigma1(previous)
+            let partial  = oldest + sigma0 + Swag.vecAlign(newer, newest, 4) + smallSigma1(previous)
 
             // The final two words also use the first two newly computed words.
             return partial + Swag.vecAlign(zero, smallSigma1(partial), 8)
         }
 
-        let input = cast(const [*] u32, buf)
+        let input  = cast(const [*] u32, buf)
         var words0 = Math.bigEndianToNative(Simd.load(input))
         var words1 = Math.bigEndianToNative(Simd.load(input + 4))
         var words2 = Math.bigEndianToNative(Simd.load(input + 8))

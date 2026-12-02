@@ -1,8 +1,8 @@
 #global public
 
-private var g_SupportingDrops: u32
+private var g_SupportingDrops:  u32
 private var g_SupportingCopies: u32
-private var g_SupportingMoves: u32
+private var g_SupportingMoves:  u32
 
 internal struct SupportingLifecyclePayload
 {
@@ -48,6 +48,6 @@ impl SupportingLifecycleValue
     mtd const isArmed() => .payload.active
 }
 
-func supportingLifecycleDrops() => g_SupportingDrops
+func supportingLifecycleDrops()  => g_SupportingDrops
 func supportingLifecycleCopies() => g_SupportingCopies
-func supportingLifecycleMoves() => g_SupportingMoves
+func supportingLifecycleMoves()  => g_SupportingMoves

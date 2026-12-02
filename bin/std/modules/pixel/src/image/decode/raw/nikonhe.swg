@@ -12,9 +12,9 @@ internal const NikonHePrecinctHeader = 12_u64
 
 internal struct NikonHeBand
 {
-    width, column: u32
+    width, column:       u32
     groupOffset, groups: u32
-    gain, priority: s32
+    gain, priority:      s32
 }
 
 internal struct NikonHePacket
@@ -24,15 +24,15 @@ internal struct NikonHePacket
 
 internal struct NikonHeLayout
 {
-    width, height: u32
-    sliceRows:     u32
+    width, height:     u32
+    sliceRows:         u32
     fracBits, rawBits: u32
-    maxGroup:      s32
-    uniform, runMode: bool
+    maxGroup:          s32
+    uniform, runMode:  bool
     black, gain, knee: s64
-    groups:        u32
-    bands:         [NikonHeBands] NikonHeBand
-    packets:       [8] NikonHePacket
+    groups:            u32
+    bands:             [NikonHeBands] NikonHeBand
+    packets:           [8] NikonHePacket
 }
 
 private func heBe16(data: const [..] u8, offset: u64)->u32 fail
@@ -61,7 +61,7 @@ private func makeNikonHeBands(layout: *NikonHeLayout, weights: const [..] u8)
         let first = Starts[component]
         if component == 2
         {
-            layout.bands[first].width = width
+            layout.bands[first].width     = width
             layout.packets[component]     = {first, 1}
             layout.packets[component + 4] = {first, 1}
             continue
@@ -83,8 +83,8 @@ private func makeNikonHeBands(layout: *NikonHeLayout, weights: const [..] u8)
         layout.bands[first + 6].width  = halves[1]
         layout.bands[first + 7].width  = width / 2
         layout.bands[first + 7].column = halves[1]
-        layout.packets[component]     = {first, 6}
-        layout.packets[component + 4] = {first + 6, 2}
+        layout.packets[component]      = {first, 6}
+        layout.packets[component + 4]  = {first + 6, 2}
     }
 
     // Weights follow the first appearance of each band in the packet order.
@@ -106,10 +106,10 @@ private func makeNikonHeBands(layout: *NikonHeLayout, weights: const [..] u8)
 
     for band in NikonHeBands
     {
-        let entry         = &layout.bands[band]
+        let entry = &layout.bands[band]
         entry.groupOffset = layout.groups
         entry.groups      = (entry.width + 3) / 4
-        layout.groups    += entry.groups
+        layout.groups     += entry.groups
     }
 }
 
@@ -136,17 +136,28 @@ private func readNikonHeLayout(bytes: const [..] u8, width, height: u32, firstSl
         {
             fail InvalidFormatError{"Nikon HE marker segment has an invalid length"}
         }
+
         let payload = bytes[offset + 4 until offset + 2 + length]
         switch marker
         {
         case 0xFF50:
             const Signature = "CONTACT_INTOPIX_"
             vendor = payload.count >= Signature.count and Memory.compare(payload.buffer, Signature.buffer, Signature.count) == 0
-        case 0xFF12: picture    = payload
-        case 0xFF13: components = payload
-        case 0xFF14: weights    = payload
-        case 0xFF15: break
-        default: fail UnsupportedFormatError{"unsupported Nikon HE header segment"}
+
+        case 0xFF12:
+            picture = payload
+
+        case 0xFF13:
+            components = payload
+
+        case 0xFF14:
+            weights = payload
+
+        case 0xFF15:
+            break
+
+        default:
+            fail UnsupportedFormatError{"unsupported Nikon HE header segment"}
         }
 
         offset += length + 2
@@ -166,15 +177,28 @@ private func readNikonHeLayout(bytes: const [..] u8, width, height: u32, firstSl
         fail InvalidFormatError{"Nikon HE geometry or length differs from its stored strip"}
     }
 
-    let frac       = cast(u32, picture[20] >> 4)
-    let raw        = cast(u32, picture[20] & 15)
-    let maxGroup   = cast(s32, picture[19])
-    let quantizer  = (picture[23] >> 4) & 3
-    let runMode    = picture[23] & 3
-    if wf < 64 or wf % 2 or hf < 4 or hf % 4 or not slices or
-       Tiff.rd16(picture.buffer + 12, false) or picture[16] != 4 or picture[17] != 4 or picture[18] != 8 or
-       maxGroup > 20 or frac > 8 or not raw or raw > 8 or picture[21] != 0x10 or
-       ((picture[23] >> 2) & 3) != 1 or quantizer > 1 or runMode > 1
+    let frac      = cast(u32, picture[20] >> 4)
+    let raw       = cast(u32, picture[20] & 15)
+    let maxGroup  = cast(s32, picture[19])
+    let quantizer = (picture[23] >> 4) & 3
+    let runMode   = picture[23] & 3
+    if wf < 64 or
+       wf % 2 or
+       hf < 4 or
+       hf % 4 or
+       not slices or
+       Tiff.rd16(picture.buffer + 12, false) or
+       picture[16] != 4 or
+       picture[17] != 4 or
+       picture[18] != 8 or
+       maxGroup > 20 or
+       frac > 8 or
+       not raw or
+       raw > 8 or
+       picture[21] != 0x10 or
+       ((picture[23] >> 2) & 3) != 1 or
+       quantizer > 1 or
+       runMode > 1
     {
         fail UnsupportedFormatError{"unsupported Nikon HE codestream profile"}
     }
@@ -201,14 +225,16 @@ private func readNikonHeLayout(bytes: const [..] u8, width, height: u32, firstSl
 
 private func frameNikonHeSlices(bytes: const [..] u8, start: u64, layout: const *NikonHeLayout)->Array!{ByteRange} fail
 {
-    var offset = start
+    var offset    = start
     let precincts = layout.height / 2
     let count     = 1 + (precincts - 1) / layout.sliceRows
     var ranges: Array!{ByteRange}
     ranges.reserve(count)
     for sliceIndex in count
     {
-        if try heBe16(bytes, offset) != 0xFF20 or try heBe16(bytes, offset + 2) != 4 or try heBe16(bytes, offset + 4) != sliceIndex
+        if try heBe16(bytes, offset) != 0xFF20 or
+           try heBe16(bytes, offset + 2) != 4 or
+           try heBe16(bytes, offset + 4) != sliceIndex
         {
             fail InvalidFormatError{"Nikon HE slice header is missing or out of sequence"}
         }
@@ -222,7 +248,10 @@ private func frameNikonHeSlices(bytes: const [..] u8, start: u64, layout: const 
             {
                 fail InvalidFormatError{"Nikon HE precinct header is truncated"}
             }
-            let length = (cast(u64, bytes[offset]) << 16) | (cast(u64, bytes[offset + 1]) << 8) | bytes[offset + 2]
+
+            let length = (cast(u64, bytes[offset]) << 16) |
+                         (cast(u64, bytes[offset + 1]) << 8) |
+                         bytes[offset + 2]
             offset += NikonHePrecinctHeader
             if length > bytes.count - offset
             {
@@ -243,8 +272,7 @@ private func frameNikonHeSlices(bytes: const [..] u8, start: u64, layout: const 
     return #move ranges
 }
 
-private func unpackNikonHeSliceRange(bytes: const [..] u8, ranges: const [..] ByteRange, layout: const *NikonHeLayout,
-                                    planes: [*] s32, first, last: u32) fail
+private func unpackNikonHeSliceRange(bytes: const [..] u8, ranges: const [..] ByteRange, layout: const *NikonHeLayout, planes: [*] s32, first, last: u32) fail
 {
     for index in first until last
     {
@@ -254,8 +282,7 @@ private func unpackNikonHeSliceRange(bytes: const [..] u8, ranges: const [..] By
     }
 }
 
-private func unpackNikonHeSlices(bytes: const [..] u8, ranges: const [..] ByteRange, layout: const *NikonHeLayout,
-                                planes: [*] s32, samples: u64) fail
+private func unpackNikonHeSlices(bytes: const [..] u8, ranges: const [..] ByteRange, layout: const *NikonHeLayout, planes: [*] s32, samples: u64) fail
 {
     let count = cast(u32, ranges.count)
     let lanes = samples >= 1_000_000 ? Math.min(count, Math.min(4_u32, Swag.workerCount())) : 1_u32

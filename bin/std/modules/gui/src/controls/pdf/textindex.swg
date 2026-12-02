@@ -48,12 +48,12 @@ struct TextIndex
 // Reading-order construction state for one run.
 private struct TextRunSeed
 {
-    run:     TextRun
-    text:    string = ""
-    yCenter: f32
-    height:  f32
-    x:       f32
-    vertical: bool
+    run:           TextRun
+    text:          string = ""
+    yCenter:       f32
+    height:        f32
+    x:             f32
+    vertical:      bool
     columnEnd, em: f32
 }
 
@@ -124,12 +124,14 @@ impl TextIndex
 
                 result.emitLine(&seeds, scan, lineEnd, lineStart != 0, includeRuns)
                 lineStart = 1
-                scan = lineEnd
+                scan      = lineEnd
                 continue
             }
 
             var lineBottom = seeds[scan].yCenter + seeds[scan].height * TextLineOverlap
-            while lineEnd < seeds.count and not seeds[lineEnd].vertical and seeds[lineEnd].yCenter < lineBottom
+            while lineEnd < seeds.count and
+                  not seeds[lineEnd].vertical and
+                  seeds[lineEnd].yCenter < lineBottom
             {
                 lineBottom = Math.max(lineBottom, seeds[lineEnd].yCenter + seeds[lineEnd].height * TextLineOverlap)
                 lineEnd    += 1
@@ -147,7 +149,8 @@ impl TextIndex
     private func continuesColumn(previous, next: const *TextRunSeed)->bool
     {
         let em = Math.min(previous.em, next.em)
-        return next.vertical and Math.abs(previous.x - next.x) <= em * 0.125 and
+        return next.vertical and
+               Math.abs(previous.x - next.x) <= em * 0.125 and
                Math.abs(previous.columnEnd - next.yCenter) <= em * 0.75
     }
 
@@ -176,7 +179,7 @@ impl TextIndex
             }
 
             let textStart = .text.length
-            .text += seed.text
+            .text         += seed.text
             previousRight = Math.max(previousRight, seed.run.rect.right())
             if includeRuns
             {
@@ -219,7 +222,7 @@ impl TextIndex
         // occupies local y in [0, fontSize].
         var codes: Array!{TextCode}
         let vertical = item.verticalOffsets.hasValues()
-        let local = vertical ? item.verticalTextBounds() : Rectangle{0, 0, itemLocalWidth(page, item, axisAligned and includeRuns ? &codes : null), item.fontSize}
+        let local    = vertical ? item.verticalTextBounds() : Rectangle{0, 0, itemLocalWidth(page, item, axisAligned and includeRuns ? &codes : null), item.fontSize}
 
         if axisAligned and not vertical
         {

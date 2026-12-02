@@ -39,6 +39,7 @@ using Core
             painter.drawTexture({0, 0, 56, 49}, texture)
             painter.popClippingRect()
             painter.end()
+
             // Keep the command stream identical while selecting the general sampler.
             painter.useScanlineFills = index == 0
             expect renderer.draw(&painter)

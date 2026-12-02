@@ -53,8 +53,9 @@ impl Decoder
         // The scan follows the intra direction in the small blocks where it pays for itself,
         // clause 7.4.9.11.
         var scanIdx     = ScanDiagonal
-        let directional = isIntra and (log2TrafoSize == 2 or
-                                    (log2TrafoSize == 3 and (component == 0 or .activeSps!.chromaFormatIdc == 3)))
+        let directional = isIntra and
+                          (log2TrafoSize == 2 or
+                           (log2TrafoSize == 3 and (component == 0 or .activeSps!.chromaFormatIdc == 3)))
         if directional
         {
             if predModeIntra >= 6 and predModeIntra <= 14

@@ -42,8 +42,8 @@ private func requireSharedImages(bytes: const [..] u8, width, height: s32, count
 // ISO 32000-1 clause 7.4.7 uses ASCIIHex for both the image and its shared dictionary.
 #test
 {
-    const Page = "00000001300001000000130000003400000042000000000000000040000000000002062000010000001e000000340000004200000000000000000200100000000231db51ce51ffac>"
-    const Symbols = "0000000000010000000032000003fffdff02fefefe00000001000000012ae225aea9a5a538b4d9999c5c8e56ef0f8727f2b53d4e37ef795cc5506dffac>"
+    const Page         = "00000001300001000000130000003400000042000000000000000040000000000002062000010000001e000000340000004200000000000000000200100000000231db51ce51ffac>"
+    const Symbols      = "0000000000010000000032000003fffdff02fefefe00000001000000012ae225aea9a5a538b4d9999c5c8e56ef0f8727f2b53d4e37ef795cc5506dffac>"
     const ImageFilters = "/Filter [/ASCIIHexDecode /JBIG2Decode] /DecodeParms [null << /JBIG2Globals 6 0 R >>]"
     let bytes = sharedSymbolPdf(cast(const [..] u8, Page), cast(const [..] u8, Symbols), 52, 66, ImageFilters, "/Filter /ASCIIHexDecode")
     requireSharedImages(bytes.toSlice(), 52, 66, 1, 0x28733B95)
@@ -52,16 +52,16 @@ private func requireSharedImages(bytes: const [..] u8, width, height: s32, count
 // The original PDF.js arithmetic dictionary is shared by two image objects, or wrapped in Flate.
 #test
 {
-    const Page = "AAAAADAAAQAAABMAAAGPAAABkAAAAAAAAAAAAQAAAAAAAgcgAQEAAAArAAABjwAAAZAAAAAAAAAAAAAMGAAAAAeI+tjUlghYdbTRE/ag23UBLPj/rA=="
-    const Symbols = "AAAAAQABAAAAARQAAAP//f8C/v7+AAAABwAAAAcng14wpVCQMEnukhk9NADFYTS06Y7+W15s9IHMv38tEi6nNYKmG2wEuthg5BQt65bvherzFZueHve0lV7spKJ8vR1w3WO1sxJyGJklY1t/kHoV56nvQN9TkKOOOSbAtuVPCdOWhocK/s+kR5wlyrxaUTJFZ6ryDCtw+Im9TdW48BeFJ7fKpFJ3YDxtCu1kJYbX6N12kyLeqZh5WIY+sQWHVoa+uI6MCo6jUcB7mrO+yTdjXccfIBdZl/sO+oT3PwgkIr/vN7Bjk4B56gdRBERPOPr/PP13qapkX2PZQJDTVP9Pdq7yaFq3VXbtpXeZW3WfnKgFprLA0niUYHByZVp//6w="
+    const Page        = "AAAAADAAAQAAABMAAAGPAAABkAAAAAAAAAAAAQAAAAAAAgcgAQEAAAArAAABjwAAAZAAAAAAAAAAAAAMGAAAAAeI+tjUlghYdbTRE/ag23UBLPj/rA=="
+    const Symbols     = "AAAAAQABAAAAARQAAAP//f8C/v7+AAAABwAAAAcng14wpVCQMEnukhk9NADFYTS06Y7+W15s9IHMv38tEi6nNYKmG2wEuthg5BQt65bvherzFZueHve0lV7spKJ8vR1w3WO1sxJyGJklY1t/kHoV56nvQN9TkKOOOSbAtuVPCdOWhocK/s+kR5wlyrxaUTJFZ6ryDCtw+Im9TdW48BeFJ7fKpFJ3YDxtCu1kJYbX6N12kyLeqZh5WIY+sQWHVoa+uI6MCo6jUcB7mrO+yTdjXccfIBdZl/sO+oT3PwgkIr/vN7Bjk4B56gdRBERPOPr/PP13qapkX2PZQJDTVP9Pdq7yaFq3VXbtpXeZW3WfnKgFprLA0niUYHByZVp//6w="
     const ImageFilter = "/Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 6 0 R >>"
-    let local = expect Base64.decode(Page)
+    let local  = expect Base64.decode(Page)
     var shared = expect Base64.decode(Symbols)
-    let bytes = sharedSymbolPdf(local.toSlice(), shared.toSlice(), 399, 400, ImageFilter, "", true)
+    let bytes  = sharedSymbolPdf(local.toSlice(), shared.toSlice(), 399, 400, ImageFilter, "", true)
     requireSharedImages(bytes.toSlice(), 399, 400, 2, 0x5B714D6C)
 
     var zlib: Compress.ZLib
-    let packed = expect zlib.compress(shared.toSlice())
+    let packed  = expect zlib.compress(shared.toSlice())
     let wrapped = sharedSymbolPdf(local.toSlice(), packed.toSlice(), 399, 400, ImageFilter, "/Filter /FlateDecode")
     requireSharedImages(wrapped.toSlice(), 399, 400, 1, 0x5B714D6C)
 

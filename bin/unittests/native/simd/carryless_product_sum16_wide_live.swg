@@ -10,7 +10,7 @@ alias Product = [4] u64
 func foldWithWideValue(left, right: const *Wide, result: *Product, input: const *Input, factors: const *Factors, output: *Wide)
 {
     // left may alias result, so the full-width value precedes the modification.
-    let before = left[] + right[]
+    let before   = left[] + right[]
     let identity = cast(Mask, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
     Swag.vecCarrylessProductSum16(result, input, factors, identity)
     output[] = before ^ cast(const *Wide, result)[]
@@ -23,11 +23,11 @@ func foldWithWideValue(left, right: const *Wide, result: *Product, input: const 
         return
     }
 
-    var result: Product = [5, 7, 11, 13]
-    var input: Input
+    var result:  Product = [5, 7, 11, 13]
+    var input:   Input
     var factors: Factors
     var bias = cast(Wide, [1_u64, 2, 3, 4])
-    input[0] = 2
+    input[0]   = 2
     factors[0] = 4
 
     var mixed: Wide

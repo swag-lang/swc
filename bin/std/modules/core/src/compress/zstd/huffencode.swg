@@ -40,7 +40,7 @@ private func countLiterals(counts: [*] u32, input: const [..] u8)
         let end = input.count & ~3_u64
         while cursor < end
         {
-            counts[input[cursor]] += 1
+            counts[input[cursor]]       += 1
             lanes[0, input[cursor + 1]] += 1
             lanes[1, input[cursor + 2]] += 1
             lanes[2, input[cursor + 3]] += 1
@@ -164,16 +164,16 @@ impl HuffmanEncoder
         var slot = 0_u32
         for index in width
         {
-            let bits  = width - index
+            let bits = width - index
             codes[bits] = slot >> index
-            slot += countsByLength[bits] << index
+            slot        += countsByLength[bits] << index
         }
 
         for symbol in lastSymbol + 1 where .lengths[symbol]
         {
             let bits = .lengths[symbol]
             .entries[symbol] = cast(u16, codes[bits] | (cast(u32, bits) << MaxBits))
-            codes[bits] += 1
+            codes[bits]      += 1
         }
 
         return {width: width, lastSymbol: lastSymbol}

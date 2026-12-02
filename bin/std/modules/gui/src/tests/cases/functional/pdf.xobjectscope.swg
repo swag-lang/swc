@@ -17,9 +17,9 @@ using Core, Pixel, Pdf
     let bytes     = singlePagePdf(resources, cast(const [..] u8, content), objects.toSlice())
     let document  = expect Document.decode(bytes.toSlice())
     let page      = &document.pages[0]
-    const Red     = Color.fromRgb(255, 0, 0)
-    const Blue    = Color.fromRgb(0, 0, 255)
-    const colors  = [Red, Red, Blue, Blue, Red, Red, Blue]
+    const Red    = Color.fromRgb(255, 0, 0)
+    const Blue   = Color.fromRgb(0, 0, 255)
+    const colors = [Red, Red, Blue, Blue, Red, Red, Blue]
     Swag.require(page.items.count == colors.count)
     for &item, index in page.items
     {

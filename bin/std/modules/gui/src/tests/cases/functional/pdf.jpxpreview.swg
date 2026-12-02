@@ -41,6 +41,7 @@ private func previewImageData(isGray: bool)->Array!{u8} fail
     {
         opaque[i] = 255
     }
+
     var objects: Array!{u8}
     addStreamObject(&objects, 5, Rgb, rgb.toSlice())
     addStreamObject(&objects, 6, Gray, gray.toSlice())
@@ -48,7 +49,7 @@ private func previewImageData(isGray: bool)->Array!{u8} fail
     addStreamObject(&objects, 8, Alpha, opaque)
     addStreamObject(&objects, 9, Format.toString("% /Decode [1 0 1 0 1 0]", Rgb).toString(), rgb.toSlice())
     const Resources = "/XObject << /Rgb 5 0 R /Gray 6 0 R /Mask 7 0 R /Decoded 9 0 R >>"
-    const Content = "q 25 0 0 18 2 5 cm /Rgb Do Q q 28 0 0 21 29 5 cm /Rgb Do Q q 12 0 0 9 60 5 cm /Rgb Do Q q 64 0 0 48 78 30 cm /Rgb Do Q q 0 25 -18 0 185 40 cm /Gray Do Q q 25 0 0 35 188 38 cm /Gray Do Q q 25 0 0 18 214 10 cm /Mask Do Q q 25 0 0 18 241 10 cm /Decoded Do Q"
+    const Content   = "q 25 0 0 18 2 5 cm /Rgb Do Q q 28 0 0 21 29 5 cm /Rgb Do Q q 12 0 0 9 60 5 cm /Rgb Do Q q 64 0 0 48 78 30 cm /Rgb Do Q q 0 25 -18 0 185 40 cm /Gray Do Q q 25 0 0 35 188 38 cm /Gray Do Q q 25 0 0 18 214 10 cm /Mask Do Q q 25 0 0 18 241 10 cm /Decoded Do Q"
     let bytes = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 280 90]")
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
@@ -59,7 +60,7 @@ private func previewImageData(isGray: bool)->Array!{u8} fail
     Swag.require(reader.parser.jpxPreviewCache.count == 3)
     Swag.require(reader.parser.jpxPreviewCacheBytes == 32 * 24 * 4 + 16 * 12 * 3)
     var retained: [3] (const *Image?)
-    var index: u64
+    var index:    u64
     for key, reference in reader.parser.jpxPreviewCache
     {
         let image = unwrap reference.value()

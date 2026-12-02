@@ -74,15 +74,15 @@ private func(CounterBits: u32) aesCounterBlock(initial: U64x2, low: u64, index: 
     }
 }
 
-private alias AesCtrWords = #simd [8] u32
+private alias AesCtrWords    = #simd [8] u32
 private alias AesCtrCounters = #simd [4] u64
-private alias AesCtrBytes = #simd [32] u8
+private alias AesCtrBytes    = #simd [32] u8
 
 #[Swag.Inline]
 private func aesCtrSwapCounterPair(counters: AesCtrCounters)->AesCtrWords
 {
     const Reverse: AesCtrBytes = [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8,
-                                   7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8]
+                                  7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8]
     return cast #bit (AesCtrWords, Swag.vecPermute(cast #bit (AesCtrBytes, counters), Reverse))
 }
 
@@ -125,9 +125,9 @@ private func aesXorCounterPairsHardware(aes: *Aes, prefixFirst, prefixSecond, fi
             fourthState = Swag.vecAesEncryptRound(fourthState, key)
         }
 
-        destination[pair]     = Swag.vecAesEncryptLastRound(firstState, final)  ^ source[pair]
+        destination[pair]     = Swag.vecAesEncryptLastRound(firstState, final) ^ source[pair]
         destination[pair + 1] = Swag.vecAesEncryptLastRound(secondState, final) ^ source[pair + 1]
-        destination[pair + 2] = Swag.vecAesEncryptLastRound(thirdState, final)  ^ source[pair + 2]
+        destination[pair + 2] = Swag.vecAesEncryptLastRound(thirdState, final) ^ source[pair + 2]
         destination[pair + 3] = Swag.vecAesEncryptLastRound(fourthState, final) ^ source[pair + 3]
         pair += 4
     }
@@ -375,6 +375,7 @@ func aesCtrCrypt(key, initialCounter, input: const [..] u8, output: [..] u8) fai
     }
 
     var aes = try Aes.create(key)
+
     // Keep instrumented calls out of the one-block keystream leaf.
     #static if not #safety(Swag.SafetyWhat.ValueBorrow) and
                not #safety(Swag.SafetyWhat.BoundCheck) and

@@ -5,16 +5,16 @@ using Swag, Core, Core.Errors, Pixel
 
 func checkEncodedHeif(image: const *Image, options: Jpg.EncodeOptions)
 {
-    let wrapped = expect image.encodeToBytes("image.heif", options)
-    let jpeg = expect image.encodeToBytes("image.jpg", options)
-    let bytes = wrapped.toSlice()
+    let wrapped   = expect image.encodeToBytes("image.heif", options)
+    let jpeg      = expect image.encodeToBytes("image.jpg", options)
+    let bytes     = wrapped.toSlice()
     let container = expect Heif.openContainer(bytes)
-    let item = expect container.requireItem(container.primary)
+    let item      = expect container.requireItem(container.primary)
     var scratch: Array!{u8}
-    let payload = expect container.itemBytes(item, &scratch)
+    let payload   = expect container.itemBytes(item, &scratch)
     Swag.require(item.kind == Heif.JpegId and Slice.equals(payload, jpeg.toSlice()))
 
-    let probe = expect Image.decode("image.heif", bytes, DecodeOptions{decodePixels: false})
+    let probe     = expect Image.decode("image.heif", bytes, DecodeOptions{decodePixels: false})
     let roundTrip = expect Image.decode("image.heif", bytes)
     var reference = expect Image.decode("image.jpg", jpeg.toSlice())
     reference.convertTo(.RGB8)
@@ -35,7 +35,7 @@ func checkEncodedHeif(image: const *Image, options: Jpg.EncodeOptions)
         for x in color.width
         {
             let offset = cast(u64, y * color.rowStride + 3 * x)
-            color.pixels[offset] = cast(u8, 4 * x)
+            color.pixels[offset]     = cast(u8, 4 * x)
             color.pixels[offset + 1] = cast(u8, 7 * y)
             color.pixels[offset + 2] = cast(u8, 3 * (x + y))
         }

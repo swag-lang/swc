@@ -106,7 +106,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
         const auto& conditional     = codeGen.curNode().cast<AstConditionalExpr>();
         const bool  borrowedBranch  = !branch.ownsValue && SemaHelpers::expressionBorrowsStorage(codeGen.sema(), resolvedChildRef);
         const bool  temporaryBranch = !borrowedBranch && !branch.ownsValue && branch.isAddress() && branch.runtimeStorageSym &&
-                                      branch.runtimeStorageSym->hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage);
+                                     branch.runtimeStorageSym->hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage);
         // Keep the conditional's copy hook for ordinary operands. An explicit move or
         // an owning conversion already requests transfer instead.
         const bool copiesTemporary = temporaryBranch && codeGen.hasLifecycle(resultTypeRef, CodeGen::LifecycleKind::PostCopy) &&

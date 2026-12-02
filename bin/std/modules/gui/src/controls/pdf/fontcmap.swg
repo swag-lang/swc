@@ -43,7 +43,7 @@ impl FontCidMap
         if .streams.count
         {
             .streams[0].unicodePresent = true
-            .streams[0].unicode = #move SharedBytes.create(#move bytes)
+            .streams[0].unicode        = #move SharedBytes.create(#move bytes)
         }
     }
 
@@ -123,7 +123,7 @@ private func cidMapCode(scanner: *PdfParser)->{value: u32, bytes: u8} fail
         return {value: 0, bytes: 0}
     }
 
-    let id = try scanner.parseHexString()
+    let id  = try scanner.parseHexString()
     let raw = scanner.nodes[id].text.toString()
     if raw.count == 1
     {
@@ -214,7 +214,9 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
                 else
                 {
                     let cid = scanner.integer(try scanner.parseNumber(), -1)
-                    if cid < 0 or cid > Swag.U16.Max or cast(u32, cid) + last.value - first.value > Swag.U16.Max
+                    if cid < 0 or
+                       cid > Swag.U16.Max or
+                       cast(u32, cid) + last.value - first.value > Swag.U16.Max
                     {
                         return {}
                     }
@@ -225,7 +227,7 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
                 scanner.nodes.clear()
             }
 
-            let closing = try cidMapWord(&scanner)
+            let closing  = try cidMapWord(&scanner)
             let expected = codespace ? "endcodespacerange" : (singleCode ? "endcidchar" : "endcidrange")
             if closing != expected
             {

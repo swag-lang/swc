@@ -306,8 +306,8 @@ namespace
 
         const TypeInfo& targetType = codeGen.typeMgr().get(encodeCtx.target.opTypeRef);
         SWC_ASSERT(targetType.isSimd());
-        const auto vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(targetType.sizeOf(codeGen.ctx())));
-        const TypeInfo& laneType = codeGen.typeMgr().get(targetType.payloadSimdLaneTypeRef());
+        const auto      vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(targetType.sizeOf(codeGen.ctx())));
+        const TypeInfo& laneType   = codeGen.typeMgr().get(targetType.payloadSimdLaneTypeRef());
 
         const TokenId binaryOp = Token::assignToBinary(assignOp);
 

@@ -40,8 +40,10 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
 
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    if buffer.count >= 8 * ChunkBytes and Swag.workerCount() > 1 and
-       allocator and Swag.kindOf(allocator) == allocatorType
+    if buffer.count >= 8 * ChunkBytes and
+       Swag.workerCount() > 1 and
+       allocator and
+       Swag.kindOf(allocator) == allocatorType
     {
         try compressBatches(&result, buffer, allocator)
     }
@@ -74,7 +76,7 @@ private func appendChunk(result: *Array!{u8}, plain, packed: const [..] u8, crc:
 private func compressBatches(result: *Array!{u8}, buffer: const [..] u8, allocator: Swag.IAllocator) fail
 {
     let chunks = (buffer.count - 1) / ChunkBytes + 1
-    var first = 0_u64
+    var first  = 0_u64
     while first < chunks
     {
         var output: [BatchSize] PackedChunk
@@ -97,6 +99,7 @@ private func compressBatches(result: *Array!{u8}, buffer: const [..] u8, allocat
             let chunk  = buffer[offset until offset + Math.min(ChunkBytes, buffer.count - offset)]
             appendChunk(result, chunk, output[index].packed.toSlice(), output[index].checksum)
         }
+
         first += count
     }
 }
@@ -148,11 +151,12 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
             // Full chunk decoding still checks the payload and checksum.
             const MinReserve = 16_u64 * 1024 * 1024
             const MaxReserve = 64_u64 * 1024 * 1024
+
             // Increase the budget only in proportion to the packed input.
-            let scaled = Math.min(buffer.count, MaxReserve / 2) * 2
-            let budget = Math.min(limit, Math.max(MinReserve, scaled))
+            let scaled  = Math.min(buffer.count, MaxReserve / 2) * 2
+            let budget  = Math.min(limit, Math.max(MinReserve, scaled))
             var scanned = cast(u64, StreamId.count)
-            var size = 0_u64
+            var size    = 0_u64
             while scanned < buffer.count and size < budget
             {
                 let chunk = try readChunk(buffer, &scanned)
@@ -160,6 +164,7 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
                 {
                     fail UnsupportedFormatError{"Snappy output exceeds the configured limit"}
                 }
+
                 size += chunk.size
             }
 
@@ -170,12 +175,14 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
         }
     }
 
-    let allocator = Swag.getContext().allocator
+    let allocator  = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    let useWorkers = limit >= 8 * ChunkBytes and Swag.workerCount() > 1 and
-                     allocator and Swag.kindOf(allocator) == allocatorType
+    let useWorkers = limit >= 8 * ChunkBytes and
+                     Swag.workerCount() > 1 and
+                     allocator and
+                     Swag.kindOf(allocator) == allocatorType
     let batchLimit = useWorkers ? BatchSize : 1_u64
-    var offset = cast(u64, StreamId.count)
+    var offset     = cast(u64, StreamId.count)
     while offset < buffer.count
     {
         var chunks: [BatchSize] Chunk
@@ -195,9 +202,9 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
             }
 
             chunk.position = decoded
-            chunks[count] = chunk
-            decoded += chunk.size
-            count += 1
+            chunks[count]  = chunk
+            decoded        += chunk.size
+            count          += 1
         }
 
         if not count
@@ -258,6 +265,7 @@ private func readChunk(buffer: const [..] u8, offset: *u64)->Chunk fail
             {
                 fail InvalidFormatError{"invalid Snappy stream identifier"}
             }
+
             continue
         }
 
@@ -271,7 +279,7 @@ private func readChunk(buffer: const [..] u8, offset: *u64)->Chunk fail
             fail InvalidFormatError{"truncated Snappy chunk checksum"}
         }
 
-        let body = start + 4
+        let body     = start + 4
         var decoded  = end - body
         var preamble = 0_u64
         if not kind

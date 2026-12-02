@@ -119,7 +119,6 @@ func checkNikonSamples(sensor: const *Raw.NikonSensor, width, height: s32, bits:
     let fixture = nikonSensorFixture(Packed, 10, 1, 12, 34713, 6)
     let sensor  = expect Raw.decodeNikonSensor(fixture.toSlice(), {})
     checkNikonSamples(&sensor, 10, 1, 12, Samples)
-
 }
 
 #test

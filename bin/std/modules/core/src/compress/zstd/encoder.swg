@@ -57,6 +57,7 @@ private func(Alphabet: u32, States: u32) packTransitions(encoding: EncodeTable!{
             }
         }
     }
+
     return result
 }
 
@@ -291,6 +292,7 @@ private impl BlockEncoder
             {
                 let target = literalBuffer + literalCount
                 let input  = block.buffer + literalStart
+
                 // The following match has at least four bytes, so these word copies
                 // fit both the source block and the reserved literal buffer.
                 if size <= 4
@@ -404,7 +406,7 @@ private impl BlockEncoder
             let offCode   = 31 - Math.leadingZeros(sequence.offset)
             let matchCode = matchSymbol(sequence.match)
             literalFrequencies[litCode] += 1
-            offsetFrequencies[offCode] += 1
+            offsetFrequencies[offCode]  += 1
             matchFrequencies[matchCode] += 1
         }
 
@@ -425,18 +427,18 @@ private impl BlockEncoder
     // Specialization keeps the predefined tables constant in the default path.
     #[Swag.Inline]
     mtd(Adaptive: bool) writeSequenceBits(literalTable: const *AdaptiveEncodeTable!{36}? = null,
-                                         offsetTable: const *AdaptiveEncodeTable!{29}? = null,
-                                         matchTable: const *AdaptiveEncodeTable!{53}? = null)
+                                          offsetTable: const *AdaptiveEncodeTable!{29}? = null,
+                                          matchTable: const *AdaptiveEncodeTable!{53}? = null)
     {
         // Each sequence has one offset field and three state transitions. The literal
         // and match-length extra bits are bounded both per sequence and per block.
         // Reserve eight more bytes for the final states and end marker.
         const MaxStateBits = 3 * Math.trailingZeros(AdaptiveStates)
         const MaxBaseBits  = CompactWindowLog + MaxStateBits
-        let count      = .sequences.count
-        let reserve    = ((MaxBaseBits * count + Math.min(count * 32, MaxBlock) + 7) >> 3) + 8
+        let count   = .sequences.count
+        let reserve = ((MaxBaseBits * count + Math.min(count * 32, MaxBlock) + 7) >> 3) + 8
         .encoded.grow(.encoded.count + reserve)
-        let start      = .encoded.storage() + .encoded.count
+        let start       = .encoded.storage() + .encoded.count
         var destination = ReservedOutput{cursor: start, end: start + reserve}
         var bits: ReverseWriter
         var litState, offState, matchState: u32
@@ -469,9 +471,9 @@ private impl BlockEncoder
                     let offBits   = Math.countOnes(offMask)
                     let nextBits  = offBits + Math.countOnes(matchMask)
                     transitionWidth = nextBits + Math.countOnes(litMask)
-                    transition = (offState & offMask) |
-                                 ((matchState & matchMask) << offBits) |
-                                 ((litState & litMask) << nextBits)
+                    transition      = (offState & offMask) |
+                                      ((matchState & matchMask) << offBits) |
+                                      ((litState & litMask) << nextBits)
                     litState   = lit & AdaptiveStateMask
                     offState   = off & AdaptiveStateMask
                     matchState = match & AdaptiveStateMask
@@ -484,9 +486,9 @@ private impl BlockEncoder
                     let offBits  = (off >> NextStateBits) & TransitionWidthMask
                     let nextBits = offBits + ((match >> NextStateBits) & TransitionWidthMask)
                     transitionWidth = nextBits + ((lit >> NextStateBits) & TransitionWidthMask)
-                    transition = (off >> TransitionValueShift) |
-                                 ((match >> TransitionValueShift) << offBits) |
-                                 ((lit >> TransitionValueShift) << nextBits)
+                    transition      = (off >> TransitionValueShift) |
+                                      ((match >> TransitionValueShift) << offBits) |
+                                      ((lit >> TransitionValueShift) << nextBits)
                     litState   = lit & NextStateMask
                     offState   = off & NextStateMask
                     matchState = match & NextStateMask
@@ -545,10 +547,10 @@ private func isRepeated(block: const [..] u8)->bool
 // Selects the time spent compressing a Zstandard frame.
 public enum CompressionLevel
 {
-    Fast             // Uses greedy matches and stored literals.
-    Balanced         // Compresses literals when beneficial and adapts longer sequence sections.
-    Compact          // Uses Balanced's entropy coding, searches up to 4 MiB back, and reuses match distances.
-    BestCompression  // Uses Compact's search with a larger long-match index.
+    Fast                // Uses greedy matches and stored literals.
+    Balanced            // Compresses literals when beneficial and adapts longer sequence sections.
+    Compact             // Uses Balanced's entropy coding, searches up to 4 MiB back, and reuses match distances.
+    BestCompression     // Uses Compact's search with a larger long-match index.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.
@@ -560,12 +562,12 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
 {
     var result: #returntype
     appendLittle(&result, Magic, 4)
-    let size      = buffer.count
-    let single    = size <= MaxBlock
-    let repeatDistances  = level == .Compact or level == .BestCompression
-    let useFrameHistory  = repeatDistances and size >= 65536
-    let sizeWidth = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
-    let flags     = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
+    let size            = buffer.count
+    let single          = size <= MaxBlock
+    let repeatDistances = level == .Compact or level == .BestCompression
+    let useFrameHistory = repeatDistances and size >= 65536
+    let sizeWidth       = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
+    let flags           = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
     result.add(cast(u8, flags))
     if not single
     {

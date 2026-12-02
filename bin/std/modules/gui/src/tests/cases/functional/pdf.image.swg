@@ -31,10 +31,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 
     var zlib: Compress.ZLib
-    let encoded = expect zlib.compress(rows)
+    let encoded    = expect zlib.compress(rows)
     let dictionary = "/Type /XObject /Subtype /Image /Width 21 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 21 >>"
-    let document = imageDocument(dictionary, encoded.toSlice())
-    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    let document   = imageDocument(dictionary, encoded.toSlice())
+    let image      = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.width == Width and image.height == Height)
     for y in Height
     {
@@ -58,16 +58,16 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 
     var zlib: Compress.ZLib
-    let encoded = expect zlib.compress(samples)
+    let encoded    = expect zlib.compress(samples)
     let dictionary = "/Type /XObject /Subtype /Image /Width 7 /Height 3 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Decode [1 0 1 0 1 0]"
-    let document = imageDocument(dictionary, encoded.toSlice())
-    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    let document   = imageDocument(dictionary, encoded.toSlice())
+    let image      = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.width == Width and image.height == Height)
     for y in Height
     {
         for x in Width
         {
-            let at = (y * Width + x) * 3
+            let at    = (y * Width + x) * 3
             let color = image.pixelColor(x, y)
             Swag.require(color.r == ~samples[at] and color.g == ~samples[at + 1] and color.b == ~samples[at + 2])
         }
@@ -274,10 +274,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 // A four-bit Indexed row expands high nibble first and discards odd-width padding.
 #test
 {
-    const Height = 17
-    const RowBytes = 9
-    const Samples = [0_u8, 3, 4, 11, 12, 15]
-    const Indices = [2, 2, 1, 1, 0, 0]
+    const Height     = 17
+    const RowBytes   = 9
+    const Samples    = [0_u8, 3, 4, 11, 12, 15]
+    const Indices    = [2, 2, 1, 1, 0, 0]
     const Dictionary = "/Type /XObject /Subtype /Image /Width % /Height 17 /ColorSpace [/Indexed /DeviceRGB 2 <0D253B 475965 6D7F97>] /BitsPerComponent 4 /Decode [2 0]"
     let palette = [Color.fromRgb(13, 37, 59), Color.fromRgb(71, 89, 101), Color.fromRgb(109, 127, 151)]
     for width in [17, 18]
@@ -287,7 +287,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
         {
             for i in RowBytes
             {
-                let x = i * 2
+                let x    = i * 2
                 let high = Samples[(x + y) % Samples.count]
                 let low  = x + 1 < width ? Samples[(x + y + 1) % Samples.count] : 15
                 rows[y * RowBytes + i] = (high << 4) | low
@@ -323,8 +323,8 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 // Wide indexed rows preserve the Decode mapping, including short tails and out-of-palette indices.
 #test
 {
-    const Samples = [0_u8, 42, 43, 127, 128, 212, 213, 255]
-    const Indices = [2, 2, 2, 2, 1, 1, 0, 0]
+    const Samples    = [0_u8, 42, 43, 127, 128, 212, 213, 255]
+    const Indices    = [2, 2, 2, 2, 1, 1, 0, 0]
     const Dictionary = "/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace [/Indexed /DeviceRGB 2 <0D253B 475965 6D7F97>] /BitsPerComponent 8 /Decode [3 0]"
     let palette = [Color.fromRgb(13, 37, 59), Color.fromRgb(71, 89, 101), Color.fromRgb(109, 127, 151)]
     var pixels: [74] u8
@@ -402,17 +402,19 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     var objects: Array!{u8}
     addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Decode [1 0]", Samples)
     let content = "8 0 0 2 0 0 cm 1 0 0 rg /Mask Do 0 1 0 rg /Mask Do 1 0 0 rg /Mask Do"
-    let bytes = singlePagePdf("/XObject << /Mask 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
-    var parser: PdfParser
+    let bytes   = singlePagePdf("/XObject << /Mask 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    var parser:   PdfParser
     var metadata: Metadata
-    var sources: Array!{PageSource}
+    var sources:  Array!{PageSource}
     parser.bytes = bytes.toSlice()
     expect indexDocument(&parser, &metadata, &sources)
 
     for 2
     {
         let page = expect decodePage(&parser, sources[0], .Complete)
-        Swag.require(page.items.count == 3 and parser.stencilPlanes.count == 1 and parser.tintedStencils.count == 2)
+        Swag.require(page.items.count == 3 and
+                     parser.stencilPlanes.count == 1 and
+                     parser.tintedStencils.count == 2)
         let red   = unwrap page.items[0].imageValue()
         let green = unwrap page.items[1].imageValue()
         Swag.require(red == page.items[2].imageValue() and red != green)

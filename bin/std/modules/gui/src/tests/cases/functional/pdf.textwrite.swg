@@ -5,7 +5,7 @@ using Core, Pixel, Pdf
 // A shared text object still gives each run its own matrix and keeps its visibility and face.
 #test
 {
-    var page = Page.create(220, 160)
+    var page  = Page.create(220, 160)
     let black = Color.fromArgb(Argb.Black)
     let red   = Color.fromRgb(255, 0, 0)
     page.addText("one", 10, 10, 12, black, font: .Helvetica)
@@ -25,7 +25,7 @@ using Core, Pixel, Pdf
 
     var document = Document.create()
     document.addPage(#move page)
-    let bytes = expect document.encode()
+    let bytes    = expect document.encode()
     let restored = expect Document.decode(bytes.toSlice())
     let result   = &restored.pages[0]
     Swag.require(result.items.count == 7)

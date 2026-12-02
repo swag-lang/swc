@@ -64,7 +64,7 @@ namespace
                         const bool packed = ops[2].opBits >= MicroOpBits::B128;
                         understood        = true;
                         upperFlows        = (packed && ops[1].reg == value.reg) ||
-                                            (!packed && ops[0].reg == value.reg && ops[1].reg.isAnyFloat());
+                                     (!packed && ops[0].reg == value.reg && ops[1].reg.isAnyFloat());
                         break;
                     }
                     case MicroInstrOpcode::LoadMemReg:

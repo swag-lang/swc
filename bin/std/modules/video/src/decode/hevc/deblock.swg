@@ -558,8 +558,8 @@ impl Decoder
         {
             // The unrounded twelve-bit luma delta can exceed sixteen signed bits.
             const Weights = cast(Simd.S16x8, [9_s16, -3, 9, -3, 9, -3, 9, -3])
-            let edge = cast #bit(Simd.U16x8, (q0 - p0))
-            let near = cast #bit(Simd.U16x8, (q1 - p1))
+            let edge  = cast #bit(Simd.U16x8, (q0 - p0))
+            let near  = cast #bit(Simd.U16x8, (q1 - p1))
             let pairs = cast #bit(Simd.S16x8, Simd.interleaveLow(edge, near))
             let wide  = (Simd.mulAddPairs(pairs, Weights) + Simd.splat(8_s32)) >> 4
             delta = Simd.packSigned(wide, wide)

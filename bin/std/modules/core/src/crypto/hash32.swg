@@ -30,7 +30,7 @@ public func hashBytes32(buffer: const [..] u8?)->u32
         let data = cast(const [*] u8, unwrap buffer.buffer)
         if length >= 8
         {
-            let end = data + (length & ~7_u64)
+            let end    = data + (length & ~7_u64)
             var cursor = data
             while true
             {

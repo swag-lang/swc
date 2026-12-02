@@ -19,7 +19,8 @@ using Core
             symbols.add((context << 1) | value)
             encoder.write(context, value)
         }
-        let data = encoder.finish()
+
+        let data    = encoder.finish()
         var decoder = Jp2Tier1.Coder{bytes: data.toSlice()}
         decoder.resetContexts()
         decoder.start(data.toSlice(), false)
@@ -27,6 +28,7 @@ using Core
         {
             Swag.require(decoder.read(symbol >> 1) == (symbol & 1))
         }
+
         Swag.require(not decoder.unexpectedMarker())
     }
 }

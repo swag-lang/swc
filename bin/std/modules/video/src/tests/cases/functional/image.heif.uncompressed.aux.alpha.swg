@@ -11,7 +11,7 @@ using Swag, Core, Pixel
                       {name: "edited-unci-gray16-alpha8.heif", width: 34, height: 22, format: PixelFormat.RGBA16, crc: 0x5E2E52FB_u32}]
     for fixture in Fixtures
     {
-        let path = videoFixturePath(fixture.name)
+        let path  = videoFixturePath(fixture.name)
         let image = expect Image.load(path)
         let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
         Swag.require(image.width == fixture.width and image.height == fixture.height)

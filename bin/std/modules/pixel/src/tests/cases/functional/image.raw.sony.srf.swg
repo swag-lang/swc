@@ -23,8 +23,7 @@ using Swag, Core, Core.Errors
         0x5E07B333, 0xE2827893, 0xE31B951E, 0x19F9A812, 0x2E28B16F, 0x6AE56C3B, 0x517586DE, 0x3D2AE96A,
         0x29AA875F, 0x778BD992, 0x83AE0936, 0xC05659CC, 0x4B1C00EE, 0xCEAC9C8C, 0x2A77568D, 0x8FE74CB5,
         0x79C3D2F3, 0xF4857449, 0x727C75C3, 0x6CD288CD, 0x616B6858, 0xCCBF543A, 0xB438030A, 0xE2CF64D3,
-        0x71B7119B
-    ]
+        0x71B7119B]
     const Seed = 0x6ACE748A_u32
     var bytes: Array!{u8}
     var writer = ByteStream.openWrite(&bytes)
@@ -32,6 +31,7 @@ using Swag, Core, Core.Errors
     {
         writer.writeLittleEndian(value)
     }
+
     var samples: [258] u16
     expect Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer)
     Swag.require(samples[0] == 537 and samples[257] == 5788)
@@ -42,6 +42,7 @@ using Swag, Core, Core.Errors
     {
         expected.writeLittleEndian(value)
     }
+
     Swag.require(Hash.Crc32.compute(words.toSlice()) == 0xE62F336C_u32)
 
     var error: Swag.Error

@@ -22,14 +22,16 @@ struct Metadata
 // Selects how a saved PDF indexes its indirect objects.
 enum CrossReferenceFormat
 {
-    ClassicTable // Writes the classic textual cross-reference table.
-    Stream       // Writes a compact binary cross-reference stream.
+    ClassicTable     // Writes the classic textual cross-reference table.
+    Stream           // Writes a compact binary cross-reference stream.
 }
 
 internal func readXmpPacket(parser: *PdfParser)->Array!{u8} fail
 {
     let id = parser.dict(parser.catalogId, "Metadata")
-    if id == InvalidNode or parser.nodes[id].kind != .Dictionary or parser.name(parser.dict(id, "Subtype")) != "XML"
+    if id == InvalidNode or
+       parser.nodes[id].kind != .Dictionary or
+       parser.name(parser.dict(id, "Subtype")) != "XML"
     {
         return {}
     }
@@ -42,14 +44,14 @@ struct Document
 {
     public
     {
-        metadata:       Metadata         // Descriptive document fields.
-        uriBase:        String           // Optional base URI for relative link targets.
+        metadata: Metadata     // Descriptive document fields.
+        uriBase:  String       // Optional base URI for relative link targets.
 
         // The catalog's optional XMP packet, including its original encoding and padding.
         // Encoding the document writes these bytes verbatim alongside the Info dictionary.
-        xmpPacket: Array!{u8}
-        outline: Array!{OutlineEntry}     // Bookmarks in depth-first order with levels starting at one.
-        readonly pages: Array!{Page}     // Pages in display order.
+        xmpPacket:      Array!{u8}
+        outline:        Array!{OutlineEntry}     // Bookmarks in depth-first order with levels starting at one.
+        readonly pages: Array!{Page}             // Pages in display order.
     }
 }
 
@@ -83,7 +85,7 @@ impl Document
         result.metadata = reader.metadata()
         result.uriBase  = #move reader.uriBase()
         catch { result.xmpPacket = #move try reader.loadXmpPacket() }
-        result.outline  = #move readOutline(&reader.parser, reader.sources.toSlice(), &reader.destinations, retainUntitled: true)
+        result.outline = #move readOutline(&reader.parser, reader.sources.toSlice(), &reader.destinations, retainUntitled: true)
         let labels = readPageLabelRanges(&reader.parser)
         var labelCursor: u64
         for index in reader.pageCount()
@@ -131,6 +133,7 @@ impl Document
                 entry.pageIndex -= 1
             }
         }
+
         for &page in .pages
         {
             page.removeLinkDestination(index)

@@ -22,7 +22,7 @@ internal const StandardAdaptive: [4][8] u8 =
 
 private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, width, height: u32, prediction: bool)->Array!{u8} fail
 {
-    const Layout = Templates[Template]
+    const Layout        = Templates[Template]
     const AdaptiveCount = Template == 0 ? 8 : 2
     if region.count < AdaptiveCount + 3 or
        region[region.count - 2] != 0xFF or

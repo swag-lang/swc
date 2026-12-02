@@ -241,7 +241,7 @@ private:
     std::optional<std::unordered_map<uint64_t, DiagnosticSeverity>> reportedLocations_;
     MicroInstrRef                                                   currentInstructionRef_ = MicroInstrRef::invalid();
 
-    RefPointerMap<MicroInstrRef, const Symbol> callTargets_;
+    RefPointerMap<MicroInstrRef, const Symbol>      callTargets_;
     std::unordered_map<const MicroInstr*, uint64_t> globalAddressRelocations_;
 };
 

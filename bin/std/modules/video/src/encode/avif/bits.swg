@@ -40,9 +40,9 @@ impl HeaderBits
 // carry bit beside each completed byte until the final interval is selected.
 struct SymbolWriter
 {
-    pending: Array!{u16}
-    low:     u64
-    width:   u32 = 32768
+    pending:     Array!{u16}
+    low:         u64
+    width:       u32 = 32768
     pendingBits: s32 = -9
 }
 
@@ -54,23 +54,23 @@ impl SymbolWriter
         let shift = cast(s32, Math.leadingZeros(width)) - 16
         var bits  = .pendingBits + shift
         var value = low
+
         // The 64-bit accumulator can hold several completed bytes.
         // A symbol consumes at most 13 bits since the minimum interval is
         // four. At this threshold, the five bytes and their carry fit.
         if bits >= 32
         {
-            let keep = .pendingBits - 16
+            let keep  = .pendingBits - 16
             let chunk = value >> keep
             let words: [5] u16 = [
                 cast(u16, chunk >> 32),
                 cast(u16, chunk >> 24) & 255,
                 cast(u16, chunk >> 16) & 255,
                 cast(u16, chunk >> 8) & 255,
-                cast(u16, chunk) & 255,
-            ]
+                cast(u16, chunk) & 255]
             .pending.add(words[0 until 5])
             value &= (1_u64 << keep) - 1
-            bits -= 40
+            bits  -= 40
         }
 
         .low         = value << shift
@@ -81,8 +81,8 @@ impl SymbolWriter
     #[Swag.Inline]
     mtd writeSymbol(value: u32, cdf: const [..] u16)
     {
-        let last = cast(u32, cdf.count - 1)
-        let unit = .width >> 8
+        let last  = cast(u32, cdf.count - 1)
+        let unit  = .width >> 8
         let lower = ((unit * ((32768 - cast(u32, cdf[value])) >> 6)) >> 1) + 4 * (last - value)
         let upper = value == 0 ? .width : ((unit * ((32768 - cast(u32, cdf[Math.max(value, 1_u32) - 1])) >> 6)) >> 1) + 4 * (last + 1 - value)
         .normalize(.low + .width - upper, upper - lower)
@@ -92,10 +92,10 @@ impl SymbolWriter
     {
         for index in count
         {
-            let bit   = (value >> (count - 1 - index)) & 1
-            let split = ((.width >> 8) << 7) + 4
+            let bit      = (value >> (count - 1 - index)) & 1
+            let split    = ((.width >> 8) << 7) + 4
             let lowWidth = .width - split
-            let lower = .low + (bit ? lowWidth : 0)
+            let lower    = .low + (bit ? lowWidth : 0)
             .normalize(lower, bit ? split : lowWidth)
         }
     }

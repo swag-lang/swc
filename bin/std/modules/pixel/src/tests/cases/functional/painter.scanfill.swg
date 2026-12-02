@@ -412,7 +412,10 @@ using Core
     }
 
     let full = scratch.resolveRow(solid, 0, Width, true, true)
-    Swag.require(full.first == 0 and full.end == Width and full.values[0] == VerticalSamples and full.values[Width - 1] == VerticalSamples)
+    Swag.require(full.first == 0 and
+                 full.end == Width and
+                 full.values[0] == VerticalSamples and
+                 full.values[Width - 1] == VerticalSamples)
 
     let rows = scratch.startRows(1)
     rows[0].crossings.add([Crossing{6, -1}, Crossing{4, 1}, Crossing{1, 1}, Crossing{4, -1}])

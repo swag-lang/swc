@@ -9,7 +9,7 @@ using Swag, Core, Pixel
     const Fixtures = ["edited-unci-v408.heif", "edited-unci-yuva444-tiles.heif"]
     for fixture in Fixtures
     {
-        let path = videoFixturePath(fixture)
+        let path  = videoFixturePath(fixture)
         let image = expect Image.load(path)
         let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
         Swag.require(image.width == 34 and image.height == 22 and image.pixelFormat == .RGBA8)

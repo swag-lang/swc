@@ -1807,17 +1807,16 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 {
                     if (acc.ref == write->ref)
                         continue;
-                    const MicroInstr* read     = storage.ptr(acc.ref);
-                    const uint64_t    at       = other - offset;
+                    const MicroInstr* read = storage.ptr(acc.ref);
+                    const uint64_t    at   = other - offset;
                     if (acc.isWrite || !read)
                     {
                         usable = false;
                         break;
                     }
                     const MicroReg valueReg = slotValueRegister(read->op, read->ops(operands));
-                    const bool halfRead = wide && acc.bits == MicroOpBits::B128 && (at == 0 || at == getNumBytes(MicroOpBits::B128)) &&
-                                          valueReg.isVirtualFloat() && (read->op == MicroInstrOpcode::LoadVecRegMem || read->op == MicroInstrOpcode::LoadRegMem ||
-                                                                        read->op == MicroInstrOpcode::OpBinaryRegRegMem);
+                    const bool     halfRead = wide && acc.bits == MicroOpBits::B128 && (at == 0 || at == getNumBytes(MicroOpBits::B128)) &&
+                                          valueReg.isVirtualFloat() && (read->op == MicroInstrOpcode::LoadVecRegMem || read->op == MicroInstrOpcode::LoadRegMem || read->op == MicroInstrOpcode::OpBinaryRegRegMem);
                     const bool laneRead = !wide && isFieldReadOp(read->op) && (!valueReg.isValid() || valueReg.isAnyInt()) &&
                                           ((acc.bits == MicroOpBits::B32 && at % 4 == 0) || (acc.bits == MicroOpBits::B64 && at % 8 == 0));
                     if (!halfRead && !laneRead)
@@ -2274,11 +2273,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 {
                     upper = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
                     MicroInstrOperand permuteOps[6];
-                    permuteOps[0].reg      = upper;
-                    permuteOps[1].reg      = vector;
-                    permuteOps[2].reg      = vector;
-                    permuteOps[3].opBits   = MicroOpBits::B256;
-                    permuteOps[4].microOp  = MicroOp::VecPermute128;
+                    permuteOps[0].reg     = upper;
+                    permuteOps[1].reg     = vector;
+                    permuteOps[2].reg     = vector;
+                    permuteOps[3].opBits  = MicroOpBits::B256;
+                    permuteOps[4].microOp = MicroOp::VecPermute128;
                     // Match a 128-bit load, which clears the upper half.
                     permuteOps[5].valueU64 = 0x81;
                     storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::OpTernaryRegRegRegImm, permuteOps);

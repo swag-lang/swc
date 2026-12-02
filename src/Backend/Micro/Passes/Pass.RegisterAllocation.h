@@ -40,9 +40,9 @@ public:
         MicroOpBits   spillBits        = MicroOpBits::B64;
         MicroOpBits   rematBits        = MicroOpBits::B64;
         bool          rematIsRelocated = false;
-        bool          mapped = false;
-        bool          hasSpill = false;
-        bool          dirty = false;
+        bool          mapped           = false;
+        bool          hasSpill         = false;
+        bool          dirty            = false;
         bool          rematerializable = false;
         bool          rematDefConsumed = false;
         // The defining instruction was pruned because nothing had read the

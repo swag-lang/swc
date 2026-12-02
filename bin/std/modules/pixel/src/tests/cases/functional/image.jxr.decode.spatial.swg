@@ -13,6 +13,8 @@ using Swag, Core
 
     let encoded = expect image.encodeToBytes("projection.jxr")
     let decoded = expect Image.decode("projection.jxr", encoded.toSlice())
-    Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+    Swag.require(decoded.width == image.width and
+                 decoded.height == image.height and
+                 decoded.pixelFormat == image.pixelFormat)
     Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
 }

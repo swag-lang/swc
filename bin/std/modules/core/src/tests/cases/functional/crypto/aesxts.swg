@@ -105,8 +105,8 @@ func aesXtsHexBytes(text: string)->Array!{u8}
 {
     // OpenSSL AES-128-XTS vector spanning eight-block groups, a single block and ciphertext stealing.
     let key = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
-    let expected: Hash.Sha256.Digest = [0x409aad0b, 0x63eea71a, 0xccbe094f, 0x78267dca, 0xdad2ae8f, 0xff68499a, 0x27d1be0c, 0x859130cc]
-    var storage: [4131] u8
+    let expected: Hash.Sha256.Digest = [0x409AAD0B, 0x63EEA71A, 0xCCBE094F, 0x78267DCA, 0xDAD2AE8F, 0xFF68499A, 0x27D1BE0C, 0x859130CC]
+    var storage:  [4131] u8
     storage[0]    = 0xA5
     storage[4130] = 0x5A
     let data = storage[1 until 4130]

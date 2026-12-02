@@ -122,7 +122,7 @@ impl Painter
                 painter.setColorMaskColor()
                 painter.setInterpolationMode(.Linear)
                 painter.setTransform(affine ? Math.Transform2{0.91, 0.42, -0.33, 1.08, 11.375, -2.625} :
-                                              Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
+                                     Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
                 if index == 0
                 {
                     painter.pushClippingSurfaceRect({0, cast(f32, row), 77, 1})

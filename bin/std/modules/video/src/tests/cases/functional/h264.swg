@@ -215,10 +215,10 @@ func assertReference422(name: string, workers: u32)
     let rate = reader.frameRate()
     Swag.require(rate.numerator() == 25 * rate.denominator())
     let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Format.toString("%.yuv", name).toString())
-    let bytes = expect File.readAllBytes(referencePath.toString())
-    const LumaSize = 50_u64 * 35
+    let bytes         = expect File.readAllBytes(referencePath.toString())
+    const LumaSize   = 50_u64 * 35
     const ChromaSize = 25_u64 * 35
-    const FrameSize = LumaSize + ChromaSize * 2
+    const FrameSize  = LumaSize + ChromaSize * 2
     Swag.require(bytes.count == 8 * FrameSize)
 
     var picture: PlanarFrame
@@ -239,8 +239,7 @@ func assertReference422(name: string, workers: u32)
             {
                 for value, offset in samples where value != reference[offsets[plane] + offset]
                 {
-                    Swag.print(name, " frame ", index, " plane ", plane, " sample ", offset,
-                               " decoded ", value, " expected ", reference[offsets[plane] + offset], "\n")
+                    Swag.print(name, " frame ", index, " plane ", plane, " sample ", offset, " decoded ", value, " expected ", reference[offsets[plane] + offset], "\n")
                     break
                 }
 

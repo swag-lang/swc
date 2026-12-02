@@ -2576,10 +2576,10 @@ namespace
                     if (!indirect && info.borrowedGlobalPointer)
                     {
                         SemaEscapeSummaryEdge edge;
-                        edge.caller              = sema.currentFunction();
-                        edge.callee              = summaryFn;
-                        edge.calleeParamIndex    = static_cast<uint32_t>(summaryParam);
-                        edge.callerGlobalPointer = info.borrowedGlobalPointer;
+                        edge.caller                              = sema.currentFunction();
+                        edge.callee                              = summaryFn;
+                        edge.calleeParamIndex                    = static_cast<uint32_t>(summaryParam);
+                        edge.callerGlobalPointer                 = info.borrowedGlobalPointer;
                         edge.callerGlobalWasWrittenBeforeRelease = edge.caller->hasWrittenGlobal(*info.borrowedGlobalPointer);
                         outCapture.edges.push_back(edge);
                     }
@@ -2987,10 +2987,10 @@ namespace
                     if (globalType.isPointerOrReference())
                     {
                         SemaEscapeInfo info;
-                        info.kind                 = SemaEscapeKind::Static;
-                        info.sourceVar            = symVar;
-                        info.sourceRef            = resolvedRef;
-                        info.typeRef              = symVar->typeRef();
+                        info.kind                  = SemaEscapeKind::Static;
+                        info.sourceVar             = symVar;
+                        info.sourceRef             = resolvedRef;
+                        info.typeRef               = symVar->typeRef();
                         info.borrowedGlobalPointer = symVar;
                         return info;
                     }
@@ -6255,7 +6255,7 @@ namespace SemaEscape
                 for (const SymbolVariable* global : forwarding.callee->freedGlobals())
                     forwardRelease(global);
 
-                const uint64_t freedParams = forwarding.callee->freesParamsMask();
+                const uint64_t freedParams         = forwarding.callee->freesParamsMask();
                 const uint64_t freedIndirectParams = forwarding.callee->freesIndirectParamsMask();
                 for (const auto& argument : forwarding.globalArguments)
                 {
@@ -6618,10 +6618,10 @@ namespace SemaEscape
 
     void reportDeferredChecks(TaskContext& ctx)
     {
-        std::vector<SemaEscapeDeferredCheck>                checks                  = ctx.compiler().takeDeferredEscapeChecks();
-        const std::vector<SemaEscapeSummaryEdge>            edges                   = ctx.compiler().takeEscapeSummaryEdges();
-        const std::vector<SemaEscapeFieldSummaryForwarding> pendingFieldForwardings = ctx.compiler().takeEscapeFieldSummaryForwardings();
-        const std::vector<SemaEscapeGlobalSummaryForwarding> globalForwardings = ctx.compiler().takeEscapeGlobalSummaryForwardings();
+        std::vector<SemaEscapeDeferredCheck>                 checks                  = ctx.compiler().takeDeferredEscapeChecks();
+        const std::vector<SemaEscapeSummaryEdge>             edges                   = ctx.compiler().takeEscapeSummaryEdges();
+        const std::vector<SemaEscapeFieldSummaryForwarding>  pendingFieldForwardings = ctx.compiler().takeEscapeFieldSummaryForwardings();
+        const std::vector<SemaEscapeGlobalSummaryForwarding> globalForwardings       = ctx.compiler().takeEscapeGlobalSummaryForwardings();
         applyGlobalSummaryForwardings(globalForwardings);
 
         // A pointer argument may have been resolved while its payload declaration

@@ -8,8 +8,8 @@ using Core, Core.Errors, Pixel
 {
     const Width  = 19_s32
     const Height = 17_s32
-    let rate = expect FrameRate.create(30_000, 1_001)
-    var clip = expect Clip.create(Width, Height, rate)
+    let rate  = expect FrameRate.create(30_000, 1_001)
+    var clip  = expect Clip.create(Width, Height, rate)
     var frame = Image.create(Width, Height, .RGB8)
     for i in Width * Height
     {

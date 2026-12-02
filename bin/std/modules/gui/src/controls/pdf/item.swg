@@ -82,7 +82,7 @@ internal impl VerticalOffsets
         }
     }
 
-    mtd const hasValues()->bool => .storage != null
+    mtd const hasValues()->bool  => .storage != null
     mtd const memoryUsage()->u64 => .storage ? #sizeof(VerticalOffsetStorage) + .storage.points.capacity * #sizeof(Math.Point) : 0
     mtd const toSlice()->const [..] Math.Point => .storage ? .storage.points.toSlice() : []
 }
@@ -109,21 +109,21 @@ struct Item
 
         // An unclipped Type3 stencil shares immutable glyph geometry. The page separately
         // owns the mutable outline caches used by its painter.
-        type3Outline:   Type3Outline
-        paintResourceIndex: u32 = Swag.U32.Max // The page-owned outline or axial shading.
-        type3Placement: Transform2 = Transform2.Identity
+        type3Outline:       Type3Outline
+        paintResourceIndex: u32        = Swag.U32.Max     // The page-owned outline or axial shading.
+        type3Placement:     Transform2 = Transform2.Identity
 
-        fillColor:    Color        = Color.fromArgb(Argb.Black)
-        strokeColor:  Color        = Color.fromArgb(Argb.Black)
-        fontSize:     f32
-        strokeWidth:  f32          = 1
-        strokeStyle:  PathStrokeStyle
-        hasFill:      bool
-        hasStroke:    bool
-        evenOddFill:  bool
+        fillColor:       Color        = Color.fromArgb(Argb.Black)
+        strokeColor:     Color        = Color.fromArgb(Argb.Black)
+        fontSize:        f32
+        strokeWidth:     f32          = 1
+        strokeStyle:     PathStrokeStyle
+        hasFill:         bool
+        hasStroke:       bool
+        evenOddFill:     bool
         hasAxialShading: bool
-        fontIndex:    u32          = Swag.U32.Max
-        standardFont: StandardFont = StandardFont.Helvetica
+        fontIndex:       u32          = Swag.U32.Max
+        standardFont:    StandardFont = StandardFont.Helvetica
 
         // Region this item is confined to, in page coordinates, when the content stream
         // established one. Marks outside it belong to the page's construction, not to what
@@ -153,16 +153,16 @@ struct Item
         // it, so a mask covering several marks stays one continuous image. An image item never
         // carries one: its coverage is multiplied into its own alpha channel, which is exact and
         // costs no second texture.
-        maskImage: Image
-        maskRect:  Math.Rectangle
-        hasMask:   bool
+        maskImage:     Image
+        maskRect:      Math.Rectangle
+        hasMask:       bool
         paintBoxKnown: bool     // Whether paintBox bounds this item.
 
         // Page-space box this item's marks cannot leave, and whether it is known at all. It is
         // computed when the item joins a page and refreshed by every operation that moves or
         // widens its marks, because a frame asks for it once per item and a path answers it in
         // one pass over its segments.
-        paintBox:      Math.Rectangle
+        paintBox: Math.Rectangle
 
         verticalOffsets: VerticalOffsets
     }
@@ -215,11 +215,11 @@ internal impl Item
     mtd const verticalTextBounds()->Math.Rectangle
     {
         let offsets = .verticalOffsets.toSlice()
-        let first = offsets[0]
-        var left = first.x
-        var right = first.x
-        var top = first.y
-        var bottom = first.y
+        let first   = offsets[0]
+        var left    = first.x
+        var right   = first.x
+        var top     = first.y
+        var bottom  = first.y
         for offset in offsets
         {
             left   = Math.min(left, offset.x)

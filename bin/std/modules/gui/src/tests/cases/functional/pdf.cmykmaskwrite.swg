@@ -7,7 +7,7 @@ using Core, Pdf
 {
     const Width  = 11
     const Height = 13
-    let jpeg     = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
     var coverage: [Width * Height] u8
     for i in coverage.count
     {
@@ -27,7 +27,7 @@ using Core, Pdf
     for variant, i in [0_u8, 1, 1, 0, 2]
     {
         const Properties = "/Type /XObject /Subtype /Image /Width 11 /Height 13 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode /Interpolate false"
-        var properties   = String.from(Properties)
+        var properties = String.from(Properties)
         properties += variant == 1 ? " /Decode [1 0 0 1 1 0 1 0]" : " /Decode [0 1 0 1 0 1 0 1]"
         properties += variant == 2 ? " /SMask 11 0 R" : " /SMask 10 0 R"
         addStreamObject(&objects, 5 + cast(u32, i), properties.toString(), jpeg.toSlice())

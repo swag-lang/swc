@@ -183,7 +183,7 @@ private func prepareFormSyntax(bytes: const [..] u8)->FormSyntax
 {
     var content = PdfParser{bytes: bytes}
     var result: #returntype
-    var first: u32
+    var first:  u32
     while content.pos < bytes.count
     {
         content.skip()
@@ -241,7 +241,7 @@ private func cachedFormSyntax(parser: *PdfParser, formId: u32, bytes: const [..]
         // A form painted only once uses the ordinary parser without a second scan.
         if not entry.value.checked
         {
-            entry.value = #move prepareFormSyntax(bytes)
+            entry.value         = #move prepareFormSyntax(bytes)
             entry.value.checked = true
         }
 
@@ -511,10 +511,10 @@ private func appendAxialShading(parser: *PdfParser, page: *Page, state: const *G
     }
 
     var item = #move makePathMark(state, true, false, false)
-    item.fillColor         = dimmed(Color.fromArgb(Argb.White), state.fillAlpha)
-    item.path              = #move shading.path
+    item.fillColor          = dimmed(Color.fromArgb(Argb.White), state.fillAlpha)
+    item.path               = #move shading.path
     item.paintResourceIndex = cast(u32, page.axialShadings.count)
-    item.hasAxialShading   = true
+    item.hasAxialShading    = true
     page.axialShadings.add(#move shading.shading)
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
 }
@@ -575,9 +575,9 @@ private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
     }
 
     var content = PdfParser{bytes: bytes}
-    var numbers: [6] f32 = [0_f32, 0, 0, 0, 0, 0]
-    var count:   u64
-    var kind:    Type3FillKind
+    var numbers:         [6] f32 = [0_f32, 0, 0, 0, 0, 0]
+    var count:           u64
+    var kind:            Type3FillKind
     var hasPath, filled: bool
     while content.pos < bytes.count
     {
@@ -608,7 +608,9 @@ private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
             }
 
             let number = parseContentNumber(&content)
-            if digit >= content.pos or not isDigit(bytes[digit]) or not Math.isFinite(number) or
+            if digit >= content.pos or
+               not isDigit(bytes[digit]) or
+               not Math.isFinite(number) or
                (content.pos < bytes.count and not isDelimiter(bytes[content.pos]))
             {
                 return .Unsupported
@@ -631,7 +633,11 @@ private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
             {
                 kind = .Colored
             }
-            else if op == "d1" and count == 6 and numbers[1] == 0 and numbers[2] <= numbers[4] and numbers[3] <= numbers[5]
+            else if op == "d1" and
+                    count == 6 and
+                    numbers[1] == 0 and
+                    numbers[2] <= numbers[4] and
+                    numbers[3] <= numbers[5]
             {
                 // The d1 box bounds a conforming outline. Because marks outside it are
                 // implementation-defined, use the authored path like PDFium and Ghostscript.
@@ -670,8 +676,10 @@ private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
             {
                 return .Unsupported
             }
+
         case "m", "re":
             hasPath = true
+
         default:
             if not hasPath
             {
@@ -711,12 +719,13 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
 
     let filterId = parser.dictRaw(id, "Filter")
     var decoded: Array!{u8}
-    var program = stored
+    var program  = stored
     if filterId != InvalidNode
     {
         let filter = parser.name(filterId)
         if (filter != "FlateDecode" and filter != "Fl") or
-           parser.dictRaw(id, "DecodeParms") != InvalidNode or parser.type3StencilIndex.count >= MaxCachedGlyphs
+           parser.dictRaw(id, "DecodeParms") != InvalidNode or
+           parser.type3StencilIndex.count >= MaxCachedGlyphs
         {
             return {}
         }
@@ -748,7 +757,7 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
     // A zero-height sink and a flipped Y axis let it retain the authored glyph coordinates.
     var geometry: Page
     var glyphState = GraphicsState{ctm: Transform2{1, 0, 0, -1, 0, 0}}
-    var outcome: Swag.Error
+    var outcome:  Swag.Error
     catch { try parseContent(parser, &geometry, InvalidNode, program, .Complete, &glyphState) } as outcome
     if not outcome.isEmpty()
     {
@@ -756,7 +765,7 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
     }
 
     var stencil: Type3Stencil
-    var path: LinePathList
+    var path:    LinePathList
     if geometry.items.count
     {
         let item = geometry.itemAt(0)
@@ -776,7 +785,7 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
         stencil.outline = #move Type3Outline.create(#move path)
     }
 
-    parser.type3StencilBytes += stencil.bytes
+    parser.type3StencilBytes     += stencil.bytes
     parser.type3StencilIndex[id] = cast(u32, parser.type3Stencils.count)
     let cached = parser.type3Stencils.addNew()
     cached[] = #move stencil
@@ -849,7 +858,7 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
         }
     }
 
-    var offset = 0.0_f32
+    var offset     = 0.0_f32
     var glyphState = state[]
     let scale      = state.fontSize * state.horizScale
     for code, index in item.textCodes
@@ -865,14 +874,16 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
             if let outline = stencil.outline.path() where not glyphState.fillSpace.unsupported
             {
                 glyph.multiply(Transform2{1, 0, 0, -1, 0, page.height})
-                let share = not glyphState.hasClip and glyphState.clipPath == InvalidClipPath and not glyphState.softMask.isActive()
+                let share = not glyphState.hasClip and
+                            glyphState.clipPath == InvalidClipPath and
+                            not glyphState.softMask.isActive()
                 let index = share ? page.cacheType3Path(stencil, glyph) : InvalidNode
                 if index != InvalidNode
                 {
                     var item = makePathMark(&glyphState, true, false, stencil.evenOdd)
-                    item.type3Outline   = stencil.outline
+                    item.type3Outline       = stencil.outline
                     item.paintResourceIndex = index
-                    item.type3Placement = glyph
+                    item.type3Placement     = glyph
                     appendPaintedItem(parser, page, &glyphState, #move item, depth + 1, .Complete)
                 }
                 else
@@ -885,7 +896,7 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
                     {
                         let item = page.itemAt(first)
                         item.paintResourceIndex = page.cacheType3Path(stencil, glyph)
-                        item.type3Placement = glyph
+                        item.type3Placement     = glyph
                     }
                 }
             }
@@ -919,13 +930,19 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     }
 
     var paintedType3 = false
-    if decode == .Complete and font and font.type3CharProcs != InvalidNode and state.renderMode != 3 and item.textCodes.count
+    if decode == .Complete and
+       font and
+       font.type3CharProcs != InvalidNode and
+       state.renderMode != 3 and
+       item.textCodes.count
     {
         catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, font, &item, depth) }
     }
 
-    let vertical = font and font.usesVerticalText()
-    let mappedGlyphs = decode == .Complete and font and item.textCodes.count and
+    let vertical     = font and font.usesVerticalText()
+    let mappedGlyphs = decode == .Complete and
+                       font and
+                       item.textCodes.count and
                        ((font.cidMap.isActive() and font.hasWritableCidProgram()) or
                         (vertical and font.programBytes().count))
     if not item.text.isEmpty() or mappedGlyphs
@@ -962,7 +979,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
 #[Swag.Inline]
 private func prepareImageItem(page: *Page, state: const *GraphicsState)->Item
 {
-    var item = Item.createImage()
+    var item   = Item.createImage()
     let top    = transformPoint(state, page, 0, 1)
     let right  = transformPoint(state, page, 1, 1)
     let bottom = transformPoint(state, page, 0, 0)
@@ -1012,6 +1029,7 @@ private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->c
     }
 
     let bytes = try parser.decodeStreamView(formId, owned)
+
     // A half-full table can grow by as much as four slots per live entry.
     let cost = owned.capacity + 4 * #sizeof(HashTableEntry!{u32, Array!{u8}})
     if not owned.count or cost > FormContentCacheBudget - parser.formContentBytes
@@ -1099,6 +1117,7 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     {
         try parseContent(parser, page, resources, bytes, decode, &formState, depth + 1)
     }
+
     if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)
     {
         applyGroupTransparency(parser, page, first, &outerMask, outerAlpha, depth)
@@ -1114,22 +1133,22 @@ private enum XObjectKind
 
 private struct XObjectAddress
 {
-    id: u32
+    id:   u32
     kind: XObjectKind
 }
 
 private struct XObjectName
 {
-    bytes: u64
-    size: u64
+    bytes:   u64
+    size:    u64
     address: XObjectAddress
 }
 
 private struct XObjectLookup
 {
     dictionary: u32
-    resolved: bool
-    recent: [8] XObjectName
+    resolved:   bool
+    recent:     [8] XObjectName
 }
 
 private func readXObjectAddress(parser: *PdfParser, dictionary: u32, name: string)->XObjectAddress
@@ -1176,9 +1195,9 @@ private func resolveXObject(parser: *PdfParser, resourcesId: u32, name: string, 
     // Copy the short name because operand nodes are recycled after each operator.
     var bytes: u64
     Memory.copy(&bytes, name.buffer, name.count)
-    let words = bytes ^ (bytes >> 32)
+    let words  = bytes ^ (bytes >> 32)
     let halves = words ^ (words >> 16)
-    let hash = halves ^ (halves >> 8)
+    let hash   = halves ^ (halves >> 8)
     let cached = &lookup.recent[hash & (lookup.recent.count - 1)]
     if cached.size == name.count and cached.bytes == bytes
     {
@@ -1251,7 +1270,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
            not Memory.compare(content.bytes.buffer + entry, bytes.buffer, bytes.count)
         {
             content.pos = end
-            var image   = cache.image
+            var image = cache.image
             appendDecodedImageItem(parser, page, state, #move image, depth)
             return
         }
@@ -1531,6 +1550,7 @@ private func applyExtGState(parser: *PdfParser, page: const *Page, resourcesId: 
             applyExtGStateBlend(parser, state, parser.resolve(raw))
 
         case "SMask":
+
             // The mask uses the transform in force at this operator.
             if parser.resolve(raw) != InvalidNode
             {
@@ -1573,12 +1593,14 @@ private func applyExtGState(parser: *PdfParser, page: const *Page, resourcesId: 
             if decode == .Complete
             {
                 let dash = parser.resolve(raw)
-                if dash != InvalidNode and parser.nodes[dash].kind == .Array and parser.nodes[dash].values.count >= 2
+                if dash != InvalidNode and
+                   parser.nodes[dash].kind == .Array and
+                   parser.nodes[dash].values.count >= 2
                 {
-                    let array    = parser.nodes[dash].values[0]
-                    let offset   = parser.nodes[dash].values[1]
-                    let arrayId  = parser.resolve(array)
-                    let phase    = nodeNumber(parser, offset)
+                    let array   = parser.nodes[dash].values[0]
+                    let offset  = parser.nodes[dash].values[1]
+                    let arrayId = parser.resolve(array)
+                    let phase   = nodeNumber(parser, offset)
                     catch readStrokeDash(parser, arrayId, phase, &state.strokeStyle)
                 }
             }
@@ -1906,7 +1928,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
     var stack:    Array!{GraphicsState}
     var path:     LinePathList
     var current:  *LinePath?
-    var jpeg = InlineJpegCache{bytes: [], image: {}}
+    var jpeg    = InlineJpegCache{bytes: [], image: {}}
     var xobjects: XObjectLookup
 
     // A `W` operator names the path under construction as the next clip, and the painting
@@ -2480,6 +2502,7 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
         if cached
         {
             page.hasVerticalFonts = page.hasVerticalFonts or cached.value.usesVerticalText()
+
             // The resource name is the key this page filed the font under, and two pages may
             // file the same object under different names; everything else about the font is a
             // property of the object.
@@ -2502,7 +2525,7 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
         }
 
         var font = #move try decodeFontResource(parser, fontId, name.toString(), decode)
-        page.hasVerticalFonts = page.hasVerticalFonts or font.usesVerticalText()
+        page.hasVerticalFonts    = page.hasVerticalFonts or font.usesVerticalText()
         parser.fontCache[fontId] = font
         page.fonts.add(#move font)
     }
@@ -2848,7 +2871,7 @@ func decodeDocument(bytes: const [..] u8)->Document fail
     catch { result.xmpPacket = #move try readXmpPacket(&parser) }
     var destinations: DestinationResolver
     let pageSources = sources.toSlice()
-    result.outline   = #move readOutline(&parser, pageSources, &destinations, retainUntitled: true)
+    result.outline = #move readOutline(&parser, pageSources, &destinations, retainUntitled: true)
     let labels = readPageLabelRanges(&parser)
     var labelCursor: u64
     for source, index in pageSources

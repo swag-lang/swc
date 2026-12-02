@@ -69,7 +69,7 @@ public func compressCompact(buffer: const [..] u8)->Array!{u8} fail
 private func(Compact: bool) encode(buffer: const [..] u8)->Array!{u8} fail
 {
     const MinBlocks = Compact ? 4 : 8
-    const Flags = 0x40_u8 | Independent | ContentSize | ContentChecksum
+    const Flags     = 0x40_u8 | Independent | ContentSize | ContentChecksum
     var result: #returntype
     let header = result.emplaceAddress(15)
     cast([*] u32, header)[0]     = Math.nativeToLittleEndian(FrameMagic)
@@ -81,7 +81,9 @@ private func(Compact: bool) encode(buffer: const [..] u8)->Array!{u8} fail
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
     if buffer.count >= MinBlocks * EncodeBlockSize and
-       allocator and Swag.kindOf(allocator) == allocatorType and Swag.workerCount() > 1
+       allocator and
+       Swag.kindOf(allocator) == allocatorType and
+       Swag.workerCount() > 1
     {
         try encodeParallelBlocks!{Compact}(&result, buffer, allocator)
     }
@@ -138,8 +140,8 @@ private func(Compact: bool) encodeParallelBlocks(result: *Array!{u8}, buffer: co
         let count = Math.min(BatchSize, blockCount - first)
         try parallel for |&packed, buffer, first, allocator| index in count
         {
-            let start = (first + index) * EncodeBlockSize
-            let size  = Math.min(EncodeBlockSize, buffer.count - start)
+            let start    = (first + index) * EncodeBlockSize
+            let size     = Math.min(EncodeBlockSize, buffer.count - start)
             let context  = Swag.getContext()
             let previous = context.allocator
             context.allocator = allocator
@@ -154,6 +156,7 @@ private func(Compact: bool) encodeParallelBlocks(result: *Array!{u8}, buffer: co
             let size  = Math.min(EncodeBlockSize, buffer.count - start)
             appendBlock(result, buffer[start until start + size], packed[index].toSlice())
         }
+
         first += count
     }
 }
@@ -288,7 +291,8 @@ private func(Owned: bool) decodeFrame(result: *Array!{u8}, frame: const [..] u8,
 
     var offset = desc.body
     if (desc.flags & Independent) and
-       Math.min(desc.size, limit - start) / desc.blockSize >= 8 and Swag.workerCount() > 1
+       Math.min(desc.size, limit - start) / desc.blockSize >= 8 and
+       Swag.workerCount() > 1
     {
         if not Owned and not (desc.flags & ContentSize)
         {
@@ -309,8 +313,8 @@ private func(Owned: bool) decodeFrame(result: *Array!{u8}, frame: const [..] u8,
             break
         }
 
-        let block = frame[packed.start until packed.end]
-        let size  = block.count
+        let block       = frame[packed.start until packed.end]
+        let size        = block.count
         let frameOutput = result.count - start
         let permitted   = Math.min(desc.blockSize, desc.size - frameOutput)
         let available   = limit - result.count
@@ -369,7 +373,7 @@ private func(VerifyChecksum: bool = true) readBlock(frame: const [..] u8, offset
         fail InvalidFormatError{"LZ4 frame block exceeds its declared or available size"}
     }
 
-    let end = start + size
+    let end  = start + size
     var next = end
     if field and (desc.flags & BlockChecksum)
     {
@@ -383,6 +387,7 @@ private func(VerifyChecksum: bool = true) readBlock(frame: const [..] u8, offset
             {
                 fail InvalidFormatError{"truncated LZ4 frame checksum"}
             }
+
             next += 4
         }
     }
@@ -399,27 +404,27 @@ private func decodedBlockBound(blockSize, packedSize: u64)->u64
 
 private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: const [..] u8, desc: FrameDescriptor, limit: u64)->u64 fail
 {
-    const BatchSize = 16_u64
-    const MinBlocks = 4_u64
+    const BatchSize       = 16_u64
+    const MinBlocks       = 4_u64
     const MaxUnknownBytes = 16_u64 * 1024 * 1024
-    let maxBlocks = (desc.flags & ContentSize) ? BatchSize : Math.min(BatchSize, MaxUnknownBytes / desc.blockSize)
+    let maxBlocks  = (desc.flags & ContentSize) ? BatchSize : Math.min(BatchSize, MaxUnknownBytes / desc.blockSize)
     let frameStart = result.count
     var offset     = desc.body
     var workspace: Array!{u8}
     for
     {
         let remaining = Math.min(desc.size - (result.count - frameStart), limit - result.count)
-        let slots = Math.min(maxBlocks, remaining / desc.blockSize)
+        let slots     = Math.min(maxBlocks, remaining / desc.blockSize)
         if slots < MinBlocks
         {
             break
         }
 
         var blocks: [BatchSize] BlockPlan
-        var count    = 0_u64
-        var reserved = 0_u64
+        var count     = 0_u64
+        var reserved  = 0_u64
         var allStored = Staged
-        var next     = offset
+        var next      = offset
         while count < slots
         {
             let packed = try readBlock!{false}(frame, next, desc)
@@ -435,10 +440,11 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
             {
                 allStored = allStored and stored
             }
+
             blocks[count] = {packed: packed, start: reserved, capacity: capacity}
-            count    += 1
-            reserved += capacity
-            next      = packed.next
+            count         += 1
+            reserved      += capacity
+            next          = packed.next
         }
 
         if count < MinBlocks or reserved < 256 * 1024
@@ -457,7 +463,9 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
         {
             result.grow(result.count + reserved)
         }
+
         let destination = requiresStaging ? workspace.storage() : result.storage() + result.count
+
         // The layout pass checks that each digest exists. Workers verify the bytes before decoding.
         let verifyBlocks = (desc.flags & BlockChecksum) != 0
         try parallel for |&blocks, destination, frame, verifyBlocks| index in count
@@ -507,6 +515,7 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
                 result.count += block.decoded
             }
         }
+
         offset = next
     }
 
@@ -572,22 +581,22 @@ private func checksum(bytes: const [..] u8)->u32
             var state   = cast(Math.Simd.U32x4, [Prime1 + #wrap Prime2, Prime2, 0_u32, 0_u32 - #wrap Prime1])
             while bytes.count - offset >= 64
             {
-                let input = cast(const [*] u32, bytes.buffer + offset)
+                let input  = cast(const [*] u32, bytes.buffer + offset)
                 let first  = Math.Simd.load(input) * factor2
                 let second = Math.Simd.load(input + 4) * factor2
                 let third  = Math.Simd.load(input + 8) * factor2
                 let fourth = Math.Simd.load(input + 12) * factor2
-                state = Math.rol(state + first, 13) * factor1
-                state = Math.rol(state + second, 13) * factor1
-                state = Math.rol(state + third, 13) * factor1
-                state = Math.rol(state + fourth, 13) * factor1
+                state  = Math.rol(state + first, 13) * factor1
+                state  = Math.rol(state + second, 13) * factor1
+                state  = Math.rol(state + third, 13) * factor1
+                state  = Math.rol(state + fourth, 13) * factor1
                 offset += 64
             }
 
             while bytes.count - offset >= 16
             {
                 let input = Math.Simd.load(cast(const [*] u32, bytes.buffer + offset))
-                state = Math.rol(state + input * factor2, 13) * factor1
+                state  = Math.rol(state + input * factor2, 13) * factor1
                 offset += 16
             }
 

@@ -206,6 +206,7 @@ public impl Aes
         if useHardware
         {
             .expandHardwareKey(key)
+
             // Expansion replaces the active schedule before the old suffix is cleared.
             let scheduleWords = 4 * (rounds + 1)
             if scheduleWords < .roundKeys.count
@@ -375,7 +376,7 @@ public impl Aes
         if key.count == 24
         {
             const RotateLast192Word = cast(U8x16, [5_u8, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4])
-            let tail  = cast(const [*] u64, key.buffer + AesBlockSize)[0]
+            let tail = cast(const [*] u64, key.buffer + AesBlockSize)[0]
             const LowerWord: U64x2 = [Swag.U64.Max, 0]
             var right = cast #bit (U8x16, Swag.vecSplat(tail) & LowerWord)
             store(output, left)

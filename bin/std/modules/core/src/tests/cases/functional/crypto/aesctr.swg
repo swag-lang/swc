@@ -173,8 +173,8 @@ func aesCtrHexBytes(text: string)->Array!{u8}
     let key      = aesCtrHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
     let counters = ["c0c1c2c3c4c5c6c7000000000000ffd1", "c0c1c2c3c4c5c6c7ffffffffffffffdf"]
     let expected: [2] Hash.Sha256.Digest = [
-        [0x7d53376c, 0xfa396556, 0xc0313067, 0xe6e2d9b0, 0xbf3fd59c, 0xb1e1e055, 0x9cca369a, 0x319af49a],
-        [0xd261a82d, 0x6b1ef147, 0x122e6bcc, 0x8855d282, 0x2927ece3, 0x35a80cf0, 0x28c0e8b3, 0x23f96431]]
+        [0x7D53376C, 0xFA396556, 0xC0313067, 0xE6E2D9B0, 0xBF3FD59C, 0xB1E1E055, 0x9CCA369A, 0x319AF49A],
+        [0xD261A82D, 0x6B1EF147, 0x122E6BCC, 0x8855D282, 0x2927ECE3, 0x35A80CF0, 0x28C0E8B3, 0x23F96431]]
     var storage: [547] u8
     storage[0]   = 0xA5
     storage[546] = 0x5A

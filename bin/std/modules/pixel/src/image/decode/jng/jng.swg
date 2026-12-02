@@ -7,14 +7,14 @@
 
 using Swag, Core, Core.Errors
 
-const Magic: [8] u8 = [0x8B, 'J', 'N', 'G', 13, 10, 26, 10]
-const HeaderChunk = 0x4A48_4452_u32
-const ColorChunk = 0x4A44_4154_u32
+const Magic: [8] u8     = [0x8B, 'J', 'N', 'G', 13, 10, 26, 10]
+const HeaderChunk       = 0x4A48_4452_u32
+const ColorChunk        = 0x4A44_4154_u32
 const DeflateAlphaChunk = 0x4944_4154_u32
-const JpegAlphaChunk = 0x4A44_4141_u32
-const SeparatorChunk = 0x4A53_4550_u32
-const EndChunk = 0x4945_4E44_u32
-const TextChunk = 0x7445_5874_u32
+const JpegAlphaChunk    = 0x4A44_4141_u32
+const SeparatorChunk    = 0x4A53_4550_u32
+const EndChunk          = 0x4945_4E44_u32
+const TextChunk         = 0x7445_5874_u32
 
 struct Header
 {
@@ -35,7 +35,7 @@ struct Chunk
 
 struct Payload
 {
-    first: const [..] u8?
+    first:  const [..] u8?
     joined: Array!{u8}
 }
 
@@ -99,13 +99,14 @@ func readHeader(data: const [..] u8)->Header fail
     {
         fail UnsupportedFormatError{"JNG needs an 8-bit JPEG stream"}
     }
+
     if data[10] != 8 or (data[11] != 0 and data[11] != 8)
     {
         fail UnsupportedFormatError{"unsupported JNG color coding"}
     }
 
-    let hasAlpha = colorType >= 12
-    let alphaDepth = data[12]
+    let hasAlpha    = colorType >= 12
+    let alphaDepth  = data[12]
     let compression = data[13]
     if not hasAlpha
     {
@@ -121,6 +122,7 @@ func readHeader(data: const [..] u8)->Header fail
         {
             fail UnsupportedFormatError{"unsupported JNG alpha coding"}
         }
+
         if (compression == 8 and alphaDepth != 8) or
            (alphaDepth != 1 and alphaDepth != 2 and alphaDepth != 4 and alphaDepth != 8 and alphaDepth != 16)
         {
@@ -140,10 +142,12 @@ impl Header
         {
             return .grayscale ? .GrayAlpha16 : .RGBA16
         }
+
         if .alphaDepth
         {
             return .grayscale ? .GrayAlpha8 : .RGBA8
         }
+
         return .grayscale ? .Gray8 : .BGR8
     }
 }
@@ -156,6 +160,7 @@ impl Payload
         {
             return .joined.toSlice()
         }
+
         return .first orelse ""
     }
 
@@ -165,6 +170,7 @@ impl Payload
         {
             return
         }
+
         if let first = .first
         {
             .joined.add(first)
@@ -175,6 +181,7 @@ impl Payload
             .first = data
             return
         }
+
         .joined.add(data)
     }
 }
@@ -197,11 +204,11 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
     }
 
     var cursor = first.end
-    var started: bool
-    var finished: bool
-    var separated: bool
+    var started:              bool
+    var finished:             bool
+    var separated:            bool
     var hasHighPrecisionData: bool
-    var hasAlphaData: bool
+    var hasAlphaData:         bool
     while true
     {
         let chunk = try readChunk(bytes, cursor)
@@ -213,6 +220,7 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
             {
                 fail InvalidFormatError{"JNG color chunks are interrupted"}
             }
+
             started = true
             if separated
             {
@@ -224,12 +232,15 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
             }
 
         case DeflateAlphaChunk, JpegAlphaChunk:
-            if finished or separated or not result.header.alphaDepth or
+            if finished or
+               separated or
+               not result.header.alphaDepth or
                result.header.jpegAlpha != (chunk.kind == JpegAlphaChunk)
             {
                 fail InvalidFormatError{"unexpected JNG alpha chunk"}
             }
-            started = true
+
+            started      = true
             hasAlphaData = hasAlphaData or chunk.data.count != 0
             if options.decodePixels or result.header.jpegAlpha
             {
@@ -237,19 +248,27 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
             }
 
         case SeparatorChunk:
-            if finished or separated or not result.header.dualPrecision or chunk.data.count or not result.color.bytes().count
+            if finished or
+               separated or
+               not result.header.dualPrecision or
+               chunk.data.count or
+               not result.color.bytes().count
             {
                 fail InvalidFormatError{"invalid JNG precision separator"}
             }
+
             separated = true
 
         case EndChunk:
-            if chunk.data.count or cursor != bytes.count or not result.color.bytes().count or
+            if chunk.data.count or
+               cursor != bytes.count or
+               not result.color.bytes().count or
                (result.header.alphaDepth and not hasAlphaData) or
                (result.header.dualPrecision and not hasHighPrecisionData)
             {
                 fail InvalidFormatError{"JNG end chunk or image streams are incomplete"}
             }
+
             return #move result
 
         default:
@@ -257,6 +276,7 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
             {
                 fail UnsupportedFormatError{"unsupported JNG critical chunk"}
             }
+
             finished = started
             if chunk.kind == TextChunk and options.decodeMetadata
             {
@@ -275,13 +295,13 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
 
 func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDepth: bool)
 {
-    let count = cast(u64, color.width) * cast(u64, color.height)
+    let count   = cast(u64, color.width) * cast(u64, color.height)
     let samples = color.pixels.storage()
-    let mask = alpha.pixels.storage()
-    let target = output.pixels.storage()
+    let mask    = alpha.pixels.storage()
+    let target  = output.pixels.storage()
     if highDepth
     {
-        let words = cast([*] u16, target)
+        let words   = cast([*] u16, target)
         let opacity = cast(const [*] u16, mask)
         if grayscale
         {
@@ -308,12 +328,13 @@ func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDep
         var x = 0_u64
         while count - x >= 16
         {
-            let gray = load(samples + x)
+            let gray    = load(samples + x)
             let opacity = load(mask + x)
-            store(target + x * 2,      interleaveLow(gray, opacity))
+            store(target + x * 2, interleaveLow(gray, opacity))
             store(target + x * 2 + 16, interleaveHigh(gray, opacity))
             x += 16
         }
+
         for i in x until count
         {
             target[2 * i]     = samples[i]
@@ -328,11 +349,12 @@ func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDep
         var x = 0_u64
         while count - x >= 6
         {
-            let bgr = load(samples + x * 3)
+            let bgr     = load(samples + x * 3)
             let opacity = cast #bit(U8x16, splat(cast(const *u32, mask + x)[]))
             store(target + x * 4, shuffle(bgr, Color) | shuffle(opacity, Alpha))
             x += 4
         }
+
         for i in x until count
         {
             target[4 * i]     = samples[3 * i + 2]
@@ -347,7 +369,7 @@ internal func decodeDatastream(bytes: const [..] u8, options: DecodeOptions)->Im
 {
     let stream = try readDatastream(bytes, options)
     let header = stream.header
-    var color = try Jpg.decodeJng(stream.color.bytes(), header.width, header.height, header.grayscale, header.progressive, options)
+    var color  = try Jpg.decodeJng(stream.color.bytes(), header.width, header.height, header.grayscale, header.progressive, options)
     color.metadata.add(stream.metadata.toSlice())
     if not header.alphaDepth
     {
@@ -359,6 +381,7 @@ internal func decodeDatastream(bytes: const [..] u8, options: DecodeOptions)->Im
     {
         var alphaOptions = options
         alphaOptions.decodeMetadata = false
+
         // Some ImageMagick JNGs use progressive grayscale JPEG for alpha.
         alpha = try Jpg.decodeJng(stream.alpha.bytes(), header.width, header.height, true, false, alphaOptions, checkInterlace: false)
     }
@@ -375,6 +398,7 @@ internal func decodeDatastream(bytes: const [..] u8, options: DecodeOptions)->Im
         result.allocPixels()
         combineAlpha(&result, &color, &alpha, header.grayscale, header.alphaDepth == 16)
     }
+
     return #move result
 }
 
@@ -388,6 +412,7 @@ internal impl IImageDecoder for Decoder
         {
             fail InvalidFormatError{"JNG signature is invalid"}
         }
+
         return try decodeDatastream(buffer[Magic.count to], options)
     }
 }

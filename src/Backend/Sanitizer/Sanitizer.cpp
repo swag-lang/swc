@@ -1541,7 +1541,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
 
         case MicroInstrOpcode::LoadRegPtrReloc:
         {
-            const auto global = globalAddressRelocations_.find(&inst);
+            const auto     global   = globalAddressRelocations_.find(&inst);
             const uint64_t identity = global == globalAddressRelocations_.end() ? 0 : global->second;
             setRegValue(state, ops[0].reg, SanitizerValue::makeGlobalAddr(identity));
             return;
@@ -2111,9 +2111,9 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 if (!global)
                     continue;
 
-                const uint64_t relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
-                                                    ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
-                                                    : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
+                const uint64_t    relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
+                                                       ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
+                                                       : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
                 SanitizerLocation location{.basePacked = static_cast<uint32_t>(relocationKind), .slot = global->offset()};
                 state.regs.forEach([&](uint32_t packed, const SanitizerRegInfo& info) {
                     if (info.hasOriginLocation && info.originLocation == location)

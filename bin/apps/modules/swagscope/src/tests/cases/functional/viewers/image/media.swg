@@ -424,7 +424,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
 
 #test
 {
-    let path = scopeTestDataPath("viewer.heif-j2k.heif")
+    let path    = scopeTestDataPath("viewer.heif-j2k.heif")
     let reduced = expect Picture.loadThumbnail(path, 10)
     Swag.require(reduced.width == 7 and reduced.height == 9 and reduced.pixelFormat == .RGBA16)
     Swag.require(Hash.Crc32.compute(reduced.pixels.toSlice()) == 0x88AFB650)

@@ -30,6 +30,7 @@ using Swag, Core, Core.Errors, Pixel
             Swag.require(Slice.equals(file[property.data until property.end], expected))
             configurationFound = true
         }
+
         if property.kind == Heif.ColorId
         {
             let expected: [11] u8 = [0x6E, 0x63, 0x6C, 0x78, 0, 1, 0, 13, 0, 1, 0x80]
@@ -63,7 +64,6 @@ using Swag, Core, Core.Errors, Pixel
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
-
 #test
 {
     Avif.registerImageEncoder()
@@ -75,9 +75,12 @@ using Swag, Core, Core.Errors, Pixel
     {
         words[index] = cast(u16, (Codes[index % 8] * 65535 + 511) / 1023)
     }
+
     let file    = expect image.encodeToBytes("words.avif")
     let decoded = expect Image.decode("words.avif", file.toSlice())
-    Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == .Gray16)
+    Swag.require(decoded.width == image.width and
+                 decoded.height == image.height and
+                 decoded.pixelFormat == .Gray16)
     Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
 
     let container = expect Heif.openContainer(file.toSlice())
@@ -87,5 +90,6 @@ using Swag, Core, Core.Errors, Pixel
         Swag.require(Slice.equals(file[property.data until property.end], expected))
         return
     }
+
     Swag.require(false)
 }

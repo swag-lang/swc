@@ -163,11 +163,12 @@ func fillLetters(output: [..] u8)
     var random = 17_u32
     for index in BlockBytes
     {
-        random ^= random << 13
-        random ^= random >> 17
-        random ^= random << 5
+        random       ^= random << 13
+        random       ^= random >> 17
+        random       ^= random << 5
         input[index] = Math.byteAt(random, 0)
     }
+
     Memory.copy(input.storage() + BlockBytes, input.storage(), BlockBytes)
 
     // The second block is a match beyond the short match window.
@@ -180,8 +181,8 @@ func fillLetters(output: [..] u8)
 #test
 {
     const BlockBytes = 24_u64
-    const Original = "01234567abcdefghijklmnop"
-    const Partial  = "01234567ABCDEFGHIJKLMNOP"
+    const Original   = "01234567abcdefghijklmnop"
+    const Partial    = "01234567ABCDEFGHIJKLMNOP"
     var input: Array!{u8}
     input.add(Original)
     input.add(Partial)
@@ -203,8 +204,8 @@ func fillLetters(output: [..] u8)
 #test
 {
     const PositionCycle = 1_u64 << (Zstd.CompactWindowLog + 1)
-    const BlockStart = PositionCycle + 8
-    const Word = "ABCDEFGH"
+    const BlockStart    = PositionCycle + 8
+    const Word          = "ABCDEFGH"
     var input: Array!{u8}
     input.resize(BlockStart + Word.count)
     Memory.copy(input.storage(), Word.buffer, Word.count)
@@ -248,13 +249,13 @@ func fillLetters(output: [..] u8)
         Swag.require(Slice.equals(packedFrames.toSlice(), expected.toSlice()))
     }
 
-    var packed = Zstd.compressParallel(bytes, .Balanced)
+    var packed  = Zstd.compressParallel(bytes, .Balanced)
     let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
     Swag.require(Slice.equals(decoded.toSlice(), bytes))
 
     var output: Array!{u8}
     output.resize(input.count + 2)
-    output[0]                = 0xA5
+    output[0] = 0xA5
     output[output.count - 1] = 0x5A
     let written = expect Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice())
     Swag.require(written == input.count)
@@ -345,13 +346,14 @@ func fillLetters(output: [..] u8)
             let count = cast(u32, groupBits)
             let value = 0x00F9F37DA4E6C7A5_u64 & ((1_u64 << count) - 1)
             var split, grouped: Zstd.ReverseWriter
-            var first, second: Array!{u8}
+            var first, second:  Array!{u8}
             split.write(&first, initial, prefix)
             split.write(&first, cast #wrap (u32, value), Math.min(count, 32_u32))
             if count > 32
             {
                 split.write(&first, cast(u32, value >> 32), count - 32)
             }
+
             split.finish(&first)
 
             grouped.write(&second, initial, prefix)
@@ -374,6 +376,7 @@ func fillLetters(output: [..] u8)
     {
         streams.add([255_u8, 255, 255, 255, 3])
     }
+
     streams.add([255_u8, 255, 255, 127])
     var output: [129] u8
     Memory.set(&output[0], 255, output.count)
@@ -399,9 +402,9 @@ func fillLetters(output: [..] u8)
     var random = 117_u32
     for index in BlockBytes
     {
-        random     ^= random << 13
-        random     ^= random >> 17
-        random     ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         data[index] = Math.byteAt(random, 0)
     }
 
@@ -431,8 +434,8 @@ func fillLetters(output: [..] u8)
     const Count     = 32_u64
     const TailBytes = 257_u64
     const Suffix    = "known frame"
-    let known       = Zstd.compress(Suffix)
-    var frames: Array!{u8}
+    let known = Zstd.compress(Suffix)
+    var frames:   Array!{u8}
     var expected: Array!{u8}
     var piece = Array!{u8}.createBuffer(UnknownSize)
     for index in piece.count
@@ -449,11 +452,13 @@ func fillLetters(output: [..] u8)
         {
             badChecksum = frames.count - 1
         }
+
         if index % 8 == 3
         {
             frames.add(known.toSlice())
             expected.add(Suffix)
         }
+
         if index == 15
         {
             frames.add(Skippable)
@@ -490,9 +495,9 @@ func fillLetters(output: [..] u8)
 #[Swag.TestTag("stress")]
 #test
 {
-    const BlockBytes = 64_u64 * 1024
-    const ChunkCount = 22_u64
-    const PlainSize  = ChunkCount * BlockBytes
+    const BlockBytes     = 64_u64 * 1024
+    const ChunkCount     = 22_u64
+    const PlainSize      = ChunkCount * BlockBytes
     const Header: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0, 0x38]
     var frames: Array!{u8}
     var plain = Array!{u8}.createBuffer(PlainSize)
@@ -503,7 +508,7 @@ func fillLetters(output: [..] u8)
         Memory.set(plain.storage() + start, value, BlockBytes)
 
         frames.add(Header)
-        let rle = (index & 1) != 0
+        let rle   = (index & 1) != 0
         let block = (BlockBytes << 3) | (rle ? 3 : 1)
         for byte in 3
         {
@@ -559,17 +564,19 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
     var writer: Zstd.ReverseWriter
     for reverseIndex in count
     {
-        let index = start + count - 1 - reverseIndex
+        let index  = start + count - 1 - reverseIndex
         let symbol = PairSymbols[index % PairSymbols.count]
-        let code = symbol == 10 ? 0_u32 : 1_u32
+        let code   = symbol == 10 ? 0_u32 : 1_u32
         writer.write(packed, code, Math.min(symbol + 1, 11_u32))
     }
+
     writer.finish(packed)
 }
 
 #test
 {
     var table: Zstd.HuffmanTable
+
     // Codes range from one bit to eleven, so some prefixes produce a single symbol.
     discard expect table.read([138_u8, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10])
 
@@ -592,7 +599,7 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
         writePairedLiteralStream(&streams, 3 * segment, tail)
 
         var output = Array!{u8}.createBuffer(size + 2)
-        output[0] = 0xDF
+        output[0]        = 0xDF
         output[size + 1] = 0xFC
         let plain = output.toSlice()[1 until size + 1]
         expect table.decodeFour(plain, streams.toSlice())
@@ -600,6 +607,7 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
         {
             Swag.require(byte == PairSymbols[index % PairSymbols.count])
         }
+
         Swag.require(output[0] == 0xDF and output[size + 1] == 0xFC)
 
         streams.resize(fourth)
@@ -614,13 +622,13 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
 #test
 {
     const Period = 3_u64 * 1024 * 1024
-    var data = Array!{u8}.createBuffer(2 * Period + 37)
+    var data   = Array!{u8}.createBuffer(2 * Period + 37)
     var random = 17_u32
     for index in Period
     {
-        random ^= random << 13
-        random ^= random >> 17
-        random ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         data[index] = Math.byteAt(random, 0)
     }
 
@@ -634,14 +642,14 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
         Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
     }
 
-    let packed = Zstd.compressParallel(data.toSlice(), .BestCompression)
+    let packed  = Zstd.compressParallel(data.toSlice(), .BestCompression)
     let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
 
 #test
 {
-    const Block = "ABCDabcdefghijklmnop"
+    const Block  = "ABCDabcdefghijklmnop"
     const Anchor = 4_u64
     var input: Array!{u8}
     input.add(Block)

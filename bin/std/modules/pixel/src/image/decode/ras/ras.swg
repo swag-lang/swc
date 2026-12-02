@@ -140,19 +140,18 @@ private impl Layout
             sourceStride: stride,
             compressed: kind == ByteRle,
             palette: bytes[HeaderSize until dataOffset],
-            encoded: bytes[dataOffset until dataOffset + dataLength],
-        }
+            encoded: bytes[dataOffset until dataOffset + dataLength]}
     }
 
     mtd(D: u32) const writeIndexedRow(source: const [*] u8, target: [*] u8) fail
     {
         let colorCount = .palette.count / 3
-        const Mask     = (1_u32 << D) - 1
+        const Mask = (1_u32 << D) - 1
         for x in cast(u64, .width)
         {
             const PerByte = 8 / D
-            let shift     = (PerByte - 1 - x % PerByte) * D
-            let index     = (cast(u32, source[x / PerByte]) >> shift) & Mask
+            let shift = (PerByte - 1 - x % PerByte) * D
+            let index = (cast(u32, source[x / PerByte]) >> shift) & Mask
             if index >= colorCount
             {
                 fail InvalidFormatError{"Sun Rasterfile color map index is out of range"}
@@ -171,8 +170,8 @@ private impl Layout
         {
             switch .depth
             {
-            case 1: try .writeIndexedRow!{1}(source, target)
-            case 4: try .writeIndexedRow!{4}(source, target)
+            case 1:  try .writeIndexedRow!{1}(source, target)
+            case 4:  try .writeIndexedRow!{4}(source, target)
             default: try .writeIndexedRow!{8}(source, target)
             }
 
@@ -260,7 +259,7 @@ private impl RleReader
                 if value != Escape
                 {
                     row[offset] = value
-                    offset += 1
+                    offset      += 1
                     continue
                 }
 
@@ -274,7 +273,7 @@ private impl RleReader
                 if not count
                 {
                     row[offset] = Escape
-                    offset += 1
+                    offset      += 1
                     continue
                 }
 
@@ -285,7 +284,7 @@ private impl RleReader
 
                 .value     = .source[.cursor]
                 .remaining = count + 1
-                .cursor   += 1
+                .cursor    += 1
             }
 
             let count = Math.min(row.count - offset, .remaining)

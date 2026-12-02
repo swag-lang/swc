@@ -372,11 +372,11 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
 {
     const Make:    [6] u8  = ['N', 'I', 'K', 'O', 'N', 0]
     const RgbRows: [12] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]
-    const SubOffset  = 176_u32
-    const BitsOffset = 224_u32
-    const MakeOffset = 230_u32
-    const RgbOffset  = 236_u32
-    const JpegOffset = RgbOffset + RgbRows.count
+    const SubOffset        = 176_u32
+    const BitsOffset       = 224_u32
+    const MakeOffset       = 230_u32
+    const RgbOffset        = 236_u32
+    const JpegOffset       = RgbOffset + RgbRows.count
     let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     let name     = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-rgb-%.NEF", Guid128.random()))
@@ -392,8 +392,8 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         rawPutNumber(header, 2, 2, 42, littleEndian)
         rawPutNumber(header, 4, 4, 8, littleEndian)
         const Fields: [13][4] u32 = [[254, 4, 1, 1], [256, 4, 1, 2], [257, 4, 1, 2], [258, 3, 3, BitsOffset],
-                                    [259, 3, 1, 1], [262, 3, 1, 2], [271, 2, Make.count, MakeOffset], [273, 4, 1, RgbOffset],
-                                    [274, 3, 1, 6], [277, 3, 1, 3], [278, 4, 1, 2], [279, 4, 1, RgbRows.count], [330, 4, 1, SubOffset]]
+                                     [259, 3, 1, 1], [262, 3, 1, 2], [271, 2, Make.count, MakeOffset], [273, 4, 1, RgbOffset],
+                                     [274, 3, 1, 6], [277, 3, 1, 3], [278, 4, 1, 2], [279, 4, 1, RgbRows.count], [330, 4, 1, SubOffset]]
         let sub: [2][4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, cast(u32, jpeg.count)]]
         rawPutDirectory(header, 8, Fields, 0, littleEndian)
         rawPutDirectory(header, SubOffset, sub, 0, littleEndian)
@@ -426,9 +426,9 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
 #test
 {
     const Make: [6] u8 = ['N', 'I', 'K', 'O', 'N', 0]
-    const Child = 64_u64
-    const Data = 160_u64
-    let jpeg = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    const Child        = 64_u64
+    const Data         = 160_u64
+    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     for littleEndian in [true, false]
     {

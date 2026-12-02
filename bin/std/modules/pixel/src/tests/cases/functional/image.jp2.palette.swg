@@ -11,7 +11,7 @@ using Core, Core.Errors
     const Expected = "/xEfIP8pD1j/f0AD/xEff0ADf0ADf0AD/xEfD1j/f0AD/xEfIP8pD1j/f0ADf0ADIP8pD1j//xEfIP8pD1j/f0AD/xEff0ADf0ADf0AD/xEfD1j/f0AD/xEfIP8pD1j/f0ADf0ADIP8pD1j//xEfIP8pD1j/f0AD/xEff0ADf0ADf0AD/xEf"
     var source = expect Base64.decode(Encoded)
     let oracle = expect Base64.decode(Expected)
-    let probe = expect Image.decode("indexed.jp2", source.toSlice(), {decodePixels: false})
+    let probe  = expect Image.decode("indexed.jp2", source.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 9 and probe.height == 5 and probe.pixelFormat == .RGB8)
     Swag.require(probe.pixels.count == 0)
     let image = expect Image.decode("indexed.jp2", source.toSlice())
@@ -32,7 +32,7 @@ using Core, Core.Errors
     const Expected = "//8AAA4BnJwgIPd/+v+7uw8PCIA5MNraf3///yoA+fn//wAADgEYGH9///8qADc3f3///yoAVlZ/f///KgB1df//AAAOAZSUDw8IgDkwdXV/f///KgCUlP//AAAOAbOzICD3f/r/0tIPDwiAOTDx8X9///8qABAQf3///yoALy8gIPd/+v9OTg8PCIA5MG1t//8AAA4BTk4gIPd/+v9tbQ8PCIA5MIyMf3///yoAq6v//wAADgHKyn9///8qAOnpf3///yoACAh/f///KgAnJ///AAAOAUZGDw8IgDkwJyd/f///KgBGRv//AAAOAWVlICD3f/r/hIQPDwiAOTCjo39///8qAMLCf3///yoA4eEgIPd/+v8AAA8PCIA5MB8f//8AAA4BAAAgIPd/+v8fHw8PCIA5MD4+f3///yoAXV3//wAADgF8fH9///8qAJubf3///yoAurp/f///KgDZ2f//AAAOAfj4"
     let source = expect Base64.decode(Encoded)
     let oracle = expect Base64.decode(Expected)
-    let image = expect Image.decode("indexed-alpha.jp2", source.toSlice())
+    let image  = expect Image.decode("indexed-alpha.jp2", source.toSlice())
     Swag.require(image.width == 9 and image.height == 5 and image.pixelFormat == .RGBA16)
     Swag.require(Slice.equals(image.pixels.toSlice(), oracle.toSlice()))
 }

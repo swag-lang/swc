@@ -304,7 +304,7 @@ public impl ByteStream
 
         buffer[count] = 0
         result.length = count
-        .seek        += count
+        .seek         += count
         return result
     }
 

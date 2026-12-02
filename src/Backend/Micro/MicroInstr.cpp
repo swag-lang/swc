@@ -10,7 +10,7 @@ SWC_BEGIN_NAMESPACE();
 MicroOpBits MicroInstr::packedOperandBits(const MicroInstrOperand* operands) const
 {
     const MicroInstrDef& definition = info(op);
-    MicroOpBits bits = definition.flags.has(MicroInstrFlagsE::Fixed128BitOperands) ? MicroOpBits::B128 : MicroOpBits::Zero;
+    MicroOpBits          bits       = definition.flags.has(MicroInstrFlagsE::Fixed128BitOperands) ? MicroOpBits::B128 : MicroOpBits::Zero;
     for (uint32_t remaining = definition.opBitsMask; remaining; remaining &= remaining - 1)
     {
         const auto index = std::countr_zero(remaining);

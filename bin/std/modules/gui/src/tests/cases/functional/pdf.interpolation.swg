@@ -5,9 +5,9 @@ using Core, Pixel, Pdf
 // CPU magnification keeps declared smooth sampling and moderate scales bilinear.
 #test
 {
-    const Image = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 4 /BitsPerComponent 8"
+    const Image   = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 4 /BitsPerComponent 8"
     const Pattern = [0_u8, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255]
-    const Marks = """
+    const Marks   = """
         q 12 0 0 12 0 0 cm /A Do Q
         q 12 0 0 12 12 0 cm /B Do Q
         q 12 0 0 12 24 0 cm /C Do Q

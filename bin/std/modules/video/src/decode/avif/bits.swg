@@ -25,6 +25,7 @@ impl BitReader
             result    = (result << 1) | ((byte >> (7 - (.position & 7))) & 1)
             .position += 1
         }
+
         return result
     }
 
@@ -38,6 +39,7 @@ impl BitReader
             {
                 fail InvalidFormatError{"invalid AV1 padding bits"}
             }
+
             remaining -= bits
         }
     }
@@ -48,18 +50,19 @@ impl BitReader
         {
             fail InvalidFormatError{"missing AV1 trailing bit"}
         }
+
         try .readZeros(.bytes.count * 8 - .position)
     }
 }
 
 struct SymbolReader
 {
-    bytes:      const [..] u8
-    code:       u64
-    width:      u32 = 32768
-    stored:     u32 = 1 // The initial code starts with one leading zero.
-    offset:     u64
-    bitsLeft:   s64
+    bytes:    const [..] u8
+    code:     u64
+    width:    u32 = 32768
+    stored:   u32 = 1     // The initial code starts with one leading zero.
+    offset:   u64
+    bitsLeft: s64
 }
 
 func startSymbols(tile: const [..]u8)->SymbolReader fail
@@ -68,6 +71,7 @@ func startSymbols(tile: const [..]u8)->SymbolReader fail
     {
         fail InvalidFormatError{"empty AV1 tile"}
     }
+
     var result = SymbolReader{bytes: tile, bitsLeft: cast(s64, tile.count * 8) - 15}
     result.refill()
     return result
@@ -83,27 +87,29 @@ impl SymbolReader
         {
             var value: u32
             Memory.copy(&value, .bytes.buffer + .offset, 4)
-            .code |= cast(u64, ~Math.bigEndianToNative(value)) << (32 - .stored)
+            .code   |= cast(u64, ~Math.bigEndianToNative(value)) << (32 - .stored)
             .offset += 4
             .stored += 32
             return
         }
+
         while .offset < .bytes.count
         {
             .stored += 8
-            .code |= cast(u64, ~.bytes[.offset]) << (64 - .stored)
+            .code   |= cast(u64, ~.bytes[.offset]) << (64 - .stored)
             .offset += 1
         }
+
         // The refill starts with fewer than 16 bits and adds at most three bytes here.
-        .code |= 0xFFFFFFFFFFFFFFFF_u64 >> .stored
+        .code   |= 0xFFFFFFFFFFFFFFFF_u64 >> .stored
         .stored = 64
     }
 
     #[Swag.Inline]
     mtd(Scaled: bool = false) readSymbol(cdf: const [..] u16)->u32 fail
     {
-        let unit = .width >> 8
-        let last = cast(u32, cdf.count - 1)
+        let unit  = .width >> 8
+        let last  = cast(u32, cdf.count - 1)
         let value = cast(u32, .code >> 48)
         var upper = .width
         var lower, symbol: u32
@@ -116,6 +122,7 @@ impl SymbolReader
             {
                 break
             }
+
             upper = lower
         }
 
@@ -126,14 +133,15 @@ impl SymbolReader
     #[Swag.Inline]
     mtd normalize(lower, width: u32) fail
     {
-        let shift  = Math.leadingZeros(width) - 16
+        let shift = Math.leadingZeros(width) - 16
         .bitsLeft -= shift
         if .bitsLeft < -14
         {
             fail InvalidFormatError{"truncated AV1 entropy data"}
         }
-        .code = (.code - (cast(u64, lower) << 48)) << shift
-        .width = width << shift
+
+        .code   = (.code - (cast(u64, lower) << 48)) << shift
+        .width  = width << shift
         .stored -= shift
         if .stored < 16
         {
@@ -166,6 +174,7 @@ impl SymbolReader
         {
             result = (result << 1) | (try .readSymbol(Half))
         }
+
         return result
     }
 
@@ -178,6 +187,7 @@ impl SymbolReader
         {
             return prefix
         }
+
         return (prefix << 1) - cutoff + (try .readLiteral(1))
     }
 
@@ -189,6 +199,7 @@ impl SymbolReader
         {
             fail InvalidFormatError{"invalid AV1 tile termination"}
         }
+
         var trailing = BitReader{bytes: .bytes, position: cast(u64, position)}
         try trailing.readTrailingBits()
     }

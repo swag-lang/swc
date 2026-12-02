@@ -487,6 +487,7 @@ func vp8PrepareYbr(decoder: *Vp8Decoder, mbX, mbY: s32)
         let crData  = cast([*] u8, decoder.cr.storage())
         let yOffset = (16 * mbY - 1) * decoder.yStride + 16 * mbX
         let cOffset = (8 * mbY - 1) * decoder.cStride + 8 * mbX
+
         // The macroblock to the left may have used motion compensation, which
         // leaves its copy of the row above untouched.
         decoder.ybr[0][7]   = mbX ? yData[yOffset - 1] : 0x81

@@ -5,10 +5,10 @@ using Core, Pixel, Pdf
 // A shared image object has one resource name on each page, with that page's local index.
 #test
 {
-    let red = Image.create(1, 1, .RGB8, [255_u8, 0, 0])
-    let blue = Image.create(1, 1, .RGB8, [0_u8, 0, 255])
+    let red    = Image.create(1, 1, .RGB8, [255_u8, 0, 0])
+    let blue   = Image.create(1, 1, .RGB8, [0_u8, 0, 255])
     var source = Document.create()
-    var first = Page.create(40, 20)
+    var first  = Page.create(40, 20)
     first.addImage(red, 0, 0, 10, 10)
     first.addImage(blue, 10, 0, 10, 10)
     first.addImage(red, 20, 0, 10, 10)

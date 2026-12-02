@@ -38,7 +38,7 @@ const OffsetDistribution: [29] s16 = [
 private struct SequenceTable
 {
     entries: [512] u64
-    preset:  const [*] u64? // Static table for predefined and repeated modes.
+    preset:  const [*] u64?     // Static table for predefined and repeated modes.
     log:     u32
     valid:   bool
 }
@@ -102,6 +102,7 @@ private func(Field: SequenceField, Log: u32) buildSequencePreset(distribution: c
     {
         result[state] = packSequenceEntry!{Field}(table.entries[state])
     }
+
     return result
 }
 
@@ -109,8 +110,7 @@ private const LiteralPreset = #run buildSequencePreset!{SequenceField.Literal, 6
 private const OffsetPreset  = #run buildSequencePreset!{SequenceField.Offset, 5}(OffsetDistribution)
 private const MatchPreset   = #run buildSequencePreset!{SequenceField.Match, 6}(MatchDistribution)
 
-private func(Field: SequenceField) loadTable(table: *SequenceTable, source: const [..] u8, mode: u8,
-                                            preset: const [..] u64, defaultLog, maxSymbol, maxLog: u32)->u32 fail
+private func(Field: SequenceField) loadTable(table: *SequenceTable, source: const [..] u8, mode: u8, preset: const [..] u64, defaultLog, maxSymbol, maxLog: u32)->u32 fail
 {
     if mode == 3
     {
@@ -138,9 +138,9 @@ private func(Field: SequenceField) loadTable(table: *SequenceTable, source: cons
         }
 
         table.entries[0] = packSequenceEntry!{Field}(FseEntry{symbol: source[0]})
-        table.preset = null
-        table.log    = 0
-        table.valid  = true
+        table.preset     = null
+        table.log        = 0
+        table.valid      = true
         return 1
     }
 
@@ -290,14 +290,15 @@ impl SequenceDecoder
             let lengthBits = litBits + matchBits
             let offsetBits = cast(u32, (offEntry >> ExtraBitsShift) & WidthMask)
             let valueBits  = lengthBits + offsetBits
-            let hasNext   = index + 1 != count
-            let lowBits   = cast(u32, (offEntry >> StateBitsShift) & WidthMask)
-            let midBits   = cast(u32, (matchEntry >> StateBitsShift) & WidthMask)
-            let lowAndMid = lowBits + midBits
-            let stateBits = hasNext ? lowAndMid + cast(u32, (litEntry >> StateBitsShift) & WidthMask) : 0_u32
+            let hasNext    = index + 1 != count
+            let lowBits    = cast(u32, (offEntry >> StateBitsShift) & WidthMask)
+            let midBits    = cast(u32, (matchEntry >> StateBitsShift) & WidthMask)
+            let lowAndMid  = lowBits + midBits
+            let stateBits  = hasNext ? lowAndMid + cast(u32, (litEntry >> StateBitsShift) & WidthMask) : 0_u32
             var fields:      u64
             var offsetExtra: u64
             var states:      u32
+
             // Most sequences and their state transitions fit in one cached read.
             if valueBits + stateBits <= 56
             {
@@ -346,6 +347,7 @@ impl SequenceDecoder
                 let target    = output.buffer + written
                 let input     = literals.buffer + literalAt
                 let available = literals.count - literalAt
+
                 // The following match overwrites any extra bytes from a wide store.
                 // Every match is at least three bytes, so one literal always allows four bytes.
                 if litBytes <= 4 and available >= 4

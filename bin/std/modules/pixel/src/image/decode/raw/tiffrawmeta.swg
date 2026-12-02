@@ -30,13 +30,16 @@ internal func readTiffBayerPattern(fields: const *DngSensorIfd)->[4] u8 fail
 {
     let repeat  = try fields.field(33421)
     let pattern = try fields.field(33422)
-    if repeat.count != 2 or pattern.count != 4 or try repeat.readInteger(0) != 2 or try repeat.readInteger(1) != 2
+    if repeat.count != 2 or
+       pattern.count != 4 or
+       try repeat.readInteger(0) != 2 or
+       try repeat.readInteger(1) != 2
     {
         fail UnsupportedFormatError{"Camera RAW needs a 2×2 Bayer mosaic"}
     }
 
-    var cfa: [4] u8
-    var counts: [3] u32
+    var cfa:         [4] u8
+    var counts:      [3] u32
     var greenParity: u32
     for index in 4_u32
     {
@@ -46,7 +49,7 @@ internal func readTiffBayerPattern(fields: const *DngSensorIfd)->[4] u8 fail
             fail UnsupportedFormatError{"Camera RAW mosaic uses a non-RGB sample"}
         }
 
-        cfa[index] = cast(u8, channel)
+        cfa[index]      = cast(u8, channel)
         counts[channel] += 1
         if channel == 1
         {

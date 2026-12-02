@@ -7,11 +7,11 @@
 
 using Core, Core.Errors
 
-private const HeaderSize = 100_u64
-private const ColorSize = 12_u64
-private const ZPixmap = 2_u32
-private const TrueColor = 4_u32
-private const DirectColor = 5_u32
+private const HeaderSize   = 100_u64
+private const ColorSize    = 12_u64
+private const ZPixmap      = 2_u32
+private const TrueColor    = 4_u32
+private const DirectColor  = 5_u32
 private const KeepRgb32    = cast(Math.Simd.U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 128, 128, 128, 128])
 private const ReverseRgb32 = cast(Math.Simd.U8x16, [2_u8, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 128, 128, 128, 128])
 
@@ -24,14 +24,14 @@ private struct Channel
 
 private struct Header
 {
-    width, height: s32
-    stride:        u64
-    pixelsOffset:  u64
-    colorsOffset:  u64
-    colors:        u32
-    pixelBytes:    u32
-    bigEndian:     bool
-    indexed:       bool
+    width, height:    s32
+    stride:           u64
+    pixelsOffset:     u64
+    colorsOffset:     u64
+    colors:           u32
+    pixelBytes:       u32
+    bigEndian:        bool
+    indexed:          bool
     red, green, blue: Channel
 }
 
@@ -50,7 +50,7 @@ private impl Channel
             fail InvalidFormatError{"XWD color mask is empty"}
         }
 
-        let shift = Math.trailingZeros(mask)
+        let shift   = Math.trailingZeros(mask)
         let maximum = mask >> shift
         if cast(u64, maximum) & (cast(u64, maximum) + 1)
         {
@@ -77,7 +77,7 @@ private impl Header
             fail InvalidFormatError{"XWD data is shorter than its header"}
         }
 
-        let source = buffer.buffer
+        let source      = buffer.buffer
         let headerBytes = cast(u64, readU32(source))
         if headerBytes < HeaderSize or headerBytes > buffer.count
         {
@@ -144,7 +144,10 @@ private impl Header
             let red   = readU32(source + 56)
             let green = readU32(source + 60)
             let blue  = readU32(source + 64)
-            if (red & green) or (red & blue) or (green & blue) or cast(u64, (red | green | blue)) >= (1_u64 << bits)
+            if (red & green) or
+               (red & blue) or
+               (green & blue) or
+               cast(u64, (red | green | blue)) >= (1_u64 << bits)
             {
                 fail InvalidFormatError{"XWD color masks overlap or exceed the pixel word"}
             }
@@ -229,8 +232,8 @@ private impl Header
             output[0] = .red.sample(word)
             output[1] = .green.sample(word)
             output[2] = .blue.sample(word)
-            input    += .pixelBytes
-            output   += 3
+            input     += .pixelBytes
+            output    += 3
         }
     }
 }
@@ -248,7 +251,7 @@ private impl Palette
         var result: Palette
         for entry in count
         {
-            let item = source + entry * ColorSize
+            let item  = source + entry * ColorSize
             let index = readU32(item)
             if index >= 256 or result.present[index]
             {
@@ -257,7 +260,7 @@ private impl Palette
 
             for channel in 3
             {
-                let rgb = item + 4 + channel * 2
+                let rgb   = item + 4 + channel * 2
                 let value = (cast(u32, rgb[0]) << 8) | rgb[1]
                 result.colors[index][channel] = cast(u8, (value + 128) / 257)
             }

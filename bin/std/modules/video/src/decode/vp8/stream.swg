@@ -42,7 +42,7 @@ impl Stream
         .samples.clear()
         .displayed.clear()
         .appendIndex(pictures, undisplayed)
-        .next           = 0
+        .next = 0
         .decodedThrough = Swag.U64.Max
     }
 
@@ -69,7 +69,7 @@ impl Stream
                 fail InvalidFormatError{"Matroska VP8 packet index omits an undisplayed picture"}
             }
 
-            previous   = frame.presentationTime
+            previous  = frame.presentationTime
             remaining -= count
         }
 
@@ -132,7 +132,9 @@ impl Stream
                 fail InvalidFormatError{"VP8 seek has no preceding key picture"}
             }
 
-            if .decodedThrough != Swag.U64.Max and .decodedThrough >= first and .decodedThrough < wanted
+            if .decodedThrough != Swag.U64.Max and
+               .decodedThrough >= first and
+               .decodedThrough < wanted
             {
                 first = .decodedThrough + 1
             }

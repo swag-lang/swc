@@ -6,31 +6,31 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-private const EncodeFormat = ImageFormat{"HEIF - High Efficiency Image File Format", ".heif"}
-private const StillImageBrand = boxType("mif1")
-private const AvifBrand = boxType("avif")
-private const MiafBrand = boxType("miaf")
-private const AvifBaselineBrand = boxType("MA1B")
-private const AvifAdvancedBrand = boxType("MA1A")
-private const Av1ItemId = boxType("av01")
+private const EncodeFormat       = ImageFormat{"HEIF - High Efficiency Image File Format", ".heif"}
+private const StillImageBrand    = boxType("mif1")
+private const AvifBrand          = boxType("avif")
+private const MiafBrand          = boxType("miaf")
+private const AvifBaselineBrand  = boxType("MA1B")
+private const AvifAdvancedBrand  = boxType("MA1A")
+private const Av1ItemId          = boxType("av01")
 private const Av1ConfigurationId = boxType("av1C")
-private const ImageHandlerId  = boxType("hdlr")
-private const PictureTypeId   = boxType("pict")
-private const MediaDataId     = boxType("mdat")
-private const PrimaryImageItem        = 1_u16
+private const ImageHandlerId     = boxType("hdlr")
+private const PictureTypeId      = boxType("pict")
+private const MediaDataId        = boxType("mdat")
+private const PrimaryImageItem   = 1_u16
 
 // Selects how an otherwise uncompressed HEIF item is stored.
 public enum UncompressedCompressionMode: u8
 {
-    None       // Stores packed samples directly.
-    Deflate    // Wraps packed samples in an RFC 1951 stream.
-    Zlib       // Wraps packed samples in an RFC 1950 stream with an Adler-32 checksum.
+    None        // Stores packed samples directly.
+    Deflate     // Wraps packed samples in an RFC 1951 stream.
+    Zlib        // Wraps packed samples in an RFC 1950 stream with an Adler-32 checksum.
 }
 
 // Selects a primary item with packed grayscale, RGB, or straight RGBA at 8 or 16 bits.
 public struct UncompressedEncodeOptions
 {
-    compression: UncompressedCompressionMode
+    compression:      UncompressedCompressionMode
     compressionLevel: Compress.Deflate.CompressionLevel = .Default
 }
 
@@ -48,8 +48,8 @@ public func registerImageEncoder()
 
 private struct EncodedYuvProperties
 {
-    sampling: u8
-    matrix: u16
+    sampling:  u8
+    matrix:    u16
     fullRange: bool
 }
 
@@ -64,16 +64,17 @@ public func encodeUncompressedYuv(planes: const *YuvPlanarView, options: Uncompr
         fail InvalidFormatError{"HEIF requires valid YCbCr plane dimensions and row strides"}
     }
 
-    let width  = cast(u64, planes.width)
-    let height = cast(u64, planes.height)
-    let chromaWidth  = planes.chromaShift ? (width + 1) / 2 : width
+    let width            = cast(u64, planes.width)
+    let height           = cast(u64, planes.height)
+    let chromaWidth      = planes.chromaShift ? (width + 1) / 2 : width
     let subsampledHeight = planes.chromaShift != 0 and not planes.fullHeightChroma
     if (planes.chromaShift and (width & 1)) or (subsampledHeight and (height & 1))
     {
         fail UnsupportedFormatError{"HEIF subsampled chroma requires even subsampled dimensions"}
     }
+
     let chromaHeight = subsampledHeight ? height / 2 : height
-    let size = width * height + 2 * chromaWidth * chromaHeight
+    let size         = width * height + 2 * chromaWidth * chromaHeight
     if size > U32.Max - 8
     {
         fail UnsupportedFormatError{"HEIF uncompressed item exceeds the compact box size limit"}
@@ -86,6 +87,7 @@ public func encodeUncompressedYuv(planes: const *YuvPlanarView, options: Uncompr
     case .Bt709:  matrix = 1
     case .Bt2020: matrix = 9
     }
+
     let color = EncodedYuvProperties{planes.chromaShift == 0 ? 0_u8 : subsampledHeight ? 2_u8 : 1_u8,
                                      matrix, not planes.studioRange}
     var result: ConcatBuffer
@@ -99,8 +101,8 @@ public func encodeUncompressedYuv(planes: const *YuvPlanarView, options: Uncompr
         return #move result
     }
 
-    let header = RawYuvHeaders[color.sampling]
-    let target = writeStoredRawHeader(&result, &header, cast(u32, width), cast(u32, height), cast(u32, size))
+    let header       = RawYuvHeaders[color.sampling]
+    let target       = writeStoredRawHeader(&result, &header, cast(u32, width), cast(u32, height), cast(u32, size))
     let matrixOffset = header.patches.colorMatrix
     target[matrixOffset]     = cast(u8, color.matrix >> 8)
     target[matrixOffset + 1] = cast(u8, color.matrix)
@@ -125,6 +127,7 @@ private func copyUncompressedYuvPlane(output: [*] u8, input: const [*] u8, strid
         Memory.copy(output, input, width * height)
         return
     }
+
     for row in height
     {
         Memory.copy(output + row * width, input + row * stride, width)
@@ -162,7 +165,7 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"HEIF JPEG item exceeds the compact box size limit"}
         }
 
-        var sink = ByteSink.createMemory(buffer)
+        var sink     = ByteSink.createMemory(buffer)
         let channels = image.pixelFormat == .Gray8 ? 1_u8 : 3_u8
         try writeHeader(&sink, cast(u32, image.width), cast(u32, image.height), channels, cast(u32, size), JpegId)
         for bucket in jpeg where bucket.count
@@ -182,8 +185,7 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image, optio
     case .RGB8:  profile = boxType("rgb3")
     case .RGBA8: profile = boxType("rgba")
     case .Gray8, .Gray16, .RGB16, .RGBA16: break
-    default:
-        fail UnsupportedFormatError{"HEIF uncompressed encoding requires 8- or 16-bit grayscale, RGB, or RGBA"}
+    default:     fail UnsupportedFormatError{"HEIF uncompressed encoding requires 8- or 16-bit grayscale, RGB, or RGBA"}
     }
 
     if image.byteCount > U32.Max - 8
@@ -197,10 +199,10 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image, optio
         return
     }
 
-    let depth = image.pixelFormat.bitDepth()
+    let depth    = image.pixelFormat.bitDepth()
     let channels = image.bytesPerPixel / (depth / 8)
-    let header = depth == 16 ? (channels == 1 ? RawGray16Header : channels == 4 ? RawRgba16Header : RawRgb16Header) :
-                               (channels == 1 ? RawGray8Header : channels == 4 ? RawRgba8Header : RawRgb8Header)
+    let header   = depth == 16 ? (channels == 1 ? RawGray16Header : channels == 4 ? RawRgba16Header : RawRgb16Header) :
+                   (channels == 1 ? RawGray8Header : channels == 4 ? RawRgba8Header : RawRgb8Header)
     let bytes = writeStoredRawHeader(buffer, &header, cast(u32, image.width), cast(u32, image.height), cast(u32, image.byteCount))
     copyUncompressedRows(bytes + header.size, image, depth)
 }
@@ -222,25 +224,28 @@ private func writeStoredHeaderWord(destination: [*] u8, value: u32)
     Memory.copy(destination, &stored, 4)
 }
 
-private func writeCompressedUncompressed(buffer: *ConcatBuffer, image: const *Image, profile: u32,
-                                         options: const *UncompressedEncodeOptions) fail
+private func writeCompressedUncompressed(buffer: *ConcatBuffer, image: const *Image, profile: u32, options: const *UncompressedEncodeOptions) fail
 {
-    let depth = image.pixelFormat.bitDepth()
+    let depth    = image.pixelFormat.bitDepth()
     let channels = image.bytesPerPixel / (depth / 8)
     var input: Array!{u8}
     input.reserve(image.byteCount)
     input.count = image.byteCount
     copyUncompressedRows(input.storage(), image, depth)
-    try writeCompressedUncompressedSamples(buffer, input.toSlice(), cast(u32, image.width), cast(u32, image.height),
-                                             channels, profile, depth, options)
+    try writeCompressedUncompressedSamples(buffer,
+                                           input.toSlice(),
+                                           cast(u32, image.width),
+                                           cast(u32, image.height),
+                                           channels,
+                                           profile,
+                                           depth,
+                                           options)
 }
 
-private func writeCompressedUncompressedSamples(buffer: *ConcatBuffer, samples: const [..] u8, width, height: u32,
-                                                 channels: u8, profile: u32, depth: u8,
-                                                 options: const *UncompressedEncodeOptions, yuv: const *EncodedYuvProperties? = null) fail
+private func writeCompressedUncompressedSamples(buffer: *ConcatBuffer, samples: const [..] u8, width, height: u32, channels: u8, profile: u32, depth: u8, options: const *UncompressedEncodeOptions, yuv: const *EncodedYuvProperties? = null) fail
 {
     var compressed: Array!{u8}
-    var method: u32
+    var method:     u32
     if options.compression == .Deflate
     {
         var encoder: Compress.Deflate
@@ -252,17 +257,17 @@ private func writeCompressedUncompressedSamples(buffer: *ConcatBuffer, samples: 
     {
         var encoder: Compress.ZLib
         compressed = #move try encoder.compress(samples, options.compressionLevel)
-        method = boxType("zlib")
+        method     = boxType("zlib")
     }
 
     if compressed.count > U32.Max - 8
     {
         fail UnsupportedFormatError{"HEIF compressed item exceeds the compact box size limit"}
     }
+
     buffer.grow(compressed.count + 384)
     var sink = ByteSink.createMemory(buffer)
-    try writeHeader(&sink, width, height, channels, cast(u32, compressed.count), UncompressedId,
-                    profile, depth, compression: method, yuv: yuv)
+    try writeHeader(&sink, width, height, channels, cast(u32, compressed.count), UncompressedId, profile, depth, compression: method, yuv: yuv)
     try sink.write(compressed.toSlice())
     try sink.close()
 }
@@ -273,7 +278,7 @@ private func copyUncompressedRows(target: [*] u8, image: const *Image, depth: u8
     let source = image.pixels.storage()
     for y in cast(u64, image.height)
     {
-        let row = source + (cast(u64, image.height - 1) - y) * stride
+        let row         = source + (cast(u64, image.height - 1) - y) * stride
         let destination = target + y * stride
         if not Core.BIG_ENDIAN and depth == 16
         {
@@ -288,7 +293,7 @@ private func copyUncompressedRows(target: [*] u8, image: const *Image, depth: u8
 
 func writeAvif(buffer: *ConcatBuffer, width, height: u32, level: u8, payload: const [..] u8, color = false, depth = 8_u8) fail
 {
-    var sink = ByteSink.createMemory(buffer)
+    var sink     = ByteSink.createMemory(buffer)
     let channels = color ? 3_u8 : 1_u8
     try writeHeader(&sink, width, height, channels, cast(u32, payload.count), Av1ItemId, depth: depth, av1Level: level)
     try sink.write(payload)
@@ -302,8 +307,8 @@ private struct HeaderPatches
 
 private struct StoredItemHeader
 {
-    bytes: [384] u8
-    size: u64
+    bytes:   [384] u8
+    size:    u64
     patches: HeaderPatches
 }
 
@@ -324,6 +329,7 @@ private func buildStoredItemHeader(channels: u8, profile: u32, depth: u8, yuv: c
         Memory.copy(result.bytes.buffer + offset, unwrap bucket.data, bucket.count)
         offset += bucket.count
     }
+
     return result
 }
 
@@ -342,16 +348,14 @@ private func buildStoredYuvHeaders()->[3] StoredItemHeader
         let exemplar = EncodedYuvProperties{sampling: cast(u8, sampling)}
         headers[sampling] = buildStoredItemHeader(3, 0, 8, &exemplar)
     }
+
     return headers
 }
 
 private const RawYuvHeaders = #run buildStoredYuvHeaders()
 
-
 // Emits the single-item HEIF directory and locates its primary payload.
-private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32,
-                         profile = 0_u32, depth = 8_u8, av1Level = 0_u8, compression = 0_u32,
-                         patches: *HeaderPatches? = null, yuv: const *EncodedYuvProperties? = null) fail
+private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32, profile = 0_u32, depth = 8_u8, av1Level = 0_u8, compression = 0_u32, patches: *HeaderPatches? = null, yuv: const *EncodedYuvProperties? = null) fail
 {
     let avif     = kind == Av1ItemId
     let explicitComponents = kind == UncompressedId and not profile
@@ -374,9 +378,9 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
     let dimensions = try writeItemProperties(sink, width, height, channels, profile, depth, avif, av1Level, compression, explicitComponents, yuv, patches)
 
     let location = try startBox(sink, LocationId)
-    try sink.writeBigEndian(0_u32)     // Version 0, absolute extents in this file.
-    try sink.writeBigEndian(0x4400_u16) // Four-byte offset and length, no base offset.
-    try sink.writeBigEndian(1_u16)     // One located item.
+    try sink.writeBigEndian(0_u32)          // Version 0, absolute extents in this file.
+    try sink.writeBigEndian(0x4400_u16)     // Four-byte offset and length, no base offset.
+    try sink.writeBigEndian(1_u16)          // One located item.
     try sink.writeBigEndian(PrimaryImageItem)
     try sink.writeBigEndian(0_u16)     // The extent is in the current file.
     try sink.writeBigEndian(1_u16)     // One extent.
@@ -390,8 +394,9 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
     {
         patches.dimensions = dimensions
         patches.extentSize = extent + 4
-        patches.mediaSize = sink.position()
+        patches.mediaSize  = sink.position()
     }
+
     try sink.writeBigEndian(size + 8)
     try sink.writeBigEndian(MediaDataId)
     try patchWord(sink, extent, cast(u32, sink.position()))
@@ -406,7 +411,7 @@ private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(0_u32)
-    try sink.writeNative(0_u8)         // Empty handler name.
+    try sink.writeNative(0_u8)     // Empty handler name.
     try finishBox(sink, handler)
 
     let primary = try startBox(sink, PrimaryItemId)
@@ -418,21 +423,19 @@ private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(1_u16)     // One item information entry.
     let entry = try startBox(sink, ItemEntryId)
-    try sink.writeBigEndian(0x0200_0000_u32) // Version 2 uses 16-bit item IDs.
+    try sink.writeBigEndian(0x0200_0000_u32)     // Version 2 uses 16-bit item IDs.
     try sink.writeBigEndian(PrimaryImageItem)
     try sink.writeBigEndian(0_u16)     // No protection.
     try sink.writeBigEndian(kind)
-    try sink.writeNative(0_u8)         // Empty item name.
+    try sink.writeNative(0_u8)     // Empty item name.
     try finishBox(sink, entry)
     try finishBox(sink, info)
 }
 
-private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8,
-                                 avif: bool, av1Level: u8, compression: u32, explicitComponents: bool,
-                                  yuv: const *EncodedYuvProperties?, patches: *HeaderPatches?)->u64 fail
+private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8, avif: bool, av1Level: u8, compression: u32, explicitComponents: bool, yuv: const *EncodedYuvProperties?, patches: *HeaderPatches?)->u64 fail
 {
     let properties = try startBox(sink, PropertiesId)
-    let list = try startBox(sink, PropertyIdsId)
+    let list       = try startBox(sink, PropertyIdsId)
 
     let extents = try startBox(sink, ExtentsId)
     try sink.writeBigEndian(0_u32)
@@ -461,7 +464,7 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     else if profile
     {
         let config = try startBox(sink, UncompressedConfigId)
-        try sink.writeBigEndian(0x01000000_u32) // Version 1 names the packed profile.
+        try sink.writeBigEndian(0x01000000_u32)     // Version 1 names the packed profile.
         try sink.writeBigEndian(profile)
         try finishBox(sink, config)
     }
@@ -470,12 +473,13 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     {
         let colorBox = try startBox(sink, ColorId)
         try sink.writeBigEndian(NclxId)
-        try sink.writeBigEndian(2_u16) // Color primaries are unspecified.
-        try sink.writeBigEndian(2_u16) // Transfer characteristics are unspecified.
+        try sink.writeBigEndian(2_u16)     // Color primaries are unspecified.
+        try sink.writeBigEndian(2_u16)     // Transfer characteristics are unspecified.
         if patches
         {
             patches.colorMatrix = sink.position()
         }
+
         try sink.writeBigEndian(yuv.matrix)
         try sink.writeNative(yuv.fullRange ? 128_u8 : 0_u8)
         try finishBox(sink, colorBox)
@@ -484,9 +488,9 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     if compression
     {
         let genericCompression = try startBox(sink, ItemCompressionId)
-        try sink.writeBigEndian(0_u32) // Version and flags.
+        try sink.writeBigEndian(0_u32)     // Version and flags.
         try sink.writeBigEndian(compression)
-        try sink.writeNative(0_u8) // The entire item is one compressed unit.
+        try sink.writeNative(0_u8)     // The entire item is one compressed unit.
         try finishBox(sink, genericCompression)
     }
 
@@ -498,24 +502,25 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     try sink.writeBigEndian(PrimaryImageItem)
     let propertiesCount = yuv ? 5_u8 : (avif or explicitComponents) ? 4_u8 : profile ? 3_u8 : 2_u8
     try sink.writeNative(propertiesCount + cast(u8, compression != 0))
-    try sink.writeNative(0x81_u8)      // Spatial extents are essential.
-    try sink.writeNative(0x02_u8)      // Channel precision.
+    try sink.writeNative(0x81_u8)     // Spatial extents are essential.
+    try sink.writeNative(0x02_u8)     // Channel precision.
     if avif or profile or explicitComponents
     {
-        try sink.writeNative(0x83_u8)  // Codec configuration is essential.
+        try sink.writeNative(0x83_u8)     // Codec configuration is essential.
     }
+
     if avif
     {
-        try sink.writeNative(0x04_u8)  // Explicit SDR color description.
+        try sink.writeNative(0x04_u8)     // Explicit SDR color description.
     }
     else if explicitComponents
     {
-        try sink.writeNative(0x84_u8)  // Explicit component definition is essential.
+        try sink.writeNative(0x84_u8)     // Explicit component definition is essential.
     }
 
     if yuv
     {
-        try sink.writeNative(5_u8) // CICP matrix and range description.
+        try sink.writeNative(5_u8)     // CICP matrix and range description.
     }
 
     if compression
@@ -531,10 +536,10 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
 private func writeAv1Properties(sink: *ByteSink, level: u8, color: bool, depth: u8) fail
 {
     let config = try startBox(sink, Av1ConfigurationId)
-    try sink.writeNative(0x81_u8) // Configuration record marker and version.
-    try sink.writeNative((color ? 0x20_u8 : 0_u8) | level) // Profile and level index.
-    try sink.writeNative(color ? 0x00_u8 : depth == 10 ? 0x5C_u8 : 0x1C_u8) // Identity RGB8 or monochrome.
-    try sink.writeNative(0_u8)    // No initial presentation delay.
+    try sink.writeNative(0x81_u8)     // Configuration record marker and version.
+    try sink.writeNative((color ? 0x20_u8 : 0_u8) | level)     // Profile and level index.
+    try sink.writeNative(color ? 0x00_u8 : depth == 10 ? 0x5C_u8 : 0x1C_u8)     // Identity RGB8 or monochrome.
+    try sink.writeNative(0_u8)        // No initial presentation delay.
     try finishBox(sink, config)
 
     let colorBox = try startBox(sink, ColorId)
@@ -542,27 +547,29 @@ private func writeAv1Properties(sink: *ByteSink, level: u8, color: bool, depth: 
     try sink.writeBigEndian(cast(u16, Avif.ColorPrimaries))
     try sink.writeBigEndian(cast(u16, Avif.TransferCharacteristics))
     try sink.writeBigEndian(color ? 0_u16 : cast(u16, Avif.MatrixCoefficients))
-    try sink.writeNative(0x80_u8) // Full sample range.
+    try sink.writeNative(0x80_u8)     // Full sample range.
     try finishBox(sink, colorBox)
 }
 
 private func writeComponentConfiguration(sink: *ByteSink, channels, depth: u8, yuv: const *EncodedYuvProperties?) fail
 {
     let config = try startBox(sink, UncompressedConfigId)
-    try sink.writeBigEndian(0_u32)  // Version 0 describes each component.
-    try sink.writeBigEndian(0_u32)  // No compact profile.
+    try sink.writeBigEndian(0_u32)     // Version 0 describes each component.
+    try sink.writeBigEndian(0_u32)     // No compact profile.
     try sink.writeBigEndian(cast(u32, channels))
     for channel in channels
     {
         try sink.writeBigEndian(cast(u16, channel))
-        try sink.writeNative(depth - 1) // Depth minus one.
-        try sink.writeBigEndian(0_u16) // Unsigned samples without extra alignment.
+        try sink.writeNative(depth - 1)     // Depth minus one.
+        try sink.writeBigEndian(0_u16)      // Unsigned samples without extra alignment.
     }
-    try sink.writeBigEndian(yuv ? cast(u32, yuv.sampling) << 24 : 0x0001_0000_u32) // Planar YCbCr or packed color.
+
+    try sink.writeBigEndian(yuv ? cast(u32, yuv.sampling) << 24 : 0x0001_0000_u32)     // Planar YCbCr or packed color.
     for 5
     {
-        try sink.writeBigEndian(0_u32) // No padding and one tile.
+        try sink.writeBigEndian(0_u32)     // No padding and one tile.
     }
+
     try finishBox(sink, config)
 
     let definitions = try startBox(sink, ComponentDefinitionId)
@@ -571,6 +578,7 @@ private func writeComponentConfiguration(sink: *ByteSink, channels, depth: u8, y
     {
         try sink.writeBigEndian(cast(u16, yuv ? 1 + channel : channels == 1 ? 0 : 4 + channel))
     }
+
     try finishBox(sink, definitions)
 }
 

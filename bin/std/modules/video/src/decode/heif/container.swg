@@ -10,54 +10,54 @@ using Swag, Core, Core.Errors
 #[Swag.ConstExpr]
 func boxType(name: string)->u32 => Mp4.fourCc(cast(u32, name[0]), cast(u32, name[1]), cast(u32, name[2]), cast(u32, name[3]))
 
-const FileTypeId    = boxType("ftyp")
-const MetadataId    = boxType("meta")
-const PrimaryItemId = boxType("pitm")
-const ItemInfoId    = boxType("iinf")
-const ItemEntryId   = boxType("infe")
-const LocationId    = boxType("iloc")
-const ReferenceId   = boxType("iref")
-const DataId        = boxType("idat")
-const PropertiesId  = boxType("iprp")
-const PropertyIdsId = boxType("ipco")
-const AssociationsId = boxType("ipma")
-const ExtentsId     = boxType("ispe")
-const ConfigId      = boxType("hvcC")
-const JpegConfigId  = boxType("jpgC")
-const Jpeg2000ConfigId = boxType("j2kH")
-const UncompressedConfigId = boxType("uncC")
-const ComponentDefinitionId = boxType("cmpd")
-const ItemCompressionId = boxType("cmpC")
-const CompressedExtentId = boxType("icef")
+const FileTypeId               = boxType("ftyp")
+const MetadataId               = boxType("meta")
+const PrimaryItemId            = boxType("pitm")
+const ItemInfoId               = boxType("iinf")
+const ItemEntryId              = boxType("infe")
+const LocationId               = boxType("iloc")
+const ReferenceId              = boxType("iref")
+const DataId                   = boxType("idat")
+const PropertiesId             = boxType("iprp")
+const PropertyIdsId            = boxType("ipco")
+const AssociationsId           = boxType("ipma")
+const ExtentsId                = boxType("ispe")
+const ConfigId                 = boxType("hvcC")
+const JpegConfigId             = boxType("jpgC")
+const Jpeg2000ConfigId         = boxType("j2kH")
+const UncompressedConfigId     = boxType("uncC")
+const ComponentDefinitionId    = boxType("cmpd")
+const ItemCompressionId        = boxType("cmpC")
+const CompressedExtentId       = boxType("icef")
 const LegacyCompressedRangesId = boxType("icbr")
-const ApertureId    = boxType("clap")
-const RotationId    = boxType("irot")
-const MirrorId      = boxType("imir")
-const ColorId       = boxType("colr")
-const PixelInfoId   = boxType("pixi")
-const PixelAspectId = boxType("pasp")
-const GridId        = boxType("grid")
-const OverlayId     = boxType("iovl")
-const IdentityId    = boxType("iden")
-const DerivedImageId = boxType("dimg")
-const AuxiliaryId   = boxType("auxl")
-const PremultipliedId = boxType("prem")
-const ThumbnailId   = boxType("thmb")
-const DescriptionId = boxType("cdsc")
-const ExifItemId    = boxType("Exif")
-const AuxTypeId     = boxType("auxC")
-const Hvc1Id        = boxType("hvc1")
-const Hev1Id        = boxType("hev1")
-const JpegId        = boxType("jpeg")
-const Jpeg2000Id    = boxType("j2k1")
-const UncompressedId = boxType("unci")
+const ApertureId               = boxType("clap")
+const RotationId               = boxType("irot")
+const MirrorId                 = boxType("imir")
+const ColorId                  = boxType("colr")
+const PixelInfoId              = boxType("pixi")
+const PixelAspectId            = boxType("pasp")
+const GridId                   = boxType("grid")
+const OverlayId                = boxType("iovl")
+const IdentityId               = boxType("iden")
+const DerivedImageId           = boxType("dimg")
+const AuxiliaryId              = boxType("auxl")
+const PremultipliedId          = boxType("prem")
+const ThumbnailId              = boxType("thmb")
+const DescriptionId            = boxType("cdsc")
+const ExifItemId               = boxType("Exif")
+const AuxTypeId                = boxType("auxC")
+const Hvc1Id                   = boxType("hvc1")
+const Hev1Id                   = boxType("hev1")
+const JpegId                   = boxType("jpeg")
+const Jpeg2000Id               = boxType("j2k1")
+const UncompressedId           = boxType("unci")
 
-const MaxItems      = 4096_u32
-const MaxReferences = 4096_u32
-const MaxProperties = 32767_u32
-const NclxId        = boxType("nclx")
+const MaxItems        = 4096_u32
+const MaxReferences   = 4096_u32
+const MaxProperties   = 32767_u32
+const NclxId          = boxType("nclx")
 const IccRestrictedId = boxType("rICC")
-const IccProfileId  = boxType("prof")
+const IccProfileId    = boxType("prof")
 
 struct Extent
 {
@@ -73,30 +73,37 @@ struct Item
     construction:  u16
     hasLocation:   bool
     extents:       Array!{Extent}
-    associations:  Array!{u16}    // The high bit denotes an essential property.
+    associations:  Array!{u16}     // The high bit denotes an essential property.
     sources:       Array!{u32}     // Source image IDs in the order of the derived image reference.
 }
 
 struct ItemReference
 {
-    from: u32
+    from:   u32
     target: u32
 }
 
 struct Container
 {
-    bytes:      const [..] u8
-    primary:    u32
-    itemData:   Mp4.Box
-    items:      HashTable!{u32, Item}
-    properties: Array!{Mp4.Box}
-    auxiliary:  Array!{ItemReference}
+    bytes:         const [..] u8
+    primary:       u32
+    itemData:      Mp4.Box
+    items:         HashTable!{u32, Item}
+    properties:    Array!{Mp4.Box}
+    auxiliary:     Array!{ItemReference}
     premultiplied: Array!{ItemReference}
-    thumbnails: Array!{ItemReference}
-    descriptions: Array!{ItemReference}
+    thumbnails:    Array!{ItemReference}
+    descriptions:  Array!{ItemReference}
 }
 
-private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or kind == boxType("heic") or kind == boxType("heix") or kind == boxType("hevc") or kind == boxType("hevx") or kind == boxType("unif") or kind == boxType("j2ki") or isSequenceBrand(kind)
+private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or
+                                              kind == boxType("heic") or
+                                              kind == boxType("heix") or
+                                              kind == boxType("hevc") or
+                                              kind == boxType("hevx") or
+                                              kind == boxType("unif") or
+                                              kind == boxType("j2ki") or
+                                              isSequenceBrand(kind)
 
 private func isSequenceBrand(kind: u32)->bool => kind == boxType("msf1") or kind == boxType("hevc") or kind == boxType("hevx")
 
@@ -113,18 +120,20 @@ func openContainer(bytes: const [..] u8, allowSequence = false)->Container fail
         {
         case FileTypeId:
             var reader = result.reader(box)
-            let major = try reader.readBigEndian!{u32}()
+            let major  = try reader.readBigEndian!{u32}()
             matchesBrand = isImageBrand(major)
-            sequence = allowSequence and isSequenceBrand(major)
-            discard try reader.readBigEndian!{u32}()    // The minor version is not a brand.
+            sequence     = allowSequence and isSequenceBrand(major)
+            discard try reader.readBigEndian!{u32}()     // The minor version is not a brand.
             while reader.remainingBytes().count
             {
                 let brand = try reader.readBigEndian!{u32}()
                 matchesBrand = matchesBrand or isImageBrand(brand)
-                sequence = sequence or (allowSequence and isSequenceBrand(brand))
+                sequence     = sequence or (allowSequence and isSequenceBrand(brand))
             }
+
         case Mp4.MovieId:
             movie = true
+
         case MetadataId:
             if meta.kind
             {
@@ -151,6 +160,7 @@ func openContainer(bytes: const [..] u8, allowSequence = false)->Container fail
     {
         fail InvalidFormatError{"HEIF has no image metadata"}
     }
+
     return #move result
 }
 
@@ -173,7 +183,9 @@ impl Container
     mtd const requireItem(id: u32)->const *Item fail
     {
         let entry = .items.tryFind(id)
-        if not entry or not entry.value.kind or (not entry.value.hasLocation and entry.value.kind != IdentityId)
+        if not entry or
+           not entry.value.kind or
+           (not entry.value.hasLocation and entry.value.kind != IdentityId)
         {
             fail InvalidFormatError{"HEIF refers to an incomplete image item"}
         }
@@ -222,9 +234,15 @@ impl Container
             let box = try Mp4.readBox(&source, meta.end)
             switch box.kind
             {
-            case PrimaryItemId: try .readPrimaryItem(box)
-            case ItemInfoId:    try .readItemInfo(box)
-            case LocationId:    try .readLocations(box)
+            case PrimaryItemId:
+                try .readPrimaryItem(box)
+
+            case ItemInfoId:
+                try .readItemInfo(box)
+
+            case LocationId:
+                try .readLocations(box)
+
             case ReferenceId:
                 if hasReferences
                 {
@@ -233,7 +251,10 @@ impl Container
 
                 try .readReferences(box)
                 hasReferences = true
-            case PropertiesId:  try .readProperties(box)
+
+            case PropertiesId:
+                try .readProperties(box)
+
             case DataId:
                 if .itemData.kind
                 {
@@ -254,7 +275,7 @@ impl Container
 
     private mtd readPrimaryItem(box: Mp4.Box) fail
     {
-        var stream = .reader(box)
+        var stream  = .reader(box)
         let version = try readVersion(&stream, 1)
         if .primary
         {
@@ -270,9 +291,9 @@ impl Container
 
     private mtd readItemInfo(box: Mp4.Box) fail
     {
-        var stream = .reader(box)
+        var stream  = .reader(box)
         let version = try readVersion(&stream, 2)
-        let count = try readItemId(&stream, version != 0)
+        let count   = try readItemId(&stream, version != 0)
         if count > MaxItems
         {
             fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
@@ -284,7 +305,7 @@ impl Container
             let entry = try Mp4.readBox(&source, box.end)
             if entry.kind == ItemEntryId
             {
-                var info = .reader(entry)
+                var info        = .reader(entry)
                 let infoVersion = try readVersion(&info, 3)
                 if infoVersion >= 2
                 {
@@ -305,9 +326,9 @@ impl Container
 
     private mtd readLocations(box: Mp4.Box) fail
     {
-        var stream = .reader(box)
-        let version = try readVersion(&stream, 2)
-        let sizes = try stream.readBigEndian!{u16}()
+        var stream     = .reader(box)
+        let version    = try readVersion(&stream, 2)
+        let sizes      = try stream.readBigEndian!{u16}()
         let offsetSize = cast(u32, sizes >> 12)
         let lengthSize = cast(u32, (sizes >> 8) & 15)
         let baseSize   = cast(u32, (sizes >> 4) & 15)
@@ -317,7 +338,7 @@ impl Container
             fail UnsupportedFormatError{"HEIF item location fields exceed 64 bits"}
         }
 
-        let count = try readItemId(&stream, version == 2)
+        let count       = try readItemId(&stream, version == 2)
         var extentTotal = 0_u32
         if count > MaxItems
         {
@@ -335,8 +356,8 @@ impl Container
             item.hasLocation   = true
             item.construction  = version != 0 ? (try stream.readBigEndian!{u16}()) & 15 : 0_u16
             item.dataReference = try stream.readBigEndian!{u16}()
-            let base           = try readSized(&stream, baseSize)
-            let extentCount    = cast(u32, try stream.readBigEndian!{u16}())
+            let base        = try readSized(&stream, baseSize)
+            let extentCount = cast(u32, try stream.readBigEndian!{u16}())
             extentTotal += extentCount
             if extentTotal > MaxReferences
             {
@@ -360,23 +381,26 @@ impl Container
 
     private mtd readReferences(box: Mp4.Box) fail
     {
-        var stream = .reader(box)
+        var stream  = .reader(box)
         let version = try readVersion(&stream, 1)
-        var source = try .boxSource(box, 4)
-        var total = 0_u32
+        var source  = try .boxSource(box, 4)
+        var total   = 0_u32
         while source.position() < box.end
         {
             let reference = try Mp4.readBox(&source, box.end)
             try source.seek(reference.end)
-            if reference.kind != DerivedImageId and reference.kind != AuxiliaryId and reference.kind != PremultipliedId and
-               reference.kind != ThumbnailId and reference.kind != DescriptionId
+            if reference.kind != DerivedImageId and
+               reference.kind != AuxiliaryId and
+               reference.kind != PremultipliedId and
+               reference.kind != ThumbnailId and
+               reference.kind != DescriptionId
             {
                 continue
             }
 
             var entries = .reader(reference)
-            let from = try readItemId(&entries, version != 0)
-            let count = cast(u32, try entries.readBigEndian!{u16}())
+            let from    = try readItemId(&entries, version != 0)
+            let count   = cast(u32, try entries.readBigEndian!{u16}())
             total += count
             if total > MaxReferences
             {
@@ -396,10 +420,11 @@ impl Container
                 var list = &.descriptions
                 switch reference.kind
                 {
-                case AuxiliaryId: list = &.auxiliary
+                case AuxiliaryId:     list = &.auxiliary
                 case PremultipliedId: list = &.premultiplied
-                case ThumbnailId: list = &.thumbnails
+                case ThumbnailId:     list = &.thumbnails
                 }
+
                 for count
                 {
                     list.add(ItemReference{from, try readItemId(&entries, version != 0)})
@@ -445,7 +470,7 @@ impl Container
 
     private mtd readAssociations(box: Mp4.Box) fail
     {
-        var stream = .reader(box)
+        var stream  = .reader(box)
         let header  = try stream.readBigEndian!{u32}()
         let version = header >> 24
         if version > 1
@@ -508,6 +533,7 @@ impl Container
         {
             storage.add(prefix)
         }
+
         for extent in item.extents
         {
             if extent.offset > data.count

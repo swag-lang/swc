@@ -132,16 +132,16 @@ impl Sha1
         #[Swag.Inline]
         func extend(first, second, third, fourth: Simd.U32x4)->Simd.U32x4
         {
-            let zero = Simd.splat(0_u32)
-            let previous = Simd.align(fourth, zero, 4)
-            let older = first ^ Simd.align(first, second, 8) ^ third
+            let zero      = Simd.splat(0_u32)
+            let previous  = Simd.align(fourth, zero, 4)
+            let older     = first ^ Simd.align(first, second, 8) ^ third
             let candidate = Swag.rol(previous ^ older, 1_u8)
 
             // The fourth lane also depends on the new first lane.
             return candidate ^ Simd.align(zero, Swag.rol(candidate, 1_u8), 4)
         }
 
-        let input = cast(const [*] u32, buf)
+        let input  = cast(const [*] u32, buf)
         var words0 = Math.bigEndianToNative(Simd.load(input))
         var words1 = Math.bigEndianToNative(Simd.load(input + 4))
         var words2 = Math.bigEndianToNative(Simd.load(input + 8))
@@ -181,12 +181,12 @@ impl Sha1
         #[Swag.Mixin]
         func(Phase: u64) runFour(words: Simd.U32x4, first, second, third, fourth, fifth: *u32)
         {
-            fifth[] = roundValue!{Phase}(first[], second[], third[], fourth[], fifth[], words[0])
+            fifth[]  = roundValue!{Phase}(first[], second[], third[], fourth[], fifth[], words[0])
             second[] = Swag.rol(second[], 30)
             fourth[] = roundValue!{Phase}(fifth[], first[], second[], third[], fourth[], words[1])
-            first[] = Swag.rol(first[], 30)
-            third[] = roundValue!{Phase}(fourth[], fifth[], first[], second[], third[], words[2])
-            fifth[] = Swag.rol(fifth[], 30)
+            first[]  = Swag.rol(first[], 30)
+            third[]  = roundValue!{Phase}(fourth[], fifth[], first[], second[], third[], words[2])
+            fifth[]  = Swag.rol(fifth[], 30)
             second[] = roundValue!{Phase}(third[], fourth[], fifth[], first[], second[], words[3])
             fourth[] = Swag.rol(fourth[], 30)
         }

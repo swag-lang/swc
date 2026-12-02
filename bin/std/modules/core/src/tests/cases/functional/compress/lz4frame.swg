@@ -121,9 +121,9 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         {
             for index in start until start + count
             {
-                random ^= random << 13
-                random ^= random >> 17
-                random ^= random << 5
+                random      ^= random << 13
+                random      ^= random >> 17
+                random      ^= random << 5
                 data[index] = Math.byteAt(random, 0)
             }
         }
@@ -156,17 +156,17 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 #test
 {
     const BlockSize = 256_u64 * 1024
-    const Sizes = [BlockSize - 37, BlockSize, BlockSize - 3, BlockSize, BlockSize,
-                   BlockSize, BlockSize, BlockSize, BlockSize, BlockSize]
+    const Sizes     = [BlockSize - 37, BlockSize, BlockSize - 3, BlockSize, BlockSize,
+                       BlockSize, BlockSize, BlockSize, BlockSize, BlockSize]
     var data: Array!{u8}
     data.resize(10 * BlockSize - 40)
 
     var random = 17_u32
     for index in Sizes[0]
     {
-        random     ^= random << 13
-        random     ^= random >> 17
-        random     ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         data[index] = Math.byteAt(random, 0)
     }
 
@@ -178,7 +178,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     }
 
     // Reframe the same content with short blocks before the end of the frame.
-    const HeaderSize = 15
+    const HeaderSize  = 15
     const TrailerSize = 8
     let full = expect Lz4Frame.compress(data.toSlice())
     var frame: Array!{u8}
@@ -190,13 +190,14 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         frame.add(block.toSlice()[HeaderSize until block.count - TrailerSize])
         start += size
     }
+
     frame.add(full.toSlice()[full.count - TrailerSize to])
 
     var buffer: Array!{u8}
     buffer.resize(data.count + 2)
     buffer[0] = 13
     buffer[buffer.count - 1] = 31
-    let output = buffer.toSlice()[1 until buffer.count - 1]
+    let output  = buffer.toSlice()[1 until buffer.count - 1]
     let written = expect Lz4Frame.decompressInto(output, frame.toSlice())
     Swag.require(written == data.count and Slice.equals(output, data.toSlice()))
     Swag.require(buffer[0] == 13 and buffer[buffer.count - 1] == 31)
@@ -254,8 +255,8 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 // Independent stored blocks carry a checksum even without a decoded-size field.
 #test
 {
-    const BlockBytes = 64_u64 * 1024
-    const Blocks = 8_u64
+    const BlockBytes     = 64_u64 * 1024
+    const Blocks         = 8_u64
     const Header: [?] u8 = [0x04, 0x22, 0x4D, 0x18, 0x70, 0x40, 0xAD]
     const Stored: [?] u8 = [0, 0, 1, 0x80]
     const Digest: [?] u8 = [0x05, 0xEA, 0xEA, 0x08]
@@ -271,6 +272,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         frame.add(data.toSlice()[until BlockBytes])
         frame.add(Digest)
     }
+
     frame.add([0_u8, 0, 0, 0])
 
     var output: Array!{u8}

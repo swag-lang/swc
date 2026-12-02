@@ -8,10 +8,10 @@ using Swag, Core, Core.Errors, Pixel
     Heif.registerImageDecoder()
     for name in ["edited-unci-deflate.heif", "edited-unci-zlib.heif"]
     {
-        let path = videoFixturePath(name)
-        let alpha = name == "edited-unci-zlib.heif"
+        let path   = videoFixturePath(name)
+        let alpha  = name == "edited-unci-zlib.heif"
         let format = alpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
-        let image = expect Image.load(path)
+        let image  = expect Image.load(path)
         Swag.require(image.width == 9 and image.height == 7 and image.pixelFormat == format)
         for y in image.height
         {
@@ -26,9 +26,9 @@ using Swag, Core, Core.Errors, Pixel
         }
     }
 
-    let path = videoFixturePath("edited-unci-zlib.heif")
+    let path  = videoFixturePath("edited-unci-zlib.heif")
     var bytes = expect File.readAllBytes(path)
-    bytes[bytes.count - 1] ^= 1       // Last byte of the Adler-32 checksum.
+    bytes[bytes.count - 1] ^= 1     // Last byte of the Adler-32 checksum.
     var error: Swag.Error
     discard catch Image.decode(path, bytes.toSlice()) as error
     Swag.require(error.value() is InvalidFormatError)

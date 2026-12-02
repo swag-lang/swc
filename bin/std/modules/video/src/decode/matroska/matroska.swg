@@ -533,7 +533,7 @@ private struct Layout
     tracks:               Array!{Track}
     clusters:             Array!{Element}
     clusterOffsets:       Array!{u64}
-    clusterScanPosition:  u64      // End of the verified Segment-level element walk.
+    clusterScanPosition:  u64     // End of the verified Segment-level element walk.
     audioTracks:          Array!{u64}
     subtitleTracks:       Array!{u64}
     selectedVideo:        u64  = NoTrack
@@ -954,8 +954,8 @@ private impl Layout
         {
             track.videoSamples.clear()
             track.vp8Undisplayed.clear()
-            track.pendingVp8    = 0
-            track.pendingVp8Key = false
+            track.pendingVp8     = 0
+            track.pendingVp8Key  = false
             track.realVideoClock = {}
             track.audioPackets.clear()
             track.subtitleSamples.clear()
@@ -2248,7 +2248,7 @@ private impl Layout
                         track.vp8Undisplayed.add(sample)
                         track.pendingVp8    += 1
                         track.pendingVp8Key = track.pendingVp8Key or sample.isSync
-                        frameOffset        += size
+                        frameOffset         += size
                         continue
                     }
 
@@ -2423,8 +2423,8 @@ internal struct FileIndex
     soundStatus:      u32
     soundStage:       u32
     currentSeekSound: u64
-    seekSoundEnd:     s64     // Where the published window stops carrying sound.
-    vp8OriginKnown:   bool    // A cold key preview read the first displayed timestamp.
+    seekSoundEnd:     s64      // Where the published window stops carrying sound.
+    vp8OriginKnown:   bool     // A cold key preview read the first displayed timestamp.
 }
 
 internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track})
@@ -2769,10 +2769,10 @@ private impl Decoder
 
         .info.frameCount = video.videoSamples.count
         try .video.open(video.pictureKind(), video.videoConfiguration(), video.videoSamples.toSlice(), video.headerStrip.toSlice(), video.width, video.height, video.attachedVp8())
-        .streamOpen         = true
-        .streamSampleCount       = .info.frameCount
+        .streamOpen             = true
+        .streamSampleCount      = .info.frameCount
         .streamUndisplayedCount = video.attachedVp8().count
-        .presentationOrigin = .video.presentationTimeAtRank(0)
+        .presentationOrigin     = .video.presentationTimeAtRank(0)
         let lastTimestamp = .video.presentationTimeAtRank(.info.frameCount - 1)
         let timestampSpan = cast(u64, (lastTimestamp - .presentationOrigin))
         var frameDuration = video.defaultDuration
@@ -2782,7 +2782,7 @@ private impl Decoder
         }
 
         .info.frameRate = try frameRateFromDuration(frameDuration)
-        let period      = cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
+        let period = cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
         .durationSeconds = cast(f64, .info.frameCount) * period
         if .streamUndisplayedCount
         {
@@ -2814,7 +2814,7 @@ private impl Decoder
             try .video.appendFrames(added, references)
         }
 
-        .streamSampleCount       = samples.count
+        .streamSampleCount      = samples.count
         .streamUndisplayedCount = undisplayed.count
     }
 
@@ -2832,7 +2832,7 @@ private impl Decoder
             try .video.replaceFrames(samples, undisplayed)
         }
 
-        .streamSampleCount       = samples.count
+        .streamSampleCount      = samples.count
         .streamUndisplayedCount = undisplayed.count
     }
 
@@ -3032,9 +3032,11 @@ private impl Decoder
         // it skips ahead to recover, which is precisely when it has no time to spare.
         // A jump longer than what the walk would cover, and every jump backwards, still
         // restarts at the nearest cue.
-        let ahead = index >= .windowBaseRank ? index - .windowBaseRank : Swag.U64.Max
+        let ahead         = index >= .windowBaseRank ? index - .windowBaseRank : Swag.U64.Max
         let exactVp8Ranks = .video.kind == PictureVp8 and .windowBaseRank == 0
-        if .keyWindow or ahead == Swag.U64.Max or (not exactVp8Ranks and ahead > .streamSampleCount + ForwardWalkSamples)
+        if .keyWindow or
+           ahead == Swag.U64.Max or
+           (not exactVp8Ranks and ahead > .streamSampleCount + ForwardWalkSamples)
         {
             try .seekWindow(index)
         }
@@ -3445,7 +3447,7 @@ impl IKeyPictureDecoder for Decoder
                 fail InvalidFormatError{"Matroska VP8 track has no displayed pictures"}
             }
 
-            .presentationOrigin     = video.videoSamples.front().presentationTime
+            .presentationOrigin      = video.videoSamples.front().presentationTime
             fileIndex.vp8OriginKnown = true
         }
 

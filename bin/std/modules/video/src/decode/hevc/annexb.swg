@@ -32,6 +32,7 @@ impl AnnexOutputEntry
         {
             return true
         }
+
         for index in short.positiveCount where .poc == poc + short.positiveDelta[index]
         {
             return true
@@ -78,6 +79,7 @@ impl AnnexOutputWindow
         {
             occupied = header.activeRps(sps).totalCount() + header.numLongTermSps + header.numLongTermPics
         }
+
         for &entry in .entries[until .count]
         {
             entry.referenced = not idr and entry.namedBy(poc, header, sps)
@@ -95,6 +97,7 @@ impl AnnexOutputWindow
                 occupied -= 1
             }
         }
+
         // A non-output picture still uses a decoding buffer, but it does not
         // enter the output queue or affect its picture latencies.
         if not output
@@ -106,6 +109,7 @@ impl AnnexOutputWindow
         {
             entry.latency += 1
         }
+
         .entries[.count] = {sample, poc, 0, true}
         .count += 1
 
@@ -135,12 +139,14 @@ impl AnnexOutputWindow
         {
             first = index
         }
+
         let referenced = .entries[first].referenced
         .count -= 1
         for index in first until .count
         {
             .entries[index] = .entries[index + 1]
         }
+
         return referenced
     }
 }
@@ -153,9 +159,9 @@ private struct AnnexIndex
     videoSet:      Array!{u8}
     sequence:      Array!{u8}
     pictureSet:    Array!{u8}
-    renewedPps:   Array!{u8}
-    ppsChanges:   Array!{AnnexBPictureSet}
-    ppsPending:   bool
+    renewedPps:    Array!{u8}
+    ppsChanges:    Array!{AnnexBPictureSet}
+    ppsPending:    bool
     usesWavefront: bool
     rate:          FrameRate
     start:         u64
@@ -341,6 +347,7 @@ impl AnnexIndex
                 let header = try source.peek(1)
                 discardPrior = (header[0] & 0x40) != 0
             }
+
             if discardPrior
             {
                 // The PPS prefix closed the preceding picture. Replay its sequence with
@@ -351,7 +358,7 @@ impl AnnexIndex
 
             try .probe.readParameterSet(NalPps, .renewedPps.toSlice()[2 to])
             .usesWavefront = .usesWavefront or .probe.pps[.probe.renewablePpsId].entropyCodingSync
-            .ppsPending = false
+            .ppsPending    = false
         }
 
         let size  = Math.min(unit.size - 2, MaxAnnexPictureHeader)
@@ -431,15 +438,17 @@ impl AnnexIndex
             .craRestarts.add(cast(u32, .frames.count))
             .probe.firstPicture = true
         }
+
         if reset and .pictures
         {
-            .group += 1
+            .group         += 1
             .sequenceStart = .frames.count
         }
 
         .probe.updatePictureOrder(kind, temporal, fields.pocLsb, sps)
         .probe.firstPicture = false
         try .validatePictureOrder(kind, irap)
+
         // A restart begins a new POC range, including the POCs of its RADL
         // pictures. An internal CRA keeps the same range as its preceding pictures.
         .order         = .group * (1_s64 << 32) + cast(s64, .probe.pocValue)
@@ -469,7 +478,7 @@ impl AnnexIndex
     private mtd rereadOutputPicture(source: *ByteSource, sample: u64, pending: *AnnexOutputWindow) fail
     {
         let entry = .frames[sample]
-        let end = entry.offset + entry.size
+        let end   = entry.offset + entry.size
         var scanner: AnnexBScanner
         try scanner.open(source, entry.offset)
         var unit: AnnexBNal
@@ -479,10 +488,12 @@ impl AnnexIndex
             {
                 break
             }
+
             if unit.size < 3 or unit.payload + unit.size > end
             {
                 fail InvalidFormatError{"H.265 Annex B picture changes its indexed NAL bounds"}
             }
+
             try source.seek(unit.payload)
             let kind = cast(u32, (try source.readByte()) >> 1)
             if not isVideoCodingNal(kind)
@@ -491,6 +502,7 @@ impl AnnexIndex
             }
 
             try source.skip(1)
+
             // Sixteen short-term and thirty-two long-term entries, including their longest
             // Exp-Golomb values and emulation prevention bytes, fit this prefix.
             const MaxAnnexRpsHeader = 1024_u64
@@ -503,15 +515,18 @@ impl AnnexIndex
             {
                 fail InvalidFormatError{"H.265 Annex B access unit needs a first slice"}
             }
+
             if isIrapNal(kind)
             {
                 discard reader.bit()
             }
+
             let ppsId = reader.ue()
             if reader.overran or ppsId >= 64 or not .probe.pps[ppsId].valid
             {
                 fail InvalidFormatError{"H.265 Annex B slice has a missing or invalid picture parameter set"}
             }
+
             let pps = &.probe.pps[ppsId]
             let sps = unwrap .probe.sequenceOf(pps)
             if not sps.maxDecPicBuffering or sps.maxNumReorder >= sps.maxDecPicBuffering
@@ -520,12 +535,13 @@ impl AnnexIndex
             }
 
             let fields = try readSlicePictureFields(&reader, sps, pps, kind)
-            let idr = isIdrNal(kind)
+            let idr    = isIdrNal(kind)
             var header: SliceHeader
             if not idr
             {
                 try header.readReferencePictureFields(&reader, sps)
             }
+
             if reader.overran
             {
                 fail InvalidFormatError{"H.265 Annex B reference picture header is truncated"}
@@ -641,8 +657,7 @@ impl IDecoder for AnnexBReader
         let config = index.configuration()
         .stream.annexPpsChanges = #move index.ppsChanges
         .stream.annexPpsId      = .stream.annexPpsChanges.count ? index.probe.renewablePpsId : Swag.U32.Max
-        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true,
-                         craRestarts: index.craRestarts.toSlice(), annexUsesWavefront: index.usesWavefront)
+        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice(), annexUsesWavefront: index.usesWavefront)
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,

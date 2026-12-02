@@ -57,8 +57,8 @@ struct EncodedImageStream
     channels:           u8
     bits:               u8 = 8
     predictor:          u8 = 1
-    invertedSamples:    u8     // Component bits whose stored samples use [1 0].
-    stencilTint:         u32    // Opaque stencil tint in ARGB, with zero used by other images.
+    invertedSamples:    u8      // Component bits whose stored samples use [1 0].
+    stencilTint:        u32     // Opaque stencil tint in ARGB, with zero used by other images.
     interpolate:        bool
     jpegColorTransform: s8 = -1     // An explicit DCT ColorTransform value, or -1 when omitted.
     decodePresent:      bool
@@ -88,11 +88,11 @@ impl EncodedImageStream
 
 private struct ImageResource
 {
-    allocator:  Swag.IAllocator?
+    allocator:          Swag.IAllocator?
     references:         s32 = 1
     pointMagnification: bool
-    image:      Image
-    encoded:    EncodedImageStream
+    image:              Image
+    encoded:            EncodedImageStream
 }
 
 // A decoded page and the reader cache each own their references to read-only pixels.

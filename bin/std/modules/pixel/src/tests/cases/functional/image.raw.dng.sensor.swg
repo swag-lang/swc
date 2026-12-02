@@ -227,10 +227,10 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     {
         for depth in [8_u32, 12, 14, 16]
         {
-            var fixture = makeSensorDng(littleEndian, sampleBits: depth)
-            let full = expect Image.decode("contiguous.dng", fixture.toSlice())
+            var fixture  = makeSensorDng(littleEndian, sampleBits: depth)
+            let full     = expect Image.decode("contiguous.dng", fixture.toSlice())
             let rowBytes = (4 * depth + 7) / 8
-            let source = fixture.toSlice()[SensorData until SensorData + 4 * rowBytes]
+            let source   = fixture.toSlice()[SensorData until SensorData + 4 * rowBytes]
             var payload: [32] u8
             Memory.copy(payload.buffer, source.buffer, source.count)
             fixture.resize(SensorData + 49)
@@ -259,6 +259,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
                 Swag.require(Swag.err is InvalidFormatError)
                 rejected = true
             }
+
             Swag.require(rejected)
         }
     }
@@ -423,11 +424,11 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     {
         for bits in [8_u32, 12, 16]
         {
-            var reference = makeSensorDng(littleEndian, sampleBits: bits)
-            var tiled     = makeSensorDng(littleEndian, sampleBits: bits)
-            let rowBytes  = (3 * bits + 7) / 8
+            var reference      = makeSensorDng(littleEndian, sampleBits: bits)
+            var tiled          = makeSensorDng(littleEndian, sampleBits: bits)
+            let rowBytes       = (3 * bits + 7) / 8
             let sourceRowBytes = (4 * bits + 7) / 8
-            let tileBytes = 3 * rowBytes
+            let tileBytes      = 3 * rowBytes
             tiled.resize(SensorData + 4 * tileBytes)
             let bytes = tiled.toSlice()
             let referenceBytes = reference.toSlice()
@@ -446,13 +447,13 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
             for value, index in ExpectedSensor
             {
-                let y     = index / 4
-                let x     = index % 4
-                let tile  = y / 3 * 2 + x / 3
-                let start = SensorData + (3 - tile) * tileBytes + y % 3 * rowBytes
-                let col   = x % 3
+                let y           = index / 4
+                let x           = index % 4
+                let tile        = y / 3 * 2 + x / 3
+                let start       = SensorData + (3 - tile) * tileBytes + y % 3 * rowBytes
+                let col         = x % 3
                 let sourceStart = SensorData + y * sourceRowBytes
-                let sample = cast(u32, value) << (bits - 8)
+                let sample      = cast(u32, value) << (bits - 8)
                 if bits == 16
                 {
                     writeSensorValue(referenceBytes, sourceStart + 2 * x, 2, sample, littleEndian)
@@ -462,7 +463,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
                 {
                     for bit in bits where (sample >> (bits - 1 - bit)) & 1
                     {
-                        let at = col * bits + bit
+                        let at       = col * bits + bit
                         let sourceAt = x * bits + bit
                         bytes[start + at / 8] |= cast(u8, 0x80_u32 >> (at % 8))
                         referenceBytes[sourceStart + sourceAt / 8] |= cast(u8, 0x80_u32 >> (sourceAt % 8))
@@ -857,6 +858,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             {
                 layout.width    = width
                 reference.width = width
+
                 // Half-rate previews at side four use complete pairs and one trailing partial cell.
                 for side in [0_u32, 4]
                 {

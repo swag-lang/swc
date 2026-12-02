@@ -9,10 +9,10 @@ using Swag, Core, Core.Errors, Pixel
     for name in ["edited-unci-packed-tiles.heif", "edited-unci-planar-tiles.heif",
                  "edited-unci-row-tiles.heif", "edited-unci-component-tiles.heif"]
     {
-        let path = videoFixturePath(name)
-        let alpha = name == "edited-unci-planar-tiles.heif" or name == "edited-unci-component-tiles.heif"
+        let path   = videoFixturePath(name)
+        let alpha  = name == "edited-unci-planar-tiles.heif" or name == "edited-unci-component-tiles.heif"
         let format = alpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
-        let image = expect Image.load(path)
+        let image  = expect Image.load(path)
         Swag.require(image.width == 34 and image.height == 10 and image.pixelFormat == format)
         for y in image.height
         {
@@ -27,8 +27,8 @@ using Swag, Core, Core.Errors, Pixel
         }
     }
 
-    let path = videoFixturePath("edited-unci-packed-tiles.heif")
-    var bytes = expect File.readAllBytes(path)
+    let path   = videoFixturePath("edited-unci-packed-tiles.heif")
+    var bytes  = expect File.readAllBytes(path)
     let extent = Slice.findSubslice(bytes.toSlice(), "ispe")
     Swag.require(extent != U64.Max and bytes[extent + 11] == 34)
     bytes[extent + 11] = 35

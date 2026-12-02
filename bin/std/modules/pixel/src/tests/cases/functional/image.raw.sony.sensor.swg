@@ -13,16 +13,16 @@ func sonySensorField(writer: *ByteStream, tag, kind: u16, count, value: u32)
 
 func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32, model = "ILCE-7M3\0")->Array!{u8}
 {
-    const RootOffset  = 8_u32
-    const MakeOffset  = RootOffset + 2 + 22 * 12 + 4
-    const Make        = "SONY\0"
-    const ModelOffset = MakeOffset + 6
-    const CurveOffset = ModelOffset + 10
-    const BlackOffset = CurveOffset + 8
+    const RootOffset    = 8_u32
+    const MakeOffset    = RootOffset + 2 + 22 * 12 + 4
+    const Make          = "SONY\0"
+    const ModelOffset   = MakeOffset + 6
+    const CurveOffset   = ModelOffset + 10
+    const BlackOffset   = CurveOffset + 8
     const BalanceOffset = BlackOffset + 8
-    const OriginOffset = BalanceOffset + 8
-    const SizeOffset = OriginOffset + 8
-    const PixelOffset = SizeOffset + 8
+    const OriginOffset  = BalanceOffset + 8
+    const SizeOffset    = OriginOffset + 8
+    const PixelOffset   = SizeOffset + 8
     let height = cast(u32, pixels.count / (compression == 1 ? 64 : 32))
 
     var result: #returntype
@@ -61,14 +61,17 @@ func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32, model = "
     {
         writer.writeLittleEndian(0_u8)
     }
+
     for knot in [64_u16, 128, 256, 512]
     {
         writer.writeLittleEndian(knot << 2)
     }
+
     for value in [512_u16, 300, 100, 400, 2272, 1024, 1024, 1800]
     {
         writer.writeLittleEndian(value)
     }
+
     writer.writeLittleEndian(1_u32)
     writer.writeLittleEndian(height > 2 ? 1_u32 : 0_u32)
     writer.writeLittleEndian(30_u32)
@@ -87,8 +90,7 @@ const SonyPackedFixture: [64] u8 = [
     0x3F, 0x00, 0xC0, 0x03, 0x60, 0x60, 0x48, 0x30,
     0x1E, 0x92, 0x0A, 0x66, 0xE3, 0x09, 0x91, 0x4E,
     0xFF, 0xA1, 0xCF, 0x5C, 0xFE, 0xBD, 0xA8, 0x35,
-    0xAE, 0x87, 0x5E, 0x20, 0x71, 0x1F, 0x77, 0x9E
-]
+    0xAE, 0x87, 0x5E, 0x20, 0x71, 0x1F, 0x77, 0x9E]
 
 #test
 {
@@ -100,10 +102,9 @@ const SonyPackedFixture: [64] u8 = [
         0, 14432, 0, 14112, 6, 10912, 12, 10912,
         18, 12256, 24, 10976, 30, 13344, 36, 10560,
         42, 10784, 48, 12512, 54, 10592, 60, 10848,
-        68, 14368, 80, 13728, 92, 11488, 188, 13088
-    ]
+        68, 14368, 80, 13728, 92, 11488, 188, 13088]
     var fixture = sonySensorFixture(SonyPackedFixture)
-    let actual = expect Raw.decodeSonySensor(fixture.toSlice(), {})
+    let actual  = expect Raw.decodeSonySensor(fixture.toSlice(), {})
     Swag.require(actual.width == 32 and actual.height == 2 and actual.bits == 14)
     Swag.require(actual.orientation == 6 and actual.samples.count == 64)
     Swag.require(actual.cfa[0] == 0 and actual.cfa[1] == 1 and actual.cfa[2] == 1 and actual.cfa[3] == 2)
@@ -113,7 +114,10 @@ const SonyPackedFixture: [64] u8 = [
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let metadata = expect Raw.loadSonySensor(name, {decodePixels: false})
-    Swag.require(metadata.width == 32 and metadata.height == 2 and metadata.orientation == 6 and metadata.samples.count == 0)
+    Swag.require(metadata.width == 32 and
+                 metadata.height == 2 and
+                 metadata.orientation == 6 and
+                 metadata.samples.count == 0)
     let loaded = expect Raw.loadSonySensor(name)
     Swag.require(loaded.samples.count == 64)
     Swag.require(Memory.compare(loaded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
@@ -141,8 +145,9 @@ const SonyPackedFixture: [64] u8 = [
     {
         packed.add(SonyPackedFixture)
     }
+
     let fixture = sonySensorFixture(packed.toSlice())
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-preview-%.ARW", Guid128.random()))
+    let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-preview-%.ARW", Guid128.random()))
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
 
@@ -152,29 +157,31 @@ const SonyPackedFixture: [64] u8 = [
     for side in [4_u32, 6]
     {
         let small = expect Raw.loadPreview(name, {maxDecodedBytes: 64}, rasterSide: side)
-        let step = 15_u32 / side
+        let step  = 15_u32 / side
         Swag.require(small.image.width == cast(s32, (15 + step - 1) / step) and small.image.height == 1)
         Swag.require(small.orientation == 6 and small.format == .Developed)
         for column in cast(u32, small.image.width)
         {
             let start = column * step
-            let x = start + Math.min(step, 15 - start) / 2
+            let x     = start + Math.min(step, 15 - start) / 2
+
             // The chosen cell is in the lower row, at the beginning of bottom-up image storage.
             let color = full.image.pixels.storage() + x * 3
             Swag.require(Memory.compare(small.image.pixels.storage() + column * 3, color, 3) == 0)
         }
     }
 
-    let small = expect Raw.loadPreview(name, rasterSide: 6)
-    let pixels = small.image.pixels.toSlice()
+    let small   = expect Raw.loadPreview(name, rasterSide: 6)
+    let pixels  = small.image.pixels.toSlice()
     var received: u32
-    let count = &received
+    let count   = &received
     let preview = func|count, pixels|(image: *Image, orientation: u32)
     {
         count[] += 1
         Swag.require(image.width == 8 and image.height == 1 and orientation == 6)
         Swag.require(Memory.compare(image.pixels.storage(), pixels.buffer, pixels.count) == 0)
     }
+
     let final = expect Raw.loadPreviewWithProgress(name, {side: 6, minFullPixels: 30, onReady: preview})
     Swag.require(received == 1 and final.image.width == 15 and final.image.height == 2)
     Swag.require(Memory.compare(final.image.pixels.storage(), full.image.pixels.storage(), full.image.byteCount) == 0)
@@ -191,9 +198,10 @@ const SonyPackedFixture: [64] u8 = [
     {
         sample[] = cast(u16, index * 257)
     }
-    let words = Swag.makeSlice(cast(const [*] u8, samples.buffer), #sizeof(samples))
+
+    let words   = Swag.makeSlice(cast(const [*] u8, samples.buffer), #sizeof(samples))
     let fixture = sonySensorFixture(words, 1)
-    let sensor = expect Raw.decodeSonySensor(fixture.toSlice(), {})
+    let sensor  = expect Raw.decodeSonySensor(fixture.toSlice(), {})
     Swag.require(sensor.width == 32 and sensor.height == 2 and sensor.bits == 14)
     Swag.require(sensor.orientation == 6 and sensor.samples.count == 64)
     Swag.require(Memory.compare(sensor.samples.storage(), samples.buffer, #sizeof(samples)) == 0)
@@ -210,14 +218,15 @@ const SonyPackedFixture: [64] u8 = [
 {
     var bigEndian: Array!{u8}
     var writer = ByteStream.openWrite(&bigEndian)
-    var samples: [64] u16
+    var samples:   [64] u16
     for &sample, index in samples
     {
         sample[] = cast(u16, 17 + index * 257)
         writer.writeBigEndian(sample[])
     }
+
     let fixture = sonySensorFixture(bigEndian.toSlice(), 1, "DSC-R1\0")
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-r1-%.SR2", Guid128.random()))
+    let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-r1-%.SR2", Guid128.random()))
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let sensor = expect Raw.loadSonySensor(name)

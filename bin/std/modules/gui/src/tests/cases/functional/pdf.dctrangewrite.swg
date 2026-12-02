@@ -18,9 +18,9 @@ using Core, Pixel, Pdf
     let photo = Image.create(Width, Height, .RGB8, colors)
     let jpeg  = (expect photo.encode(".jpg")).toArray()
     const Dictionary = "/Type /XObject /Subtype /Image /Width 32 /Height 16 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"
-    const First   = "/Decode [0.123456789012345 0.81 1 0 -0.125 1.125]"
-    const Second  = "/Decode [0.123456789012346 0.81 1 0 -0.125 1.125]"
-    const Nearest = "/Decode [0.123456789012345 0.81 1 0 -0.125 1.125] /Interpolate false"
+    const First      = "/Decode [0.123456789012345 0.81 1 0 -0.125 1.125]"
+    const Second     = "/Decode [0.123456789012346 0.81 1 0 -0.125 1.125]"
+    const Nearest    = "/Decode [0.123456789012345 0.81 1 0 -0.125 1.125] /Interpolate false"
     let fields = [First, Second, Nearest, First, Second, Nearest,
                   "/Decode [0 0.8 1 0 0.1 0.9 1 0]",
                   "/Decode [0 0.8 1 0 0.1 0.9] /Intent /Perceptual",
@@ -77,11 +77,11 @@ using Core, Pixel, Pdf
 {
     let jpeg = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
     const Dictionary = "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Decode [0.14 0.875] /Interpolate true"
-    const Paint = "q 48 0 0 32 0 0 cm /Im Do Q"
-    const Form  = "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >>"
+    const Paint      = "q 48 0 0 32 0 0 cm /Im Do Q"
+    const Form       = "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >>"
     var objects: Array!{u8}
     addStreamObject(&objects, 5, Dictionary, jpeg.toSlice())
-    let plain = Format.toString("% >>", Form)
+    let plain     = Format.toString("% >>", Form)
     let alternate = Format.toString("% /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 1.2 >>] >> >>", Form)
     addStreamObject(&objects, 6, plain.toString(), cast(const [..] u8, Paint))
     addStreamObject(&objects, 7, alternate.toString(), cast(const [..] u8, Paint))

@@ -7,7 +7,7 @@ struct HuffmanTable
 {
     // The width occupies the high byte of each decoded symbol.
     private entries: [2048] u16
-    private pairs: Array!{u32}
+    private pairs:   Array!{u32}
     log: u32
 }
 
@@ -110,7 +110,7 @@ impl HuffmanTable
         }
 
         let finalWeight = 32 - Math.leadingZeros(missing)
-        weights[count] = cast(u8, finalWeight)
+        weights[count]      = cast(u8, finalWeight)
         counts[finalWeight] += 1
         count += 1
 
@@ -209,18 +209,18 @@ impl HuffmanTable
         let output = .pairs.emplaceAddress(PairCount)
         for index in PairCount
         {
-            let first   = cast(u32, .entries[index >> extra])
-            var bits    = first >> 8
-            var word    = first & 255
-            let rest    = (index << bits) & PairMask
-            let second  = cast(u32, .entries[rest >> extra])
+            let first      = cast(u32, .entries[index >> extra])
+            var bits       = first >> 8
+            var word       = first & 255
+            let rest       = (index << bits) & PairMask
+            let second     = cast(u32, .entries[rest >> extra])
             let secondBits = second >> 8
-            var bytes   = 1_u32
+            var bytes      = 1_u32
             if bits + secondBits <= PairLog
             {
                 bits  += secondBits
                 word  |= (second & 255) << 8
-                bytes  = 2
+                bytes = 2
             }
 
             output[index] = word | (bits << 16) | (bytes << 24)
@@ -231,6 +231,7 @@ impl HuffmanTable
     private mtd const decodePair(bits: *ReverseBits, output: [*] u8)->u64
     {
         let entry = .pairs.storage()[bits.peekFull(PairLog, PairMask)]
+
         // The caller has room for two bytes even if this prefix produces one.
         cast([*] u16, output)[0] = Math.nativeToLittleEndian(cast #wrap (u16, entry))
         bits.remaining -= (entry >> 16) & 255
@@ -302,10 +303,10 @@ impl HuffmanTable
         }
         else
         {
-            let output0 = output.buffer
-            let output1 = output0 + segment
-            let output2 = output1 + segment
-            let output3 = output2 + segment
+            let output0  = output.buffer
+            let output1  = output0 + segment
+            let output2  = output1 + segment
+            let output3  = output2 + segment
             var position = 0_u64
             while position < common
             {

@@ -158,7 +158,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
             {
                 var reader = Mpeg4.BitReader.create(Bytes[until size])
                 reader.bitPos = offset
-                var scalar = reader
+                var scalar   = reader
                 var expected = 0_u32
                 for width
                 {

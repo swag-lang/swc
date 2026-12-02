@@ -7,8 +7,7 @@ using Swag, Core, Core.Errors, Pixel
 
 impl Container
 {
-    mtd const decodeJpeg2000(item: const *Item, layout: const *Layout, options: DecodeOptions,
-                            hasContainerProfile: bool, preferredSide = 0_u32)->Image fail
+    mtd const decodeJpeg2000(item: const *Item, layout: const *Layout, options: DecodeOptions, hasContainerProfile: bool, preferredSide = 0_u32)->Image fail
     {
         if layout.jpeg2000Header == null
         {
@@ -16,7 +15,7 @@ impl Container
         }
 
         let coefficients = layout.colorCoefficients
-        let sycc = layout.hasColor and coefficients != 0 and coefficients != 2
+        let sycc         = layout.hasColor and coefficients != 0 and coefficients != 2
         if sycc and (not layout.fullRange or (coefficients != 5 and coefficients != 6))
         {
             fail UnsupportedFormatError{"HEIF JPEG 2000 requires RGB, grayscale, or full-range BT.601 color"}
@@ -26,15 +25,20 @@ impl Container
         let bytes = try .itemBytes(item, &storage)
         var embeddedOptions = options
         embeddedOptions.decodeMetadata = options.decodeMetadata and not hasContainerProfile
-        return try Jp2.decodeCodestream(bytes, layout.jpeg2000Header, cast(u32, layout.width), cast(u32, layout.height),
-                                        embeddedOptions, sycc, preferredSide)
+        return try Jp2.decodeCodestream(bytes,
+                                        layout.jpeg2000Header,
+                                        cast(u32, layout.width),
+                                        cast(u32, layout.height),
+                                        embeddedOptions,
+                                        sycc,
+                                        preferredSide)
     }
 
     mtd const decodeReducedPreview(preferredSide: u32, options: DecodeOptions)->Image fail
     {
         try checkDecodeCancellation()
         let resolved = try .resolveImage(.primary)
-        let source = &resolved.sourceLayout
+        let source   = &resolved.sourceLayout
         if resolved.source.kind != Jpeg2000Id or resolved.alpha.item or source.aperture.width
         {
             fail UnsupportedFormatError{"HEIF reduced previews require a JPEG 2000 primary without apertures or external alpha"}
@@ -47,6 +51,7 @@ impl Container
             {
                 fail UnsupportedFormatError{"HEIF reduced previews require whole-image transformations"}
             }
+
             transform.addRotation((4 - step.rotation) & 3)
             if step.mirrored
             {
@@ -55,12 +60,13 @@ impl Container
         }
 
         let layout = resolved.outputLayout()
-        var image = #move try .decodeJpeg2000(resolved.source, source, options, layout.icc.count != 0, preferredSide)
-        let turns = transform.orientation() >= 5
+        var image  = #move try .decodeJpeg2000(resolved.source, source, options, layout.icc.count != 0, preferredSide)
+        let turns  = transform.orientation() >= 5
         if turns
         {
             try checkGeometry(image.height, image.width, options, image.pixelFormat)
         }
+
         if options.decodePixels
         {
             transform.transform(&image)
@@ -76,6 +82,7 @@ impl Container
         {
             .writeMetadata(.primary, layout, &image)
         }
+
         return #move image
     }
 }

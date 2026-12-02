@@ -56,7 +56,7 @@ impl Encoder
         let greenLanes     = .greenLanes
         let colorLanesHigh = .colorLanesHigh
         let greenLanesHigh = .greenLanesHigh
-        var pos        = 0
+        var pos            = 0
 
         for line in 8
         {
@@ -88,6 +88,7 @@ impl Encoder
             let high      = load(row + .rightOffset)
             let lowGreen  = cast #bit(S16x8, shuffle(low, greenLanes))
             let highGreen = cast #bit(S16x8, shuffle(high, greenLanesHigh))
+
             // Use G-R and G-B so both half-scale chroma weights fit signed 16-bit lanes.
             let lowPairs  = lowGreen - cast #bit(S16x8, shuffle(low, colorLanes))
             let highPairs = highGreen - cast #bit(S16x8, shuffle(high, colorLanesHigh))

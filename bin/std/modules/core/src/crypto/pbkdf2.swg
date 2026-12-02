@@ -162,8 +162,7 @@ private func finishPbkdf2DigestPair(prefix: const *[2] Math.Simd.U32x4, compress
 }
 
 #[Swag.Inline]
-private func pbkdf2CompressDigestPair(prefix: const *[2] Math.Simd.U32x4, digest: *[2][2] Math.Simd.U32x4,
-                                      third, fourth: Math.Simd.U32x4)
+private func pbkdf2CompressDigestPair(prefix: const *[2] Math.Simd.U32x4, digest: *[2][2] Math.Simd.U32x4, third, fourth: Math.Simd.U32x4)
 {
     var compressed = Hash.Sha256.compressShaDigestPair(prefix, digest, third, fourth)
     finishPbkdf2DigestPair(prefix, &compressed, digest)
@@ -174,21 +173,20 @@ private func pbkdf2CompressDigestPair(prefix: const *[2] Math.Simd.U32x4, digest
     }
 }
 
-private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u32,
-                                                    first, second: *[DigestSize] u8, rounds: u32)
+private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u32, first, second: *[DigestSize] u8, rounds: u32)
 {
     using Math
 
-    const DigestWords = DigestSize / #sizeof(u32)
-    const Abef: Simd.U32x4 = [5, 4, 1, 0]
-    const Cdgh: Simd.U32x4 = [7, 6, 3, 2]
-    const Third: Simd.U32x4 = [DigestWords == 8 ? 0x8000_0000 : 0, 0, 0, 0]
+    const DigestWords        = DigestSize / #sizeof(u32)
+    const Abef:   Simd.U32x4 = [5, 4, 1, 0]
+    const Cdgh:   Simd.U32x4 = [7, 6, 3, 2]
+    const Third:  Simd.U32x4 = [DigestWords == 8 ? 0x8000_0000 : 0, 0, 0, 0]
     const Fourth: Simd.U32x4 = [0, 0, 0, (64 + DigestSize) * 8]
 
     var scratch: struct
     {
         inner, outer: [2] Simd.U32x4
-        digest, sum: [2][2] Simd.U32x4
+        digest, sum:  [2][2] Simd.U32x4
     }
     defer
     {
@@ -223,6 +221,7 @@ private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u3
             scratch.digest[index][1] = Math.byteSwap(high)
         }
     }
+
     scratch.sum = scratch.digest
 
     for rounds
@@ -375,7 +374,7 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
 
     var hmac: Hmac
     var outputOffset = 0_u64
-    var nextBlock = 1_u64
+    var nextBlock    = 1_u64
     #static if Hmac == HmacSha224 or Hmac == HmacSha256
     {
         if blockCount > 1 and iterations > 1 and Swag.hasCpuFeature(.Sha)
@@ -394,22 +393,23 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
                         Swag.atomicStore(&second[index], 0)
                     }
                 }
+
                 #static if Hmac == HmacSha224
                 {
                     repeatPbkdf2DigestPair!{DigestSize}(keyed.inner.hmacPrefixState(),
-                        keyed.outer.hmacPrefixState(), &first, &second, iterations - 1)
+                                                        keyed.outer.hmacPrefixState(), &first, &second, iterations - 1)
                 }
                 else
                 {
                     repeatPbkdf2DigestPair!{DigestSize}(&keyed.inner.state,
-                        &keyed.outer.state, &first, &second, iterations - 1)
+                                                        &keyed.outer.state, &first, &second, iterations - 1)
                 }
 
                 let count = Math.min(destination.count - outputOffset - DigestSize, DigestSize)
                 Swag.memcpy(destination.buffer + outputOffset, first.buffer, DigestSize)
                 Swag.memcpy(destination.buffer + outputOffset + DigestSize, second.buffer, count)
                 outputOffset += DigestSize + count
-                nextBlock += 2
+                nextBlock    += 2
             }
         }
     }

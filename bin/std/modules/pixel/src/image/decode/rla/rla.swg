@@ -10,11 +10,11 @@ const HeaderSize = 740_u64
 
 struct Layout
 {
-    width, height: s32
-    channels, pixels: u64
-    format: PixelFormat
-    depths: [4] u8
-    sampleBytes: u64
+    width, height:     s32
+    channels, pixels:  u64
+    format:            PixelFormat
+    depths:            [4] u8
+    sampleBytes:       u64
     tableEnd, dataEnd: u64
 }
 
@@ -34,11 +34,13 @@ func sampleDepth(kind, bits: u16)->u8 fail
     {
         return 32
     }
+
     // Some writers report BYTE as the storage kind for 10- and 16-bit integers.
     if kind > 2 or not bits or bits > 16
     {
         fail UnsupportedFormatError{"unsupported RLA sample precision"}
     }
+
     return cast(u8, bits)
 }
 
@@ -49,7 +51,7 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
         fail InvalidFormatError{"RLA header is truncated"}
     }
 
-    let header = bytes.buffer
+    let header   = bytes.buffer
     let revision = read16(header + 26)
     if revision != 0xFFFE and revision != 0
     {
@@ -70,7 +72,7 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
         fail UnsupportedFormatError{"unsupported RLA channel layout or field-rendered image"}
     }
 
-    let colorBits = read16(header + 658)
+    let colorBits  = read16(header + 658)
     let colorDepth = try sampleDepth(read16(header + 18), colorBits ? colorBits : 8)
     var matteDepth: u8
     if matte
@@ -78,9 +80,9 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
         matteDepth = try sampleDepth(read16(header + 660), read16(header + 662))
     }
 
-    let depth = Math.max(colorDepth, matteDepth)
+    let depth       = Math.max(colorDepth, matteDepth)
     let sampleBytes = depth == 32 ? 4_u64 : (depth > 8 ? 2_u64 : 1_u64)
-    let channels = colors + matte
+    let channels    = colors + matte
     const Formats: [4][3] PixelFormat = [
         [.Gray8, .Gray16, .GrayF32], [.GrayAlpha8, .GrayAlpha16, .GrayAlphaF32],
         [.RGB8, .RGB16, .RGBF32], [.RGBA8, .RGBA16, .RGBAF32]]
@@ -92,28 +94,31 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
     }
 
     let tableEnd = HeaderSize + cast(u64, height) * 4
-    let next = cast(u64, read32(header + 736))
-    let end = next ? next : bytes.count
+    let next     = cast(u64, read32(header + 736))
+    let end      = next ? next : bytes.count
     if end > bytes.count or end <= tableEnd or (next and bytes.count - next < HeaderSize)
     {
         fail InvalidFormatError{"RLA scanline table or next image offset is invalid"}
     }
+
     var depths: [4] u8
     for channel in colors
     {
         depths[channel] = colorDepth
     }
+
     if matte
     {
         depths[colors] = matteDepth
     }
+
     return {width, height, channels, cast(u64, width), format, depths, sampleBytes, tableEnd, end}
 }
 
 func readRuns(record: const [..] u8, cursor: *u64, target: [*] u8, width: u64) fail
 {
     let input = record.buffer
-    var at = cursor[]
+    var at    = cursor[]
     var out: u64
     while out < width
     {
@@ -121,11 +126,12 @@ func readRuns(record: const [..] u8, cursor: *u64, target: [*] u8, width: u64) f
         {
             fail InvalidFormatError{"RLA scanline has an incomplete bit plane"}
         }
+
         let code = cast(u64, input[at])
         at += 1
         let literal = code >= 128
-        let length = literal ? 256 - code : code + 1
-        let needed = literal ? length : 1
+        let length  = literal ? 256 - code : code + 1
+        let needed  = literal ? length : 1
         if length > width - out or needed > record.count - at
         {
             fail InvalidFormatError{"RLA run exceeds its scanline or record"}
@@ -140,9 +146,11 @@ func readRuns(record: const [..] u8, cursor: *u64, target: [*] u8, width: u64) f
         {
             Memory.set(target + out, source[0], length)
         }
-        at += needed
+
+        at  += needed
         out += length
     }
+
     cursor[] = at
 }
 
@@ -152,12 +160,14 @@ func readChannel(bytes: const [..] u8, cursor: *u64, target: [*] u8, width: u64,
     {
         fail InvalidFormatError{"RLA scanline lacks a channel record length"}
     }
+
     let count = cast(u64, read16(bytes.buffer + cursor[]))
     cursor[] += 2
     if count > bytes.count - cursor[]
     {
         fail InvalidFormatError{"RLA channel record is truncated"}
     }
+
     let record = bytes[cursor[] until cursor[] + count]
     cursor[] += count
     if depth == 32
@@ -166,6 +176,7 @@ func readChannel(bytes: const [..] u8, cursor: *u64, target: [*] u8, width: u64,
         {
             fail InvalidFormatError{"RLA float channel size does not match the scanline width"}
         }
+
         // IMGLIB and OpenImageIO write the floating values in native little-endian order.
         Memory.copy(target, record.buffer, record.count)
         return
@@ -177,6 +188,7 @@ func readChannel(bytes: const [..] u8, cursor: *u64, target: [*] u8, width: u64,
     {
         try readRuns(record, &at, target + width, width)
     }
+
     if at != record.count
     {
         fail InvalidFormatError{"RLA channel contains bytes after its bit planes"}
@@ -193,6 +205,7 @@ func normalizeBytes(plane: [*] u8, width: u64, depth: u8) fail
         {
             fail InvalidFormatError{"RLA sample exceeds its declared precision"}
         }
+
         plane[x] = cast(u8, (v * 255 + max / 2) / max)
     }
 }
@@ -201,14 +214,14 @@ func(Depth: u32) normalizeWords(high, low: const [*] u8, destination: [*] u16, w
 {
     using Math.Simd
     const Max = (1_u32 << Depth) - 1
-    var x: u64
+    var x:        u64
     var observed: U16x8
     while width - x >= 16
     {
-        let msb = load(high + x)
-        let lsb = load(low + x)
+        let msb   = load(high + x)
+        let lsb   = load(low + x)
         let first = cast #bit(U16x8, interleaveLow(lsb, msb))
-        let last = cast #bit(U16x8, interleaveHigh(lsb, msb))
+        let last  = cast #bit(U16x8, interleaveHigh(lsb, msb))
         #static if Depth == 16
         {
             store(destination + x, first)
@@ -220,6 +233,7 @@ func(Depth: u32) normalizeWords(high, low: const [*] u8, destination: [*] u16, w
             store(destination + x, Dpx.normalizeWords!{Depth}(first))
             store(destination + x + 8, Dpx.normalizeWords!{Depth}(last))
         }
+
         x += 16
     }
 
@@ -238,6 +252,7 @@ func(Depth: u32) normalizeWords(high, low: const [*] u8, destination: [*] u16, w
         {
             fail InvalidFormatError{"RLA sample exceeds its declared precision"}
         }
+
         destination[i] = cast(u16, (code * 65535 + Max / 2) / Max)
     }
 }
@@ -247,9 +262,15 @@ func wordsFromPlanes(raw: const [*] u8, target: [*] u16, width: u64, depth: u8) 
     let low = raw + width
     switch depth
     {
-    case 10: try normalizeWords!{10}(raw, low, target, width)
-    case 12: try normalizeWords!{12}(raw, low, target, width)
-    case 16: try normalizeWords!{16}(raw, low, target, width)
+    case 10:
+        try normalizeWords!{10}(raw, low, target, width)
+
+    case 12:
+        try normalizeWords!{12}(raw, low, target, width)
+
+    case 16:
+        try normalizeWords!{16}(raw, low, target, width)
+
     default:
         let max = (1_u32 << depth) - 1
         for i in width
@@ -259,6 +280,7 @@ func wordsFromPlanes(raw: const [*] u8, target: [*] u16, width: u64, depth: u8) 
             {
                 fail InvalidFormatError{"RLA sample exceeds its declared precision"}
             }
+
             target[i] = cast(u16, (code * 65535 + max / 2) / max)
         }
     }
@@ -266,9 +288,9 @@ func wordsFromPlanes(raw: const [*] u8, target: [*] u16, width: u64, depth: u8) 
 
 func floatsFromPlanes(raw: const [*] u8, target: [*] f32, width: u64, depth: u8) fail
 {
-    let max = (1_u32 << depth) - 1
+    let max   = (1_u32 << depth) - 1
     let scale = 1.0_f32 / cast(f32, max)
-    let low = raw + width
+    let low   = raw + width
     for i in width
     {
         let code = depth <= 8 ? cast(u32, raw[i]) : (cast(u32, raw[i]) << 8 | low[i])
@@ -276,6 +298,7 @@ func floatsFromPlanes(raw: const [*] u8, target: [*] f32, width: u64, depth: u8)
         {
             fail InvalidFormatError{"RLA sample exceeds its declared precision"}
         }
+
         target[i] = cast(f32, code) * scale
     }
 }
@@ -298,8 +321,8 @@ func(Bytes: u64, Channels: u64) packPlanes(planes: const [*] u8, out: [*] u8, wi
         var x: u64
         while step - x >= 16
         {
-            let a = load(first + x)
-            let b = load(second + x)
+            let a   = load(first + x)
+            let b   = load(second + x)
             let dst = out + x * Channels
             #static if Channels == 3
             {
@@ -342,6 +365,7 @@ func(Bytes: u64, Channels: u64) packPlanes(planes: const [*] u8, out: [*] u8, wi
                     store(dst + 16, cast #bit(U8x16, hi))
                 }
             }
+
             x += 16
         }
 
@@ -351,6 +375,7 @@ func(Bytes: u64, Channels: u64) packPlanes(planes: const [*] u8, out: [*] u8, wi
             {
                 Memory.copy(out + x * Channels + channel * Bytes, planes + channel * step + x, Bytes)
             }
+
             x += Bytes
         }
     }
@@ -369,14 +394,15 @@ func(Bytes: u64) writeRow(planes: const [*] u8, row: [*] u8, width, channels: u6
 
 func readPixels(bytes: const [..] u8, image: *Image, layout: const *Layout) fail
 {
-    let width = layout.pixels
-    let rowStride = cast(u64, image.rowStride)
+    let width       = layout.pixels
+    let rowStride   = cast(u64, image.rowStride)
     let planeStride = width * layout.sampleBytes
     var planes: Array!{u8}
     if layout.channels > 1
     {
         planes.resize(planeStride * layout.channels)
     }
+
     var raw: Array!{u8}
     if layout.sampleBytes > 1
     {
@@ -391,10 +417,11 @@ func readPixels(bytes: const [..] u8, image: *Image, layout: const *Layout) fail
         {
             fail InvalidFormatError{"RLA scanline offset is out of bounds"}
         }
+
         let row = image.pixels.storage() + y * rowStride
         for channel in layout.channels
         {
-            let depth = layout.depths[channel]
+            let depth  = layout.depths[channel]
             let target = layout.channels == 1 ? row : planes.storage() + channel * planeStride
             if layout.sampleBytes == 1 or depth == 32
             {

@@ -1804,11 +1804,11 @@ SWC_TEST_END()
 // A vector read from the beginning of a slot can observe later scalar stores.
 SWC_TEST_BEGIN(InstCombine_BuildScalarPreservesStoresReadByWideVector)
 {
-    const MicroReg      stack = CallConv::get(CallConvKind::Swag).stackPointer;
-    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
-    constexpr MicroReg low   = MicroReg::virtualIntReg(2);
-    constexpr MicroReg high  = MicroReg::virtualIntReg(3);
-    constexpr MicroReg word  = MicroReg::virtualIntReg(4);
+    const MicroReg     stack  = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg low    = MicroReg::virtualIntReg(2);
+    constexpr MicroReg high   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg word   = MicroReg::virtualIntReg(4);
     constexpr MicroReg packed = MicroReg::virtualFloatReg(1);
     for (const MicroOpBits width : {MicroOpBits::B128, MicroOpBits::B256})
     {

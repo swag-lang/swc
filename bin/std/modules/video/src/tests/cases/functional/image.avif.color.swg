@@ -76,10 +76,11 @@ using Swag, Core, Core.Errors, Pixel
     for index in input.pixels.count
     {
         let source = cast(s32, input.pixels[index])
-        let a = source - first.pixels[index]
-        let b = source - second.pixels[index]
+        let a      = source - first.pixels[index]
+        let b      = source - second.pixels[index]
         originalError += cast(u64, a * a)
         compactError  += cast(u64, b * b)
     }
+
     Swag.require(compactError <= originalError)
 }

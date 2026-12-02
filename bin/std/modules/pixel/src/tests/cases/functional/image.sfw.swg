@@ -9,16 +9,16 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
     result.add(cast(const [..] u8, "SFW94A"))
     result.add([0x42_u8, 0xFF, 0xC8, 0x00, 0xFF, 0x42, 0x12])
     const EmbeddedHeader: [20] u8 = [0xFF, 0xC8, 0xFF, 0xD0, 0, 16,
-                                    'S', 'F', 'W', '9', '4', 0, 0, 0, 0, 1, 0, 1, 0, 0]
+                                     'S', 'F', 'W', '9', '4', 0, 0, 0, 0, 1, 0, 1, 0, 0]
     result.add(EmbeddedHeader)
 
     var offset = 2_u64
     while offset < jpeg.count
     {
         Swag.require(jpeg[offset] == 0xFF)
-        let marker = jpeg[offset + 1]
-        let length = (cast(u64, jpeg[offset + 2]) << 8) | jpeg[offset + 3]
-        let end = offset + length + 2
+        let marker      = jpeg[offset + 1]
+        let length      = (cast(u64, jpeg[offset + 2]) << 8) | jpeg[offset + 3]
+        let end         = offset + length + 2
         let writeOffset = result.count
         if marker != 0xE0 and (marker != 0xC4 or not omitHuffman)
         {
@@ -27,10 +27,15 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
 
         switch marker
         {
-        case 0xE0: break
+        case 0xE0:
+            break
 
-        case 0xDB: result[writeOffset + 1] = 0xCB
-        case 0xC0: result[writeOffset + 1] = 0xA0
+        case 0xDB:
+            result[writeOffset + 1] = 0xCB
+
+        case 0xC0:
+            result[writeOffset + 1] = 0xA0
+
         case 0xC4:
             if not omitHuffman
             {
@@ -44,7 +49,8 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
             result.add([0xFF_u8, 0xC9])
             return #move result
 
-        default: Swag.require(false)
+        default:
+            Swag.require(false)
         }
 
         offset = end
@@ -62,12 +68,13 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
         source.pixels[i] = cast(u8, ((i * 37 + i / 51 * 19) & 255))
     }
 
-    let jpeg = expect source.encodeToBytes("image.jpg")
+    let jpeg     = expect source.encodeToBytes("image.jpg")
     var expected = expect Image.decode("encoded.jpg", jpeg.toSlice())
     expected.flip()
     for omitHuffman in [false, true]
     {
         var sfw = buildSfw(jpeg.toSlice(), omitHuffman)
+
         // SFW can carry thumbnails or metadata after the primary JPEG.
         sfw.add([0xFF_u8, 0xC8, 0xFF, 0xD0, 0, 0, 0xFF, 0xC9])
         let actual = expect Image.decode("image.SFW", sfw.toSlice())
@@ -90,8 +97,8 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
 #test
 {
     let source = Image.create(8, 8, .RGB8)
-    let jpeg = expect source.encodeToBytes("image.jpg")
-    var sfw = buildSfw(jpeg.toSlice(), true)
+    let jpeg   = expect source.encodeToBytes("image.jpg")
+    var sfw    = buildSfw(jpeg.toSlice(), true)
     var error: Swag.Error
 
     discard catch Image.decode("limited.sfw", sfw.toSlice(), {maxPixels: 63}) as error
@@ -117,18 +124,19 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
         source.pixels[i] = cast(u8, ((i * 13 + i / 27 * 37) & 255))
     }
 
-    let jpeg = expect source.encodeToBytes("image.jpg")
+    let jpeg      = expect source.encodeToBytes("image.jpg")
     let unindexed = buildSfw(jpeg.toSlice(), true)
-    let expected = expect Image.decode("compatibility.sfw", unindexed.toSlice())
-    let embedded = unindexed.toSlice()[13 to]
+    let expected  = expect Image.decode("compatibility.sfw", unindexed.toSlice())
+    let embedded  = unindexed.toSlice()[13 to]
     const Header: [12] u8 = ['S', 'F', 'W', '9', '4', 'A', 4, 0, 1, 0, 2, 0]
     let imageBlock: [3] u32 = [Math.nativeToLittleEndian(0x07D0_u32),
-                              Math.nativeToLittleEndian(32_u32),
-                              Math.nativeToLittleEndian(cast(u32, embedded.count + 32))]
+                               Math.nativeToLittleEndian(32_u32),
+                               Math.nativeToLittleEndian(cast(u32, embedded.count + 32))]
     var edge: [16] u8
-    var sfw: Array!{u8}
+    var sfw:  Array!{u8}
     sfw.add(Header)
     sfw.add(Swag.makeSlice(cast(const [*] u8, imageBlock.buffer), #sizeof(#typeof(imageBlock))))
+
     // Unrelated data that looks like a JPEG does not override the indexed primary image.
     sfw.add([0xFF_u8, 0xC8, 0xFF, 0xD0, 0, 1, 0, 0])
     sfw.add(edge)

@@ -10,14 +10,14 @@ public const AesGcmNonceSize = 12
 // AES-GCM authentication tag size in bytes.
 public const AesGcmTagSize = 16
 
-private const AesGcmParallelThreshold  = 64 * 1024
-private const AesGcmWideGhashThreshold = 3 * 1024
-private const AesGcmWideGhashBytes     = 256
-private const AesGcmWideSealThreshold  = 8 * 1024
+private const AesGcmParallelThreshold       = 64 * 1024
+private const AesGcmWideGhashThreshold      = 3 * 1024
+private const AesGcmWideGhashBytes          = 256
+private const AesGcmWideSealThreshold       = 8 * 1024
 private const AesGcmWideGhashGroupThreshold = #safety(Swag.SafetyWhat.ValueBorrow) ? 16 * 1024 : 8 * 1024
-private const AesGcmTileBytes      = 256 * 1024
-private const AesGcmSealTileThreshold  = 4 * 1024 * 1024
-private const AesGcmOpenParallelThreshold = 16 * 1024 * 1024
+private const AesGcmTileBytes               = 256 * 1024
+private const AesGcmSealTileThreshold       = 4 * 1024 * 1024
+private const AesGcmOpenParallelThreshold   = 16 * 1024 * 1024
 
 #[Swag.Inline]
 private func aesGcmReverseBytes(value: U8x16)->U8x16
@@ -331,7 +331,7 @@ private func aesGcmGhashGroupedWideBlocks(accumulator, key: U64x2, source: const
     const Reverse      = cast(U8x16, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
     const Zero         = cast(U64x2, [0_u64, 0])
     const GroupedBytes = AesGcmWideGhashBytes * 2
-    var factors: [64] u64
+    var factors:       [64] u64
     var first, second: [4] u64
 
     // Each input block is weighted by its distance from the end of the group.
@@ -775,7 +775,7 @@ private func aesGcmMergeTiles(state: const *[16] u8, powers: const *[4] u64, par
 private func aesGcmGhashTile(powers: const *[4] u64, source: const [*] u8)->[2] u64
 {
     const Zero = cast(U64x2, [0_u64, 0])
-    let hash   = aesGcmGhashGroupedWideBlocks(Zero, load(&powers[][0]), source, AesGcmTileBytes)
+    let hash = aesGcmGhashGroupedWideBlocks(Zero, load(&powers[][0]), source, AesGcmTileBytes)
     return [hash[0], hash[1]]
 }
 
@@ -784,11 +784,11 @@ private func aesGcmCryptAndHashTiles(aes: *Aes, prefix: U64x2, source: const [..
 {
     const MaxTiles   = 64
     const TileBlocks = AesGcmTileBytes / AesBlockSize
-    var powers       = aesGcmPrepareTilePowers(hashKey)
+    var powers = aesGcmPrepareTilePowers(hashKey)
 
-    let tileCount       = source.count / AesGcmTileBytes
-    let fullTileBytes   = tileCount * AesGcmTileBytes
-    var firstTile      = 0_u64
+    let tileCount     = source.count / AesGcmTileBytes
+    let fullTileBytes = tileCount * AesGcmTileBytes
+    var firstTile     = 0_u64
     var partials: [MaxTiles * 2] u64
     while firstTile < tileCount
     {
@@ -834,8 +834,8 @@ private func aesGcmCryptAndHashTiles(aes: *Aes, prefix: U64x2, source: const [..
 #[Swag.NoInline]
 private func aesGcmGhashTiles(state: *[16] u8, hashKey: [16] u8, data: const [..] u8)
 {
-    const MaxTiles   = 64
-    var powers       = aesGcmPrepareTilePowers(hashKey)
+    const MaxTiles = 64
+    var powers = aesGcmPrepareTilePowers(hashKey)
 
     let tileCount = data.count / AesGcmTileBytes
     var firstTile = 0_u64
@@ -845,7 +845,7 @@ private func aesGcmGhashTiles(state: *[16] u8, hashKey: [16] u8, data: const [..
         let batchTiles = Math.min(tileCount - firstTile, MaxTiles)
         parallel for |&data, firstTile, &partials, &powers| index in batchTiles
         {
-            let start = (firstTile + index) * AesGcmTileBytes
+            let start   = (firstTile + index) * AesGcmTileBytes
             var partial = aesGcmGhashTile(&powers, data.buffer + start)
             partials[index * 2]     = partial[0]
             partials[index * 2 + 1] = partial[1]
@@ -878,7 +878,8 @@ private func aesGcmGhashOpenRecord(state: *[16] u8, hashKey: [16] u8, data: cons
     if data.count >= AesGcmOpenParallelThreshold and
        Swag.hasCpuFeature(.CarrylessMultiply) and
        Swag.hasCpuFeature(.CarrylessMultiply512) and
-       not Swag.jit() and Swag.workerCount() >= 4
+       not Swag.jit() and
+       Swag.workerCount() >= 4
     {
         let tiledBytes = data.count & ~cast(u64, AesGcmTileBytes - 1)
         aesGcmGhashTiles(state, hashKey, data[until tiledBytes])
@@ -909,7 +910,7 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
         fail Errors.BadParameterError{"AES-GCM payload exceeds the counter limit"}
     }
 
-    var aes = try Aes.create(key)
+    var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
     defer Crypto.secureClear(Swag.makeSlice(&auth, 1))
@@ -919,16 +920,17 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
        aes.usesHardwareRounds() and
        Swag.hasCpuFeature(.CarrylessMultiply) and
        Swag.hasCpuFeature(.CarrylessMultiply512) and
-       not Swag.jit() and Swag.workerCount() > 1
+       not Swag.jit() and
+       Swag.workerCount() > 1
     {
         aesGcmCryptAndHashTiles(&aes, prefix, plaintext, ciphertext, auth.hashKey, &auth.hash)
         aesGcmFinishTag(&auth.tagMask, associatedData.count, ciphertext.count, auth.hashKey, &auth.hash)
     }
     else if plaintext.count >= 128 and
-       aes.usesHardwareRounds() and
-       Swag.hasCpuFeature(.CarrylessMultiply) and
-       (plaintext.count < AesGcmParallelThreshold or Swag.workerCount() <= 1) and
-       (plaintext.count < AesGcmWideSealThreshold or not Swag.hasCpuFeature(.CarrylessMultiply512))
+            aes.usesHardwareRounds() and
+            Swag.hasCpuFeature(.CarrylessMultiply) and
+            (plaintext.count < AesGcmParallelThreshold or Swag.workerCount() <= 1) and
+            (plaintext.count < AesGcmWideSealThreshold or not Swag.hasCpuFeature(.CarrylessMultiply512))
     {
         aesGcmCryptAndHashHardware(&aes, prefix, plaintext, ciphertext, auth.hashKey, &auth.hash)
         aesGcmFinishTag(&auth.tagMask, associatedData.count, ciphertext.count, auth.hashKey, &auth.hash)
@@ -961,7 +963,7 @@ func aesGcmDecrypt(key, nonce, associatedData, ciphertext: const [..] u8, tag: c
         fail Errors.BadParameterError{"AES-GCM payload exceeds the counter limit"}
     }
 
-    var aes = try Aes.create(key)
+    var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
     defer Crypto.secureClear(Swag.makeSlice(&auth, 1))

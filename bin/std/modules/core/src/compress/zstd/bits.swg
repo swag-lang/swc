@@ -128,9 +128,10 @@ impl ReverseBits
         }
 
         let position = .remaining - width
+
         // Earlier positions have eight source bytes available. The final word is cached.
-        let word     = position < .start ? readLe64((unwrap .source) + (position >> 3)) >> (position & 7) :
-                       .word >> (position - .start)
+        let word = position < .start ? readLe64((unwrap .source) + (position >> 3)) >> (position & 7) :
+                   .word >> (position - .start)
         .remaining = position
         return word & ((1_u64 << width) - 1)
     }

@@ -10,11 +10,11 @@ public struct PentaxSensor
 {
     public
     {
-        width, height: s32        // Stored sensor dimensions.
-        bits:          u32        // Nominal precision from the raw IFD.
-        orientation:   u32        // EXIF orientation. Samples retain their stored orientation.
-        cfa:           [4] u8     // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
-        samples:       Array!{u16} // Native-endian unsigned values, top row first.
+        width, height: s32             // Stored sensor dimensions.
+        bits:          u32             // Nominal precision from the raw IFD.
+        orientation:   u32             // EXIF orientation. Samples retain their stored orientation.
+        cfa:           [4] u8          // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
+        samples:       Array!{u16}     // Native-endian unsigned values, top row first.
     }
 }
 
@@ -27,6 +27,7 @@ public func loadPentaxSensor(fileName: string, options: DecodeOptions = {})->Pen
     {
         fail UnsupportedFormatError{"no matching Pentax sensor decoder"}
     }
+
     var file = try File.MappedFile.open(fileName)
     let size = try file.size()
     try checkInputSize(size, options)
@@ -41,9 +42,9 @@ internal struct PentaxDecodeCancelledError
 
 internal struct PentaxSensorLayout
 {
-    data, codebook: ByteRange
+    data, codebook:   ByteRange
     width, height, bits, orientation: u32
-    cfa:            [4] u8
+    cfa: [4] u8
     noteLittleEndian: bool
 }
 
@@ -64,6 +65,7 @@ internal func readPentaxSensorNote(reader: *Reader, root: const *Directory)->Rea
             entry = directory.makerNote
         }
     }
+
     if not entry or reader.read16(entry + 2) != 7
     {
         fail UnsupportedFormatError{"Pentax PEF needs an AOC maker note"}
@@ -75,11 +77,13 @@ internal func readPentaxSensorNote(reader: *Reader, root: const *Directory)->Rea
     {
         fail InvalidFormatError{"Pentax PEF maker note header is truncated"}
     }
+
     let signature = reader.bytes.buffer + field.offset
     if Memory.compare(signature, Signature.buffer, Signature.count)
     {
         fail UnsupportedFormatError{"Pentax PEF maker note has an unsupported signature"}
     }
+
     let little = signature[4] == 'I' and signature[5] == 'I'
     if not little and (signature[4] != 'M' or signature[5] != 'M')
     {
@@ -93,11 +97,14 @@ internal func readPentaxSensorNote(reader: *Reader, root: const *Directory)->Rea
 
 internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->PentaxSensorLayout fail
 {
-    if not try isPentaxPef(reader, root) or try reader.scalar(root.photometric) != 32803 or
-       try reader.scalar(root.subfileType) or try reader.scalar(root.compression) != 65535
+    if not try isPentaxPef(reader, root) or
+       try reader.scalar(root.photometric) != 32803 or
+       try reader.scalar(root.subfileType) or
+       try reader.scalar(root.compression) != 65535
     {
         fail UnsupportedFormatError{"Pentax PEF needs a single-shot Huffman Bayer sensor"}
     }
+
     let fields = try DngSensorIfd.open(reader, reader.read32(4))
     let width  = try fields.integer(256)
     let height = try fields.integer(257)
@@ -107,23 +114,29 @@ internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->Pent
     {
         fail InvalidFormatError{"Pentax PEF sensor dimensions are out of range"}
     }
-    if (bits != 12 and bits != 14) or try fields.integer(277, 1) != 1 or
-       try fields.integer(284, 1) != 1 or try fields.integer(317, 1) != 1 or try fields.integer(339, 1) != 1
+
+    if (bits != 12 and bits != 14) or
+       try fields.integer(277, 1) != 1 or
+       try fields.integer(284, 1) != 1 or
+       try fields.integer(317, 1) != 1 or
+       try fields.integer(339, 1) != 1
     {
         fail UnsupportedFormatError{"Pentax PEF needs unsigned 12- or 14-bit Bayer samples"}
     }
-    let offset = try fields.integer(273)
-    let length = try fields.integer(279)
+
+    let offset  = try fields.integer(273)
+    let length  = try fields.integer(279)
     let minimum = (cast(u64, width) * height + 7) / 8
     if rows < height or offset < reader.headerBytes or length < minimum
     {
         fail InvalidFormatError{"Pentax PEF needs a valid full-height sensor strip"}
     }
+
     discard try reader.checkedRange(offset, length)
 
-    let note = try readPentaxSensorNote(reader, root)
+    let note     = try readPentaxSensorNote(reader, root)
     let settings = try DngSensorIfd.open(&note, note.headerBytes + 6)
-    let table = try settings.field(0x0220)
+    let table    = try settings.field(0x0220)
     if table.kind != 7 or table.count < 14
     {
         fail InvalidFormatError{"Pentax PEF maker note has no complete Huffman codebook"}
@@ -139,10 +152,11 @@ internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->Pent
         switch try readTiffRawText(reader, root.model)
         {
         case "PENTAX K10D": cfa = [0_u8, 1, 1, 2]
-        case "PENTAX K-5": cfa = [2_u8, 1, 1, 0]
+        case "PENTAX K-5":  cfa = [2_u8, 1, 1, 0]
         default: fail UnsupportedFormatError{"Pentax PEF has no verified Bayer phase order"}
         }
     }
+
     let orientation = try reader.orientationOf(root[])
     return {data: {offset, length}, codebook: {table.data, table.count}, width, height, bits,
             orientation: orientation ? orientation : 1, cfa, noteLittleEndian: note.littleEndian}
@@ -153,15 +167,19 @@ internal func unpackPentaxSensor(bytes: const [..] u8, layout: const *PentaxSens
     let data = layout.data
     let book = layout.codebook
     try unpackPentaxHuffman(bytes[data.offset until data.offset + data.length],
-                           bytes[book.offset until book.offset + book.length], layout.noteLittleEndian,
-                           layout.width, layout.height, layout.bits, target)
+                            bytes[book.offset until book.offset + book.length],
+                            layout.noteLittleEndian,
+                            layout.width,
+                            layout.height,
+                            layout.bits,
+                            target)
 }
 
 internal func decodePentaxSensor(bytes: const [..] u8, options: DecodeOptions)->PentaxSensor fail
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
-    let root = try reader.readExifRoot()
+    let root   = try reader.readExifRoot()
     let layout = try inspectPentaxSensor(&reader, &root)
     let width  = cast(s32, layout.width)
     let height = cast(s32, layout.height)
@@ -174,5 +192,6 @@ internal func decodePentaxSensor(bytes: const [..] u8, options: DecodeOptions)->
         try unpackPentaxSensor(bytes, &layout, result.samples.storage())
         result.samples.count = count
     }
+
     return #move result
 }

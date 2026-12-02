@@ -74,7 +74,7 @@ internal
 
     struct(RootBits: u32, Entry = u16) HuffmanTable
     {
-        fast:        [1 << RootBits] Entry    // Direct lookup for short codes. Zero denotes an empty slot.
+        fast:        [1 << RootBits] Entry     // Direct lookup for short codes. Zero denotes an empty slot.
         firstCode:   [16] u16      // First canonical code of each code length.
         maxCode:     [17] s64      // Exclusive upper bound of the codes of each length, left-aligned to 16 bits.
         firstSymbol: [16] u16      // Slot in 'size' and 'value' of the first code of each length.
@@ -131,7 +131,7 @@ internal
                     continue
                 }
 
-                let c     = nextCode[v] - .firstCode[v] + .firstSymbol[v]
+                let c = nextCode[v] - .firstCode[v] + .firstSymbol[v]
                 .size[c]  = v
                 .value[c] = cast(u16, ci)
                 if v <= RootBits
@@ -195,8 +195,8 @@ public struct Inflate
     private windowSize: u32
 
     // Maximum number of bytes that this call may append to the destination.
-    private outputLimit: u64
-    private outputStart: u64
+    private outputLimit:  u64
+    private outputStart:  u64
     private computeAdler: bool
 
     // Input cursor and running checksum. The container formats built on top of Inflate read
@@ -558,8 +558,8 @@ impl Inflate
                 }
 
                 distance = (entry & 0xFFFF) + ((cb >> codeBits) & (entry >> 32))
-                cb >>= totalBits
-                nb -= #wrap totalBits
+                cb       >>= totalBits
+                nb       -= #wrap totalBits
             }
             else
             {
@@ -601,7 +601,7 @@ impl Inflate
                     fail InvalidFormatError{"bad distance"}
                 }
 
-                distance   = cast(u64, DistBase[dvalue])
+                distance = cast(u64, DistBase[dvalue])
                 let dextra = cast(u32, DistExtra[dvalue])
                 if dextra
                 {

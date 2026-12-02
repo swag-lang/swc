@@ -151,7 +151,7 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
 #test
 {
     const Source = "/0//UQAsAAAAAAAJAAAABwAAAAEAAAABAAAACQAAAAcAAAAAAAAAAAACBwEBBwIB/1IADAAAAAEAAQQEAAH/XAAHQEBISFD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjP/kAAKAAAAAABCAAH/k8+0NAdI5g1N/YqR/luACyfH1A4HMhsqCwe/wHwhwfOEAAlmfwen4dfAfCFB84MACU4HmN//2Q=="
-    const ImageProperties = "/Type /XObject /Subtype /Image /Width 8 /Height 6 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 6 0 R] /Filter /JPXDecode"
+    const ImageProperties    = "/Type /XObject /Subtype /Image /Width 8 /Height 6 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 6 0 R] /Filter /JPXDecode"
     const FunctionProperties = "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]"
     let encoded = expect Base64.decode(Source)
     for valid in [true, false]
@@ -177,7 +177,10 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
             {
                 let sx = Math.max(1, (x + 1) / 2) - 1
                 let c  = image.pixelColor(x, y)
-                Swag.require(c.r == 16 + 7 * x + 19 * y and c.g == 57 + 7 * sx + 19 * y and c.b == 0 and c.a == 255)
+                Swag.require(c.r == 16 + 7 * x + 19 * y and
+                             c.g == 57 + 7 * sx + 19 * y and
+                             c.b == 0 and
+                             c.a == 255)
             }
         }
 

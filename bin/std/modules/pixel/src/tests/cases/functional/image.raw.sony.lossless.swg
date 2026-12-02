@@ -20,17 +20,16 @@ func sonyLosslessField(writer: *ByteStream, tag, kind: u16, count, value: u32)
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xFF, 0xDA,
         0x00, 0x0E, 0x04, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x01,
         0x00, 0x00, 0x42, 0x54, 0xB6, 0x0D, 0xA2, 0x39, 0x8A, 0x47, 0xB9, 0xAC,
-        0xFF, 0xD9, 0xFF, 0xFF, 0xFF
-    ]
+        0xFF, 0xD9, 0xFF, 0xFF, 0xFF]
     const Samples: [16] u16 = [8200, 8201, 8212, 8189, 8202, 8203, 8215, 8190, 8192, 8192, 8207, 8206, 8192, 8192, 8205, 8204]
-    const RootOffset = 8_u32
-    const MakeOffset = RootOffset + 2 + 21 * 12 + 4
-    const ModelOffset = MakeOffset + 6
-    const BlackOffset = ModelOffset + 6
-    const BalanceOffset = BlackOffset + 8
-    const OriginOffset = BalanceOffset + 8
-    const SizeOffset = OriginOffset + 8
-    const TileOffset = SizeOffset + 8
+    const RootOffset        = 8_u32
+    const MakeOffset        = RootOffset + 2 + 21 * 12 + 4
+    const ModelOffset       = MakeOffset + 6
+    const BlackOffset       = ModelOffset + 6
+    const BalanceOffset     = BlackOffset + 8
+    const OriginOffset      = BalanceOffset + 8
+    const SizeOffset        = OriginOffset + 8
+    const TileOffset        = SizeOffset + 8
     var fixture: Array!{u8}
     var writer = ByteStream.openWrite(&fixture)
     writer.writeBytes(cast(const [..] u8, "II"))
@@ -65,10 +64,12 @@ func sonyLosslessField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     {
         writer.writeLittleEndian(value)
     }
+
     for value in [0_u32, 0, 4, 4]
     {
         writer.writeLittleEndian(value)
     }
+
     writer.writeBytes(Tile)
 
     let sensor = expect Raw.decodeSonySensor(fixture.toSlice(), {})

@@ -48,8 +48,8 @@ private func checkWidePdfImage(image: Image, hasMask: bool)
 #test
 {
     let values: [10] u16 = [0x0000, 0x3C00, 0x3000, 0xB800, 0x3800, 0x3400, 0x3E00, 0x3A00, 0x0000, 0x3900]
-    var image  = Image.create(5, 2, .GrayF16)
-    let words  = cast([*] u16, image.pixels.storage())
+    var image = Image.create(5, 2, .GrayF16)
+    let words = cast([*] u16, image.pixels.storage())
     for i in values.count
     {
         words[i] = values[i]

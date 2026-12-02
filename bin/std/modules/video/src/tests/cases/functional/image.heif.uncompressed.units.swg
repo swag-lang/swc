@@ -8,10 +8,12 @@ using Swag, Core, Core.Errors, Pixel
     Heif.registerImageDecoder()
     for name in ["edited-unci-deflate-tiles.heif", "edited-unci-deflate-legacy-tiles.heif", "edited-unci-zlib-rows.heif"]
     {
-        let path = videoFixturePath(name)
-        let rows = name == "edited-unci-zlib-rows.heif"
+        let path  = videoFixturePath(name)
+        let rows  = name == "edited-unci-zlib-rows.heif"
         let image = expect Image.load(path)
-        Swag.require(image.width == (rows ? 9 : 34) and image.height == (rows ? 7 : 10) and image.pixelFormat == .RGB8)
+        Swag.require(image.width == (rows ? 9 : 34) and
+                     image.height == (rows ? 7 : 10) and
+                     image.pixelFormat == .RGB8)
         for y in image.height
         {
             for x in image.width
@@ -24,7 +26,7 @@ using Swag, Core, Core.Errors, Pixel
         }
     }
 
-    let path = videoFixturePath("edited-unci-deflate-legacy-tiles.heif")
+    let path  = videoFixturePath("edited-unci-deflate-legacy-tiles.heif")
     var bytes = expect File.readAllBytes(path)
     let index = Slice.findSubslice(bytes.toSlice(), "icbr")
     Swag.require(index != U64.Max)

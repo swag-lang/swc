@@ -29,8 +29,8 @@ func combineAcrossCall(values: const *[8] u32, bias: u32, output: *[8] u32)
 {
     const Scale = [2_u32, 3, 5, 7, 11, 13, 17, 19]
     const Mask  = [3_u32, 6, 9, 12, 15, 18, 21, 24]
-    let values  = [42_u32, 9, 68, 11, 301, 14, 89, 2056]
-    let bias    = 157_u32
+    let values = [42_u32, 9, 68, 11, 301, 14, 89, 2056]
+    let bias   = 157_u32
     var output: [8] u32
     combineAcrossCall(&values, bias, &output)
     for index in values.count

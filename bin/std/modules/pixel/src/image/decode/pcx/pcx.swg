@@ -7,7 +7,7 @@
 
 using Core, Core.Errors, Core.Math
 
-private const HeaderSize = 128_u64
+private const HeaderSize  = 128_u64
 private const PaletteSize = 256_u64 * 3
 
 internal struct Decoder {}
@@ -97,20 +97,22 @@ private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fai
         {
             if input.count - read >= 7 and output.count - write >= 8
             {
-                let word = cast(const [*] u64, source + read - 1)[0]
+                let word  = cast(const [*] u64, source + read - 1)[0]
                 let bytes = Math.littleEndianToNative(word)
+
                 // A marker has both high bits set. The first byte is already known to be literal.
-                let markers = bytes & (bytes << 1) & 0x8080_8080_8080_8080_u64
+                let markers  = bytes & (bytes << 1) & 0x8080_8080_8080_8080_u64
                 let literals = Math.trailingZeros(markers) >> 3
                 cast([*] u64, target + write)[0] = word
-                read += literals - 1
+                read  += literals - 1
                 write += literals
             }
             else
             {
                 target[write] = token
-                write += 1
+                write         += 1
             }
+
             continue
         }
 
@@ -130,6 +132,7 @@ private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fai
         {
             Memory.set(target + write, source[read], count)
         }
+
         read  += 1
         write += count
     }
@@ -235,7 +238,7 @@ internal impl IImageDecoder for Decoder
             if end >= HeaderSize + PaletteSize + 1 and buffer[end - PaletteSize - 1] == 12
             {
                 palette = buffer.buffer + end - PaletteSize
-                end    -= PaletteSize + 1
+                end     -= PaletteSize + 1
             }
             else if readU16(buffer.buffer + 68) == 2
             {

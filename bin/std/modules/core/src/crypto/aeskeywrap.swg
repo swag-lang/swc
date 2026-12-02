@@ -43,7 +43,7 @@ private func aesKeyWrapReadLength(source: const [*] u8)->u32
 #[Swag.NoInline]
 private func(Rounds: u32) aesKeyUnwrapFixedRoundsHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
-    const LowWord: U64x2 = [Swag.U64.Max, 0]
+    const LowWord:  U64x2 = [Swag.U64.Max, 0]
     const HighWord: U64x2 = [0, Swag.U64.Max]
     let words      = cast([*] u64, data.buffer)
     let blockCount = data.count / 8
@@ -54,8 +54,8 @@ private func(Rounds: u32) aesKeyUnwrapFixedRoundsHardware(aes: *Aes, a: *[AesKey
     {
         for block in blockCount
         {
-            let index   = blockCount - 1 - block
-            let counter = Swag.vecSplat(Swag.byteSwap(step)) & LowWord
+            let index     = blockCount - 1 - block
+            let counter   = Swag.vecSplat(Swag.byteSwap(step)) & LowWord
             let encrypted = Swag.vecSplat(words[index]) & HighWord
             let block     = (packed & LowWord) ^ counter ^ encrypted
             var state     = cast #bit (U8x16, block) ^ aes[].roundKey(Rounds)
@@ -64,9 +64,9 @@ private func(Rounds: u32) aesKeyUnwrapFixedRoundsHardware(aes: *Aes, a: *[AesKey
                 state = Swag.vecAesDecryptRound(state, aes[].roundKey(Rounds - round))
             }
 
-            packed = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, aes[].roundKey(0)))
+            packed       = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, aes[].roundKey(0)))
             words[index] = packed[1]
-            step -= 1
+            step         -= 1
         }
     }
 
@@ -78,9 +78,9 @@ private func aesKeyUnwrapLargeHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] 
     aes[].prepareHardwareDecryption()
     switch aes[].hardwareRoundCount()
     {
-        case 10: aesKeyUnwrapFixedRoundsHardware!{10}(aes, a, data)
-        case 12: aesKeyUnwrapFixedRoundsHardware!{12}(aes, a, data)
-        default: aesKeyUnwrapFixedRoundsHardware!{14}(aes, a, data)
+    case 10: aesKeyUnwrapFixedRoundsHardware!{10}(aes, a, data)
+    case 12: aesKeyUnwrapFixedRoundsHardware!{12}(aes, a, data)
+    default: aesKeyUnwrapFixedRoundsHardware!{14}(aes, a, data)
     }
 }
 
@@ -269,9 +269,9 @@ func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
 
     var aes = try Aes.create(wrappingKey)
     defer aes.clear()
-    var local: [AesKeyUnwrapLocalSize] u8
+    var local:      [AesKeyUnwrapLocalSize] u8
     var allocation: Array!{u8}
-    var temporary: [..] u8
+    var temporary:  [..] u8
     if keyData.count <= local.count
     {
         temporary = local[until keyData.count]
@@ -281,6 +281,7 @@ func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
         allocation.resize(keyData.count)
         temporary = allocation.toSlice()
     }
+
     defer Crypto.secureClear(temporary)
     var a: [AesKeyWrapIntegritySize] u8
     try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary)
@@ -356,9 +357,9 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
     var aes = try Aes.create(wrappingKey)
     defer aes.clear()
     let paddedLength = wrapped.count - 8
-    var local: [AesKeyUnwrapLocalSize] u8
+    var local:      [AesKeyUnwrapLocalSize] u8
     var allocation: Array!{u8}
-    var temporary: [..] u8
+    var temporary:  [..] u8
     if paddedLength <= local.count
     {
         temporary = local[until paddedLength]
@@ -368,6 +369,7 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
         allocation.resize(paddedLength)
         temporary = allocation.toSlice()
     }
+
     defer Crypto.secureClear(temporary)
     var a: [AesKeyWrapIntegritySize] u8
     if wrapped.count == 16

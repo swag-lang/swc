@@ -45,7 +45,7 @@ private func(Decrypt: bool) aesXtsCryptBlockHardware(aes: *Aes, tweak, input: U8
     }
 }
 
-private alias AesXtsWordPair = #simd [8] u32
+private alias AesXtsWordPair  = #simd [8] u32
 private alias AesXtsTweakPair = #simd [4] u64
 
 #[Swag.Inline]
@@ -139,22 +139,22 @@ private func(Decrypt: bool, Duplicated: bool) aesXtsCryptPairsHardware(schedule:
     var offset      = 0_u64
     while offset < blockCount / 2
     {
-        const SwapWords: AesXtsWordPair = [2, 3, 0, 1, 6, 7, 4, 5]
+        const SwapWords: AesXtsWordPair  = [2, 3, 0, 1, 6, 7, 4, 5]
         const LowWords:  AesXtsTweakPair = [Swag.U64.Max, 0, Swag.U64.Max, 0]
         const HighWords: AesXtsTweakPair = [0, Swag.U64.Max, 0, Swag.U64.Max]
-        let words = cast #bit (AesXtsWordPair, nextTweak)
-        let swap  = cast #bit (AesXtsTweakPair, Swag.vecShuffle(words, SwapWords))
-        let low   = swap & LowWords
-        let high  = swap & HighWords
-        let first = cast #bit (AesXtsWordPair, nextTweak)
+        let words  = cast #bit (AesXtsWordPair, nextTweak)
+        let swap   = cast #bit (AesXtsTweakPair, Swag.vecShuffle(words, SwapWords))
+        let low    = swap & LowWords
+        let high   = swap & HighWords
+        let first  = cast #bit (AesXtsWordPair, nextTweak)
         let second = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{2}(nextTweak, low, high))
         let third  = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{4}(nextTweak, low, high))
         let fourth = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{6}(nextTweak, low, high))
         nextTweak = aesXtsAdvanceEightTweaks(nextTweak)
 
-        var firstState  = source[offset]     ^ first  ^ initial
+        var firstState  = source[offset] ^ first ^ initial
         var secondState = source[offset + 1] ^ second ^ initial
-        var thirdState  = source[offset + 2] ^ third  ^ initial
+        var thirdState  = source[offset + 2] ^ third ^ initial
         var fourthState = source[offset + 3] ^ fourth ^ initial
         for index in 1 until rounds
         {
@@ -165,9 +165,9 @@ private func(Decrypt: bool, Duplicated: bool) aesXtsCryptPairsHardware(schedule:
             fourthState = aesXtsRoundPair!{Decrypt, false}(fourthState, key)
         }
 
-        destination[offset]     = aesXtsRoundPair!{Decrypt, true}(firstState, final)  ^ first
+        destination[offset]     = aesXtsRoundPair!{Decrypt, true}(firstState, final) ^ first
         destination[offset + 1] = aesXtsRoundPair!{Decrypt, true}(secondState, final) ^ second
-        destination[offset + 2] = aesXtsRoundPair!{Decrypt, true}(thirdState, final)  ^ third
+        destination[offset + 2] = aesXtsRoundPair!{Decrypt, true}(thirdState, final) ^ third
         destination[offset + 3] = aesXtsRoundPair!{Decrypt, true}(fourthState, final) ^ fourth
         offset += 4
     }
@@ -228,6 +228,7 @@ private func(Decrypt: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[Ae
     {
         aesXtsCryptPairsHardware!{Decrypt, false}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
     }
+
     if wideBlocks == blockCount
     {
         Swag.memcpy(&tweak[][0], &tweaks[0], AesXtsTweakSize)
@@ -235,7 +236,7 @@ private func(Decrypt: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[Ae
     else
     {
         let offset = wideBlocks * AesBlockSize
-        let last = aesXtsCryptBlocksHardware!{Decrypt}(aes, load(cast(const [*] u8, &tweaks[0])), input + offset, output + offset, blockCount - wideBlocks)
+        let last   = aesXtsCryptBlocksHardware!{Decrypt}(aes, load(cast(const [*] u8, &tweaks[0])), input + offset, output + offset, blockCount - wideBlocks)
         store(&tweak[][0], last)
     }
 
@@ -317,8 +318,8 @@ func aesXtsCrypt(key, dataUnitNumber, input: const [..] u8, output: [..] u8, dec
         fail Errors.BadParameterError{"AES-XTS data units cannot exceed 2^20 AES blocks"}
     }
 
-    let keySize = key.count / 2
-    var dataAes = try Aes.create(key[0 until keySize])
+    let keySize  = key.count / 2
+    var dataAes  = try Aes.create(key[0 until keySize])
     var tweakAes = try Aes.create(key[keySize until key.count])
 
     var tweak: [AesXtsTweakSize] u8

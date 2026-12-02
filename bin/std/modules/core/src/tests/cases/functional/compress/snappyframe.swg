@@ -8,6 +8,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 #test
 {
     const Text = "123456789"
+
     // The CRC-32C value 0xE3069283 becomes 0xC78AB0E5 after masking.
     const PlainChunk: [?] u8 = [1, 13, 0, 0, 0xE5, 0xB0, 0x8A, 0xC7, '1', '2', '3', '4', '5', '6', '7', '8', '9']
     var frame: Array!{u8}
@@ -54,13 +55,13 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 #test
 {
     const BlockBytes = 64_u64 * 1024
-    var input = Array!{u8}.createBuffer(20 * BlockBytes + 173)
+    var input  = Array!{u8}.createBuffer(20 * BlockBytes + 173)
     var random = 17_u32
     for byte in input.count
     {
-        random ^= random << 13
-        random ^= random >> 17
-        random ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         input[byte] = byte & BlockBytes ? "snappy-frame"[byte % 12] : Math.byteAt(random, 0)
     }
 
@@ -89,6 +90,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
         let serial = expect SnappyFrame.decompress(stream.toSlice(), input.count)
         Swag.require(Slice.equals(serial.toSlice(), input.toSlice()))
     }
+
     var output = Array!{u8}.createBuffer(input.count + 2)
     output[output.count - 1] = 0xA7
     output[0] = 0x37
@@ -162,13 +164,13 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 #test
 {
     const Size = 17_u64 * 1024 * 1024 + 211
-    var input = Array!{u8}.createBuffer(Size)
+    var input  = Array!{u8}.createBuffer(Size)
     var random = 17_u32
     for index in input.count
     {
-        random ^= random << 13
-        random ^= random >> 17
-        random ^= random << 5
+        random       ^= random << 13
+        random       ^= random >> 17
+        random       ^= random << 5
         input[index] = Math.byteAt(random, 0)
     }
 

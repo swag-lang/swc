@@ -17,6 +17,7 @@ private func buildNikonSmallRawRamp()->[3073] u8
         let linear  = cast(f32, cast(u32, optical * 16383.0)) / 16383.0
         result[index] = Color.fromLinear({linear, 0, 0, 1}).r
     }
+
     return result
 }
 
@@ -29,6 +30,7 @@ private func buildNikonSmallRawLuma()->[4096] f32
     {
         result[index] = Math.min(cast(f32, index) / 2549.0, 1.0)
     }
+
     return result
 }
 
@@ -53,6 +55,7 @@ private func(Blue: bool) buildNikonSmallRawChroma()->[4096] NikonSmallRawChroma
             result[index] = {1.40200_f32 * component, 0.71414_f64 * cast(f64, component)}
         }
     }
+
     return result
 }
 
@@ -124,7 +127,7 @@ private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, e
                 let next = index + 1 < pairs ? readNikonSmallRawPair(source + (index + 1) * 6) : pair
                 writeNikonSmallRawPixel(target, pair.firstLuma, pair.cb, pair.cr)
                 writeNikonSmallRawPixel(target + 3, pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
-                pair = next
+                pair   = next
                 target += 6
             }
         }
@@ -133,8 +136,8 @@ private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, e
             for col in cols
             {
                 let offset = col * step
-                let x = offset + Math.min(step, width - offset) / 2
-                let pair = readNikonSmallRawPair(source + (x / 2) * 6)
+                let x      = offset + Math.min(step, width - offset) / 2
+                let pair   = readNikonSmallRawPair(source + (x / 2) * 6)
                 if x & 1
                 {
                     let next = x + 1 < width ? readNikonSmallRawPair(source + (x / 2 + 1) * 6) : pair
@@ -144,6 +147,7 @@ private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, e
                 {
                     writeNikonSmallRawPixel(target, pair.firstLuma, pair.cb, pair.cr)
                 }
+
                 target += 3
             }
         }
@@ -153,7 +157,7 @@ private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, e
 private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encoded: const [*] u8) fail
 {
     result.allocPixels()
-    let rows = cast(u32, result.height)
+    let rows  = cast(u32, result.height)
     let lanes = Math.min(Swag.workerCount(), 4_u32)
     if lanes <= 1 or cast(u64, result.width) * rows < 1_000_000
     {
@@ -171,12 +175,12 @@ private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encod
             try renderNikonSmallRawRows(result, width, height, step, encoded, first, last)
         })
     }
+
     try renderNikonSmallRawRows(result, width, height, step, encoded, 0, rows / lanes)
     try group.join()
 }
 
-internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, options: DecodeOptions,
-                                  rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var note = try readNikonMakerNote(reader, root)
     if not note.bytes.count
@@ -192,8 +196,12 @@ internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, opti
 
     let directory = try findNikonCfa(reader, root)
     let sensor    = try DngSensorIfd.open(reader, directory)
-    if try sensor.integer(258) != 12 or try sensor.integer(259) != 34713 or try sensor.integer(277, 1) != 1 or
-       try sensor.integer(284, 1) != 1 or try sensor.integer(317, 1) != 1 or try sensor.integer(339, 1) != 1
+    if try sensor.integer(258) != 12 or
+       try sensor.integer(259) != 34713 or
+       try sensor.integer(277, 1) != 1 or
+       try sensor.integer(284, 1) != 1 or
+       try sensor.integer(317, 1) != 1 or
+       try sensor.integer(339, 1) != 1
     {
         fail UnsupportedFormatError{"Nikon small RAW requires packed 12-bit YCbCr"}
     }
@@ -203,19 +211,25 @@ internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, opti
     let offset = try sensor.integer(273)
     let size   = try sensor.integer(279)
     let area   = cast(u64, width) * height
-    if width < 2 or width & 1 or width > 65_535 or not height or height > 65_535 or
-       size != area * 3 or offset < reader.headerBytes or
+    if width < 2 or
+       width & 1 or
+       width > 65_535 or
+       not height or
+       height > 65_535 or
+       size != area * 3 or
+       offset < reader.headerBytes or
        try sensor.integer(278, height) < height
     {
         fail InvalidFormatError{"Nikon small RAW has an invalid full-height strip"}
     }
-    let encoded = try reader.checkedRange(offset, size)
-    let found   = try reader.orientationOf(root[])
+
+    let encoded     = try reader.checkedRange(offset, size)
+    let found       = try reader.orientationOf(root[])
     let orientation = found ? found : 1
-    let longer = Math.max(width, height)
-    let step   = rasterSide ? Math.max(longer / rasterSide, 1_u32) : 1_u32
-    let cols   = cast(s32, (width + step - 1) / step)
-    let rows   = cast(s32, (height + step - 1) / step)
+    let longer      = Math.max(width, height)
+    let step        = rasterSide ? Math.max(longer / rasterSide, 1_u32) : 1_u32
+    let cols        = cast(s32, (width + step - 1) / step)
+    let rows        = cast(s32, (height + step - 1) / step)
     try options.checkImage(cols, rows, .RGB8)
     var result = Preview{orientation: orientation, encodedBytes: size, format: .Developed}
     result.image.init(cols, rows, .RGB8)

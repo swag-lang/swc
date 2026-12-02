@@ -6,7 +6,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var source = Image.create(13, 3, .RGB16)
-    let input = cast([*] u16, source.pixels.storage())
+    let input  = cast([*] u16, source.pixels.storage())
     for i in source.pixels.count / 2
     {
         let code = cast(u32, (i * 13 + i * i * 7) & 1023)
@@ -30,8 +30,8 @@ using Swag, Core, Core.Errors
     for format in [PixelFormat.Gray16, .RGB16]
     {
         var source = Image.create(17, 3, format)
-        let count = source.pixels.count / 2
-        let input = cast([*] u16, source.pixels.storage())
+        let count  = source.pixels.count / 2
+        let input  = cast([*] u16, source.pixels.storage())
         for i in count
         {
             input[i] = cast(u16, ((i * i * 17 + i * 683 + 265) & 65535))
@@ -46,9 +46,11 @@ using Swag, Core, Core.Errors
                 {
                     let bytes = expect source.encodeToBytes("plate.cin", Cineon.EncodeOptions{bitDepth: depth, bigEndian: big, packed})
                     Swag.require(bytes[0] == (big ? 0x80 : 0xD7) and bytes[198] == depth)
-                    let decoded = expect Image.decode("plate.cin", bytes.toSlice())
+                    let decoded        = expect Image.decode("plate.cin", bytes.toSlice())
                     let expectedFormat = depth == 8 ? (format == .Gray16 ? PixelFormat.Gray8 : PixelFormat.RGB8) : format
-                    Swag.require(decoded.width == 17 and decoded.height == 3 and decoded.pixelFormat == expectedFormat)
+                    Swag.require(decoded.width == 17 and
+                                 decoded.height == 3 and
+                                 decoded.pixelFormat == expectedFormat)
                     let words = cast(const [*] u16, decoded.pixels.storage())
                     for i in count
                     {
@@ -80,8 +82,8 @@ using Swag, Core, Core.Errors
     for depth in [8_u8, 10, 12, 16]
     {
         let options = Cineon.EncodeOptions{bitDepth: depth}
-        let rgb = expect source.encodeToBytes("frame.cin", options)
-        let bgr = expect blueFirst.encodeToBytes("frame.cin", options)
+        let rgb     = expect source.encodeToBytes("frame.cin", options)
+        let bgr     = expect blueFirst.encodeToBytes("frame.cin", options)
         Swag.require(Slice.equals(rgb.toSlice(), bgr.toSlice()))
 
         let decoded = expect Image.decode("frame.cin", rgb.toSlice())
@@ -91,7 +93,8 @@ using Swag, Core, Core.Errors
             Swag.require(Slice.equals(decoded.pixels.toSlice(), source.pixels.toSlice()))
             continue
         }
-        let output = cast(const [*] u16, decoded.pixels.storage())
+
+        let output  = cast(const [*] u16, decoded.pixels.storage())
         let maximum = (1_u32 << depth) - 1
         for sample, i in source.pixels
         {

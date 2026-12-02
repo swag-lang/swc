@@ -462,12 +462,11 @@ private func rsa52Accumulate(low, high: [*] u64, factor: const [*] u64, digit, c
 }
 
 #[Swag.Inline]
-private func rsa52AccumulateProduct(low, high: [*] u64, factor, modulus: const [*] u64,
-                                    digit, reduction, count: u64)
+private func rsa52AccumulateProduct(low, high: [*] u64, factor, modulus: const [*] u64, digit, reduction, count: u64)
 {
-    let digitLanes      = Simd.splat(digit)
+    let digitLanes     = Simd.splat(digit)
     let reductionLanes = Simd.splat(reduction)
-    var column = 0_u64
+    var column         = 0_u64
     while column < count
     {
         let factorPair  = Simd.load(factor + column)
@@ -530,9 +529,15 @@ private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const
             let digit     = right[][index]
             let product   = (left[][0] * digit) & Rsa52Mask
             let reduction = ((least + product) * context[].inverse) & Rsa52Mask
-            rsa52AccumulateProduct(low + index, high + index + 1, left[].buffer, context[].modulus.buffer,
-                                   digit, reduction, pairWords)
+            rsa52AccumulateProduct(low + index,
+                                   high + index + 1,
+                                   left[].buffer,
+                                   context[].modulus.buffer,
+                                   digit,
+                                   reduction,
+                                   pairWords)
         }
+
         low[index + 1] += (low[index] + high[index]) >> Rsa52Bits
     }
 

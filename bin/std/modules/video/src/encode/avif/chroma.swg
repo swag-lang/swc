@@ -27,6 +27,7 @@ private func splitChroma(samples: [..] u16, depth: u32, result: [*] u16, count: 
         sumBlue += blue
         sumRed  += red
     }
+
     let blueRange = maxBlue - minBlue
     let redRange  = maxRed - minRed
     if not depth or not (blueRange | redRange)
@@ -35,7 +36,7 @@ private func splitChroma(samples: [..] u16, depth: u32, result: [*] u16, count: 
         let blue   = (sumBlue + length / 2) / length
         let red    = (sumRed + length / 2) / length
         result[count[]] = cast(u16, (blue << 8) | red)
-        count[] += 1
+        count[]         += 1
         return
     }
 
@@ -52,6 +53,7 @@ private func splitChroma(samples: [..] u16, depth: u32, result: [*] u16, count: 
             split += 1
         }
     }
+
     splitChroma(samples[0 until split], depth - 1, result, count)
     splitChroma(samples[split until samples.count], depth - 1, result, count)
 }
@@ -60,25 +62,25 @@ private func splitChroma(samples: [..] u16, depth: u32, result: [*] u16, count: 
 func nearestChroma(first, second: Math.Simd.S16x8, target: u16)->u8
 {
     using Math.Simd
-    const SwapPairs = cast(U8x16, [4_u8, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11])
+    const SwapPairs  = cast(U8x16, [4_u8, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11])
     const SwapHalves = cast(U8x16, [8_u8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7])
-    let pair  = cast(u32, target >> 8) | (cast(u32, target & 255) << 16)
-    let lanes = cast #bit(S16x8, splat(pair))
-    let diff0 = first - lanes
-    let diff1 = second - lanes
-    let low   = mulAddPairs(diff0, diff0)
-    let high  = mulAddPairs(diff1, diff1)
-    let byLane = Math.min(low, high)
-    let byPair = Math.min(byLane, cast #bit(S32x4, shuffle(cast #bit(U8x16, byLane), SwapPairs)))
+    let pair    = cast(u32, target >> 8) | (cast(u32, target & 255) << 16)
+    let lanes   = cast #bit(S16x8, splat(pair))
+    let diff0   = first - lanes
+    let diff1   = second - lanes
+    let low     = mulAddPairs(diff0, diff0)
+    let high    = mulAddPairs(diff1, diff1)
+    let byLane  = Math.min(low, high)
+    let byPair  = Math.min(byLane, cast #bit(S32x4, shuffle(cast #bit(U8x16, byLane), SwapPairs)))
     let closest = Math.min(byPair, cast #bit(S32x4, shuffle(cast #bit(U8x16, byPair), SwapHalves)))
-    let mask  = bitmask(cast #bit(U32x4, low == closest)) | (bitmask(cast #bit(U32x4, high == closest)) << 4)
+    let mask    = bitmask(cast #bit(U32x4, low == closest)) | (bitmask(cast #bit(U32x4, high == closest)) << 4)
     return cast(u8, Math.trailingZeros(mask))
 }
 
 func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
 {
-    var pairs: [8] u16
-    var count: u32
+    var pairs:     [8] u16
+    var count:     u32
     var quantized: bool
     for index in 64
     {
@@ -88,21 +90,25 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
         {
             color += 1
         }
+
         if color < count and pairs[color] == pair
         {
             continue
         }
+
         if count == 8
         {
             quantized = true
             break
         }
+
         for var write = count; write > color; write -= 1
         {
             pairs[write] = pairs[write - 1]
         }
+
         pairs[color] = pair
-        count += 1
+        count        += 1
     }
 
     if quantized
@@ -113,41 +119,46 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
         splitChroma(occupied[0 until 64], 3, pairs, &count)
         for index in 1 until count
         {
-            let pair = pairs[index]
+            let pair   = pairs[index]
             var target = index
             while target > 0 and pairs[target - 1] > pair
             {
                 pairs[target] = pairs[target - 1]
-                target -= 1
+                target        -= 1
             }
+
             pairs[target] = pair
         }
     }
+
     if count == 1
     {
         let first = pairs[0]
         let other = first ^ 1_u16
         pairs[1] = Math.max(other, first)
         pairs[0] = Math.min(other, first)
-        count = 2
+        count    = 2
     }
+
     var result: ChromaPalette
     result.u.count = count
     for color in count
     {
         result.u.samples[color] = cast(u8, pairs[color] >> 8)
-        result.v[color] = cast(u8, pairs[color] & 255)
+        result.v[color]         = cast(u8, pairs[color] & 255)
     }
+
     if quantized
     {
         var centers: [16] s16
         for index in 8
         {
             let pair = pairs[Math.min(index, count - 1)]
-            centers[2 * index] = cast(s16, pair >> 8)
+            centers[2 * index]     = cast(s16, pair >> 8)
             centers[2 * index + 1] = cast(s16, pair & 255)
         }
-        let first = Math.Simd.load(centers)
+
+        let first  = Math.Simd.load(centers)
         let second = Math.Simd.load(&centers[8])
         for index in 64
         {
@@ -163,9 +174,11 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
             {
                 best += 1
             }
+
             indexes[index] = cast(u8, best)
         }
     }
+
     return result
 }
 
@@ -180,10 +193,12 @@ impl TileWriterFor
         {
             above = .chroma[slot - blocksPerRow]
         }
+
         if x
         {
             left = .chroma[slot - 1]
         }
+
         .writer.writePalette!{true, true}(&palette.u, &above, &left)
         .writer.writeRedPalette(palette.v, palette.u.count)
         .chroma[slot] = palette.u
@@ -199,12 +214,14 @@ impl SymbolWriter
         for index in 1 until count
         {
             let distance = cast(s32, values[index]) - cast(s32, values[index - 1])
+
             // V deltas wrap across the 8-bit sample range.
             let delta = ((distance + 128) & 255) - 128
             deltas[index] = delta
-            largest = Math.max(largest, cast(u32, Math.abs(delta)))
-            nonzero += cast(u32, delta != 0)
+            largest       = Math.max(largest, cast(u32, Math.abs(delta)))
+            nonzero       += cast(u32, delta != 0)
         }
+
         let bits = Math.max(4_u32, bitWidth(largest))
         if bits <= 7 and 2 + 8 + (count - 1) * bits + nonzero < count * 8
         {

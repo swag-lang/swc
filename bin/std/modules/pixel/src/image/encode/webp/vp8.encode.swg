@@ -32,7 +32,7 @@ impl Vp8BoolWriter
             var position = .bytes.count
             while position
             {
-                position         -= 1
+                position -= 1
                 let next = cast(u32, .bytes[position]) + 1
                 .bytes[position] = cast #wrap (u8, next)
                 if .bytes[position]

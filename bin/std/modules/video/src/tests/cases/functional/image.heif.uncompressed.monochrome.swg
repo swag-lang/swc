@@ -7,10 +7,13 @@ using Swag, Core, Pixel
 {
     Heif.registerImageDecoder()
     let grayPath = videoFixturePath("edited-unci-gray8-tiles.heif")
-    let gray = expect Image.load(grayPath)
-    let info = expect Image.load(grayPath, DecodeOptions{decodePixels: false})
+    let gray     = expect Image.load(grayPath)
+    let info     = expect Image.load(grayPath, DecodeOptions{decodePixels: false})
     Swag.require(gray.width == 18 and gray.height == 10 and gray.pixelFormat == .Gray8)
-    Swag.require(info.width == gray.width and info.height == gray.height and info.pixelFormat == .Gray8 and not info.pixels.count)
+    Swag.require(info.width == gray.width and
+                 info.height == gray.height and
+                 info.pixelFormat == .Gray8 and
+                 not info.pixels.count)
     for y in gray.height
     {
         for x in gray.width
@@ -20,7 +23,7 @@ using Swag, Core, Pixel
         }
     }
 
-    let wide = expect Image.load(videoFixturePath("edited-unci-gray16.heif"))
+    let wide  = expect Image.load(videoFixturePath("edited-unci-gray16.heif"))
     let words = cast(const [*] u16, wide.pixels.storage())
     Swag.require(wide.width == 17 and wide.height == 13 and wide.pixelFormat == .Gray16)
     for y in wide.height

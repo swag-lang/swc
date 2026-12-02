@@ -30,14 +30,14 @@ private const Sigma: [192] u8 = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3]
 
-private alias Blake2bRow = #simd [4] u64
+private alias Blake2bRow     = #simd [4] u64
 private alias Blake2bShuffle = #simd [8] u32
 
 private struct Blake2bWordSelection
 {
-    indices: Blake2bShuffle
+    indices:              Blake2bShuffle
     lowerMask, upperMask: Blake2bShuffle
-    lower, upper: bool
+    lower, upper:         bool
 }
 
 private func planBlake2bSelections()->[48] Blake2bWordSelection
@@ -46,32 +46,34 @@ private func planBlake2bSelections()->[48] Blake2bWordSelection
     for group in 48
     {
         let round = group / 4
-        let slot = group & 3
+        let slot  = group & 3
         var indices, lower, upper: [8] u32
         for lane in 4
         {
-            let ordered = (lane + (slot >= 2 ? 3_u64 : 0_u64)) & 3
-            let word = cast(u32, Sigma[round * 16 + (slot & 2) * 4 + ordered * 2 + (slot & 1)])
+            let ordered   = (lane + (slot >= 2 ? 3_u64 : 0_u64)) & 3
+            let word      = cast(u32, Sigma[round * 16 + (slot & 2) * 4 + ordered * 2 + (slot & 1)])
             let localWord = word & 7
-            indices[lane * 2] = localWord * 2
+            indices[lane * 2]     = localWord * 2
             indices[lane * 2 + 1] = localWord * 2 + 1
             if word < 8
             {
                 result[group].lower = true
-                lower[lane * 2] = Swag.U32.Max
+                lower[lane * 2]     = Swag.U32.Max
                 lower[lane * 2 + 1] = Swag.U32.Max
             }
             else
             {
                 result[group].upper = true
-                upper[lane * 2] = Swag.U32.Max
+                upper[lane * 2]     = Swag.U32.Max
                 upper[lane * 2 + 1] = Swag.U32.Max
             }
         }
-        result[group].indices = cast #bit(Blake2bShuffle, indices)
+
+        result[group].indices   = cast #bit(Blake2bShuffle, indices)
         result[group].lowerMask = cast #bit(Blake2bShuffle, lower)
         result[group].upperMask = cast #bit(Blake2bShuffle, upper)
     }
+
     return result
 }
 
@@ -423,8 +425,8 @@ public impl Blake2b
         }
 
         let lastFlag = last ? Swag.U64.Max : 0
-        let flags = cast(Blake2bRow, [.counterLow, .counterHigh, lastFlag, 0_u64])
-        var work = [
+        let flags    = cast(Blake2bRow, [.counterLow, .counterHigh, lastFlag, 0_u64])
+        var work     = [
             loadBlake2bRow(.state.buffer),
             loadBlake2bRow(.state.buffer + 4),
             loadBlake2bRow(Iv.buffer),

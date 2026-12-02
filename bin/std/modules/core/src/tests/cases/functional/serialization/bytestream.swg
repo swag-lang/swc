@@ -168,9 +168,9 @@ using Swag
 // Check the smallest and largest encodable values at every width, including all 64 bits.
 #test
 {
-    var buffer: Array!{u8}
+    var buffer:  Array!{u8}
     var writer = ByteStream.openWrite(&buffer)
-    var tagBin: Serialization.Write.TagBin
+    var tagBin:  Serialization.Write.TagBin
     var encoded: ConcatBuffer
     encoded.setBucketSize(4)
     for widthIndex in 10

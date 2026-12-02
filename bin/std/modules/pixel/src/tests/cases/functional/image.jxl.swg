@@ -7,7 +7,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
 {
     let image = expect Image.load(getTestDataPath(name))
     Swag.require(image.width == width and image.height == height and image.pixelFormat == format)
-    let raster = cast(const [*] u16, image.pixels.storage())
+    let raster  = cast(const [*] u16, image.pixels.storage())
     let maximum = (1_u32 << depth) - 1
     for y in height
     {
@@ -17,7 +17,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
             {
                 let stored = (737 * x * x + 9979 * y + 11 * x * y + 1717 * c + 3921 * c * c) & maximum
                 let sample = (stored * 65535 + (maximum >> 1)) / maximum
-                let index = ((height - 1 - y) * width + x) * channels + c
+                let index  = ((height - 1 - y) * width + x) * channels + c
                 Swag.require(raster[index] == sample)
             }
         }
@@ -58,6 +58,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
         {
             image.pixels[index] = (index / 47) % 7 ? cast(u8, 151 + index % 67) : 0_u8
         }
+
         let packet = expect image.encodeToBytes("memory.JXL")
         let pixels = expect Image.decode("memory.JXL", packet.toSlice())
         Swag.require(pixels.width == 267 and pixels.height == 261 and pixels.pixelFormat == format)
@@ -104,7 +105,7 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     Swag.require(Slice.equals(picture.metadata[0].value.toSlice(), Exif))
     let info = expect Image.decode("image.jxl", container.toSlice(), {decodePixels: false, decodeMetadata: false})
     Swag.require(info.width == 3 and info.height == 5 and not info.pixels.count and not info.metadata.count)
-    var reader = expect ImageReader.decode("image.jxl", container.toSlice())
+    var reader  = expect ImageReader.decode("image.jxl", container.toSlice())
     let indexed = expect reader.read(0)
     Swag.require(reader.info.frames.count == 1 and Slice.equals(indexed.pixels.toSlice(), image.pixels.toSlice()))
 
@@ -131,11 +132,12 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
         {
             let index = (y * Width + x) * 3
             let shade = (x ^ (3 * y)) % 257
-            image.pixels[index] = cast(u8, shade & 255)
+            image.pixels[index]     = cast(u8, shade & 255)
             image.pixels[index + 1] = cast(u8, (47 * shade + 18) & 255)
             image.pixels[index + 2] = cast(u8, ((59 * shade + 3) ^ (shade >> 8)) & 255)
         }
     }
+
     let packet = expect image.encodeToBytes("palette.jxl")
     Swag.require(packet.count < Width * Height)
     let decoded = expect Image.decode("palette.jxl", packet.toSlice())
@@ -144,8 +146,8 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
 
 #test
 {
-    const Exif: [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    const Gamma: [4] u8 = [0, 0, 0xD6, 0xD8]
+    const Exif:  [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const Gamma: [4] u8  = [0, 0, 0xD6, 0xD8]
     var image = Image.create(11, 9, .RGB8)
     image.fill(Color.fromRgb(35, 101, 173))
     var exif: ImageMetadata
@@ -157,7 +159,7 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     transfer.value.add(Gamma)
     image.metadata.add(#move transfer)
 
-    let packet = expect image.encodeToBytes("metadata.jxl")
+    let packet  = expect image.encodeToBytes("metadata.jxl")
     let decoded = expect Image.decode("metadata.jxl", packet.toSlice())
     Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
     Swag.require(decoded.metadata.count == 2)
@@ -176,7 +178,7 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
 
 #test
 {
-    let path = getTestDataPath("libjxl-rgba12-orientation6.jxl")
+    let path   = getTestDataPath("libjxl-rgba12-orientation6.jxl")
     let header = expect Image.load(path, {decodeMetadata: false, decodePixels: false})
     Swag.require(header.width == 5 and header.height == 7 and not header.pixels.count)
     let picture = expect Image.load(path)
@@ -200,21 +202,22 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
 #test
 {
     const ExifOrientation: [26] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0,
-                                         0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+                                      0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
     var image = Image.create(7, 5, .RGB8)
     for i in image.pixels.count
     {
         image.pixels[i] = cast(u8, 21 + i * 19)
     }
+
     var orientation: ImageMetadata
     orientation.signature = 1
-    orientation.tag = "Exif"
+    orientation.tag       = "Exif"
     orientation.value.add(ExifOrientation)
     image.metadata.add(#move orientation)
     Swag.require(Exif.orientationOf(image.metadata.toSlice()) == 6)
 
-    let packet = expect image.encodeToBytes("upright.jxl")
-    let actual = expect Image.decode("upright.jxl", packet.toSlice())
+    let packet  = expect image.encodeToBytes("upright.jxl")
+    let actual  = expect Image.decode("upright.jxl", packet.toSlice())
     let upright = image.oriented(6)
     Swag.require(actual.width == 5 and actual.height == 7)
     Swag.require(Slice.equals(actual.pixels.toSlice(), upright.pixels.toSlice()))
@@ -223,9 +226,9 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
 
 #test
 {
-    let path = getTestDataPath("libjxl-rgb8-icc.jxl")
+    let path    = getTestDataPath("libjxl-rgb8-icc.jxl")
     let profile = expect File.readAllBytes(getTestDataPath("libjxl-rgb8-icc.icc"))
-    let image = expect Image.load(path)
+    let image   = expect Image.load(path)
     Swag.require(image.width == 37 and image.height == 23 and image.pixelFormat == .RGB8)
     Swag.require(image.metadata.count == 1 and image.metadata[0].isTag("ICC"))
     Swag.require(Slice.equals(image.metadata[0].value.toSlice(), profile.toSlice()))
@@ -241,7 +244,7 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
         }
     }
 
-    let packet = expect image.encodeToBytes("profile.jxl")
+    let packet   = expect image.encodeToBytes("profile.jxl")
     let restored = expect Image.decode("profile.jxl", packet.toSlice())
     Swag.require(restored.metadata.count == 1 and restored.metadata[0].isTag("ICC"))
     Swag.require(Slice.equals(restored.metadata[0].value.toSlice(), profile.toSlice()))
@@ -273,7 +276,7 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
         for x in Width
         {
             let index = ((Height - 1 - y) * Width + x) * 3
-            let base = cast(u32, x + 17 * (y / 4)) & 255
+            let base  = cast(u32, x + 17 * (y / 4)) & 255
             Swag.require(image.pixels[index] == base)
             Swag.require(image.pixels[index + 1] == (base + 3 * y) & 255)
             Swag.require(image.pixels[index + 2] == (base + 1280 - 5 * y) & 255)

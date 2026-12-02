@@ -6,10 +6,10 @@ using Core, Core.Errors, Pixel
 private struct Jbig2Segment
 {
     number, page: u32
-    kind: u8
+    kind:         u8
     hasReference: bool
-    reference: u32
-    bytes: const [..] u8
+    reference:    u32
+    bytes:        const [..] u8
 }
 
 private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
@@ -19,15 +19,15 @@ private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
         fail InvalidFormatError{"JBIG2 segment header is truncated"}
     }
 
-    let number = try input.readBigEndian!{u32}()
-    let flags = input.readU8()
+    let number         = try input.readBigEndian!{u32}()
+    let flags          = input.readU8()
     let referenceCount = input.readU8() >> 5
     if referenceCount > 1
     {
         fail UnsupportedFormatError{"JBIG2 segments with multiple references are unsupported"}
     }
 
-    let longPage = (flags & 0x40) != 0
+    let longPage       = (flags & 0x40) != 0
     let referenceBytes = number <= 256 ? 1_u64 : (number <= 65_536 ? 2_u64 : 4_u64)
     if input.remainingBytes().count < referenceCount * referenceBytes + (longPage ? 8 : 5)
     {
@@ -130,7 +130,7 @@ internal const Jbig2GlobalsByteLimit = 64_u64 * 1024 * 1024
 private func decodeGlobalDictionaries(data: const [..] u8, pixelBudget: *u64)->HashTable!{u32, Array!{Jbig2.SymbolBitmap}} fail
 {
     const MaxDictionaries = 65_536
-    var result: #returntype
+    var result:   #returntype
     var input = ByteStream.openRead(data)
     var previous: u32
     while input.remainingBytes().count
@@ -173,7 +173,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
     let stride          = (cast(u64, pageWidth) + 7) / 8
     var remainingPixels = limits.maxPixels
 
-    var input = ByteStream.openRead(data)
+    var input        = ByteStream.openRead(data)
     var bitmap:                        #returntype
     var page, previousNumber:          u32
     var stripeStart, stripeContentEnd: u32

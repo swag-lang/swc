@@ -8,14 +8,14 @@ using Swag, Core, Pixel
     Heif.registerImageDecoder()
     for name in ["edited-unci-rgb16.heif", "edited-unci-rgba16.heif"]
     {
-        let path = videoFixturePath(name)
-        let alpha = name == "edited-unci-rgba16.heif"
+        let path   = videoFixturePath(name)
+        let alpha  = name == "edited-unci-rgba16.heif"
         let format = alpha ? PixelFormat.RGBA16 : PixelFormat.RGB16
-        let image = expect Image.load(path)
-        let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
+        let image  = expect Image.load(path)
+        let probe  = expect Image.load(path, DecodeOptions{decodePixels: false})
         Swag.require(image.width == 18 and image.height == 6 and image.pixelFormat == format)
         Swag.require(probe.pixelFormat == format and not probe.pixels.count)
-        let words = cast(const [*] u16, image.pixels.storage())
+        let words    = cast(const [*] u16, image.pixels.storage())
         let channels = alpha ? 4_u64 : 3_u64
         for y in image.height
         {
@@ -31,6 +31,7 @@ using Swag, Core, Pixel
                 }
             }
         }
+
         if not alpha
         {
             let thumbnail = expect Heif.loadThumbnail(path)

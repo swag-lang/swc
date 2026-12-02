@@ -166,8 +166,7 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false,
-             craRestarts: const [..] u32 = [], annexUsesWavefront = false) fail
+    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: const [..] u32 = [], annexUsesWavefront = false) fail
     {
         if not config.count
         {
@@ -332,6 +331,7 @@ impl HevcStream
                 .rankOfSample[index] = HevcNoDisplayRank
             }
         }
+
         .sampleAtRank.resize(order.count)
         for rank in order.count
         {
@@ -558,6 +558,7 @@ impl HevcStream
                 .release(decoded.frame)
                 continue
             }
+
             if not decoded.frame.outputNeeded
             {
                 // A picture the standard says not to show still takes a place in the numbering the
@@ -753,6 +754,7 @@ impl HevcStream
             {
                 try .installAnnexPictureSet(source, sample, lane)
             }
+
             try source.seek(entry.offset)
             let bytes = try source.peek(entry.size)
             try packAnnexAccessUnit(bytes[until entry.size], payload)

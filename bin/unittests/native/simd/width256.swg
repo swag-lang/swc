@@ -1,9 +1,9 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
-alias Quad = #simd [4] u64
+alias Quad  = #simd [4] u64
 alias Octet = #simd [8] u32
-const LowWord: Quad = [0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF]
+const LowWord:   Quad = [0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF]
 const Increment: Quad = [11, 19, 47, 97]
 
 #[Swag.NoInline]
@@ -46,7 +46,7 @@ func reorder(value: Quad)->Quad
 #test
 {
     Swag.require(#sizeof(Quad) == 32)
-    var input: [4] u64  = [0x1_0000_0001, 0xA_1234_5678, 0xD4_EFFE_1328, 0x1234_5678_9ABC_DEF1]
+    var input:  [4] u64 = [0x1_0000_0001, 0xA_1234_5678, 0xD4_EFFE_1328, 0x1234_5678_9ABC_DEF1]
     var factor: [4] u64 = [0x2_0000_0017, 0xB_8765_4321, 0xB2_1ABC_BB44, 0x7ABC_DEFF_FEDC_BA09]
     var actual: [4] u64
     for amount in 256
@@ -70,7 +70,7 @@ func reorder(value: Quad)->Quad
 {
     if Swag.hasCpuFeature(.WideCarrylessMultiply)
     {
-        var input: [4] u64 = [10, 20, 30, 40]
+        var input:  [4] u64 = [10, 20, 30, 40]
         var factor: [4] u64 = [3, 5, 7, 9]
         var addend: [4] u64 = [13, 17, 23, 29]
         var actual: [4] u64
@@ -82,7 +82,7 @@ func reorder(value: Quad)->Quad
 
     if Swag.hasCpuFeature(.CarrylessMultiply512)
     {
-        var input: [8] u64 = [10, 20, 30, 40, 50, 60, 70, 80]
+        var input:  [8] u64 = [10, 20, 30, 40, 50, 60, 70, 80]
         var factor: [8] u64 = [3, 5, 7, 9, 11, 13, 17, 19]
         var addend: [8] u64 = [13, 17, 23, 29, 31, 37, 41, 43]
         var actual: [4] u64
@@ -122,9 +122,9 @@ func alignToOddHalf(bytes: *u8)->*[2] Half
     let typed: [2] Half = [[15, 2539087103, 1432778632, 16711680], [2837523865, 45, 2147483725, 3305111743]]
     source[] = typed
     transformBits(source, dest)
-    let octet    = cast #bit (Octet, typed)
-    let expected = cast #bit ([4] u64, octet)
-    let found    = cast #bit ([4] u64, cast #bit (Octet, dest[]))
+    let octet          = cast #bit (Octet, typed)
+    let expected       = cast #bit ([4] u64, octet)
+    let found          = cast #bit ([4] u64, cast #bit (Octet, dest[]))
     let masks: [4] u64 = [0x629F6FBED82C07CD, 0xE3E70682C2094CAC, 0x0A5D2F346BAA9455, 0xF728B4FA42485E3A]
     for lane in 4
     {
@@ -158,22 +158,22 @@ func applyMask(value: Quad, mask: u64)->Quad
 
 #test
 {
-    var input: [3] Quad = [[0, 1, 2, 3], [4, 8, 16, 32], [64, 256, 1024, 16384]]
-    let sum = sumQuads(&input, 3)
-    let mask  = 0xF000_0000_0000_0000_u64
-    let value = applyMask(sum, mask)
-    let expected: [4] u64 = [68, 265, 1042, 16419]
+    var input:    [3] Quad = [[0, 1, 2, 3], [4, 8, 16, 32], [64, 256, 1024, 16384]]
+    let sum                = sumQuads(&input, 3)
+    let mask               = 0xF000_0000_0000_0000_u64
+    let value              = applyMask(sum, mask)
+    let expected: [4] u64  = [68, 265, 1042, 16419]
     for lane in 4
     {
         Swag.require(sum[lane] == expected[lane])
         Swag.require(value[lane] == ((~expected[lane] & mask) | 0x1234_0000))
     }
 
-    let first: Octet   = [1, 2, 3, 4, 17, 18, 19, 20]
-    let second: Octet  = [33, 34, 35, 36, 65, 66, 67, 68]
-    let pattern: Octet = [22, 2, 35, 15, 31, 11, 51, 102]
-    let result = shuffled(first, second, pattern)
-    let lanes: [8] u32 = [19, 3, 4, 68, 68, 36, 4, 19]
+    let first:   Octet   = [1, 2, 3, 4, 17, 18, 19, 20]
+    let second:  Octet   = [33, 34, 35, 36, 65, 66, 67, 68]
+    let pattern: Octet   = [22, 2, 35, 15, 31, 11, 51, 102]
+    let result           = shuffled(first, second, pattern)
+    let lanes:   [8] u32 = [19, 3, 4, 68, 68, 36, 4, 19]
     for lane in 8
     {
         Swag.require(result[lane] == lanes[lane])
@@ -193,8 +193,8 @@ func callProduct(callback: QuadProduct, value, factor: Quad, count: u8)->Quad
 {
     let value:  Quad = [0x1_0000_0003, 0x2_0000_0005, 0x3_0000_0007, 0x4_0000_000B]
     let factor: Quad = [0x4_0000_000D, 0x3_0000_0011, 0x2_0000_0013, 0x1_0000_0017]
-    let direct   = product(value, factor, 37)
-    let indirect = callProduct(&product, value, factor, 37)
+    let direct       = product(value, factor, 37)
+    let indirect     = callProduct(&product, value, factor, 37)
     for lane in 4
     {
         Swag.require(indirect[lane] == (direct[lane] ^ value[lane] ^ Increment[lane]))

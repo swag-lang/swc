@@ -114,8 +114,8 @@ const ReferenceText = "RFC 1952 test payload\n"
     Swag.require(Slice.equals(plain.toSlice(), data.toSlice()))
     Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Swag.workerCount() <= 1))
 
-    let chunk = data.toSlice()[until 65553]
-    let small = expect gzip.compressParallel(chunk)
+    let chunk     = data.toSlice()[until 65553]
+    let small     = expect gzip.compressParallel(chunk)
     let reference = expect gzip.compress(chunk)
     Swag.require(Slice.equals(small.toSlice(), reference.toSlice()))
 

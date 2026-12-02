@@ -76,7 +76,7 @@ impl Input
                 fail InvalidFormatError{"Netpbm decimal value is out of range"}
             }
 
-            result = 10 * result + digit
+            result  = 10 * result + digit
             .offset += 1
         }
 
@@ -144,7 +144,9 @@ impl Input
         // Binary pixels can themselves start with whitespace. Accept a paired CRLF
         // only when the second byte accounts for the excess in a standalone raster.
         let remaining = .source.count - .offset
-        if separator == 13 and remaining > byteCount and remaining - byteCount == 1 and
+        if separator == 13 and
+           remaining > byteCount and
+           remaining - byteCount == 1 and
            .source[.offset] == 10
         {
             .offset += 1
@@ -179,13 +181,13 @@ private func decodeBitmap(input: *Input, image: *Image, binary: bool) fail
         let target = output + (height - y - 1) * stride
         if binary
         {
-            let row   = input.source.buffer + input.offset
-            let words = cast([*] u64, target)
+            let row    = input.source.buffer + input.offset
+            let words  = cast([*] u64, target)
             let groups = width / 8
             for i in groups
             {
                 // Place each source bit in its own byte, in most-significant-bit order.
-                let bits = cast(u64, row[i]) * #wrap 0x8040_2010_0804_0201_u64
+                let bits  = cast(u64, row[i]) * #wrap 0x8040_2010_0804_0201_u64
                 let lanes = (bits & 0x8080_8080_8080_8080_u64) >> 7
                 words[i] = Math.littleEndianToNative(~(lanes * 255))
             }
@@ -210,9 +212,9 @@ private func decodeBitmap(input: *Input, image: *Image, binary: bool) fail
 
 private func(WIDE: bool) decodeSamples(input: *Input, image: *Image, maxValue: u32, binary: bool) fail
 {
-    let output = image.pixels.storage()
-    let height = cast(u64, image.height)
-    let stride = cast(u64, image.rowStride)
+    let output        = image.pixels.storage()
+    let height        = cast(u64, image.height)
+    let stride        = cast(u64, image.rowStride)
     let samplesPerRow = stride / (WIDE ? 2 : 1)
     for y in height
     {
@@ -326,7 +328,7 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
     var tuple: string = ""
     while true
     {
-        var line = Input{try input.readLine(), 0}
+        var line  = Input{try input.readLine(), 0}
         let field = line.readWord()
         if field == "ENDHDR"
         {
@@ -342,14 +344,19 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
         {
         case "":
             continue
+
         case "WIDTH":
             try readPamField(&line, &width)
+
         case "HEIGHT":
             try readPamField(&line, &height)
+
         case "DEPTH":
             try readPamField(&line, &depth)
+
         case "MAXVAL":
             try readPamField(&line, &maxValue)
+
         case "TUPLTYPE":
             if tuple.count
             {
@@ -366,6 +373,7 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
             {
                 fail UnsupportedFormatError{"Netpbm PAM compound tuple types are not supported"}
             }
+
         default:
             fail InvalidFormatError{"Netpbm PAM header has an unknown field"}
         }
@@ -381,26 +389,33 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
     {
     case "":
         break
+
     case "BLACKANDWHITE":
         tupleDepth = 1
         if maxValue != 1
         {
             fail InvalidFormatError{"Netpbm PAM black and white maximum must be one"}
         }
+
     case "BLACKANDWHITE_ALPHA":
         tupleDepth = 2
         if maxValue != 1
         {
             fail InvalidFormatError{"Netpbm PAM black and white maximum must be one"}
         }
+
     case "GRAYSCALE":
         tupleDepth = 1
+
     case "GRAYSCALE_ALPHA":
         tupleDepth = 2
+
     case "RGB":
         tupleDepth = 3
+
     case "RGB_ALPHA":
         tupleDepth = 4
+
     default:
         fail UnsupportedFormatError{"Netpbm PAM tuple type is not a supported visual image"}
     }
@@ -416,7 +431,7 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
     }
 
     const Narrow: [4] PixelFormat = [.Gray8, .GrayAlpha8, .RGB8, .RGBA8]
-    const Wide: [4] PixelFormat = [.Gray16, .GrayAlpha16, .RGB16, .RGBA16]
+    const Wide:   [4] PixelFormat = [.Gray16, .GrayAlpha16, .RGB16, .RGBA16]
     let wide   = maxValue > Swag.U8.Max
     let format = wide ? Wide[depth - 1] : Narrow[depth - 1]
     try checkGeometry(width, height, format, options)
@@ -489,7 +504,7 @@ private func decodePfm(buffer: const [..] u8, options: DecodeOptions)->Image fai
     let width  = try input.readDecimal()
     let height = try input.readDecimal()
     let token  = input.readWord()
-    let scale = catch StrConv.parseF32Invariant(token)
+    let scale  = catch StrConv.parseF32Invariant(token)
     {
         fail InvalidFormatError{"Netpbm PFM scale factor is invalid"}
     }
@@ -512,10 +527,10 @@ private func decodePfm(buffer: const [..] u8, options: DecodeOptions)->Image fai
     try input.beginBinary(byteCount)
 
     // PFM and Image both place the bottom row first.
-    var image = Image.create(imageWidth, imageHeight, format)
-    let source = cast(const [*] u32, buffer.buffer + input.offset)
-    let target = cast([*] u32, image.pixels.storage())
-    let factor = Math.abs(scale.value)
+    var image     = Image.create(imageWidth, imageHeight, format)
+    let source    = cast(const [*] u32, buffer.buffer + input.offset)
+    let target    = cast([*] u32, image.pixels.storage())
+    let factor    = Math.abs(scale.value)
     let swapBytes = (scale.value > 0) != Core.BIG_ENDIAN
     if factor == 1
     {
@@ -558,7 +573,8 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {
-        if buffer.count < 3 or buffer[0] != 'P' or
+        if buffer.count < 3 or
+           buffer[0] != 'P' or
            (not isSpace(buffer[2]) and buffer[2] != '#')
         {
             fail InvalidFormatError{"Netpbm magic number or header separator is invalid"}
@@ -580,12 +596,12 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"Netpbm magic number is invalid"}
         }
 
-        let bitmap = kind == '1' or kind == '4'
-        let color  = kind == '3' or kind == '6'
-        let binary = kind >= '4'
-        var input  = Input{buffer, 2}
-        let width  = try input.readDecimal()
-        let height = try input.readDecimal()
+        let bitmap   = kind == '1' or kind == '4'
+        let color    = kind == '3' or kind == '6'
+        let binary   = kind >= '4'
+        var input    = Input{buffer, 2}
+        let width    = try input.readDecimal()
+        let height   = try input.readDecimal()
         let maxValue = bitmap ? 1_u32 : (try input.readDecimal())
         if maxValue == 0 or maxValue > Swag.U16.Max
         {

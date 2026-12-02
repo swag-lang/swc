@@ -193,8 +193,8 @@ impl Decoder
             return
         }
 
-        let frame   = unwrap .current
-        let columns = cast(u64, sps.widthInCtbs)
+        let frame      = unwrap .current
+        let columns    = cast(u64, sps.widthInCtbs)
         let components = frame.chromaWidth ? 3_u32 : 1_u32
         for component in components
         {

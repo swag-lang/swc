@@ -156,7 +156,7 @@ private impl Crc64
     func readFoldPair(source: const [*] u8)->FoldBytesPair
     {
         const ReverseBlocks = cast(FoldBytesPair, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
-                                                   15,    14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+                                                   15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
         return Swag.vecPermute(cast(const [*] FoldBytesPair, source)[0], ReverseBlocks)
     }
 
@@ -198,9 +198,9 @@ private impl Crc64
     {
         let seed         = cast(Simd.U64x2, [initial, 0_u64])
         let initialBlock = readFoldBlock!{Reflected}(bytes) ^ orientBlock!{Reflected}(cast #bit(Simd.U8x16, seed))
-        let first = multiplyShortBlock!{Polynomial, Reflected, 128 * Blocks}(initialBlock)
-        let second = multiplyShortBlock!{Polynomial, Reflected, 128 * (Blocks - 1)}(readFoldBlock!{Reflected}(bytes + 16))
-        var folded = first ^ second
+        let first        = multiplyShortBlock!{Polynomial, Reflected, 128 * Blocks}(initialBlock)
+        let second       = multiplyShortBlock!{Polynomial, Reflected, 128 * (Blocks - 1)}(readFoldBlock!{Reflected}(bytes + 16))
+        var folded       = first ^ second
         #static if Blocks == 3
         {
             folded ^= multiplyShortBlock!{Polynomial, Reflected, 128}(readFoldBlock!{Reflected}(bytes + 32))
@@ -220,7 +220,7 @@ private impl Crc64
                 let low  = Reflected ? bits : bits - 64
                 let high = Reflected ? bits - 64 : bits
                 powers[tail, block] = cast(Simd.U64x2, [foldPower(low, Polynomial, Reflected),
-                                                       foldPower(high, Polynomial, Reflected)])
+                                                        foldPower(high, Polynomial, Reflected)])
             }
         }
 
@@ -249,13 +249,13 @@ private impl Crc64
     {
         const Powers = #run buildShortPowers!{Polynomial, Reflected}()
         const Masks  = #run buildShortTailMasks()
-        let blocks   = length / 16
-        let tail     = length & 15
-        let seed     = cast(Simd.U64x2, [initial, 0_u64])
+        let blocks       = length / 16
+        let tail         = length & 15
+        let seed         = cast(Simd.U64x2, [initial, 0_u64])
         let initialBlock = readFoldBlock!{Reflected}(bytes) ^ orientBlock!{Reflected}(cast #bit(Simd.U8x16, seed))
-        let first = multiplyHalves(initialBlock, Powers[tail, blocks - 1])
-        let second = multiplyHalves(readFoldBlock!{Reflected}(bytes + 16), Powers[tail, blocks - 2])
-        var folded = first ^ second
+        let first        = multiplyHalves(initialBlock, Powers[tail, blocks - 1])
+        let second       = multiplyHalves(readFoldBlock!{Reflected}(bytes + 16), Powers[tail, blocks - 2])
+        var folded       = first ^ second
         if blocks == 3
         {
             folded ^= multiplyHalves(readFoldBlock!{Reflected}(bytes + 32), Powers[tail, 0])
@@ -335,7 +335,7 @@ private impl Crc64
         let powers: [4] u64 = [LowPower, HighPower, LowPower, HighPower]
 
         alias Pair = [4] u64
-        var lanes: [4] Pair
+        var lanes:    [4] Pair
         var prepared: [16] u64
         #static if Reflected
         {
@@ -491,11 +491,11 @@ private impl Crc64
     {
         const LowDegree  = Reflected ? 64_u64 : 0_u64
         const HighDegree = 64 - LowDegree
-        const NextEight = cast(Simd.U64x2, [#run foldPower(1024 + LowDegree, Polynomial, Reflected), #run foldPower(1024 + HighDegree, Polynomial, Reflected)])
+        const NextEight  = cast(Simd.U64x2, [#run foldPower(1024 + LowDegree, Polynomial, Reflected), #run foldPower(1024 + HighDegree, Polynomial, Reflected)])
         var offset = consumed
-        let low   = collapseEightLanes!{Polynomial, Reflected}(words)
-        let high  = collapseEightLanes!{Polynomial, Reflected}(words + 16)
-        var value = multiplyHalves(low, NextEight) ^ high
+        let low    = collapseEightLanes!{Polynomial, Reflected}(words)
+        let high   = collapseEightLanes!{Polynomial, Reflected}(words + 16)
+        var value  = multiplyHalves(low, NextEight) ^ high
         if length - offset >= 48
         {
             // The first group already has the preceding 16-byte state.
@@ -544,6 +544,7 @@ private impl Crc64
             state.lanes[0, 1] ^= Swag.byteSwap(initial)
             Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, state), bytes + 256, groups)
         }
+
         return finishQuadFold!{Polynomial, Reflected}(words, bytes, length, complete)
     }
 
@@ -815,7 +816,7 @@ private impl Crc64
             let first    = Math.littleEndianToNative(words[0]) ^ crc
             let second   = Math.littleEndianToNative(words[1])
             let overflow = isoProductOverflow!{2}(first) ^ isoProductOverflow!{1}(second)
-            crc     = isoProductLow!{2}(first) ^ isoProductLow!{1}(second) ^ isoProductLow!{1}(overflow)
+            crc    = isoProductLow!{2}(first) ^ isoProductLow!{1}(second) ^ isoProductLow!{1}(overflow)
             offset += 16
         }
 

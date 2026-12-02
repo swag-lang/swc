@@ -1046,7 +1046,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     var state    = 0x11223344_u32
     for index in Width * Height
     {
-        state = (state * #wrap 1664525) + #wrap 1013904223
+        state         = (state * #wrap 1664525) + #wrap 1013904223
         pixels[index] = state
         if index % 29 == 13
         {
@@ -1109,7 +1109,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.pixels.count) == 0)
     }
 
-    let solid   = Image.create(Width, Height, .RGB8)
+    let solid = Image.create(Width, Height, .RGB8)
     Memory.clear(solid.pixels.storage(), solid.pixels.count)
     let regular = expect solid.encodeToBytes("solid.webp")
     let compact = expect solid.encodeToBytes("solid.webp", settings)

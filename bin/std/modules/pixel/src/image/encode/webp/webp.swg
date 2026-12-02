@@ -421,7 +421,7 @@ private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u
     }
 
     var parent: [Nodes] u16
-    var leaf: u64
+    var leaf:   u64
     var interior = cast(u64, Leaves)
     for node in Leaves until Nodes
     {
@@ -432,15 +432,15 @@ private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u
             if leaf < Leaves and (interior == node or weights[leaf] <= weights[interior])
             {
                 child = leaf
-                leaf += 1
+                leaf  += 1
             }
             else
             {
-                child = interior
+                child    = interior
                 interior += 1
             }
 
-            total += weights[child]
+            total         += weights[child]
             parent[child] = cast(u16, node)
         }
 
@@ -478,7 +478,7 @@ private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u
         let length = table[][symbol]
         let code   = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)
         table[][symbol] = code | (length << 16)
-        next[length] += 1
+        next[length]    += 1
     }
 
     return true
@@ -509,12 +509,14 @@ private func(Bgr: bool) compactResidual(source, previous: const [*] u8, first: b
 #[Swag.Inline]
 private func writeCompactColor(writer: *EncodeBitWriter, sample: u32, codes: const *CompactColorTables)
 {
-    let green = codes.green[(sample >> 8) & 0xFF]
-    let red   = codes.red[sample & 0xFF]
-    let blue  = codes.blue[sample >> 16]
-    let redAt = green >> 16
+    let green  = codes.green[(sample >> 8) & 0xFF]
+    let red    = codes.red[sample & 0xFF]
+    let blue   = codes.blue[sample >> 16]
+    let redAt  = green >> 16
     let blueAt = redAt + (red >> 16)
-    let value = cast(u64, green & 0xFFFF) | (cast(u64, red & 0xFFFF) << redAt) | (cast(u64, blue & 0xFFFF) << blueAt)
+    let value  = cast(u64, green & 0xFFFF) |
+                 (cast(u64, red & 0xFFFF) << redAt) |
+                 (cast(u64, blue & 0xFFFF) << blueAt)
     writer.writeField!{true}(value, blueAt + (blue >> 16))
 }
 
@@ -533,9 +535,9 @@ public enum Compression
 // VP8L supports images up to 16384 pixels per dimension.
 public struct EncodeOptions
 {
-    public compression     = Compression.Lossless // Bitstream selection.
-    public quality         = 75_u8                // Lossy quality in `[0, 100]`. Higher values preserve more detail.
-    public compactLossless = false                // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
+    public compression     = Compression.Lossless     // Bitstream selection.
+    public quality         = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
+    public compactLossless = false     // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
 }
 
 // Encodes WebP images in a RIFF container.
@@ -1240,10 +1242,12 @@ impl Encoder
         {
             #static if DirectChannels
             {
-                if index and pixels.count - index >= 4 and writeRawColorQuad!{DirectChannels}(writer, data + index)
+                if index and
+                   pixels.count - index >= 4 and
+                   writeRawColorQuad!{DirectChannels}(writer, data + index)
                 {
                     previous = data[index + 3]
-                    index   += 4
+                    index    += 4
                     continue
                 }
             }
@@ -2789,19 +2793,19 @@ impl Encoder
         let count  = width * height
         let top    = image.pixels.storage() + (height - 1) * stride
         var counts, tables: CompactColorTables
-        var sampleOffset: u32
+        var sampleOffset:   u32
         for i in Samples
         {
             // Vary the position within each stratum to avoid sampling the same columns.
             sampleOffset += #wrap 0x9E3779B9_u32
-            let begin = i * count / Samples
-            let end   = (i + 1) * count / Samples
-            let index = begin + ((cast(u64, sampleOffset) * (end - begin)) >> 32)
-            let x = index % width
-            let y = index / width
-            let source = top - y * stride + x * 3
+            let begin    = i * count / Samples
+            let end      = (i + 1) * count / Samples
+            let index    = begin + ((cast(u64, sampleOffset) * (end - begin)) >> 32)
+            let x        = index % width
+            let y        = index / width
+            let source   = top - y * stride + x * 3
             let previous = index == 0 ? source : x ? source - 3 : source + stride
-            let color = compactResidual!{Bgr}(source, previous, index == 0)
+            let color    = compactResidual!{Bgr}(source, previous, index == 0)
             counts.red[color & 0xFF] += 1
             counts.green[(color >> 8) & 0xFF] += 1
             counts.blue[color >> 16] += 1
@@ -2829,6 +2833,7 @@ impl Encoder
         }
 
         var writer: EncodeBitWriter
+
         // Each RGB literal uses up to 45 bits. Permit one row beyond the size check.
         writer.bytes.reserve(limit + 6 * width + 8)
         writeImageHeader(&writer, image.width, image.height, false)
@@ -2837,7 +2842,7 @@ impl Encoder
         writer.writeBits(LOSSLESS_TRANSFORM_CROSS_COLOR, 2)
         writer.writeBits(7, 3)     // A single color transform throughout 512-pixel tiles.
         writer.writeBits(0, 1)     // No color cache in the transform image.
-        writeConstantTrees(&writer, 0x00200000_u32) // Add green residual to red on decode.
+        writeConstantTrees(&writer, 0x00200000_u32)     // Add green residual to red on decode.
         writer.writeBits(0, 3)     // End transforms, no color cache or Huffman group map.
 
         var green: [LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES] u32
@@ -2850,7 +2855,7 @@ impl Encoder
 
         for y in height
         {
-            let start = top - y * stride
+            let start    = top - y * stride
             let previous = y ? start + stride : start
             writeCompactColor(&writer, compactResidual!{Bgr}(start, previous, not y), &tables)
             for x in 1 until width

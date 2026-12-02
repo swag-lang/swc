@@ -20,8 +20,15 @@ func space(byte: u8)->bool => byte == ' ' or (byte >= 9 and byte <= 13)
 
 func punctuation(byte: u8)->bool
 {
-    return byte == '#' or byte == '=' or byte == '[' or byte == ']' or byte == '{' or
-           byte == '}' or byte == ',' or byte == ';' or byte == '/'
+    return byte == '#' or
+           byte == '=' or
+           byte == '[' or
+           byte == ']' or
+           byte == '{' or
+           byte == '}' or
+           byte == ',' or
+           byte == ';' or
+           byte == '/'
 }
 
 impl Tokens
@@ -84,7 +91,9 @@ impl Tokens
         .offset += 1
         if not punctuation(.source[first])
         {
-            while .offset < .source.count and not space(.source[.offset]) and not punctuation(.source[.offset])
+            while .offset < .source.count and
+                  not space(.source[.offset]) and
+                  not punctuation(.source[.offset])
             {
                 .offset += 1
             }
@@ -160,7 +169,7 @@ func makePixels()->[256] [8] u8
     return result
 }
 
-const HexDigits = #run makeHexDigits()
+const HexDigits  = #run makeHexDigits()
 const MonoPixels = #run makePixels()
 
 func readNumber(token: string)->u32 fail
@@ -210,7 +219,7 @@ func readHeader(tokens: *Tokens)->Header fail
     var result: #returntype
     var widthName  = ""
     var heightName = ""
-    var token = try tokens.next()
+    var token      = try tokens.next()
     while token == "#"
     {
         try tokens.requireToken("define")
@@ -245,7 +254,7 @@ func readHeader(tokens: *Tokens)->Header fail
     {
     case "char":  result.valueBits = 8
     case "short": result.valueBits = 16
-    default: fail UnsupportedFormatError{"XBM elements must be bytes or 16-bit words"}
+    default:      fail UnsupportedFormatError{"XBM elements must be bytes or 16-bit words"}
     }
 
     let name = try tokens.next()
@@ -296,7 +305,7 @@ impl IImageDecoder for Decoder
         }
 
         image.allocPixels()
-        let maxValue = (1_u32 << header.valueBits) - 1
+        let maxValue  = (1_u32 << header.valueBits) - 1
         var separator = ""
         for row in header.height
         {
@@ -316,7 +325,7 @@ impl IImageDecoder for Decoder
                     Memory.copy(target + 8, &MonoPixels[item.value >> 8][0], count - 8)
                 }
 
-                target += count
+                target    += count
                 separator = item.separator
                 if separator != "," and (row + 1 != header.height or index + 1 != valuesPerRow)
                 {

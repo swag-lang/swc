@@ -1628,16 +1628,16 @@ namespace
 
     Result codeGenBitCount(CodeGen& codeGen, const AstIntrinsicCallExpr& node, BitCountKind kind)
     {
-        const AstNodeRef          valueRef      = codeGen.ast().oneNode(node.spanChildrenRef);
-        const CodeGenNodePayload& valuePayload  = codeGen.payload(valueRef);
-        const TypeRef             valueTypeRef  = CodeGenExprView::payloadTypeRef(codeGen, valuePayload, valueRef);
+        const AstNodeRef          valueRef     = codeGen.ast().oneNode(node.spanChildrenRef);
+        const CodeGenNodePayload& valuePayload = codeGen.payload(valueRef);
+        const TypeRef             valueTypeRef = CodeGenExprView::payloadTypeRef(codeGen, valuePayload, valueRef);
         // A surrounding cast converts the count, not the input width used by the count.
-        const TypeRef             resultTypeRef = codeGen.transparentPayloadTypeRef();
-        const TypeInfo&           resultType    = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
-        const MicroOpBits         resultBits    = CodeGenTypeHelpers::numericBits(resultType);
-        CodeGenNodePayload&       resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
-        MicroBuilder&             builder       = codeGen.builder();
-        MicroReg                  materializedValue;
+        const TypeRef       resultTypeRef = codeGen.transparentPayloadTypeRef();
+        const TypeInfo&     resultType    = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
+        const MicroOpBits   resultBits    = CodeGenTypeHelpers::numericBits(resultType);
+        CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+        MicroBuilder&       builder       = codeGen.builder();
+        MicroReg            materializedValue;
 
         SWC_ASSERT(resultType.isIntLikeUnsigned());
         SWC_ASSERT(resultBits == MicroOpBits::B8 || resultBits == MicroOpBits::B16 || resultBits == MicroOpBits::B32 || resultBits == MicroOpBits::B64);
@@ -2253,7 +2253,7 @@ namespace
         const bool      floatLanes  = laneType.isFloat();
         const bool      signedLanes = laneType.isIntSigned();
         const uint32_t  laneCount   = firstType.payloadSimdLaneCount();
-        const auto vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(firstType.sizeOf(codeGen.ctx())));
+        const auto      vectorBits  = microOpBitsFromChunkSize(static_cast<uint32_t>(firstType.sizeOf(codeGen.ctx())));
 
         MicroBuilder& builder = codeGen.builder();
         const auto    loadArg = [&](size_t index) {
@@ -2451,13 +2451,13 @@ namespace
                 {
                     SWC_ASSERT(laneBits == 32 && laneCount == 8);
                     auto& result = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
-                    result.reg = codeGen.nextVirtualFloatRegister();
+                    result.reg   = codeGen.nextVirtualFloatRegister();
                     if (constantPattern)
                     {
                         struct UnpackPattern
                         {
                             std::array<uint8_t, 8> indices;
-                            MicroOp operation;
+                            MicroOp                operation;
                         };
                         constexpr UnpackPattern patterns[]{
                             {{0, 8, 1, 9, 4, 12, 5, 13}, MicroOp::VecUnpackLo32},
@@ -2490,8 +2490,8 @@ namespace
                         }
                     }
 
-                    const MicroReg index = loadArg(patternArg);
-                    const MicroReg first = codeGen.nextVirtualFloatRegister();
+                    const MicroReg index  = loadArg(patternArg);
+                    const MicroReg first  = codeGen.nextVirtualFloatRegister();
                     const MicroReg second = codeGen.nextVirtualFloatRegister();
                     builder.emitOpBinaryRegRegReg(first, index, firstReg, MicroOp::VecPermD32, vectorBits);
                     builder.emitOpBinaryRegRegReg(second, index, secondReg, MicroOp::VecPermD32, vectorBits);
@@ -2505,11 +2505,11 @@ namespace
                     else
                     {
                         constexpr std::array<uint32_t, 8> SourceBits{8, 8, 8, 8, 8, 8, 8, 8};
-                        const auto sourceBits = CodeGenVectorHelpers::loadVectorConstant(codeGen, resultTypeRef, std::as_bytes(std::span{SourceBits}));
-                        const auto selected = codeGen.nextVirtualFloatRegister();
-                        const auto mask = codeGen.nextVirtualFloatRegister();
-                        const auto lower = codeGen.nextVirtualFloatRegister();
-                        const auto upper = codeGen.nextVirtualFloatRegister();
+                        const auto                        sourceBits = CodeGenVectorHelpers::loadVectorConstant(codeGen, resultTypeRef, std::as_bytes(std::span{SourceBits}));
+                        const auto                        selected   = codeGen.nextVirtualFloatRegister();
+                        const auto                        mask       = codeGen.nextVirtualFloatRegister();
+                        const auto                        lower      = codeGen.nextVirtualFloatRegister();
+                        const auto                        upper      = codeGen.nextVirtualFloatRegister();
                         builder.emitOpBinaryRegRegReg(selected, sourceBits, index, MicroOp::VecAnd, vectorBits);
                         builder.emitOpBinaryRegRegReg(mask, sourceBits, selected, MicroOp::VecCmpEq32, vectorBits);
                         builder.emitOpBinaryRegRegReg(lower, mask, first, MicroOp::VecAndNot, vectorBits);
@@ -2523,10 +2523,10 @@ namespace
                 if (vectorBits == MicroOpBits::B256)
                 {
                     SWC_ASSERT(laneBits == 32 && laneCount == 8);
-                    auto& result = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
-                    result.reg = codeGen.nextVirtualFloatRegister();
+                    auto& result    = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+                    result.reg      = codeGen.nextVirtualFloatRegister();
                     uint8_t control = 0;
-                    bool same128 = constantPattern;
+                    bool    same128 = constantPattern;
                     for (uint32_t lane = 0; lane < 4; ++lane)
                     {
                         same128 &= laneIndices[lane] < 4 && laneIndices[lane + 4] == laneIndices[lane] + 4;
@@ -2595,8 +2595,8 @@ namespace
             {
                 SWC_ASSERT(children.size() == 2 && (laneBits == 32 || laneBits == 64));
                 SWC_RESULT(SemaCheck::isConstant(codeGen.sema(), children[1]));
-                const SemaNodeView countView = codeGen.viewTypeConstant(children[1]);
-                const auto         count     = static_cast<uint8_t>(countView.cst()->getIntLike().as64());
+                const SemaNodeView  countView     = codeGen.viewTypeConstant(children[1]);
+                const auto          count         = static_cast<uint8_t>(countView.cst()->getIntLike().as64());
                 const MicroReg      srcReg        = loadArg(0);
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
                 resultPayload.reg                 = codeGen.nextVirtualFloatRegister();

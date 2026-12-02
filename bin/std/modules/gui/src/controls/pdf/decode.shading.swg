@@ -4,7 +4,9 @@ using Core, Core.Math, Pixel
 
 private func shadingNumbers(parser: *PdfParser, node: u32, values: [..] f64)->bool
 {
-    if node == InvalidNode or parser.nodes[node].kind != .Array or parser.nodes[node].values.count != values.count
+    if node == InvalidNode or
+       parser.nodes[node].kind != .Array or
+       parser.nodes[node].values.count != values.count
     {
         return false
     }
@@ -31,11 +33,11 @@ private func shadingNumbers(parser: *PdfParser, node: u32, values: [..] f64)->bo
 
 internal struct LinearShadingFunction
 {
-    domain:  [2] f64
-    start:   [3] f64
-    slope:   [3] f64
-    minimum: [3] f64
-    maximum: [3] f64
+    domain:   [2] f64
+    start:    [3] f64
+    slope:    [3] f64
+    minimum:  [3] f64
+    maximum:  [3] f64
     last:     [3] f64
     range:    [6] f64
     hasRange: bool
@@ -55,8 +57,8 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
         return {}
     }
 
-    let c0 = parser.dictRaw(node, "C0")
-    let c1 = parser.dictRaw(node, "C1")
+    let c0    = parser.dictRaw(node, "C0")
+    let c1    = parser.dictRaw(node, "C1")
     let range = parser.dictRaw(node, "Range")
     if channels != 1 and (c0 == InvalidNode or c1 == InvalidNode)
     {
@@ -78,10 +80,11 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
 
     for channel in channels
     {
-        let low  = ranges[channel * 2]
-        let high = ranges[channel * 2 + 1]
+        let low   = ranges[channel * 2]
+        let high  = ranges[channel * 2 + 1]
         let slope = last[channel] - result.start[channel]
-        if low > high or not Math.isFinite(slope) or
+        if low > high or
+           not Math.isFinite(slope) or
            not Math.isFinite(result.start[channel] + result.domain[0] * slope) or
            not Math.isFinite(result.start[channel] + result.domain[1] * slope)
         {
@@ -181,7 +184,7 @@ private func clipShadingPolygon(polygon: *ShadingPolygon, nx, ny, offset: f64)
 
     var clipped: ShadingPolygon
     var previous = polygon.points[polygon.count - 1]
-    var before = nx * previous.x + ny * previous.y + offset
+    var before   = nx * previous.x + ny * previous.y + offset
     for point in polygon.points[until polygon.count]
     {
         let after = nx * point.x + ny * point.y + offset
@@ -213,16 +216,16 @@ private func clipShadingPolygon(polygon: *ShadingPolygon, nx, ny, offset: f64)
 // The brush owns display stops. The PDF values preserve the same continuous function on save.
 internal struct AxialShading
 {
-    brush:    Brush
-    ctm:      Transform2
-    pageSize: Point
-    coords:   [4] f64
-    bbox:     [4] f64
-    domain:   [2] f64
-    extend:   [2] bool
-    hasBBox:  bool
+    brush:     Brush
+    ctm:       Transform2
+    pageSize:  Point
+    coords:    [4] f64
+    bbox:      [4] f64
+    domain:    [2] f64
+    extend:    [2] bool
+    hasBBox:   bool
     antialias: bool
-    source:   LinearShadingFunction
+    source:    LinearShadingFunction
 }
 
 internal struct AxialShadingMark
@@ -244,7 +247,7 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
         return {}
     }
 
-    let space = parser.name(parser.dict(shading, "ColorSpace"))
+    let space  = parser.name(parser.dict(shading, "ColorSpace"))
     let spaces = parser.dict(resources, "ColorSpace")
     var channels: u64
     if space == "DeviceGray" and parser.dictRaw(spaces, "DefaultGray") == InvalidNode
@@ -267,9 +270,10 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     }
 
     var domain: [2] f64 = [0.0, 1.0]
-    let domainId = parser.dictRaw(shading, "Domain")
+    let domainId        = parser.dictRaw(shading, "Domain")
     if (domainId != InvalidNode and not shadingNumbers(parser, parser.resolve(domainId), domain)) or
-       domain[0] > domain[1] or not Math.isFinite(domain[1] - domain[0])
+       domain[0] > domain[1] or
+       not Math.isFinite(domain[1] - domain[0])
     {
         return {}
     }
@@ -302,17 +306,17 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
         return {}
     }
 
-    let transform = Transform2{ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, pageSize.y - ctm.ty}
-    let m11 = cast(f64, transform.m11)
-    let m12 = cast(f64, transform.m12)
-    let m21 = cast(f64, transform.m21)
-    let m22 = cast(f64, transform.m22)
-    let tx  = cast(f64, transform.tx)
-    let ty  = cast(f64, transform.ty)
+    let transform   = Transform2{ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, pageSize.y - ctm.ty}
+    let m11         = cast(f64, transform.m11)
+    let m12         = cast(f64, transform.m12)
+    let m21         = cast(f64, transform.m21)
+    let m22         = cast(f64, transform.m22)
+    let tx          = cast(f64, transform.tx)
+    let ty          = cast(f64, transform.ty)
     let determinant = m11 * m22 - m12 * m21
-    let dx = coords[2] - coords[0]
-    let dy = coords[3] - coords[1]
-    let squared = dx * dx + dy * dy
+    let dx          = coords[2] - coords[0]
+    let dy          = coords[3] - coords[1]
+    let squared     = dx * dx + dy * dy
     if not determinant or not Math.isFinite(determinant) or not squared or not Math.isFinite(squared)
     {
         return {}
@@ -320,22 +324,25 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
 
     // Express the rate of change of the source projection on the page. Transforming the
     // endpoints alone would rotate its level lines incorrectly under a shear.
-    let inverseX = ShadingPoint{m22 / determinant, -m21 / determinant}
-    let inverseY = ShadingPoint{-m12 / determinant, m11 / determinant}
-    let nx = inverseX.x * (dx / squared) + inverseY.x * (dy / squared)
-    let ny = inverseX.y * (dx / squared) + inverseY.y * (dy / squared)
+    let inverseX      = ShadingPoint{m22 / determinant, -m21 / determinant}
+    let inverseY      = ShadingPoint{-m12 / determinant, m11 / determinant}
+    let nx            = inverseX.x * (dx / squared) + inverseY.x * (dy / squared)
+    let ny            = inverseX.y * (dx / squared) + inverseY.y * (dy / squared)
     let normalSquared = nx * nx + ny * ny
-    let startX = m11 * coords[0] + m21 * coords[1] + tx
-    let startY = m12 * coords[0] + m22 * coords[1] + ty
+    let startX        = m11 * coords[0] + m21 * coords[1] + tx
+    let startY        = m12 * coords[0] + m22 * coords[1] + ty
     if not normalSquared or not Math.isFinite(normalSquared)
     {
         return {}
     }
 
-    let first = Vector2{cast(f32, startX), cast(f32, startY)}
-    let last  = Vector2{cast(f32, startX + nx / normalSquared), cast(f32, startY + ny / normalSquared)}
+    let first       = Vector2{cast(f32, startX), cast(f32, startY)}
+    let last        = Vector2{cast(f32, startX + nx / normalSquared), cast(f32, startY + ny / normalSquared)}
     let brushLength = (last - first).lengthSquared()
-    if not first.isFinite() or not last.isFinite() or brushLength <= 0.000001 or not Math.isFinite(brushLength)
+    if not first.isFinite() or
+       not last.isFinite() or
+       brushLength <= 0.000001 or
+       not Math.isFinite(brushLength)
     {
         return {}
     }
@@ -345,7 +352,7 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     polygon.points[1] = {cast(f64, clip.right()), cast(f64, clip.y)}
     polygon.points[2] = {cast(f64, clip.right()), cast(f64, clip.bottom())}
     polygon.points[3] = {cast(f64, clip.x), cast(f64, clip.bottom())}
-    polygon.count = 4
+    polygon.count     = 4
     let origin = nx * startX + ny * startY
     if not extend[0]
     {

@@ -970,7 +970,9 @@ impl Track
                 try .parseHandler(source, box.end)
 
             case MediaInfoId:
-                if .handler == VideoHandlerId or .handler == PictureHandlerId or .handler == AudioHandlerId
+                if .handler == VideoHandlerId or
+                   .handler == PictureHandlerId or
+                   .handler == AudioHandlerId
                 {
                     try .parseMediaInfo(source, box.end)
                 }
@@ -1715,7 +1717,7 @@ impl Track
             for entry.sampleCount
             {
                 result[index] = hidden ? NoDisplaySampleTime : result[index] + entry.offset
-                index += 1
+                index         += 1
             }
         }
 
@@ -1756,6 +1758,7 @@ impl Track
                 {
                     result = Math.max(result, times[index] + delta)
                 }
+
                 index += 1
             }
         }
@@ -1772,6 +1775,7 @@ impl Track
             {
                 result = Math.max(result, times[index] + lastDelta)
             }
+
             index += 1
         }
 
@@ -2008,7 +2012,9 @@ impl IDecoder for Decoder
         }
 
         var videoOrigin = 0_s64
-        if layout.track.handler == PictureHandlerId and layout.track.isHevc and layout.track.editList.kind
+        if layout.track.handler == PictureHandlerId and
+           layout.track.isHevc and
+           layout.track.editList.kind
         {
             try .applyPictureEdits(source, layout.track.editList, layout.movieTimescale, presentationEndTime)
         }
@@ -2187,9 +2193,10 @@ impl IDecoder for Decoder
         {
             fail InvalidFormatError{"HEIF picture track has no displayable samples"}
         }
-        .info.codecName  = layout.track.isHevc ? "H.265 / HEVC" :
-                           (layout.track.isAvc ? "H.264 / AVC" :
-                            (layout.track.isJpeg ? "Motion JPEG" : "MPEG-4 Part 2"))
+
+        .info.codecName = layout.track.isHevc ? "H.265 / HEVC" :
+                          (layout.track.isAvc ? "H.264 / AVC" :
+                           (layout.track.isJpeg ? "Motion JPEG" : "MPEG-4 Part 2"))
         .nextIndex = 0
 
         if layout.track.isCodedVideo()
@@ -2257,8 +2264,10 @@ impl IDecoder for Decoder
             {
                 return rank
             }
+
             return .editedPictureRanks.count
         }
+
         return .video.syncRankAt(index)
     }
 

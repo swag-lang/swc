@@ -20,10 +20,12 @@ impl AdaptiveCdf
         {
             result.bounds[index] = 32768
         }
+
         for index in source.count
         {
             result.bounds[index] = source[index]
         }
+
         return result
     }
 
@@ -50,28 +52,30 @@ impl AdaptiveCdf
         {
             .bounds[index] -= .bounds[index] >> rate
         }
+
         for index in symbol until .symbols - 1
         {
             .bounds[index] += (32768_u16 - .bounds[index]) >> rate
         }
+
         .used += cast(u32, .used < 32)
     }
 }
 
 struct TileCdfs
 {
-    partitions: [4][4] AdaptiveCdf
-    skip:       [3] AdaptiveCdf
-    lumaMode:   AdaptiveCdf
-    chromaMode: AdaptiveCdf
-    lumaPaletteMode: [7][3] AdaptiveCdf
+    partitions:        [4][4] AdaptiveCdf
+    skip:              [3] AdaptiveCdf
+    lumaMode:          AdaptiveCdf
+    chromaMode:        AdaptiveCdf
+    lumaPaletteMode:   [7][3] AdaptiveCdf
     chromaPaletteMode: AdaptiveCdf
-    lumaSize:   [7] AdaptiveCdf
-    chromaSize: [7] AdaptiveCdf
-    lumaMap:    [7][5] AdaptiveCdf
-    chromaMap:  [7][5] AdaptiveCdf
-    lumaZero:   AdaptiveCdf
-    chromaZero: AdaptiveCdf
+    lumaSize:          [7] AdaptiveCdf
+    chromaSize:        [7] AdaptiveCdf
+    lumaMap:           [7][5] AdaptiveCdf
+    chromaMap:         [7][5] AdaptiveCdf
+    lumaZero:          AdaptiveCdf
+    chromaZero:        AdaptiveCdf
 }
 
 const LumaZeroCdf   = [5892_u16, 32768]
@@ -87,29 +91,33 @@ private func buildTileCdfs()->TileCdfs
         result.partitions[2][ctx] = AdaptiveCdf.from(Partition32[ctx])
         result.partitions[3][ctx] = AdaptiveCdf.from(Partition64[ctx])
     }
+
     for ctx in 3
     {
         result.skip[ctx] = AdaptiveCdf.from(SkipCdf[ctx])
     }
-    result.lumaMode = AdaptiveCdf.from(DcModeCdf)
-    result.chromaMode = AdaptiveCdf.from(DcChromaModeCdf)
+
+    result.lumaMode          = AdaptiveCdf.from(DcModeCdf)
+    result.chromaMode        = AdaptiveCdf.from(DcChromaModeCdf)
     result.chromaPaletteMode = AdaptiveCdf.from(PaletteChromaModeCdf)
-    result.lumaZero = AdaptiveCdf.from(LumaZeroCdf)
-    result.chromaZero = AdaptiveCdf.from(ChromaZeroCdf)
+    result.lumaZero          = AdaptiveCdf.from(LumaZeroCdf)
+    result.chromaZero        = AdaptiveCdf.from(ChromaZeroCdf)
     for size in 7
     {
-        result.lumaSize[size] = AdaptiveCdf.from(PaletteSizeCdf[size])
+        result.lumaSize[size]   = AdaptiveCdf.from(PaletteSizeCdf[size])
         result.chromaSize[size] = AdaptiveCdf.from(PaletteChromaSizeCdf[size])
         for ctx in 3
         {
             result.lumaPaletteMode[size][ctx] = AdaptiveCdf.from(PaletteModeCdf[size][ctx])
         }
+
         for ctx in 5
         {
-            result.lumaMap[size][ctx] = AdaptiveCdf.from(PaletteColorCdf[size][ctx][0 until size + 2])
+            result.lumaMap[size][ctx]   = AdaptiveCdf.from(PaletteColorCdf[size][ctx][0 until size + 2])
             result.chromaMap[size][ctx] = AdaptiveCdf.from(PaletteChromaColorCdf[size][ctx][0 until size + 2])
         }
     }
+
     return result
 }
 
@@ -175,15 +183,15 @@ impl SymbolReader
     mtd readAdaptiveMap(model: *AdaptiveCdf, offsets: const *[8] u16)->u32 fail
     {
         using Math.Simd
-        let cdf    = load(model.bounds)
-        let unit   = splat(cast(u16, .width & 0xFF00))
+        let cdf     = load(model.bounds)
+        let unit    = splat(cast(u16, .width & 0xFF00))
         let factors = ((splat(32768_u16) - cdf) >> 6) << 7
-        let limits = mulHigh(unit, factors) + load(offsets[])
-        let value  = splat(cast(u16, .code >> 48))
-        let symbol = Math.trailingZeros(bitmask(value >= limits))
-        let bounds = cast #bit([8] u16, limits)
-        let lower  = cast(u32, bounds[symbol])
-        let upper  = symbol ? cast(u32, bounds[symbol - 1]) : .width
+        let limits  = mulHigh(unit, factors) + load(offsets[])
+        let value   = splat(cast(u16, .code >> 48))
+        let symbol  = Math.trailingZeros(bitmask(value >= limits))
+        let bounds  = cast #bit([8] u16, limits)
+        let lower   = cast(u32, bounds[symbol])
+        let upper   = symbol ? cast(u32, bounds[symbol - 1]) : .width
         try .normalize(lower, upper - lower)
         model.updateMap(symbol, cdf)
         return symbol

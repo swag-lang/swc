@@ -1851,7 +1851,7 @@ void X64Encoder::encodeLoadRegReg(MicroReg regDst, MicroReg regSrc, MicroOpBits 
     if (regDst.isFloat() && regSrc.isFloat())
     {
         // Scalar register moves preserve the destination's other XMM lanes.
-        const bool    wide = opBits == MicroOpBits::B256;
+        const bool    wide   = opBits == MicroOpBits::B256;
         const uint8_t prefix = wide ? 0 : scalarFloatMovePrefix(opBits);
         const X64Reg  merge  = opBits >= MicroOpBits::B128 ? X64Reg::Rax : microRegToX64Reg(regDst);
         emitVex(store_, prefix, VEX_MAP_0F, microRegToX64Reg(regDst), merge, microRegToX64Reg(regSrc), false, false, wide);
@@ -2841,8 +2841,8 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
     constexpr MicroReg   factors   = MicroReg::floatReg(4);
     constexpr MicroReg   productHi = MicroReg::floatReg(5);
     // These ZMM temporaries sit outside the allocator's register file.
-    constexpr uint8_t    source    = 16;
-    constexpr uint8_t    mask      = 17;
+    constexpr uint8_t source = 16;
+    constexpr uint8_t mask   = 17;
 
     // Every offset is a whole ZMM vector. EVEX displacement bytes count vectors.
     const auto load = [this](uint8_t dst, MicroReg base, uint64_t vectorOffset) {
@@ -2928,10 +2928,10 @@ void X64Encoder::encodeVecWeightedByteSums(MicroReg result, MicroReg input, Micr
     constexpr uint8_t precedingFirst  = 4;
     constexpr uint8_t precedingSecond = 5;
     // These high registers are volatile with AVX-512VL and outside the allocator.
-    constexpr uint8_t ones          = 16;
-    constexpr uint8_t coefficients  = 17;
-    constexpr uint8_t firstInput    = 18;
-    constexpr uint8_t secondInput   = 19;
+    constexpr uint8_t ones         = 16;
+    constexpr uint8_t coefficients = 17;
+    constexpr uint8_t firstInput   = 18;
+    constexpr uint8_t secondInput  = 19;
 
     const auto emitVector = [this](uint8_t map, uint8_t opcode, uint8_t dst, uint8_t first, uint8_t second) {
         emitEvex(store_, 0x66, map, dst, first, second, length);
@@ -4571,7 +4571,7 @@ void X64Encoder::encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, 
     // second source from an integer register, which rides in r/m like any
     // other.
     const bool insert = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
-    const bool wide = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32 || (op == MicroOp::VecClmul && opBits == MicroOpBits::B256);
+    const bool wide   = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32 || (op == MicroOp::VecClmul && opBits == MicroOpBits::B256);
     SWC_ASSERT(wide || insert || op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecClmul);
     SWC_ASSERT(opBits == (wide ? MicroOpBits::B256 : MicroOpBits::B128));
     SWC_ASSERT(regDst.isFloat() && regSrc1.isFloat() && (insert ? regSrc2.isInt() : regSrc2.isFloat()));

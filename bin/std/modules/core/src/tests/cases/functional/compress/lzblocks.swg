@@ -80,7 +80,7 @@ func checkRoundTrip(input: const [..] u8)
     let lz4Decoded = expect Lz4.decompress(lz4Packed.toSlice(), input.count)
     Swag.require(Slice.equals(lz4Decoded.toSlice(), input))
 
-    let compact = expect Lz4.compressCompact(input)
+    let compact        = expect Lz4.compressCompact(input)
     let compactDecoded = expect Lz4.decompress(compact.toSlice(), input.count)
     Swag.require(Slice.equals(compactDecoded.toSlice(), input))
 
@@ -101,9 +101,9 @@ func checkRoundTrip(input: const [..] u8)
     var random = 117_u32
     for index in HistorySize
     {
-        random     ^= random << 13
-        random     ^= random >> 17
-        random     ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         data[index] = Math.byteAt(random, 0)
     }
 
@@ -248,13 +248,13 @@ func checkRoundTrip(input: const [..] u8)
     output.resize(data.count + 2)
     output[0] = 13
     output[output.count - 1] = 31
-    let bytes = output.toSlice()[1 until output.count - 1]
+    let bytes   = output.toSlice()[1 until output.count - 1]
     let written = expect Snappy.decompressInto(bytes, packed.toSlice())
     Swag.require(written == data.count and Slice.equals(bytes, data.toSlice()))
     Swag.require(output[0] == 13 and output[output.count - 1] == 31)
 
-    let small = data.toSlice()[until 65553]
-    let direct = expect Snappy.compress(small)
+    let small    = data.toSlice()[until 65553]
+    let direct   = expect Snappy.compress(small)
     let fallback = expect Snappy.compressParallel(small)
     Swag.require(Slice.equals(direct.toSlice(), fallback.toSlice()))
 }
@@ -268,9 +268,9 @@ func checkRoundTrip(input: const [..] u8)
     var random = 17_u32
     for index in Period
     {
-        random     ^= random << 13
-        random     ^= random >> 17
-        random     ^= random << 5
+        random      ^= random << 13
+        random      ^= random >> 17
+        random      ^= random << 5
         data[index] = Math.byteAt(random, 0)
     }
 
@@ -308,7 +308,7 @@ func checkRoundTrip(input: const [..] u8)
             packed.add(0)
 
             var output: [Prefix.count + 64 + 2] u8
-            output[0] = 0x7B
+            output[0]        = 0x7B
             output[size + 1] = 0xDA
             let bytes = output[1 until size + 1]
             Swag.require(expect Snappy.decompressInto(bytes, packed.toSlice()) == size)
@@ -317,6 +317,7 @@ func checkRoundTrip(input: const [..] u8)
             {
                 Swag.require(bytes[Prefix.count + index] == Prefix[Prefix.count - distance + index % distance])
             }
+
             Swag.require(output[0] == 0x7B and output[size + 1] == 0xDA)
         }
     }

@@ -125,7 +125,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 #test
 {
     const FontBytes = #include("../../../theme/inter-regular.ttf")
-    const Scale = 12
+    const Scale     = 12
     var objects: Array!{u8}
     addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(&objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
@@ -237,8 +237,8 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] >>")
     for upsideDown in [false, true]
     {
-        let content  = upsideDown ? "BT /F0 24 Tf -1 0 0 -1 80 80 Tm (OO) Tj ET" :
-                                    "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
+        let content = upsideDown ? "BT /F0 24 Tf -1 0 0 -1 80 80 Tm (OO) Tj ET" :
+                      "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
         let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
         let document = expect Document.decode(source.toSlice())
         var page     = document.pages[0]
@@ -254,8 +254,8 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
                 var state: u32
                 for column in 48
                 {
-                    let x = upsideDown ? 112 - distance + row : 80 + column
-                    let y = upsideDown ? 40 + column : 40 + distance + row
+                    let x     = upsideDown ? 112 - distance + row : 80 + column
+                    let y     = upsideDown ? 40 + column : 40 + distance + row
                     let value = image.pixelColor(cast(s32, x), cast(s32, y)).r
                     if value < 96
                     {

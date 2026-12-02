@@ -32,14 +32,16 @@ using Core, Pdf
     var loaded = #move expect Document.load(fileName)
     loaded.removePage(0)
     loaded.removePage(0)
-    let bytes = #move expect loaded.encode()
+    let bytes    = #move expect loaded.encode()
     let restored = #move expect Document.decode(bytes.toSlice())
     Swag.require(restored.pages.count == 6)
     for page, index in restored.pages
     {
         let prior = &loaded.pages[index]
-        Swag.require(page.width == prior.width and page.label.style == prior.label.style and
-                     page.label.number == prior.label.number and page.label.prefix == prior.label.prefix)
+        Swag.require(page.width == prior.width and
+                     page.label.style == prior.label.style and
+                     page.label.number == prior.label.number and
+                     page.label.prefix == prior.label.prefix)
     }
 
     for page in restored.pages where page.width == 122
@@ -49,6 +51,8 @@ using Core, Pdf
 
     for page in restored.pages where page.width == 123
     {
-        Swag.require(page.label.style == .Decimal and page.label.number == 4 and page.label.prefix == "Annexe (夏 🌞)-")
+        Swag.require(page.label.style == .Decimal and
+                     page.label.number == 4 and
+                     page.label.prefix == "Annexe (夏 🌞)-")
     }
 }

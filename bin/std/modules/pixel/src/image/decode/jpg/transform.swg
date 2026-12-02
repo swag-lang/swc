@@ -542,6 +542,7 @@ impl Decoder
             {
                 .convertMappedCmykH1V1!{Rgb, false}(output)
             }
+
             return
         }
 

@@ -11,11 +11,11 @@ public struct NikonSensor
 {
     public
     {
-        width, height: s32        // Stored sensor dimensions, including any border samples.
-        bits:          u32        // Number of bits per stored sample.
-        orientation:   u32        // EXIF orientation. The samples retain their stored orientation.
-        cfa:           [4] u8     // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
-        samples:       Array!{u16} // Native-endian unsigned values, top row first.
+        width, height: s32             // Stored sensor dimensions, including any border samples.
+        bits:          u32             // Number of bits per stored sample.
+        orientation:   u32             // EXIF orientation. The samples retain their stored orientation.
+        cfa:           [4] u8          // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
+        samples:       Array!{u16}     // Native-endian unsigned values, top row first.
     }
 }
 
@@ -58,9 +58,9 @@ private struct NikonStrip
 
 private struct NikonNoteCompression
 {
-    kind:          u32
-    curve:         const [..] u8 = []
-    littleEndian:  bool
+    kind:         u32
+    curve:        const [..] u8 = []
+    littleEndian: bool
 }
 
 internal func readNikonMakerNote(reader: *Reader, root: const *Directory)->Reader fail
@@ -104,7 +104,7 @@ internal func readNikonMakerNote(reader: *Reader, root: const *Directory)->Reade
 
 internal func nikonCompressionKind(fields: const *DngSensorIfd)->u32 fail
 {
-    var kind   = try fields.integer(0x0093)
+    var kind = try fields.integer(0x0093)
     if not kind
     {
         // Newer Nikon bodies place the compression value inside a private binary field.
@@ -121,7 +121,7 @@ internal func nikonCompressionKind(fields: const *DngSensorIfd)->u32 fail
 private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNoteCompression fail
 {
     var result: NikonNoteCompression
-    var note   = try readNikonMakerNote(reader, root)
+    var note = try readNikonMakerNote(reader, root)
     if not note.bytes.count
     {
         return result
@@ -203,7 +203,7 @@ private func(Mode: NikonPacking) unpackNikonBlock(bytes: Math.Simd.U8x16)->Math.
 
     #static if Mode == NikonPacking.Little14
     {
-        const Order = cast(U8x16, [0_u8, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 12, 13])
+        const Order        = cast(U8x16, [0_u8, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 12, 13])
         const AlignedPairs = cast(U32x4, [0xFFFF_FFFF_u32, 0, 0xFFFF_FFFF, 0])
         let windows = cast #bit(U32x4, shuffle(bytes, Order))
         let packed  = select(AlignedPairs, windows, windows >> 4)
@@ -260,7 +260,7 @@ private func(Mode: NikonPacking) unpackNikonStrip(result: [*] u16, strip: const 
                 tail |= cast(u64, cast(const [*] u16, source + 12)[0]) << 32
             }
 
-            let bytes  = cast #bit(U8x16, cast(U64x2, [head, tail]))
+            let bytes = cast #bit(U8x16, cast(U64x2, [head, tail]))
             store(target + x, unpackNikonBlock!{Mode}(bytes))
             x += 8
         }
@@ -307,15 +307,17 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
         fail InvalidFormatError{"Nikon sensor dimensions are out of range"}
     }
 
-    if try fields.integer(277, 1) != 1 or try fields.integer(284, 1) != 1 or
-       try fields.integer(317, 1) != 1 or try fields.integer(339, 1) != 1
+    if try fields.integer(277, 1) != 1 or
+       try fields.integer(284, 1) != 1 or
+       try fields.integer(317, 1) != 1 or
+       try fields.integer(339, 1) != 1
     {
         fail UnsupportedFormatError{"Nikon sensor needs one unsigned sample per CFA pixel"}
     }
 
-    var packing: NikonPacking
+    var packing:    NikonPacking
     var alignment, groupSamples: u32
-    var note: NikonNoteCompression
+    var note:       NikonNoteCompression
     var compressed: bool
     let wordStorage = bits == 12 and compression == 1 and reader.littleEndian
     let model       = wordStorage ? try readTiffRawText(&reader, root.model) : ""
@@ -363,20 +365,20 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
         fail UnsupportedFormatError{"unsupported Nikon sensor packing"}
     }
 
-    let pixelWidth = cast(s32, width)
+    let pixelWidth  = cast(s32, width)
     let pixelHeight = cast(s32, height)
     try options.checkImage(pixelWidth, pixelHeight, .Gray16)
-    let cfa = try readTiffBayerPattern(&fields)
+    let cfa         = try readTiffBayerPattern(&fields)
     let orientation = try reader.orientationOf(root)
-    var result = NikonSensor{width: pixelWidth, height: pixelHeight, bits: bits, orientation: orientation ? orientation : 1, cfa: cfa}
-    let rows = try fields.integer(278, height)
+    var result      = NikonSensor{width: pixelWidth, height: pixelHeight, bits: bits, orientation: orientation ? orientation : 1, cfa: cfa}
+    let rows        = try fields.integer(278, height)
     if not rows
     {
         fail InvalidFormatError{"Nikon sensor strip height is zero"}
     }
 
-    let offsets = try fields.field(273)
-    let lengths = try fields.field(279)
+    let offsets  = try fields.field(273)
+    let lengths  = try fields.field(279)
     let expected = 1 + (height - 1) / rows
     if offsets.count != expected or lengths.count != expected
     {
@@ -399,7 +401,7 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
         }
 
         let source = try reader.checkedRange(first, size)
-        let he = note.kind == 13 or note.kind == 14
+        let he     = note.kind == 13 or note.kind == 14
         if he and (cfa[0] != 0 or cfa[1] != 1 or cfa[2] != 1 or cfa[3] != 2)
         {
             fail UnsupportedFormatError{"Nikon HE codestream requires an RGGB Bayer mosaic"}
@@ -432,9 +434,9 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     strips.reserve(offsets.count)
     for index in offsets.count
     {
-        let first = try offsets.readInteger(index)
-        let size  = try lengths.readInteger(index)
-        let lines = Math.min(rows, height - index * rows)
+        let first   = try offsets.readInteger(index)
+        let size    = try lengths.readInteger(index)
+        let lines   = Math.min(rows, height - index * rows)
         let payload = rowSize * lines
 
         // The P7100 counts the opaque bytes up to the next sector in its one sensor strip.

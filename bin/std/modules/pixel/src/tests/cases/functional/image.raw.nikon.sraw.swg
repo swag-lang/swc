@@ -13,14 +13,14 @@ func writeSmallRawField(writer: *ByteStream, tag, kind: u16, count, value: u32)
 
 func smallRawFixture()->Array!{u8}
 {
-    const Make = "NIKON\0"
-    const Model = "NIKON D4S\0"
-    const MakeAt = 8_u32 + 2 + 13 * 12 + 4
-    const ModelAt = MakeAt + Make.count
-    const ExifAt = ModelAt + Model.count
-    const NoteAt = ExifAt + 2 + 12 + 4
+    const Make      = "NIKON\0"
+    const Model     = "NIKON D4S\0"
+    const MakeAt    = 8_u32 + 2 + 13 * 12 + 4
+    const ModelAt   = MakeAt + Make.count
+    const ExifAt    = ModelAt + Model.count
+    const NoteAt    = ExifAt + 2 + 12 + 4
     const NoteBytes = 10_u32 + 8 + 2 + 2 * 12 + 4
-    const StripAt = NoteAt + NoteBytes
+    const StripAt   = NoteAt + NoteBytes
     var result: #returntype
     var writer = ByteStream.openWrite(&result)
     writer.writeBigEndian(0x4D4D_u16)
@@ -65,6 +65,7 @@ func smallRawFixture()->Array!{u8}
             writer.writeLittleEndian(cast(u8, (word >> (byte * 8)) & 255))
         }
     }
+
     return #move result
 }
 
@@ -77,8 +78,8 @@ func checkSmallRawPixels(image: const *Image, expected: const [..] u8)
 #test
 {
     const Expected: [12] u8 = [114, 99, 89, 137, 109, 68, 163, 118, 41, 253, 253, 253]
-    const Reduced: [6] u8 = [137, 109, 68, 253, 253, 253]
-    let nef = smallRawFixture()
+    const Reduced:  [6] u8  = [137, 109, 68, 253, 253, 253]
+    let nef  = smallRawFixture()
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-small-%.NEF", Guid128.random()))
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, nef.toSlice())
@@ -91,13 +92,13 @@ func checkSmallRawPixels(image: const *Image, expected: const [..] u8)
     checkSmallRawPixels(&reduced.image, Reduced)
 
     var published: bool
-    let flag = &published
+    let flag        = &published
     let progressive = expect Raw.loadPreviewWithProgress(path, {side: 2, onReady: func|flag|(image: *Image, orientation: u32)
-    {
-        Swag.require(not flag[] and orientation == 6 and image.width == 2 and image.height == 1)
-        checkSmallRawPixels(image, Reduced)
-        flag[] = true
-    }})
+        {
+            Swag.require(not flag[] and orientation == 6 and image.width == 2 and image.height == 1)
+            checkSmallRawPixels(image, Reduced)
+            flag[] = true
+        }})
     Swag.require(published)
     checkSmallRawPixels(&progressive.image, Expected)
 

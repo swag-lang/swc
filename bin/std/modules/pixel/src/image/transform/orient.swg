@@ -13,34 +13,25 @@ impl Image
     {
         switch orientation
         {
-        case 2:
-            .mirror()
+        case 2: .mirror()
+        case 3: .rotate(.HalfTurn)
+        case 4: .flip()
 
-        case 3:
-            .rotate(.HalfTurn)
-
-        case 4:
-            .flip()
-
-        case 5:
-            if not .transposePacked!{true}()
+        case 5: if not .transposePacked!{true}()
             {
                 .rotate(.Clockwise90)
                 .mirror()
             }
 
-        case 6:
-            .rotate(.Clockwise90)
+        case 6: .rotate(.Clockwise90)
 
-        case 7:
-            if not .transposePacked!{false}()
+        case 7: if not .transposePacked!{false}()
             {
                 .rotate(.Clockwise270)
                 .mirror()
             }
 
-        case 8:
-            .rotate(.Clockwise270)
+        case 8: .rotate(.Clockwise270)
         }
 
         if orientation >= 2 and orientation <= 8

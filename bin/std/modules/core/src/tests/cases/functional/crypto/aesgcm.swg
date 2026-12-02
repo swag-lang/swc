@@ -422,12 +422,12 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 #test
 {
     // OpenSSL AES-192-GCM with 96-bit nonce bytes and a partial counter group.
-    let key      = aesGcmHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
-    let nonce    = aesGcmHexBytes("c0c1c2c3c4c5c6c7d8d9dadb")
-    let aad      = "wide counter test"
+    let key         = aesGcmHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
+    let nonce       = aesGcmHexBytes("c0c1c2c3c4c5c6c7d8d9dadb")
+    let aad         = "wide counter test"
     let expectedTag = aesGcmHexBytes("6d2371f51a205275fdc664d26a44e42d")
-    let expected: Hash.Sha256.Digest = [0xd1bd120b, 0xbf217991, 0x93b94a12, 0x63b551fa, 0x0627bf40, 0x9181af45, 0xba5589bd, 0x11b68e21]
-    var storage: [8211] u8
+    let expected: Hash.Sha256.Digest = [0xD1BD120B, 0xBF217991, 0x93B94A12, 0x63B551FA, 0x0627BF40, 0x9181AF45, 0xBA5589BD, 0x11B68E21]
+    var storage:  [8211] u8
     storage[0]    = 0xA5
     storage[8210] = 0x5A
     let data = storage[1 until 8210]

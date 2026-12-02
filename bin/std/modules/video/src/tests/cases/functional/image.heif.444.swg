@@ -14,11 +14,11 @@ func decodeFirstFrame(fileName: string)->Image
 #test
 {
     Heif.registerImageDecoder()
-    let path = videoFixturePath("edited-hevc-444-still.heic")
-    let still = expect Image.load(path)
+    let path      = videoFixturePath("edited-hevc-444-still.heic")
+    let still     = expect Image.load(path)
     let thumbnail = expect Heif.loadThumbnail(path)
-    let first8 = decodeFirstFrame("ffmpeg-hevc-main444-8.mp4")
-    let first10 = decodeFirstFrame("ffmpeg-hevc-main444-10.mp4")
+    let first8    = decodeFirstFrame("ffmpeg-hevc-main444-8.mp4")
+    let first10   = decodeFirstFrame("ffmpeg-hevc-main444-10.mp4")
 
     Swag.require(still.width == 107 and still.height == 73 and still.pixelFormat == .RGB8)
     Swag.require(thumbnail.width == 96 and thumbnail.height == 64 and thumbnail.pixelFormat == .RGB8)
@@ -29,7 +29,7 @@ func decodeFirstFrame(fileName: string)->Image
 #test
 {
     Heif.registerImageDecoder()
-    let grid = expect Image.load(videoFixturePath("edited-hevc-444-grid.heic"))
+    let grid   = expect Image.load(videoFixturePath("edited-hevc-444-grid.heic"))
     let source = decodeFirstFrame("ffmpeg-hevc-main444-8.mp4")
 
     // A one-pixel clean aperture and an odd-width tile need no chroma alignment in 4:4:4.

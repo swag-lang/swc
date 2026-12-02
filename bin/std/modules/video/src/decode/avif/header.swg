@@ -5,13 +5,13 @@ using Core, Core.Errors
 
 struct SequenceInfo
 {
-    width:       u32
-    height:      u32
-    level:       u8
-    superRes:    bool
-    color:       bool
-    separateUv:  bool
-    depth:       u8 = 8
+    width:      u32
+    height:     u32
+    level:      u8
+    superRes:   bool
+    color:      bool
+    separateUv: bool
+    depth:      u8 = 8
 }
 
 struct DecodePacket
@@ -41,6 +41,7 @@ impl ObuReader
         {
             fail InvalidFormatError{"truncated AV1 OBU header"}
         }
+
         let result = .bytes[.position]
         .position += 1
         return result
@@ -53,6 +54,7 @@ impl ObuReader
         {
             fail InvalidFormatError{"invalid AV1 OBU header"}
         }
+
         if (header & 6) != 2
         {
             fail UnsupportedFormatError{"AVIF palette decoding requires unlayered, sized OBUs"}
@@ -69,19 +71,21 @@ impl ObuReader
                 {
                     fail InvalidFormatError{"truncated AV1 OBU payload"}
                 }
-                let end = .position + length
+
+                let end     = .position + length
                 let payload = .bytes[.position until end]
                 .position = end
-                return { (header >> 3) & 15, payload }
+                return {(header >> 3) & 15, payload}
             }
         }
+
         fail InvalidFormatError{"invalid AV1 OBU length"}
     }
 }
 
 func readSequence(bytes: const [..] u8)->SequenceInfo fail
 {
-    var bits = BitReader{bytes: bytes}
+    var bits    = BitReader{bytes: bytes}
     let profile = try bits.read(3)
     let still   = try bits.read(1)
     let reduced = try bits.read(1)
@@ -104,9 +108,11 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires 64-pixel superblocks"}
     }
+
     // Filter intra is irrelevant for palette blocks.
     discard try bits.read(2)
     let superRes = try bits.read(1) != 0
+
     // Lossless frames bypass CDEF and loop restoration.
     discard try bits.read(2)
     let highDepth = (try bits.read(1)) != 0
@@ -125,6 +131,7 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
         transfer  = try bits.read(8)
         matrix    = try bits.read(8)
     }
+
     var separateUv: bool
     if color
     {
@@ -132,85 +139,101 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
         {
             fail UnsupportedFormatError{"AVIF High palette decoding requires the sRGB identity matrix"}
         }
+
         separateUv = (try bits.read(1)) != 0
     }
-    else if (primaries != 1 and primaries != 2) or (transfer != 13 and transfer != 2) or
-            (matrix != 1 and matrix != 2) or not (try bits.read(1))
+    else if (primaries != 1 and primaries != 2) or
+            (transfer != 13 and transfer != 2) or
+            (matrix != 1 and matrix != 2) or
+            not (try bits.read(1))
     {
         fail UnsupportedFormatError{"AVIF monochrome decoding requires full-range sRGB or unspecified SDR"}
     }
+
     if try bits.read(1)
     {
         fail UnsupportedFormatError{"AVIF palette decoding does not support film grain"}
     }
+
     try bits.readTrailingBits()
     return {width, height, cast(u8, level), superRes, color, separateUv, twelveBit ? 12_u8 : highDepth ? 10_u8 : 8_u8}
 }
 
 func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->DecodePacket fail
 {
-    var bits = BitReader{bytes: bytes}
+    var bits    = BitReader{bytes: bytes}
     let frozen  = try bits.read(1)
     let palette = try bits.read(1)
     if not palette
     {
         fail UnsupportedFormatError{"AVIF decoding requires palette prediction"}
     }
-    discard try bits.read(1) // Integer motion is fixed by the still frame.
+
+    discard try bits.read(1)     // Integer motion is fixed by the still frame.
     if sequence.superRes and (try bits.read(1))
     {
         fail UnsupportedFormatError{"AVIF palette decoding does not support super-resolution"}
     }
-    let scaled = try bits.read(1)
-    let copy   = try bits.read(1)
+
+    let scaled  = try bits.read(1)
+    let copy    = try bits.read(1)
     let uniform = try bits.read(1)
     if scaled or copy or not uniform
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires the coded size and uniform tiles without intra block copy"}
     }
+
     if (sequence.width > 64 and (try bits.read(1))) or (sequence.height > 64 and (try bits.read(1)))
     {
         fail UnsupportedFormatError{"AVIF palette decoding supports one tile"}
     }
+
     if (try bits.read(8)) or (try bits.read(1))
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires base quantizer zero"}
     }
+
     if sequence.color
     {
         let separate = sequence.separateUv and (try bits.read(1)) != 0
-        if (try bits.read(1)) or (try bits.read(1)) or
+        if (try bits.read(1)) or
+           (try bits.read(1)) or
            (separate and ((try bits.read(1)) or (try bits.read(1))))
         {
             fail UnsupportedFormatError{"AVIF High palette decoding requires zero chroma quantizer deltas"}
         }
     }
+
     if (try bits.read(1)) or (try bits.read(1))
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires base quantizer zero without extensions"}
     }
-    discard try bits.read(1) // The lossless frame fixes the transforms.
+
+    discard try bits.read(1)     // The lossless frame fixes the transforms.
     try bits.readZeros((8 - (bits.position & 7)) & 7)
     return {sequence, bytes[bits.position / 8 until bytes.count], not frozen}
 }
 
 func readAv1(bytes: const [..] u8)->DecodePacket fail
 {
-    var input = ObuReader{bytes: bytes}
+    var input    = ObuReader{bytes: bytes}
     var sequence = try input.readObu()
     if sequence.kind == 2 and not sequence.payload.count
     {
         sequence = try input.readObu()
     }
+
     if sequence.kind != 1
     {
         fail InvalidFormatError{"AVIF item does not start with one AV1 sequence header"}
     }
+
     let info  = try readSequence(sequence.payload)
     let frame = try input.readObu()
     if frame.kind != 6 or input.position != bytes.count
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires one AV1 frame OBU"}
     }
+
     return try readFrame(frame.payload, info)
 }

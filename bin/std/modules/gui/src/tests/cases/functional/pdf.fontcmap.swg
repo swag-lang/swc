@@ -5,7 +5,7 @@ using Core, Pixel, Pdf
 private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
 {
     const FontBytes = #include("../../../theme/inter-regular.ttf")
-    const Encoding = """
+    const Encoding  = """
         /WMode 0 def
         2 begincodespacerange
         <20> <7E>
@@ -19,7 +19,7 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
         <8001> <8003> 1
         endcidrange
         """
-    const Unicode = "3 beginbfchar\n<41> <004F>\n<8003> <03A9>\n<20> <0020>\nendbfchar\n"
+    const Unicode   = "3 beginbfchar\n<41> <004F>\n<8003> <03A9>\n<20> <0020>\nendbfchar\n"
     var objects: Array!{u8}
     const Font = "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding 11 0 R /DescendantFonts [6 0 R]"
     let declaration = Format.toString("% % >>", Font, hasUnicode ? "/ToUnicode 9 0 R" : "")
@@ -43,8 +43,8 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
     for hasUnicode in [true, false]
     {
         let objects = cMapTestFontObjects(hasUnicode)
-        let source = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
-        let path   = Testing.tempFilePath("pdf-cmap-encoding-", ".pdf")
+        let source  = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+        let path    = Testing.tempFilePath("pdf-cmap-encoding-", ".pdf")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, source.toSlice())
 
@@ -80,13 +80,13 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
     const Content = "BT /F0 16 Tf 10 70 Td <418003> Tj 0 -35 Td <20418003> Tj ET"
     for hasUnicode in [true, false]
     {
-        let objects = cMapTestFontObjects(hasUnicode)
-        let bytes = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
-        var source = expect Document.decode(bytes.toSlice())
+        let objects    = cMapTestFontObjects(hasUnicode)
+        let bytes      = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+        var source     = expect Document.decode(bytes.toSlice())
         let sourceFont = unwrap source.pages[0].fonts[0].cidMap.source()
-        let saved = expect source.encode()
-        var reopened = expect Document.decode(saved.toSlice())
-        let page = reopened.editPage(0)
+        let saved      = expect source.encode()
+        var reopened   = expect Document.decode(saved.toSlice())
+        let page       = reopened.editPage(0)
         let sourcePage = source.editPage(0)
         Swag.require(page.items.count == 2 and page.items[0].fontIndex == page.items[1].fontIndex)
         let preserved = unwrap page.fonts[page.items[0].fontIndex].cidMap.source()
@@ -103,17 +103,19 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
         }
 
         let originalPixels = expect sourcePage.render({scale: 2})
-        let savedPixels = expect page.render({scale: 2})
+        let savedPixels    = expect page.render({scale: 2})
         Swag.require(Slice.equals(originalPixels.pixels.toSlice(), savedPixels.pixels.toSlice()))
 
         sourcePage.setText(0, "Edited")
         sourcePage.setTextFont(0, .Courier)
-        let edited = expect source.encode()
+        let edited  = expect source.encode()
         let changed = expect Document.decode(edited.toSlice())
-        let items = changed.pages[0].items
-        Swag.require(items.count == 2 and items[0].text.toString() == "Edited" and items[0].standardFont == .Courier)
+        let items   = changed.pages[0].items
+        Swag.require(items.count == 2 and
+                     items[0].text.toString() == "Edited" and
+                     items[0].standardFont == .Courier)
         let changedFont = &changed.pages[0].fonts[items[0].fontIndex]
-        let keptFont = &changed.pages[0].fonts[items[1].fontIndex]
+        let keptFont    = &changed.pages[0].fonts[items[1].fontIndex]
         Swag.require(not changedFont.cidMap.isActive() and keptFont.cidMap.isActive())
         Swag.require(Slice.equals(items[1].textCodes.toSlice(), [0x20_u32, 0x41, 0x8003]))
 

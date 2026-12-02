@@ -13,7 +13,7 @@ func heSegment(writer: *ByteStream, marker: u16, payload: const [..] u8)
 func hePacket(writer: *ByteStream, groups: u32, nonzero: bool)
 {
     let codeBytes = (groups + 1) / 2
-    let header = (1_u64 << 55) | (cast(u64, codeBytes) << 15) | (nonzero ? (1_u64 << 35) | 1_u64 : 0_u64)
+    let header    = (1_u64 << 55) | (cast(u64, codeBytes) << 15) | (nonzero ? (1_u64 << 35) | 1_u64 : 0_u64)
     for index in 7
     {
         writer.writeLittleEndian(cast(u8, (header >> ((6 - index) * 8)) & 255))
@@ -36,10 +36,10 @@ func heFlatFixture()->Array!{u8}
 {
     const Vendor = "CONTACT_INTOPIX_"
     const Components: [12] u8 = [14, 0x11, 0x51, 14, 0x11, 0x51, 14, 0x11, 0, 14, 0x11, 0x51]
-    const Transfer: [13] u8 = [0x50, 0x88, 0x70, 0x83, 0xF0, 0x15, 0x23, 0xD1, 0x49, 0xCD, 0x3F, 0x7F, 0x07]
-    var result: Array!{u8}
+    const Transfer:   [13] u8 = [0x50, 0x88, 0x70, 0x83, 0xF0, 0x15, 0x23, 0xD1, 0x49, 0xCD, 0x3F, 0x7F, 0x07]
+    var result:  Array!{u8}
     var picture: Array!{u8}
-    var body: Array!{u8}
+    var body:    Array!{u8}
     var pic = ByteStream.openWrite(&picture)
     pic.writeBigEndian(0_u32)
     pic.writeBigEndian(0_u32)
@@ -82,6 +82,7 @@ func heFlatFixture()->Array!{u8}
     var fixture = heFlatFixture()
     var mosaic: [256] u16
     expect Raw.decodeNikonHe(mosaic, fixture.toSlice(), 64, 4)
+
     // One coefficient of 1 in the lowest Y band lifts to 16 everywhere before the transfer curve.
     for sample in mosaic
     {
@@ -109,24 +110,24 @@ func heTiffField(writer: *ByteStream, tag, kind: u16, count, value: u32)
 // Nikon stores the HE/HE★ code little-endian inside a big-endian maker-note TIFF.
 func heCalibratedNefFixture(validBalance = true)->Array!{u8}
 {
-    const Make = "NIKON\0"
-    const Model = "NIKON Z6_3\0"
-    const Control = "0100STD\0"
-    const RootOffset = 8_u32
-    const MakeOffset = RootOffset + 2 + 5 * 12 + 4
-    const ModelOffset = MakeOffset + Make.count
-    const RawIfd = ModelOffset + Model.count + 1
-    const ExifIfd = RawIfd + 2 + 9 * 12 + 4
-    const NoteOffset = ExifIfd + 2 + 12 + 4
+    const Make          = "NIKON\0"
+    const Model         = "NIKON Z6_3\0"
+    const Control       = "0100STD\0"
+    const RootOffset    = 8_u32
+    const MakeOffset    = RootOffset + 2 + 5 * 12 + 4
+    const ModelOffset   = MakeOffset + Make.count
+    const RawIfd        = ModelOffset + Model.count + 1
+    const ExifIfd       = RawIfd + 2 + 9 * 12 + 4
+    const NoteOffset    = ExifIfd + 2 + 12 + 4
     const BalanceOffset = 8 + 2 + 6 * 12 + 4
     const ControlOffset = BalanceOffset + 32
-    const BlackOffset = ControlOffset + Control.count
-    const CropOffset = BlackOffset + 8
+    const BlackOffset   = ControlOffset + Control.count
+    const CropOffset    = BlackOffset + 8
     const ProfileOffset = CropOffset + 8
-    const NoteLength = 10 + ProfileOffset + 12
-    const StripOffset = NoteOffset + NoteLength
+    const NoteLength    = 10 + ProfileOffset + 12
+    const StripOffset   = NoteOffset + NoteLength
 
-    let strip = heFlatFixture()
+    let strip  = heFlatFixture()
     var nef: Array!{u8}
     var writer = ByteStream.openWrite(&nef)
     writer.writeBigEndian(0x4D4D_u16)
@@ -176,15 +177,18 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
     {
         writer.writeBigEndian(1_u32)
     }
+
     writer.writeBytes(cast(const [..] u8, Control))
     for 4
     {
         writer.writeBigEndian(1008_u16)
     }
+
     for value in [2_u16, 0, 60, 4]
     {
         writer.writeBigEndian(value)
     }
+
     const Profile: [12] u8 = ['0', '1', '0', '2', 0, 0, 0, 0, 0, 0, 14, 0]
     writer.writeBytes(Profile)
     writer.writeBytes(strip.toSlice())
@@ -193,7 +197,7 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
 
 #test
 {
-    let nef = heCalibratedNefFixture()
+    let nef    = heCalibratedNefFixture()
     let sensor = expect Raw.decodeNikonSensor(nef.toSlice(), {})
     Swag.require(sensor.width == 64 and sensor.height == 4 and sensor.bits == 14)
     Swag.require(sensor.samples.count == 256)

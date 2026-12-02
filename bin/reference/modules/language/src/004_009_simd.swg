@@ -63,8 +63,8 @@ like the other forms, which is what lets a vector be declared 'const'.
     Swag.require(back[0] == 1 and back[2] == 2)
 
     let words: [8] u32 = [1, 2, 3, 4, 5, 6, 7, 8]
-    let vector = cast #bit (#simd [8] u32, words)
-    let pairs  = cast #bit (#simd [4] u64, vector)
+    let vector         = cast #bit (#simd [8] u32, words)
+    let pairs          = cast #bit (#simd [4] u64, vector)
     Swag.require(pairs[3] == 0x0000_0008_0000_0007)
 }
 
@@ -354,8 +354,8 @@ prefix by 64 times the previous lane's byte sum. Both output rows wrap modulo
 {
     if Swag.hasCpuFeature(.WideByteDot)
     {
-        var result: [2, 16] u32
-        var input: [128] u8
+        var result:  [2, 16] u32
+        var input:   [128] u8
         var weights: [64] s8
         input[0]   = 3
         input[64]  = 5
@@ -461,7 +461,7 @@ high bit set writes zero.
 {
     alias Bytes = #simd [32] u8
     let values: Bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-                        32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
+                         32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
     let table: Bytes = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0x80,
                         0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
                         0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0xFF]
@@ -605,9 +605,9 @@ The four round intrinsics also accept '#simd [8] u32' when
     }
 
     alias Block = #simd [16] u8
-    alias Pair = #simd [8] u32
+    alias Pair  = #simd [8] u32
     let state: Pair = [0x0302_0100, 0x0804_4113, 0x0182_4019, 0x1770_B36F, 0x7654_3210, 0xFEDC_BA98, 0x091C_DB1E, 0x90A6_2835]
-    let key: Pair   = [0xDDE0_A523, 0x3394_95C6, 0xAC29_BBDE, 0x3821_F1C2, 0x99FE_A41B, 0x2A8D_E67F, 0xF114_F09D, 0x82A2_BD63]
+    let key:   Pair = [0xDDE0_A523, 0x3394_95C6, 0xAC29_BBDE, 0x3821_F1C2, 0x99FE_A41B, 0x2A8D_E67F, 0xF114_F09D, 0x82A2_BD63]
     let states      = cast #bit ([2] Block, state)
     let keys        = cast #bit ([2] Block, key)
     let encrypted   = cast #bit ([2] Block, Swag.vecAesEncryptRound(state, key))

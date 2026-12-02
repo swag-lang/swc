@@ -23,7 +23,9 @@ public impl Image
         }
 
         // A uniform byte color fills the packed buffer directly.
-        if color.r == color.g and color.g == color.b and (not .pixelFormat.hasAlpha() or color.a == color.r)
+        if color.r == color.g and
+           color.g == color.b and
+           (not .pixelFormat.hasAlpha() or color.a == color.r)
         {
             Memory.set(.pixels.storage(), color.r, .byteCount)
             return

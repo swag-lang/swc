@@ -142,11 +142,11 @@ internal struct Encoder
 
     private
     {
-        imageX:     u16
-        imageY:     u16
-        pixels:     const [*] u8?
-        pixelSize:  u32
-        stride:     u64
+        imageX:         u16
+        imageY:         u16
+        pixels:         const [*] u8?
+        pixelSize:      u32
+        stride:         u64
         colorLanes:     Math.Simd.U8x16
         greenLanes:     Math.Simd.U8x16
         colorLanesHigh: Math.Simd.U8x16
@@ -443,13 +443,13 @@ impl Encoder
                 for var x = 0_u32; x < fullWidth; x += 16
                 {
                     .writeMcu!{HalfHeight, true, Flat, Raw}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
-                                                       cb, cr, dcy, dccb, dccr)
+                                                            cb, cr, dcy, dccb, dccr)
                 }
 
                 if fullWidth != width
                 {
                     .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, fullWidth) * .pixelSize, width - fullWidth, rows,
-                                                  cb, cr, dcy, dccb, dccr)
+                                                              cb, cr, dcy, dccb, dccr)
                 }
             }
             else
@@ -457,7 +457,7 @@ impl Encoder
                 for var x = 0_u32; x < width; x += 16
                 {
                     .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, x) * .pixelSize, Math.min(16_u32, width - x), rows,
-                                                  cb, cr, dcy, dccb, dccr)
+                                                              cb, cr, dcy, dccb, dccr)
                 }
             }
         }

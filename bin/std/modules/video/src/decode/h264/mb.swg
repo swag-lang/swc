@@ -193,14 +193,14 @@ impl Slice
     // four calls that each reload it and return a record to copy.
     mtd resolveNeighbors()
     {
-        let dec     = unwrap .dec
-        let mbWidth = dec.sps!.mbWidth
-        let mbInfo  = dec.mbInfo.storage()
-        let mbX     = .mbX
-        let mbY     = .mbY
-        let sliceId = .sliceId
-        let index   = cast(u64, (mbY * mbWidth + mbX))
-        let block   = cast(u64, (mbY * 4 * (mbWidth * 4) + mbX * 4))
+        let dec       = unwrap .dec
+        let mbWidth   = dec.sps!.mbWidth
+        let mbInfo    = dec.mbInfo.storage()
+        let mbX       = .mbX
+        let mbY       = .mbY
+        let sliceId   = .sliceId
+        let index     = cast(u64, (mbY * mbWidth + mbX))
+        let block     = cast(u64, (mbY * 4 * (mbWidth * 4) + mbX * 4))
         let row       = cast(u64, mbWidth)
         let chromaRow = cast(u64, dec.sps.chromaBlockRows()) * row * 2
         let chroma    = cast(u64, mbY) * chromaRow + cast(u64, mbX * 2)

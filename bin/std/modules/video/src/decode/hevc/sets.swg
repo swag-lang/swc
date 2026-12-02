@@ -217,20 +217,20 @@ struct Sps
 {
     valid: bool
 
-    chromaFormatIdc:    u32
-    separateColour:     bool
-    width:              u32     // pic_width_in_luma_samples.
-    height:             u32     // pic_height_in_luma_samples.
-    cropLeft:           u32
-    cropRight:          u32
-    cropTop:            u32
-    cropBottom:         u32
-    bitDepthLuma:       u32
-    bitDepthChroma:     u32
-    vpsId:              u32
-    log2MaxPocLsb:      u32
-    maxDecPicBuffering: u32
-    maxNumReorder:      u32
+    chromaFormatIdc:           u32
+    separateColour:            bool
+    width:                     u32     // pic_width_in_luma_samples.
+    height:                    u32     // pic_height_in_luma_samples.
+    cropLeft:                  u32
+    cropRight:                 u32
+    cropTop:                   u32
+    cropBottom:                u32
+    bitDepthLuma:              u32
+    bitDepthChroma:            u32
+    vpsId:                     u32
+    log2MaxPocLsb:             u32
+    maxDecPicBuffering:        u32
+    maxNumReorder:             u32
     maxLatencyIncreasePlusOne: u32
 
     minCbLog2Size:      u32     // MinCbLog2SizeY.
@@ -258,17 +258,17 @@ struct Sps
     ltPocLsbSps:           [32] u32
     ltUsedByCurrSps:       [32] bool
 
-    temporalMvpEnabled:   bool
-    strongIntraSmoothing: bool
-    fullRange:            bool
-    transferCharacteristics: u8 = 2     // H.273 transfer_characteristics; 2 means unspecified.
-    matrixCoefficients:   u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
-    sampleAspectWidth:    u32 = 1
-    sampleAspectHeight:   u32 = 1
-    fieldSequence:        bool
-    vuiTimingPresent:     bool
-    vuiTimeScale:         u32
-    vuiTicksPerPicture:   u64
+    temporalMvpEnabled:      bool
+    strongIntraSmoothing:    bool
+    fullRange:               bool
+    transferCharacteristics: u8  = 2     // H.273 transfer_characteristics; 2 means unspecified.
+    matrixCoefficients:      u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
+    sampleAspectWidth:       u32 = 1
+    sampleAspectHeight:      u32 = 1
+    fieldSequence:           bool
+    vuiTimingPresent:        bool
+    vuiTimeScale:            u32
+    vuiTicksPerPicture:      u64
 
     // Clause 7.4.3.2.2: the range extensions, which Main 10 leaves off.
     transformSkipRotation:    bool
@@ -350,13 +350,15 @@ impl Sps
 
         let lumaMinus8   = reader.ue()
         let chromaMinus8 = reader.ue()
-        let twelveBit   = lumaMinus8 == 4 and (chromaMinus8 == 4 or
-                           (not .chromaFormatIdc and chromaMinus8 <= 2))
+        let twelveBit    = lumaMinus8 == 4 and
+                           (chromaMinus8 == 4 or
+                            (not .chromaFormatIdc and chromaMinus8 <= 2))
         if (.chromaFormatIdc != 0 and lumaMinus8 != chromaMinus8) or
            (not twelveBit and (lumaMinus8 > 2 or chromaMinus8 > 2))
         {
             fail UnsupportedFormatError{"HEVC decoder supports matching bit depths of 8, 9, 10, or 12"}
         }
+
         .bitDepthLuma   = lumaMinus8 + 8
         .bitDepthChroma = chromaMinus8 + 8
 
@@ -371,8 +373,8 @@ impl Sps
         let subLayerOrdering = reader.bit() != 0
         for (subLayerOrdering ? 0_u32 : maxSubLayersMinus1) to maxSubLayersMinus1
         {
-            .maxDecPicBuffering = reader.ue() + 1
-            .maxNumReorder      = reader.ue()
+            .maxDecPicBuffering        = reader.ue() + 1
+            .maxNumReorder             = reader.ue()
             .maxLatencyIncreasePlusOne = reader.ue()
         }
 
@@ -481,8 +483,7 @@ impl Sps
             }
 
             let extra12BitTools = .bitDepthLuma == 12 and
-                                   (.transformSkipRotation or .transformSkipContext or .implicitRdpcm or
-                                    .intraSmoothingDisabled or .highPrecisionOffsets)
+                                  (.transformSkipRotation or .transformSkipContext or .implicitRdpcm or .intraSmoothingDisabled or .highPrecisionOffsets)
             if .extendedPrecision or
                .explicitRdpcm or
                .persistentRiceAdaptation or
@@ -772,6 +773,7 @@ impl Pps
             {
                 fail UnsupportedFormatError{"HEVC cross-component prediction and per-unit chroma offsets are not supported"}
             }
+
             if sps.bitDepthLuma == 12 and (.log2MaxTransformSkipSize > 2 or .log2SaoOffsetScaleLuma or .log2SaoOffsetScaleChroma)
             {
                 fail UnsupportedFormatError{"HEVC 12-bit video requires unscaled SAO offsets and 4x4 transform skip"}
@@ -1129,7 +1131,7 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
         {
             discard reader.read(8)
             sps.transferCharacteristics = cast(u8, reader.read(8))
-            sps.matrixCoefficients       = cast(u8, reader.read(8))
+            sps.matrixCoefficients      = cast(u8, reader.read(8))
         }
     }
 

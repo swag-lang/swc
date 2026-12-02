@@ -524,11 +524,15 @@ public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fa
 // JNG declares the geometry, color components, and scan type outside the JPEG payload.
 internal func decodeJng(buffer: const [..] u8, width, height: s32, grayscale, progressive: bool, options: DecodeOptions, checkInterlace = true)->Image fail
 {
-    if buffer.count < 4 or buffer[0] != 0xFF or buffer[1] != 0xD8 or
-       buffer[buffer.count - 2] != 0xFF or buffer[buffer.count - 1] != 0xD9
+    if buffer.count < 4 or
+       buffer[0] != 0xFF or
+       buffer[1] != 0xD8 or
+       buffer[buffer.count - 2] != 0xFF or
+       buffer[buffer.count - 1] != 0xD9
     {
         fail InvalidFormatError{"JNG image payload is not a complete JPEG"}
     }
+
     if buffer.count > Swag.S32.Max
     {
         fail UnsupportedFormatError{"JNG JPEG payload is too large"}
@@ -539,7 +543,8 @@ internal func decodeJng(buffer: const [..] u8, width, height: s32, grayscale, pr
     jpegOptions.keepJpegRgbSamples = false
     var decoder: Decoder
     try decoder.init(buffer, jpegOptions)
-    if decoder.imageSizeX != width or decoder.imageSizeY != height or
+    if decoder.imageSizeX != width or
+       decoder.imageSizeY != height or
        decoder.compsInFrame != (grayscale ? 1 : 3) or
        (checkInterlace and decoder.progressiveFlag != progressive)
     {
@@ -555,7 +560,7 @@ impl Decoder
     {
         let options = .decOptions
         var result: #returntype
-        let format = options.keepJpegGrayscale and .compsInFrame == 1 ? PixelFormat.Gray8 : PixelFormat.BGR8
+        let format  = options.keepJpegGrayscale and .compsInFrame == 1 ? PixelFormat.Gray8 : PixelFormat.BGR8
         try options.checkImage(.imageSizeX, .imageSizeY, format)
         try .start()
 

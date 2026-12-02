@@ -527,9 +527,11 @@ impl Decoder
                 let fieldType = field.value.pointedType
                 let fieldData = cast([*] u8, data) + field.value.offset
                 var enumStorage: [#sizeof(string)] u8
-                var savedEnum: const [*] u8?
-                if (.flags & .IgnoreStructFieldError) and fieldType and
-                   (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and isStringEnum(unwrap fieldType)
+                var savedEnum:   const [*] u8?
+                if (.flags & .IgnoreStructFieldError) and
+                   fieldType and
+                   (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
+                   isStringEnum(unwrap fieldType)
                 {
                     Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
                     savedEnum = enumStorage.buffer

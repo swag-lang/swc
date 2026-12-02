@@ -6,7 +6,7 @@ using Swag, Core, Pixel
 #test
 {
     Heif.registerImageDecoder()
-    var y: [16 * 10] u8
+    var y:    [16 * 10] u8
     var b, r: [16 * 10] u8
     for i in y.count
     {
@@ -30,7 +30,7 @@ using Swag, Core, Pixel
         for mode in Modes
         {
             let encoded = expect Heif.encodeUncompressedYuv(&planes, {compression: mode})
-            let data = encoded.toArray()
+            let data    = encoded.toArray()
             let decoded = expect Image.decode("encoded.heif", data.toSlice())
             Swag.require(decoded.width == 14 and decoded.height == 10 and decoded.pixelFormat == .RGB8)
             Swag.require(Memory.compare(decoded.pixels.storage(), expected.pixels.storage(), decoded.byteCount) == 0)

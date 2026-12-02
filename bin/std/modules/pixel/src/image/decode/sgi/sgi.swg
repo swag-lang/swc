@@ -43,8 +43,11 @@ private impl Layout
         let height      = Math.bigEndianToNative(words[4])
         let channels    = Math.bigEndianToNative(words[5])
         let mapKind     = Math.bigEndianToNative(cast(const [*] u32, bytes.buffer + 104)[0])
-        if not width or not height or dimension < 1 or dimension > 3 or
-            (dimension == 1 and (height != 1 or channels != 1))
+        if not width or
+           not height or
+           dimension < 1 or
+           dimension > 3 or
+           (dimension == 1 and (height != 1 or channels != 1))
         {
             fail InvalidFormatError{"SGI image dimensions are invalid"}
         }
@@ -67,9 +70,9 @@ private impl Layout
         var format: PixelFormat
         switch channels
         {
-        case 1: format = sampleBytes == 1 ? .Gray8 : .Gray16
-        case 3: format = sampleBytes == 1 ? .RGB8 : .RGB16
-        case 4: format = sampleBytes == 1 ? .RGBA8 : .RGBA16
+        case 1:  format = sampleBytes == 1 ? .Gray8 : .Gray16
+        case 3:  format = sampleBytes == 1 ? .RGB8 : .RGB16
+        case 4:  format = sampleBytes == 1 ? .RGBA8 : .RGBA16
         default: fail UnsupportedFormatError{"unsupported SGI image channel count"}
         }
 
@@ -86,13 +89,17 @@ private impl Layout
             let startTable = cast(const [*] u32, bytes.buffer + HeaderSize)
             let sizeTable  = cast(const [*] u32, bytes.buffer + HeaderSize + tableBytes)
             let raster     = HeaderSize + tableBytes * 2
+
             // Each packet uses at least two words and holds at most 127 samples.
             let minRowBytes = ((cast(u64, width) + 126) / 127 * 2) * sampleBytes
             for row in rowCount
             {
                 let start  = cast(u64, Math.bigEndianToNative(startTable[row]))
                 let length = cast(u64, Math.bigEndianToNative(sizeTable[row]))
-                if start < raster or start > bytes.count or length > bytes.count - start or length < minRowBytes
+                if start < raster or
+                   start > bytes.count or
+                   length > bytes.count - start or
+                   length < minRowBytes
                 {
                     fail InvalidFormatError{"SGI image scanline range is invalid"}
                 }
@@ -105,8 +112,7 @@ private impl Layout
             format: format,
             compressed: storage == 1,
             tableBytes: tableBytes,
-            bytes: bytes,
-        }
+            bytes: bytes}
     }
 
     mtd(B: u64) const expandRow(rowIndex: u64, destination: [*] u8, width: u64) fail
@@ -115,8 +121,8 @@ private impl Layout
         let sizeTable  = cast(const [*] u32, .bytes.buffer + HeaderSize + .tableBytes)
         let start      = cast(u64, Math.bigEndianToNative(startTable[rowIndex]))
         let length     = cast(u64, Math.bigEndianToNative(sizeTable[rowIndex]))
-        let source = .bytes.buffer + start
-        let size   = width * B
+        let source     = .bytes.buffer + start
+        let size       = width * B
         var written, offset: u64
         while length - offset >= B
         {
@@ -166,6 +172,7 @@ private impl Layout
                             Simd.store(words + cursor, block)
                             cursor += 8
                         }
+
                         Simd.store(words + count - 8, block)
                     }
                     else
@@ -280,7 +287,7 @@ private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
 {
     if count <= 4
     {
-        target[0] = sample
+        target[0]         = sample
         target[count - 1] = sample
         if count >= 3
         {

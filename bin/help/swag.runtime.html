@@ -891,7 +891,7 @@
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></td><td><p>Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.</p>
+<tr><td class="code-type"><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></td><td><p>Windows implementation of the host primitives used by common allocator and TLS policy.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#BootstrapAllocationHeaderSize">BootstrapAllocationHeaderSize</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_F32_Bias">F32.Bias</a></td><td></td></tr>
@@ -918,7 +918,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_F64_NaN">F64.NaN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_F64_NegInf">F64.NegInf</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#HostResumeStorageSize">HostResumeStorageSize</a></td><td><p>glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the</p>
+<tr><td class="code-type"><a href="#HostResumeStorageSize">HostResumeStorageSize</a></td><td><p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#MemoryVectorSize">MemoryVectorSize</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#MemoryWordSize">MemoryWordSize</a></td><td></td></tr>
@@ -4638,8 +4638,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </table>
 <h3 id="constants">Constants</h3>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="AllocatorHostCommitGranularity" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">AllocatorHostCommitGranularity</span> <a class="api-item-permalink" href="#AllocatorHostCommitGranularity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.swg#L49">src</a></div>
-<p>Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.</p>
+<div class="api-item api-item-const"><span id="AllocatorHostCommitGranularity" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">AllocatorHostCommitGranularity</span> <a class="api-item-permalink" href="#AllocatorHostCommitGranularity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L158">src</a></div>
+<p>Windows implementation of the host primitives used by common allocator and TLS policy.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AllocatorHostCommitGranularity</span> = <span class="SNum">4096_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
@@ -4725,9 +4725,10 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NegInf</span>    = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="STpe">f64</span>, <span class="SNum">0xFFF0000000000000</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.exception.swg#L264">src</a></div>
-<p>glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the entire storage while the captured frame is live; no C++ frame is crossed by native recovery.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">200</span> + <span class="SNum">7</span></span></div>
+<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L819">src</a></div>
+<p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
+<p>RtlCaptureContext and RtlRestoreContext need a 16-byte aligned CONTEXT, so the storage leaves room to align one.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">1360</span> + <span class="SNum">15</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="MemoryVectorSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">MemoryVectorSize</span> <a class="api-item-permalink" href="#MemoryVectorSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/memory.swg#L7">src</a></div>
@@ -5363,7 +5364,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">mtd</span> <span class="SFct">usesHeaderPath</span>(request: *<span class="SCst"><a href="#Swag_AllocatorRequest">AllocatorRequest</a></span>, classIndex: <span class="STpe">u32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.memory.swg#L330">src</a></div>
+<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L446">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorHostPageRelease</span>(address: *<span class="STpe">void</span>?, reservedSize, committedSize: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -6490,7 +6491,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">globalsToDrop</span>()-&gt;<span class="SKwd">const</span> [..] <span class="SNsp">Swag</span>.<span class="SCst"><a href="#Swag_GlobalToDrop">GlobalToDrop</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_hasCpuFeature" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.hasCpuFeature</span> <a class="api-item-permalink" href="#Swag_hasCpuFeature" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/cpu.swg#L116">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_hasCpuFeature" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.hasCpuFeature</span> <a class="api-item-permalink" href="#Swag_hasCpuFeature" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/cpu.swg#L118">src</a></div>
 <p>Reports whether the executing CPU supports <span class="code-inline">feature</span>.</p>
 <p>Use this query before running instructions that require <a href="#Swag_CpuFeature">Swag.CpuFeature</a>. During compile-time execution it reports the compiler host's capabilities.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
@@ -7704,7 +7705,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1182</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1183</div>
 </footer>
 </section>
 </main>
@@ -8503,9 +8504,9 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "k|Swag.WarningLevel.Disable|Swag_WarningLevel_Disable|Do not report the warning",
 "k|Swag.WarningLevel.Error|Swag_WarningLevel_Error|Report the warning as an error",
 "k|Swag.WarningLevel.Warning|Swag_WarningLevel_Warning|Report the warning as a warning",
-"c|AllocatorHostCommitGranularity|AllocatorHostCommitGranularity|Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.",
+"c|AllocatorHostCommitGranularity|AllocatorHostCommitGranularity|Windows implementation of the host primitives used by common allocator and TLS policy.",
 "c|BootstrapAllocationHeaderSize|BootstrapAllocationHeaderSize|",
-"c|HostResumeStorageSize|HostResumeStorageSize|glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the",
+"c|HostResumeStorageSize|HostResumeStorageSize|A resume point for 'catchPanic', in storage the caller keeps alive.",
 "c|MemoryVectorSize|MemoryVectorSize|",
 "c|MemoryWordSize|MemoryWordSize|",
 "c|Swag.AllocatorArenaSize|Swag_AllocatorArenaSize|One reservation covers a gibibyte of address space and costs no memory until a segment inside it is committed.",

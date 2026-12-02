@@ -13,7 +13,7 @@ public struct EncodeOptions
     public
     {
         bitDepth: u8 = 10
-        bigEndian = true
+        bigEndian    = true
 
         // Packs 10- and 12-bit samples into consecutive bits in 32-bit words.
         // By default, samples are left-justified in their packing cells.
@@ -24,14 +24,14 @@ public struct EncodeOptions
 internal struct Encoder {}
 
 const WriteHeaderBytes = 2048_u64
-const UndefinedFloat  = 0x7F80_0000_u32
+const UndefinedFloat   = 0x7F80_0000_u32
 
 struct WriteLayout
 {
-    depth, packing: u8
-    channels, samples: u64
+    depth, packing:        u8
+    channels, samples:     u64
     payload, pitch, total: u64
-    bigEndian: bool
+    bigEndian:             bool
 }
 
 func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
@@ -45,13 +45,13 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
     var channels = 3_u64
     switch source.pixelFormat
     {
-    case .Gray8, .Gray16: channels = 1
+    case .Gray8, .Gray16:      channels = 1
     case .RGB8, .BGR8, .RGB16: break
     default: fail UnsupportedFormatError{"Cineon encoding requires an unsigned grayscale or RGB source"}
     }
 
     let samples = cast(u64, source.width) * channels
-    let height = cast(u64, source.height)
+    let height  = cast(u64, source.height)
     var packing: u8
     var payload: u64
     switch depth
@@ -59,6 +59,7 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
     case 8:
         packing = 1
         payload = samples
+
     case 10:
         if options.packed
         {
@@ -69,6 +70,7 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
             packing = 5
             payload = (samples + 2) / 3 * 4
         }
+
     case 12:
         if options.packed
         {
@@ -79,10 +81,12 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
             packing = 3
             payload = samples * 2
         }
+
     case 16:
         packing = 3
         payload = samples * 2
     }
+
     // Other Cineon readers expect 8-bit lines to end on a 32-bit boundary.
     let pitch = depth == 8 ? (payload + 3) & ~3_u64 : payload
     if pitch > (cast(u64, Swag.U32.Max) - WriteHeaderBytes) / height or
@@ -90,6 +94,7 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
     {
         fail UnsupportedFormatError{"Cineon frame exceeds the file or row size limit"}
     }
+
     return {depth, packing, channels, samples, payload, pitch,
             WriteHeaderBytes + pitch * height, options.bigEndian}
 }
@@ -122,12 +127,14 @@ func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
     {
         Dpx.save32(header + 420 + index * 4, UndefinedFloat, big)
     }
+
     header[681] = layout.packing
     Dpx.save32(header + 684, cast(u32, layout.pitch - layout.payload), big)
     for index in 3
     {
         Dpx.save32(header + 972 + index * 4, UndefinedFloat, big)
     }
+
     Dpx.save32(header + 1072, UndefinedFloat, big)
 }
 
@@ -142,6 +149,7 @@ func expandBytes(source: const [*] u8, target: [*] u16, count: u64)
         store(target + i + 8, cast #bit(U16x8, interleaveHigh(packed, packed)))
         i += 16
     }
+
     for sample in i until count
     {
         target[sample] = cast(u16, source[sample]) * 257
@@ -159,6 +167,7 @@ func narrowWords(source: const [*] u16, target: [*] u8, count: u64)
         store(target + i, packUnsigned(low, high))
         i += 16
     }
+
     for sample in i until count
     {
         target[sample] = cast(u8, Dpx.quantize!{8}(source[sample]))
@@ -167,19 +176,20 @@ func narrowWords(source: const [*] u16, target: [*] u8, count: u64)
 
 func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *WriteLayout)
 {
-    let height = cast(u64, image.height)
-    let stride = cast(u64, image.rowStride)
-    let pixels = image.pixels.storage()
-    let count = layout.samples
+    let height    = cast(u64, image.height)
+    let stride    = cast(u64, image.rowStride)
+    let pixels    = image.pixels.storage()
+    let count     = layout.samples
     let fromBytes = image.pixelFormat.bitDepth() == 8
     let blueFirst = image.pixelFormat == .BGR8
-    let pad = layout.pitch - layout.payload
-    var rgb: Array!{u8}
+    let pad       = layout.pitch - layout.payload
+    var rgb:      Array!{u8}
     var expanded: Array!{u16}
     if blueFirst and layout.depth != 8
     {
         rgb.resize(count)
     }
+
     if fromBytes and (layout.depth == 10 or layout.depth == 12)
     {
         expanded.resize(count)
@@ -188,13 +198,14 @@ func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *Wr
     for y in height
     {
         var source = pixels + (height - 1 - y) * stride
-        let row = target + y * layout.pitch
+        let row    = target + y * layout.pitch
         if blueFirst
         {
             let redFirst = layout.depth == 8 ? row : rgb.storage()
             discard PackedPixel.swapRedBlue24Row(Swag.makeSlice(source, count), Swag.makeSlice(redFirst, count))
             source = redFirst
         }
+
         if layout.depth == 8
         {
             if not fromBytes
@@ -205,10 +216,12 @@ func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *Wr
             {
                 Memory.copy(row, source, count)
             }
+
             if pad
             {
                 Memory.set(row + layout.payload, 0, pad)
             }
+
             continue
         }
 
@@ -229,6 +242,7 @@ func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *Wr
                     Memory.copy(row, source, count * 2)
                 }
             }
+
             continue
         }
 
@@ -238,6 +252,7 @@ func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *Wr
             expandBytes(source, expanded.storage(), count)
             words = expanded.storage()
         }
+
         if layout.depth == 10
         {
             if layout.packing
@@ -274,11 +289,12 @@ internal impl IImageEncoder for Encoder
             {
                 fail BadParameterError{"Cineon encoder options must be Cineon.EncodeOptions"}
             }
+
             settings = cast(const *EncodeOptions, options.buffer)[]
         }
 
         let layout = try planWrite(&img, settings)
-        let bytes = buf.reserveInPlace(layout.total)
+        let bytes  = buf.reserveInPlace(layout.total)
         writeHeader(bytes, img.width, img.height, &layout)
         if layout.bigEndian
         {

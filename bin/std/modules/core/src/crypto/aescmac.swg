@@ -264,7 +264,7 @@ impl AesCmac
                 .aes.encryptCbcMacBlocksHardware(&.state, data.buffer + offset, fullBlockBytes / AesBlockSize)
             }
 
-            offset += fullBlockBytes
+            offset       += fullBlockBytes
             .bufferCount = data.count - offset
             Swag.memcpy(&.buffer[0], data.buffer + offset, .bufferCount)
         }

@@ -6,10 +6,10 @@ private func imageCodecForFilter(filter: string)->string
 {
     switch filter
     {
-    case "DCTDecode":   return "DCTDecode"
-    case "DCT":         return "DCT"
-    case "JPXDecode":   return "JPXDecode"
-    default:            return ""
+    case "DCTDecode": return "DCTDecode"
+    case "DCT":       return "DCT"
+    case "JPXDecode": return "JPXDecode"
+    default:          return ""
     }
 }
 
@@ -310,7 +310,7 @@ impl PdfParser
                 result += Swag.makeString(.bytes.buffer + span, .pos - span)
                 result += hexValue(.bytes[.pos + 1]) * 16 + hexValue(.bytes[.pos + 2])
                 .pos   += 3
-                span    = .pos
+                span   = .pos
             }
             else
             {
@@ -840,8 +840,8 @@ impl PdfParser
     {
         const TailSearchLimit = 2048_u64
         const Marker = "startxref"
-        let size = .bytes.count
-        let tail = size > TailSearchLimit ? size - TailSearchLimit : 0
+        let size  = .bytes.count
+        let tail  = size > TailSearchLimit ? size - TailSearchLimit : 0
         let found = Utf8.lastIndexOf(.bytes[tail until size], Marker)
         if found == Swag.U64.Max
         {
@@ -898,7 +898,7 @@ impl PdfParser
                     position[]   = (cast(u64, quads[0]) * 10000 + cast(u64, quads[1])) * 100 + cast(u64, quads[2])
                     generation[] = cast(u64, pairs[5]) * 10000 + cast(u64, quads[3])
                     kind[]       = row[17]
-                    .pos        += 18
+                    .pos         += 18
                     return true
                 }
             }
@@ -916,7 +916,7 @@ impl PdfParser
         }
 
         kind[] = .bytes[.pos]
-        .pos  += 1
+        .pos   += 1
         return true
     }
 
@@ -1895,7 +1895,7 @@ impl PdfParser
 
             case .Jbig2:
                 var sharedBytes: Array!{u8}
-                var globals: const [..] u8 = []
+                var globals:     const [..] u8 = []
                 let shared = .dictRaw(parameters, "JBIG2Globals")
                 if shared != InvalidNode
                 {
@@ -1981,6 +1981,7 @@ impl PdfParser
         }
 
         let count = data.count / encodedRow * rowBytes
+
         // Bound the spare inflate capacity retained during pixel conversion.
         if data.capacity - count <= count / 2 and restorePdfUpInPlace(data, rowBytes)
         {

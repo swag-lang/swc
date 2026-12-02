@@ -17,7 +17,7 @@ func appendNetworkChunk(output: *Array!{u8}, kind: string, data: const [..] u8)
 func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlpha: const [..] u8 = "")->Array!{u8}
 {
     const Signature: [8] u8 = [0x8B, 'J', 'N', 'G', 13, 10, 26, 10]
-    let colorType = alphaDepth ? 14_u8 : 10_u8
+    let colorType       = alphaDepth ? 14_u8 : 10_u8
     let header: [16] u8 = [0, 0, 0, width, 0, 0, 0, height, colorType, 8, 8, 0, alphaDepth, 0, 0, 0]
     var result: Array!{u8}
     result.add(Signature)
@@ -28,7 +28,7 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
     if alphaDepth
     {
         var zlib: Compress.ZLib
-        let alpha = expect zlib.compress(rawAlpha, .Default)
+        let alpha  = expect zlib.compress(rawAlpha, .Default)
         let middle = alpha.count / 2
         appendNetworkChunk(&result, "IDAT", alpha.toSlice()[until middle])
         appendNetworkChunk(&result, "JDAT", jpeg[split to])
@@ -38,6 +38,7 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
     {
         appendNetworkChunk(&result, "JDAT", jpeg[split to])
     }
+
     appendNetworkChunk(&result, "IEND", "")
     return #move result
 }
@@ -49,12 +50,14 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
     {
         source.pixels[i] = cast(u8, ((i * 43) & 255))
     }
-    let jpeg = expect source.encodeToBytes("image.jpg")
-    let color = expect Image.decode("image.jpg", jpeg.toSlice())
+
+    let jpeg        = expect source.encodeToBytes("image.jpg")
+    let color       = expect Image.decode("image.jpg", jpeg.toSlice())
     let raw: [4] u8 = [0, 0x18, 0, 0xC4]
-    let jng = buildJng(3, 2, jpeg.toSlice(), 2, raw)
-    let image = expect Image.decode("image.JNG", jng.toSlice())
+    let jng         = buildJng(3, 2, jpeg.toSlice(), 2, raw)
+    let image       = expect Image.decode("image.JNG", jng.toSlice())
     Swag.require(image.width == 3 and image.height == 2 and image.pixelFormat == .RGBA8)
+
     // The alpha PNG and JPEG scanlines share Pixel's bottom-up storage.
     const ExpectedAlpha: [6] u8 = [255, 0, 85, 0, 85, 170]
     for expected, i in ExpectedAlpha
@@ -79,10 +82,10 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
 #test
 {
     let source = Image.create(2, 1, .RGB8, [16_u8, 96, 180, 236, 148, 13])
-    let jpeg = expect source.encodeToBytes("image.jpg")
-    let color = expect Image.decode("image.jpg", jpeg.toSlice())
+    let jpeg   = expect source.encodeToBytes("image.jpg")
+    let color  = expect Image.decode("image.jpg", jpeg.toSlice())
     const Raw: [5] u8 = [0, 0xAB, 0xCD, 0x12, 0x34]
-    let jng = buildJng(2, 1, jpeg.toSlice(), 16, Raw)
+    let jng   = buildJng(2, 1, jpeg.toSlice(), 16, Raw)
     let image = expect Image.decode("image.jng", jng.toSlice())
     Swag.require(image.pixelFormat == .RGBA16)
     let words = cast(const [*] u16, image.pixels.storage())
@@ -99,8 +102,8 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
 #test
 {
     let source = Image.create(4, 3, .RGB8)
-    let jpeg = expect source.encodeToBytes("image.jpg")
-    let wrong = buildJng(3, 4, jpeg.toSlice())
+    let jpeg   = expect source.encodeToBytes("image.jpg")
+    let wrong  = buildJng(3, 4, jpeg.toSlice())
     var error: Swag.Error
     discard catch Image.decode("dimensions.jng", wrong.toSlice(), {decodePixels: false}) as error
     Swag.require(error.value() is InvalidFormatError)
@@ -117,10 +120,10 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
 #test
 {
     let source = Image.create(2, 1, .RGB8, [16_u8, 32, 48, 96, 148, 212])
-    let jpeg = expect source.encodeToBytes("image.jpg")
-    let png = expect source.encodeToBytes("image.png")
+    let jpeg   = expect source.encodeToBytes("image.jpg")
+    let png    = expect source.encodeToBytes("image.png")
     const RawAlpha: [3] u8 = [0, 0, 128]
-    let jng = buildJng(2, 1, jpeg.toSlice(), 8, RawAlpha)
+    let jng      = buildJng(2, 1, jpeg.toSlice(), 8, RawAlpha)
     var expected = expect Image.decode("image.jng", jng.toSlice())
     expected.convertTo(.RGBA8)
     const Signature: [8] u8 = [0x8A, 'M', 'N', 'G', 13, 10, 26, 10]
@@ -144,5 +147,6 @@ func buildJng(width, height: u8, jpeg: const [..] u8, alphaDepth: u8 = 0, rawAlp
     {
         Swag.require(rgba.pixels[i] == expected.pixels[i])
     }
+
     Swag.require(rgba.pixels[3] == 0)
 }

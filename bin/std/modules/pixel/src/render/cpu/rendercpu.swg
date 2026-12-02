@@ -112,12 +112,12 @@ internal struct CpuTexture
 {
     public
     {
-        handle:   TextureHandle
-        image:    Image
-        borrowed: const *Image?
-        stencil:  CpuStencil
-        planar:   CpuPlanarTexture
-        uniformRgb: u32              // Verified constant RGB in BGRA order, with a nonzero marker in the high byte.
+        handle:     TextureHandle
+        image:      Image
+        borrowed:   const *Image?
+        stencil:    CpuStencil
+        planar:     CpuPlanarTexture
+        uniformRgb: u32     // Verified constant RGB in BGRA order, with a nonzero marker in the high byte.
     }
 }
 
@@ -143,7 +143,7 @@ internal impl CpuTexture
         let count  = image.byteCount / 4
         let rgb    = cast(const [*] u32, input)[0] & 0x00FF_FFFF_u32
         let wanted = Math.Simd.splat(rgb)
-        var i = 0_u64
+        var i      = 0_u64
         while count - i >= 4
         {
             let group = cast #bit(Math.Simd.U32x4, Math.Simd.load(input + i * 4)) & 0x00FF_FFFF_u32
@@ -284,15 +284,15 @@ private struct RasterBatch
     clipMaxX: s32
     clipMaxY: s32
 
-    stencil:     [*] u8?    // Set only while testing or writing clipping coverage.
-    overlapRows:  [*] OverlapRow?
+    stencil:     [*] u8?     // Set only while testing or writing clipping coverage.
+    overlapRows: [*] OverlapRow?
 
     solidPaint:        bool     // The paint multiplies by opaque white, which is the identity.
     paint:             const *BrushBinding?
     paintStops:        const [..] GradientStop = []
     orderedPaintStops: bool
-    paintImage:        const *Image?          // Storage of a bound texture paint, resolved once.
-    uniformRgb:       u32
+    paintImage:        const *Image?     // Storage of a bound texture paint, resolved once.
+    uniformRgb:        u32
     paintPlanar:       *CpuPlanarTexture?     // Source planes for video textures.
     atlas:             const *GlyphAtlas?     // Glyph atlas of the bound font, resolved once.
     subRect:           SubRectSampler
@@ -1194,11 +1194,21 @@ private impl RenderCpu
         let one  = splat(1.0_f32)
         switch mode
         {
-        case .Multiply:   return source * target
-        case .Screen:     return source + target - source * target
-        case .Darken:     return Math.min(source, target)
-        case .Lighten:    return Math.max(source, target)
-        case .Difference: return Math.abs(target - source)
+        case .Multiply:
+            return source * target
+
+        case .Screen:
+            return source + target - source * target
+
+        case .Darken:
+            return Math.min(source, target)
+
+        case .Lighten:
+            return Math.max(source, target)
+
+        case .Difference:
+            return Math.abs(target - source)
+
         case .Overlay, .HardLight:
             let axis = mode == .Overlay ? target : source
             let low  = 2.0 * source * target
@@ -1213,7 +1223,8 @@ private impl RenderCpu
             let ratio = one - Math.min(one, (one - target) / source)
             return select(target == one, one, select(source == zero, zero, ratio))
 
-        default: return source
+        default:
+            return source
         }
     }
 
@@ -1231,21 +1242,21 @@ private impl RenderCpu
     func finishAdvancedGroup(destination: [*] u8, source, target, alpha: Math.Simd.U32x4, red, green, blue: Math.Simd.F32x4, mode: BlendingMode, span: bool)
     {
         using Math.Simd
-        let b = cast #bit(U32x4, truncateToS32(blue))
-        let g = cast #bit(U32x4, truncateToS32(green)) << 8
-        let r = cast #bit(U32x4, truncateToS32(red)) << 16
-        let mixed = (target & 0xFF00_0000_u32) | r | g | b
-        let risks = blendQuantizationRisk(red) | blendQuantizationRisk(green) | blendQuantizationRisk(blue)
+        let b          = cast #bit(U32x4, truncateToS32(blue))
+        let g          = cast #bit(U32x4, truncateToS32(green)) << 8
+        let r          = cast #bit(U32x4, truncateToS32(red)) << 16
+        let mixed      = (target & 0xFF00_0000_u32) | r | g | b
+        let risks      = blendQuantizationRisk(red) | blendQuantizationRisk(green) | blendQuantizationRisk(blue)
         let riskyLanes = bitmask(risks & (alpha != splat(0_u32)))
-        let packed = select(alpha == splat(0_u32), target, mixed)
+        let packed     = select(alpha == splat(0_u32), target, mixed)
         if not riskyLanes
         {
             store(destination, cast #bit(U8x16, packed))
             return
         }
 
-        var pixels = cast #bit([4] u32, packed)
-        let samples = cast #bit([4] u32, source)
+        var pixels   = cast #bit([4] u32, packed)
+        let samples  = cast #bit([4] u32, source)
         let previous = cast #bit([4] u32, target)
         for blendLane in 4 where riskyLanes & (1_u32 << blendLane)
         {
@@ -1254,11 +1265,11 @@ private impl RenderCpu
             let ink  = Color.fromArgb(samples[blendLane])
             if span
             {
-                let fg = Math.Vector3{cast(f32, ink.r) / 255.0, cast(f32, ink.g) / 255.0, cast(f32, ink.b) / 255.0}
-                let bg = Math.Vector3{cast(f32, dest[2]) / 255.0, cast(f32, dest[1]) / 255.0, cast(f32, dest[0]) / 255.0}
+                let fg       = Math.Vector3{cast(f32, ink.r) / 255.0, cast(f32, ink.g) / 255.0, cast(f32, ink.b) / 255.0}
+                let bg       = Math.Vector3{cast(f32, dest[2]) / 255.0, cast(f32, dest[1]) / 255.0, cast(f32, dest[0]) / 255.0}
                 let coverage = cast(f32, ink.a) / 255.0
-                let value = blendRgb(fg, bg, mode) * coverage + bg * (1.0 - coverage)
-                let color = Color.fromArgbF32(0, value.x, value.y, value.z)
+                let value    = blendRgb(fg, bg, mode) * coverage + bg * (1.0 - coverage)
+                let color    = Color.fromArgbF32(0, value.x, value.y, value.z)
                 dest[0] = color.b
                 dest[1] = color.g
                 dest[2] = color.r
@@ -1292,9 +1303,9 @@ private impl RenderCpu
         let alpha     = source >> 24
         let opacity   = normalizedByteLanes(alpha)
         let remaining = 1.0 - opacity
-        let b = blendSeparableByteLanes!{0}(source, target, opacity, remaining, mode)
-        let g = blendSeparableByteLanes!{8}(source, target, opacity, remaining, mode)
-        let r = blendSeparableByteLanes!{16}(source, target, opacity, remaining, mode)
+        let b         = blendSeparableByteLanes!{0}(source, target, opacity, remaining, mode)
+        let g         = blendSeparableByteLanes!{8}(source, target, opacity, remaining, mode)
+        let r         = blendSeparableByteLanes!{16}(source, target, opacity, remaining, mode)
         finishAdvancedGroup(destination, source, target, alpha, r, g, b, mode, span)
     }
 
@@ -1340,23 +1351,25 @@ private impl RenderCpu
     func clipBlendChannel4(value, luminosity, minimum, maximum: Math.Simd.F32x4)->Math.Simd.F32x4
     {
         using Math.Simd
-        let one = splat(1.0_f32)
+        let one         = splat(1.0_f32)
         let adjustedLow = select(minimum < splat(0.0_f32),
-                           luminosity + (value - luminosity) * luminosity / (luminosity - minimum), value)
+                                 luminosity + (value - luminosity) * luminosity / (luminosity - minimum),
+                                 value)
         return select(maximum > one,
-                      luminosity + (adjustedLow - luminosity) * (one - luminosity) / (maximum - luminosity), adjustedLow)
+                      luminosity + (adjustedLow - luminosity) * (one - luminosity) / (maximum - luminosity),
+                      adjustedLow)
     }
 
     #[Swag.Inline]
     func setBlendLuminosity4(color: BlendRgbLanes, change: Math.Simd.F32x4)->BlendRgbLanes
     {
-        let prior = blendLuminance4(color)
-        let r = color.r + change - prior
-        let g = color.g + change - prior
-        let b = color.b + change - prior
+        let prior     = blendLuminance4(color)
+        let r         = color.r + change - prior
+        let g         = color.g + change - prior
+        let b         = color.b + change - prior
         let luminance = blendLuminance4({r, g, b})
-        let low  = Math.min(Math.min(r, g), b)
-        let high = Math.max(Math.max(r, g), b)
+        let low       = Math.min(Math.min(r, g), b)
+        let high      = Math.max(Math.max(r, g), b)
         return {clipBlendChannel4(r, luminance, low, high),
                 clipBlendChannel4(g, luminance, low, high),
                 clipBlendChannel4(b, luminance, low, high)}
@@ -1392,12 +1405,12 @@ private impl RenderCpu
         let alpha     = source >> 24
         let opacity   = normalizedByteLanes(alpha)
         let remaining = 1.0 - opacity
-        let fg = blendRgbLanes(source)
-        let bg = blendRgbLanes(target)
-        let hsl = blendHsl4(fg, bg, mode)
-        let r = compositeAdvancedChannel4(fg.r, bg.r, hsl.r, opacity, remaining)
-        let g = compositeAdvancedChannel4(fg.g, bg.g, hsl.g, opacity, remaining)
-        let b = compositeAdvancedChannel4(fg.b, bg.b, hsl.b, opacity, remaining)
+        let fg        = blendRgbLanes(source)
+        let bg        = blendRgbLanes(target)
+        let hsl       = blendHsl4(fg, bg, mode)
+        let r         = compositeAdvancedChannel4(fg.r, bg.r, hsl.r, opacity, remaining)
+        let g         = compositeAdvancedChannel4(fg.g, bg.g, hsl.g, opacity, remaining)
+        let b         = compositeAdvancedChannel4(fg.b, bg.b, hsl.b, opacity, remaining)
         finishAdvancedGroup(destination, source, target, alpha, r, g, b, mode, span)
     }
 
@@ -2652,10 +2665,18 @@ private impl RenderCpu
         let whiteMatte  = .whiteMatte
 
         // Packed column centres stay exact below the last representable half-integer.
-        if fastAlpha and constantColor and c0.a == 255 and batch.solidPaint and
-           .program == CpuProgram_Font and batch.atlas and batch.atlas.bytesPerPixel == 1 and
-           not stencilTest and not .stencilWrite and not whiteMatte and
-           batch.atlas.data.count <= Swag.S32.Max and maxX < 8_388_608
+        if fastAlpha and
+           constantColor and
+           c0.a == 255 and
+           batch.solidPaint and
+           .program == CpuProgram_Font and
+           batch.atlas and
+           batch.atlas.bytesPerPixel == 1 and
+           not stencilTest and
+           not .stencilWrite and
+           not whiteMatte and
+           batch.atlas.data.count <= Swag.S32.Max and
+           maxX < 8_388_608
         {
             let triangle = TriangleSpan{
                 bounds: {minX, minY, maxX, maxY},
@@ -2974,16 +2995,27 @@ private impl RenderCpu
 
         // Nearest sampling uses the same barycentric coverage and coordinate
         // quantization as the general texture shader.
-        if fastAlpha and not stencilTest and not .stencilWrite and not whiteMatte and
-           batch.painter!.useScanlineFills and not batch.paintPlanar and
-           batch.transform.m12 == 0 and batch.transform.m21 == 0 and
-           batch.transform.m11 > 0 and batch.transform.m22 > 0 and
-           paint.type == .Texture and paint.uvMode == .Fill and paint.interpolationMode == .Pixel and
+        if fastAlpha and
+           not stencilTest and
+           not .stencilWrite and
+           not whiteMatte and
+           batch.painter!.useScanlineFills and
+           not batch.paintPlanar and
+           batch.transform.m12 == 0 and
+           batch.transform.m21 == 0 and
+           batch.transform.m11 > 0 and
+           batch.transform.m22 > 0 and
+           paint.type == .Texture and
+           paint.uvMode == .Fill and
+           paint.interpolationMode == .Pixel and
            (.program == CpuProgram_Default or .program == CpuProgram_Simple) and
-           v0.color == white and v1.color == white and v2.color == white
+           v0.color == white and
+           v1.color == white and
+           v2.color == white
         {
             if let source = batch.paintImage where source.alphaMode == .Straight and
-                                                    source.width <= 4096 and source.height <= 4096
+                                                   source.width <= 4096 and
+                                                   source.height <= 4096
             {
                 let span = TriangleSpan{
                     bounds: {minX: minX, minY: minY, maxX: maxX, maxY: maxY},
@@ -2997,21 +3029,34 @@ private impl RenderCpu
                 {
                 case .Gray8: drawOpaquePointTriangle!{.Gray8}(batch, source, &span, paint.boundRect, fringe, coverage, covWidth)
                     return
+
                 case .BGR8: drawOpaquePointTriangle!{.BGR8}(batch, source, &span, paint.boundRect, fringe, coverage, covWidth)
                     return
+
                 case .RGB8: drawOpaquePointTriangle!{.RGB8}(batch, source, &span, paint.boundRect, fringe, coverage, covWidth)
                     return
+
                 default: break
                 }
             }
         }
 
         // Image fringes use the general coverage rule with the format bound once.
-        if fastAlpha and not stencilTest and not .stencilWrite and not whiteMatte and
-           batch.painter!.useScanlineFills and batch.transform.m12 == 0 and batch.transform.m21 == 0 and
-           not batch.paintPlanar and paint.type == .Texture and paint.uvMode == .Fill and
-           paint.interpolationMode == .Linear and .program == CpuProgram_Default and
-           v0.color == white and v1.color == white and v2.color == white and
+        if fastAlpha and
+           not stencilTest and
+           not .stencilWrite and
+           not whiteMatte and
+           batch.painter!.useScanlineFills and
+           batch.transform.m12 == 0 and
+           batch.transform.m21 == 0 and
+           not batch.paintPlanar and
+           paint.type == .Texture and
+           paint.uvMode == .Fill and
+           paint.interpolationMode == .Linear and
+           .program == CpuProgram_Default and
+           v0.color == white and
+           v1.color == white and
+           v2.color == white and
            (v0.cov != 1 or v1.cov != 1 or v2.cov != 1)
         {
             if let source = batch.paintImage where source.alphaMode == .Straight
@@ -3027,14 +3072,19 @@ private impl RenderCpu
                 {
                 case .Gray8: drawTextureSpan!{.Gray8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, &span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
+
                 case .BGR8: drawTextureSpan!{.BGR8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, &span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
+
                 case .RGB8: drawTextureSpan!{.RGB8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, &span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
+
                 case .BGRA8: drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, &span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
+
                 case .RGBA8: drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, &span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
+
                 default: break
                 }
             }
@@ -3042,8 +3092,12 @@ private impl RenderCpu
 
         // Interior texture spans only need bilinear sampling and compositing, including
         // through a stencil. Coverage fringes and other paint use the general shader.
-        let advancedTexture = plainBgra8 and maskColor and not whiteMatte and
-                              not stencilTest and image.alphaMode == .Straight and .blendingMode.usesAdvancedBlending()
+        let advancedTexture = plainBgra8 and
+                              maskColor and
+                              not whiteMatte and
+                              not stencilTest and
+                              image.alphaMode == .Straight and
+                              .blendingMode.usesAdvancedBlending()
         if (fastAlpha or advancedTexture) and
            narrowRows and
            not .stencilWrite and
@@ -3832,15 +3886,16 @@ private impl RenderCpu
         let texelX1      = Math.clamp(texelColumns + 1, zero, maxX)
         let texelTop     = (maxY - Math.clamp(texelRows, zero, maxY)) * source.width
         let texelBottom  = (maxY - Math.clamp(texelRows + 1, zero, maxY)) * source.width
+
         #[Swag.Inline]
         func gather(pixels: const [*] u8, indices: Math.Simd.U32x4)->Math.Simd.U8x16
         {
             #static if Format == .Gray8
             {
-                let a = cast(u32, pixels[indices[0]])
-                let b = cast(u32, pixels[indices[1]])
-                let c = cast(u32, pixels[indices[2]])
-                let d = cast(u32, pixels[indices[3]])
+                let a      = cast(u32, pixels[indices[0]])
+                let b      = cast(u32, pixels[indices[1]])
+                let c      = cast(u32, pixels[indices[2]])
+                let d      = cast(u32, pixels[indices[3]])
                 let values = cast(Math.Simd.U32x4, [a, b, c, d]) * 0x0001_0101_u32 | 0xFF00_0000_u32
                 return cast #bit(Math.Simd.U8x16, values)
             }
@@ -3855,11 +3910,11 @@ private impl RenderCpu
             }
         }
 
-        let texelPixels = source.pixels.storage()
-        let t0          = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelTop + texelX0))
-        let t1          = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelTop + texelX1))
-        let b0          = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelBottom + texelX0))
-        let b1          = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelBottom + texelX1))
+        let texelPixels  = source.pixels.storage()
+        let t0           = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelTop + texelX0))
+        let t1           = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelTop + texelX1))
+        let b0           = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelBottom + texelX0))
+        let b1           = gather(texelPixels, cast #bit(Math.Simd.U32x4, texelBottom + texelX1))
         let texelWeightX = cast #bit(Math.Simd.U32x4, Math.Simd.truncateToS32(Math.saturate(texelX - ix) * 65536))
         let texelWeightY = cast #bit(Math.Simd.U32x4, Math.Simd.truncateToS32(Math.saturate(texelY - iy) * 65536))
         return lerpTexturePixels(lerpTexturePixels(t0, t1, texelWeightX), lerpTexturePixels(b0, b1, texelWeightX), texelWeightY)
@@ -3870,18 +3925,18 @@ private impl RenderCpu
     {
         // The scalar sampler rounds on a 1/256-texel grid before taking the integer
         // coordinate. Positive 4096-pixel dimensions keep these scaled values exact.
-        let maxX = Math.Simd.splat(cast(u32, source.width - 1))
-        let maxY = Math.Simd.splat(cast(u32, source.height - 1))
-        let x    = Math.min(roundScanAlpha4(texelX * 256.0) >> 8, maxX)
-        let y    = Math.min(roundScanAlpha4(texelY * 256.0) >> 8, maxY)
+        let maxX    = Math.Simd.splat(cast(u32, source.width - 1))
+        let maxY    = Math.Simd.splat(cast(u32, source.height - 1))
+        let x       = Math.min(roundScanAlpha4(texelX * 256.0) >> 8, maxX)
+        let y       = Math.min(roundScanAlpha4(texelY * 256.0) >> 8, maxY)
         let indices = (maxY - y) * cast(u32, source.width) + x
         let pixels  = source.pixels.storage()
         #static if Format == .Gray8
         {
-            let a = cast(u32, pixels[indices[0]])
-            let b = cast(u32, pixels[indices[1]])
-            let c = cast(u32, pixels[indices[2]])
-            let d = cast(u32, pixels[indices[3]])
+            let a    = cast(u32, pixels[indices[0]])
+            let b    = cast(u32, pixels[indices[1]])
+            let c    = cast(u32, pixels[indices[2]])
+            let d    = cast(u32, pixels[indices[3]])
             let gray = cast(Math.Simd.U32x4, [a, b, c, d]) * 0x0001_0101_u32
             return cast #bit(Math.Simd.U8x16, gray | 0xFF00_0000_u32)
         }
@@ -3924,16 +3979,9 @@ private impl RenderCpu
         let height = cast(u64, triangle.bounds.maxY - triangle.bounds.minY + 1)
 
         // Stenciled and advanced blending paths keep the general sampler's barycentric rounding.
-        if not PointSample and (Geometry == .Rectangle or
-           (Geometry != .Fringe and not Advanced and not Stenciled and batch.painter!.useScanlineFills and
-           t.m12 == 0 and
-           t.m21 == 0 and
-           paintMin.isFinite() and
-           Math.isFinite(deviceW) and
-           Math.isFinite(deviceH) and
-           deviceW != 0 and
-           deviceH != 0 and
-           width * height >= (width <= localColumns.count ? 64 : 4096)))
+        if not PointSample and
+           (Geometry == .Rectangle or
+            (Geometry != .Fringe and not Advanced and not Stenciled and batch.painter!.useScanlineFills and t.m12 == 0 and t.m21 == 0 and paintMin.isFinite() and Math.isFinite(deviceW) and Math.isFinite(deviceH) and deviceW != 0 and deviceH != 0 and width * height >= (width <= localColumns.count ? 64 : 4096)))
         {
             if width <= localColumns.count
             {
@@ -4178,7 +4226,9 @@ private impl RenderCpu
 
             let maskOffset = cast(u64, y) * cast(u64, batch.width)
             var first      = x0
-            #static if (Stenciled or Advanced) and (Format == .BGRA8 or Format == .RGBA8) and not Core.BIG_ENDIAN
+            #static if (Stenciled or Advanced) and
+                       (Format == .BGRA8 or Format == .RGBA8) and
+                       not Core.BIG_ENDIAN
             {
                 if source.byteCount <= 0x1_FFFF_FFFC_u64
                 {
@@ -4190,6 +4240,7 @@ private impl RenderCpu
                             let mask = (unwrap batch.stencil) + maskOffset
                             lanes = cast(const [*] u32, mask + first)[0]
                         }
+
                         if lanes
                         {
                             // Keep the existing barycentric sampling order in four adjacent lanes.
@@ -4197,13 +4248,13 @@ private impl RenderCpu
                             if Advanced and x1 < 8_388_608
                             {
                                 let centers = Math.Simd.splat(cast(f32, first)) + cast(Math.Simd.F32x4, [0.5_f32, 1.5, 2.5, 3.5])
-                                let w0 = Math.mulAdd(Math.Simd.splat(-dy[0]), centers - origin[0].x, Math.Simd.splat(c0)) * invArea
-                                let w1 = Math.mulAdd(Math.Simd.splat(-dy[1]), centers - origin[1].x, Math.Simd.splat(c1)) * invArea
-                                let w2 = Math.mulAdd(Math.Simd.splat(-dy[2]), centers - origin[2].x, Math.Simd.splat(c2)) * invArea
-                                let px = Math.mulAdd(w2, Math.Simd.splat(p2.x), Math.mulAdd(w1, Math.Simd.splat(p1.x), w0 * p0.x))
-                                let py = Math.mulAdd(w2, Math.Simd.splat(p2.y), Math.mulAdd(w1, Math.Simd.splat(p1.y), w0 * p0.y))
-                                let u  = (px - paintRect.x) / paintWidth
-                                let v  = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
+                                let w0      = Math.mulAdd(Math.Simd.splat(-dy[0]), centers - origin[0].x, Math.Simd.splat(c0)) * invArea
+                                let w1      = Math.mulAdd(Math.Simd.splat(-dy[1]), centers - origin[1].x, Math.Simd.splat(c1)) * invArea
+                                let w2      = Math.mulAdd(Math.Simd.splat(-dy[2]), centers - origin[2].x, Math.Simd.splat(c2)) * invArea
+                                let px      = Math.mulAdd(w2, Math.Simd.splat(p2.x), Math.mulAdd(w1, Math.Simd.splat(p1.x), w0 * p0.x))
+                                let py      = Math.mulAdd(w2, Math.Simd.splat(p2.y), Math.mulAdd(w1, Math.Simd.splat(p1.y), w0 * p0.y))
+                                let u       = (px - paintRect.x) / paintWidth
+                                let v       = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
                                 texelU = Math.saturate(u) * cast(f32, source.width) - 0.5
                                 texelV = (Math.Simd.splat(1.0_f32) - Math.saturate(v)) * cast(f32, source.height) - 0.5
                             }
@@ -4283,23 +4334,22 @@ private impl RenderCpu
             // The same barycentric mapping supplies four adjacent interior or fringe samples.
             // Some packed samplers use signed texel indices and exact half-pixel centers.
             #static if not Core.BIG_ENDIAN and
-                       (Geometry == .Fringe or (Geometry == .Triangle and not Stenciled and not Advanced and
-                        (Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .BGRA8 or Format == .RGBA8)))
+                       (Geometry == .Fringe or (Geometry == .Triangle and not Stenciled and not Advanced and (Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .BGRA8 or Format == .RGBA8)))
             {
                 if x1 < 8_388_608 and cast(u64, source.width) * cast(u64, source.height) <= Swag.S32.Max
                 {
                     while x1 - first >= 3
                     {
                         let centers = Math.Simd.splat(cast(f32, first)) + cast(Math.Simd.F32x4, [0.5_f32, 1.5, 2.5, 3.5])
-                        let w0 = Math.mulAdd(Math.Simd.splat(-dy[0]), centers - origin[0].x, Math.Simd.splat(c0)) * invArea
-                        let w1 = Math.mulAdd(Math.Simd.splat(-dy[1]), centers - origin[1].x, Math.Simd.splat(c1)) * invArea
-                        let w2 = Math.mulAdd(Math.Simd.splat(-dy[2]), centers - origin[2].x, Math.Simd.splat(c2)) * invArea
-                        let px = Math.mulAdd(w2, Math.Simd.splat(p2.x), Math.mulAdd(w1, Math.Simd.splat(p1.x), w0 * p0.x))
-                        let py = Math.mulAdd(w2, Math.Simd.splat(p2.y), Math.mulAdd(w1, Math.Simd.splat(p1.y), w0 * p0.y))
-                        let u  = (px - paintRect.x) / paintWidth
-                        let v  = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
-                        let x  = Math.saturate(u) * cast(f32, source.width)
-                        let y  = (Math.Simd.splat(1.0_f32) - Math.saturate(v)) * cast(f32, source.height)
+                        let w0      = Math.mulAdd(Math.Simd.splat(-dy[0]), centers - origin[0].x, Math.Simd.splat(c0)) * invArea
+                        let w1      = Math.mulAdd(Math.Simd.splat(-dy[1]), centers - origin[1].x, Math.Simd.splat(c1)) * invArea
+                        let w2      = Math.mulAdd(Math.Simd.splat(-dy[2]), centers - origin[2].x, Math.Simd.splat(c2)) * invArea
+                        let px      = Math.mulAdd(w2, Math.Simd.splat(p2.x), Math.mulAdd(w1, Math.Simd.splat(p1.x), w0 * p0.x))
+                        let py      = Math.mulAdd(w2, Math.Simd.splat(p2.y), Math.mulAdd(w1, Math.Simd.splat(p1.y), w0 * p0.y))
+                        let u       = (px - paintRect.x) / paintWidth
+                        let v       = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
+                        let x       = Math.saturate(u) * cast(f32, source.width)
+                        let y       = (Math.Simd.splat(1.0_f32) - Math.saturate(v)) * cast(f32, source.height)
                         #static if PointSample
                         {
                             var ink = samplePointTexels4!{Format}(source, x, y)
@@ -4308,6 +4358,7 @@ private impl RenderCpu
                         {
                             var ink = samplePackedBilinearTexels4!{Format}(source, x - 0.5, y - 0.5)
                         }
+
                         #static if Format == .RGB8 or Format == .RGBA8
                         {
                             const SwapRgb = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
@@ -4318,8 +4369,8 @@ private impl RenderCpu
                         #static if Geometry == .Fringe
                         {
                             let coverage = Math.mulAdd(w2, Math.Simd.splat(coverageWeights[2]), Math.mulAdd(w1, Math.Simd.splat(coverageWeights[1]), w0 * coverageWeights[0]))
-                            let bias = Math.Simd.splat(StrokeCoverageBias)
-                            let half = Math.Simd.splat(0.5_f32)
+                            let bias     = Math.Simd.splat(StrokeCoverageBias)
+                            let half     = Math.Simd.splat(0.5_f32)
                             let distance = Math.Simd.select(coverage > bias * 0.5, half - Math.abs(coverage - bias), coverage - half)
                             let amount   = Math.saturate(distance / covWidth + half)
                             let alpha    = cast #bit(Math.Simd.U32x4, ink) >> 24
@@ -4383,10 +4434,10 @@ private impl RenderCpu
                 let v   = 1.0 - (pos.y - paintRect.y) / paintHeight
                 #static if PointSample
                 {
-                    let col = Math.clamp(nearestTexel(Math.saturate(u) * source.width), 0, source.width - 1)
-                    let src = Math.clamp(nearestTexel((1.0 - Math.saturate(v)) * source.height), 0, source.height - 1)
+                    let col       = Math.clamp(nearestTexel(Math.saturate(u) * source.width), 0, source.width - 1)
+                    let src       = Math.clamp(nearestTexel((1.0 - Math.saturate(v)) * source.height), 0, source.height - 1)
                     let sourceRow = source.pixels.storage() + cast(u64, source.height - 1 - src) * cast(u64, source.rowStride)
-                    var ink = Color.fromArgb(loadColor8!{Format}(sourceRow, col))
+                    var ink       = Color.fromArgb(loadColor8!{Format}(sourceRow, col))
                 }
                 else
                 {
@@ -4402,6 +4453,7 @@ private impl RenderCpu
                     let yHi = Math.clamp(src + 1, 0, source.height - 1)
                     var ink = sampleColor8Bilinear!{Format}(source, xLo, xHi, yLo, yHi, bilinearWeight(fx - ix), bilinearWeight(fy - iy))
                 }
+
                 #static if Geometry == .Fringe
                 {
                     #static if Format == .BGRA8 or Format == .RGBA8
@@ -4486,17 +4538,17 @@ private impl RenderCpu
             while end - x >= 3
             {
                 let center = Math.Simd.splat(cast(f32, x) + 0.5) + Lanes
-                let e1 = Math.mulAdd(Math.Simd.splat(-triangle.dy[1]), center - triangle.origin[1].x, Math.Simd.splat(c1))
-                let e2 = Math.mulAdd(Math.Simd.splat(-triangle.dy[2]), center - triangle.origin[2].x, Math.Simd.splat(c2))
-                let w1 = e1 * inverse
-                let w2 = e2 * inverse
-                let u = (Math.Simd.splat(frame.origin.x) + w1 * frame.edge1.x) + w2 * frame.edge2.x
-                let v = (Math.Simd.splat(frame.origin.y) + w1 * frame.edge1.y) + w2 * frame.edge2.y
-                let tx = Math.clamp(Math.Simd.truncateToS32(Math.floor(u)) + frame.baseX, zero, xMax)
-                let ty = yMax - Math.clamp(Math.Simd.truncateToS32(Math.floor(v)) + frame.baseY, zero, yMax)
-                let index = cast #bit(Math.Simd.U32x4, ty * atlasWx + tx)
-                let alpha = cast(Math.Simd.U32x4, [cast(u32, g_FontGammaOpaque[pixels[index[0]]]), cast(u32, g_FontGammaOpaque[pixels[index[1]]]),
-                                                   cast(u32, g_FontGammaOpaque[pixels[index[2]]]), cast(u32, g_FontGammaOpaque[pixels[index[3]]])])
+                let e1     = Math.mulAdd(Math.Simd.splat(-triangle.dy[1]), center - triangle.origin[1].x, Math.Simd.splat(c1))
+                let e2     = Math.mulAdd(Math.Simd.splat(-triangle.dy[2]), center - triangle.origin[2].x, Math.Simd.splat(c2))
+                let w1     = e1 * inverse
+                let w2     = e2 * inverse
+                let u      = (Math.Simd.splat(frame.origin.x) + w1 * frame.edge1.x) + w2 * frame.edge2.x
+                let v      = (Math.Simd.splat(frame.origin.y) + w1 * frame.edge1.y) + w2 * frame.edge2.y
+                let tx     = Math.clamp(Math.Simd.truncateToS32(Math.floor(u)) + frame.baseX, zero, xMax)
+                let ty     = yMax - Math.clamp(Math.Simd.truncateToS32(Math.floor(v)) + frame.baseY, zero, yMax)
+                let index  = cast #bit(Math.Simd.U32x4, ty * atlasWx + tx)
+                let alpha  = cast(Math.Simd.U32x4, [cast(u32, g_FontGammaOpaque[pixels[index[0]]]), cast(u32, g_FontGammaOpaque[pixels[index[1]]]),
+                                                    cast(u32, g_FontGammaOpaque[pixels[index[2]]]), cast(u32, g_FontGammaOpaque[pixels[index[3]]])])
                 let weights = cast #bit(Math.Simd.U8x16, alpha * 0x0101_0101_u32)
                 let target  = row + cast(u64, x) * 4
                 Math.Simd.store(target, blendAlphaBgra8x4(tint, Math.Simd.load(target), weights))
@@ -4506,13 +4558,13 @@ private impl RenderCpu
 
             for column in x until end + 1
             {
-                let center = cast(f32, column) + 0.5
-                let e1 = Math.mulAdd(-triangle.dy[1], center - triangle.origin[1].x, c1)
-                let e2 = Math.mulAdd(-triangle.dy[2], center - triangle.origin[2].x, c2)
+                let center   = cast(f32, column) + 0.5
+                let e1       = Math.mulAdd(-triangle.dy[1], center - triangle.origin[1].x, c1)
+                let e2       = Math.mulAdd(-triangle.dy[2], center - triangle.origin[2].x, c2)
                 let position = frame.at(e1 * triangle.invArea, e2 * triangle.invArea)
-                let tx = Math.clamp(position.baseX + cast(s32, Math.floor(position.offset.x)), 0, batch.atlasMaxX)
-                let ty = batch.atlasMaxY - Math.clamp(position.baseY + cast(s32, Math.floor(position.offset.y)), 0, batch.atlasMaxY)
-                var ink = color
+                let tx       = Math.clamp(position.baseX + cast(s32, Math.floor(position.offset.x)), 0, batch.atlasMaxX)
+                let ty       = batch.atlasMaxY - Math.clamp(position.baseY + cast(s32, Math.floor(position.offset.y)), 0, batch.atlasMaxY)
+                var ink      = color
                 ink.a = g_FontGammaOpaque[pixels[ty * atlasWx + tx]]
                 if ink.a
                 {
@@ -4663,6 +4715,7 @@ private impl RenderCpu
     {
         let scale  = device.y - device.x
         let extent = local.y - local.x
+
         // Axis-aligned right triangles have a non-cancelling area product. The
         // edge products are each bounded by that area and the local coordinates
         // are nonnegative and bounded by paintExtent. This margin covers 256
@@ -4670,10 +4723,10 @@ private impl RenderCpu
         let margin = cast(f32, sourceSize) / 65536.0
         for index in output.count
         {
-            let center = cast(f32, start + cast(s32, index)) + 0.5
+            let center     = cast(f32, start + cast(s32, index)) + 0.5
             let localValue = local.x + ((center - device.x) / scale) * extent
-            let unit  = localValue / paintExtent
-            let texel = (yAxis ? 1.0 - Math.saturate(1.0 - unit) : Math.saturate(unit)) * sourceSize
+            let unit       = localValue / paintExtent
+            let texel      = (yAxis ? 1.0 - Math.saturate(1.0 - unit) : Math.saturate(unit)) * sourceSize
             if Math.abs((texel - Math.floor(texel)) - (1.0 - 1.0 / 512.0)) <= margin
             {
                 return false
@@ -4687,7 +4740,7 @@ private impl RenderCpu
 
     func(const Format: PixelFormat) drawPointTextureRows(batch: *RasterBatch, source: const *Image, rect: PixelBounds, columns, rows: const [..] s32)
     {
-        var colors: [128] u32
+        var colors:     [128] u32
         var wideColors: Array!{u32}
         var packed = colors[until colors.count]
         if columns.count > colors.count
@@ -4710,8 +4763,8 @@ private impl RenderCpu
                 cachedRow = sourceY
             }
 
-            let y = rect.minY + cast(s32, index)
-            let row = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, rect.minX) * 4
+            let y      = rect.minY + cast(s32, index)
+            let row    = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, rect.minX) * 4
             var column = 0_u64
             while columns.count - column >= 4
             {
@@ -4745,15 +4798,24 @@ private impl RenderCpu
         let right  = Math.max(a.x, b.x)
         let top    = Math.min(a.y, b.y)
         let bottom = Math.max(a.y, b.y)
-        if width > 8192 or height > 8192 or paint.x != 0 or paint.y != 0 or
-           minX < 0 or minY < 0 or maxX > paint.z or maxY > paint.w or
-           right - left < 1 or bottom - top < 1 or source.width > 4096 or source.height > 4096
+        if width > 8192 or
+           height > 8192 or
+           paint.x != 0 or
+           paint.y != 0 or
+           minX < 0 or
+           minY < 0 or
+           maxX > paint.z or
+           maxY > paint.w or
+           right - left < 1 or
+           bottom - top < 1 or
+           source.width > 4096 or
+           source.height > 4096
         {
             return false
         }
 
         var columns, rows: [128] s32
-        var wideColumns: Array!{s32}
+        var wideColumns:   Array!{s32}
         var columnIndices = columns[until Math.min(width, 128)]
         if width > 128
         {
@@ -4794,7 +4856,8 @@ private impl RenderCpu
         let last  = vertices[2].pos
         let sideA = Vector2{last.x, first.y}
         let sideB = Vector2{first.x, last.y}
-        if vertices[3].pos != first or vertices[4].pos != last or
+        if vertices[3].pos != first or
+           vertices[4].pos != last or
            (not (vertices[1].pos == sideA and vertices[5].pos == sideB) and
             not (vertices[1].pos == sideB and vertices[5].pos == sideA))
         {
@@ -4806,13 +4869,14 @@ private impl RenderCpu
             return false
         }
 
-        let a    = batch.transform.transformPoint(first)
-        let b    = batch.transform.transformPoint(last)
-        let left = Math.min(a.x, b.x)
-        let top  = Math.min(a.y, b.y)
+        let a      = batch.transform.transformPoint(first)
+        let b      = batch.transform.transformPoint(last)
+        let left   = Math.min(a.x, b.x)
+        let top    = Math.min(a.y, b.y)
         let right  = Math.max(a.x, b.x)
         let bottom = Math.max(a.y, b.y)
-        if not a.isFinite() or not b.isFinite() or
+        if not a.isFinite() or
+           not b.isFinite() or
            Math.max(Math.abs(left), Math.abs(top), Math.abs(right), Math.abs(bottom)) > 16384
         {
             return false
@@ -4822,8 +4886,9 @@ private impl RenderCpu
         let bboxMaxX = Math.min(Math.clamp(cast(s32, Math.ceil(right)) - 1, 0, batch.width - 1), batch.clipMaxX)
         let bboxMinY = Math.max(Math.clamp(cast(s32, Math.floor(top)), 0, batch.height - 1), bandMinY, batch.clipMinY)
         let bboxMaxY = Math.min(Math.clamp(cast(s32, Math.ceil(bottom)) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
-        let width  = bboxMaxX - bboxMinX + 1
-        let height = bboxMaxY - bboxMinY + 1
+        let width    = bboxMaxX - bboxMinX + 1
+        let height   = bboxMaxY - bboxMinY + 1
+
         // Both triangles must already use the separable grid at their clipped extent.
         if width < 9 or height <= 0 or cast(s64, width) * height < (width <= 128 ? 64 : 4096)
         {
@@ -4840,12 +4905,16 @@ private impl RenderCpu
             return true
         }
 
-        let paint = unwrap batch.paint
-        let ext   = paint.boundRect
-        let origin = batch.transform.transformPoint({ext.x, ext.y})
+        let paint   = unwrap batch.paint
+        let ext     = paint.boundRect
+        let origin  = batch.transform.transformPoint({ext.x, ext.y})
         let deviceW = batch.transform.m11 * Math.max(ext.z - ext.x, 0.000001)
         let deviceH = batch.transform.m22 * Math.max(ext.w - ext.y, 0.000001)
-        if not origin.isFinite() or not Math.isFinite(deviceW) or not Math.isFinite(deviceH) or deviceW <= 0 or deviceH <= 0
+        if not origin.isFinite() or
+           not Math.isFinite(deviceW) or
+           not Math.isFinite(deviceH) or
+           deviceW <= 0 or
+           deviceH <= 0
         {
             return false
         }
@@ -4862,8 +4931,8 @@ private impl RenderCpu
         case .Gray8: drawTextureSpan!{.Gray8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
         case .BGR8:  drawTextureSpan!{.BGR8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
         case .RGB8:  drawTextureSpan!{.RGB8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
-        case .BGRA8:  drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
-        case .RGBA8:  drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
+        case .BGRA8: drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
+        case .RGBA8: drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, &span, ext, null, .Alpha)
         default:     return false
         }
 
@@ -4894,22 +4963,35 @@ private impl RenderCpu
                        batch.transform.m11 > 0 and
                        batch.transform.m22 > 0
 
-        let image = batch.paintImage
-        let textureRect = image and image.alphaMode == .Straight and
-                     (image.pixelFormat == .BGR8 or image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8 or
-                      image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8) and
-                     batch.image!.pixelFormat == .BGRA8 and
-                     batch.painter.useScanlineFills and
-                     not batch.paintPlanar and not batch.solidPaint and
-                     (.program == CpuProgram_Default or .program == CpuProgram_Simple) and
-                     .paint.uvMode == .Fill and
-                     (.paint.interpolationMode == .Linear or
-                      image.pixelFormat == .BGR8 or image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8) and
-                     .blendingMode == .Alpha and .colorMask.r and .colorMask.g and .colorMask.b and not .colorMask.a and
-                     not .stencilOn and not .stencilWrite and .overlapPass == 0 and not .overlapMode and
-                     not .alphaResolve and not .whiteMatte and
-                     batch.transform.m12 == 0 and batch.transform.m21 == 0 and
-                     batch.transform.m11 > 0 and batch.transform.m22 > 0
+        let image       = batch.paintImage
+        let textureRect = image and
+                          image.alphaMode == .Straight and
+                          (image.pixelFormat == .BGR8 or image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8 or image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8) and
+                          batch.image!.pixelFormat == .BGRA8 and
+                          batch.painter.useScanlineFills and
+                          not batch.paintPlanar and
+                          not batch.solidPaint and
+                          (.program == CpuProgram_Default or .program == CpuProgram_Simple) and
+                          .paint.uvMode == .Fill and
+                          (.paint.interpolationMode == .Linear or
+                           image.pixelFormat == .BGR8 or
+                           image.pixelFormat == .RGB8 or
+                           image.pixelFormat == .Gray8) and
+                          .blendingMode == .Alpha and
+                          .colorMask.r and
+                          .colorMask.g and
+                          .colorMask.b and
+                          not .colorMask.a and
+                          not .stencilOn and
+                          not .stencilWrite and
+                          .overlapPass == 0 and
+                          not .overlapMode and
+                          not .alphaResolve and
+                          not .whiteMatte and
+                          batch.transform.m12 == 0 and
+                          batch.transform.m21 == 0 and
+                          batch.transform.m11 > 0 and
+                          batch.transform.m22 > 0
 
         if textureRect and i + 5 < end and .tryDrawTextureRect(batch, vertices + i, bandMinY, bandMaxY)
         {
@@ -5235,20 +5317,24 @@ private impl RenderCpu
             return false
         }
 
-        let srcX      = blend ? 0 : cast(s32, params.texturePixelBounds.x)
-        let srcY      = blend ? 0 : cast(s32, params.texturePixelBounds.y)
-        let srcRight  = blend ? source.width : cast(s32, params.texturePixelBounds.z) + 1
-        let srcBottom = blend ? source.height : cast(s32, params.texturePixelBounds.w) + 1
+        let srcX             = blend ? 0 : cast(s32, params.texturePixelBounds.x)
+        let srcY             = blend ? 0 : cast(s32, params.texturePixelBounds.y)
+        let srcRight         = blend ? source.width : cast(s32, params.texturePixelBounds.z) + 1
+        let srcBottom        = blend ? source.height : cast(s32, params.texturePixelBounds.w) + 1
         let sourceBytes: u64 = gray ? 1 : (rgb ? 3 : 4)
-        let width     = dstRight - dstX
-        let height    = dstBottom - dstY
-        let sourceWidth  = srcRight - srcX
-        let sourceHeight = srcBottom - srcY
-        let sizeMismatch = sourceWidth != width or sourceHeight != height
-        let scaledCopy   = copy and sizeMismatch
-        let sourceScaleX = cast(f32, sourceWidth) / cast(f32, width)
-        let sourceScaleY = cast(f32, sourceHeight) / cast(f32, height)
-        if width <= 0 or height <= 0 or sourceWidth <= 0 or sourceHeight <= 0 or (not copy and sizeMismatch)
+        let width            = dstRight - dstX
+        let height           = dstBottom - dstY
+        let sourceWidth      = srcRight - srcX
+        let sourceHeight     = srcBottom - srcY
+        let sizeMismatch     = sourceWidth != width or sourceHeight != height
+        let scaledCopy       = copy and sizeMismatch
+        let sourceScaleX     = cast(f32, sourceWidth) / cast(f32, width)
+        let sourceScaleY     = cast(f32, sourceHeight) / cast(f32, height)
+        if width <= 0 or
+           height <= 0 or
+           sourceWidth <= 0 or
+           sourceHeight <= 0 or
+           (not copy and sizeMismatch)
         {
             return false
         }
@@ -5275,8 +5361,8 @@ private impl RenderCpu
         }
 
         let rowBytes = cast(u64, right - left) * 4
-        var localColumns: [128] s32
-        var ownedColumns: Array!{s32}
+        var localColumns:  [128] s32
+        var ownedColumns:  Array!{s32}
         var sourceColumns: [..] s32 = []
         if scaledCopy
         {
@@ -5300,8 +5386,8 @@ private impl RenderCpu
 
         for y in top until bottom
         {
-            let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
-            let sourceX = scaledCopy ? 0 : srcX + left - dstX
+            let sourceY   = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
+            let sourceX   = scaledCopy ? 0 : srcX + left - dstX
             let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
@@ -5312,8 +5398,8 @@ private impl RenderCpu
                     for column in right - left
                     {
                         let sourceColumn = sourceColumns[cast(u64, column)]
-                        let sourcePixel = sourceRow + cast(u64, sourceColumn) * sourceBytes
-                        let targetPixel = targetRow + cast(u64, column) * 4
+                        let sourcePixel  = sourceRow + cast(u64, sourceColumn) * sourceBytes
+                        let targetPixel  = targetRow + cast(u64, column) * 4
                         if source.pixelFormat == .BGRA8
                         {
                             targetPixel[0] = sourcePixel[0]
@@ -5622,11 +5708,14 @@ private impl RenderCpu
             return false
         }
 
-        let vertices = batch.painter!.vertexBuffer.storage() + batch.start
-        let color    = Color.fromArgb(vertices[0].color)
+        let vertices   = batch.painter!.vertexBuffer.storage() + batch.start
+        let color      = Color.fromArgb(vertices[0].color)
         let copy       = .blendingMode == .Copy
         let alphaBlend = .blendingMode == .Alpha and
-                         .colorMask.r and .colorMask.g and .colorMask.b and not .colorMask.a
+                         .colorMask.r and
+                         .colorMask.g and
+                         .colorMask.b and
+                         not .colorMask.a
         if not copy and not alphaBlend
         {
             return false
@@ -5683,8 +5772,8 @@ private impl RenderCpu
         let green      = writeGreen ? 255_u8 : 0_u8
         let red        = writeRed ? 255_u8 : 0_u8
         let alpha      = writeAlpha ? 255_u8 : 0_u8
-        let mask  = cast(Math.Simd.U8x16, [blue, green, red, alpha, blue, green, red, alpha,
-                                           blue, green, red, alpha, blue, green, red, alpha])
+        let mask       = cast(Math.Simd.U8x16, [blue, green, red, alpha, blue, green, red, alpha,
+                                                blue, green, red, alpha, blue, green, red, alpha])
         let fill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
                                           color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
         if alphaBlend and color.a == 0
@@ -5693,10 +5782,10 @@ private impl RenderCpu
         }
 
         let alphaWeights = Math.Simd.splat(color.a)
-        let width = maxX - minX
+        let width        = maxX - minX
+
         // The RGB-only Alpha path shares the triangle kernel's exact byte blend for vectors and scalar tails.
-        func drawRows(batch: *RasterBatch, minX, width, firstY, endY: s32, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha: bool,
-                      color: Color, mask, fill, alphaWeights: Math.Simd.U8x16)
+        func drawRows(batch: *RasterBatch, minX, width, firstY, endY: s32, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha: bool, color: Color, mask, fill, alphaWeights: Math.Simd.U8x16)
         {
             for y in firstY until endY
             {
@@ -5751,9 +5840,9 @@ private impl RenderCpu
         {
             let bandCount = (maxY - minY - 1) / CpuBandRows + 1
             parallel for |batch, minX, width, minY, maxY, alphaBlend,
-                            writeBlue, writeGreen, writeRed, writeAlpha, color| index in cast(u64, bandCount)
+                writeBlue, writeGreen, writeRed, writeAlpha, color| index in cast(u64, bandCount)
             {
-                let firstY = minY + cast(s32, index) * CpuBandRows
+                let firstY   = minY + cast(s32, index) * CpuBandRows
                 let blue     = writeBlue ? 255_u8 : 0_u8
                 let green    = writeGreen ? 255_u8 : 0_u8
                 let red      = writeRed ? 255_u8 : 0_u8
@@ -5763,15 +5852,25 @@ private impl RenderCpu
                 let bandFill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
                                                       color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
                 let bandWeights = Math.Simd.splat(color.a)
-                drawRows(batch, minX, width, firstY, Math.min(firstY + CpuBandRows, maxY), alphaBlend,
-                         writeBlue, writeGreen, writeRed, writeAlpha, color, bandMask, bandFill, bandWeights)
+                drawRows(batch,
+                         minX,
+                         width,
+                         firstY,
+                         Math.min(firstY + CpuBandRows, maxY),
+                         alphaBlend,
+                         writeBlue,
+                         writeGreen,
+                         writeRed,
+                         writeAlpha,
+                         color,
+                         bandMask,
+                         bandFill,
+                         bandWeights)
             }
         }
         else
         {
-            drawRows(batch, minX, width, minY, maxY, alphaBlend,
-                     writeBlue, writeGreen, writeRed, writeAlpha,
-                     color, mask, fill, alphaWeights)
+            drawRows(batch, minX, width, minY, maxY, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha, color, mask, fill, alphaWeights)
         }
 
         return true
@@ -6072,18 +6171,18 @@ private impl RenderCpu
                not .alphaResolve and
                not .overlapPass
             {
-                let offset = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
-                let pixels = image.pixels.storage() + offset
-                let source = Math.Vector3{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0}
-                var column = firstX
+                let offset    = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
+                let pixels    = image.pixels.storage() + offset
+                let source    = Math.Vector3{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0}
+                var column    = firstX
                 let separated = mode.isSeparable()
                 if not Core.BIG_ENDIAN and (not separated or (mode != .SoftLight and mode != .Exclusion))
                 {
                     let rgb = Math.Simd.splat(color.argb & 0x00FF_FFFF)
                     while endX - column >= 4
                     {
-                        let area = coverage[column]
-                        let target = pixels + column * 4
+                        let area     = coverage[column]
+                        let target   = pixels + column * 4
                         let backdrop = cast(const [*] u32, target)[0]
                         if Math.Simd.allTrue(Math.Simd.load(coverage + column) == Math.Simd.splat(area)) and
                            (not maskRow or cast(const [*] u32, maskRow + column)[0] == cast(u32, maskRow[column]) * 0x0101_0101_u32) and
@@ -6097,10 +6196,10 @@ private impl RenderCpu
 
                             if inkAlpha
                             {
-                                let bg = Math.Vector3{cast(f32, target[2]) / 255.0, cast(f32, target[1]) / 255.0, cast(f32, target[0]) / 255.0}
-                                let weight = cast(f32, inkAlpha) / 255.0
-                                let output = blendRgb(source, bg, mode) * weight + bg * (1.0 - weight)
-                                let pixel = Color.fromArgbF32(0, output.x, output.y, output.z)
+                                let bg      = Math.Vector3{cast(f32, target[2]) / 255.0, cast(f32, target[1]) / 255.0, cast(f32, target[0]) / 255.0}
+                                let weight  = cast(f32, inkAlpha) / 255.0
+                                let output  = blendRgb(source, bg, mode) * weight + bg * (1.0 - weight)
+                                let pixel   = Color.fromArgbF32(0, output.x, output.y, output.z)
                                 let uniform = (backdrop & 0xFF00_0000_u32) | (pixel.argb & 0x00FF_FFFF_u32)
                                 Math.Simd.store(target, cast #bit(Math.Simd.U8x16, Math.Simd.splat(uniform)))
                             }

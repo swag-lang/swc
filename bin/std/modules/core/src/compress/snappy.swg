@@ -64,8 +64,11 @@ func compressParallel(buffer: const [..] u8)->Array!{u8} fail
     const BatchSize  = 16_u64
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    if buffer.count < 4 * ChunkBytes or buffer.count > Swag.U32.Max or
-       not allocator or Swag.kindOf(allocator) != allocatorType or Swag.workerCount() <= 1
+    if buffer.count < 4 * ChunkBytes or
+       buffer.count > Swag.U32.Max or
+       not allocator or
+       Swag.kindOf(allocator) != allocatorType or
+       Swag.workerCount() <= 1
     {
         return try compress(buffer)
     }
@@ -73,7 +76,7 @@ func compressParallel(buffer: const [..] u8)->Array!{u8} fail
     var result: #returntype
     writeSize(&result, buffer.count)
     let chunkCount = (buffer.count - 1) / ChunkBytes + 1
-    var first = 0_u64
+    var first      = 0_u64
     while first < chunkCount
     {
         var packed: [BatchSize] Array!{u8}
@@ -144,6 +147,7 @@ private func(Finder) encodeTags(result: *Array!{u8}, buffer: const [..] u8)
             {
                 writeCopies(result, match.distance, match.length)
             }
+
             literalStart = match.at + match.length
         }
     }
@@ -316,6 +320,7 @@ internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
         {
             word = Math.littleEndianToNative(cast(const [*] u16, encoded)[0])
         }
+
         let distance = (word & (entry >> 32)) | ((entry >> 16) & 0xFFFF)
         offset += width
 
@@ -408,9 +413,9 @@ private func writeFarCopies(result: *Array!{u8}, distance, length: u64)
 {
     // The full-width offset form takes five bytes for each group of up to 64 decoded bytes.
     result.grow(result.count + ((length + 63) / 64) * 5)
-    var output = result.storage() + result.count
-    let start  = output
-    let offset = Math.nativeToLittleEndian(cast(u32, distance))
+    var output    = result.storage() + result.count
+    let start     = output
+    let offset    = Math.nativeToLittleEndian(cast(u32, distance))
     var remaining = length
     while remaining
     {
@@ -420,5 +425,6 @@ private func writeFarCopies(result: *Array!{u8}, distance, length: u64)
         output    += 5
         remaining -= amount
     }
+
     result.count += cast(u64, output - start)
 }

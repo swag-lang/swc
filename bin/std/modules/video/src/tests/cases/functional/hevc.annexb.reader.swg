@@ -119,7 +119,6 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     }
 }
 
-
 // PPS ID zero changes before the second IDR and is inherited by the third IDR.
 #test
 {
@@ -135,6 +134,7 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
         expect reader.decodeFramePlanesInto(&picture, index)
         requireReferenceDigest(&picture, hashes.toSlice(), index)
     }
+
     for index in [16_u64, 1, 7, 0, 13, 5]
     {
         expect reader.decodeFramePlanesInto(&picture, index)
@@ -149,7 +149,7 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
     for start in [6_u64, 12]
     {
-        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  Hevc.AnnexBReader
         let decoder: IDecoder       = &reader
         let planar:  IPlanarDecoder = &reader
@@ -190,7 +190,7 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
 {
     let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
     const LastFirstGopSlice = 6226_u64
-    const FirstGopEnd = 7089_u64
+    const FirstGopEnd       = 7089_u64
     var midGop: Array!{u8}
     midGop.add(bytes.toSlice()[until LastFirstGopSlice])
     midGop.add(bytes.toSlice()[7168 until 7178])
@@ -491,8 +491,8 @@ func expectNativePicture(picture: *Hevc.Frame, reference: const [..] u8, rank: u
 
 // EOS before the CRA at control rank 42 drops two pending outputs and two leading RASLs.
 const EosMarker: [6] u8 = [0, 0, 1, 0x48, 1, 0x80]
-const FirstEosOffset     = 15_894_u64
-const SecondEosOffset    = 25_311_u64
+const FirstEosOffset    = 15_894_u64
+const SecondEosOffset   = 25_311_u64
 
 func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8}
 {
@@ -504,6 +504,7 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         result.add(EosMarker)
         begin = end
     }
+
     result.add(bytes[begin to])
     return result
 }
@@ -521,6 +522,7 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         expect reader.decodeFramePlanesInto(&picture, index)
         requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
     }
+
     for index in [38_u64, 37, 38, 39, 67, 0]
     {
         expect reader.decodeFramePlanesInto(&picture, index)
@@ -556,6 +558,7 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         expect reader.decodeFramePlanesInto(&picture, index)
         requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
     }
+
     for index in [38_u64, 37, 39, 61, 62, 67, 0]
     {
         expect reader.decodeFramePlanesInto(&picture, index)
@@ -582,7 +585,7 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     bytes.add(tail.toSlice())
     for entry in [38_u64, 62]
     {
-        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  Hevc.AnnexBReader
         let decoder: IDecoder       = &reader
         let planar:  IPlanarDecoder = &reader
@@ -614,6 +617,7 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
         requireReferenceDigest(&picture, hashes.toSlice(), original)
     }
+
     for index in [58_u64, 57, 58, 38, 37, 38, 63, 0]
     {
         expect reader.decodeFramePlanesInto(&picture, index)
@@ -621,7 +625,6 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         requireReferenceDigest(&picture, hashes.toSlice(), original)
     }
 }
-
 
 // A hidden P picture remains available for motion compensation after a seek.
 #test
@@ -642,7 +645,6 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     }
 }
 
-
 // EOS followed by BLA honors no_output_of_prior_pics_flag. The fixtures have
 // two preceding pictures still pending when the BLA resets the picture order.
 func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, referenceStart, leading: u64)
@@ -658,8 +660,8 @@ func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, re
             bytes[flag] |= 0x40
         }
 
-        let prefix  = preceding - (suppress ? 2_u64 : 0_u64)
-        var reader  = expect Reader.openMemory("eos-bla.hevc", bytes.toSlice())
+        let prefix = preceding - (suppress ? 2_u64 : 0_u64)
+        var reader = expect Reader.openMemory("eos-bla.hevc", bytes.toSlice())
         var picture: PlanarFrame
         Swag.require(reader.frameCount() == prefix + following and reader.syncFrameAt(prefix) == prefix + leading)
         for rank in reader.frameCount()
@@ -688,7 +690,7 @@ func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, re
 {
     var input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
-    const Nal  = 15981_u64
+    const Nal = 15981_u64
     Swag.require(input[Nal] == cast(u8, Hevc.NalCraNut * 2))
     input[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
     checkBlaAfterEos(input.toSlice(), hashes.toSlice(), FirstEosOffset, Nal, 40, 42, 0)
@@ -701,7 +703,7 @@ func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, re
     let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
     var tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
-    const Nal  = 88_u64
+    const Nal = 88_u64
     Swag.require(tail[Nal] == cast(u8, Hevc.NalCraNut * 2))
     tail[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
 

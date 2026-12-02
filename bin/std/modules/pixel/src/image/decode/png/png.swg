@@ -1068,11 +1068,11 @@ impl Decoder
 internal func decodeGrayscalePayload(compressed: const [..] u8, width, height: s32, bitDepth: u8)->Image fail
 {
     var decoder: Decoder
-    decoder.header.width     = cast(u32, width)
-    decoder.header.height    = cast(u32, height)
-    decoder.header.bitDepth  = bitDepth
-    decoder.inChannels       = 1
-    decoder.outChannels      = 1
+    decoder.header.width    = cast(u32, width)
+    decoder.header.height   = cast(u32, height)
+    decoder.header.bitDepth = bitDepth
+    decoder.inChannels      = 1
+    decoder.outChannels     = 1
     var image: Image
     image.init(width, height, bitDepth == 16 ? .Gray16 : .Gray8)
     try decoder.renderPixels(&image, compressed)

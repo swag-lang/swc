@@ -661,10 +661,12 @@ impl Painter
         {
             return 1
         }
+
         if radius * 0.2928932188134524 < tolerance
         {
             return 2
         }
+
         if radius * 0.0761204674887133 < tolerance
         {
             return 4
@@ -680,18 +682,18 @@ impl Painter
             return false
         }
 
-        let first = pieces[0]
-        let last  = pieces[pieces.count - 1]
-        let chord = last.last - first.first
-        let reach = chord.length()
+        let first         = pieces[0]
+        let last          = pieces[pieces.count - 1]
+        let chord         = last.last - first.first
+        let reach         = chord.length()
         let radiusSquared = cxt.penSize2 * cxt.penSize2
         if reach <= 0.01 or radiusSquared <= 0.000001 or not Math.isFinite(reach)
         {
             return false
         }
 
-        let tolerance = LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale
-        let radius = cxt.penSize2
+        let tolerance  = LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale
+        let radius     = cxt.penSize2
         let startRound = cxt.firstDashCap == .Round ? roundDashSteps(radius, tolerance) : 1_u64
         let endRound   = endCap == .Round ? roundDashSteps(radius, tolerance) : 1_u64
         if not startRound or not endRound
@@ -736,27 +738,27 @@ impl Painter
             {
                 rails[0][counts[0]] = center + normal
                 rails[1][counts[1]] = center - normal
-                counts[0] += 1
-                counts[1] += 1
-                span = next
+                counts[0]           += 1
+                counts[1]           += 1
+                span                = next
                 continue
             }
 
             let outer = turn < 0 ? 1_u64 : 0_u64
             let inner = outer ^ 1
             let sign  = turn < 0 ? -1.0_f32 : 1.0_f32
-            let a = normal * sign
-            let b = future * sign
+            let a     = normal * sign
+            let b     = future * sign
             rails[inner][counts[inner]] = center - (a + b) / fold
-            counts[inner] += 1
+            counts[inner]               += 1
             rails[outer][counts[outer]] = center + a
-            counts[outer] += 1
+            counts[outer]               += 1
             if cxt.pen.joinStyle == .MiterBevel
             {
-                let sum   = a + b
-                let width = a.length()
+                let sum    = a + b
+                let width  = a.length()
                 let length = sum.length()
-                let miter = (2 * width) / length
+                let miter  = (2 * width) / length
                 if miter <= cxt.pen.joinMiterLimit
                 {
                     let point = Math.Vector2{sum.x / length * miter * width, sum.y / length * miter * width}
@@ -767,7 +769,7 @@ impl Painter
 
             if cxt.pen.joinStyle == .Round
             {
-                let middle = (a + b) * 0.5
+                let middle   = (a + b) * 0.5
                 let measured = middle.length()
                 if radius - measured >= tolerance
                 {
@@ -790,20 +792,20 @@ impl Painter
         let shift = endCap == .Square ? Math.Vector2{-last.normal.y, last.normal.x} : Math.Vector2.Zero
         rails[0][counts[0]] = last.last + last.normal + shift
         rails[1][counts[1]] = last.last - last.normal + shift
-        counts[0] += 1
-        counts[1] += 1
+        counts[0]           += 1
+        counts[1]           += 1
         let count = counts[0] + counts[1] + startRound + endRound - 2
         if count > 16
         {
             return false
         }
 
-        var ring: [16] Math.Vector2
+        var ring:    [16] Math.Vector2
         var written: u64
         for i in counts[0]
         {
             ring[written] = rails[0][i]
-            written += 1
+            written       += 1
         }
 
         let endOutward = Math.Vector2{-last.normal.y, last.normal.x}
@@ -811,13 +813,13 @@ impl Painter
         {
             let unit = RoundDashArc[i * (4 / endRound)]
             ring[written] = last.last + last.normal * unit.x + endOutward * unit.y
-            written += 1
+            written       += 1
         }
 
         for i in reversed(counts[1])
         {
             ring[written] = rails[1][i]
-            written += 1
+            written       += 1
         }
 
         let startOutward = Math.Vector2{first.normal.y, -first.normal.x}
@@ -825,7 +827,7 @@ impl Painter
         {
             let unit = RoundDashArc[i * (4 / startRound)]
             ring[written] = first.first - first.normal * unit.x + startOutward * unit.y
-            written += 1
+            written       += 1
         }
 
         // The interval collector can consume this contour without switching the fill path.
@@ -836,6 +838,7 @@ impl Painter
             {
                 lowest = i
             }
+
             if ring[i].y > ring[highest].y
             {
                 highest = i
@@ -843,7 +846,7 @@ impl Painter
         }
 
         var current = lowest
-        var rising = true
+        var rising  = true
         for count
         {
             let next = current + 1 == count ? 0_u64 : current + 1
@@ -851,6 +854,7 @@ impl Painter
             {
                 rising = false
             }
+
             if rising ? ring[next].y < ring[current].y : ring[next].y > ring[current].y
             {
                 return false
@@ -969,7 +973,7 @@ impl Painter
     // A round dash contained in one segment is a convex capsule.
     private mtd recordRoundDash(first, last, normal: Math.Vector2)->bool
     {
-        const Error    = [1.0, 0.2928932188134524, 0.0761204674887133]
+        const Error = [1.0, 0.2928932188134524, 0.0761204674887133]
         let radius    = cast(f64, normal.length())
         let tolerance = cast(f64, LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale)
         for error, depth in Error
@@ -1026,7 +1030,9 @@ impl Painter
             .flushDashPieces(cxt, .None, merge: false)
         }
 
-        if cxt.collectDash and (not finishDash or not cxt.beginLine) and (cxt.beginLine or cxt.dashPieces.count)
+        if cxt.collectDash and
+           (not finishDash or not cxt.beginLine) and
+           (cxt.beginLine or cxt.dashPieces.count)
         {
             if cxt.beginLine
             {
@@ -1458,12 +1464,12 @@ impl Painter
             return
         }
 
-        cxt.penSize    = cxt.pen.size
-        cxt.offsetPath = cxt.pen.plotOffset
-        cxt.capSize2   = cxt.penSize * 0.5
-        cxt.penSize2   = cxt.capSize2 + cxt.outline
-        cxt.beginLine  = true
-        cxt.firstLine  = true
+        cxt.penSize         = cxt.pen.size
+        cxt.offsetPath      = cxt.pen.plotOffset
+        cxt.capSize2        = cxt.penSize * 0.5
+        cxt.penSize2        = cxt.capSize2 + cxt.outline
+        cxt.beginLine       = true
+        cxt.firstLine       = true
         cxt.fixedOpenDashes = cxt.pen.dashStyle != .None and not cxt.pen.dashFitPerimeter and not cxt.path.isClosed
 
         // Get skip information for both caps in one pass
@@ -1826,10 +1832,15 @@ public impl Painter
             .scanStrokeLow  = Math.Vector2.Max
             .scanStrokeHigh = Math.Vector2.Min
             defer .scanStroke = false
-            cxt.collectDash = not path.isClosed and not pen.dashFitPerimeter and pen.dashStyle != .None and not cxt.joinSkipSpanSquared and
+            cxt.collectDash = not path.isClosed and
+                              not pen.dashFitPerimeter and
+                              pen.dashStyle != .None and
+                              not cxt.joinSkipSpanSquared and
                               (pen.joinStyle == .Bevel or pen.joinStyle == .MiterBevel or pen.joinStyle == .Round) and
-                              pen.dashBegCapStyle != .Triangle and pen.dashEndCapStyle != .Triangle and
-                              .curState.transform.m12 == 0 and .curState.transform.m21 == 0
+                              pen.dashBegCapStyle != .Triangle and
+                              pen.dashEndCapStyle != .Triangle and
+                              .curState.transform.m12 == 0 and
+                              .curState.transform.m21 == 0
             .drawPath(&cxt)
             .emitScanFill(first, .scanStrokeLow, .scanStrokeHigh, pen.brush.color, .NonZero, stroke: true)
             return

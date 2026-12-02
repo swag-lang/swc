@@ -17,9 +17,9 @@ func makeWords()->[32] u64
     return result
 }
 
-const Words = #run makeWords()
-const Slice = cast(const [..] u64, Words)
-const Record = TableRecord{values: Words}
+const Words   = #run makeWords()
+const Slice   = cast(const [..] u64, Words)
+const Record  = TableRecord{values: Words}
 const Records = [Record, Record]
 
 #[Swag.NoInline]

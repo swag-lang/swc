@@ -82,6 +82,8 @@ private struct Writer
 {
     fontPrograms:      HashTable!{String, WrittenFontProgram}
     shareFontPrograms: bool
+    shareStandardFonts: bool
+    standardFontObject: u32
     bytes:             Array!{u8}
     offsets:           Array!{u64}
     streams:           Array!{PendingStream}
@@ -889,6 +891,137 @@ private func appendAxialMark(result: *String, page: const *Page, item: const *It
     result.appendFormat("/Sh% sh\nQ\n", item.paintResourceIndex)
 }
 
+#[Swag.Inline]
+private func standardTextSpacing(item: const *Item, byte: u8, index: u64)->f32
+{
+    let nominal = item.standardFont.glyphWidth(cast(rune, byte)) * item.fontSize
+    return item.textAdvances[index] - nominal
+}
+
+// Uniform character and word spacing keep the complete run in a single string.
+private func appendStandardSpacing(result: *String, text: string, character, word: f32) fail
+{
+    if character
+    {
+        appendPdfNumber(result, character)
+        result[] += " Tc\n"
+    }
+
+    if word
+    {
+        appendPdfNumber(result, word)
+        result[] += " Tw\n"
+    }
+
+    try appendPdfString(result, text)
+    result[] += " Tj\n"
+    if character
+    {
+        result[] += "0 Tc\n"
+    }
+
+    if word
+    {
+        result[] += "0 Tw\n"
+    }
+}
+
+// Retains advances when both the source and output use a standard simple face.
+private func appendPositionedStandardText(result: *String, font: const *FontResource, item: const *Item)->bool fail
+{
+    let count = item.textCodes.count
+    let text = item.text.toString()
+    if count != item.textAdvances.count or item.fontSize <= 0 or not Math.isFinite(item.fontSize) or
+       font.codeBytes != 1 or not font.unicode.isEmpty() or font.cidMap.isActive() or text.count != count
+    {
+        return false
+    }
+
+    let scale = 1000 / item.fontSize
+    if not Math.isFinite(scale)
+    {
+        return false
+    }
+
+    // Smaller adjustments round down to zero in the PDF number writer.
+    const MinAdjustment = 0.0001_f32
+    const UniformTolerance = 0.00002_f32
+    let last = count - 1
+    var first = last
+    var spacing: [2] f32
+    var seen: [2] bool
+    var uniform = true
+    for i in count
+    {
+        let byte = text[i]
+        if byte < 32 or byte > 126
+        {
+            return false
+        }
+
+        let extra = standardTextSpacing(item, byte, i)
+        let adjustment = -extra * scale
+        if not Math.isFinite(adjustment)
+        {
+            return false
+        }
+
+        if i < first and Math.abs(adjustment) >= MinAdjustment
+        {
+            first = i
+        }
+
+        if uniform
+        {
+            let kind = cast(u64, byte == ' ')
+            if seen[kind]
+            {
+                uniform = Math.abs(extra - spacing[kind]) <= UniformTolerance
+            }
+            else
+            {
+                spacing[kind] = extra
+                seen[kind] = true
+            }
+        }
+    }
+
+    if first == last
+    {
+        return false
+    }
+
+    if uniform
+    {
+        let character = Math.round((seen[0] ? spacing[0] : spacing[1]) * 10000) / 10000
+        let word = seen[0] and seen[1] ? Math.round((spacing[1] - spacing[0]) * 10000) / 10000 : 0
+        if Math.isFinite(character) and Math.isFinite(word)
+        {
+            try appendStandardSpacing(result, text, character, word)
+            return true
+        }
+    }
+
+    result[] += '['
+    var start: u64
+    for i in first until last
+    {
+        let adjustment = -standardTextSpacing(item, text[i], i) * scale
+        if Math.abs(adjustment) >= MinAdjustment
+        {
+            try appendPdfString(result, text[start until i + 1])
+            result[] += ' '
+            appendPdfNumber(result, adjustment)
+            result[] += ' '
+            start = i + 1
+        }
+    }
+
+    try appendPdfString(result, text[start until])
+    result[] += "] TJ\n"
+    return true
+}
+
 private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse}, paints: *PaintStates)->String fail
 {
     var result: #returntype
@@ -993,8 +1126,12 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             }
             else
             {
-                try appendPdfString(&result, item.text.toString())
-                result += " Tj\n"
+                let font = item.fontIndex < page.fonts.count ? &page.fonts[item.fontIndex] : null
+                if item.textCodes.count < 2 or not font or not font.hasStandard or not try appendPositionedStandardText(&result, font, item)
+                {
+                    try appendPdfString(&result, item.text.toString())
+                    result += " Tj\n"
+                }
             }
 
         case .Path:
@@ -2412,7 +2549,7 @@ private func pageLabelDictionary(document: const *Document)->String fail
 
 private impl Writer
 {
-    mtd writeHeader(uriBase: string = "", pageLabels: string = "", outlineObject = 0_u32)
+    mtd writeHeader(uriBase: string = "", pageLabels: string = "", outlineObject = 0_u32, xmpObject = 0_u32)
     {
         .append("%PDF-1.7\n")
         .bytes.add([0x25_u8, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A])
@@ -2431,6 +2568,12 @@ private impl Writer
         {
             .append(" /Outlines ")
             .appendReference(outlineObject)
+        }
+
+        if xmpObject
+        {
+            .append(" /Metadata ")
+            .appendReference(xmpObject)
         }
 
         .append(" >>\n")
@@ -2686,6 +2829,33 @@ private impl Writer
         }
     }
 
+    mtd appendStandardFontReferences(fontObjects: const [..] u32)
+    {
+        for object, index in fontObjects
+        {
+            .append(" /F")
+            .appendUnsigned(index)
+            .append(" ")
+            .appendReference(object)
+        }
+    }
+
+    mtd standardFontReference(fontObjects: const [..] u32, nextObject: *u32)->u32
+    {
+        if not .standardFontObject
+        {
+            .standardFontObject = nextObject[]
+            nextObject[] += 1
+            .beginObject(.standardFontObject)
+            .append("<<")
+            .appendStandardFontReferences(fontObjects)
+            .append(" >>\n")
+            .endObject()
+        }
+
+        return .standardFontObject
+    }
+
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
@@ -2696,23 +2866,22 @@ private impl Writer
             font.object = try .writeCidFont(font.resource, nextObject)
         }
 
+        let fontReference = .shareStandardFonts and fontObjects.count and cidFonts.isEmpty() ? .standardFontReference(fontObjects, nextObject) : 0_u32
         .beginObject(objects.page)
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
         .appendMediaBox(page)
         .append(" /Resources <<")
-        if fontObjects.count or cidFonts.count
+        if fontReference
+        {
+            .append(" /Font ")
+            .appendReference(fontReference)
+        }
+        else if fontObjects.count or cidFonts.count
         {
             .append(" /Font <<")
-            for fontObject, fontIndex in fontObjects
-            {
-                .append(" /F")
-                .appendUnsigned(fontIndex)
-                .append(" ")
-                .appendReference(fontObject)
-            }
-
+            .appendStandardFontReferences(fontObjects)
             for font, fontIndex in cidFonts
             {
                 .append(" /C")
@@ -3060,6 +3229,12 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     }
 
     var nextObject = 4_u32
+    var xmpObject: u32
+    if document.xmpPacket.count
+    {
+        xmpObject = nextObject
+        nextObject += 1
+    }
 
     let fonts = try documentFonts(document)
     var fontObjects: Array!{u32}
@@ -3070,16 +3245,18 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     }
 
     var layout: Array!{PageObjects}
+    var contentPages: u32
     var hasLabels = false
     var imageSources = ImageSources{borrowStreams: borrowStreams}
     for page in document.pages
     {
         let objects = #move try allocatePageObjects(page, &nextObject, &imageSources)
+        contentPages += cast(u32, objects.content != 0)
         layout.add(#move objects)
         hasLabels = hasLabels or page.label.style != .Automatic
     }
 
-    var writer = Writer{borrowStreams: borrowStreams, shareFontPrograms: true}
+    var writer = Writer{borrowStreams: borrowStreams, shareFontPrograms: true, shareStandardFonts: contentPages > 1}
 
     // Reserve the copied streams plus room for their dictionaries and the page tree.
     if imageSources.encodedBytes >= 65536
@@ -3107,7 +3284,13 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
         labels = #move try pageLabelDictionary(document)
     }
 
-    writer.writeHeader(document.uriBase.toString(), labels.toString(), outlineObject)
+    writer.writeHeader(document.uriBase.toString(), labels.toString(), outlineObject, xmpObject)
+    if xmpObject
+    {
+        let packet = document.xmpPacket.toSlice()
+        writer.streamObject(xmpObject, packet, "/Type /Metadata /Subtype /XML", borrowStreams and packet.count >= MinBorrowedStreamSize)
+    }
+
     if outlineObject
     {
         try writer.writeOutline(document, layout.toSlice(), outlineObject)

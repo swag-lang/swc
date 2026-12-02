@@ -313,25 +313,41 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
     return result
 }
 
-// Shares the physical EOF check between byte arrays and directly owned UTF-8 strings.
 private func(Buffer) readWholeFile(fullName: string, output: *Buffer, count: *u64, maxBytes: u64, extraBytes = 0_u64) fail
+{
+    var stream = try openRead(fullName)
+    let length = try stream.size()
+    try readRemainingFile(&stream, output, count, cast(const [..] u8, ""), length, maxBytes, extraBytes)
+}
+
+// Reads a buffered prefix and then the physical stream tail into the same owned output.
+internal func(Buffer) readRemainingFile(stream: *FileStream, output: *Buffer, count: *u64, prefix: const [..] u8, length, maxBytes: u64, extraBytes = 0_u64) fail
 {
     let reserved = extraBytes + (Buffer == String ? 1_u64 : 0_u64)
     let limit    = Math.min(maxBytes, Swag.U64.Max - reserved)
-    var stream   = try openRead(fullName)
-    let length   = try stream.size()
-    if length > limit
+    if prefix.count > limit or length > limit - prefix.count
     {
         fail OverflowError{"file size exceeds the byte limit"}
     }
 
-    if length
+    if length or prefix.count
     {
-        output.reserve(length + reserved)
-        count[] = try stream.read(output.storage(), length)
+        output.reserve(prefix.count + length + reserved)
+        let storage = output.storage()
+        if prefix.count
+        {
+            Memory.copy(storage, prefix.buffer, prefix.count)
+        }
+
+        count[] = prefix.count
+        if length
+        {
+            count[] += try stream.read(storage + count[], length)
+        }
+
         #static if Buffer == String
         {
-            output.storage()[count[]] = 0
+            storage[count[]] = 0
         }
     }
 

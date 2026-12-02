@@ -585,30 +585,6 @@ impl PdfParser
         return .addNode(#move node)
     }
 
-    mtd findFrom(start: u64, text: string)->u64
-    {
-        if not text.count or start >= .bytes.count
-        {
-            return Swag.U64.Max
-        }
-
-        let last = .bytes.count - text.count
-        if start > last
-        {
-            return Swag.U64.Max
-        }
-
-        for i in start to last
-        {
-            if not Memory.compare(.bytes.buffer + i, text.buffer, text.count)
-            {
-                return i
-            }
-        }
-
-        return Swag.U64.Max
-    }
-
     // Resolves a forward indirect integer before the main object scan has reached it. Stream
     // lengths are commonly stored in the object immediately after the stream, and scanning for
     // `endstream` cannot distinguish a delimiter newline from a final data byte with value 10.
@@ -696,7 +672,7 @@ impl PdfParser
             return
         }
 
-        let end = .findFrom(start, "endstream")
+        let end = Utf8.indexOf(.bytes, "endstream", start)
         if end == Swag.U64.Max
         {
             fail InvalidFormatError{"PDF stream has no endstream marker"}
@@ -863,32 +839,16 @@ impl PdfParser
     mtd findStartXref()->u64
     {
         const TailSearchLimit = 2048_u64
+        const Marker = "startxref"
         let size = .bytes.count
-        if size < 9
-        {
-            return Swag.U64.Max
-        }
-
-        var probe = size > TailSearchLimit ? size - TailSearchLimit : 0
-        var found = Swag.U64.Max
-        for
-        {
-            let at = .findFrom(probe, "startxref")
-            if at == Swag.U64.Max
-            {
-                break
-            }
-
-            found = at
-            probe = at + 1
-        }
-
+        let tail = size > TailSearchLimit ? size - TailSearchLimit : 0
+        let found = Utf8.lastIndexOf(.bytes[tail until size], Marker)
         if found == Swag.U64.Max
         {
             return Swag.U64.Max
         }
 
-        .pos = found + ("startxref").count
+        .pos = tail + found + Marker.count
         var offset = 0_u64
         if not .parseUnsigned(&offset)
         {
@@ -1095,7 +1055,8 @@ impl PdfParser
             return result
         }
 
-        let data = catch .decodeStream(nodeId) { return result }
+        var owned: Array!{u8}
+        let data = catch .decodeStreamView(nodeId, &owned) { return result }
 
         // The index defaults to every object the file declares.
         var ranges: Array!{u64}
@@ -1111,6 +1072,16 @@ impl PdfParser
         {
             ranges.add(0)
             ranges.add(cast(u64, Math.max(0_s64, .integer(.dict(nodeId, "Size")))))
+        }
+
+        if .xref.isEmpty() and ranges.count == 2 and ranges[0] <= Swag.U32.Max
+        {
+            // A single, unread range can reserve the number of records actually present.
+            let records = Math.min(ranges[1], data.count / entryBytes, cast(u64, Swag.U32.Max) - ranges[0] + 1)
+            if records >= 64 and records <= 65536
+            {
+                .xref.reserve(records * 2)
+            }
         }
 
         var cursor = 0_u64
@@ -1333,7 +1304,7 @@ impl PdfParser
         var search = 0_u64
         for
         {
-            let found = .findFrom(search, "trailer")
+            let found = Utf8.indexOf(.bytes, "trailer", search)
             if found == Swag.U64.Max
             {
                 break

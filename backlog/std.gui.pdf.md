@@ -1019,6 +1019,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   3.63 ms, and deferring leaf fields takes the thesis PDF from 1.08 to 0.79 ms
   of open CPU time and from 11,416 to 9,512 KiB peak RSS. The xref and leaf
   comparisons retain their bitmap checksums.
+- Stream terminators and trailing cross-reference markers use Core's byte search.
+  The 917 kB fallback stream with no declared length loads in 0.89 instead of
+  3.07 ms. Binary xref streams borrow unfiltered bytes and reserve the first
+  simple range from the available rows. The raw reference opens in 0.64 instead
+  of 0.96 ms, the Flate case in 0.96 instead of 1.28 ms, and `sample3.pdf` in
+  0.59 instead of 0.64 ms. Sixteen paired bitmaps match.
 - Plain-text extraction skips unused path construction and computes reading order
   without allocating per-character boxes. In separate paired runs, the hairline
   fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text

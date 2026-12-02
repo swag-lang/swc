@@ -172,6 +172,40 @@ func uafReleaseGlobal()
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafForwardReleaseGlobal()
+{
+    uafReleaseGlobal()
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafForwardReleaseAndReplaceGlobal()
+{
+    uafReleaseAndReplaceGlobal()
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafReplaceGlobal()
+{
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 12
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafReplaceThenReleaseGlobal()
+{
+    uafReplaceGlobal()
+    uafReleaseGlobal()
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafReplaceThenDirectReleaseGlobal()
+{
+    uafReplaceGlobal()
+    myFree(unwrap gUafOwned, 4)
+    gUafOwned = null
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
 func uafReleaseAndReplaceGlobal()
 {
     myFree(unwrap gUafOwned, 4)
@@ -217,6 +251,68 @@ func uafReplaceAndReleaseGlobal()
     Swag.require(gUafOwned![] == 12)
     myFree(unwrap gUafOwned, 4)
     gUafOwned = null
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    let old = unwrap gUafOwned
+    uafForwardReleaseAndReplaceGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(old[] == 9)                 // swc-expected-error {{sanity_err_use_after_free}}
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    let old = unwrap gUafOwned
+    uafReplaceThenReleaseGlobal()
+    Swag.require(old[] == 9)
+    myFree(old, 4)
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    let old = unwrap gUafOwned
+    uafReplaceThenDirectReleaseGlobal()
+    Swag.require(old[] == 9)
+    myFree(old, 4)
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    let old = unwrap gUafOwned
+    uafForwardReleaseGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]

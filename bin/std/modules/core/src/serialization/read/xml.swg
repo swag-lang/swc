@@ -672,7 +672,34 @@ public impl Xml
     private mtd(NT) readFloatingValue()->NT fail
     {
         .zapBlanks()
-        let bytes  = .stream.remainingBytes()
+        let bytes   = .stream.remainingBytes()
+        let end     = bytes.buffer + bytes.count
+        let decimal = scanDecimalFloat(bytes.buffer, end)
+        let suffix  = decimal.end
+        if suffix and (suffix == end or suffix[] == '<' or isAsciiBlank(suffix[]))
+        {
+            let length = cast(u32, suffix - bytes.buffer)
+            var value: NT
+            #static if NT == f32
+            {
+                if Math.abs(decimal.value) > Swag.F32.Max
+                {
+                    value = try .roundFloatingValue(decimal.value, bytes, length)
+                }
+                else
+                {
+                    value = try StrConv.Atod.roundF32(decimal.value, bytes, length, {})
+                }
+            }
+            else
+            {
+                value = decimal.value
+            }
+
+            .stream.advance(length)
+            return value
+        }
+
         var length = 0_u64
         while length < bytes.count
         {
@@ -704,6 +731,12 @@ public impl Xml
         .stream.advance(parsed.eat)
         return value
     }
+
+    #[Swag.NoDoc]
+    mtd readF32Value()->f32 fail => try .readFloatingValue!{f32}()
+
+    #[Swag.NoDoc]
+    mtd readF64Value()->f64 fail => try .readFloatingValue!{f64}()
 
     // Reads a native value at the current XML position.
     mtd(NT) readNative()->NT fail
@@ -774,8 +807,8 @@ public impl Xml
             .stream.setPosition(origin + next)
             return result
 
-        case f32, f64:
-            return try .readFloatingValue!{NT}()
+        case f32: return try .readF32Value()
+        case f64: return try .readF64Value()
 
         case s8:
             return cast(s8, (try .readSignedInteger(Swag.S8.Min, Swag.S8.Max)))

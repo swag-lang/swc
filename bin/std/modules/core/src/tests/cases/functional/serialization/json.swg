@@ -885,6 +885,62 @@ func stripJsonFixtureBlanks(input: string)->String
     }
 }
 
+// Unknown numbers are validated as JSON syntax without converting them to a native type.
+#test
+{
+    struct KnownField
+    {
+        tail: u32
+    }
+
+    alias Decoder = Serialization.Decoder!{Serialization.Read.Json}
+    const Prefix = "\r\n{\"unknown\":"
+    const Tail   = ", \"tail\":97}"
+    const Digits = "1234567890123456789012345678901234567890123456789012345678901234567890"
+
+    func rejectNumber(decoder: *Decoder, token: string, consumed: u64, message: string)
+    {
+        for suffix in [Tail, ""]
+        {
+            let input = String.join(Prefix, token, suffix)
+            var outcome: Swag.Error
+            catch CoreTests.readAndDelete!{KnownField, Serialization.Read.Json}(decoder, input.toSlice()) as outcome
+            let error = outcome.value()
+            Swag.require(error is Errors.SyntaxError, token)
+            Swag.require(Errors.message(error) == message, token)
+            let position = assume cast(const *Errors.SyntaxError, error)
+            let seek     = Prefix.count + consumed
+            Swag.require(position.seek == seek and position.line == 2 and position.col == seek - 1, token)
+        }
+    }
+
+    var decoder: Decoder
+    for mode in [Serialization.DecoderFlags.None, .IgnoreStructFieldError]
+    {
+        decoder.flags = mode
+        for length in [7_u64, 8, 9, 15, 16, 17, 31, 32, 33, 65]
+        {
+            let digits  = Digits[until length]
+            let input   = String.join(Prefix, "-", digits, ".", digits, "e+", digits, Tail)
+            let decoded = expect decoder.readAll!{KnownField}(input.toSlice())
+            defer Memory.delete(decoded)
+            Swag.require(decoded.tail == 97)
+        }
+
+        let digits = Digits[until 33]
+        let point  = String.join(digits, ".")
+        rejectNumber(&decoder, point, point.count, "JSON number is missing digits after its decimal point")
+        for exponent in ["e", "e+"]
+        {
+            let token = String.join(digits, ".", digits, exponent)
+            rejectNumber(&decoder, token, token.count, "JSON number is missing exponent digits")
+        }
+
+        let leadingZero = String.join("-0", digits)
+        rejectNumber(&decoder, leadingZero, 2, "JSON number has a leading zero")
+    }
+}
+
 #test
 {
     const InvalidUtf8: [12] u8 = [0x7B, 0x22, 0x74, 0x65, 0x78, 0x74, 0x22, 0x3A, 0x22, 0xFF, 0x22, 0x7D]

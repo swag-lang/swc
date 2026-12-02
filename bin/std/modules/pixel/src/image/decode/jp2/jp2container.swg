@@ -147,6 +147,7 @@ internal struct Stream
     geometry:    Geometry
     coding:      Coding
     quantization: [4] const [..] u8
+    roiShifts:   [4] u32
     tilesOffset: u64
     icc:         const [..] u8
 }
@@ -455,6 +456,8 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
     result.geometry = try readSize(try data.segment())
     var defaultQuant: const [..] u8 = ""
     var quantization: [4] const [..] u8 = ["", "", "", ""]
+    var roiShifts: [4] u32
+    var roiSeen: u32
     while true
     {
         let marker = try data.marker()
@@ -480,6 +483,19 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
             }
 
             quantization[segment[0]] = segment[1 to]
+        case 0xFF5E:
+            if segment.count != 3 or segment[0] >= result.geometry.count or (roiSeen & (1_u32 << segment[0]))
+            {
+                fail InvalidFormatError{"JPEG 2000 region-of-interest marker is invalid or duplicated"}
+            }
+
+            if segment[1] or segment[2] > 30
+            {
+                fail UnsupportedFormatError{"JPEG 2000 region-of-interest coding needs a supported maximum shift"}
+            }
+
+            roiSeen |= 1_u32 << segment[0]
+            roiShifts[segment[0]] = segment[2]
         case 0xFF55, 0xFF57, 0xFF64:
             // Tile/packet lengths are verified from the tile-part bounds and packet headers.
             discard segment
@@ -499,6 +515,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
     }
 
     result.quantization = quantization
+    result.roiShifts = roiShifts
     let count = result.geometry.count
     let colors = count <= 2 ? 1_u32 : 3_u32
     let alpha = count == 2 or count == 4

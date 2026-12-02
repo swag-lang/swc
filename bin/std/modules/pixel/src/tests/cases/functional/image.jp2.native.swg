@@ -146,3 +146,22 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     discard catch Image.decode("duplicate-part.j2k", bytes.toSlice()) as error
     Swag.require(error.value() is InvalidFormatError)
 }
+
+#test
+{
+    // One component uses a four-plane maximum shift.
+    const Encoded = "/0//UQAvAAAAAAAUAAAAEgAAAAMAAAAFAAAACQAAAAcAAAABAAAAAwADBwEBBwEBBwEB/1IADAABAAEBAQAAAAH/XAAHQEBISFD/XgAFAAAE/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS4z/5AACgAAAAAAugAB/5Pn7QP9oF+0DnzggAgnzwcjBf2/CD/ifICvnBfqA58gEAvDBd8DTW8E4T4Qr5AX5wl8gEAJ7wA/CBb/fwXgfkBfkA/kBfkBYPzhPzg/zgvzgsAMWHDhB78EB6cEPwasOH8HWH8CZAQ/AdcBAQPgPwg/hB/CD+EHA/IC/IC/IC/IBAMIAwgGfwZ/Ad8B4D8IP4Qfwg/hBwPyAvyAvyA/yAgHBAcEA+8FHwj9fwV//5AACgABAAAApwAB/5Pj9QJPkBXzhP1AYAhLvr8KSQ1lRz8CCqfl9QJ+0Dnzg76gMAknAX8JRz8N6K8I27/j9QJ+oDnyA75wYA0A6X8CCn8Mxn8CCp/IAw4cH5wv5wn5wf5wWAGLDhwgAQMGtloMfwasOH8CoJsCZAHXAQEDsD8gL8gL8gL8gIAGmwZ/AjcB37A/ID/IC/ID/IDAA/8TA+8JPj8I/X//kAAKAAIAAABHAAH/k+T6gL+AFg/UB/qAgALfBK8HWH8EX+fwAr7QLA/OC/OBBacJawZ/AeP2gX7QHA/OC/OCAAcEBR8Ff/+QAAoAAwAAALEAAf+T4/UDfqBL5wX6gIAGs3TlO9cLKPlPCwcDP+/gD/wBf4Af8AIUJO0kPtj6DdKyzw8JL7cGv+ftB/2gn7QP9oEAC+hwQCYqFw3/Nh8IeB8Fy+B+QJ+QH+QF+QFh+oF/UB4AYsIJXY/vAqCfB6cEPwtqQuzPC4/vAi4B4D8IX4Qvwg/hBz+AH/ACAAKbCO8DCAtqbwuX4D8IX4Qvwg/hBAldAq8HBP+QAAoABAAAASUAAf+T5+0J/aD/Wgn7QMAX20nhPqnovlcBdfp5VtHKDgTs7wwuv/9mGR9QPfgCx9QGFN1d514q550KVvx/DBxz4mIJfw1lOocXAknf8+0KvwCP5gl+AGAONAzNlSr+/VKODP4l4Kr9kRsM6JsfAuQ/4fqB75wf6gSfIBx+0J/aDYX1BP7QQBskBG4XrjsLookF/4t/CRqbfBZHF9YpzhKdMRi5JQx6HlMyKiCLfwwUVufj9oPfUB/tA2fwB/4A2P4A38AIGhXwOyf/fwqrPwGELxK1yyS9DwUMPP9EfIcMNqD0/38Ll+X2gv8AJfaB32gOvwBv5gmP4Av8AMAaGhOzVw2ErH8BhC8HGfnizgy/Ebi3WBNC+MKlDOhH/5AACgAFAAAAQQAB/5Pv5gs+0Cj8AQAEcMO1fwgvA953D+/mCz7QKfmBgAsA0rjfBE8INq/i+oE/aBAOESFzBeP/kAAKAAYAAABOAAH/k+P2gd9QFiPnB/wAgArDVwB/B9Y/CYvv5gl+AFkHyAv5gQAL3bq/Bt8EPwCH5/ADvtAtA+QD/YCACEZIByMHBLf/kAAKAAcAAABCAAH/k+P2gn7QPBBD+oBACExCQwv+XwEJ5/AF/gBgAfrqlH8DOp3v5gn8wSn8wEAChmF6AvEkPwf/kAAKAAgAAAAdAAH/k8fgBAbLx+AEAn/H4AQJe//Z"
+    let bytes = expect Base64.decode(Encoded)
+    let image = expect Image.decode("roi.j2k", bytes.toSlice())
+    Swag.require(image.width == 17 and image.height == 13 and image.pixelFormat == .RGB8)
+    for y in 13
+    {
+        for x in 17
+        {
+            let at = (12 - y) * 51 + x * 3
+            Swag.require(image.pixels[at] == cast(u8, (x * 13 + y * 7) & 255))
+            Swag.require(image.pixels[at + 1] == cast(u8, (x * 9 + y * 17) & 255))
+            Swag.require(image.pixels[at + 2] == cast(u8, (x * 3 + y * 29) & 255))
+        }
+    }
+}

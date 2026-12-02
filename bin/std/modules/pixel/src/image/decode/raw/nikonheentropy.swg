@@ -201,10 +201,9 @@ private func heMagnitude(base, planes, level: s32, uniform: bool)->s32
     return cast(s32, (cast(u64, base) * copies.multiplier) >> (copies.highest - level))
 }
 
-private func readNikonHeCoefficients(content: *NikonHeBits, target: [*] s32, groups: const [*] u8,
-                                    band: const *NikonHeBand, level: s32, uniform: bool)->u32 fail
+private func readNikonHeCoefficients(content, signs: *NikonHeBits, target: [*] s32, groups: const [*] u8,
+                                    band: const *NikonHeBand, level: s32, layout: const *NikonHeLayout) fail
 {
-    var discarded: u32
     for group in band.groups
     {
         let width  = Math.min(4_u32, band.width - group * 4)
@@ -224,21 +223,22 @@ private func readNikonHeCoefficients(content: *NikonHeBits, target: [*] s32, gro
         }
 
         let word = heSeparateCoefficients(try content.read(cast(u32, planes * 4)))
-        for coefficient in 4_u32
+        for coefficient in width
         {
-            let base = cast(s32, (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64)
-            if coefficient < width
+            let base      = cast(s32, (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64)
+            let magnitude = heMagnitude(base, planes, level, layout.uniform) << layout.fracBits
+            output[coefficient] = magnitude and try signs.bit() ? -magnitude : magnitude
+        }
+
+        // The last group still carries sign bits for nonzero coefficients beyond the band.
+        for coefficient in width until 4
+        {
+            if (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64
             {
-                output[coefficient] = heMagnitude(base, planes, level, uniform)
-            }
-            else if base
-            {
-                discarded += 1
+                try signs.skip(1)
             }
         }
     }
-
-    return discarded
 }
 
 private func unpackNikonHePacket(input: const [..] u8, layout: const *NikonHeLayout, state: *NikonHePrecinct,
@@ -296,27 +296,11 @@ private func unpackNikonHePacket(input: const [..] u8, layout: const *NikonHeLay
     }
 
     let row = planes + (cast(u64, component) * layout.height + state.row + (packetIndex >> 2)) * layout.width
-    var discarded: [6] u32
     for index in first until last
     {
         let band = &layout.bands[index]
-        discarded[index - first] = try readNikonHeCoefficients(&content, row + band.column, state.groups + band.groupOffset,
-                                                              band, state.levels[index], layout.uniform)
-    }
-
-    for index in first until last
-    {
-        let band   = &layout.bands[index]
-        let column = row + band.column
-        for x in band.width
-        {
-            let value = column[x] << layout.fracBits
-            if value
-            {
-                column[x] = try signs.bit() ? -value : value
-            }
-        }
-        try signs.skip(discarded[index - first])
+        try readNikonHeCoefficients(&content, &signs, row + band.column, state.groups + band.groupOffset,
+                                    band, state.levels[index], layout)
     }
 
     return end

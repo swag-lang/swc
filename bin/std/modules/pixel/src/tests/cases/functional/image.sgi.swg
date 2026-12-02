@@ -130,3 +130,32 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: const [..] u
     catch { discard try Image.decode("header-row.sgi", file.toSlice()) } as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
+#test
+{
+    const Counts: [15] u8 = [1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 31, 32, 63, 64, 127]
+    var row: Array!{u8}
+    var width: u16
+    for count, index in Counts
+    {
+        width += count
+        row.add(count)
+        row.add(cast(u8, 7 + index * 17))
+    }
+    row.add(0)
+
+    var bytes = sgiHeader(width, 1, 1, 1, 1, 8)
+    addSgiRow(&bytes, 0, 1, row.toSlice())
+    let image = expect Image.decode("repeating.bw", bytes.toSlice())
+    Swag.require(image.width == width and image.height == 1 and image.pixelFormat == .Gray8)
+    var offset: u64
+    for count, index in Counts
+    {
+        let expected = cast(u8, 7 + index * 17)
+        for x in count
+        {
+            Swag.require(image.pixels[offset + x] == expected)
+        }
+        offset += count
+    }
+}

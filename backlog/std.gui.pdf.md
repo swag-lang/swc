@@ -437,6 +437,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   samples. The large photo takes 322 ms of save CPU time, down from 377 ms, and its PDF shrinks
   from 11.95 to 11.41 MB. The column fixture takes 8.02 instead of 82.88 ms. The twelve
   compared files retain their PDFium rasters.
+- A simple DCT stream with explicit `ColorTransform` retains its JPEG and metadata. The
+  two keyed RGB fixtures save in 0.74 to 0.75 ms, down from 358 to 423 ms, with identical
+  PDFium rasters at scales 1 and 0.44. Distinct transform, decode and interpolation
+  settings keep separate image objects.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

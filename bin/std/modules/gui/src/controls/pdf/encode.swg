@@ -1065,6 +1065,9 @@ private func sameEncodedImage(first, second: const *EncodedImageStream, image, p
            first.predictor == second.predictor and
            first.invertedSamples == second.invertedSamples and
            first.interpolate == second.interpolate and
+           first.jpegColorTransform == second.jpegColorTransform and
+           first.jpegDecodePresent == second.jpegDecodePresent and
+           first.jpegInterpolatePresent == second.jpegInterpolatePresent and
            image.width == prior.width and
            image.height == prior.height and
            (first.filter != .Ccitt or sameFaxParameters(&first.fax, &second.fax)) and
@@ -1092,14 +1095,22 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
 
     let encoded = item.image.encoded()
     var key     = Hash.Crc32.compute(encoded.bytes.count ? encoded.bytes.toSlice() : image.pixels.toSlice())
-    if encoded.colorKey.count
+    if encoded.colorKey.count or encoded.jpegColorTransform >= 0
     {
-        // A JPEG can appear with several different masks, each independently reusable.
+        // Resource dictionaries can give equal JPEG streams different sample interpretations.
         var checksum: Hash.Crc32
         checksum.reset(key)
-        let bounds = cast(const [*] u8, encoded.colorKey.storage())
-        checksum.update(Swag.makeSlice(bounds, encoded.colorKey.count * #sizeof(s64)))
-        checksum.update([encoded.invertedSamples, encoded.interpolate ? 1_u8 : 0_u8])
+        if encoded.colorKey.count
+        {
+            let bounds = cast(const [*] u8, encoded.colorKey.storage())
+            checksum.update(Swag.makeSlice(bounds, encoded.colorKey.count * #sizeof(s64)))
+        }
+
+        let transform = cast(u8, encoded.jpegColorTransform + 1)
+        let flags     = (encoded.interpolate ? 1_u8 : 0_u8) |
+                        (encoded.jpegDecodePresent ? 2_u8 : 0_u8) |
+                        (encoded.jpegInterpolatePresent ? 4_u8 : 0_u8)
+        checksum.update([encoded.invertedSamples, transform, flags])
         key = checksum.value()
     }
 
@@ -1268,7 +1279,7 @@ private impl Writer
                     dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /%", image.width, image.height, space, source.bits, filter)
                 }
 
-                if source.invertedSamples
+                if source.invertedSamples or source.jpegDecodePresent
                 {
                     dictionary += " /Decode ["
                     for component in source.channels
@@ -1290,7 +1301,11 @@ private impl Writer
                     dictionary += ']'
                 }
 
-                if source.filter == .Ccitt
+                if source.filter == .Dct and source.jpegColorTransform >= 0
+                {
+                    dictionary.appendFormat(" /DecodeParms << /ColorTransform % >>", source.jpegColorTransform)
+                }
+                else if source.filter == .Ccitt
                 {
                     let fax = &source.fax
                     dictionary.appendFormat(" /DecodeParms << /K % /Columns %", fax.k, image.width)
@@ -1331,9 +1346,9 @@ private impl Writer
                     dictionary.appendFormat(" /DecodeParms << /Predictor % /Colors % /Columns % /BitsPerComponent % >>", source.predictor, source.channels, image.width, source.bits)
                 }
 
-                if source.interpolate
+                if source.interpolate or source.jpegInterpolatePresent
                 {
-                    dictionary += " /Interpolate true"
+                    dictionary += source.interpolate ? " /Interpolate true" : " /Interpolate false"
                 }
 
                 // The editable document owns these immutable bytes through the final write.

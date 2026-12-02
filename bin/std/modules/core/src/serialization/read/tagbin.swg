@@ -32,6 +32,108 @@ private struct TagBinElement
     exact:         bool
 }
 
+#[Swag.Inline]
+private func hasValidByteRange(input: const [*] u8, count: u64, minimum, maximum: u8)->bool
+{
+    const BlockSize = #sizeof(Math.Simd.U8x16)
+    let lower = Math.Simd.splat(minimum)
+    let upper = Math.Simd.splat(maximum)
+    var index = 0_u64
+    while count - index >= BlockSize
+    {
+        let block = Math.Simd.load(input + index)
+        if not Math.Simd.allTrue((block >= lower) & (block <= upper))
+        {
+            return false
+        }
+
+        index += BlockSize
+    }
+
+    while index < count
+    {
+        if input[index] < minimum or input[index] > maximum
+        {
+            return false
+        }
+
+        index += 1
+    }
+
+    return true
+}
+
+private func hasValidByteEnumValues(type: const *TypeInfoEnum, input: const [*] u8, count, stride: u64)->bool
+{
+    var members:     [4] u64
+    var firstValues: [4] u8
+    var distinct = 0_u64
+    var minimum  = 0xFF_u8
+    var maximum  = 0_u8
+    for &entry in type.values where entry.value
+    {
+        let value = cast(const *u8, entry.value)[]
+        let slot  = value >> 6
+        let bit   = 1_u64 << (value & 63)
+        if members[slot] & bit
+        {
+            continue
+        }
+
+        if distinct < firstValues.count
+        {
+            firstValues[distinct] = value
+        }
+
+        members[slot] |= bit
+        distinct      += 1
+        minimum       = Math.min(minimum, value)
+        maximum       = Math.max(maximum, value)
+    }
+
+    var index = 0_u64
+    if distinct and stride == 1
+    {
+        if distinct == cast(u64, maximum) - minimum + 1
+        {
+            return hasValidByteRange(input, count, minimum, maximum)
+        }
+
+        if distinct <= firstValues.count
+        {
+            const BlockSize = #sizeof(Math.Simd.U8x16)
+            let last = distinct - 1
+            let a    = Math.Simd.splat(firstValues[0])
+            let b    = Math.Simd.splat(firstValues[Math.min(1_u64, last)])
+            let c    = Math.Simd.splat(firstValues[Math.min(2_u64, last)])
+            let d    = Math.Simd.splat(firstValues[last])
+            while count - index >= BlockSize
+            {
+                let block = Math.Simd.load(input + index)
+                if not Math.Simd.allTrue((block == a) | (block == b) | (block == c) | (block == d))
+                {
+                    return false
+                }
+
+                index += BlockSize
+            }
+        }
+    }
+
+    while index < count
+    {
+        let value = input[index * stride]
+        if not (members[value >> 6] & (1_u64 << (value & 63)))
+        {
+            return false
+        }
+
+        index += 1
+    }
+
+    return true
+}
+
 // Validates each constrained field across the records in a raw sequence.
 private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [*] u8?, count, stride: u64)->bool
 {
@@ -51,6 +153,14 @@ private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [
                 return true
             }
 
+            const MinIndexedCount = 32
+            let typeEnum = assume cast(const *TypeInfoEnum, resolved)
+            let rawType  = unwrap typeEnum.rawType
+            if count >= MinIndexedCount and rawType.sizeof == 1
+            {
+                return hasValidByteEnumValues(typeEnum, data, count, stride)
+            }
+
             for index in count
             {
                 if not Reflection.hasDeclaredValue(resolved, cast(const *void, data + index * stride))
@@ -66,30 +176,17 @@ private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [
     {
         if Reflection.isBool(resolved)
         {
-            var index = 0_u64
             if stride == 1
             {
-                const BlockSize = #sizeof(Math.Simd.U8x16)
-                let one = Math.Simd.splat(1_u8)
-                while count - index >= BlockSize
-                {
-                    if not Math.Simd.allTrue(Math.Simd.load(data + index) <= one)
-                    {
-                        return false
-                    }
-
-                    index += BlockSize
-                }
+                return hasValidByteRange(data, count, 0, 1)
             }
 
-            while index < count
+            for index in count
             {
                 if data[index * stride] > 1
                 {
                     return false
                 }
-
-                index += 1
             }
 
             return true

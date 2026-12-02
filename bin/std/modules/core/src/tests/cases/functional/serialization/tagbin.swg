@@ -1978,6 +1978,116 @@ func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: t
     Swag.check(Memory.compare(cast(const [*] u8, modes.buffer), cast(const [*] u8, InitialModes.buffer), #sizeof(InitialModes)) == 0)
 }
 
+enum TagBinByteEnumRange: u8
+{
+    First  = 17
+    Second = 18
+    Third  = 19
+    Last   = 20
+    Alias  = 19
+}
+
+enum TagBinByteEnumSmallSet: u8
+{
+    Zero     = 0
+    Forward  = 64
+    Backward = 128
+    Last     = 255
+}
+
+enum TagBinByteEnumLargeSet: u8
+{
+    Zero = 0
+    A    = 63
+    B    = 64
+    C    = 127
+    D    = 128
+    E    = 191
+    F    = 192
+    Last = 255
+}
+
+struct(E) TagBinByteEnumSequence
+{
+    values: Array!{E}
+}
+
+func(E) checkTagBinByteEnumSequence(cases: const [..] E, invalid: u8)
+{
+    for length in [31_u64, 32, 33, 65]
+    {
+        var source: TagBinByteEnumSequence!{E}
+        for index in length
+        {
+            source.values.add(cases[index % cases.count])
+        }
+
+        let input   = encodeTagBin(source)
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        let decoded = expect decoder.readAll!{TagBinByteEnumSequence!{E}}(input.toSlice())
+        Swag.require(Slice.equals(decoded.values.toSlice(), source.values.toSlice()))
+        Memory.delete(decoded)
+
+        let range = locateTagBinRawSequence(input.toSlice(), "values")
+        for invalidIndex in [15_u64, length - 1]
+        {
+            var patched: Array!{u8}
+            patched.add(input.toSlice())
+            patched[range.body + invalidIndex] = invalid
+            var error: Swag.Error
+            discard catch CoreTests.readAndDelete!{TagBinByteEnumSequence!{E}, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as error
+            Swag.require(error.value() is Errors.SerializationError)
+            Swag.require(Errors.message(error.value()) == "serialized value is not a member of the requested enum")
+        }
+    }
+}
+
+// Closed byte enums validate exact membership around vector and scalar boundaries.
+#test
+{
+    checkTagBinByteEnumSequence!{TagBinByteEnumRange}([.First, .Second, .Third, .Last, .Alias], 16)
+    checkTagBinByteEnumSequence!{TagBinByteEnumSmallSet}([.Zero, .Forward, .Backward, .Last], 63)
+    checkTagBinByteEnumSequence!{TagBinByteEnumLargeSet}([.Zero, .A, .B, .C, .D, .E, .F, .Last], 65)
+}
+
+#[Serialization.Final]
+struct TagBinByteEnumRecord
+{
+    stamp: u64
+    mode:  TagBinByteEnumSmallSet = .Zero
+}
+
+// A byte enum in a record uses the record's stride for membership validation.
+#test
+{
+    struct Payload
+    {
+        rows: [33] TagBinByteEnumRecord
+    }
+
+    var source: Payload
+    for &row, index in source.rows
+    {
+        row.stamp = index * 257
+        row.mode  = index & 1 ? .Forward : .Last
+    }
+
+    let input   = encodeTagBin(source)
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{Payload}(input.toSlice())
+    Swag.require(decoded.rows[32].stamp == 32 * 257 and decoded.rows[32].mode == .Last)
+    Memory.delete(decoded)
+
+    let range = locateTagBinRawSequence(input.toSlice(), "rows")
+    var invalid: Array!{u8}
+    invalid.add(input.toSlice())
+    invalid[range.body + 32 * #sizeof(TagBinByteEnumRecord) + #offsetof(TagBinByteEnumRecord.mode)] = 127
+    var error: Swag.Error
+    discard catch CoreTests.readAndDelete!{Payload, Serialization.Read.TagBin}(&decoder, invalid.toSlice()) as error
+    Swag.require(error.value() is Errors.SerializationError)
+    Swag.require(Errors.message(error.value()) == "serialized value is not a member of the requested enum")
+}
+
 enum TagBinTextLabel: string
 {
     Ready = "ready"

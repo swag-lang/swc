@@ -160,7 +160,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
             source[low * 2 + 1] = cast(u8, low)
         }
 
-        quantizeRgb16(actual.buffer, source.buffer, actual.count)
+        quantizeSamples16(actual.buffer, source.buffer, actual.count)
         for low in 256
         {
             let value = cast(f32, high * 256 + low) / 65535.0
@@ -620,6 +620,38 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
+// Custom RGB ranges remap every level after the raw color key has been evaluated.
+#test
+{
+    const Width  = 257
+    const Height = 2
+    var samples: [Width * Height * 3] u8
+    for i in Width * Height
+    {
+        samples[3 * i]     = cast(u8, i & 255)
+        samples[3 * i + 1] = cast(u8, (i + 19) & 255)
+        samples[3 * i + 2] = cast(u8, (i + 60) & 255)
+    }
+
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 257 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [0.07 0.86 0.93 0.49 -0.17 1.08] /Mask [31 40 50 59 91 100]", samples)
+    const Content = "q 257 0 0 2 0 0 cm /Image Do Q"
+    let source   = singlePagePdf("/XObject << /Image 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+    let document = expect Document.decode(source.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for i in Width * Height
+    {
+        let red   = cast(f32, samples[3 * i])
+        let green = cast(f32, samples[3 * i + 1])
+        let blue  = cast(f32, samples[3 * i + 2])
+        let r     = componentByte(0.07 + red * (0.86_f32 - 0.07_f32) / 255.0)
+        let g     = componentByte(0.93 + green * (0.49_f32 - 0.93_f32) / 255.0)
+        let b     = componentByte(-0.17 + blue * (1.08_f32 + 0.17_f32) / 255.0)
+        let alpha = red >= 31 and red <= 40 ? 0_u8 : 255_u8
+        Swag.require(image.pixelColor(cast(s32, i % Width), cast(s32, i / Width)) == Color.fromArgb(alpha, r, g, b))
+    }
+}
+
 // A color key mask turns the sample ranges it names transparent.
 #test
 {
@@ -736,7 +768,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
-// An unsupported codec is reported instead of producing a wrong picture.
+// A truncated JBIG2 stream is reported instead of producing a wrong picture.
 #test
 {
     var extra: Array!{u8}

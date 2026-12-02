@@ -111,7 +111,8 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   23.7 ms and the full 3000 × 2000 preview in 53.5 ms, medians of six warm opens.
   On one core this crop renders in 25.39 ms in Swag versus 214.28 ms in LibRaw.
   A DNG constructed from LibRaw's independently unpacked mosaic has the same
-  pixels as the RAF when rendered with the same calibration.
+  pixels as the RAF when rendered with the same calibration. Reading pairs of
+  packed samples speeds the four reduced sizes by 5–12% with identical pixels.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

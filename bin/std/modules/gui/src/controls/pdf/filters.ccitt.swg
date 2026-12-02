@@ -253,7 +253,7 @@ private func decodeCcittLine1D(bits: *CcittBits, current: *Array!{s32}, columns:
 }
 
 // Decodes one line written as differences from the line above it.
-private func decodeCcittLine2D(bits: *CcittBits, reference: const [..] s32, current: *Array!{s32}, columns: s32, white, black: const [..] u16) fail
+private func decodeCcittLine2D(bits: *CcittBits, reference: const [..] s32, current: *Array!{s32}, columns: s32, white, black: const [..] u16)->bool fail
 {
     var a0          = -1_s32
     var previousA0  = -1_s32
@@ -264,7 +264,7 @@ private func decodeCcittLine2D(bits: *CcittBits, reference: const [..] s32, curr
     {
         if a0 >= columns
         {
-            return
+            return true
         }
 
         // b1 is the first changing element of the reference line right of a0 that opens a run of
@@ -310,7 +310,7 @@ private func decodeCcittLine2D(bits: *CcittBits, reference: const [..] s32, curr
             color = 1 - color
 
         case .EndOfData:
-            return
+            return false
         }
     }
 
@@ -443,7 +443,7 @@ internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Arra
         current.clear()
         if twoDimensional
         {
-            try decodeCcittLine2D(&bits, reference.toSlice(), &current, columns, CcittWhiteRuns, CcittBlackRuns)
+            discard try decodeCcittLine2D(&bits, reference.toSlice(), &current, columns, CcittWhiteRuns, CcittBlackRuns)
         }
         else
         {
@@ -479,4 +479,35 @@ internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Arra
     }
 
     return result
+}
+
+// A JBIG2 region gives the exact number of MMR rows. Each set bit is a black sample.
+internal func decodeMmrRows(data: const [..] u8, width, height: u32)->Array!{u8} fail
+{
+    if not width or width > cast(u32, CcittMaxColumns) or not height
+    {
+        fail InvalidFormatError{"JBIG2 MMR region dimensions are invalid"}
+    }
+
+    let columns = cast(s32, width)
+    let stride  = (cast(u64, width) + 7) / 8
+    var result:    #returntype
+    var bits      = CcittBits{data, 0}
+    var reference: Array!{s32}
+    var current:   Array!{s32}
+    result.reserve(stride * height)
+    for height
+    {
+        current.clear()
+        let complete = try decodeCcittLine2D(&bits, reference.toSlice(), &current, columns, CcittWhiteRuns, CcittBlackRuns)
+        if not complete or bits.pos > data.count * 8
+        {
+            fail InvalidFormatError{"JBIG2 MMR region ends before its last row"}
+        }
+
+        writeCcittRow!{true}(&result, current.toSlice(), columns)
+        swap(&reference, &current)
+    }
+
+    return #move result
 }

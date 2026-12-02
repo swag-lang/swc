@@ -958,7 +958,7 @@ indent-style = spaces</span></div>
     <span class="SKwd">let</span> missing: *<span class="STpe">s32</span>? = <span class="SKwd">null</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(missing == <span class="SKwd">null</span>)
 }</span></div>
-<p><span class="code-inline">#simd</span> also builds a type: it turns a 16-byte array shape into a packed vector whose lanes compute element-wise (see the simd chapter):</p>
+<p><span class="code-inline">#simd</span> builds a packed vector whose lanes compute element-wise. It accepts 16-byte array shapes and the 32-byte shapes '[8] u32' and '[4] u64'. See the simd chapter for their layout and operations.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> lanes: <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>
@@ -4041,8 +4041,8 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SKwd">using</span> <span class="SCst">Swag</span></span></div>
 <h3 id="_004_009_simd_swg_Simd_Vectors">Simd Vectors</h3>
-<p>The <span class="code-inline">#simd</span> modifier turns a one-dimensional fixed-size array shape into a packed vector: one 16-byte value whose lanes compute element-wise, in a single machine register. The shape must total exactly 16 bytes, and the lanes must be a sized native numeric type: <span class="code-inline">u8</span>, <span class="code-inline">s8</span>, <span class="code-inline">_u16</span>, <span class="code-inline">s16</span>, <span class="code-inline">_u32</span>, <span class="code-inline">s32</span>, <span class="code-inline">u64</span>, <span class="code-inline">s64</span>, <span class="code-inline">f32</span> or <span class="code-inline">f64</span>.</p>
-<p>A vector has value semantics like a scalar: it copies in one move, passes and returns through one register in the Swag calling convention, and its size and alignment are both 16 bytes.</p>
+<p>The <span class="code-inline">#simd</span> modifier turns a one-dimensional fixed-size array shape into a packed vector whose lanes compute element-wise. A 16-byte vector can use any of the sized native integer types or <span class="code-inline">f32</span> and <span class="code-inline">f64</span>. The '[32] u8', '[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64' shapes use 32 bytes and run on the x86-64-v3 baseline.</p>
+<p>Vectors have value semantics and align to 16 bytes. The Swag calling convention passes and returns a 16-byte vector in a register. A 32-byte vector uses indirect storage at function boundaries.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> bytes: <span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>
@@ -4051,9 +4051,14 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(bytes) == <span class="SNum">16</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#alignof</span>(words) == <span class="SNum">16</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(quads) == <span class="SNum">16</span>)
+
+    <span class="SKwd">var</span> lanes: <span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(lanes) == <span class="SNum">32</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#alignof</span>(lanes) == <span class="SNum">16</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(lanes[<span class="SNum">7</span>] == <span class="SNum">0</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Construction">Construction</h3>
-<p>A vector builds from an array literal with one value per lane, or reinterprets the matching fixed-size array bit for bit; both fold at compile time when their operands are constant, and <span class="code-inline">#bit</span> reshapes any 16-byte vector or array into another.</p>
+<p>A vector builds from an array literal with one value per lane, or reinterprets the matching fixed-size array bit for bit; both fold at compile time when their operands are constant. <span class="code-inline">#bit</span> reinterprets a vector as another vector or a typed fixed-size array of the same size, and can reinterpret that array as a vector.</p>
 <p>Filling every lane with the same value is a broadcast, not a conversion, so it has its own operation: <span class="code-inline">Swag.vecSplat</span> takes a scalar and the lane type it carries names the vector, so a <span class="code-inline">u8</span> fills sixteen lanes and an <span class="code-inline">f64</span> fills two. It folds like the other forms, which is what lets a vector be declared <span class="code-inline">const</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -4072,6 +4077,11 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> bytesView    = <span class="SKwd">cast</span> <span class="SItr">#bit</span>(<span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>, packed)
     <span class="SKwd">let</span> back         = <span class="SKwd">cast</span>([<span class="SNum">16</span>] <span class="STpe">u8</span>, bytesView)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(back[<span class="SNum">0</span>] == <span class="SNum">1</span> <span class="SLgc">and</span> back[<span class="SNum">2</span>] == <span class="SNum">2</span>)
+
+    <span class="SKwd">let</span> words: [<span class="SNum">8</span>] <span class="STpe">u32</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>]
+    <span class="SKwd">let</span> vector = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>, words)
+    <span class="SKwd">let</span> pairs  = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u64</span>, vector)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pairs[<span class="SNum">3</span>] == <span class="SNum">0x0000_0008_0000_0007</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Element-Wise_Operators">Element-Wise Operators</h3>
 <p>The arithmetic, bitwise and shift operators compute per lane, and a scalar operand broadcasts over the other side's lanes. Lane arithmetic always wraps: a vector is machine data, and no overflow guard applies. The operators follow what the hardware provides on every target: packed integer divide and modulo remain unavailable. Integer multiply and shifts without a direct packed instruction use register-only portable lowerings. Unary <span class="code-inline">+</span> is the identity for every vector shape.</p>
@@ -4135,7 +4145,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v[i] == <span class="SNum">99</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Packed_Intrinsics">Packed Intrinsics</h3>
-<p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums the absolute byte differences of each half, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">_u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
+<p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums groups of eight absolute byte differences, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">_u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
+<p>The 256-bit forms of <span class="code-inline">Swag.vecMulAddPairsSat</span>, <span class="code-inline">Swag.vecMulAddPairs</span> and <span class="code-inline">Swag.vecSumAbsDiff</span> process both halves. <span class="code-inline">Swag.vecReduceAdd</span> also accepts eight signed 32-bit lanes or four unsigned 64-bit lanes.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> a = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">200_</span><span class="STpe">u8</span>)
@@ -4240,7 +4251,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_009_simd_swg_Lane_Permutation">Lane Permutation</h3>
 <p><span class="code-inline">Swag.vecShuffle</span> rearranges the lanes of a vector: result lane <span class="code-inline">i</span> takes the lane its pattern lane names, the index reduced modulo the lane count so no pattern is out of range. <span class="code-inline">Swag.vecShuffle2</span> does the same over two vectors, an index below the lane count reading the first and one above it reading the second at the index minus that count. <span class="code-inline">Swag.vecAlign</span> takes sixteen bytes of the concatenation of two vectors starting at a byte offset, and answers zero past the thirty-two.</p>
-<p>A pattern the compiler can see selects an immediate form where the target has one: a permutation of 32-bit lanes is one <span class="code-inline">pshufd</span>, a two-source pattern whose low half comes from one vector and whose high half comes from the other is one <span class="code-inline">shufps</span>, and a constant byte offset is one <span class="code-inline">palignr</span>. Everything else becomes a permute against a constant byte table. A pattern that only exists at run time keeps the same meaning through the dynamic byte permute, which is what <span class="code-inline">Swag.vecPermute</span> exposes on its own.</p>
+<p>A pattern the compiler can see selects an immediate form where the target has one: a permutation of 32-bit lanes is one <span class="code-inline">pshufd</span>, a two-source pattern whose low half comes from one vector and whose high half comes from the other is one <span class="code-inline">shufps</span>, and a constant byte offset is one <span class="code-inline">palignr</span>. Everything else becomes a permute against a constant byte table. A pattern that only exists at run time keeps the same meaning through the dynamic byte permute, which is what <span class="code-inline">Swag.vecPermute</span> exposes on its own. The 32-byte '[8] u32' overloads use whole-vector dword permutations and can select across both halves. The 32-byte <span class="code-inline">Swag.vecPermute</span> overload selects within each sixteen-byte half independently. It preserves the rule that a control byte with the high bit set writes zero.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> quads = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">10</span>, <span class="SNum">20</span>, <span class="SNum">30</span>, <span class="SNum">40</span>])
@@ -4264,6 +4275,24 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Past the concatenation there is nothing to read.</span>
     <span class="SKwd">let</span> empty = <span class="SKwd">cast</span>([<span class="SNum">16</span>] <span class="STpe">u8</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAlign</span>(bytes, next, <span class="SNum">32</span>))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(empty[<span class="SNum">0</span>] == <span class="SNum">0</span> <span class="SLgc">and</span> empty[<span class="SNum">15</span>] == <span class="SNum">0</span>)
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">alias</span> <span class="SCst">Bytes</span> = <span class="SItr">#simd</span> [<span class="SNum">32</span>] <span class="STpe">u8</span>
+    <span class="SKwd">let</span> values: <span class="SCst">Bytes</span> = [<span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>, <span class="SNum">9</span>, <span class="SNum">10</span>, <span class="SNum">11</span>, <span class="SNum">12</span>, <span class="SNum">13</span>, <span class="SNum">14</span>, <span class="SNum">15</span>,
+                        <span class="SNum">32</span>, <span class="SNum">33</span>, <span class="SNum">34</span>, <span class="SNum">35</span>, <span class="SNum">36</span>, <span class="SNum">37</span>, <span class="SNum">38</span>, <span class="SNum">39</span>, <span class="SNum">40</span>, <span class="SNum">41</span>, <span class="SNum">42</span>, <span class="SNum">43</span>, <span class="SNum">44</span>, <span class="SNum">45</span>, <span class="SNum">46</span>, <span class="SNum">47</span>]
+    <span class="SKwd">let</span> table: <span class="SCst">Bytes</span> = [<span class="SNum">15</span>, <span class="SNum">14</span>, <span class="SNum">13</span>, <span class="SNum">12</span>, <span class="SNum">11</span>, <span class="SNum">10</span>, <span class="SNum">9</span>, <span class="SNum">8</span>, <span class="SNum">7</span>, <span class="SNum">6</span>, <span class="SNum">5</span>, <span class="SNum">4</span>, <span class="SNum">3</span>, <span class="SNum">2</span>, <span class="SNum">1</span>, <span class="SNum">0x80</span>,
+                        <span class="SNum">0x30</span>, <span class="SNum">0x31</span>, <span class="SNum">0x32</span>, <span class="SNum">0x33</span>, <span class="SNum">0x34</span>, <span class="SNum">0x35</span>, <span class="SNum">0x36</span>, <span class="SNum">0x37</span>,
+                        <span class="SNum">0x38</span>, <span class="SNum">0x39</span>, <span class="SNum">0x3A</span>, <span class="SNum">0x3B</span>, <span class="SNum">0x3C</span>, <span class="SNum">0x3D</span>, <span class="SNum">0x3E</span>, <span class="SNum">0xFF</span>]
+    <span class="SKwd">let</span> permuted = <span class="SKwd">cast</span>([<span class="SNum">32</span>] <span class="STpe">u8</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecPermute</span>(values, table))
+    <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">15</span>
+    {
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(permuted[index] == <span class="SNum">15</span> - index)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(permuted[index + <span class="SNum">16</span>] == <span class="SNum">32</span> + index)
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(permuted[<span class="SNum">15</span>] == <span class="SNum">0</span> <span class="SLgc">and</span> permuted[<span class="SNum">31</span>] == <span class="SNum">0</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Horizontal_Reductions">Horizontal Reductions</h3>
 <p>The <span class="code-inline">Swag.vecReduce</span> family combines every lane of a vector into one scalar of the lane type: <span class="code-inline">Swag.vecReduceAdd</span> sums, <span class="code-inline">Swag.vecReduceMin</span> and <span class="code-inline">Swag.vecReduceMax</span> select, and <span class="code-inline">Swag.vecReduceAnd</span>, <span class="code-inline">Swag.vecReduceOr</span> and <span class="code-inline">Swag.vecReduceXor</span> fold the bits of integer lanes.</p>
@@ -4329,6 +4358,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_009_simd_swg_AES_Rounds">AES Rounds</h3>
 <p>The AES intrinsics operate on sixteen bytes in AES column order. Check <span class="code-inline">Swag.hasCpuFeature(.Aes)</span> before executing them. <span class="code-inline">Swag.vecAesEncryptRound</span> and <span class="code-inline">Swag.vecAesDecryptRound</span> take a state and a round key. Decryption uses <span class="code-inline">Swag.vecAesInverseMixColumns</span> to transform the intermediate round keys. <span class="code-inline">Swag.vecAesEncryptLastRound</span> and <span class="code-inline">Swag.vecAesDecryptLastRound</span> omit MixColumns and take the corresponding untransformed round key.</p>
+<p>The four round intrinsics also accept '#simd [8] u32' when <span class="code-inline">Swag.hasCpuFeature(.WideAes)</span> succeeds. Each round handles the two 16-byte states independently and takes a separate round key per state. <span class="code-inline">Swag.vecAesInverseMixColumns</span> prepares one intermediate round key at a time.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SLgc">if</span> <span class="SLgc">not</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">Aes</span>)
@@ -4343,6 +4373,40 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SLgc">for</span> index <span class="SLgc">in</span> expected.count
     {
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(round[index] == expected[index])
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SLgc">not</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">WideAes</span>) <span class="SLgc">or</span> <span class="SLgc">not</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">Aes</span>)
+    {
+        <span class="SLgc">return</span>
+    }
+
+    <span class="SKwd">alias</span> <span class="SCst">Block</span> = <span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>
+    <span class="SKwd">alias</span> <span class="SCst">Pair</span> = <span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>
+    <span class="SKwd">let</span> state: <span class="SCst">Pair</span> = [<span class="SNum">0x0302_0100</span>, <span class="SNum">0x0804_4113</span>, <span class="SNum">0x0182_4019</span>, <span class="SNum">0x1770_B36F</span>, <span class="SNum">0x7654_3210</span>, <span class="SNum">0xFEDC_BA98</span>, <span class="SNum">0x091C_DB1E</span>, <span class="SNum">0x90A6_2835</span>]
+    <span class="SKwd">let</span> key: <span class="SCst">Pair</span>   = [<span class="SNum">0xDDE0_A523</span>, <span class="SNum">0x3394_95C6</span>, <span class="SNum">0xAC29_BBDE</span>, <span class="SNum">0x3821_F1C2</span>, <span class="SNum">0x99FE_A41B</span>, <span class="SNum">0x2A8D_E67F</span>, <span class="SNum">0xF114_F09D</span>, <span class="SNum">0x82A2_BD63</span>]
+    <span class="SKwd">let</span> states      = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, state)
+    <span class="SKwd">let</span> keys        = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, key)
+    <span class="SKwd">let</span> encrypted   = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAesEncryptRound</span>(state, key))
+    <span class="SKwd">let</span> final       = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAesEncryptLastRound</span>(state, key))
+    <span class="SKwd">let</span> decrypted   = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAesDecryptRound</span>(state, key))
+    <span class="SKwd">let</span> inverse     = <span class="SKwd">cast</span> <span class="SItr">#bit</span> ([<span class="SNum">2</span>] <span class="SCst">Block</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecAesDecryptLastRound</span>(state, key))
+    <span class="SLgc">for</span> lane <span class="SLgc">in</span> <span class="SNum">2</span>
+    {
+        <span class="SKwd">let</span> expected = [<span class="SNsp">Swag</span>.<span class="SFct">vecAesEncryptRound</span>(states[lane], keys[lane]),
+                        <span class="SNsp">Swag</span>.<span class="SFct">vecAesEncryptLastRound</span>(states[lane], keys[lane]),
+                        <span class="SNsp">Swag</span>.<span class="SFct">vecAesDecryptRound</span>(states[lane], keys[lane]),
+                        <span class="SNsp">Swag</span>.<span class="SFct">vecAesDecryptLastRound</span>(states[lane], keys[lane])]
+        <span class="SKwd">let</span> actual = [encrypted[lane], final[lane], decrypted[lane], inverse[lane]]
+        <span class="SLgc">for</span> op <span class="SLgc">in</span> <span class="SNum">4</span>
+        {
+            <span class="SLgc">for</span> byte <span class="SLgc">in</span> <span class="SNum">16</span>
+            {
+                <span class="SNsp">Swag</span>.<span class="SFct">require</span>(actual[op][byte] == expected[op][byte])
+            }
+        }
     }
 }</span></div>
 <h3 id="_004_009_simd_swg_SHA_Rounds">SHA Rounds</h3>

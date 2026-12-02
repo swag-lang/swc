@@ -9,6 +9,10 @@ tracks expose AAC-LC, AC-3, and Layer III, and Matroska exposes AAC-LC, AC-3, E-
 Layer III, Vorbis, and Opus. Encoded payloads stay in their source; readers retain container indexes, codec
 reference pictures, and bounded picture and audio buffers.
 
+The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures at luma
+QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
+NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
+
 The remaining work covers codec and container breadth, decoding cost, and the lifecycle of
 bounded sound windows.
 
@@ -111,6 +115,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   Profile at 2.28× single-threaded FFmpeg 9.1, weighted 720p at 2.09×, textured intra at
   3.16×, and MPEG matrix B pictures at 2.19×. The four clips keep their exact Swag planes;
   their maximum differences from FFmpeg are one to four sample levels.
+- Evidence: clamping the predicted DC and the seven AC coefficients that can change
+  preserves all 456 pictures. The 15-triplet textured intra confirmation reduces paired
+  CPU time by 7.4% with an A/A delta of 1.1%. Across the five clips Swag takes 1.59 to
+  2.64 times the median CPU time of FFmpeg 9.1 on one worker.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.
@@ -707,14 +715,25 @@ See std.pixel.image.054 for the matched-quality comparison.
   Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
   from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
   picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
+  An in-bounds integral motion block copies its rows directly after one extent check.
+  Four 180-picture 720p streams across versions 0, 1 and 3 match every FFmpeg plane byte.
+  Seven interleaved triplets for the version 3 rotation stream measure 0.778 to 0.714 ms
+  of CPU time per picture, with FFmpeg 9.1 at 0.551 ms for packed output. Nine paired Swag
+  runs confirm a 12.94% median gain and improve in eight pairs. The version 0 static and
+  rotating controls and version 1 rotation also improve in their paired medians.
   Matroska and WebM keep undisplayed VP8 prediction packets in decode order and count only
   the displayed pictures. A ten-packet WebM with two ALTREF updates matches all eight
   displayed pictures and their timestamps after nonmonotone seeks, with 19,200 aligned
   Opus samples. Derived streams also verify distant rank seeks at rank 2,080 and a final
   cluster containing only an undisplayed picture.
-- Next: handle undisplayed key pictures as GOP access points.
-- Done when: seeks that must begin at an undisplayed key picture match the reference
-  planes and keep the same presentation and audio timelines.
+- Evidence: two fixtures with undisplayed keys match the planes and normalized PTS of
+  all 13 displayed pictures after nonmonotone file seeks. The fixture with both keys
+  undisplayed keeps 19,200 Opus samples and its original audio timeline. A key retains
+  its packet position in decode order and the following displayed picture gets its rank.
+- Next: restore cue discovery on progressively opened files and use the first displayed
+  PTS when the first preview request asks for a later group.
+- Done when: the first preview at a nonzero time selects the appropriate group from
+  its cue and keeps the presentation and audio timelines.
 - Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes

@@ -43,8 +43,9 @@ struct XmlSparsePayload
     trailing: u64
 }
 
-const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</root>"
+const XmlAsciiFixture    = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const XmlSparseInput     = "<root>\n  <first>31</first>\n  <second>-47</second>\n</root>"
+const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 
 // XML writes fields in declaration order, escapes text, and round-trips its supported values.
 #test
@@ -523,28 +524,48 @@ const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</
 
 #test
 {
-    let invalidXml: String = "<p>\n<id>7</id>\n<active>true</active>\n<name>x\ny&nbsp;</name><counts></counts><pair><x>0</x><y>0</y></pair></p>"
+    let invalidXml: String = "<p>\n<id>7</id>\n<active>true</active>\n<name>x\ny&amq;</name><counts></counts><pair><x>0</x><y>0</y></pair></p>"
     var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
     var errOutcome: Swag.Error
     discard catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(&decoder, invalidXml.toSlice()) as errOutcome
     let syntax = expect cast(*SyntaxError, errOutcome.value())
-    Swag.require(syntax.line == 5 and syntax.col == 3)
+    Swag.require(Errors.message(errOutcome.value()) == "unknown XML entity")
+    Swag.require(syntax.seek == 47 and syntax.line == 5 and syntax.col == 3)
 }
 
 // The root reader rejects a malformed XML declaration and tags without either delimiter.
 #test
 {
-    const MalformedDocuments = [
-        "<?xml version=\"1.0\"<p>",
-        "<p",
-        "p>"]
+    struct MalformedDocument
+    {
+        input:   string
+        message: string
+        seek:    u64
+        line:    u64
+        column:  u64
+    }
 
-    for input in MalformedDocuments
+    const MissingOpening = "malformed tag, missing opening [[<]]"
+    let malformedDocuments = [
+        MalformedDocument{"<?xml version=\"1.0\"<p>", "malformed XML declaration, missing closing [[?>]]", 0, 1, 1},
+        MalformedDocument{" \r\n\tp>", MissingOpening, 5, 2, 3},
+        MalformedDocument{"\r\n", MissingOpening, 2, 2, 1},
+        // The last '>' belongs to the backing string but lies outside this input.
+        MalformedDocument{XmlUnicodeDocument[until XmlUnicodeDocument.count - 1], "malformed tag, missing closing [[>]]", 30, 2, 7}]
+
+    for malformed in malformedDocuments
     {
         var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
         var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(&decoder, cast(const [..] u8, input)) as errorOutcome
-        Swag.require(errorOutcome.value() is SyntaxError)
+        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, malformed.input) as errorOutcome
+        let error = errorOutcome.value()
+        Swag.require(error is SyntaxError, malformed.input)
+        Swag.require(Errors.message(error) == malformed.message, malformed.input)
+        let syntax = assume cast(const *SyntaxError, error)
+        Swag.require(syntax.seek == malformed.seek and
+                     syntax.line == malformed.line and
+                     syntax.col == malformed.column,
+                     malformed.input)
     }
 }
 
@@ -553,7 +574,8 @@ const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</
 {
     const InvalidRoots = [
         "<1><value>x</value></1>",
-        "< p ><value>x</value></ p >"]
+        "< p ><value>x</value></ p >",
+        "<p\u00A0q><value>x</value></p\u00A0q>"]
 
     for input in InvalidRoots
     {
@@ -563,11 +585,14 @@ const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</
         Swag.require(errOutcome.value() is SyntaxError)
     }
 
-    let validUnicodeRoot: String = "<é_2><value>x</value></é_2>"
+    const ValidRoots = [XmlUnicodeDocument, "<frà><value>x</value></frà>"]
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
-    let decoded = expect decoder.readAll!{XmlTextPayload}(validUnicodeRoot.toSlice())
-    defer Memory.delete(decoded)
-    Swag.require(decoded.value == "x")
+    for input in ValidRoots
+    {
+        let decoded = expect decoder.readAll!{XmlTextPayload}(input)
+        defer Memory.delete(decoded)
+        Swag.require(decoded.value == "x")
+    }
 }
 
 // XML input is rejected at the boundary when its bytes are not valid UTF-8.
@@ -588,14 +613,45 @@ const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</
     defer Memory.delete(decoded)
     Swag.require(decoded.value == "é😀")
 
+    struct InvalidReference
+    {
+        text:    string
+        message: string
+        offset:  u64
+    }
+
+    const Empty             = "empty XML character reference"
+    const Forbidden         = "XML character reference names a character forbidden by XML 1.0"
+    const Overflow          = "XML character reference is outside the Unicode range"
+    const Malformed         = "malformed XML character reference"
+    const Prefix            = "<p>\r\n<value>"
     const InvalidReferences = [
-        "&#;", "&#x;", "&#0;", "&#1;", "&#xD800;", "&#xDFFF;", "&#x110000;", "&#999999999999999999999999;", "&#233"]
+        InvalidReference{"&#;", Empty, 2},
+        InvalidReference{"&#x;", Empty, 3},
+        InvalidReference{"&#0;", Forbidden, 4},
+        InvalidReference{"&#1;", Forbidden, 4},
+        InvalidReference{"&#xD800;", Forbidden, 8},
+        InvalidReference{"&#xDFFF;", Forbidden, 8},
+        InvalidReference{"&#x110000;", Overflow, 8},
+        InvalidReference{"&#999999999999999999999999;", Overflow, 8},
+        InvalidReference{"&#x1G;", Malformed, 4},
+        InvalidReference{"&#233</value></p>", Malformed, 5},
+        InvalidReference{"&#233", Malformed, 5}]
+
     for reference in InvalidReferences
     {
-        let invalidXml = Format.toString("<p><value>[[%]]</value></p>", reference)
+        var invalidXml: String = Prefix
+        invalidXml.append(reference.text)
         var errorOutcome: Swag.Error
         catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, cast(const [..] u8, invalidXml)) as errorOutcome
-        Swag.require(errorOutcome.value() is SyntaxError)
+        let error = errorOutcome.value()
+        Swag.require(error is SyntaxError, reference.text)
+        Swag.require(Errors.message(error) == reference.message, reference.text)
+        let syntax = assume cast(const *SyntaxError, error)
+        Swag.require(syntax.seek == Prefix.count + reference.offset and
+                     syntax.line == 2 and
+                     syntax.col == 8 + reference.offset,
+                     reference.text)
     }
 }
 
@@ -613,10 +669,10 @@ const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</
     defer Memory.delete(decoded)
     Swag.require(decoded.value.count == 7)
 
-    let lineEndXml: String = "<p><value>a\r\nb\rc</value></p>"
+    let lineEndXml: String = "<p><value>&lt;\r\n&gt;\r&amp;&quot;&apos;&#xD;</value></p>"
     let normalized         = expect decoder.readAll!{XmlTextPayload}(lineEndXml.toSlice())
     defer Memory.delete(normalized)
-    Swag.require(normalized.value == "a\nb\nc")
+    Swag.require(normalized.value == "<\n>\n&\"'\r")
 }
 
 // XML character data cannot contain the reserved `]]>` terminator.

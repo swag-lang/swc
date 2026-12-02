@@ -335,6 +335,9 @@ a permute against a constant byte table. A pattern that only exists at run time
 keeps the same meaning through the dynamic byte permute, which is what
 'Swag.vecPermute' exposes on its own. The 32-byte '[8] u32' overloads use
 whole-vector dword permutations and can select across both halves.
+The 32-byte 'Swag.vecPermute' overload selects within each sixteen-byte
+half independently. It preserves the rule that a control byte with the
+high bit set writes zero.
 */
 #test
 {
@@ -359,6 +362,24 @@ whole-vector dword permutations and can select across both halves.
     // Past the concatenation there is nothing to read.
     let empty = cast([16] u8, Swag.vecAlign(bytes, next, 32))
     Swag.require(empty[0] == 0 and empty[15] == 0)
+}
+
+#test
+{
+    alias Bytes = #simd [32] u8
+    let values: Bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                        32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
+    let table: Bytes = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0x80,
+                        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+                        0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0xFF]
+    let permuted = cast([32] u8, Swag.vecPermute(values, table))
+    for index in 15
+    {
+        Swag.require(permuted[index] == 15 - index)
+        Swag.require(permuted[index + 16] == 32 + index)
+    }
+
+    Swag.require(permuted[15] == 0 and permuted[31] == 0)
 }
 
 /**
@@ -460,6 +481,11 @@ The AES intrinsics operate on sixteen bytes in AES column order. Check
 'Swag.vecAesInverseMixColumns' to transform the intermediate round keys.
 'Swag.vecAesEncryptLastRound' and 'Swag.vecAesDecryptLastRound' omit MixColumns
 and take the corresponding untransformed round key.
+
+The four round intrinsics also accept '#simd [8] u32' when
+'Swag.hasCpuFeature(.WideAes)' succeeds. Each round handles the two
+16-byte states independently and takes a separate round key per state.
+'Swag.vecAesInverseMixColumns' prepares one intermediate round key at a time.
 */
 #test
 {
@@ -475,6 +501,40 @@ and take the corresponding untransformed round key.
     for index in expected.count
     {
         Swag.require(round[index] == expected[index])
+    }
+}
+
+#test
+{
+    if not Swag.hasCpuFeature(.WideAes) or not Swag.hasCpuFeature(.Aes)
+    {
+        return
+    }
+
+    alias Block = #simd [16] u8
+    alias Pair = #simd [8] u32
+    let state: Pair = [0x0302_0100, 0x0804_4113, 0x0182_4019, 0x1770_B36F, 0x7654_3210, 0xFEDC_BA98, 0x091C_DB1E, 0x90A6_2835]
+    let key: Pair   = [0xDDE0_A523, 0x3394_95C6, 0xAC29_BBDE, 0x3821_F1C2, 0x99FE_A41B, 0x2A8D_E67F, 0xF114_F09D, 0x82A2_BD63]
+    let states      = cast #bit ([2] Block, state)
+    let keys        = cast #bit ([2] Block, key)
+    let encrypted   = cast #bit ([2] Block, Swag.vecAesEncryptRound(state, key))
+    let final       = cast #bit ([2] Block, Swag.vecAesEncryptLastRound(state, key))
+    let decrypted   = cast #bit ([2] Block, Swag.vecAesDecryptRound(state, key))
+    let inverse     = cast #bit ([2] Block, Swag.vecAesDecryptLastRound(state, key))
+    for lane in 2
+    {
+        let expected = [Swag.vecAesEncryptRound(states[lane], keys[lane]),
+                        Swag.vecAesEncryptLastRound(states[lane], keys[lane]),
+                        Swag.vecAesDecryptRound(states[lane], keys[lane]),
+                        Swag.vecAesDecryptLastRound(states[lane], keys[lane])]
+        let actual = [encrypted[lane], final[lane], decrypted[lane], inverse[lane]]
+        for op in 4
+        {
+            for byte in 16
+            {
+                Swag.require(actual[op][byte] == expected[op][byte])
+            }
+        }
     }
 }
 

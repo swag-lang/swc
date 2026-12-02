@@ -108,8 +108,8 @@ The built-in formats cover these streams.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
-  unscaled VP8 pictures of versions 0 through 3 with displayed keys, undisplayed prediction
-  references, stable coded dimensions, and 8-bit 4:2:0 samples. VP8 seeks rebuild prediction
+  unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
+  samples. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
   from the preceding key picture, including the undisplayed references on the way. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
@@ -173,8 +173,9 @@ without decoding the primary picture. The decoder handles SDR still pictures. Im
 alpha auxiliaries, fractional apertures, and image encoding are outside its scope.
 
 H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
-and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. Planar output preserves
-the decoded chroma layout.
+and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
+streams with 4:2:0 sampling can use transform bypass at luma QP zero. Planar output
+preserves the decoded chroma layout.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

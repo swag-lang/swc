@@ -1682,22 +1682,30 @@ func visitRunes(buffer: const [..] u8, stmt: #code(c: rune, charIdx: u64, byteId
     }
 }
 
+#[Swag.Inline]
+private func(V) utf8Splat(byte: u8)->V
+{
+    var zero: V
+    return zero | byte
+}
+
 // Validates up to one vector, returning complete rune bytes or zero for a malformed block.
 #[Swag.Inline]
-private func validUtf8Block(block: Simd.U8x16)->u64
+private func(V) validUtf8Block(block: V)->u64
 {
-    const VectorSize = #sizeof(Simd.U8x16)
-    const ByteMask   = 0xFFFF_u32
-    let high = Simd.bitmask(block)
+    const VectorSize = #sizeof(V)
+    const ByteMask   = (1_u64 << VectorSize) - 1
+    const LastByte   = 1_u64 << (VectorSize - 1)
+    let high = cast(u64, Swag.vecMask(block))
     if not high
     {
         return VectorSize
     }
 
-    let continuation = Simd.bitmask((block >= Simd.splat(0x80_u8)) & (block < Simd.splat(0xC0_u8)))
-    let two          = Simd.bitmask((block >= Simd.splat(0xC2_u8)) & (block < Simd.splat(0xE0_u8)))
-    let three        = Simd.bitmask((block >= Simd.splat(0xE0_u8)) & (block < Simd.splat(0xF0_u8)))
-    let four         = Simd.bitmask((block >= Simd.splat(0xF0_u8)) & (block <= Simd.splat(0xF4_u8)))
+    let continuation = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0x80)) & (block < utf8Splat!{V}(0xC0))))
+    let two          = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xC2)) & (block < utf8Splat!{V}(0xE0))))
+    let three        = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xE0)) & (block < utf8Splat!{V}(0xF0))))
+    let four         = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xF0)) & (block <= utf8Splat!{V}(0xF4))))
     let leaders      = two | three | four
     let required     = (leaders << 1) | ((three | four) << 2) | (four << 3)
     if high != (leaders | continuation) or (required & ByteMask) != continuation
@@ -1707,9 +1715,9 @@ private func validUtf8Block(block: Simd.U8x16)->u64
 
     if three
     {
-        let belowA0   = Simd.bitmask(block < Simd.splat(0xA0_u8))
-        let overlong  = (Simd.bitmask(block == Simd.splat(0xE0_u8)) << 1) & belowA0
-        let surrogate = (Simd.bitmask(block == Simd.splat(0xED_u8)) << 1) & (ByteMask ^ belowA0)
+        let belowA0   = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0xA0)))
+        let overlong  = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xE0))) << 1) & belowA0
+        let surrogate = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xED))) << 1) & (ByteMask ^ belowA0)
         if overlong or surrogate
         {
             return 0
@@ -1718,9 +1726,9 @@ private func validUtf8Block(block: Simd.U8x16)->u64
 
     if four
     {
-        let below90    = Simd.bitmask(block < Simd.splat(0x90_u8))
-        let overlong   = (Simd.bitmask(block == Simd.splat(0xF0_u8)) << 1) & below90
-        let outOfRange = (Simd.bitmask(block == Simd.splat(0xF4_u8)) << 1) & (ByteMask ^ below90)
+        let below90    = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0x90)))
+        let overlong   = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF0))) << 1) & below90
+        let outOfRange = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF4))) << 1) & (ByteMask ^ below90)
         if overlong or outOfRange
         {
             return 0
@@ -1728,17 +1736,31 @@ private func validUtf8Block(block: Simd.U8x16)->u64
     }
 
     // Leave a rune that crosses the boundary for the next block or the scalar tail.
-    let partial = (two & 0x8000) | (three & 0xC000) | (four & 0xE000)
+    let partial = (two & LastByte) |
+                  (three & (LastByte | (LastByte >> 1))) |
+                  (four & (LastByte | (LastByte >> 1) | (LastByte >> 2)))
     return partial ? cast(u64, Math.trailingZeros(partial)) : VectorSize
 }
 
 // Returns the first invalid or incomplete rune's byte offset, or the full byte count.
 internal func validPrefixLength(buffer: const [..] u8)->u64
 {
-    const VectorSize = #sizeof(Simd.U8x16)
+    alias WideBlock = #simd [32] u8
     var p         = buffer.buffer
     var remaining = buffer.count
-    while remaining >= VectorSize
+    while remaining >= #sizeof(WideBlock)
+    {
+        let valid = validUtf8Block(cast(const [*] WideBlock, p)[0])
+        if not valid
+        {
+            break
+        }
+
+        p         += valid
+        remaining -= valid
+    }
+
+    while remaining >= #sizeof(Simd.U8x16)
     {
         let valid = validUtf8Block(Simd.load(p))
         if not valid

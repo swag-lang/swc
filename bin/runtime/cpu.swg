@@ -9,6 +9,7 @@ public enum CpuFeature: u32
     WideCarrylessMultiply = 8      // 256-bit carry-less multiplication with independent 128-bit lanes.
     CarrylessMultiply512  = 16     // 512-bit carry-less multiplication with independent 128-bit lanes.
     MultiplyAdd52         = 32     // Packed 52-bit unsigned integer multiply-add.
+    WideAes               = 64     // AES rounds across two independent 128-bit lanes.
 }
 
 private
@@ -18,6 +19,7 @@ private
 
     const CpuFeaturesDetected = 1_u32 << 31
     const XsaveFlags = (1_u32 << 26) | (1_u32 << 27)
+    const AvxState   = 0x6_u32
 
     // XCR0 must enable XMM, YMM, opmask and the upper ZMM register state.
     const Avx512State = 0xE6_u32
@@ -58,9 +60,14 @@ private
                 bits |= cast(u32, CpuFeature.Sha)
             }
 
-            let avx512Enabled = osXsave and
-                                (ebx & (1_u32 << 16)) != 0 and
-                                (Swag.__x64ReadXcr0() & Avx512State) == Avx512State
+            let avx512Supported = (ebx & (1_u32 << 16)) != 0
+            let wideAesSupported = (ecx & (1_u32 << 9)) != 0
+            let xcr0 = osXsave and (avx512Supported or wideAesSupported) ? Swag.__x64ReadXcr0() : 0_u32
+            let avx512Enabled = avx512Supported and (xcr0 & Avx512State) == Avx512State
+            if wideAesSupported and (xcr0 & AvxState) == AvxState
+            {
+                bits |= cast(u32, CpuFeature.WideAes)
+            }
 
             const MultiplyAddFeatures = (1_u32 << 21) | (1_u32 << 31)
             if avx512Enabled and (ebx & MultiplyAddFeatures) == MultiplyAddFeatures

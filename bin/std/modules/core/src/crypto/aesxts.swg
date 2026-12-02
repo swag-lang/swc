@@ -45,6 +45,94 @@ private func(Decrypt: bool) aesXtsCryptBlockHardware(aes: *Aes, tweak, input: U8
     }
 }
 
+private alias AesXtsWordPair = #simd [8] u32
+private alias AesXtsTweakPair = #simd [4] u64
+
+#[Swag.Inline]
+private func(Bits: u8) aesXtsAdvanceTweakPair(tweak: AesXtsTweakPair)->AesXtsTweakPair
+{
+    const SwapWords: AesXtsWordPair = [2, 3, 0, 1, 6, 7, 4, 5]
+    const LowWords:  AesXtsTweakPair = [Swag.U64.Max, 0, Swag.U64.Max, 0]
+    const HighWords: AesXtsTweakPair = [0, Swag.U64.Max, 0, Swag.U64.Max]
+
+    // Carry across the two 64-bit words and reduce each 128-bit lane by x^7 + x^2 + x + 1.
+    let carries = cast #bit (AesXtsWordPair, tweak >> (64_u8 - Bits))
+    let swapped = cast #bit (AesXtsTweakPair, Swag.vecShuffle(carries, SwapWords))
+    let carry   = swapped & LowWords
+    let reduced = carry ^ (carry << 1) ^ (carry << 2) ^ (carry << 7)
+    return (tweak << Bits) ^ (swapped & HighWords) ^ reduced
+}
+
+#[Swag.Inline]
+private func(Decrypt: bool, Last: bool) aesXtsRoundPair(value, key: AesXtsWordPair)->AesXtsWordPair
+{
+    #static if Decrypt and Last
+    {
+        return Swag.vecAesDecryptLastRound(value, key)
+    }
+    else if Decrypt
+    {
+        return Swag.vecAesDecryptRound(value, key)
+    }
+    else if Last
+    {
+        return Swag.vecAesEncryptLastRound(value, key)
+    }
+    else
+    {
+        return Swag.vecAesEncryptRound(value, key)
+    }
+}
+
+#[Swag.NoInline]
+private func aesXtsPrepareTweakPair(tweak: const *[AesXtsTweakSize] u8)->[4] u64
+{
+    let first  = cast #bit (U64x2, load(&tweak[][0]))
+    let second = cast #bit (U64x2, aesXtsMultiplyTweak(cast #bit (U8x16, first)))
+    return [first[0], first[1], second[0], second[1]]
+}
+
+#[Swag.NoInline]
+private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+{
+    let initial     = aesRoundKeyPair!{Decrypt}(schedule, Decrypt ? rounds : 0)
+    let final       = aesRoundKeyPair!{not Decrypt}(schedule, Decrypt ? 0 : rounds)
+    let source      = cast(const [*] AesXtsWordPair, input)
+    let destination = cast([*] AesXtsWordPair, output)
+    let tweakPair   = cast(*AesXtsTweakPair, tweaks)
+    var nextTweak   = tweakPair[]
+    var offset      = 0_u64
+    while offset < blockCount / 2
+    {
+        let first  = cast #bit (AesXtsWordPair, nextTweak)
+        let second = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{2}(nextTweak))
+        let third  = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{4}(nextTweak))
+        let fourth = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{6}(nextTweak))
+        nextTweak = aesXtsAdvanceTweakPair!{8}(nextTweak)
+
+        var firstState  = source[offset]     ^ first  ^ initial
+        var secondState = source[offset + 1] ^ second ^ initial
+        var thirdState  = source[offset + 2] ^ third  ^ initial
+        var fourthState = source[offset + 3] ^ fourth ^ initial
+        for index in 1 until rounds
+        {
+            let key = aesRoundKeyPair!{false}(schedule, Decrypt ? rounds - index : index)
+            firstState  = aesXtsRoundPair!{Decrypt, false}(firstState, key)
+            secondState = aesXtsRoundPair!{Decrypt, false}(secondState, key)
+            thirdState  = aesXtsRoundPair!{Decrypt, false}(thirdState, key)
+            fourthState = aesXtsRoundPair!{Decrypt, false}(fourthState, key)
+        }
+
+        destination[offset]     = aesXtsRoundPair!{Decrypt, true}(firstState, final)  ^ first
+        destination[offset + 1] = aesXtsRoundPair!{Decrypt, true}(secondState, final) ^ second
+        destination[offset + 2] = aesXtsRoundPair!{Decrypt, true}(thirdState, final)  ^ third
+        destination[offset + 3] = aesXtsRoundPair!{Decrypt, true}(fourthState, final) ^ fourth
+        offset += 4
+    }
+
+    tweakPair[] = nextTweak
+}
+
 private func(Decrypt: bool) aesXtsCryptBlocksHardware(aes: *Aes, initialTweak: U8x16, input: const [*] u8, output: [*] u8, blockCount: u64)->U8x16
 {
     var tweak  = initialTweak
@@ -69,6 +157,49 @@ private func(Decrypt: bool) aesXtsCryptBlocksHardware(aes: *Aes, initialTweak: U
     }
 
     return tweak
+}
+
+#[Swag.NoInline]
+private func(Decrypt: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[AesXtsTweakSize] u8, input: const [*] u8, output: [*] u8, blockCount: u64)
+{
+    let wideBlocks = blockCount & ~7_u64
+    let schedule   = aes[].hardwareRoundKeyWords()
+    let rounds     = cast(u32, schedule.count / 4) - 1
+    var tweaks     = aesXtsPrepareTweakPair(tweak)
+    aesXtsCryptPairsHardware!{Decrypt}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
+    if wideBlocks == blockCount
+    {
+        Swag.memcpy(&tweak[][0], &tweaks[0], AesXtsTweakSize)
+    }
+    else
+    {
+        let offset = wideBlocks * AesBlockSize
+        let last = aesXtsCryptBlocksHardware!{Decrypt}(aes, load(cast(const [*] u8, &tweaks[0])), input + offset, output + offset, blockCount - wideBlocks)
+        store(&tweak[][0], last)
+    }
+
+    for index in tweaks.count
+    {
+        Swag.atomicStore(&tweaks[index], 0_u64)
+    }
+}
+
+#[Swag.Inline]
+private func(Decrypt: bool) aesXtsDispatchHardware(aes: *Aes, tweak: *[AesXtsTweakSize] u8, input: const [*] u8, output: [*] u8, blockCount: u64)
+{
+    // Keep instrumented stores on the four-block path so borrow checks cannot spill wide round state.
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        if blockCount >= 256 and Swag.hasCpuFeature(.WideAes)
+        {
+            aesXtsCryptBlocksWideHardware!{Decrypt}(aes, tweak, input, output, blockCount)
+            return
+        }
+    }
+
+    let initial = load(&tweak[][0])
+    let next    = aesXtsCryptBlocksHardware!{Decrypt}(aes, initial, input, output, blockCount)
+    store(&tweak[][0], next)
 }
 
 private func aesXtsCryptBlockSoftware(aes: *Aes, tweak: U8x16, input: const [*] u8, output: [*] u8, decrypt: bool) fail
@@ -141,12 +272,12 @@ func aesXtsCrypt(key, dataUnitNumber, input: const [..] u8, output: [..] u8, dec
         if decrypt
         {
             dataAes.prepareHardwareDecryption()
+            aesXtsDispatchHardware!{true}(&dataAes, &tweak, input.buffer, output.buffer, ordinaryBlocks)
         }
-
-        let initial = load(&tweak[0])
-        let next    = decrypt ? aesXtsCryptBlocksHardware!{true}(&dataAes, initial, input.buffer, output.buffer, ordinaryBlocks) :
-                      aesXtsCryptBlocksHardware!{false}(&dataAes, initial, input.buffer, output.buffer, ordinaryBlocks)
-        store(&tweak[0], next)
+        else
+        {
+            aesXtsDispatchHardware!{false}(&dataAes, &tweak, input.buffer, output.buffer, ordinaryBlocks)
+        }
     }
     else
     {

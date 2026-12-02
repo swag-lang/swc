@@ -226,18 +226,19 @@ private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, fir
         saveLocal()
     }
 
-    var coefficient  = first
-    var probability  = firstProbability
-    var decodedCount = 1_u8
-    while coefficient < 16
+    var coefficient = first
+    var probability = firstProbability
+    while true
     {
+        let preceding = coefficient
+
         // A zero uses context zero and is followed by a value token, without an end token.
         while not readLocalBit(probability[1])
         {
             coefficient += 1
             if coefficient == 16
             {
-                return decodedCount
+                return cast(u8, Math.max(preceding, 1))
             }
 
             probability = probabilities + VP8_BAND_OFFSETS[coefficient]
@@ -285,15 +286,14 @@ private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, fir
         let zigzag  = VP8_ZIGZAG[coefficient]
         let decoded = value * (coefficient ? acQuant : dcQuant)
         coefficients[zigzag] = cast(s16, readLocalSign(decoded))
-        coefficient          += 1
-        decodedCount         = cast(u8, coefficient)
+        coefficient += 1
         if coefficient == 16 or not readLocalBit(probability[0])
         {
             break
         }
     }
 
-    return decodedCount
+    return cast(u8, coefficient)
 }
 
 func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool

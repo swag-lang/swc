@@ -1468,3 +1468,37 @@ Padding is 0xF5 after rows and 0xD5 at tile boundaries.
 - `edited-unci-rgb16.heif`: 1,313 bytes, SHA-256 `8de62504c297d9b585151b6c8897a2d229ffb870bba8d8ae78f08ec343179f31`.
 - `edited-unci-rgba16.heif`: 1,954 bytes, SHA-256 `fc104fc2d2d16e6fb56b63d879ad2f459f0e6bd286f2a1dd85e8ca792868694b`.
 - License: same as this repository.
+
+### HEVC 12-bit progressive monochrome video
+
+The `ffmpeg-hevc-main400-12` fixtures exercise progressive 12-bit
+monochrome video in MP4, Matroska and Annex B. The nine 107×73
+procedural luma pictures use I/P/B prediction in two closed IDR
+groups and signal full range. FFmpeg 7.1.5 with libx265 encoded them
+with this recipe.
+
+```sh
+params='pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:bframes=2:b-adapt=0:qp=21:aud=1:weightp=1:weightb=1:range=full:info=0:log-level=error:keyint=6:min-keyint=6'
+stem=ffmpeg-hevc-main400-12
+ffmpeg -filter_threads 1 -f lavfi \
+    -i "nullsrc=size=107x73:rate=24,format=gray12le,geq=lum='mod(109*X+233*Y+119*N,4096)'" \
+    -frames:v 9 -map 0:v:0 -an -c:v libx265 -threads 1 -preset fast -profile:v main444-12 \
+    -pix_fmt gray12le -color_range pc -colorspace bt470bg -x265-params "$params" -tag:v hvc1 "$stem.mp4"
+ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy "$stem.mkv"
+ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc "$stem.hevc"
+ffmpeg-9.1 -threads 1 -i "$stem.mp4" -map 0:v:0 -fps_mode passthrough \
+    -c:v rawvideo -threads 1 -pix_fmt gray12le -f rawvideo "$stem.gray"
+```
+
+FFmpeg 9.1 reconstructs identical visible luma from the three
+containers. The oracle stores the values in display order as
+little-endian 16-bit words.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main400-12.hevc` | 7331 | `09c044043a5c5a4c47650389d90aa6887fb943e692e9005aafe6900c4e9a9f77` |
+| `ffmpeg-hevc-main400-12.mkv` | 8084 | `81d92156f2fb81856ad5250c8d3be1c8f2554ce18aaca1e66d518b1ef1fbab77` |
+| `ffmpeg-hevc-main400-12.mp4` | 8240 | `b3f56743730d6fe13162204e90e16d4e50683d6af5dcff0de99004182cfc532e` |
+| `ffmpeg-hevc-main400-12.gray` | 140598 | `77f54e490573711c3b6b6f2bf3c644ea54c4dd54bd8d2dd277966878cdd4e338` |
+
+These fixtures use the same license as this repository.

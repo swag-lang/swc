@@ -797,6 +797,73 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     }
 }
 
+// Direct XML field names follow the same grammar as names parsed by the reader.
+#test
+{
+    func writeNumber(writer: Serialization.IEncoder, field: TypeValue)
+    {
+        expect writer.beginField(field)
+        writer.writeU32(37)
+        expect writer.endField(field)
+    }
+
+    struct InvalidName
+    {
+        name:  string?
+        label: string
+    }
+
+    const UnknownByte: [2] u8 = ['x', 0xFF]
+    const Truncated:   [2] u8 = [0xE2, 0x82]
+    let invalid = [InvalidName{null, "missing name"},
+                   InvalidName{"", "empty name"},
+                   InvalidName{"1field", "leading digit"},
+                   InvalidName{"a?b", "punctuation in name"},
+                   InvalidName{"\u00B7x", "middle dot used as a leading character"},
+                   InvalidName{Swag.makeString(UnknownByte.buffer, UnknownByte.count), "invalid UTF-8 byte in name"},
+                   InvalidName{Swag.makeString(Truncated.buffer, Truncated.count), "truncated UTF-8 in name"}]
+
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    let writer:  Serialization.IEncoder = &encoder
+    for item in invalid
+    {
+        output.clear()
+        expect writer.start(&output)
+        writeNumber(writer, TypeValue{name: item.name, pointedType: #typeof(u32)})
+        var outcome: Swag.Error
+        catch writer.end() as outcome
+        let error = outcome.value()
+        Swag.check(error is Errors.SerializationError and
+                   Errors.message(error) == "XML output contains an invalid element name",
+                   item.label)
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let reader:  Serialization.IDecoder = &decoder
+    const Names = ["\u00E9\u0301_2", "\uFFFD\u00B7x", "\U00010400",
+                   "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghi",
+                   "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij"]
+    for name in Names
+    {
+        let field = TypeValue{name: name, pointedType: #typeof(u32)}
+        output.clear()
+        expect writer.start(&output)
+        writeNumber(writer, field)
+        expect writer.end()
+        let wire     = output.toString()
+        let expected = String.join("<root><", name, ">37</", name, "></root>")
+        Swag.require(wire == expected, wire)
+
+        expect reader.start(wire.toSlice())
+        Swag.require(expect reader.beginField(field))
+        let number = expect reader.readU32()
+        Swag.require(number == 37)
+        expect reader.endField(field)
+        expect reader.end()
+    }
+}
+
 // XML input is rejected at the boundary when its bytes are not valid UTF-8.
 #test
 {

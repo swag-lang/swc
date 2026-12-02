@@ -52,6 +52,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
+// Epson R-D1 can develop a half-resolution preview using the camera calibration when its stored previews are absent.
 // Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
 // is rendered at half resolution. A Nikon Z6III HE/HE★ SDR file with complete camera calibration
@@ -165,6 +166,7 @@ internal struct Candidate
     orientation: u32
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
+    epsonSensor: bool
     dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
     nikonSensor: bool
     dngLinear: bool
@@ -1184,6 +1186,11 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
             return {orientation: reader.orientation, nikonSensor: true}
         }
 
+        if reader.epson and try hasEpsonPreviewProfile(&reader, root.model)
+        {
+            return {orientation: reader.orientation, epsonSensor: true}
+        }
+
         if reader.invalidJpeg or reader.invalidTiffRgb
         {
             fail InvalidFormatError{"camera RAW declares a malformed embedded preview"}
@@ -1282,6 +1289,11 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     if selected.nikonSensor
     {
         return try developNikonPreview(bytes, options, rasterSide, progress)
+    }
+
+    if selected.epsonSensor
+    {
+        return try developEpsonPreview(bytes, options, rasterSide, progress)
     }
 
     if selected.dngSensorDirectory

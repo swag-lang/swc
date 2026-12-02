@@ -328,7 +328,11 @@ ships; history lives in Git, not here.
   encoded bytes. A chroma profile preserving compact decoder lookup pairs
   reduces encode CPU by 11–21% and output size by 8–15% on three additional
   camera photos. Their decoded pixels match and paired load times vary from
-  −1.69% to +1.00% depending on the photo.
+  −1.69% to +1.00% depending on the photo. Compact Gray8 residuals save
+  22–46 MiB on the 10.5–16.1 MP images. Swag encodes the 10.5 MP Gray8 photo
+  in 30.16 ms versus 438.58 ms for libwebp preset 0, with 18.5% fewer bytes.
+  The 16.1 MP GrayAlpha8 case goes from 50.10 to 34.20 ms wall time on
+  three workers. Process CPU rises by 11.8% and peak RSS by 972 KiB.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,

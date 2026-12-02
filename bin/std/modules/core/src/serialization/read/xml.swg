@@ -22,14 +22,10 @@ public struct Xml
     }
 }
 
-// XML 1.0 NameStartChar (Fifth Edition).
+// Non-ASCII XML 1.0 NameStartChar (Fifth Edition).
 private func isXmlNameStartChar(c: rune)->bool
 {
-    return c == ':' or
-           c == '_' or
-           ('A' <= c and c <= 'Z') or
-           ('a' <= c and c <= 'z') or
-           (0xC0 <= c and c <= 0xD6) or
+    return (0xC0 <= c and c <= 0xD6) or
            (0xD8 <= c and c <= 0xF6) or
            (0xF8 <= c and c <= 0x2FF) or
            (0x370 <= c and c <= 0x37D) or
@@ -43,13 +39,10 @@ private func isXmlNameStartChar(c: rune)->bool
            (0x10000 <= c and c <= 0xEFFFF)
 }
 
-// XML 1.0 NameChar (Fifth Edition).
+// Non-ASCII XML 1.0 NameChar (Fifth Edition).
 private func isXmlNameChar(c: rune)->bool
 {
     return isXmlNameStartChar(c) or
-           c == '-' or
-           c == '.' or
-           ('0' <= c and c <= '9') or
            c == 0xB7 or
            (0x300 <= c and c <= 0x36F) or
            (0x203F <= c and c <= 0x2040)
@@ -65,6 +58,20 @@ private func isXmlName(value: string)->bool
     var offset = 0_u64
     while offset < value.count
     {
+        let byte = value[offset]
+        if byte < 0x80
+        {
+            let lower   = byte | 0x20
+            let initial = lower >= 'a' and lower <= 'z' or byte == '_' or byte == ':'
+            if not initial and (not offset or (byte != '-' and byte != '.' and not Latin1.isDigit(byte)))
+            {
+                return false
+            }
+
+            offset += 1
+            continue
+        }
+
         let {c, eat} = Utf8.decodeRune(value[offset to])
         if not eat or (offset == 0 ? not isXmlNameStartChar(c) : not isXmlNameChar(c))
         {
@@ -89,33 +96,34 @@ public impl Xml
     {
         .zapBlanks()
 
-        var c = .stream.readU8()
-        if c != '<'
+        let bytes = .stream.remainingBytes()
+        if not bytes.count or bytes[0] != '<'
         {
+            .stream.advance()
             fail .getError("malformed tag, missing opening [[<]]")
         }
 
-        let start = .stream.position()
-        c = .stream.readU8()
-        while c and c != '>'
+        var end = 1_u64
+        while end < bytes.count and bytes[end] and bytes[end] != '>'
         {
-            c = .stream.readU8()
+            end += 1
         }
 
-        if c != '>'
+        let stopped = end < bytes.count
+        .stream.advance(end + (stopped ? 1 : 0))
+        if not stopped or bytes[end] != '>'
         {
             fail .getError("malformed tag, missing closing [[>]]")
         }
 
-        let end    = .stream.position() - 1
-        let rawTag = cast(string, .stream.readBuffer![start until end])
+        let rawTag = Swag.makeString(bytes.buffer + 1, end - 1)
         let tag    = Latin1.trim(rawTag)
         if rawTag != tag
         {
             fail .getError("XML tag cannot contain surrounding whitespace")
         }
 
-        let name = Utf8.startsWith(tag, "/") ? tag[1 to] : tag
+        let name = tag.count and tag[0] == '/' ? tag[1 to] : tag
         if not isXmlName(name)
         {
             fail .getError("XML tag name needs to match the XML 1.0 Name production")

@@ -27,7 +27,7 @@ struct Node
     values:    Array!{u32}
     entries:   HashTable!{String, u32}
     reference: u32
-    stream:    Array!{u8}
+    stream:    const [..] u8 = []     // Borrows the document input or active inline image data.
 
     // Generation of an indirect reference. Two objects may carry the same number with
     // different generations, and only the pair names one of them.

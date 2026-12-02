@@ -24,15 +24,13 @@ struct ZLib
     }
 }
 
-private const MaxParallelParts = 8_u64
-
 // Owns consecutive byte ranges of one complete zlib stream.
 #[Swag.Opaque, Swag.NoCopy]
 struct ZLibChunks
 {
     private
     {
-        parts:     [MaxParallelParts] Array!{u8}
+        parts:     [MaxDeflateFragments] Array!{u8}
         partCount: u64
     }
 }
@@ -126,39 +124,18 @@ impl ZLib
     // All fragments use the same compression `level` and `strategy`.
     mtd compressParallelChunks(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->ZLibChunks fail
     {
-        const MinimumBytes  = 4_u64 * 1024 * 1024
-        const FragmentBytes = 2_u64 * 1024 * 1024
-        var result:        #returntype
+        var result: #returntype
         let allocator = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
-        if buffer.count <= MinimumBytes or
-           buffer.count > Swag.U32.Max or
-           level == .NoCompression or
-           not allocator or
-           Swag.kindOf(allocator) != allocatorType or
-           Swag.workerCount() <= 1
+        let count = deflateFragmentCount(buffer.count, level, allocator)
+        result.partCount = count
+        if count == 1
         {
-            result.partCount = 1
-            result.parts[0]  = #move try .compress(buffer, level, strategy)
+            result.parts[0] = #move try .compress(buffer, level, strategy)
             return #move result
         }
 
-        let count = Math.min(MaxParallelParts, (buffer.count - 1) / FragmentBytes + 1)
-        let chunk = (buffer.count - 1) / count + 1
-        result.partCount = count
         result.parts[0].add([0x78_u8, 0x9C])
-        let parts = &result.parts
-        try parallel for |parts, buffer, level, strategy, count, chunk, allocator| index in count
-        {
-            let start = index * chunk
-            let size  = Math.min(chunk, buffer.count - start)
-            Memory.withAllocator(allocator)
-            {
-                var encoder: Deflate
-                encoder.init(level, strategy, flags: .Zero)
-                try encoder.compressFragment(&parts[][index], buffer[start until start + size], continued: index + 1 < count)
-            }
-        }
+        try encodeDeflateFragments(&result.parts, buffer, level, strategy, count, unwrap allocator)
 
         let last     = &result.parts[count - 1]
         let checksum = Hash.Adler32.compute(buffer)

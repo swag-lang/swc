@@ -209,6 +209,104 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     }
 }
 
+// A BLA starts a fresh POC range even when its LSB goes back through the wrap.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    const Entry = 25311_u64
+    const Nal   = 25398_u64
+    Swag.require(bytes[Nal] == cast(u8, Hevc.NalCraNut * 2))
+    bytes[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
+    scope
+    {
+        var reader = expect Reader.openMemory("bla-w-lp.hevc", bytes.toSlice())
+        Swag.require(reader.frameCount() == 70 and reader.syncFrameAt(63) == 64)
+        var picture: PlanarFrame
+        for index in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index < 64 ? index : index + 2)
+        }
+
+        for index in [64_u64, 69, 63, 64, 65, 66, 7, 0]
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index < 64 ? index : index + 2)
+        }
+    }
+
+    scope
+    {
+        var cut = expect Reader.openMemory("bla-entry.hevc", bytes.toSlice()[Entry to])
+        Swag.require(cut.frameCount() == 6 and cut.syncFrameAt(0) == 0)
+        var picture: PlanarFrame
+        for index in cut.frameCount()
+        {
+            expect cut.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), 66 + index)
+        }
+    }
+}
+
+// A BLA with RADLs keeps them at the start of its own coded video sequence.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-w-radl.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    scope
+    {
+        var reader = expect Reader.openMemory("bla-w-radl.hevc", bytes.toSlice())
+        Swag.require(reader.frameCount() == 14 and reader.syncFrameAt(4) == 6)
+        var picture: PlanarFrame
+        for index in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index)
+        }
+
+        for index in [6_u64, 5, 6, 9, 4, 3, 10, 9]
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index)
+        }
+    }
+
+    scope
+    {
+        var cut = expect Reader.openMemory("bla-radl-entry.hevc", bytes.toSlice()[1633 to])
+        Swag.require(cut.frameCount() == 10 and cut.syncFrameAt(0) == 2)
+        var picture: PlanarFrame
+        for index in cut.frameCount()
+        {
+            expect cut.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), 4 + index)
+        }
+    }
+}
+
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-n-lp.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    var reader = expect Reader.openMemory("bla-n-lp.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 12 and reader.syncFrameAt(4) == 4)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 4 ? index : index + 2)
+    }
+
+    var cut = expect Reader.openMemory("bla-no-leading-entry.hevc", bytes.toSlice()[1633 to])
+    Swag.require(cut.frameCount() == 8 and cut.syncFrameAt(0) == 0)
+    for index in [0_u64, 4, 7, 5, 1]
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index + 6)
+    }
+}
+
 #test
 {
     let incomplete: [5] u8 = [0, 0, 1, 0x40, 1]

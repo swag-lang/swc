@@ -292,22 +292,105 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
     try tasks.join()
 }
 
-private func(Sample) reconstructSycc(image: *Image, stream: const *Stream, parts: const [..] TileData,
-                                     reduction: u32) fail
+private struct(Sample) SyccTileWork
+{
+    stream:       const *Stream
+    parts:        const [..] TileData
+    planes:       const [..] SyccPlane
+    destinations: [4] ([*] Sample?)
+}
+
+private func(Sample) reconstructSyccTile(work: const *SyccTileWork!{Sample}, index, reduction: u32, scratch: *Array!{Sample}) fail
+{
+    let stream   = work.stream
+    let geometry = &stream.geometry
+    let levels   = stream.coding.levels - reduction
+    let tile     = try readTilePackets(stream, index, work.parts[index].payload(), levels)
+    for &plane, channel in work.planes
+    {
+        let component = stream.channels[channel]
+        let bounds    = resolutionBounds(geometry.componentBounds(tile.bounds, component), reduction)
+        let width     = bounds.width()
+        let height    = bounds.height()
+        if not width or not height
+        {
+            continue
+        }
+
+        let area   = cast(u64, width) * height
+        let stride = cast(u64, plane.width)
+        let left   = bounds.x0 - plane.x0
+        let top    = bounds.y0 - plane.y0
+        let target = (unwrap work.destinations[channel]) + cast(u64, top) * stride + left
+        if work.parts.count == 1
+        {
+            // There are no tile borders to scatter, and the full plane starts zeroed.
+            let contiguous = Swag.makeSlice(target, area)
+            try reconstructComponent!{Sample}(contiguous, &tile.components[component], bounds, &stream.coding, levels)
+            continue
+        }
+
+        scratch.count = 0
+        scratch.resize(area)
+        try reconstructComponent!{Sample}(scratch.toSlice(), &tile.components[component], bounds, &stream.coding, levels)
+        let source = scratch.toSlice().buffer
+        for y in height
+        {
+            Memory.copy(target + cast(u64, y) * stride, source + cast(u64, y) * width, cast(u64, width) * #sizeof(Sample))
+        }
+    }
+}
+
+private func syccWorkers(stream: const *Stream, parts: u64, reduction: u32, residentBytes: u64)->u64
+{
+    const MinParallelPixels = 2_000_000_u64
+    const MaxWorkers        = 4_u64
+    const ScratchBudget     = 128_u64 * 1024 * 1024
+    let canvas = stream.geometry.canvas
+    let pixels = cast(u64, canvas.width()) * canvas.height()
+    if reduction or pixels < MinParallelPixels or residentBytes >= ScratchBudget
+    {
+        return 1
+    }
+
+    let tilePixels = cast(u64, Math.min(canvas.width(), stream.geometry.tileWidth)) *
+                     Math.min(canvas.height(), stream.geometry.tileHeight)
+
+    // Each worker owns a single component raster and wavelet scratch. Keep those allocations
+    // within the existing parallel budget after accounting for the shared full-color planes.
+    let budgetWorkers = ((ScratchBudget - residentBytes) / 12) / tilePixels
+    return Math.min(Math.min(cast(u64, Swag.workerCount()), MaxWorkers), Math.min(parts, budgetWorkers))
+}
+
+private func(Sample) reconstructSycc(image: *Image, stream: const *Stream, parts: const [..] TileData, reduction: u32) fail
 {
     // Chroma samples can straddle a tile boundary on the reference grid. Assemble the
     // component planes before color conversion so that subsampled tiles share those samples.
     let geometry = &stream.geometry
-    let levels   = stream.coding.levels - reduction
-    var samples: [4] Array!{Sample}
-    var planes: [4] SyccPlane
+    var samples:       [4] Array!{Sample}
+    var planes:        [4] SyccPlane
+    var destinations:  [4] ([*] Sample?)
+    var residentBytes: u64
     for channel in geometry.count
     {
         let component = stream.channels[channel]
         let bounds    = resolutionBounds(geometry.componentBounds(geometry.canvas, component), reduction)
         let width     = bounds.width()
         let height    = bounds.height()
-        samples[channel].resize(cast(u64, width) * height)
+        let area      = cast(u64, width) * height
+        if parts.count == 1
+        {
+            samples[channel].resize(area)
+        }
+        else
+        {
+            // Separate tile rasters supply every sample before color conversion begins.
+            samples[channel].reserve(area)
+            samples[channel].count = area
+        }
+
+        destinations[channel] = samples[channel].storage()
+        residentBytes         += area * #sizeof(Sample)
         let plane = &planes[channel]
         plane.x0     = bounds.x0
         plane.y0     = bounds.y0
@@ -326,36 +409,42 @@ private func(Sample) reconstructSycc(image: *Image, stream: const *Stream, parts
         }
     }
 
-    var scratch: Array!{Sample}
-    for &part, index in parts
+    let workers   = syccWorkers(stream, parts.count, reduction, residentBytes)
+    let allocator = Swag.getContext().allocator
+    let allocatorType: typeinfo = Swag.Allocator
+    let work      = SyccTileWork!{Sample}{stream, parts, planes[until geometry.count], destinations}
+    let job       = &work
+    if workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
     {
-        let tile = try readTilePackets(stream, cast(u32, index), part.payload(), levels)
-        for channel in geometry.count
+        var scratch: Array!{Sample}
+        for index in parts.count
         {
-            let component = stream.channels[channel]
-            let bounds    = resolutionBounds(geometry.componentBounds(tile.bounds, component), reduction)
-            let width     = bounds.width()
-            let height    = bounds.height()
-            if not width or not height
-            {
-                continue
-            }
-
-            scratch.count = 0
-            scratch.resize(cast(u64, width) * height)
-            try reconstructComponent!{Sample}(scratch.toSlice(), &tile.components[component], bounds,
-                                              &stream.coding, levels)
-            let plane = &planes[channel]
-            let stride = cast(u64, plane.width)
-            let left = bounds.x0 - plane.x0
-            let top  = bounds.y0 - plane.y0
-            let output = cast([*] Sample, samples[channel].storage())
-            for y in height
-            {
-                Memory.copy(output + (cast(u64, top) + y) * stride + left, scratch.toSlice().buffer + cast(u64, y) * width,
-                            cast(u64, width) * #sizeof(Sample))
-            }
+            try reconstructSyccTile!{Sample}(job, cast(u32, index), reduction, &scratch)
         }
+    }
+    else
+    {
+        // Ceilings applied to adjacent tile bounds give the same shared edge on every
+        // component grid. Workers therefore fill disjoint rectangles in each shared plane.
+        var tasks: Swag.TaskGroup
+        for lane in workers
+        {
+            tasks.spawn(func|job, lane, workers, allocator|() fail
+            {
+                Memory.withAllocator(allocator)
+                {
+                    var scratch: Array!{Sample}
+                    var index = lane
+                    while index < job.parts.count
+                    {
+                        try reconstructSyccTile!{Sample}(job, cast(u32, index), 0, &scratch)
+                        index += workers
+                    }
+                }
+            })
+        }
+
+        try tasks.join()
     }
 
     let canvas = resolutionBounds(geometry.canvas, reduction)

@@ -315,3 +315,25 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         Swag.require(outcome.value() is UnsupportedFormatError)
     }
 }
+
+// Linear floating-point XCF preserves extended range and sample precision.
+#test
+{
+    const Samples:  [16] u8 = [0x3F, 0xC0, 0, 0, 0xBE, 0x80, 0, 0, 0x3E, 0, 0, 0, 0x3F, 0x20, 0, 0]
+    const Expected: [4] f32 = [1.5, -0.25, 0.125, 0.625]
+    var data  = xcfHeader(1, 1, 0, extended: true, precision: 600)
+    let layer = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), layer, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 16, Samples, wide: true, extended: true)
+    let image = expect Image.decode("float.xcf", data.toSlice())
+    Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
+
+    xcfWord(data.toSlice(), data.count - 16, 0x7F800000)
+    var outcome: Swag.Error
+    catch { discard try Image.decode("float.xcf", data.toSlice()) } as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}

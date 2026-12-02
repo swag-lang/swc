@@ -206,6 +206,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
   and the full page finishes loading the embedded font program. Measure full page loading
   separately, since it still needs the outline data.
+- Parser stream slices borrow the owned file snapshot for the reader lifetime. Inline images
+  borrow only during decoding. The wide JPEG requests 1.43 MB less reallocation during load,
+  and 900 inline images avoid 901 reallocations. Twelve rasters and five saved PDFs keep their
+  bytes. Reader and editable-document lifetime tests overwrite their original inputs.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -758,6 +762,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   same comparisons. At 1200 px, 129 of 130 rasters are identical, and the dense curves
   page differs by one level on 37 pixels. At 2400 px, the curves page differs by one
   level on 89 pixels.
+- The CPU surface allocates its stencil on the first clipping region. At 2400 px,
+  `sample2.pdf` takes 14.99 instead of 16.08 ms of CPU time and the rotated PDFBox page
+  takes 10.31 instead of 11.51 ms. All 151 matched rasters keep their checksums at 1200 px.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

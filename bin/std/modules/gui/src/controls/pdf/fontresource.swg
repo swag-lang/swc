@@ -527,7 +527,7 @@ private func decodeEmbeddedProgram(parser: *PdfParser, streamId: u32)->FontProgr
             let filter = parser.name(parser.dict(streamId, "Filter"))
             if filter == "FlateDecode" or filter == "Fl"
             {
-                let raw = parser.nodes[streamId].stream.toSlice()
+                let raw = parser.nodes[streamId].stream
                 if raw.count and raw.count < bytes.count
                 {
                     var flate: Array!{u8} = raw

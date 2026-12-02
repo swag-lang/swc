@@ -263,6 +263,18 @@ func losslessTreeError() fail
 
 impl LosslessHuffmanTree
 {
+    #[Swag.Inline]
+    private mtd cacheLeaf(symbol, code, codeLength: u32)
+    {
+        let prefix = cast(u32, Math.reverse(cast(u16, code))) >> (16 - codeLength)
+        let count  = 1_u32 << (LOSSLESS_LUT_BITS - codeLength)
+        let entry  = cast(u16, (((codeLength + 1) << LOSSLESS_LUT_SYMBOL_BITS) | symbol))
+        for i in count
+        {
+            .lut[prefix | (i << codeLength)] = entry
+        }
+    }
+
     mtd insert(symbol, code, codeLength: u32) fail
     {
         if symbol > LOSSLESS_LUT_SYMBOL_MASK or codeLength > LOSSLESS_MAX_CODE_LENGTH
@@ -291,12 +303,7 @@ impl LosslessHuffmanTree
         }
         else
         {
-            baseCode = cast(u32, Math.reverse(cast(u16, code))) >> (16 - codeLength)
-            let count = 1_u32 << (LOSSLESS_LUT_BITS - codeLength)
-            for i in count
-            {
-                .lut[baseCode | (i << codeLength)] = cast(u16, (((codeLength + 1) << LOSSLESS_LUT_SYMBOL_BITS) | symbol))
-            }
+            .cacheLeaf(symbol, code, codeLength)
         }
 
         var node      = 0_u32
@@ -407,6 +414,14 @@ impl LosslessHuffmanTree
             length            += 1
         }
 
+        if symbolCount >= 64 and
+           lastSymbol <= LOSSLESS_LUT_SYMBOL_MASK and
+           nextCodes[maxLength] + histogram[maxLength] == (1_u32 << maxLength)
+        {
+            .buildComplete(codeLengths, &histogram, &nextCodes, maxLength)
+            return
+        }
+
         for symbol in codeLengths.count
         {
             let length = codeLengths[symbol]
@@ -418,6 +433,65 @@ impl LosslessHuffmanTree
             let code = nextCodes[length]
             nextCodes[length] += 1
             try .insert(cast(u32, symbol), code, length)
+        }
+
+        if maxLength > LOSSLESS_LUT_BITS
+        {
+            .buildTails()
+        }
+    }
+
+    // A complete canonical tree occupies contiguous code slots at every depth.
+    // Its leaves come first at each depth. The branches link to consecutive pairs
+    // in the following level, so no insertion needs to walk from the root.
+    #[Swag.NoInline]
+    private mtd buildComplete(codeLengths: const [..] u32, histogram, firstCodes: const *[LOSSLESS_MAX_CODE_LENGTH + 1] u32, maxLength: u32)
+    {
+        var levelOffsets: [LOSSLESS_MAX_CODE_LENGTH + 1] u32
+        var written:      u32
+        for level in maxLength + 1
+        {
+            let slots  = (1_u32 << level) - firstCodes[][level]
+            let leaves = histogram[][level]
+            let next   = written + slots
+            levelOffsets[level] = written
+            for branch in slots - leaves
+            {
+                .nodes[written + leaves + branch].children = cast(s32, (next + 2 * branch))
+            }
+
+            written = next
+        }
+
+        .nodeCount = written
+        var ranks: [LOSSLESS_MAX_CODE_LENGTH + 1] u32
+        for symbol in codeLengths.count
+        {
+            let length = codeLengths[symbol]
+            if not length
+            {
+                continue
+            }
+
+            let rank = ranks[length]
+            let code = firstCodes[][length] + rank
+            let node = levelOffsets[length] + rank
+            .nodes[node].symbol   = cast(u32, symbol)
+            .nodes[node].children = LOSSLESS_LEAF_NODE
+            ranks[length]         += 1
+            if length <= LOSSLESS_LUT_BITS
+            {
+                .cacheLeaf(cast(u32, symbol), code, length)
+            }
+            else
+            {
+                let width       = length - LOSSLESS_LUT_BITS
+                let primaryCode = code >> width
+                let prefix      = cast(u32, Math.reverse(cast(u16, primaryCode))) >> (16 - LOSSLESS_LUT_BITS)
+                let branch      = levelOffsets[LOSSLESS_LUT_BITS] + primaryCode - firstCodes[][LOSSLESS_LUT_BITS]
+                .lut[prefix] = cast(u16, (LOSSLESS_LUT_NODE_BASE + branch))
+                .nodes[branch].symbol = Math.max(.nodes[branch].symbol, width)
+            }
         }
 
         if maxLength > LOSSLESS_LUT_BITS

@@ -271,7 +271,22 @@ public impl Sha1
     func compute(buffer: const [..] u8)->Digest
     {
         var v: Sha1
-        v.reset()
+        if buffer.count < 184
+        {
+            // Batch the input and final padded blocks through one transform call.
+            var padding: [192] u8
+            if buffer.count
+            {
+                Swag.memcpy(padding.buffer, buffer.buffer, buffer.count)
+            }
+
+            padding[buffer.count] = 0x80
+            let blocks = (buffer.count + 8) / 64 + 1
+            cast([*] u64, padding.buffer)[blocks * 8 - 1] = Math.nativeToBigEndian(buffer.count * 8)
+            v.transformBlocks(padding, blocks)
+            return v.state
+        }
+
         v.update(buffer)
         return v.finalize()
     }

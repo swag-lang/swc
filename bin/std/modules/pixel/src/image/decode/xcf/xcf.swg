@@ -1,5 +1,5 @@
 //! GIMP XCF layers and visible raster projection.
-//! Supports RGB and grayscale up to 16 bits, indexed images, layer offsets, opacity and masks.
+//! Supports integer and floating-point RGB and grayscale, indexed images, layer offsets and masks.
 #global namespace Xcf
 
 using Swag, Core, Core.Errors
@@ -166,7 +166,15 @@ private func readVersion(header: const [..] u8)->u32 fail
 
 internal impl Layout
 {
-    mtd const outputFormat()->PixelFormat => .sampleBytes == 1 ? .RGBA8 : .RGBA16
+    mtd const outputFormat()->PixelFormat
+    {
+        switch .sampleBytes
+        {
+        case 1:  return .RGBA8
+        case 2:  return .RGBA16
+        default: return .RGBAF32
+        }
+    }
 
     func read(bytes: const [..] u8)->Layout fail
     {
@@ -188,17 +196,20 @@ internal impl Layout
             let precision = try input.word()
             if version == 4 ? precision != 0 : (precision != 100 and precision != 150 and precision != 175)
             {
-                if version < 12 or
-                   read32(header.buffer + 22) == 2 or
-                   (precision != 200 and precision != 250 and precision != 275)
+                if version < 12 or read32(header.buffer + 22) == 2
                 {
                     fail UnsupportedFormatError{"unsupported XCF channel precision"}
                 }
 
-                result.sampleBytes = 2
+                switch precision
+                {
+                case 200, 250, 275: result.sampleBytes = 2
+                case 600, 650, 675: result.sampleBytes = 4
+                default: fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                }
             }
 
-            result.linearSamples = precision == 100 or precision == 200
+            result.linearSamples = precision == 100 or precision == 200 or precision == 600
         }
 
         if cast(u64, result.width) > Swag.S32.Max / (4 * result.sampleBytes)

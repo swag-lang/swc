@@ -29,6 +29,11 @@ See std.pixel.image.054 for the matched-quality comparison.
   1.48–1.55 ms per picture and 720p 4:2:2 at 0.75–0.77 ms, against 1.20–1.28 and
   0.55–0.56 ms for libswscale. All 216 Swag pictures match the previous decoder.
   The odd full-range 4:2:0 fixture exposes a chroma placement difference.
+- Evidence: subtracting the limited-range black level in byte lanes before widening
+  preserves all 152 RGB pictures. Paired CPU time falls by 5.7–5.8% on the short
+  and long 4K clips. Confirmation also measures a 6.0% gain on odd 4:2:0 and
+  4.1% on 720p 4:2:2. The long 4K run has separate medians of 7.03 ms before,
+  7.10 ms after, and 5.06 ms for FFmpeg 9.1 on one core.
 - Next: profile packed RGB stores and file input separately. Use a fixture with isolated chroma
   transitions to compare siting conventions separately from matrix rounding.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures
@@ -709,7 +714,11 @@ See std.pixel.image.054 for the matched-quality comparison.
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
   cover 72 pictures through a POC wrap, three CRA entry points and an IDR with RADL.
-- Next: add BLA and handle an HEVC CRA after an explicit end-of-sequence marker.
+- Landed: BLA opens a new POC range and clears preceding references. The index keeps
+  permitted RADL pictures and skips BLA-associated RASL. FFmpeg 9.1 comparisons
+  cover all three BLA variants and their seeks on stable parameter sets.
+- Next: handle a CRA after an explicit end-of-sequence marker. Its preceding pictures
+  still awaiting output must be distinguished from pictures already displayed.
   Extend indexing across parameter changes and AVC picture-order resets without
   losing seek setup.
 - Done when: these access points and configuration changes preserve stable

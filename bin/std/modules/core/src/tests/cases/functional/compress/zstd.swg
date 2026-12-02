@@ -157,6 +157,28 @@ func fillLetters(output: [..] u8)
 
 #test
 {
+    const BlockBytes = 128_u64 * 1024
+    var input: Array!{u8}
+    input.resize(2 * BlockBytes)
+    var random = 17_u32
+    for index in BlockBytes
+    {
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        input[index] = Math.byteAt(random, 0)
+    }
+    Memory.copy(input.storage() + BlockBytes, input.storage(), BlockBytes)
+
+    // The second block is a match beyond the short match window.
+    let packed = Zstd.compress(input.toSlice(), .Compact)
+    Swag.require(packed.count < 3 * BlockBytes / 2)
+    let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(decoded.toSlice(), input.toSlice()))
+}
+
+#test
+{
     const ChunkBytes = 1024_u64 * 1024
     var input: Array!{u8}
     input.resize(2 * ChunkBytes + 137)

@@ -58,7 +58,7 @@ impl LzMatchFinder
     }
 }
 
-private func matchLength(current, previous: const [*] u8, limit: u64)->u64
+func matchLength(current, previous: const [*] u8, limit: u64)->u64
 {
     var length = 4_u64
     while limit - length >= 8

@@ -130,7 +130,6 @@ private func matchSymbol(length: u32)->u32
 
 private struct BlockEncoder
 {
-    finder:    LzMatchFinder
     literals:  Array!{u8}
     sequences: Array!{Sequence}
     encoded:   Array!{u8}
@@ -139,7 +138,7 @@ private struct BlockEncoder
 
 private impl BlockEncoder
 {
-    mtd encode(block: const [..] u8, level: CompressionLevel)
+    mtd(MatchFinder) encode(block: const [..] u8, level: CompressionLevel, finder: *MatchFinder)
     {
         .literals.clear()
         .sequences.clear()
@@ -149,12 +148,15 @@ private impl BlockEncoder
             return
         }
 
-        .finder.init(block.count)
+        #static if MatchFinder == LzMatchFinder
+        {
+            finder.init(block.count)
+        }
         var literalStart = 0_u64
         let lastStart    = block.count - 4
         while literalStart <= lastStart
         {
-            let match = .finder.find(block.buffer, literalStart, lastStart, block.count)
+            let match = finder.find(block.buffer, literalStart, lastStart, block.count)
             if not match.length
             {
                 break
@@ -339,7 +341,7 @@ public enum CompressionLevel
 {
     Fast         // Uses greedy matches and stored literals.
     Balanced     // Adds a Huffman table when it reduces the literals.
-    Compact      // Also adapts the sequence tables to the block's symbol frequencies.
+    Compact      // Searches across large blocks and adapts the sequence tables.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.
@@ -352,17 +354,26 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     appendLittle(&result, Magic, 4)
     let size      = buffer.count
     let single    = size <= MaxBlock
+    let useFrameHistory = level == .Compact and size >= 65536
     let sizeWidth = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
     let flags     = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
     result.add(cast(u8, flags))
     if not single
     {
-        result.add((17 - 10) << 3)
+        let windowLog = useFrameHistory ? CompactWindowLog : 17_u32
+        result.add(cast(u8, (windowLog - 10) << 3))
     }
 
     appendLittle(&result, sizeWidth == 2 ? size - 256 : size, sizeWidth)
 
     var encoder: BlockEncoder
+    var finder:  LzMatchFinder
+    var history: FrameMatchFinder
+    if useFrameHistory
+    {
+        history.init(size)
+    }
+
     var cursor = 0_u64
     for
     {
@@ -377,7 +388,16 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
         }
         else
         {
-            encoder.encode(block, level)
+            if useFrameHistory
+            {
+                history.blockStart = cursor
+                encoder.encode(block, level, &history)
+            }
+            else
+            {
+                encoder.encode(block, level, &finder)
+            }
+
             let packed = encoder.encoded.toSlice()
             if packed.count and packed.count < blockSize
             {

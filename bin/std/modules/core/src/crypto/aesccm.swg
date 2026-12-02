@@ -510,10 +510,21 @@ func aesCcmDecrypt(key, nonce, associatedData, ciphertext, tag: const [..] u8, p
     try aesCcmValidate(nonce, ciphertext, plaintext, tag)
     var aes = try Aes.create(key)
     defer aes.clear()
-    var temporary: Array!{u8}
-    temporary.resize(ciphertext.count)
-    defer Crypto.secureClear(temporary.toSlice())
-    var computedTag = try aesCcmDecryptAndComputeTag(&aes, nonce, associatedData, ciphertext, temporary.toSlice(), tag.count)
+    var small: [64] u8
+    var allocated: Array!{u8}
+    var temporary: [..] u8
+    if ciphertext.count <= small.count
+    {
+        temporary = small[until ciphertext.count]
+    }
+    else
+    {
+        allocated.resize(ciphertext.count)
+        temporary = allocated.toSlice()
+    }
+
+    defer Crypto.secureClear(temporary)
+    var computedTag = try aesCcmDecryptAndComputeTag(&aes, nonce, associatedData, ciphertext, temporary, tag.count)
     defer Crypto.secureClear(computedTag)
     if not Crypto.constantTimeEqual(computedTag[until tag.count], tag)
     {
@@ -522,6 +533,6 @@ func aesCcmDecrypt(key, nonce, associatedData, ciphertext, tag: const [..] u8, p
 
     if plaintext.count
     {
-        Swag.memcpy(plaintext.buffer, temporary.toSlice().buffer, plaintext.count)
+        Swag.memcpy(plaintext.buffer, temporary.buffer, plaintext.count)
     }
 }

@@ -79,6 +79,7 @@ impl ChainMatchFinder
         let limit    = matchEnd - at
         var distance = .insert(at, word)
         var best     = 3_u64
+        var tail     = word
         var bestDistance: u64
         .indexedTo = at + 1
         for Probes
@@ -89,8 +90,11 @@ impl ChainMatchFinder
             }
 
             let previous  = at - distance
+            let link      = links[previous & (HistorySize - 1)]
             let candidate = source + previous
-            if cast(const [*] u32, candidate)[0] == word and current[best] == candidate[best]
+            // A longer match must agree through the byte after the current best.
+            if cast(const [*] u32, candidate + best - 3)[0] == tail and
+               (best == 3 or cast(const [*] u32, candidate)[0] == word)
             {
                 let length = matchLength(current, candidate, limit)
                 if length > best
@@ -101,10 +105,11 @@ impl ChainMatchFinder
                     {
                         break
                     }
+
+                    tail = cast(const [*] u32, current + best - 3)[0]
                 }
             }
 
-            let link = links[previous & (HistorySize - 1)]
             if not link
             {
                 break

@@ -281,11 +281,6 @@ impl Decoder
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
             try parsed.read(&reader, allowIdentityMatrix: .allowIdentityMatrix)
-            if .monochromeStillOnly and not parsed.chromaArrayType and parsed.bitDepthLuma > 10
-            {
-                fail UnsupportedFormatError{"HEIF monochrome items support up to ten bits"}
-            }
-
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)

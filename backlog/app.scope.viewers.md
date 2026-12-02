@@ -356,6 +356,15 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   row units also open, including three original public fixtures with
   legacy range properties. A Full HD 4×4 zlib image decodes in 0.89 ms
   versus 43.46 ms in libheif, with identical samples.
+  The native writer can also compress complete uncompressed items. At
+  zlib level 6 the 1024-pixel photo takes 27.13 versus 44.28 ms in libheif
+  and Full HD RGBA16 takes 304.16 versus 336.65 ms. On the 640-pixel photo
+  it takes 27.08 versus 24.74 ms. The RGB8 and RGBA16 outputs interoperate.
+  JPEG 2000 HEIF reads the public j2k32 in 0.039 versus 0.049 ms against
+  libheif with OpenJPEG. The FileSamples photo remux still takes 62.93
+  versus 48.51 ms, largely in native Tier-1 entropy decoding. Tested RGB
+  samples differ by at most one level. A 12-bit monochrome FileSamples
+  derivative takes 10.84 versus 12.86 ms in libheif with libde265.
   Repeated placements of the same item share its decoded raster.
   The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
   output. Libheif rejects that file's repeated item reference.
@@ -735,9 +744,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed 8- and 16-bit RGB and alpha layouts, Deflate and zlib tiles or rows, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` `.hej2k` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 primary items, uncompressed 8- and 16-bit RGB and alpha layouts, Deflate and zlib tiles or rows, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | AVIF | `.avif` | Gray8 SDR single-tile palette still reading and writing through Video, with Scope registration | General AV1 blocks, color, wider samples, alpha, HDR and sequences | std.pixel.image.026 |
-| JPEG XL | `.jxl` | — | Pixel codec | std.pixel.image.027 |
+| JPEG XL | `.jxl` | Native unsigned modular grayscale and RGB stills with alpha, lossless writing, EXIF and gamma reading | VarDCT, float, ICC, extended modular tools and animation | std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |

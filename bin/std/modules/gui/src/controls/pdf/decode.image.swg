@@ -3371,7 +3371,56 @@ internal func decodeJpxRasterPreview(parser: *PdfParser, nodeId, resourcesId: u3
     return #move result
 }
 
-internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color)->ImageReference fail
+// A stencil can reuse its packed coverage independently of the color of each paint operation.
+private func retainStencilStream(parser: *PdfParser, imageId: u32, width, height: s32, fill: Color)->EncodedImageStream
+{
+    var result: #returntype
+    let filter = parser.name(parser.dict(imageId, "Filter"))
+    if (filter != "FlateDecode" and filter != "Fl") or
+       parser.integer(parser.dict(imageId, "BitsPerComponent"), 1) != 1 or
+       parser.dictRaw(imageId, "ColorSpace") != InvalidNode or
+       parser.dictRaw(imageId, "Mask") != InvalidNode or
+       parser.dictRaw(imageId, "SMask") != InvalidNode or
+       parser.dictRaw(imageId, "Intent") != InvalidNode or
+       fill.a != 255
+    {
+        return result
+    }
+
+    let raw = parser.nodes[imageId].stream
+    let predictor = retainedFlatePredictor(parser, parser.dict(imageId, "DecodeParms"), width, 1, 1)
+    if not raw.count or raw.count >= cast(u64, width) * cast(u64, height) * 4 or not predictor
+    {
+        return result
+    }
+
+    let decode = parser.dict(imageId, "Decode")
+    let ranges = readDeviceDecodeRanges(parser, decode, 1)
+    if decode != InvalidNode and not ranges.canonical
+    {
+        return result
+    }
+
+    let interpolate = parser.dict(imageId, "Interpolate")
+    if interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean
+    {
+        return result
+    }
+
+    result.bytes.add(raw)
+    result.channels           = 1
+    result.bits               = 1
+    result.filter             = .Flate
+    result.predictor          = predictor
+    result.invertedSamples    = ranges.inverted
+    result.stencilTint        = fill.argb
+    result.decodePresent      = decode != InvalidNode
+    result.interpolate        = parser.boolean(interpolate)
+    result.interpolatePresent = interpolate != InvalidNode
+    return result
+}
+
+internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color, keepStencil = false)->ImageReference fail
 {
     if parser.boolean(parser.dict(nodeId, "ImageMask"))
     {
@@ -3379,6 +3428,12 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         // do not share the result; it is also the cheapest kind to read back.
         let stencil = #move try readMaskPlane(parser, nodeId, resourcesId, true)
         var painted = #move planeToImage(&stencil, &fillColor)
+        if keepStencil and parser.retainEncodedStreams
+        {
+            var encoded = #move retainStencilStream(parser, nodeId, painted.width, painted.height, fillColor)
+            return ImageReference.create(#move painted, #move encoded)
+        }
+
         return ImageReference.create(#move painted)
     }
 

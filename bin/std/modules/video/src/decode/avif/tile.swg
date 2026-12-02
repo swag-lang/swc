@@ -86,11 +86,10 @@ impl SymbolReader
             {
                 let col     = cast(u32, x)
                 let row     = cast(u32, d - x)
-                var order: [8] u8
-                let context = paletteContext(indexes, columns, col, row, count, order)
-                let cdf     = PaletteColorCdf[count - 2][context]
+                let order   = paletteOrder(indexes, columns, col, row)
+                let cdf     = PaletteColorCdf[count - 2][order.context]
                 let symbol  = try .readSymbol(cdf[0 until count])
-                indexes[row * columns + col] = order[symbol]
+                indexes[row * columns + col] = order.indexes[symbol]
             }
         }
     }

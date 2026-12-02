@@ -1,5 +1,5 @@
 //! Format: ISO BMFF still image with one JPEG, packed uncompressed, or AV1 primary item.
-//! Supported: Native sequential and progressive JPEG, and single-item RGB or RGBA pixel data at 8 or 16 bits.
+//! Supported: Native JPEG, and 8- or 16-bit RGB and RGBA pixels with optional lossless compression.
 //! Role: Serializes the HEIF item directory and writes the primary payload.
 #global namespace Heif
 #global internal
@@ -18,12 +18,25 @@ private const PictureTypeId   = boxType("pict")
 private const MediaDataId     = boxType("mdat")
 private const PrimaryImageItem        = 1_u16
 
-// Selects an uncompressed primary item with packed RGB or straight RGBA at 8 or 16 bits.
-public struct UncompressedEncodeOptions {}
+// Selects how an otherwise uncompressed HEIF item is stored.
+public enum UncompressedCompressionMode: u8
+{
+    None       // Stores packed samples directly.
+    Deflate    // Wraps packed samples in an RFC 1951 stream.
+    Zlib       // Wraps packed samples in an RFC 1950 stream with an Adler-32 checksum.
+}
+
+// Selects a primary item with packed RGB or straight RGBA at 8 or 16 bits.
+public struct UncompressedEncodeOptions
+{
+    compression: UncompressedCompressionMode
+    compressionLevel: Compress.Deflate.CompressionLevel = .Default
+}
 
 // Registers the HEIF still encoder with [[Pixel.Image]] for saving `.heif` files.
 //
 // Pass [[Video.Heif.UncompressedEncodeOptions]] to write packed 8- or 16-bit RGB and RGBA samples.
+// The uncompressed item can use one lossless Deflate or zlib stream.
 // The default stores an opaque JPEG primary item. Pass [[Pixel.Jpg.EncodeOptions]] to
 // select JPEG quality, subsampling, and progressive coding. Call during startup before
 // encoding from worker threads. Registration is idempotent.
@@ -42,7 +55,8 @@ internal impl IImageEncoder for Encoder
     {
         if Swag.kindOf(options) == UncompressedEncodeOptions
         {
-            try writeUncompressed(buffer, &image)
+            let settings = cast(const *UncompressedEncodeOptions, unwrap options.buffer)
+            try writeUncompressed(buffer, &image, settings)
             return
         }
 
@@ -74,7 +88,7 @@ internal impl IImageEncoder for Encoder
     }
 }
 
-private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
+private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image, options: const *UncompressedEncodeOptions) fail
 {
     var profile: u32
     switch image.pixelFormat
@@ -91,6 +105,12 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
         fail UnsupportedFormatError{"HEIF uncompressed item exceeds the compact box size limit"}
     }
 
+    if options.compression != .None
+    {
+        try writeCompressedUncompressed(buffer, image, profile, options)
+        return
+    }
+
     // One bucket can transfer directly to Image.encodeToBytes without copying the payload.
     buffer.grow(image.byteCount + 384)
     var sink = ByteSink.createMemory(buffer)
@@ -99,6 +119,50 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
     try writeHeader(&sink, cast(u32, image.width), cast(u32, image.height), channels,
                     cast(u32, image.byteCount), UncompressedId, profile, depth)
     let target = unwrap try sink.reserveMemory(image.byteCount)
+    copyUncompressedRows(target, image, depth)
+    try sink.close()
+}
+
+private func writeCompressedUncompressed(buffer: *ConcatBuffer, image: const *Image, profile: u32,
+                                         options: const *UncompressedEncodeOptions) fail
+{
+    let depth = image.pixelFormat.bitDepth()
+    let channels = image.bytesPerPixel / (depth / 8)
+    var input: Array!{u8}
+    input.reserve(image.byteCount)
+    input.count = image.byteCount
+    copyUncompressedRows(input.storage(), image, depth)
+
+    var compressed: Array!{u8}
+    var method: u32
+    if options.compression == .Deflate
+    {
+        var encoder: Compress.Deflate
+        encoder.init(options.compressionLevel, flags: .Zero)
+        try encoder.compress(&compressed, input.toSlice())
+        method = boxType("defl")
+    }
+    else
+    {
+        var encoder: Compress.ZLib
+        compressed = #move try encoder.compress(input.toSlice(), options.compressionLevel)
+        method = boxType("zlib")
+    }
+
+    if compressed.count > U32.Max - 8
+    {
+        fail UnsupportedFormatError{"HEIF compressed item exceeds the compact box size limit"}
+    }
+    buffer.grow(compressed.count + 384)
+    var sink = ByteSink.createMemory(buffer)
+    try writeHeader(&sink, cast(u32, image.width), cast(u32, image.height), channels,
+                    cast(u32, compressed.count), UncompressedId, profile, depth, compression: method)
+    try sink.write(compressed.toSlice())
+    try sink.close()
+}
+
+private func copyUncompressedRows(target: [*] u8, image: const *Image, depth: u8)
+{
     let stride = cast(u64, image.rowStride)
     let source = image.pixels.storage()
     for y in cast(u64, image.height)
@@ -114,8 +178,6 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
             Memory.copy(destination, row, stride)
         }
     }
-
-    try sink.close()
 }
 
 func writeAvif(buffer: *ConcatBuffer, width, height: u32, level: u8, payload: const [..] u8) fail
@@ -128,7 +190,7 @@ func writeAvif(buffer: *ConcatBuffer, width, height: u32, level: u8, payload: co
 
 // Emits the single-item HEIF directory and locates its primary payload.
 private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32,
-                         profile = 0_u32, depth = 8_u8, av1Level = 0_u8) fail
+                         profile = 0_u32, depth = 8_u8, av1Level = 0_u8, compression = 0_u32) fail
 {
     let avif     = kind == Av1ItemId
     let fileType = try startBox(sink, FileTypeId)
@@ -147,7 +209,7 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
     let meta = try startBox(sink, MetadataId)
     try sink.writeBigEndian(0_u32)     // Full box version and flags.
     try writeItemDirectory(sink, kind)
-    try writeItemProperties(sink, width, height, channels, profile, depth, avif, av1Level)
+    try writeItemProperties(sink, width, height, channels, profile, depth, avif, av1Level, compression)
 
     let location = try startBox(sink, LocationId)
     try sink.writeBigEndian(0_u32)     // Version 0, absolute extents in this file.
@@ -198,7 +260,7 @@ private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
 }
 
 private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8,
-                                 avif: bool, av1Level: u8) fail
+                                 avif: bool, av1Level: u8, compression: u32) fail
 {
     let properties = try startBox(sink, PropertiesId)
     let list = try startBox(sink, PropertyIdsId)
@@ -234,13 +296,23 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
         try finishBox(sink, config)
     }
 
+    if compression
+    {
+        let genericCompression = try startBox(sink, ItemCompressionId)
+        try sink.writeBigEndian(0_u32) // Version and flags.
+        try sink.writeBigEndian(compression)
+        try sink.writeNative(0_u8) // The entire item is one compressed unit.
+        try finishBox(sink, genericCompression)
+    }
+
     try finishBox(sink, list)
 
     let associations = try startBox(sink, AssociationsId)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(1_u32)     // One item with properties.
     try sink.writeBigEndian(PrimaryImageItem)
-    try sink.writeNative(avif or depth == 16 ? 4_u8 : profile ? 3_u8 : 2_u8)
+    let propertiesCount = avif or depth == 16 ? 4_u8 : profile ? 3_u8 : 2_u8
+    try sink.writeNative(propertiesCount + cast(u8, compression != 0))
     try sink.writeNative(0x81_u8)      // Spatial extents are essential.
     try sink.writeNative(0x02_u8)      // Channel precision.
     if avif or profile or depth == 16
@@ -254,6 +326,11 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     else if depth == 16
     {
         try sink.writeNative(0x84_u8)  // Explicit component definition is essential.
+    }
+
+    if compression
+    {
+        try sink.writeNative(0x80_u8 | (propertiesCount + 1))
     }
 
     try finishBox(sink, associations)

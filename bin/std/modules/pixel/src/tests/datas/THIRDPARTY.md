@@ -24,3 +24,25 @@ Redistribution and use in source and binary forms, with or without modification,
 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### JPEG XL independent modular stills
+
+Libjxl 0.11.1 produced these files from procedural inputs. The three wide
+sample inputs use `(737*x*x + 9979*y + 11*x*y + 1717*c + 3921*c*c) &
+((1 << depth) - 1)` in top-down coordinate order. The C encoder receives
+packed `JXL_TYPE_UINT16` samples with `JXL_BIT_DEPTH_FROM_CODESTREAM`, the
+same declared color and alpha depths, the sRGB color encoding, and lossless
+mode. The RGB12 file uses effort 3 and the others use effort 1.
+
+The 521×13 palette input uses `t = ((x//3) ^ (9*y + x//37)) & 15` and
+`(17*t, (47*t + 18) & 255, (59*t + 3) & 255)`. Libjxl encodes packed
+`JXL_TYPE_UINT8` RGB with the sRGB color encoding and lossless effort 1.
+
+| Fixture | Layout and dimensions | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `libjxl-gray-alpha10.jxl` | GrayAlpha10 41×13 | 1728 | `f5d4f0093c891fe15cf95863aaf685389dadcf7bac9cc75a13fc5f7bcb8a0ac9` |
+| `libjxl-rgb12.jxl` | RGB12 19×7 | 632 | `7f7097679fedefd29fcdb33eaa718db701b5e544cf47522c9b677fae2d5b8a46` |
+| `libjxl-rgba16.jxl` | RGBA16 17×9 | 1362 | `7435765953d201b345ec79d278acd0576b1d9e714ae3e695bdae5e22a27c5420` |
+| `libjxl-tiled-palette.jxl` | RGB8 521×13 | 2524 | `cace6b7ff809ea3382209e647de7930bf5d3ec53aeca28bb8ad05a155db5248a` |
+
+These synthetic fixtures use the same license as this repository.

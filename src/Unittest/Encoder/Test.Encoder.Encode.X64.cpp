@@ -648,6 +648,23 @@ namespace
                     "62 F1 FE 48 7F 01 62 F1 FE 48 7F 49 01 62 F1 FE 48 "
                     "7F 51 02 62 F1 FE 48 7F 59 03",
                     b.emitVecClmulXorQuadRun(RCX, RDX, R8, false););
+        ENCODE_CASE("vec_weighted_byte_sums",
+                    "62 F1 7D 48 EF C0 62 F1 75 48 EF C9 4D 89 CB 4D 85 "
+                    "DB 0F 84 D1 00 00 00 41 BA 01 00 00 00 62 C2 7D 48 "
+                    "7A C2 62 C1 FE 48 6F 08 49 89 D2 62 F1 6D 48 EF D2 "
+                    "62 F1 65 48 EF DB 62 F1 5D 48 EF E4 62 F1 55 48 EF "
+                    "ED 49 83 FB 02 0F 82 7B 00 00 00 62 C1 FE 48 6F 12 "
+                    "62 C1 FE 48 6F 5A 01 62 F1 5D 48 FE E0 62 F1 55 48 "
+                    "FE EA 62 B2 6D 40 50 C0 62 B2 65 40 50 D0 62 B2 6D "
+                    "40 50 C9 62 B2 65 40 50 D9 49 81 C2 80 00 00 00 49 "
+                    "83 EB 02 49 83 FB 02 0F 83 BA FF FF FF 62 F1 5D 48 "
+                    "FE E5 62 F1 5D 48 72 F4 07 62 F1 55 48 72 F0 06 62 "
+                    "F1 7D 48 FE C2 62 F1 75 48 FE CB 62 F1 75 48 FE CC "
+                    "62 F1 75 48 FE CD 4D 85 DB 0F 84 1F 00 00 00 62 C1 "
+                    "FE 48 6F 12 62 F1 5D 48 72 F0 06 62 F1 75 48 FE CC "
+                    "62 B2 6D 40 50 C9 62 B2 6D 40 50 C0 62 F1 FE 48 7F "
+                    "01 62 F1 FE 48 7F 49 01",
+                    b.emitVecWeightedByteSums(RCX, RDX, R8, R9););
         ENCODE_CASE("xgetbv", "0F 01 D0", b.emitXGetBv(););
         ENCODE_CASE("vec_aesenc_vex", "C4 E2 69 DC CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecAesEncryptRound, MicroOpBits::B128););
         ENCODE_CASE("vec_aesenclast_vex", "C4 E2 69 DD CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecAesEncryptLastRound, MicroOpBits::B128););

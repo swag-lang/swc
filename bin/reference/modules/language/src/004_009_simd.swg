@@ -341,6 +341,28 @@ this overload with '.CarrylessMultiply512'.
 }
 
 /**
+'Swag.vecWeightedByteSums' reads 64-byte groups and writes the byte sums and
+weighted prefixes for sixteen four-byte lanes. Each group advances the weighted
+prefix by 64 times the previous lane's byte sum. Both output rows wrap modulo
+2^32. Guard it with '.WideByteDot'.
+*/
+#test
+{
+    if Swag.hasCpuFeature(.WideByteDot)
+    {
+        var result: [2, 16] u32
+        var input: [128] u8
+        var weights: [64] s8
+        input[0]   = 3
+        input[64]  = 5
+        weights[0] = 2
+        Swag.vecWeightedByteSums(&result, input.buffer, &weights, 2)
+        Swag.require(result[0, 0] == 8)
+        Swag.require(result[1, 0] == 208)
+    }
+}
+
+/**
 'Swag.vecRotateRight' rotates every lane by the same constant count, reduced
 modulo 32 or 64 for the lane type. It supports both 16-byte and 32-byte
 unsigned vectors. Guard the call with '.PackedRotate'. 'Swag.ror' also accepts

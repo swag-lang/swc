@@ -117,47 +117,77 @@ func paletteCache(above, left: const *Palette)->PaletteCache
     return result
 }
 
-func paletteContext(indexes: const [*] u8, stride, x, y, count: u32, order: [*] u8)->u32
+struct PaletteOrder
 {
-    let offset = y * stride + x
-    var scores: [8] u8
+    indexes: [8] u8
+    context: u8
+}
+
+// Index 8 represents a missing edge neighbour. Unused colours follow the
+// active palette when tied, so every smaller palette uses a prefix of each order.
+private func buildPaletteOrders()->[9][9][9] PaletteOrder
+{
+    var table: [9][9][9] PaletteOrder
+    for left in 9
+    {
+        for above in 9
+        {
+            for corner in 9
+            {
+                table[left][above][corner] = rankPaletteNeighbors(left, above, corner)
+            }
+        }
+    }
+    return table
+}
+
+private const PaletteOrders: [9][9][9] PaletteOrder = #run buildPaletteOrders()
+
+private func rankPaletteNeighbors(left, above, corner: u64)->PaletteOrder
+{
+    var scores: [9] u8
+    scores[left] += 2
+    scores[above] += 2
+    scores[corner] += 1
+    var result: PaletteOrder
     for index in 8
     {
-        order[index] = cast(u8, index)
-    }
-    if x
-    {
-        scores[indexes[offset - 1]] += 2
-    }
-    if y
-    {
-        scores[indexes[offset - stride]] += 2
-        if x
-        {
-            scores[indexes[offset - stride - 1]] += 1
-        }
+        result.indexes[index] = cast(u8, index)
     }
 
     // The highest three scores come first, with ties left in input order.
-    for rank in Math.min(count, 3)
+    for rank in 3
     {
         var best = rank
-        for next in rank + 1 until count where scores[next] > scores[best]
+        for next in rank + 1 until 8 where scores[next] > scores[best]
         {
             best = next
         }
         let score = scores[best]
-        let color = order[best]
+        let color = result.indexes[best]
         for var next = best; next > rank; next -= 1
         {
-            scores[next] = scores[next - 1]
-            order[next]  = order[next - 1]
+            scores[next]         = scores[next - 1]
+            result.indexes[next] = result.indexes[next - 1]
         }
-        scores[rank] = score
-        order[rank]  = color
+        scores[rank]         = score
+        result.indexes[rank] = color
     }
     let hash = scores[0] + 2 * scores[1] + 2 * scores[2]
-    return cast(u32, PaletteContexts[hash])
+    if PaletteContexts[hash] >= 0
+    {
+        result.context = cast(u8, PaletteContexts[hash])
+    }
+    return result
+}
+
+func paletteOrder(indexes: const [*] u8, stride, x, y: u32)->const *PaletteOrder
+{
+    let offset = y * stride + x
+    let left   = x ? indexes[offset - 1] : 8
+    let above  = y ? indexes[offset - stride] : 8
+    let corner = x and y ? indexes[offset - stride - 1] : 8
+    return &PaletteOrders[left][above][corner]
 }
 
 impl SymbolWriter
@@ -240,12 +270,11 @@ impl SymbolWriter
             for var x = first; x >= last; x -= 1
             {
                 let offset  = (d - x) * 8 + x
-                var order: [8] u8
-                let context = paletteContext(indexes, 8, cast(u32, x), cast(u32, d - x), count, order)
-                let row     = PaletteColorCdf[count - 2][context]
+                let order   = paletteOrder(indexes, 8, cast(u32, x), cast(u32, d - x))
+                let row     = PaletteColorCdf[count - 2][order.context]
                 let sample  = indexes[offset]
                 var symbol: u32
-                while order[symbol] != sample
+                while order.indexes[symbol] != sample
                 {
                     symbol += 1
                 }

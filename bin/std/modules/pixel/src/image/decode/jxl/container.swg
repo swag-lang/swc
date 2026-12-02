@@ -1,0 +1,110 @@
+//! Format: JPEG XL file containers (ISO/IEC 18181-2).
+//! Role: Locates a complete codestream or joins its numbered partial boxes.
+
+#global namespace Jxl
+#global private
+
+using Core, Core.Errors
+
+const SignatureBox: [12] u8 = [0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10]
+const CompleteBox = 0x6A786C63_u32   // jxlc
+const PartialBox  = 0x6A786C70_u32   // jxlp
+const ExifBox     = 0x45786966_u32
+
+struct CodestreamView
+{
+    bytes: const [..] u8 = ""
+    exif:  const [..] u8 = ""
+}
+
+#[Swag.Inline]
+func boxWord(data: const [*] u8)->u32 => Math.bigEndianToNative(cast(const [*] u32, data)[0])
+
+func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fail
+{
+    if data.count >= 2 and data[0] == 255 and data[1] == 10
+    {
+        return {bytes: data}
+    }
+    if data.count < SignatureBox.count or not Slice.equals(data[until SignatureBox.count], SignatureBox)
+    {
+        fail InvalidFormatError{"JPEG XL file signature is invalid"}
+    }
+
+    var result: CodestreamView
+    var offset = cast(u64, SignatureBox.count)
+    var nextPart: u32
+    var finished: bool
+    while offset < data.count
+    {
+        let remain = data.count - offset
+        if remain < 8
+        {
+            fail InvalidFormatError{"JPEG XL box header is truncated"}
+        }
+        let first = data.buffer + offset
+        var headerSize = 8_u64
+        var size = cast(u64, boxWord(first))
+        let kind = boxWord(first + 4)
+        if not size
+        {
+            size = remain
+        }
+        else if size == 1
+        {
+            if remain < 16
+            {
+                fail InvalidFormatError{"JPEG XL extended box size is truncated"}
+            }
+            size = (cast(u64, boxWord(first + 8)) << 32) | boxWord(first + 12)
+            headerSize = 16
+        }
+        if size < headerSize or size > remain
+        {
+            fail InvalidFormatError{"JPEG XL box exceeds its file"}
+        }
+        let body = data[offset + headerSize until offset + size]
+        switch kind
+        {
+        case CompleteBox:
+            if finished or nextPart or not body.count
+            {
+                fail InvalidFormatError{"JPEG XL complete codestream is empty or duplicated"}
+            }
+            result.bytes = body
+            finished = true
+        case PartialBox:
+            if finished or body.count < 4
+            {
+                fail InvalidFormatError{"JPEG XL partial codestream is invalid or duplicated"}
+            }
+            let index = boxWord(body.buffer)
+            if (index & 0x7FFF_FFFF) != nextPart
+            {
+                fail InvalidFormatError{"JPEG XL partial codestream boxes are out of sequence"}
+            }
+            joined.add(body[4 to])
+            nextPart += 1
+            if index & 0x8000_0000
+            {
+                result.bytes = joined.toSlice()
+                finished = true
+            }
+        case ExifBox:
+            if body.count >= 4
+            {
+                let tiff = cast(u64, boxWord(body.buffer)) + 4
+                if tiff < body.count
+                {
+                    result.exif = body[tiff to]
+                }
+            }
+        }
+        offset += size
+    }
+    if not finished or not result.bytes.count
+    {
+        fail InvalidFormatError{"JPEG XL container has no complete codestream"}
+    }
+    return result
+}

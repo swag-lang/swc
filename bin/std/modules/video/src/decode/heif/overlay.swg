@@ -116,7 +116,7 @@ impl Container
         {
             let sourceId = item.sources[index]
             var source = try .decodeItem(sourceId, layerOptions, path)
-            if source.pixelFormat.bitDepth() != 8
+            if source.pixelFormat != .RGB8 and source.pixelFormat != .RGBA8
             {
                 source.convertTo(source.pixelFormat.hasAlpha() ? PixelFormat.RGBA8 : PixelFormat.RGB8)
             }

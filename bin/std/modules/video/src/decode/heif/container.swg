@@ -24,6 +24,7 @@ const AssociationsId = boxType("ipma")
 const ExtentsId     = boxType("ispe")
 const ConfigId      = boxType("hvcC")
 const JpegConfigId  = boxType("jpgC")
+const Jpeg2000ConfigId = boxType("j2kH")
 const UncompressedConfigId = boxType("uncC")
 const ComponentDefinitionId = boxType("cmpd")
 const ItemCompressionId = boxType("cmpC")
@@ -48,6 +49,7 @@ const AuxTypeId     = boxType("auxC")
 const Hvc1Id        = boxType("hvc1")
 const Hev1Id        = boxType("hev1")
 const JpegId        = boxType("jpeg")
+const Jpeg2000Id    = boxType("j2k1")
 const UncompressedId = boxType("unci")
 
 const MaxItems      = 4096_u32
@@ -94,7 +96,7 @@ struct Container
     descriptions: Array!{ItemReference}
 }
 
-private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or kind == boxType("heic") or kind == boxType("heix") or kind == boxType("hevc") or kind == boxType("hevx") or kind == boxType("unif")
+private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or kind == boxType("heic") or kind == boxType("heix") or kind == boxType("hevc") or kind == boxType("hevx") or kind == boxType("unif") or kind == boxType("j2ki")
 
 func openContainer(bytes: const [..] u8)->Container fail
 {

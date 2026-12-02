@@ -655,20 +655,21 @@ private func(Swapped: bool) encodeUnicode(dest: [..] u8, src: const [..] rune)->
 
 // Returns a new [[Core.String]] holding the UTF-8 encoding of the runes of `src`.
 func fromUnicode(src: const [..] rune)->String
-    => unicodeString!{false}(src)
+{
+    var result: #returntype
+    appendUnicode!{false}(&result, src)
+    return result
+}
 
-internal func fromSwappedUtf32(src: const [..] rune)->String
-    => unicodeString!{true}(src)
-
-private func(Swapped: bool) unicodeString(src: const [..] rune)->String
+internal func(Swapped: bool) appendUnicode(result: *String, src: const [..] rune)
 {
     // Four bytes per rune in the worst case, and one more for the terminator.
-    var result: #returntype
-    result.reserve(4 * src.count + 1)
-    let buffer = unwrap result.buffer
-    result.length         = encodeUnicode!{Swapped}(Swag.makeSlice(buffer, 4 * src.count), src)
-    buffer[result.length] = 0
-    return result
+    let capacity = 4 * src.count
+    result.grow(result.length + capacity + 1)
+    let target = result.storage() + result.length
+    let count  = encodeUnicode!{Swapped}(Swag.makeSlice(target, capacity), src)
+    result.length += count
+    target[count] = 0
 }
 
 // Converts the UTF-16 units of `src` to UTF-8 in `dest` and returns the number of bytes written.
@@ -900,20 +901,20 @@ private func(Swapped: bool) encodeUtf16(dest: [..] u8, src: const [..] u16)->u64
 
 // Returns a new [[Core.String]] holding the UTF-8 conversion of the UTF-16 units of `src`.
 func fromUtf16(src: const [..] u16)->String
-    => utf16String!{false}(src)
-
-internal func fromSwappedUtf16(src: const [..] u16)->String
-    => utf16String!{true}(src)
-
-private func(Swapped: bool) utf16String(src: const [..] u16)->String
 {
     var result: #returntype
-    result.reserve(4 * src.count)
-    result.length = encodeUtf16!{Swapped}(Swag.makeSlice(result.buffer, result.capacity), src)
-    Swag.assert(result.length + 1 < result.capacity)
-    let buffer = result.storage()
-    buffer[result.length] = 0
+    appendUtf16!{false}(&result, src)
     return result
+}
+
+internal func(Swapped: bool) appendUtf16(result: *String, src: const [..] u16)
+{
+    let capacity = 4 * src.count
+    result.grow(result.length + capacity + 1)
+    let target = result.storage() + result.length
+    let count  = encodeUtf16!{Swapped}(Swag.makeSlice(target, capacity), src)
+    result.length += count
+    target[count] = 0
 }
 
 // Returns whether `c` is a Unicode scalar value, which UTF-8 can encode.

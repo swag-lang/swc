@@ -439,7 +439,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Intent: `Document` can add and remove whole `Page` values, but a page loaded from a reader has
   been decoded into items and can only be written back through the writer — which re-encodes its
-  text with a standard face, rasterizes nothing it cannot express, and loses everything in std.gui.pdf.021.
+  some text with a standard face and rewrites supported items through std.gui.pdf.021.
   Merging two documents and splitting one are the two most common things anyone does to a PDF, and
   neither can be done here without degrading the pages. There is also no insert-at-index and no
   reorder.
@@ -451,19 +451,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   produces pages byte-identical in content to their sources.
 - Related: std.gui.pdf.019, std.gui.pdf.024
 
-### std.gui.pdf.021 — A decoded page loses its fill rule, its clips, and its intra-run positions
+### std.gui.pdf.021 — Preserve fill rules, clipping, and text placements when saving
 
-- Intent: the round trip is lossier than it looks. `appendPath` emits `f`, `B` and `S` and never
-  their star forms, so a path decoded with the even-odd rule is written back with the winding rule
-  and a ring drawn as two contours fills solid. An item's clip is decoded and then never written,
-  so trimmed content reappears. And a text item is written as one `Tj` with the standard face's own
-  metrics even though `textAdvances` holds the exact advance the document gave every code, so
-  letters inside a run drift wherever the substitute's metrics differ.
-- Next: preserve fill rules, clips, and per-code text advances through writing and compare the
-  round-trip rendering.
-- Done when: the even-odd rule survives a decode-encode cycle, a clipped item is written back
-  inside `q W n … Q`, a text run is written as a `TJ` array carrying the retained per-code
-  advances, and a round-trip test compares rendered pages rather than only re-reading the model.
+- Implemented: the writer emits even-odd fill operators and retains eligible embedded font codes
+  and per-code `TJ` positions. Adjacent runs can share `BT`, `ET`, and `Tf`, with a `Tm` for each
+  placement. `sample3.pdf` saves in 16.17 instead of 17.30 ms and uses 891 text blocks instead
+  of 14,979. The comparison preserves 89 PDFium page rasters and 418,044 character positions.
+- The writer encloses item clips in `q` and `Q`, with `W` or `W*` for the clipping rule. Adjacent
+  items can share a clip. The repeated clip control saves in 1.07 instead of 2.35 ms. The
+  public map at one pixel per point has 307 pixels that differ from its PDFium source raster,
+  down from 46,640. The cumulative RGB error falls from 7,571,012 to 445 levels.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images
@@ -624,6 +621,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   all 256 channel values and nine PDFs byte-identical. Adjacent text runs reuse
   the nonstroking color. In its paired series, `sample3.pdf` saves in 16.43
   instead of 17.58 ms. Nine PDFium rasters, text and character positions match.
+- Eligible one-bit Flate stencils keep their encoded samples, decode ranges, and
+  predictor settings. Each placement restores its own fill color. The public
+  700-placement page saves in about 1.5 instead of 47.25 ms of CPU time. Six
+  distinct codestreams and shared resource names reduce the output from 464,995
+  to 20,199 bytes. The source and rewritten PDFium rasters match at three scales.
+  The alpha and graphics-mask fallbacks retain their generated PDFs byte for byte.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -1025,6 +1028,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   instead of 40.70 ms on the inline-image page and 62.61 instead of 92.29 ms
   on the stencil page. Twelve paired bitmaps match. The raster test also covers
   five source formats, fractional transforms, clipping and translucent texels.
+- Fractional texture edges batch four coverage and bilinear samples in SIMD.
+  At 2400 px, render takes 25.16 instead of 31.48 ms on the inline-image page
+  and 56.25 instead of 63.37 ms on the stencil page. PDFium takes 52.46 ms on
+  that stencil page. Eleven paired bitmaps match, including clipped textures
+  with fractional coverage, source alpha and opacity.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

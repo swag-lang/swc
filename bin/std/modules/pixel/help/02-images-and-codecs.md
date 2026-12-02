@@ -112,6 +112,14 @@ initial preview.
 use the 9/7 transform with a quality setting from 1 to 100. A lossy `.jp2`
 can keep its straight alpha component exact with the 5/3 transform. Both modes
 expose square tile size and maximum decomposition levels.
+JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
+samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
+files with complete or numbered partial codestreams. The supported color
+signaling covers D65 grayscale and sRGB primaries, including an explicit gamma.
+Container EXIF and transfer gamma are available in image metadata.
+The writer produces lossless modular Gray, GrayAlpha, RGB, or RGBA with
+8- or 16-bit samples. VarDCT, floating-point, compressed ICC, and animation
+require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.

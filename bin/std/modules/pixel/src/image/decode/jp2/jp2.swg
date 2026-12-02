@@ -639,6 +639,18 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
     return #move image
 }
 
+// Decodes an embedded JPEG 2000 Part 1 codestream without copying its packet data.
+// `properties` contains JP2 channel and color property boxes supplied by the container.
+// `width` and `height` must match the codestream. Use `sycc` when the container declares
+// full-range YCbCr with the JPEG 2000 sYCC color matrix instead of a `colr` property.
+public func decodeCodestream(bytes, properties: const [..] u8, width, height: u32,
+                             options: DecodeOptions = {}, sycc = false)->Image fail
+{
+    let embedded = EmbeddedHeader{width, height, properties, sycc}
+    let stream = try readStream(bytes, options, embedded: &embedded)
+    return try decodeAtResolution(&stream, options, 0)
+}
+
 // Decodes the four ink components of a JPEG 2000 image without converting colors.
 //
 // Accepts enumerated CMYK in a JP2 container or a raw codestream whose color space the

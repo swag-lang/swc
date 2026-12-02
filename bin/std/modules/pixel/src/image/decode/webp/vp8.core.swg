@@ -159,24 +159,32 @@ impl Vp8Partition
     }
 }
 
+// Restore the normalized interval and its matching bit reservoir.
+#[Swag.Mixin]
+func vp8NormalizeRange(width: u32)
+{
+    let #uniq6 = width
+    let #uniq7 = Math.leadingZeros(#uniq6) - 24
+    bits     <<= #uniq7
+    rangeM1  = (#uniq6 << #uniq7) - 1
+    bitCount -= cast(s32, #uniq7)
+}
+
 // Update the caller's rangeM1, bits and bitCount after a successful refill.
 #[Swag.Mixin]
 func vp8AdvanceBit(probability: u8)->bool
 {
-    let #uniq0 = ((rangeM1 * probability) >> 8) + 1
-    let #uniq1 = cast(u32, bits >> 56) >= #uniq0
-    var #uniq2 = #uniq0
-    if #uniq1
+    // The split is the last code in the lower interval.
+    let #uniq0 = (rangeM1 * probability) >> 8
+    if cast(u32, bits >> 56) > #uniq0
     {
-        #uniq2 = rangeM1 - #uniq0 + 1
-        bits   -= cast(u64, #uniq0) << 56
+        bits -= cast(u64, (#uniq0 + 1)) << 56
+        Webp.vp8NormalizeRange(rangeM1 - #uniq0)
+        return true
     }
 
-    let #uniq3 = Math.leadingZeros(#uniq2) - 24
-    bits     <<= #uniq3
-    rangeM1  = (#uniq2 << #uniq3) - 1
-    bitCount -= cast(s32, #uniq3)
-    return #uniq1
+    Webp.vp8NormalizeRange(#uniq0 + 1)
+    return false
 }
 
 // A coefficient sign follows a magnitude token. Either half normalizes by one bit.

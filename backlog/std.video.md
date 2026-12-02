@@ -660,6 +660,13 @@ ms with a maximum per-sample difference of one level.
   The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
   3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
   pictures retain their Swag MP4 bytes and three plane hashes.
+- Evidence: a follow-up lossless comparison with Release compiler `e5e32c3bae` uses
+  seven paired runs on one worker, four slices, and identical NV12 inputs. Swag
+  and x264 veryfast preserve every 4:2:0 sample. On twelve 1080p camera pictures,
+  Swag encodes in 23.63 ms CPU per picture and x264 in 71.52 ms, with 37.22 and
+  4.72 MB of packets. On eight pictures from the same camera clip upscaled to
+  4K, times are 115.42 and 239.61 ms and packet sizes total 97.43 and 8.11 MB.
+  The lossless speed advantage leaves a substantial lossless compression gap.
 - Evidence: on twelve 1080p camera pictures at a matched 44.92 dB luma PSNR,
   Swag encodes in 43.63 ms CPU per picture, x264 veryfast Baseline in 27.29 ms,
   and x264 veryfast High in 51.88 ms. The corresponding bitrates are 7.79, 7.03,

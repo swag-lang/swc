@@ -588,7 +588,8 @@ private func appendPathGeometry(result: *String, page: const *Page, outline: con
 private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
 {
     appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform())
-    if item.hasFill
+    let fill = item.hasFill and not item.hasAxialShading
+    if fill
     {
         appendColor(result, item.fillColor, false)
     }
@@ -613,11 +614,11 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
         }
     }
 
-    if item.hasFill and item.hasStroke
+    if fill and item.hasStroke
     {
         result[] += item.evenOddFill ? "B*\n" : "B\n"
     }
-    else if item.hasFill
+    else if fill
     {
         result[] += item.evenOddFill ? "f*\n" : "f\n"
     }
@@ -823,6 +824,71 @@ private func pdfBlendName(blend: u32)->string
     return "Normal"
 }
 
+private func appendShadingNumbers(result: *ConcatBuffer, values: const [..] f64)
+{
+    for value, index in values
+    {
+        if index
+        {
+            result.addBytes(" ")
+        }
+
+        // The PDF parser handles whole numbers outside the signed range as real tokens.
+        let precision = Math.abs(value) >= 9223372036854775808.0 ? 1_s32 : -1
+        StrConv.Dtoa.appendInvariant(result, value, 'f'_u8, precision, false)
+    }
+}
+
+private func appendAxialMark(result: *String, page: const *Page, item: const *Item) fail
+{
+    if item.hasMask
+    {
+        fail UnsupportedFormatError{"PDF writing needs support for axial shading under a soft mask"}
+    }
+
+    let shading = &page.axialShadings[item.paintResourceIndex]
+    let changed = not item.transform.isIdentity() or shading.pageSize != Point{page.width, page.height}
+    var ctm = shading.ctm
+    if changed
+    {
+        // Item edits are in the page's top-left coordinates. Compose them between the two
+        // changes of vertical direction, using the retained height for the original placement.
+        ctm = {ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, shading.pageSize.y - ctm.ty}
+        ctm.multiply(item.transform)
+        ctm = {ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, page.height - ctm.ty}
+    }
+
+    let matrix: [6] f64 = [cast(f64, ctm.m11), cast(f64, ctm.m12), cast(f64, ctm.m21), cast(f64, ctm.m22),
+                           cast(f64, ctm.tx), cast(f64, ctm.ty)]
+    for value in matrix where not Math.isFinite(value)
+    {
+        fail UnsupportedFormatError{"PDF shading transform is not finite"}
+    }
+
+    if matrix[0] * matrix[3] == matrix[1] * matrix[2]
+    {
+        return
+    }
+
+    result[] += "q\n"
+    if changed
+    {
+        // Moving the mark also moves the support already cut from the original page.
+        appendPathGeometry(result, page, &item.path, item.transform)
+        result[] += "W n\n"
+    }
+
+    if not ctm.isIdentity()
+    {
+        var numbers: ConcatBuffer
+        appendShadingNumbers(&numbers, matrix)
+        result[] += numbers.toString()
+        result[] += " cm\n"
+    }
+
+    result.appendFormat("/Sh% sh\nQ\n", item.paintResourceIndex)
+}
+
 private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse}, paints: *PaintStates)->String fail
 {
     var result: #returntype
@@ -932,6 +998,15 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             }
 
         case .Path:
+            if item.hasAxialShading
+            {
+                try appendAxialMark(&result, page, item)
+                if not item.hasStroke
+                {
+                    break
+                }
+            }
+
             appendPath(&result, page, item, previousStroke)
             if item.hasStroke
             {
@@ -2552,6 +2627,65 @@ private impl Writer
         .append(" >>")
     }
 
+    mtd appendAxialShadings(page: const *Page)
+    {
+        var began: bool
+        var definition: ConcatBuffer
+        for &item in page.items where item.hasAxialShading
+        {
+            if not began
+            {
+                .append(" /Shading <<")
+                began = true
+            }
+
+            let shading = &page.axialShadings[item.paintResourceIndex]
+            let source = &shading.source
+            .append(" /Sh")
+            .appendUnsigned(item.paintResourceIndex)
+            definition.clear()
+            definition.addBytes(" << /ShadingType 2 /ColorSpace ")
+            definition.addBytes(source.channels == 1 ? "/DeviceGray /Coords [" : "/DeviceRGB /Coords [")
+            appendShadingNumbers(&definition, shading.coords)
+            definition.addBytes("] /Domain [")
+            appendShadingNumbers(&definition, shading.domain)
+            definition.addBytes("] /Extend [")
+            definition.addBytes(shading.extend[0] ? "true " : "false ")
+            definition.addBytes(shading.extend[1] ? "true]" : "false]")
+            if shading.hasBBox
+            {
+                definition.addBytes(" /BBox [")
+                appendShadingNumbers(&definition, shading.bbox)
+                definition.addBytes("]")
+            }
+
+            if shading.antialias
+            {
+                definition.addBytes(" /AntiAlias true")
+            }
+
+            definition.addBytes(" /Function << /FunctionType 2 /N 1 /Domain [")
+            appendShadingNumbers(&definition, source.domain)
+            definition.addBytes("] /C0 [")
+            appendShadingNumbers(&definition, source.start[until source.channels])
+            definition.addBytes("] /C1 [")
+            appendShadingNumbers(&definition, source.last[until source.channels])
+            if source.hasRange
+            {
+                definition.addBytes("] /Range [")
+                appendShadingNumbers(&definition, source.range[until source.channels * 2])
+            }
+
+            definition.addBytes("] >> >>")
+            .append(definition.toString())
+        }
+
+        if began
+        {
+            .append(" >>")
+        }
+    }
+
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
@@ -2616,6 +2750,11 @@ private impl Writer
         if paints.values.count
         {
             .appendPaintStates(paints.values.toSlice())
+        }
+
+        if page.axialShadings.count
+        {
+            .appendAxialShadings(page)
         }
 
         .append(" >> /Contents ")

@@ -1,0 +1,413 @@
+#global namespace Pdf
+
+using Core, Core.Math, Pixel
+
+private func shadingNumbers(parser: *PdfParser, node: u32, values: [..] f64)->bool
+{
+    if node == InvalidNode or parser.nodes[node].kind != .Array or parser.nodes[node].values.count != values.count
+    {
+        return false
+    }
+
+    for index in values.count
+    {
+        let element = parser.resolve(parser.nodes[node].values[index])
+        if element == InvalidNode or (parser.nodes[element].kind != .Integer and parser.nodes[element].kind != .Real)
+        {
+            return false
+        }
+
+        let number = parser.nodes[element].real
+        if not Math.isFinite(number)
+        {
+            return false
+        }
+
+        values[index] = number
+    }
+
+    return true
+}
+
+internal struct LinearShadingFunction
+{
+    domain:  [2] f64
+    start:   [3] f64
+    slope:   [3] f64
+    minimum: [3] f64
+    maximum: [3] f64
+    last:     [3] f64
+    range:    [6] f64
+    hasRange: bool
+    channels: u64
+}
+
+private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: u64)->LinearShadingFunction
+{
+    if parser.integer(parser.dict(node, "FunctionType"), -1) != 2 or parser.number(parser.dict(node, "N"), 0.0) != 1.0
+    {
+        return {}
+    }
+
+    var result: #returntype
+    if not shadingNumbers(parser, parser.dict(node, "Domain"), result.domain) or result.domain[0] > result.domain[1]
+    {
+        return {}
+    }
+
+    let c0 = parser.dictRaw(node, "C0")
+    let c1 = parser.dictRaw(node, "C1")
+    let range = parser.dictRaw(node, "Range")
+    if channels != 1 and (c0 == InvalidNode or c1 == InvalidNode)
+    {
+        return {}
+    }
+
+    var last: [3] f64 = [1.0, 1.0, 1.0]
+    if (c0 != InvalidNode and not shadingNumbers(parser, parser.resolve(c0), result.start[until channels])) or
+       (c1 != InvalidNode and not shadingNumbers(parser, parser.resolve(c1), last[until channels]))
+    {
+        return {}
+    }
+
+    var ranges: [6] f64 = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0]
+    if range != InvalidNode and not shadingNumbers(parser, parser.resolve(range), ranges[until channels * 2])
+    {
+        return {}
+    }
+
+    for channel in channels
+    {
+        let low  = ranges[channel * 2]
+        let high = ranges[channel * 2 + 1]
+        let slope = last[channel] - result.start[channel]
+        if low > high or not Math.isFinite(slope) or
+           not Math.isFinite(result.start[channel] + result.domain[0] * slope) or
+           not Math.isFinite(result.start[channel] + result.domain[1] * slope)
+        {
+            return {}
+        }
+
+        result.minimum[channel] = Math.saturate(low)
+        result.maximum[channel] = Math.saturate(high)
+        result.slope[channel]   = slope
+    }
+
+    result.last     = last
+    result.range    = ranges
+    result.hasRange = range != InvalidNode
+    result.channels = channels
+    return result
+}
+
+private func linearShadingColor(source: const *LinearShadingFunction, value: f64)->Color
+{
+    let input = Math.clamp(value, source.domain[0], source.domain[1])
+    var result: [3] f64
+    for channel in source.channels
+    {
+        result[channel] = Math.clamp(source.start[channel] + input * source.slope[channel], source.minimum[channel], source.maximum[channel])
+    }
+
+    return source.channels == 1 ? grayColor(result[0]) : rgbColor(result[0], result[1], result[2])
+}
+
+// A linear PDF function can acquire extra stops when its input or output reaches a clamp.
+private func addLinearShadingStops(brush: *Brush, source: const *LinearShadingFunction, first, last: f64)
+{
+    brush.addGradientStop(0, linearShadingColor(source, first))
+    if first != last
+    {
+        var changes: [8] f64
+        changes[0] = source.domain[0]
+        changes[1] = source.domain[1]
+        var count = 2_u64
+        for channel in source.channels where source.slope[channel] != 0
+        {
+            for boundary in [source.minimum[channel], source.maximum[channel]]
+            {
+                let change = (boundary - source.start[channel]) / source.slope[channel]
+                if change > source.domain[0] and change < source.domain[1]
+                {
+                    changes[count] = change
+                    count += 1
+                }
+            }
+        }
+
+        for value in changes[until count] where value > first and value < last
+        {
+            brush.addGradientStop(cast(f32, (value - first) / (last - first)), linearShadingColor(source, value))
+        }
+    }
+
+    brush.addGradientStop(1, linearShadingColor(source, last))
+}
+
+private struct ShadingPoint
+{
+    x, y: f64
+}
+
+private struct ShadingPolygon
+{
+    // The convex page rectangle can gain at most one vertex for each of the six cuts.
+    points: [10] ShadingPoint
+    count:  u64
+}
+
+private impl ShadingPolygon
+{
+    mtd add(point: ShadingPoint)->bool
+    {
+        if .count == 10
+        {
+            return false
+        }
+
+        .points[.count] = point
+        .count += 1
+        return true
+    }
+}
+
+// Intersects the current convex polygon with one closed half-plane in page coordinates.
+private func clipShadingPolygon(polygon: *ShadingPolygon, nx, ny, offset: f64)
+{
+    if not polygon.count
+    {
+        return
+    }
+
+    var clipped: ShadingPolygon
+    var previous = polygon.points[polygon.count - 1]
+    var before = nx * previous.x + ny * previous.y + offset
+    for point in polygon.points[until polygon.count]
+    {
+        let after = nx * point.x + ny * point.y + offset
+        if (before < 0 and after > 0) or (before > 0 and after < 0)
+        {
+            let t = before / (before - after)
+            let intersection = ShadingPoint{previous.x + (point.x - previous.x) * t,
+                                            previous.y + (point.y - previous.y) * t}
+            if not clipped.add(intersection)
+            {
+                polygon.count = 0
+                return
+            }
+        }
+
+        if after >= 0 and not clipped.add(point)
+        {
+            polygon.count = 0
+            return
+        }
+
+        previous = point
+        before   = after
+    }
+
+    polygon[] = clipped
+}
+
+// The brush owns display stops. The PDF values preserve the same continuous function on save.
+internal struct AxialShading
+{
+    brush:    Brush
+    ctm:      Transform2
+    pageSize: Point
+    coords:   [4] f64
+    bbox:     [4] f64
+    domain:   [2] f64
+    extend:   [2] bool
+    hasBBox:  bool
+    antialias: bool
+    source:   LinearShadingFunction
+}
+
+internal struct AxialShadingMark
+{
+    shading: AxialShading
+    path:    LinePathList
+}
+
+internal func readAxialShading(parser: *PdfParser, resources: u32, name: string, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
+{
+    if clip.isEmpty() or not name.count
+    {
+        return {}
+    }
+
+    let shading = parser.dict(parser.dict(resources, "Shading"), name)
+    if parser.integer(parser.dict(shading, "ShadingType"), -1) != 2
+    {
+        return {}
+    }
+
+    let space = parser.name(parser.dict(shading, "ColorSpace"))
+    let spaces = parser.dict(resources, "ColorSpace")
+    var channels: u64
+    if space == "DeviceGray" and parser.dictRaw(spaces, "DefaultGray") == InvalidNode
+    {
+        channels = 1
+    }
+    else if space == "DeviceRGB" and parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
+    {
+        channels = 3
+    }
+    else
+    {
+        return {}
+    }
+
+    var coords: [4] f64
+    if not shadingNumbers(parser, parser.dict(shading, "Coords"), coords)
+    {
+        return {}
+    }
+
+    var domain: [2] f64 = [0.0, 1.0]
+    let domainId = parser.dictRaw(shading, "Domain")
+    if (domainId != InvalidNode and not shadingNumbers(parser, parser.resolve(domainId), domain)) or
+       domain[0] > domain[1] or not Math.isFinite(domain[1] - domain[0])
+    {
+        return {}
+    }
+
+    var extend: [2] bool
+    let extendId = parser.dictRaw(shading, "Extend")
+    if extendId != InvalidNode
+    {
+        let id = parser.resolve(extendId)
+        if id == InvalidNode or parser.nodes[id].kind != .Array or parser.nodes[id].values.count != 2
+        {
+            return {}
+        }
+
+        for index in 2
+        {
+            let value = parser.resolve(parser.nodes[id].values[index])
+            if value == InvalidNode or parser.nodes[value].kind != .Boolean
+            {
+                return {}
+            }
+
+            extend[index] = parser.boolean(value)
+        }
+    }
+
+    let source = readLinearShadingFunction(parser, parser.dict(shading, "Function"), channels)
+    if not source.channels
+    {
+        return {}
+    }
+
+    let transform = Transform2{ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, pageSize.y - ctm.ty}
+    let m11 = cast(f64, transform.m11)
+    let m12 = cast(f64, transform.m12)
+    let m21 = cast(f64, transform.m21)
+    let m22 = cast(f64, transform.m22)
+    let tx  = cast(f64, transform.tx)
+    let ty  = cast(f64, transform.ty)
+    let determinant = m11 * m22 - m12 * m21
+    let dx = coords[2] - coords[0]
+    let dy = coords[3] - coords[1]
+    let squared = dx * dx + dy * dy
+    if not determinant or not Math.isFinite(determinant) or not squared or not Math.isFinite(squared)
+    {
+        return {}
+    }
+
+    // Express the rate of change of the source projection on the page. Transforming the
+    // endpoints alone would rotate its level lines incorrectly under a shear.
+    let inverseX = ShadingPoint{m22 / determinant, -m21 / determinant}
+    let inverseY = ShadingPoint{-m12 / determinant, m11 / determinant}
+    let nx = inverseX.x * (dx / squared) + inverseY.x * (dy / squared)
+    let ny = inverseX.y * (dx / squared) + inverseY.y * (dy / squared)
+    let normalSquared = nx * nx + ny * ny
+    let startX = m11 * coords[0] + m21 * coords[1] + tx
+    let startY = m12 * coords[0] + m22 * coords[1] + ty
+    if not normalSquared or not Math.isFinite(normalSquared)
+    {
+        return {}
+    }
+
+    let first = Vector2{cast(f32, startX), cast(f32, startY)}
+    let last  = Vector2{cast(f32, startX + nx / normalSquared), cast(f32, startY + ny / normalSquared)}
+    let brushLength = (last - first).lengthSquared()
+    if not first.isFinite() or not last.isFinite() or brushLength <= 0.000001 or not Math.isFinite(brushLength)
+    {
+        return {}
+    }
+
+    var polygon: ShadingPolygon
+    polygon.points[0] = {cast(f64, clip.x), cast(f64, clip.y)}
+    polygon.points[1] = {cast(f64, clip.right()), cast(f64, clip.y)}
+    polygon.points[2] = {cast(f64, clip.right()), cast(f64, clip.bottom())}
+    polygon.points[3] = {cast(f64, clip.x), cast(f64, clip.bottom())}
+    polygon.count = 4
+    let origin = nx * startX + ny * startY
+    if not extend[0]
+    {
+        clipShadingPolygon(&polygon, nx, ny, -origin)
+    }
+
+    if not extend[1]
+    {
+        clipShadingPolygon(&polygon, -nx, -ny, 1 + origin)
+    }
+
+    let bbox = parser.dictRaw(shading, "BBox")
+    var box: [4] f64
+    if bbox != InvalidNode
+    {
+        if not shadingNumbers(parser, parser.resolve(bbox), box) or box[0] == box[2] or box[1] == box[3]
+        {
+            return {}
+        }
+
+        let xOrigin = inverseX.x * tx + inverseX.y * ty
+        let yOrigin = inverseY.x * tx + inverseY.y * ty
+        clipShadingPolygon(&polygon, inverseX.x, inverseX.y, -xOrigin - Math.min(box[0], box[2]))
+        clipShadingPolygon(&polygon, -inverseX.x, -inverseX.y, xOrigin + Math.max(box[0], box[2]))
+        clipShadingPolygon(&polygon, inverseY.x, inverseY.y, -yOrigin - Math.min(box[1], box[3]))
+        clipShadingPolygon(&polygon, -inverseY.x, -inverseY.y, yOrigin + Math.max(box[1], box[3]))
+    }
+
+    if polygon.count < 3
+    {
+        return {}
+    }
+
+    var result: #returntype
+    let path = result.path.newPath()
+    for point, index in polygon.points[until polygon.count]
+    {
+        let x = cast(f32, point.x)
+        let y = cast(f32, point.y)
+        if not index
+        {
+            path.start(x, y)
+        }
+        else
+        {
+            path.lineTo(x, y)
+        }
+    }
+
+    path.close()
+    result.shading.brush.type          = .LinearGradient
+    result.shading.brush.gradientStart = first
+    result.shading.brush.gradientEnd   = last
+    addLinearShadingStops(&result.shading.brush, &source, domain[0], domain[1])
+    result.shading.ctm       = ctm
+    result.shading.pageSize  = pageSize
+    result.shading.coords    = coords
+    result.shading.bbox      = box
+    result.shading.domain    = domain
+    result.shading.extend    = extend
+    result.shading.hasBBox   = bbox != InvalidNode
+    result.shading.antialias = parser.boolean(parser.dict(shading, "AntiAlias"))
+    result.shading.source    = source
+    return #move result
+}

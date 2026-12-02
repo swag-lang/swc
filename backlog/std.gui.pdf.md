@@ -284,16 +284,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Note: draw appearances only. Never execute an `/AA`, an `/A` action, or embedded JavaScript.
 - Related: std.gui.pdf.017
 
-### std.gui.pdf.005 — Axial and radial shadings are not painted
+### std.gui.pdf.005 — Shading coverage is limited to direct linear axial marks
 
-- Intent: the `sh` operator falls through the content switch and paints nothing, and a shading
-  pattern used as a fill paints nothing. Type 2 and type 3 shadings with sampled, exponential and
-  stitching functions cover the overwhelming majority of gradients in real documents.
-- Next: evaluate the required function types and paint axial and radial shadings through the current
-  clip and shading-pattern fills.
-- Done when: `sh` paints an axial or radial shading through the current clip, a shading
-  pattern selected by `scn` fills a path with the same code, the `/Function` types needed by those
-  two are evaluated, and the remaining shading types are reported per item.
+- The reader paints direct axial shadings in DeviceGray or DeviceRGB with a linear Type 2 function. The
+  current clip, shading bounding box, and endpoint extension delimit the paint. The writer emits the
+  retained function and placement as PDF shading resources.
+  PDFium renders eight classic and seven binary cross-reference round trips identically at three
+  sizes, including affine placement, cropped pages, clips, and constant opacity.
+- Next: evaluate sampled and stitching functions, add radial shadings, and reuse the shading paint in
+  patterns selected with `scn`. Support a soft mask on a shading mark in the renderer and writer.
+- Done when: axial and radial shadings paint through the current clip with their supported functions,
+  shading patterns fill paths, and an unsupported shading is reported per item.
 - Related: std.gui.pdf.006
 
 ### std.gui.pdf.006 — Tiling patterns are not painted

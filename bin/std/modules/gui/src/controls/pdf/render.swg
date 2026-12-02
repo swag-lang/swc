@@ -853,7 +853,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         // the marks around it, and stating it again is a command the renderer has to walk past.
         // The painter is asked what it currently holds rather than trusting a copy, because a
         // text run states a transform of its own and restores this one.
-        let sharedGlyph = item.type3Path < page.type3Paths.count and scanClips and item.hasFill and not item.hasStroke and not item.hasMask
+        let sharedGlyph = item.paintResourceIndex < page.type3Paths.count and not item.hasAxialShading and scanClips and item.hasFill and not item.hasStroke and not item.hasMask
         if not sharedGlyph and item.type3Outline.path()
         {
             item.materializeType3Path()
@@ -941,7 +941,16 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             let rule = item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero
             if sharedGlyph
             {
-                painter.fillPath(unwrap page.type3Paths[item.type3Path], item.fillColor, rule)
+                painter.fillPath(unwrap page.type3Paths[item.paintResourceIndex], item.fillColor, rule)
+            }
+            else if item.hasAxialShading
+            {
+                if not item.hasMask
+                {
+                    var shading = page.axialShadings[item.paintResourceIndex].brush
+                    shading.setTint(item.fillColor)
+                    painter.fillPath(&item.path, shading, rule)
+                }
             }
             else if item.hasFill and maskBrush.type == .Texture
             {

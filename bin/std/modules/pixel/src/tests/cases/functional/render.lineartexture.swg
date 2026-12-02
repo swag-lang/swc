@@ -48,38 +48,41 @@ impl Painter
     for format in [PixelFormat.RGBA8, .BGRA8, .RGB8, .BGR8, .Gray8]
     {
         let source = picture.convertedTo(format)
-        var cpu: RenderCpu
-        cpu.begin(77, 61)
-        let renderer: IRenderer = &cpu
-        var texture = cpu.addBorrowedImage(&source)
-        defer renderer.end()
-        defer renderer.removeTexture(&texture)
-
-        var outputs: [2] Image
-        for index in outputs.count
+        for canvasWidth in [77_s32, 221]
         {
-            var painter = Painter.createScanline(&cpu)
-            painter.begin()
-            painter.setColorMaskFull()
-            painter.clear(Color.fromArgb(177_u8, 41, 81, 146))
-            painter.setColorMaskColor()
-            painter.setInterpolationMode(.Linear)
-            painter.pushClippingRect({3, 5, 65, 51})
-            painter.setTransform(Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
-            painter.drawTexture({0, 0, 56, 49}, texture)
-            painter.popClippingRect()
-            painter.end()
-            if index != 0
+            var cpu: RenderCpu
+            cpu.begin(canvasWidth, 61)
+            let renderer: IRenderer = &cpu
+            var texture = cpu.addBorrowedImage(&source)
+            defer renderer.end()
+            defer renderer.removeTexture(&texture)
+
+            var outputs: [2] Image
+            for index in outputs.count
             {
-                painter.splitFirstRectangle()
+                var painter = Painter.createScanline(&cpu)
+                painter.begin()
+                painter.setColorMaskFull()
+                painter.clear(Color.fromArgb(177_u8, 41, 81, 146))
+                painter.setColorMaskColor()
+                painter.setInterpolationMode(.Linear)
+                painter.pushClippingRect({3, 5, cast(f32, canvasWidth - 12), 51})
+                painter.setTransform(Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
+                painter.drawTexture({0, 0, cast(f32, canvasWidth - 21), 49}, texture)
+                painter.popClippingRect()
+                painter.end()
+                if index != 0
+                {
+                    painter.splitFirstRectangle()
+                }
+
+                expect renderer.draw(&painter)
+                outputs[index] = cpu.surfaceImage()
             }
 
-            expect renderer.draw(&painter)
-            outputs[index] = cpu.surfaceImage()
+            Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
+            Swag.require(outputs[0].pixelColor(32, 24).a == 177)
         }
-
-        Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
-        Swag.require(outputs[0].pixelColor(32, 24).a == 177)
     }
 }
 

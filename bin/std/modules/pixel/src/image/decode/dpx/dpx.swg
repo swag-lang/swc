@@ -207,10 +207,19 @@ func(Bits: u32) normalize(value: u32)->u16
 func(Bits: u32) normalizeWords(samples: Math.Simd.U16x8)->Math.Simd.U16x8
 {
     using Math.Simd
-    const Maximum = (1_u16 << Bits) - 1
-    let whole = samples << (16 - Bits)
-    let fraction = whole - samples + splat(cast(u16, Maximum / 2))
-    return whole + ((fraction + (fraction >> Bits) + splat(1_u16)) >> Bits)
+    #static if Bits == 10
+    {
+        // Find the rounded fractional part of 65535 / 1023 = 64 + 63 / 1023.
+        // Over 0..1023, rounding after the 8072 / 65536 high product is exact.
+        let twiceFraction = mulHigh(samples, splat(8072_u16))
+        return (samples << 6) + average(twiceFraction, splat(0_u16))
+    }
+    else
+    {
+        // For each 12-bit code, floor((code + 137) * 240 / 65536) equals
+        // the rounded fractional part of code * 15 / 4095.
+        return (samples << 4) + mulHigh(samples + splat(137_u16), splat(240_u16))
+    }
 }
 
 #[Swag.Inline]

@@ -76,10 +76,7 @@ private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, 
             restorePackedTiffRow!{4}(row, components, samples)
 
         case 8:
-            for i in components until samples
-            {
-                row[i] += #wrap row[i - components]
-            }
+            Swag.require(Pixel.PackedPixel.restoreHorizontalDeltasInPlace(Swag.makeSlice(row, rowBytes), components))
 
         case 16:
             let words = cast([*] u16, row)

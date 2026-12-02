@@ -713,6 +713,7 @@ AstNodeRef Parser::lowerSwagIntrinsicCall(const AstNodeRef nodeExpr, const SpanR
                 case TokenId::IntrinsicVecMulHi:
                 case TokenId::IntrinsicVecGather:
                 case TokenId::IntrinsicVecPerm:
+                case TokenId::IntrinsicVecRotateRight:
                 case TokenId::IntrinsicVecShuffle:
                 case TokenId::IntrinsicVecAesEncryptRound:
                 case TokenId::IntrinsicVecAesEncryptLastRound:

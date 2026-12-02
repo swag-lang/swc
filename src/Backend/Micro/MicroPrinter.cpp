@@ -231,6 +231,10 @@ namespace
                 return "vec.shl32";
             case MicroOp::VecShiftRight32:
                 return "vec.shr32";
+            case MicroOp::VecRotateRight32:
+                return "vec.ror32";
+            case MicroOp::VecRotateRight64:
+                return "vec.ror64";
             case MicroOp::VecShuffleLow16:
                 return "vec.shufflelo16";
             case MicroOp::VecShuffleHigh16:

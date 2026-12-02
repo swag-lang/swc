@@ -325,6 +325,15 @@ func atomicStore(addr: *u64, value: u64)
     func ror(value: #simd [2] u64, num: u8)->#simd [2] u64
     func ror(value: #simd [4] u64, num: u8)->#simd [4] u64
 
+    // Rotates every lane right by the constant `num`, taken modulo the lane width.
+    //
+    // Call only when [[hasCpuFeature]] reports `.PackedRotate`. [[ror]] also
+    // supports runtime counts and works without this feature.
+    func vecRotateRight(value: #simd [4] u32, num: u8)->#simd [4] u32
+    func vecRotateRight(value: #simd [8] u32, num: u8)->#simd [8] u32
+    func vecRotateRight(value: #simd [2] u64, num: u8)->#simd [2] u64
+    func vecRotateRight(value: #simd [4] u64, num: u8)->#simd [4] u64
+
     // Element-wise bit counts, each lane answering what the scalar form answers
     // for one value of that width.
     func countOnes(value: #simd [16] u8)->#simd [16] u8

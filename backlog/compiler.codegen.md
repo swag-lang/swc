@@ -150,29 +150,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.014 — Mixed scalar calls slow down with six independent argument lanes
-
-- Evidence: the Swag convention passes up to six integer and six floating arguments in
-  independent banks, the floats in transient XMM0-XMM5 (`CallConv.cpp`). A no-inline
-  benchmark had an unnecessary copy from the first float argument into XMM7. That made
-  both floating callees save and restore a 16-byte callee-saved register. A post-RA copy
-  forward into the first scalar three-operand operation removes the copy; teaching float
-  lane demand that scalar float-to-integer conversion reads only its low lane proves the
-  upper lanes dead across the conversion branches. Release Micro dumps then have no XMM7
-  save/restore or float frame in `sixFloats` and `mixed`.
-  Eleven round-robin Release runs pinned to one EPYC 9V74 core used identical checksums for
-  no-inline 10-million-call examples under GCC 14.2, Go 1.27.4, Rust 1.100.1, and Swag
-  0.1.1182. Baseline to candidate medians were 18.780 to 18.752 ms for six integers,
-  27.644 to 25.422 ms for six floats (-8.0%), and 34.179 to 31.941 ms for mixed calls
-  (-6.5%). Candidate medians against GCC/Go/Rust were 18.752/15.587/16.834/15.966 ms
-  (integers), 25.422/25.500/27.782/31.183 ms (floats), and
-  31.941/28.081/34.067/34.203 ms (mixed). Integer performance is unchanged; the isolated
-  mixed-call gap remains against GCC.
-- Next: inspect mixed caller argument preparation against GCC and a real scalar caller;
-  retain the ABI banks and focus on work still present in the caller.
-- Done when: repeated paired runs put the mixed calls at parity or better and the
-  six-integer and six-float gains remain.
-
 ### compiler.codegen.015 — Finish the AVX boundary cost and caller-state audit
 
 - Evidence: native, JIT, foreign-return and callback dirty-AVX-state probes match
@@ -284,3 +261,18 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: encoder tests and `PrintMicro` show each idiom on a representative standard-module
   kernel and end-to-end benchmarks show no regression on the fallback target.
 - Related: compiler.codegen.022.
+
+### compiler.codegen.024 — Six-integer calls leave avoidable caller copies
+
+- Evidence: after the float-lane copy fold, 11 pinned Release runs of identical-checksum,
+  10-million-iteration callers on the synced compiler put six floats 0.5% ahead of GCC,
+  mixed f64 and mixed u32 within 1% of GCC, and mixed calls 16–19% ahead of Go and Rust.
+  Six integers remain 19% behind GCC and Rust. The caller microcode computes the first
+  argument in RDI, copies it to RCX for the Swag argument slot, then copies RDI back to RAX
+  for the loop phi. A direct argument-register ABI change crashed during compilation and was
+  reverted; preserve the current ABI while investigating.
+- Next: inspect pre- and post-allocation caller state for the integer loop and find a
+  representative existing caller with the same live-across-call value; only then design a
+  general coalescing or rematerialization rule and measure it against production compilers.
+- Done when: the integer gap closes on independent source shapes without regressing mixed or
+  float calls, and functional plus ABI tests pass.

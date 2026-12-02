@@ -1057,6 +1057,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   masks page takes 28.58 instead of 43.94 ms, and the soft-mask page takes 45.41
   instead of 60.24 ms. PDFium takes 56.05 ms on the soft-mask page. The 14 paired
   bitmaps match, including wide JPEG, stencil and fractional placement controls.
+- Affine image spans reuse the fractional edge sampler for groups of four
+  interior pixels. The public rotated-image page takes 1.68 instead of 6.21 ms
+  at 1200 px and 5.71 instead of 25.25 ms at 2400 px. PDFium takes 3.58 and
+  13.03 ms. All 16 paired bitmaps match, including masks and all FileSamples.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

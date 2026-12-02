@@ -508,20 +508,40 @@ func atomicStore(addr: *u64, value: u64)
     // Bytes follow AES column order. Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesEncryptRound(state, roundKey: #simd [16] u8)->#simd [16] u8
 
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesEncryptRound(state, roundKey: #simd [8] u32)->#simd [8] u32
+
     // Applies SubBytes, ShiftRows and AddRoundKey to the final AES encryption round.
     //
     // Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesEncryptLastRound(state, roundKey: #simd [16] u8)->#simd [16] u8
+
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesEncryptLastRound(state, roundKey: #simd [8] u32)->#simd [8] u32
 
     // Applies the equivalent inverse cipher round to an AES state.
     //
     // Pass the round key after [[Swag.vecAesInverseMixColumns]]. Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesDecryptRound(state, roundKey: #simd [16] u8)->#simd [16] u8
 
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesDecryptRound(state, roundKey: #simd [8] u32)->#simd [8] u32
+
     // Applies InvShiftRows, InvSubBytes and AddRoundKey to the final AES decryption round.
     //
     // Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesDecryptLastRound(state, roundKey: #simd [16] u8)->#simd [16] u8
+
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesDecryptLastRound(state, roundKey: #simd [8] u32)->#simd [8] u32
 
     // Applies InvMixColumns to an AES round key for [[Swag.vecAesDecryptRound]].
     //
@@ -688,6 +708,7 @@ func atomicStore(addr: *u64, value: u64)
 
     // Lane sign bits gathered into the low bits of an integer: one bit per lane, lane zero in bit zero.
     func vecMask(value: #simd [16] u8)->u32
+    func vecMask(value: #simd [32] u8)->u32
     func vecMask(value: #simd [8] u16)->u32
     func vecMask(value: #simd [4] u32)->u32
     func vecMask(value: #simd [2] u64)->u32

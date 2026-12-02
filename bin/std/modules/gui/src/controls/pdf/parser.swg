@@ -1688,6 +1688,20 @@ impl PdfParser
     // bytes are returned, which is what imageCodec names.
     mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64)->Array!{u8} fail
     {
+        var result: #returntype
+        let input = try .decodeStreamView(nodeId, &result, stopAtImageCodec, outputHint)
+        if not result.count
+        {
+            result.add(input)
+        }
+
+        return result
+    }
+
+    // Returns a slice of the input or the caller's decoded buffer. The buffer stays
+    // empty when the payload can be borrowed from the document or active inline image.
+    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64)->const [..] u8 fail
+    {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
         {
@@ -1703,9 +1717,8 @@ impl PdfParser
         }
 
         // The initial payload lives with the document or active inline image.
-        var input    = .nodes[id].stream
-        var result: Array!{u8}
-        var borrowed = true
+        owned.clear()
+        var input = .nodes[id].stream
         for index in count
         {
             let filter     = index ? rest[index - 1] : chain.first
@@ -1759,18 +1772,12 @@ impl PdfParser
                 fail UnsupportedFormatError{"PDF stream filter is not supported"}
             }
 
-            result.free()
-            result   = #move decoded
-            input    = result.toSlice()
-            borrowed = false
+            owned.free()
+            owned[] = #move decoded
+            input   = owned.toSlice()
         }
 
-        if borrowed
-        {
-            result.add(input)
-        }
-
-        return result
+        return input
     }
 
     mtd applyPredictor(data: *Array!{u8}, parametersId: u32) fail

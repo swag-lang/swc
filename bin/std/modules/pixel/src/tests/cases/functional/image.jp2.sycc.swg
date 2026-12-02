@@ -5,23 +5,35 @@ using Core, Core.Errors
 
 #test
 {
-    const Y: [15] s32 = [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40]
-    const U: [2] s32  = [0, 20]
-    const V: [2] s32  = [0, 30]
-    const A: [15] s32 = [-128, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 110, 120, 127]
+    const Width      = 19
+    const ColorWidth = (Width - 1) / 2
+    var luma, alpha: [Width * 3] s32
+    var cb, cr:      [ColorWidth] s32
+    for i in luma.count
+    {
+        luma[i]  = 40
+        alpha[i] = cast(s32, i) * 4 - 128
+    }
+
+    for i in 1 until ColorWidth
+    {
+        cb[i] = 20
+        cr[i] = 30
+    }
+
     let planes: [4] Jp2.SyccPlane = [
-        {{samples53: Y, precision: 8}, 1, 3, 5, 3, 1, 1},
-        {{samples53: U, precision: 8}, 1, 2, 2, 1, 2, 2},
-        {{samples53: V, precision: 8}, 1, 2, 2, 1, 2, 2},
-        {{samples53: A, precision: 8}, 1, 3, 5, 3, 1, 1}]
-    var image = Image.create(5, 3, .RGBA8)
+        {{samples53: luma, precision: 8},  1, 3, Width,      3, 1, 1},
+        {{samples53: cb, precision: 8},    1, 2, ColorWidth, 1, 2, 2},
+        {{samples53: cr, precision: 8},    1, 2, ColorWidth, 1, 2, 2},
+        {{samples53: alpha, precision: 8}, 1, 3, Width,      3, 1, 1}]
+    var image = Image.create(Width, 3, .RGBA8)
     expect Jp2.writeSyccImage(&image, planes, 1, 3)
     for y in 3_s32
     {
-        for x in 5_s32
+        for x in Width
         {
-            let p = image.pixelColor(x, y)
-            Swag.require(p.a == A[y * 5 + x] + 128)
+            let p = image.pixelColor(cast(s32, x), y)
+            Swag.require(p.a == alpha[y * Width + x] + 128)
             if not x or not y
             {
                 Swag.require(p.r == 0 and p.g == 255 and p.b == 0)

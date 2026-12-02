@@ -202,6 +202,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   of each document about 2.4x MuPDF, and walking all 360 pages about 4.9x. A profile from that
   time put most of `decodePage` in the content parser, with images dominating (71% for 150
   draws) ahead of text (12% for 163 000 runs). The decoder has changed since.
+- A first text-only scan of `sample3.pdf` now takes 1.62 ms on page 1 and 2.16 ms on page 13,
+  down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
+  and the full page finishes loading the embedded font program. Measure full page loading
+  separately, since it still needs the outline data.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).

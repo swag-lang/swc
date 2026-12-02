@@ -180,12 +180,33 @@ private func blake3CompressBlock(cv: [*] u32, bytes: const [*] u8, counter: u64,
 }
 
 #[Swag.NoInline]
-private func blake3HashTwoBlocks(bytes: const [*] u8, destination: [*] u32)
+private func blake3HashChunkDigest(data: const [..] u8, destination: [*] u32)
 {
+    const Flags = Blake3ChunkEnd | Blake3Root
     var cv = Blake3Iv
-    blake3CompressBlock(cv.buffer, bytes, 0, Blake3ChunkStart)
-    blake3CompressTo!{8, true}(cv.buffer, cast(const [*] u32, bytes + Blake3BlockSize), 0,
-                              Blake3BlockSize, Blake3ChunkEnd | Blake3Root, destination)
+    blake3CompressBlock(cv.buffer, data.buffer, 0, Blake3ChunkStart)
+
+    var offset = cast(u64, Blake3BlockSize)
+    while data.count - offset > Blake3BlockSize
+    {
+        blake3CompressBlock(cv.buffer, data.buffer + offset, 0, 0)
+        offset += Blake3BlockSize
+    }
+
+    let remaining = data.count - offset
+    if remaining == Blake3BlockSize
+    {
+        blake3CompressTo!{8, true}(cv.buffer, cast(const [*] u32, data.buffer + offset), 0,
+                                  Blake3BlockSize, Flags, destination)
+    }
+    else
+    {
+        var block: [Blake3BlockSize / #sizeof(u32)] u32
+        Swag.memcpy(block.buffer, data.buffer + offset, remaining)
+        blake3CompressTo!{8, true}(cv.buffer, block.buffer, 0, cast(u32, remaining), Flags, destination)
+        Crypto.secureClear(block)
+    }
+
     Crypto.secureClear(cv)
 }
 
@@ -996,9 +1017,9 @@ public impl Blake3
                 }
                 return
             }
-            else if data.count == 2 * Blake3BlockSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
+            else if data.count <= Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
             {
-                blake3HashTwoBlocks(data.buffer, cast([*] u32, destination.buffer))
+                blake3HashChunkDigest(data, cast([*] u32, destination.buffer))
                 return
             }
         }

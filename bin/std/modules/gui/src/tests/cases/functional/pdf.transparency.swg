@@ -135,6 +135,22 @@ private func markedPixels(frame: const *Image)->u64
     Swag.require(item.maskImage.pixelColor(180, 20).a == 0)
 }
 
+// Luminosity weights the red, green, and blue channels in the mask group's color space.
+#test
+{
+    var objects: Array!{u8}
+    addObject(&objects, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>")
+    let colors = "1 0 0 rg 0 0 31 30 re f 0 1 0 rg 31 0 30 30 re f 0 0 1 rg 61 0 30 30 re f"
+    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Form /BBox [0 0 91 30] /Group << /S /Transparency /CS /DeviceRGB >>", cast(const [..] u8, colors))
+
+    let document = transparencyDocument("/ExtGState << /M 5 0 R >>", "/M gs 0 g 0 0 91 30 re f", objects.toSlice())
+    let item     = onlyItem(document.pages[0], .Path)
+    Swag.require(item.hasMask)
+    Swag.require(item.maskImage.pixelColor(30, 30).a == 76)
+    Swag.require(item.maskImage.pixelColor(90, 30).a == 150)
+    Swag.require(item.maskImage.pixelColor(150, 30).a == 27)
+}
+
 // An image takes its coverage in its own alpha channel rather than through a second texture.
 #test
 {

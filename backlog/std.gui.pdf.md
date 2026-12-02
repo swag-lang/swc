@@ -502,6 +502,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Packed 8-bit RGB color-key comparisons reduce load CPU from 21.67 to 18.96 ms on the
   public masks page. The 4K JPEG with selectively inverted keyed channels goes from 63.86 to
   55.35 ms overall. The six measured rasters match the original output.
+- Packed mask group coverage reads BGRA red, green and blue in their logical order. The
+  saturated luminosity fixture differs from PDFium by at most one channel level, down from
+  49. The expanded 130-page corpus retains its existing bitmap checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

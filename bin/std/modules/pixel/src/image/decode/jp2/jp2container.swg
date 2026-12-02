@@ -107,6 +107,8 @@ internal struct Geometry
     tilesX, tilesY: u32
     count:   u32
     precisions: [4] u32
+    samplingX, samplingY: [4] u32
+    signedSamples: [4] bool
 }
 
 internal impl Geometry
@@ -119,6 +121,14 @@ internal impl Geometry
                 cast(u32, Math.max(y, .canvas.y0)),
                 cast(u32, Math.min(x + .tileWidth, .canvas.x1)),
                 cast(u32, Math.min(y + .tileHeight, .canvas.y1))}
+    }
+
+    mtd const componentBounds(bounds: Rect, component: u32)->Rect
+    {
+        let dx = .samplingX[component]
+        let dy = .samplingY[component]
+        return {divideCeiling(bounds.x0, dx), divideCeiling(bounds.y0, dy),
+                divideCeiling(bounds.x1, dx), divideCeiling(bounds.y1, dy)}
     }
 }
 
@@ -148,6 +158,8 @@ internal struct Stream
     coding:      Coding
     quantization: [4] const [..] u8
     roiShifts:   [4] u32
+    channels:    [4] u32
+    sycc:        bool
     tilesOffset: u64
     icc:         const [..] u8
 }
@@ -189,7 +201,8 @@ private impl Box
 private struct Header
 {
     width, height, count, color: u32
-    alphaIndex: u32 = Swag.U32.Max
+    channels: [4] u32 = [0, 1, 2, 3]
+    hasAlpha, hasDefinitions: bool
     icc: const [..] u8
 }
 
@@ -197,42 +210,67 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
 {
     var input = Cursor{box}
     let count = cast(u32, (try input.word()))
-    if count > 4 or input.remaining() != count * 6
+    if header.hasDefinitions or count > header.count or input.remaining() != count * 6
     {
         fail InvalidFormatError{"JPEG 2000 channel definitions have an invalid size"}
     }
 
+    header.hasDefinitions = true
+    let colors = header.count <= 2 ? 1_u32 : 3_u32
+    var mapping: [4] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
     var seen: u32
     for count
     {
         let channel = cast(u32, (try input.word()))
         let kind    = try input.word()
         let role    = try input.word()
-        if channel >= 4 or (seen & (1_u32 << channel))
+        if channel >= header.count or (seen & (1_u32 << channel))
         {
             fail InvalidFormatError{"JPEG 2000 channel definition index is invalid"}
         }
 
         seen |= 1_u32 << channel
+        var position: u32
         if kind == 1 and role == 0
         {
-            if header.alphaIndex != Swag.U32.Max
-            {
-                fail UnsupportedFormatError{"JPEG 2000 defines multiple alpha channels"}
-            }
-
-            header.alphaIndex = channel
+            header.hasAlpha = true
+            position = colors
         }
-        else if kind != 0 or role != channel + 1
+        else if kind == 0 and role >= 1 and role <= colors
+        {
+            position = role - 1
+        }
+        else
         {
             fail UnsupportedFormatError{"JPEG 2000 uses unsupported channel mapping"}
         }
+
+        if mapping[position] != Swag.U32.Max
+        {
+            fail UnsupportedFormatError{"JPEG 2000 has multiple channels with the same role"}
+        }
+
+        mapping[position] = channel
     }
 
-    if header.count and seen >= (1_u32 << header.count)
+    var source: u32
+    for position in colors where mapping[position] == Swag.U32.Max
     {
-        fail InvalidFormatError{"JPEG 2000 defines channels outside the image"}
+        while source < header.count and (seen & (1_u32 << source))
+        {
+            source += 1
+        }
+
+        if source >= header.count
+        {
+            fail InvalidFormatError{"JPEG 2000 channel definitions omit a color plane"}
+        }
+
+        mapping[position] = source
+        source += 1
     }
+
+    header.channels = mapping
 }
 
 private func readImageHeader(bytes: const [..] u8)->Header fail
@@ -242,6 +280,11 @@ private func readImageHeader(bytes: const [..] u8)->Header fail
     while input.remaining()
     {
         let box = try Box.read(&input)
+        if not header.count and box.kind != HeaderBox
+        {
+            fail InvalidFormatError{"JPEG 2000 image header must precede its properties"}
+        }
+
         var body = Cursor{box.body}
         switch box.kind
         {
@@ -271,7 +314,7 @@ private func readImageHeader(bytes: const [..] u8)->Header fail
             if method == 1
             {
                 let color = try body.long()
-                if color != 16 and color != 17
+                if color != 16 and color != 17 and color != 18
                 {
                     fail UnsupportedFormatError{"JPEG 2000 color space is unsupported"}
                 }
@@ -347,12 +390,20 @@ private func readSize(bytes: const [..] u8)->Geometry fail
         let dx   = try input.byte()
         let dy   = try input.byte()
         let precision = cast(u32, bits & 0x7F) + 1
-        if precision > 16 or dx != 1 or dy != 1
+        if not dx or not dy
         {
-            fail UnsupportedFormatError{"JPEG 2000 requires equally sampled components of up to 16 bits"}
+            fail InvalidFormatError{"JPEG 2000 component sampling must be positive"}
+        }
+
+        if precision > 16
+        {
+            fail UnsupportedFormatError{"JPEG 2000 needs a precision up to 16 bits"}
         }
 
         result.precisions[c] = precision
+        result.samplingX[c] = dx
+        result.samplingY[c] = dy
+        result.signedSamples[c] = (bits & 0x80) != 0
     }
 
     return result
@@ -405,6 +456,50 @@ private func readCoding(bytes: const [..] u8)->Coding fail
     }
 
     return result
+}
+
+private func checkComponentSampling(stream: const *Stream) fail
+{
+    let geometry = &stream.geometry
+    if not stream.sycc
+    {
+        for c in geometry.count
+        {
+            if geometry.samplingX[c] != 1 or geometry.samplingY[c] != 1
+            {
+                fail UnsupportedFormatError{"JPEG 2000 component subsampling requires sYCC"}
+            }
+        }
+
+        return
+    }
+
+    let y  = stream.channels[0]
+    let cb = stream.channels[1]
+    let cr = stream.channels[2]
+    let dx = geometry.samplingX[cb]
+    let dy = geometry.samplingY[cb]
+    if geometry.samplingX[y] != 1 or geometry.samplingY[y] != 1 or
+       geometry.samplingX[cr] != dx or geometry.samplingY[cr] != dy or
+       dx > 2 or dy > dx
+    {
+        fail UnsupportedFormatError{"JPEG 2000 sYCC requires 4:4:4, 4:2:2, or 4:2:0 sampling"}
+    }
+
+    if geometry.signedSamples[y] or geometry.signedSamples[cb] or geometry.signedSamples[cr] or
+       geometry.precisions[y] != geometry.precisions[cb] or geometry.precisions[y] != geometry.precisions[cr]
+    {
+        fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned components of equal precision"}
+    }
+
+    if geometry.count == 4
+    {
+        let alpha = stream.channels[3]
+        if geometry.samplingX[alpha] != 1 or geometry.samplingY[alpha] != 1
+        {
+            fail UnsupportedFormatError{"JPEG 2000 sYCC alpha requires full sampling"}
+        }
+    }
 }
 
 internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream fail
@@ -525,14 +620,23 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
         fail InvalidFormatError{"JPEG 2000 image and codestream headers disagree"}
     }
 
-    if (alpha and header.alphaIndex != colors) or (not alpha and header.alphaIndex != Swag.U32.Max) or
-       (header.color == 16 and colors != 3) or (header.color == 17 and colors != 1) or
-       (result.coding.multipleComponent and colors != 3)
+    result.sycc = header.color == 18
+    result.channels = header.channels
+    if alpha != header.hasAlpha or
+       ((header.color == 16 or result.sycc) and colors != 3) or
+       (header.color == 17 and colors != 1)
     {
         fail UnsupportedFormatError{"JPEG 2000 needs grayscale or RGB with explicitly identified straight alpha"}
     }
 
-    result.icc   = header.icc
+    if result.coding.multipleComponent and
+       (colors != 3 or result.sycc or result.channels[0] != 0 or result.channels[1] != 1 or result.channels[2] != 2)
+    {
+        fail UnsupportedFormatError{"JPEG 2000 component transform needs the original RGB channel order"}
+    }
+
+    result.icc = header.icc
+    try checkComponentSampling(&result)
     return result
 }
 

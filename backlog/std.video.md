@@ -81,6 +81,12 @@ ms with a maximum per-sample difference of one level.
 - Evidence: the `00c6722625` Release compiler and `fc9696fb86` library give
   1.33 ms CPU per picture on the same rotation fixture, versus 0.95 for
   FFmpeg 9.1. All 180 packed pictures remain exact.
+- Evidence: direct six-line source reads for strictly vertical interpolation preserve all
+  774 comparison pictures and timestamps, including the version 1 and 3 controls.
+  Restricting the path to version 0 and 16 × 16 luma blocks changes paired CPU
+  time by -2.65% on rotation, -0.21% on the static clip and +3.08% on camera
+  across nine pairs. The identical-baseline controls change by -1.42%, +0.84%
+  and -1.50%. The direct-read path stays outside the decoder.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.

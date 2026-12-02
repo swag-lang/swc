@@ -32,6 +32,9 @@ const SoftMaskMaxDimension = 2048_s32
 const SoftMaskCoverageCacheGroupLimit = 16
 const SoftMaskCoverageCacheByteLimit  = 512 * 1024
 
+// Cache one small composed image per group. The source reference keeps its identity alive.
+const SoftMaskImageCacheByteLimit = 2 * 1024 * 1024
+
 // One soft mask as the graphics state carries it.
 //
 // `q` copies the whole graphics state, so this names the group rather than holding its coverage:
@@ -107,6 +110,14 @@ impl Hash.IHash32 for SoftMaskKey
     }
 }
 
+// The sampled mask addresses describe a composition regardless of its page translation.
+struct MaskedImageCache
+{
+    source:        ImageReference
+    image:         ImageReference
+    columns, rows: Array!{u32}
+}
+
 // One soft mask group after its content stream has been read.
 //
 // The page holds the decoded group marks. The coverage cache can hold one small
@@ -118,6 +129,7 @@ struct SoftMaskGroup
     kind:           SoftMaskKind
     cachedRegion:   Math.Rectangle
     cachedCoverage: Image
+    cachedImage:    MaskedImageCache
 }
 
 // Reads the soft mask an `ExtGState` dictionary names.

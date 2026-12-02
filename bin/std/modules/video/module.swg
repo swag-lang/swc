@@ -141,10 +141,14 @@ The built-in formats cover these streams.
 
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive Main and Main 10 streams
   in a file or memory. It indexes up to 1,048,576 pictures at open, with access units
-  up to 64 MiB. It uses picture order for display and seeks from the preceding IDR.
-  The stream requires closed IDR groups, a stable VPS, SPS and PPS, and output for
-  every picture. The nominal SPS VUI rate, or 25 frames per second when timing is
-  absent, gives the display timeline.
+  up to 64 MiB. The stream begins with an IDR or CRA and uses stable VPS, SPS and PPS.
+  An end-of-sequence marker requires a new IDR. The reader keeps RADL pictures and
+  the RASL pictures of an internal CRA in display order. It omits the RASL pictures
+  associated with an initial CRA, whose earlier reference pictures are absent. Seeking
+  to a CRA or later picture can start at the CRA. Seeking to a preceding leading
+  picture reuses an earlier access point when available to preserve its references.
+  The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
+  display timeline.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2

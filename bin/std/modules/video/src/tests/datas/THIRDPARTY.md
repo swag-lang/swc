@@ -410,14 +410,22 @@ in `-x265-params`. For each stream, use `-an -f hevc` and the following settings
 | --- | --- | --- |
 | `main10` | `testsrc2=size=96x64:rate=30000/1001,format=yuv420p10le`, Main 10, 12 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0` |
 | `main` | `testsrc2=size=96x64:rate=24`, Main, 5 pictures | `pools=1:ctu=32:wpp=1:slices=2:open-gop=0:bframes=0:aud=1:vui-timing-info=0:sao=0` |
-| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 9 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0` |
+| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 72 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0:log2-max-poc-lsb=4` |
+| `radl` | `testsrc2=size=96x64:rate=24`, Main, 14 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0:radl=2` |
 
 The Main 10 stream contains two IDR groups and reordered B pictures. The Main stream uses
-two slices per picture, disables SAO, and carries no VUI timing. The open-GOP stream contains a CRA and
-leading RASL pictures. FFmpeg 9.1's HEVC parser and decoder read the closed streams to the
-reference 4:2:0 YUV planes in display order. The Main 10 reference keeps the original
-ten-bit samples in little-endian words. Reader tests compare after rounding those samples
-to the eight bits the planar API returns.
+two slices per picture, disables SAO, and carries no VUI timing. FFmpeg 9.1's HEVC parser
+and decoder read each stream to the reference 4:2:0 YUV planes in display order. The Main 10
+reference keeps the original ten-bit samples in little-endian words. Reader tests compare
+after rounding those samples to the eight bits the planar API returns.
+
+The open-GOP stream has internal CRAs and leading RASL pictures and wraps the POC at 64.
+The RADL stream has two IDR_W_RADL pictures. The `.sha256` references contain one 32-byte
+SHA-256 per displayed picture, hashing Y, Cb and Cr in that order. FFmpeg's standalone
+decodes starting at byte 1,636, 15,894, and 25,311 of `open-gop` match the full
+stream's output from display ranks 6, 42, and 66. Starting at byte 1,633 of `radl`
+matches its full
+output from rank 4, including the two RADL pictures displayed before the IDR.
 
 | Local file | Size in bytes | SHA-256 |
 | --- | ---: | --- |
@@ -425,7 +433,10 @@ to the eight bits the planar API returns.
 | `ffmpeg-hevc-annexb-main10.yuv` | 221,184 | `9b2fd1324b1a59aa2c2e3bd7529e5fbf2b7ed7763a29e7b59599f351a1b578ce` |
 | `ffmpeg-hevc-annexb-main.hevc` | 1,993 | `e949cc955e856578df36bf3d46b9cd27d36362189499a1dc128c8e7ae9455e81` |
 | `ffmpeg-hevc-annexb-main.yuv` | 46,080 | `f65b6b8692e2f82b2d58def341d582674d7609fb7256beb1c8238a18ca8aa749` |
-| `ffmpeg-hevc-annexb-open-gop.hevc` | 3,363 | `4aefd375be1f1431059fa4eae632fcc3e344aa22f24ad092ce1568aea3061e79` |
+| `ffmpeg-hevc-annexb-open-gop.hevc` | 27,828 | `febc22cdfc36aa4a9e91514eb6d50e36893326fa8b92870877834c724fa4a759` |
+| `ffmpeg-hevc-annexb-open-gop.sha256` | 2,304 | `e3419031c82036d018102bf76c4b6c6674f94dacfc22c4d8d7e8039626abf16c` |
+| `ffmpeg-hevc-annexb-radl.hevc` | 5,409 | `9f143d69426c538d2e5beeadb7fc1005d20e13e0e412356a3de416c7e9eb73fe` |
+| `ffmpeg-hevc-annexb-radl.sha256` | 448 | `d6437763c131c2a999be22b84159191e573b3b7b5fb105105db542611cda43bb` |
 
 These fixtures use the same license as this repository.
 

@@ -76,10 +76,10 @@ struct DpbReference
 #[Swag.NoCopy]
 struct Decoder
 {
-    sps:       [16] Sps
-    pps:       [64] Pps
-    activeSps: const *Sps?
-    activePps: const *Pps?
+    sps:           [16] Sps
+    pps:           [64] Pps
+    activeSps:     const *Sps?
+    activePps:     const *Pps?
     allowIntra422: bool     // HEIF still input only. Movie readers use the 4:2:0 output layout.
 
     dpb:            [MaxDpbFrames] Frame
@@ -104,6 +104,7 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
+
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  [*] Decoder?
     wavefrontEvents:   [*] Sync.Event?
@@ -520,6 +521,15 @@ impl Decoder
     // Computes the picture order count of the picture starting here, clause 8.3.1.
     mtd updatePictureOrder(nalType, temporalId, pocLsb: u32, sps: const *Sps)
     {
+        // Only a random access point that starts a decode, refreshes the picture buffer,
+        // or breaks the link suppresses leading pictures that need older references.
+        .noRaslOutput = false
+        if isIrapNal(nalType)
+        {
+            .noRaslOutput   = isIdrNal(nalType) or isBlaNal(nalType) or .firstPicture
+            .raslSuppressed = .noRaslOutput
+        }
+
         if isIdrNal(nalType)
         {
             .pocMsb   = 0
@@ -530,7 +540,8 @@ impl Decoder
             .computePictureOrder(nalType, pocLsb, sps)
         }
 
-        if isReferenceNal(nalType) and temporalId == 0
+        // Leading pictures precede the IRAP in display order and cannot advance PrevTid0Pic.
+        if temporalId == 0 and isReferenceNal(nalType) and not isLeadingNal(nalType)
         {
             .prevPocLsb = pocLsb
             .prevPocMsb = .pocMsb

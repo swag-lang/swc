@@ -57,6 +57,7 @@ func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameter
             offset += length
         }
     }
+
     return cast(u32, (config[21] & 3)) + 1
 }
 
@@ -376,7 +377,10 @@ impl HevcStream
         .stopFrameThreads()
         let sample = cast(u64, .sampleAtRank[rank])
         var sync   = sample
-        while sync > 0 and .syncFlags[sync] == 0
+
+        // A raw leading picture sorts before its own access point. Start at an
+        // earlier point so a seek preserves every intervening display rank.
+        while sync > 0 and (.syncFlags[sync] == 0 or (.readsAnnexB and .rankOfSample[sync] > rank))
         {
             sync -= 1
         }
@@ -617,6 +621,24 @@ impl HevcStream
 
     private mtd startFrame(source: *ByteSource)->bool fail
     {
+        let sample = .nextDecode
+        let entry  = .frames[sample]
+        if entry.needsBeforeSync and
+           .lastSetupLane != HevcNoLane and
+           .decoders[.lastSetupLane].raslSuppressed
+        {
+            // The indexed stream retains internal RASL ranks for continuous decode.
+            // Starting the decoder at the CRA lacks their references, and those
+            // pictures precede the requested display rank.
+            if .rankOfSample[sample] >= .skipBefore
+            {
+                fail InvalidFormatError{"H.265 seek cannot reach the requested leading picture"}
+            }
+
+            .nextDecode += 1
+            return true
+        }
+
         let lane = .reserveLane()
         if lane == HevcNoLane
         {
@@ -631,8 +653,6 @@ impl HevcStream
             decoder.inheritPredictionState(&.decoders[.lastSetupLane])
         }
 
-        let sample  = .nextDecode
-        let entry   = .frames[sample]
         let payload = &.payloads[lane]
         if .readsAnnexB
         {

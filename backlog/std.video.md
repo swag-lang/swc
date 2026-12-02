@@ -385,6 +385,10 @@ ms with a maximum per-sample difference of one level.
   from the six-slice camera and fractal clips. Medians across seven pairs
   are 48.86 and 32.06 ms CPU per camera picture for Swag and FFmpeg 9.1,
   and 48.55 and 25.37 ms for the fractal, with the same packed planes.
+- Evidence: in three one-core samples of the same Swag binary, plane intra
+  prediction accounts for 8.59–9.67% of captured CPU samples on the camera.
+  CABAC residual decoding accounts for 12.94–14.08% on the fractal and
+  4.64–6.80% on the camera. Sampling includes startup and warm-up.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

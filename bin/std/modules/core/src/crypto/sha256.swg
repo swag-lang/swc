@@ -73,6 +73,46 @@ impl Sha256
         return .state.buffer
     }
 
+    // The padding buffer is zero-filled and spans one or two blocks.
+    #[Swag.Inline]
+    mtd appendPadding(buffer: const [..] u8, padding: [*] u8, blocks: u64)
+    {
+        let bytes = buffer.count % 64
+        if bytes
+        {
+            Swag.memcpy(padding, buffer.buffer + (buffer.count - bytes), bytes)
+        }
+
+        padding[bytes] = 0x80
+        cast([*] u64, padding)[blocks * 8 - 1] = Math.nativeToBigEndian(buffer.count * 8)
+        .transformBlocks(padding, blocks)
+    }
+
+    mtd appendDoublePadding(buffer: const [..] u8)
+    {
+        var padding: [128] u8
+        .appendPadding(buffer, padding, 2)
+    }
+
+    mtd computeShort(buffer: const [..] u8)
+    {
+        // Read complete blocks directly and copy only the final partial block.
+        let blocks = buffer.count / 64
+        if blocks
+        {
+            .transformBlocks(buffer.buffer, blocks)
+        }
+
+        if buffer.count % 64 < 56
+        {
+            .appendPadding(buffer, .data, 1)
+        }
+        else
+        {
+            .appendDoublePadding(buffer)
+        }
+    }
+
     mtd transformBlocks(buf: const [*] u8, blocks: u64)
     {
         if Swag.hasCpuFeature(.Sha)
@@ -439,7 +479,12 @@ public impl Sha256
     func compute(buffer: const [..] u8)->Digest
     {
         var v: Sha256
-        v.reset()
+        if buffer.count < 184
+        {
+            v.computeShort(buffer)
+            return v.state
+        }
+
         v.update(buffer)
         return v.finalize()
     }
@@ -518,6 +563,13 @@ public impl Sha224
     {
         var hash: Sha224
         hash.reset()
+        if buffer.count < 184
+        {
+            hash.core.computeShort(buffer)
+            let prefix = cast(const *Digest, hash.core.state.buffer)
+            return prefix[]
+        }
+
         hash.update(buffer)
         return hash.finalize()
     }

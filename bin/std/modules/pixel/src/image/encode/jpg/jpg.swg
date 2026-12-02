@@ -238,9 +238,9 @@ impl Encoder
                 }
 
                 .loadFromRGB(source, columns, rows)
-                .processDU(.duY, .fdtblY, &dcy, LumaDcCodes, LumaAcCodes)
-                .processDU(.duCb, .fdtblCb, &dccb, ChromaDcCodes, ChromaAcCodes)
-                .processDU(.duCr, .fdtblCb, &dccr, ChromaDcCodes, ChromaAcCodes)
+                .processDU!{true}(.duY, .fdtblY, &dcy)
+                .processDU!{false}(.duCb, .fdtblCb, &dccb)
+                .processDU!{false}(.duCr, .fdtblCb, &dccr)
             }
         }
     }

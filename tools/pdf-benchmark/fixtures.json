@@ -1406,6 +1406,129 @@
     "sha256": "c3c1ce9243f3ebb8914fc7b5e8b78a4f4011f2d0d65382e3ba4cc312bea5f3e2"
   },
   {
+    "file": "pdfium-cropped-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/cropped_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "text outside a page crop box",
+    "pages": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "sha256": "1e2a6b5f13c77d8c0611ac7fcde88cd28352c7c0eb8a36bc593e2d91ef3c4ccc"
+  },
+  {
+    "file": "pdfium-find-text-consecutive.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/find_text_consecutive.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "consecutive text objects and extraction",
+    "pages": [
+      1
+    ],
+    "sha256": "6416e9a7678fb029bad73c9c2182ac450e233aa9dc44a7dd0b782a8dd8e641dc"
+  },
+  {
+    "file": "pdfium-font-weight.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/font_weight.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "font descriptor weights and isolated runs",
+    "pages": [
+      1
+    ],
+    "sha256": "cf269b2912fd5902b2510314f9215571d607339a4777d87bc0ae20a44d914a0e"
+  },
+  {
+    "file": "pdfium-form-object-with-image.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/form_object_with_image.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "raster image in a Form XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "41cf50e2b40a6d6a82dd32d908f8a0562ea0c77e34f494f2921c0e6394ce7eaa"
+  },
+  {
+    "file": "pdfium-form-object-with-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/form_object_with_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "embedded text in a Form XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "687df57d18777673864f4179706979e6975c26ff7fa79076f0227314e4e363e0"
+  },
+  {
+    "file": "pdfium-rotated-image.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/rotated_image.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "rotated image transform and sampling",
+    "pages": [
+      1
+    ],
+    "sha256": "f6075428fdfb0335e267299c755ff4c00cc5133cb062a90432fa4215dca11b0b"
+  },
+  {
+    "file": "pdfium-rotated-text-90.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/rotated_text_90.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "quarter-turn text placement",
+    "pages": [
+      1
+    ],
+    "sha256": "861824e46c3a2b6b1aa3a1d57900b25c7181c3f2f95e5cb98a387138d74f29ea"
+  },
+  {
+    "file": "pdfium-tagged-actual-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/tagged_actual_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "tagged runs with ActualText",
+    "pages": [
+      1
+    ],
+    "sha256": "e06469a9d4705d493f0850dd356717aaa8f1b631b881279fc0dbde996ed159f9"
+  },
+  {
+    "file": "pdfium-text-color.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_color.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "text with successive fill colors",
+    "pages": [
+      1
+    ],
+    "sha256": "da2387404dd3c0a28d7c8c04bf2a595f5c1382802c8a86a8fb0551d61349747a"
+  },
+  {
+    "file": "pdfium-text-form-multiple.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_form_multiple.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "multiple form fields and widget appearances",
+    "pages": [
+      1
+    ],
+    "sha256": "6eb7f060584fff64452f2921cb459a7510414eb2ee4fb0b065cd19db08202f03"
+  },
+  {
+    "file": "pdfium-text-form-negative-fontsize.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_form_negative_fontsize.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "a form with negative text size",
+    "pages": [
+      1
+    ],
+    "sha256": "039217935074883ecd6c656d86530a2e830992520ee709f58f3101449481263f"
+  },
+  {
+    "file": "pdfium-text-in-page-marked-indirect.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_in_page_marked_indirect.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "marked content with indirect properties",
+    "pages": [
+      1
+    ],
+    "sha256": "3c722878d88ecfd9e6e1462baefbd9ad9e9358408358437eca6f749d0433566f"
+  },
+  {
     "file": "zoo1.pdf",
     "source": "Derived from public OpenJPEG conformance data",
     "workload": "large opaque JPEG 2000 image",

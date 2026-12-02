@@ -1000,6 +1000,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   extracts `Hello World!`. At 1200 px, render dominates the total times of the
   rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
   at 1.56 and 4.43 ms.
+- A second Chromium PDFium group adds 12 documents and 15 selected pages for
+  rotated images, reflected text, crop boxes and Form XObjects. Both engines
+  render all 15 pages, and 14 agree on dimensions and sampled ink presence.
+  The multiple-widget document exercises a difference in annotation appearance.
 - Substitute text that uses glyph outlines reads the same reference advances without
   generating an MSDF atlas. At 1200 px, the Chromium rotated-text fixture takes
   1.24 instead of 7.23 ms and split-stream text takes 3.53 instead of 15.27 ms.

@@ -151,8 +151,8 @@ func predict(n: Neighbors, mode: u32)->s32
     }
 }
 
-func readGradientPlane(input: *BitInput, coding: const *EntropyCode, run: *ResidualRun, samples: [..] s32,
-                       width, height, context, capacity: u32) fail
+func(Fused: bool) readGradientPlane(input: *BitInput, coding: const *EntropyCode, run: *ResidualRun, samples: [..] s32,
+                       width, height, context, capacity: u32, table: const [*] u32) fail
 {
     let pixels = samples.buffer
     for y in height
@@ -164,7 +164,24 @@ func readGradientPlane(input: *BitInput, coding: const *EntropyCode, run: *Resid
         for x in width
         {
             let top = y ? previous[x] : left
-            let delta = try run.read(input, coding, context, capacity)
+            var delta: s32
+            if Fused and not run.left
+            {
+                let literal = table[input.peek(FusedLiteralBits)]
+                if literal
+                {
+                    try input.skip((literal >> 1) & 31)
+                    delta = unzigzag(run.emit(literal >> 6))
+                }
+                else
+                {
+                    delta = try run.read(input, coding, context, capacity)
+                }
+            }
+            else
+            {
+                delta = try run.read(input, coding, context, capacity)
+            }
             let guess = Math.clamp(left + top - diagonal, Math.min(left, top), Math.max(left, top))
             // Along the first row the gradient reduces to the left sample.
             let sample = cast(s64, y ? guess : left) + delta
@@ -189,7 +206,17 @@ func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, s
     let defaultNode = predictionFor(plan, &properties)
     if not plan.spatial and not plan.weighted and defaultNode.predictor == 5 and not defaultNode.offset and defaultNode.multiplier == 1
     {
-        try readGradientPlane(input, &plan.coding, run, samples, width, height, defaultNode.context, capacity)
+        if plan.fused.count
+        {
+            let cluster = plan.coding.contexts[defaultNode.context]
+            try readGradientPlane!{true}(input, &plan.coding, run, samples, width, height, defaultNode.context,
+                                         capacity, plan.fused[cluster].storage())
+        }
+        else
+        {
+            const Empty: [1] u32 = [0]
+            try readGradientPlane!{false}(input, &plan.coding, run, samples, width, height, defaultNode.context, capacity, Empty.buffer)
+        }
         return
     }
     var state: WeightedRows

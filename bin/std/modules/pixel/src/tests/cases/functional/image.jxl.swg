@@ -261,3 +261,22 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     Swag.require(image.width == 513 and image.height == 87 and image.pixelFormat == .RGB8)
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x2B358607_u32)
 }
+
+#test
+{
+    const Width  = 263_u32
+    const Height = 97_u32
+    let image = expect Image.load(getTestDataPath("libjxl-rgb8-literal-runs.jxl"))
+    Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let index = ((Height - 1 - y) * Width + x) * 3
+            let base = cast(u32, x + 17 * (y / 4)) & 255
+            Swag.require(image.pixels[index] == base)
+            Swag.require(image.pixels[index + 1] == (base + 3 * y) & 255)
+            Swag.require(image.pixels[index + 2] == (base + 1280 - 5 * y) & 255)
+        }
+    }
+}

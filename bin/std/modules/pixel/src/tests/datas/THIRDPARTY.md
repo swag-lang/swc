@@ -65,3 +65,8 @@ palette followed by a reversible color transform across three groups.
 - `libjxl-rgb8-icc.jxl` SHA-256 `f73db675bcda20835f4d3087565186e5014bd4ea0a7b884650784ce734af0920`
 - `libjxl-rgb8-icc.icc` SHA-256 `a48f3d9d83cc3bfc93b9fe2db78c95aa746f13fa486e915bbd90a93c62014cbb`
 - `libjxl-indexed-rct.jxl` SHA-256 `43ef07485053dc722a0bb91eb04331ba4d89eacecd1898e770f144afc35166a8`
+
+`libjxl-rgb8-literal-runs.jxl` was encoded with libjxl 0.11.1 at lossless effort 1 from
+procedural 263 × 97 RGB8 samples. It uses gradient prediction and a prefix
+alphabet with a copy token at 224 and two modular groups.
+SHA-256 `762f15ece4eeece8e0c2073246f79df393627ed7adc1f56bb17422857d6e36e8`.

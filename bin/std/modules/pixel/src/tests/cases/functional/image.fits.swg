@@ -831,3 +831,73 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     discard catch Image.decode("plio-truncated.fz", file.toSlice()) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
+#test
+{
+    const Primary:      [5] string = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Instructions: [14] u16   = [0, 7, 0xFF9C, 14, 0, 0, 0,
+                                      0x1FFF, 0x0FFF, 0x4002, 0x0002, 0x1001, 0, 0x4001]
+    const Expected: [7] f32 = [16777215, 16777215, 0, 0, 1, 0, 0]
+    var compressed: [21] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 1",
+        "PCOUNT  = 28", "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = 32",
+        "ZNAXIS  = 2", "ZNAXIS1 = 7", "ZNAXIS2 = 1", "ZTILE1  = 7", "ZTILE2  = 1",
+        "ZCMPTYPE= 'PLIO_1'", "BSCALE  = 1", "ZSIMPLE = T", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PI'", "END"]
+    let descriptor: [2] u32 = [Math.nativeToBigEndian(14_u32), 0]
+    var words:      [Instructions.count] u16
+    for index in Instructions.count
+    {
+        words[index] = Math.nativeToBigEndian(Instructions[index])
+    }
+
+    var table: Array!{u8}
+    table.add(Swag.makeSlice(cast(const [*] u8, descriptor.buffer), 8_u64))
+    table.add(Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2))
+    var file: Array!{u8}
+    for scale in [1.0_f32, 0.25]
+    {
+        file.clear()
+        addFitsHdu(&file, Primary, "")
+        addFitsHdu(&file, compressed, table.toSlice())
+        let decoded = expect Image.decode("plio-labels.fz", file.toSlice())
+        Swag.require(decoded.width == 7 and decoded.height == 1 and decoded.pixelFormat == .GrayF32)
+        let labels = cast(const [*] f32, decoded.pixels.storage())
+        for index in Expected.count
+        {
+            Swag.require(labels[index] == Expected[index] * scale)
+        }
+
+        compressed[16] = "BSCALE  = 0.25"
+    }
+}
+
+#test
+{
+    const Primary:   [5] string  = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Quantized: [28] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 32",
+        "NAXIS2  = 2", "PCOUNT  = 37", "GCOUNT  = 1", "TFIELDS = 4",
+        "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "TTYPE2  = 'ZSCALE'", "TFORM2  = '1D'",
+        "TTYPE3  = 'ZZERO'", "TFORM3  = '1D'", "TTYPE4  = 'GZIP_COMPRESSED_DATA'", "TFORM4  = '1PB'",
+        "ZIMAGE  = T", "ZTILE1  = 2", "ZTILE2  = 2", "ZCMPTYPE= 'RICE_1'",
+        "ZVAL1   = 32", "ZVAL2   = 4", "ZBITPIX = -64", "ZNAXIS  = 2",
+        "ZNAXIS1 = 3", "ZNAXIS2 = 2", "ZQUANTIZ= 'NO_DITHER'", "END"]
+
+    // The full tile contains Rice codes. The odd edge stores two binary64 fallback samples.
+    const Table: [101] u8 = [
+        0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x3F, 0xD0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x09,
+        0x00, 0x00, 0x00, 0x04, 0x34, 0x12, 0x62, 0x0A, 0x00, 0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x02, 0x03, 0xB3, 0xFF, 0xC2, 0x00, 0x06, 0x0D, 0x10, 0x8A, 0x01, 0x00, 0x22, 0xA3, 0xD5,
+        0x02, 0x10, 0x00, 0x00, 0x00]
+    const Expected: [6] u32 = [0x40800000, 0x40900000, 0x3FA00000, 0x40100000, 0x41BA0000, 0x80000000]
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, Quantized, Table)
+    let decoded = expect Image.decode("mixed-f64.fz", file.toSlice())
+    Swag.require(decoded.width == 3 and decoded.height == 2 and decoded.pixelFormat == .GrayF32)
+    let oracle = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), oracle))
+}

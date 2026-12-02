@@ -65,7 +65,11 @@ private func(T) restoreQuantized(output: [*] T, input: const [*] u32, count: u64
             value = sample * parameters.scale + parameters.zero
         }
 
-        #static if T == u32
+        #static if T == f32
+        {
+            output[index] = cast(f32, value)
+        }
+        else if T == u32
         {
             output[index] = Math.nativeToBigEndian(cast #bit(u32, cast(f32, value)))
         }
@@ -86,7 +90,7 @@ private func(T) restoreQuantized(output: [*] T, input: const [*] u32, count: u64
     }
 }
 
-internal func reconstructQuantized(output: [*] u8, input: const [*] u8, count: u64, row: const [*] u8, index: u64, layout: const *Layout) fail
+internal func reconstructQuantized(output: [*] u8, input: const [*] u8, count: u64, row: const [*] u8, index: u64, layout: const *Layout, nativeFloats: bool) fail
 {
     let format = &layout.tile.quantized
     let scale  = readTileScalar(row, format.scale)
@@ -104,7 +108,11 @@ internal func reconstructQuantized(output: [*] u8, input: const [*] u8, count: u
     let transform = Quantization{scale * layout.scale, zero * layout.scale + layout.zero, format.hasBlank,
                                  blank, dithered, format.mode == .PreserveZero, seed}
     let words = cast(const [*] u32, input)
-    if layout.bitpix == -32
+    if nativeFloats
+    {
+        restoreQuantized!{f32}(cast([*] f32, output), words, count, &transform)
+    }
+    else if layout.bitpix == -32
     {
         restoreQuantized!{u32}(cast([*] u32, output), words, count, &transform)
     }

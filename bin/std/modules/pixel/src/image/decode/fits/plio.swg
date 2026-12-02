@@ -36,6 +36,10 @@ private func(Sample, NativeWords: bool) plioValue(value: u32, unsigned: bool)->S
             return Math.nativeToBigEndian(unsigned ? word ^ 0x8000_u16 : word)
         }
     }
+    else if Sample == f32
+    {
+        return cast(f32, value)
+    }
     else
     {
         return Math.nativeToBigEndian(value)
@@ -51,7 +55,7 @@ private func(Sample) fillPlio(target: [*] Sample, count: u64, value: Sample)
     }
     else
     {
-        if not value
+        if value == 0
         {
             Memory.clear(target, count * #sizeof(Sample))
         }
@@ -174,7 +178,17 @@ private func(Sample, NativeWords: bool) decodePlioWords(target: [*] Sample, coun
     }
 }
 
-internal func decodePlio(target: [*] u8, count: u64, packet: const [..] u8, wordBytes: u64, unsigned, nativeWords: bool) fail
+internal func nativePlioFloats(layout: const *Layout)->bool
+{
+    return layout.tile.compression == .Plio and
+           layout.planes == 1 and
+           layout.bitpix == 32 and
+           layout.scale == 1 and
+           layout.zero == 0 and
+           not layout.hasBlank
+}
+
+internal func decodePlio(target: [*] u8, count: u64, packet: const [..] u8, wordBytes: u64, unsigned, nativeWords: bool, floatWords = false) fail
 {
     switch wordBytes
     {
@@ -193,6 +207,13 @@ internal func decodePlio(target: [*] u8, count: u64, packet: const [..] u8, word
         }
 
     default:
-        try decodePlioWords!{u32, false}(cast([*] u32, target), count, packet, false)
+        if floatWords
+        {
+            try decodePlioWords!{f32, false}(cast([*] f32, target), count, packet, false)
+        }
+        else
+        {
+            try decodePlioWords!{u32, false}(cast([*] u32, target), count, packet, false)
+        }
     }
 }

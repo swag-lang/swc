@@ -1045,7 +1045,50 @@ impl Encoder
         return length > candidate.length ? EncodePixelMatch{length, true} : candidate
     }
 
-    func(RESIDUAL: bool, ROWS: bool, Pixel, ALPHA: bool = false, GRAY: bool = false, NarrowChroma: bool = false) writePixels(writer: *EncodeBitWriter, pixels: const [..] Pixel, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
+    #[Swag.Inline]
+    func(Channels: u32) writeRawColorQuad(writer: *EncodeBitWriter, samples: const [*] u32)->bool
+    {
+        using Math.Simd
+
+        let pixels = load(samples)
+        if not allTrue((pixels & splat(0xFF00_u32)) < splat(WEBP_ENCODE_GREEN_SHORT_SYMBOLS << 8)) or
+           bitmask(pixels == load(samples - 1))
+        {
+            return false
+        }
+
+        // The short green code and each stored color channel use eight bits.
+        const RGBOrder  = cast(U8x16, [1_u8, 0, 2, 5, 4, 6, 9, 8, 10, 13, 12, 14, 0x80, 0x80, 0x80, 0x80])
+        const RGBAOrder = cast(U8x16, [1_u8, 0, 2, 3, 5, 4, 6, 7, 9, 8, 10, 11, 13, 12, 14, 15])
+        const Order     = Channels == 3 ? RGBOrder : RGBAOrder
+        let bytes = Math.reverse(cast #bit(U8x16, pixels))
+        let words = cast #bit(U64x2, shuffle(bytes, Order))
+
+        let offset = writer.bytes.count
+        if offset + 16 > writer.bytes.capacity
+        {
+            writer.bytes.grow(offset + 16)
+        }
+
+        // Whole bytes preserve the bit offset. Carry the remaining bits to the next write.
+        let destination = cast([*] u64, writer.bytes.storage() + offset)
+        let shift       = writer.bitCount
+        if shift
+        {
+            destination[0] = writer.bits | (words[0] << shift)
+            destination[1] = (words[0] >> (64 - shift)) | (words[1] << shift)
+            writer.bits    = words[1] >> ((4 * Channels - 8) * 8 - shift)
+        }
+        else
+        {
+            store(destination, words)
+        }
+
+        writer.bytes.count = offset + 4 * Channels
+        return true
+    }
+
+    func(RESIDUAL: bool, ROWS: bool, Pixel, ALPHA: bool = false, GRAY: bool = false, NarrowChroma: bool = false, DirectChannels: u32 = 0) writePixels(writer: *EncodeBitWriter, pixels: const [..] Pixel, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
     {
         #static if not RESIDUAL
         {
@@ -1074,6 +1117,16 @@ impl Encoder
         var index: u64
         while index < pixels.count
         {
+            #static if DirectChannels
+            {
+                if index and pixels.count - index >= 4 and writeRawColorQuad!{DirectChannels}(writer, data + index)
+                {
+                    previous = data[index + 3]
+                    index   += 4
+                    continue
+                }
+            }
+
             let value = data[index]
             let pixel = cast(u32, value)
             #static if ROWS
@@ -1291,6 +1344,21 @@ impl Encoder
         else
         {
             writeDistanceTree(writer)
+            if topLevel and pixels.count >= 4096 and channels.red.count > 2 and channels.blue.count > 2
+            {
+                if channels.alpha.count == 1
+                {
+                    writePixels!{false, false, u32, false, false, false, 3}(writer, pixels.toSlice(), channels)
+                    return
+                }
+
+                if channels.alpha.count > 2
+                {
+                    writePixels!{false, false, u32, false, false, false, 4}(writer, pixels.toSlice(), channels)
+                    return
+                }
+            }
+
             writePixels!{false, false, u32}(writer, pixels.toSlice(), channels)
         }
     }

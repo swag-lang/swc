@@ -169,7 +169,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   improve from 56.45 and 79.43 ms to 38.75 and 56.73 ms. All mosaics match.
   Through the public Nikon sensor loader, an interleaved D3 benchmark takes
   49.81 ms versus 67.89 ms before the change and 177.52 ms in LibRaw.
-  The three 12,195,072-sample outputs are byte-identical.
+  The three 12,195,072-sample outputs are byte-identical. Direct lossless
+  sample storage and padded curve lookup reduce the public sensor decode on
+  D3S from 41.90 to 36.92 ms CPU, versus 184.36 ms in LibRaw. D4 takes
+  53.87 versus 57.60 ms before and 266.02 ms in LibRaw. On the FileSamples
+  D3, the same paired series measures 46.55 versus 48.38 and 194.03 ms.
+  Five independent controls agree with LibRaw on all 69,435,776 samples.
   Sony α7R III uncompressed Bayer develops the recorded crop from a
   JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
   preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.

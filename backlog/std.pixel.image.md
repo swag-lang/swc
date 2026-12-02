@@ -326,6 +326,10 @@ ships; history lives in Git, not here.
   A sparse codebook reduces encoding from 0.22 to 0.09 ms CPU, versus 2.80–2.84 ms
   for libjxl effort 1 on those inputs. The same source packets decode in 0.11–0.12
   versus 0.13–0.15 ms. The Swag packets are 2008–2011 versus 2641–2654 bytes.
+  A shared lookup combines short gradient residual tokens with their suffix bits.
+  In 15 paired runs, the same libjxl effort-1 FileSamples packet reads in
+  7.64 ms CPU versus 12.05 ms before and 11.67 ms with libjxl. The RGBA
+  control reads in 1.42 versus 1.91 and 2.36 ms. Both produce identical pixels.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
   and implement VarDCT, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
@@ -607,6 +611,13 @@ ships; history lives in Git, not here.
   of the same texture, Swag takes 4.66 ms after direct palette expansion
   versus 7.96 ms before and 8.28/7.95 ms in libwebp with fresh/reused output.
   The second Swag run measures 7.76 to 4.57 ms and a 40.50% gain on the odd crop.
+  On the same group-coded noise raster, the native path takes 1.08 ms after
+  sharing equivalent byte codebooks, versus 2.70 ms before and 2.04 ms in libwebp
+  with reusable output. SIMD writing of direct literals keeps the same packets.
+  In the integrated comparison, it reduces grass-texture encoding from 7.39 to
+  4.63 ms and RGBA noise from 0.63 to 0.53 ms, versus 4.50 ms for libwebp on
+  noise with a 0.26% smaller file. The native grass packet holds 4.29 MB versus
+  3.28 MB in libwebp.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

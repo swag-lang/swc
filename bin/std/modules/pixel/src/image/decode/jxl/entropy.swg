@@ -204,15 +204,70 @@ struct PredictionNode
     multiplier: u32
 }
 
+const FusedLiteralBits = 11_u32
+
+func makeFusedLiterals(coding: const *EntropyCode)->Array!{Array!{u32}}
+{
+    var result: Array!{Array!{u32}}
+    result.resize(coding.prefixes.count)
+    for &table, cluster in coding.prefixes
+    {
+        let config = coding.configs[cluster]
+        let firstExtra = 1_u32 << config.split
+        let known = config.most + config.least
+        let highMask = (1_u32 << config.most) - 1
+        let lowMask = (1_u32 << config.least) - 1
+        let indexMask = (1_u32 << table.width) - 1
+        let source = table.lookup.storage()
+        let entries = 1_u32 << FusedLiteralBits
+        result[cluster].reserve(entries)
+        result[cluster].count = entries
+        let destination = result[cluster].storage()
+        for key in entries
+        {
+            destination[key] = 0
+            let prefix = source[key & indexMask]
+            let token = prefix & 0xFFFF
+            let width = prefix >> 16
+            if width > FusedLiteralBits or (coding.lzSymbol and token >= coding.lzSymbol)
+            {
+                continue
+            }
+            var value = token
+            var bits = width
+            if token >= firstExtra
+            {
+                let extra = config.split - known + ((token - firstExtra) >> known)
+                bits += extra
+                if bits > FusedLiteralBits or extra + known >= 32
+                {
+                    continue
+                }
+                let high = (1_u32 << config.most) | ((token >> config.least) & highMask)
+                let low = token & lowMask
+                let suffix = (key >> width) & ((1_u32 << extra) - 1)
+                value = (((high << extra) | suffix) << config.least) | low
+            }
+            if value <= 0x03FF_FFFF
+            {
+                // The low bit marks a literal, followed by its consumed bits and unsigned value.
+                destination[key] = 1 | (bits << 1) | (value << 6)
+            }
+        }
+    }
+    return #move result
+}
+
 struct ResidualPlan
 {
     nodes: Array!{PredictionNode}
     coding: EntropyCode
+    fused: Array!{Array!{u32}}
     spatial, weighted: bool
     references: u32
 }
 
-func readTree(input: *BitInput)->ResidualPlan fail
+func readTree(input: *BitInput, large: bool)->ResidualPlan fail
 {
     try input.ensure(2, 3)  // Default DC quantization and shared tree.
     let treeCodes = try readEntropy(input, 6, false)
@@ -266,6 +321,10 @@ func readTree(input: *BitInput)->ResidualPlan fail
 
     try finishEntropy(treeState, &treeCodes)
     result.coding = try readEntropy(input, leaves, true)
+    if large and not result.spatial and not result.weighted and result.coding.prefix and result.coding.prefixes.count <= 8
+    {
+        result.fused = makeFusedLiterals(&result.coding)
+    }
     return #move result
 }
 
@@ -318,7 +377,7 @@ impl ResidualRun
     }
 
     #[Swag.Inline]
-    mtd emit(value: u32)->u32
+    internal mtd emit(value: u32)->u32
     {
         .last = value
         if .history.capacity

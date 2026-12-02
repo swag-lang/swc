@@ -177,23 +177,25 @@ private func(Stride: u64) decodeDoubleTile(output, decoded: [*] u8, w, h, d: u64
 
 private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, nativeWords, doubleTiles: bool, first, end: u64) fail
 {
-    let tiles          = &layout.tile
-    let width          = cast(u64, layout.width)
-    let height         = cast(u64, layout.height)
-    let planes         = cast(u64, layout.planes)
-    let bytesPerSample = cast(u64, Math.abs(layout.bitpix) / 8)
-    let quantized      = tiles.quantized.mode != .None
-    let shuffled       = not quantized and tiles.compression == .ShuffledGzip and bytesPerSample > 1
-    let outputBytes    = doubleTiles ? planes * 4 : bytesPerSample
-    let rowBytes       = width * outputBytes
-    let planeBytes     = rowBytes * height
-    var scratch, reordered, storedIntegers, doubleWords: Array!{u8}
+    let tiles           = &layout.tile
+    let width           = cast(u64, layout.width)
+    let height          = cast(u64, layout.height)
+    let planes          = cast(u64, layout.planes)
+    let bytesPerSample  = cast(u64, Math.abs(layout.bitpix) / 8)
+    let plioFloats      = nativePlioFloats(layout)
+    let quantized       = tiles.quantized.mode != .None
+    let shuffled        = not quantized and tiles.compression == .ShuffledGzip and bytesPerSample > 1
+    let quantizedFloats = quantized and planes == 1
+    let outputBytes     = doubleTiles ? planes * 4 : quantizedFloats ? 4 : bytesPerSample
+    let rowBytes        = width * outputBytes
+    let planeBytes      = rowBytes * height
+    var scratch, reordered, storedIntegers, doubleWords, fallbackWords: Array!{u8}
     var gzip:      Compress.Gzip
     var hcompress: HCompressDecoder
-    let step           = tiles.size
-    let across         = 1 + (width - 1) / step[0]
-    let down           = 1 + (height - 1) / step[1]
-    let tilesPerLayer  = across * down
+    let step            = tiles.size
+    let across          = 1 + (width - 1) / step[0]
+    let down            = 1 + (height - 1) / step[1]
+    let tilesPerLayer   = across * down
     for row in first until end
     {
         let z       = (row / tilesPerLayer) * step[2]
@@ -211,7 +213,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
         var decoded      = output
         if not contiguous or shuffled
         {
-            scratch.reserve(decodedBytes)
+            scratch.reserve(quantizedFloats ? sampleCount * 4 : decodedBytes)
             decoded = scratch.storage()
         }
 
@@ -243,7 +245,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
             }
 
             let entry = data.buffer + row * tiles.rowSize
-            try reconstructQuantized(decoded, integers, sampleCount, entry, row, layout)
+            try reconstructQuantized(decoded, integers, sampleCount, entry, row, layout, quantizedFloats)
         }
         else if tiles.compression == .Rice and not quantized
         {
@@ -255,7 +257,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
         }
         else if tiles.compression == .Plio and not quantized
         {
-            try decodePlio(decoded, sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords)
+            try decodePlio(decoded, sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords, plioFloats)
         }
         else
         {
@@ -270,7 +272,21 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
                 packet = try compressedTile(data, tiles, tiles.quantized.gzip, row)
             }
 
-            try unpackGzipTile(&gzip, decoded, decodedBytes, packet)
+            if quantizedFloats and bytesPerSample == 8
+            {
+                fallbackWords.reserve(decodedBytes)
+                let raw = fallbackWords.storage()
+                try unpackGzipTile(&gzip, raw, decodedBytes, packet)
+                decodeDoubleSamples!{1}(decoded, raw, sampleCount, 1, 0)
+            }
+            else
+            {
+                try unpackGzipTile(&gzip, decoded, decodedBytes, packet)
+                if quantizedFloats and not BIG_ENDIAN
+                {
+                    Dpx.swapSampleBytes!{32}(decoded, decoded, sampleCount)
+                }
+            }
         }
 
         if shuffled and not doubleTiles
@@ -307,7 +323,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
         }
         else if not contiguous
         {
-            let tileRow = w * bytesPerSample
+            let tileRow = w * outputBytes
             for plane in d
             {
                 let top = output + plane * planeBytes
@@ -326,27 +342,34 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024
     const MinRasterBytes  = 4_u64 * 1024 * 1024
+    const MinHRasterBytes = 1_u64 * 1024 * 1024
+
+    // Includes 64-bit coefficients, one inverse level, the trees and the tile raster.
+    const MaxHTileSamples = 64_u64 * 1024
 
     // The inflated, shuffled and quantized tile buffers each fit this bound.
     const MaxTileBytes = 1024_u64 * 1024
-    let tiles     = &layout.tile
-    let step      = tiles.size
-    let width     = cast(u64, layout.width)
-    let height    = cast(u64, layout.height)
-    let planes    = cast(u64, layout.planes)
-    let across    = 1 + (width - 1) / step[0]
-    let rows      = 1 + (height - 1) / step[1]
-    let layers    = 1 + (planes - 1) / step[2]
-    let count     = across * rows * layers
-    let allocator = Swag.getContext().allocator
+    let tiles       = &layout.tile
+    let step        = tiles.size
+    let width       = cast(u64, layout.width)
+    let height      = cast(u64, layout.height)
+    let planes      = cast(u64, layout.planes)
+    let across      = 1 + (width - 1) / step[0]
+    let rows        = 1 + (height - 1) / step[1]
+    let layers      = 1 + (planes - 1) / step[2]
+    let count       = across * rows * layers
+    let allocator   = Swag.getContext().allocator
     let defaultAllocator: typeinfo = Swag.Allocator
-    let bytes     = cast(u64, Math.abs(layout.bitpix) / 8)
-    let tileBytes = step[0] * step[1] * step[2] * bytes
-    if count >= 2 and
+    let bytes       = cast(u64, Math.abs(layout.bitpix) / 8)
+    let tileSamples = step[0] * step[1] * step[2]
+    let rasterBytes = layout.samples * planes * bytes
+    let hcompress   = tiles.compression == .HCompress
+    let gzip        = tiles.compression == .Gzip or tiles.compression == .ShuffledGzip
+    let eligible    = hcompress ? rasterBytes >= MinHRasterBytes and tileSamples <= MaxHTileSamples :
+                      gzip and rasterBytes >= MinRasterBytes and tileSamples * bytes <= MaxTileBytes
+    if eligible and
+       count >= 2 and
        data.count >= MinEncodedBytes and
-       layout.samples * planes * bytes >= MinRasterBytes and
-       tileBytes <= MaxTileBytes and
-       (tiles.compression == .Gzip or tiles.compression == .ShuffledGzip) and
        allocator and
        Swag.kindOf(allocator) == defaultAllocator and
        not Swag.jit()

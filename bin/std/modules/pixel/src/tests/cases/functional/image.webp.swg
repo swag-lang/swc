@@ -1034,3 +1034,38 @@ func assertEncodedWebpRoundtrip(source: Image)
         }
     }
 }
+
+// Runs and nine-bit green codes interrupt complete literal groups. The odd
+// image size also leaves a scalar tail for each input channel order.
+#test
+{
+    const Width  = 97
+    const Height = 51
+    var original = Image.create(Width, Height, .RGBA8)
+    let pixels   = cast([*] u32, original.pixels.storage())
+    var state    = 0x11223344_u32
+    for index in Width * Height
+    {
+        state = (state * #wrap 1664525) + #wrap 1013904223
+        pixels[index] = state
+        if index % 29 == 13
+        {
+            pixels[index] = (state & 0xFFFF00FF) | (232_u32 << 8)
+        }
+        else if index % 29 == 14 or index % 29 == 15
+        {
+            pixels[index] = pixels[index - 1]
+        }
+    }
+
+    for format in [PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.RGBA8, PixelFormat.BGRA8]
+    {
+        let source  = original.convertedTo(format)
+        let encoded = expect source.encodeToBytes("raw-literals.webp")
+        Swag.require(encoded.count > 25 and (encoded[25] & 7) == 0)
+        let decoded  = expect Image.decode("raw-literals.webp", encoded.toSlice())
+        let expected = source.convertedTo(.RGBA8)
+        Swag.require(decoded.width == Width and decoded.height == Height and decoded.pixelFormat == .RGBA8)
+        Swag.require(Hash.Crc64.compute(decoded.pixels.toSlice()) == Hash.Crc64.compute(expected.pixels.toSlice()))
+    }
+}

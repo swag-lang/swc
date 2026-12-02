@@ -155,6 +155,20 @@ impl Xml
         }
     }
 
+    private func escapeEntity(byte: u8)->string?
+    {
+        switch byte
+        {
+        case '&':  return "&amp;"
+        case '<':  return "&lt;"
+        case '>':  return "&gt;"
+        case '"':  return "&quot;"
+        case '\'': return "&apos;"
+        case '\r': return "&#13;"
+        default:   return null
+        }
+    }
+
     internal mtd writeString(value: string?)
     {
         if not value
@@ -162,46 +176,51 @@ impl Xml
             return
         }
 
-        let bytes  = cast(const [..] u8, value)
-        let output = .getOutput()
-        var start  = 0_u64
-        for c, index in bytes
+        let bytes = cast(const [..] u8, value)
+        if not Utf8.isValid(bytes) or xmlForbiddenByteOffset(bytes) != bytes.count
         {
-            var entity: string
-            switch c
+            .invalidCharacters = true
+        }
+
+        const VectorSize = #sizeof(Simd.U8x16)
+        let output = .getOutput()
+        var start, offset: u64
+        while bytes.count - offset >= VectorSize
+        {
+            let block   = Simd.load(bytes.buffer + offset)
+            var special = Simd.bitmask((block == Simd.splat('&'_u8)) | (block == Simd.splat('<'_u8)) |
+                                       (block == Simd.splat('>'_u8)) | (block == Simd.splat('"'_u8)) |
+                                       (block == Simd.splat('\''_u8)) | (block == Simd.splat('\r'_u8)))
+            while special
             {
-            case '&':  entity = "&amp;"
-            case '<':  entity = "&lt;"
-            case '>':  entity = "&gt;"
-            case '"':  entity = "&quot;"
-            case '\'': entity = "&apos;"
-            case '\r': entity = "&#13;"
-            default:   continue
+                let index = offset + Math.trailingZeros(special)
+                if start < index
+                {
+                    output.addBytes(bytes[start until index], contiguous: false)
+                }
+
+                output.addBytes(escapeEntity(bytes[index]))
+                start   = index + 1
+                special &= special - 1
             }
 
-            output.addBytes(bytes[start until index], contiguous: false)
-            output.addBytes(entity)
-            start = index + 1
+            offset += VectorSize
+        }
+
+        while offset < bytes.count
+        {
+            let entity = escapeEntity(bytes[offset])
+            if entity
+            {
+                output.addBytes(bytes[start until offset], contiguous: false)
+                output.addBytes(entity)
+                start = offset + 1
+            }
+
+            offset += 1
         }
 
         output.addBytes(bytes[start until bytes.count], contiguous: false)
-        if not Utf8.isValid(bytes)
-        {
-            .invalidCharacters = true
-            return
-        }
-
-        var offset = 0_u64
-        while offset < bytes.count
-        {
-            let {c, eat} = Utf8.decodeRune(bytes[offset to])
-            if (c < 0x20 and c != '\t' and c != '\n' and c != '\r') or c == 0xFFFE or c == 0xFFFF
-            {
-                .invalidCharacters = true
-            }
-
-            offset += eat
-        }
     }
 
     // Starts writing a document to `buf`.

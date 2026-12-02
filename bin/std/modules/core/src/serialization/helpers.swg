@@ -49,6 +49,56 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
     return length
 }
 
+// Checks an XML character boundary in bytes already known to be well-formed UTF-8.
+private func xmlForbiddenAt(bytes: const [..] u8, offset: u64)->bool
+{
+    let byte = bytes[offset]
+    if byte < 0x20
+    {
+        return byte != '\t' and byte != '\n' and byte != '\r'
+    }
+
+    return byte == 0xEF and
+           bytes.count - offset >= 3 and
+           bytes[offset + 1] == 0xBF and
+           bytes[offset + 2] >= 0xBE
+}
+
+// Returns the first raw XML 1.0 forbidden character, or the end of validated UTF-8.
+internal func xmlForbiddenByteOffset(bytes: const [..] u8)->u64
+{
+    const VectorSize = #sizeof(Simd.U8x16)
+    var offset = 0_u64
+    while bytes.count - offset >= VectorSize
+    {
+        let block      = Simd.load(bytes.buffer + offset)
+        let whitespace = (block == Simd.splat('\t'_u8)) |
+                         (block == Simd.splat('\n'_u8)) |
+                         (block == Simd.splat('\r'_u8))
+        let controls   = (block < Simd.splat(0x20_u8)) & ~whitespace
+        var candidates = Simd.bitmask(controls | (block == Simd.splat(0xEF_u8)))
+        while candidates
+        {
+            let index = offset + Math.trailingZeros(candidates)
+            if xmlForbiddenAt(bytes, index)
+            {
+                return index
+            }
+
+            candidates &= candidates - 1
+        }
+
+        offset += VectorSize
+    }
+
+    while offset < bytes.count and not xmlForbiddenAt(bytes, offset)
+    {
+        offset += 1
+    }
+
+    return offset
+}
+
 // Writes an ASCII decimal magnitude backwards from `end`, with an optional minus sign.
 internal func writeDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
 {

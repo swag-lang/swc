@@ -275,19 +275,11 @@ public impl Xml
             fail .getError("XML document is not valid UTF-8")
         }
 
-        var offset = 0_u64
-        while offset < input.count
+        let forbidden = xmlForbiddenByteOffset(input)
+        if forbidden < input.count
         {
-            let {c, eat} = Utf8.decodeRune(input[offset to])
-            if (c < 0x20 and c != '\t' and c != '\n' and c != '\r') or
-               c == 0xFFFE or
-               c == 0xFFFF
-            {
-                .stream.setPosition(offset)
-                fail .getError("XML document contains a character forbidden by XML 1.0")
-            }
-
-            offset += eat
+            .stream.setPosition(forbidden)
+            fail .getError("XML document contains a character forbidden by XML 1.0")
         }
 
         let bytes = .stream.remainingBytes()

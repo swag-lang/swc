@@ -34,6 +34,8 @@ struct XmlPairSequencePayload
     pairs: Array!{XmlPair}
 }
 
+const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
 // XML writes fields in declaration order, escapes text, and round-trips its supported values.
 #test
 {
@@ -79,6 +81,83 @@ struct XmlPairSequencePayload
     let decoded = expect decoder.readAll!{XmlFloatPayload}(xml.toSlice())
     defer Memory.delete(decoded)
     Swag.require(decoded.single == payload.single and decoded.double == payload.double)
+}
+
+// Repeated ASCII runs preserve the exact wire form around escape and UTF-8 boundaries.
+#test
+{
+    const Escapes  = ["&", "<", ">", "\"", "'", "\r"]
+    const Entities = ["&amp;", "&lt;", "&gt;", "&quot;", "&apos;", "&#13;"]
+    const Utf8Tail = "\t\n\u00E9\u20AC\uFFFD\U0001F642\U0001FFFE"
+    for boundary in [15_u64, 16, 17, 31, 32, 33]
+    {
+        var payload:  XmlTextPayload
+        var expected: String = "<root><value>"
+        for marker, index in Escapes
+        {
+            let count = index == 0 ? boundary : boundary + 16
+            let span  = XmlAsciiFixture[index until index + count]
+            payload.value.append(span)
+            payload.value.append(marker)
+            expected.append(span)
+            expected.append(Entities[index])
+        }
+
+        payload.value.append(Utf8Tail)
+        payload.value.append(XmlAsciiFixture)
+        expected.append(Utf8Tail)
+        expected.append(XmlAsciiFixture)
+        expected.append("</value></root>")
+
+        var output:  ConcatBuffer
+        var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+        expect encoder.writeAll(&output, payload)
+        let wire = output.toString()
+        Swag.require(Slice.equals(wire.toSlice(), expected.toSlice()))
+
+        var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+        let decoded = expect decoder.readAll!{XmlTextPayload}(wire.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(decoded.value == payload.value)
+
+        // A raw carriage return is legal and normalizes to LF. Its entity keeps the CR.
+        var raw = String.from(expected)
+        raw.replace("&#13;", "\r")
+        var normalizedValue = String.from(payload.value)
+        normalizedValue.replace('\r', "\n")
+        let normalized = expect decoder.readAll!{XmlTextPayload}(raw.toSlice())
+        defer Memory.delete(normalized)
+        Swag.require(normalized.value == normalizedValue)
+    }
+}
+
+// XML 1.0 forbids these raw characters in full blocks and at the end of the input.
+#test
+{
+    const Invalid = ["\x00", "\x01", "\x1F", "\uFFFE", "\uFFFF"]
+    for offset in [15_u64, 16, 17, 31, 32, 33]
+    {
+        for character in Invalid
+        {
+            for suffix in ["", XmlAsciiFixture]
+            {
+                let value = String.join(XmlAsciiFixture[until offset], character, suffix)
+                var reader:    Serialization.Read.Xml
+                var readError: Swag.Error
+                catch reader.startRead(value.toSlice()) as readError
+                Swag.require(readError.value() is SyntaxError)
+                let syntax = assume cast(const *SyntaxError, readError.value())
+                Swag.require(syntax.seek == offset)
+
+                let payload = XmlTextPayload{value: value}
+                var output:     ConcatBuffer
+                var encoder:    Serialization.Encoder!{Serialization.Write.Xml}
+                var writeError: Swag.Error
+                discard catch encoder.writeAll(&output, payload) as writeError
+                Swag.require(writeError.value() is Errors.SerializationError)
+            }
+        }
+    }
 }
 
 // XML 1.0-forbidden text fails instead of producing a document the reader rejects.

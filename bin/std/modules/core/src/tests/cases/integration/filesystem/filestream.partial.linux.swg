@@ -101,6 +101,45 @@ func writeAfterShortRead(thread: const *Threading.Thread)
     }
 }
 
+// Whole-file wide decoding accumulates an incomplete BOM or character across short pipe reads.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const Input    = "A\U0001F600\uFEFF\x00z"
+    const Expected = "A\U0001F600\uFEFF\x00z\uFFFD"
+    const Partial  = [0xA5_u8, 0xBB, 0xCC]
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    {
+        let unit  = Text.unitSize(encoding)
+        var bytes = expect Text.encode(Input, encoding, includeBom: true)
+        bytes.add(Partial[until unit - 1])
+        let input = cast(string, bytes.toSlice())
+
+        // The second split follows the high surrogate in UTF-16 and bisects the unit in UTF-32.
+        for split in [1_u64, 2 * unit + 2]
+        {
+            var descriptors: [2] s32
+            Swag.require(Linux.pipe2(descriptors.buffer, Linux.O_CLOEXEC) == 0)
+            defer discard Linux.close(descriptors[0])
+            var info: Linux.stat
+            Swag.require(Linux.fstat(descriptors[0], &info) == 0 and info.st_size == 0)
+            let path = Format.toString("/proc/self/fd/%", descriptors[0])
+            Swag.require(Linux.write(descriptors[1], input.buffer, split) == cast(s64, split))
+
+            var writerState = PartialPipeWriter{readDescriptor: descriptors[0], writeDescriptor: descriptors[1], tail: input[split to]}
+            var writer: Threading.Thread
+            expect writer.init(&writeAfterShortRead, &writerState)
+            expect writer.start()
+            var failure: Swag.Error
+            let text = catch File.readAllText(path.toString(), encoding: encoding) as failure orelse String{}
+            writer.wait()
+            Swag.require(failure.value() == null and writerState.sentSecond and text == Expected)
+            var extra: u8
+            Swag.require(Linux.read(descriptors[0], &extra, 1) == 0)
+        }
+    }
+}
+
 struct InterruptedPipeWrite
 {
     stream: File.FileStream

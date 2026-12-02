@@ -71,6 +71,61 @@
     }
 }
 
+// Whole-file decoding preserves text and recovery across a 256 KiB raw input boundary.
+#test
+{
+    func check(fileName: string, encoding: Text.Encoding, bytes: const [..] u8, expected: string)
+    {
+        discard expect File.writeAllBytes(fileName, bytes)
+        let text = expect File.readAllText(fileName, encoding: encoding)
+        Swag.require(text == expected)
+        Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+    }
+
+    const Window               = 256_u64 * 1024
+    const Encodings            = [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    const Malformed: [4][4] u8 = [[0, 0xDC, 0, 0], [0xDC, 0, 0, 0], [0, 0, 0x11, 0], [0, 0x11, 0, 0]]
+    const Partial:   [3] u8    = [0xA5, 0xBB, 0xCC]
+    const Marker               = "\U0001F600\uFEFF\x00"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_text_window.tmp")
+    defer discard catch File.delete(fileName)
+
+    var padding: Array!{u8}
+    padding.resize(Window)
+    Memory.set(padding.storage(), 'x'_u8, padding.count)
+    for encoding, index in Encodings
+    {
+        let unit   = Text.unitSize(encoding)
+        let prefix = Swag.makeString(padding.storage(), Window / unit - 2)
+        var bytes  = expect Text.encode(prefix, encoding, includeBom: true)
+        Swag.require(bytes.count == Window - unit)
+
+        // The UTF-16 pair straddles the boundary. In UTF-32 the next window begins with U+FEFF.
+        let marker = expect Text.encode(Marker, encoding)
+        bytes.add(marker.toSlice())
+        bytes.add(Malformed[index][until unit])
+        bytes.add(Partial[until unit - 1])
+        let expected = String.join(prefix, Marker, "\uFFFD\uFFFD")
+        check(fileName, encoding, bytes.toSlice(), expected)
+    }
+
+    // Every Windows-1252 code is present, with the euro as the first byte of the next window.
+    padding.resize(Window - 128)
+    var bytes: Array!{u8}
+    bytes.add(padding.toSlice())
+    var runes: [256] rune
+    for index in runes.count
+    {
+        let byte = cast(u8, index)
+        bytes.add(byte)
+        runes[index] = Text.windows1252Rune(byte)
+    }
+
+    let codes    = Utf8.fromUnicode(runes)
+    let expected = String.join(Swag.makeString(padding.storage(), padding.count), codes)
+    check(fileName, .Windows1252, bytes.toSlice(), expected)
+}
+
 // Live text streams count input bytes even when each returned segment uses more UTF-8 bytes.
 #test
 {

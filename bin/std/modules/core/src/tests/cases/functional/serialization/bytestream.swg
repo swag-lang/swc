@@ -334,6 +334,26 @@ using Swag
     Swag.require(reader.isEof() or reader.position() == buffer.count)
 }
 
+// Read the unaligned prefix and binary payload through a repositioned write stream.
+#test
+{
+    let input: [StringSmallSize + 1] u8 = [0x41, 0, 0xFF, 0x80, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    for count in StringSmallSize - 1 to StringSmallSize + 1
+    {
+        var buffer: Array!{u8}
+        var stream = ByteStream.openWrite(&buffer)
+        stream.writeNative!{u8}(0xA5)
+        stream.writeSizedString(Swag.makeString(input.buffer, count))
+        Swag.require(Slice.equals(buffer[1 until 5], [cast(u8, count), 0, 0, 0]))
+
+        stream.setPosition(1)
+        let decoded = expect stream.readSizedString(count)
+        Swag.require(Slice.equals(cast(const [..] u8, decoded), input[0 until count]))
+        Swag.require(decoded.capacity > decoded.count and decoded.buffer![decoded.count] == 0)
+        Swag.require(stream.position() == buffer.count and not stream.isEof())
+    }
+}
+
 #test
 {
     let source    = [0_u8]
@@ -346,6 +366,24 @@ using Swag
     Swag.require(buffer.isEmpty())
 }
 
+// A partial length prefix fails without consuming any of it.
+#test
+{
+    let input: [4] u8 = [0xA5, 6, 0, 0]
+    for available in #sizeof(u32)
+    {
+        var reader = ByteStream.openRead(input[0 until 1 + available])
+        reader.setPosition(1)
+
+        var outcome: Swag.Error
+        discard catch reader.readSizedString() as outcome
+        let error = outcome.value()
+        Swag.require(error is Errors.OverflowError)
+        Swag.require(Errors.message(error) == "byte stream overflow")
+        Swag.require(reader.position() == 1)
+    }
+}
+
 // A stored count beyond the cap must fail instead of reserving it.
 #test
 {
@@ -356,8 +394,10 @@ using Swag
     var reader = ByteStream.openRead(buffer.toSlice())
     var errOutcome: Swag.Error
     discard catch reader.readSizedString(4) as errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    let error = errOutcome.value()
+    Swag.require(error is Errors.OverflowError)
+    Swag.require(Errors.message(error) == "sized string is too long")
+    Swag.require(reader.position() == #sizeof(u32) and reader.peekU8() == 't')
 }
 
 // A truncated payload must fail rather than read past the end.
@@ -371,8 +411,10 @@ using Swag
     var reader = ByteStream.openRead(buffer.toSlice())
     var errOutcome: Swag.Error
     discard catch reader.readSizedString() as errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    let error = errOutcome.value()
+    Swag.require(error is Errors.OverflowError)
+    Swag.require(Errors.message(error) == "sized string is longer than the remaining input")
+    Swag.require(reader.position() == #sizeof(u32) and reader.peekU8() == 's')
 }
 
 // A zero-byte read from an empty stream does not ask for backing storage.

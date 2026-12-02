@@ -867,7 +867,8 @@ private func appendImageItem(parser: *PdfParser, page: *Page, state: const *Grap
 
     if not item.image.value()
     {
-        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
+        let keepStencil = state.fillAlpha == 1 and state.blend == .Alpha and not state.softMask.isActive()
+        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor, keepStencil)
     }
 
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)

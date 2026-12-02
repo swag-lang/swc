@@ -144,6 +144,7 @@ public:
     void emitXGetBv();
     void emitVecClmulXor(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool quad);
     void emitVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups, bool shuffle);
+    void emitVecWeightedByteSums(MicroReg result, MicroReg input, MicroReg weights, MicroReg groups);
     void emitVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, MicroReg shuffle);
     void emitTrap();
     void emitPrefetch(MicroReg addrReg);

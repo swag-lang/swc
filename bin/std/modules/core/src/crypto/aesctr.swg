@@ -316,6 +316,35 @@ private func aesCtrCryptBlocksParallel(aes: *Aes, initialCounter: [AesCtrCounter
     }
 }
 
+#[Swag.NoInline]
+private func aesCtrXorOneBlockHardware(aes: *Aes, counter, source: const [*] u8, destination: [*] u8, count: u64)
+{
+    let stream = aes[].encryptBlockHardware(load(counter))
+    if count == AesBlockSize
+    {
+        store(destination, stream ^ load(source))
+        return
+    }
+
+    var tail: [2] u64
+    store(&tail[0], cast #bit(U64x2, stream))
+    var first = 0_u64
+    if count >= 8
+    {
+        cast([*] u64, destination)[0] = cast(const [*] u64, source)[0] ^ tail[0]
+        first = 8
+    }
+
+    let bytes = cast(const [*] u8, &tail[0])
+    for index in first until count
+    {
+        destination[index] = source[index] ^ bytes[index]
+    }
+
+    Swag.atomicStore(&tail[0], 0_u64)
+    Swag.atomicStore(&tail[1], 0_u64)
+}
+
 // Encrypts or decrypts bytes with AES-CTR using a 16, 24, or 32-byte key.
 //
 // `initialCounter` and input/output lengths must be exactly 16 bytes and equal, respectively.
@@ -345,6 +374,19 @@ func aesCtrCrypt(key, initialCounter, input: const [..] u8, output: [..] u8) fai
     }
 
     var aes = try Aes.create(key)
+    // Keep instrumented calls out of the one-block keystream leaf.
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow) and
+               not #safety(Swag.SafetyWhat.BoundCheck) and
+               not #safety(Swag.SafetyWhat.Null)
+    {
+        if blockCount == 1 and aes.usesHardwareRounds()
+        {
+            aesCtrXorOneBlockHardware(&aes, counter.buffer, input.buffer, output.buffer, input.count)
+            Crypto.secureClear(counter)
+            return
+        }
+    }
+
     if input.count < 64 * 1024 or Swag.workerCount() <= 1
     {
         try aesCtrCryptBlocks(&aes, counter, input, output, 0, blockCount)

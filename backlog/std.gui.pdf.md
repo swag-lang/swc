@@ -621,6 +621,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   all 256 channel values and nine PDFs byte-identical. Adjacent text runs reuse
   the nonstroking color. In its paired series, `sample3.pdf` saves in 16.43
   instead of 17.58 ms. Nine PDFium rasters, text and character positions match.
+- Eligible one-bit Flate stencils keep their encoded samples, decode ranges, and
+  predictor settings. Each placement restores its own fill color. The public
+  700-placement page saves in about 1.5 instead of 47.25 ms of CPU time. Six
+  distinct codestreams and shared resource names reduce the output from 464,995
+  to 20,199 bytes. The source and rewritten PDFium rasters match at three scales.
+  The alpha and graphics-mask fallbacks retain their generated PDFs byte for byte.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -1022,6 +1028,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   instead of 40.70 ms on the inline-image page and 62.61 instead of 92.29 ms
   on the stencil page. Twelve paired bitmaps match. The raster test also covers
   five source formats, fractional transforms, clipping and translucent texels.
+- Fractional texture edges batch four coverage and bilinear samples in SIMD.
+  At 2400 px, render takes 25.16 instead of 31.48 ms on the inline-image page
+  and 56.25 instead of 63.37 ms on the stencil page. PDFium takes 52.46 ms on
+  that stencil page. Eleven paired bitmaps match, including clipped textures
+  with fractional coverage, source alpha and opacity.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

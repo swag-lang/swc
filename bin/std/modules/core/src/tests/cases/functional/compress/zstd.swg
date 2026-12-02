@@ -202,7 +202,7 @@ func fillLetters(output: [..] u8)
 
 #test
 {
-    const PositionCycle = 1024_u64 * 1024
+    const PositionCycle = 1_u64 << (Zstd.CompactWindowLog + 1)
     const BlockStart = PositionCycle + 8
     const Word = "ABCDEFGH"
     var input: Array!{u8}
@@ -550,4 +550,84 @@ func fillLetters(output: [..] u8)
     // The short position wraps to bytes with the same tag and a different prefix.
     let match = finder.find(input.storage() + BlockStart, 0, 0, Word.count)
     Swag.require(not match.length)
+}
+
+const PairSymbols = [0_u32, 0, 10, 11, 1, 5, 1, 0, 11, 3]
+
+func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
+{
+    var writer: Zstd.ReverseWriter
+    for reverseIndex in count
+    {
+        let index = start + count - 1 - reverseIndex
+        let symbol = PairSymbols[index % PairSymbols.count]
+        let code = symbol == 10 ? 0_u32 : 1_u32
+        writer.write(packed, code, Math.min(symbol + 1, 11_u32))
+    }
+    writer.finish(packed)
+}
+
+#test
+{
+    var table: Zstd.HuffmanTable
+    // Codes range from one bit to eleven, so some prefixes produce a single symbol.
+    discard expect table.read([138_u8, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10])
+
+    for size in [8191_u64, 8195]
+    {
+        let segment = (size + 3) / 4
+        let tail    = size - segment * 3
+        var streams: Array!{u8}
+        streams.resize(6)
+        for stream in 3
+        {
+            let start = streams.count
+            writePairedLiteralStream(&streams, stream * segment, segment)
+            let bytes = cast(u32, streams.count - start)
+            streams[2 * stream]     = Math.byteAt(bytes, 0)
+            streams[2 * stream + 1] = Math.byteAt(bytes, 1)
+        }
+
+        let fourth = streams.count
+        writePairedLiteralStream(&streams, 3 * segment, tail)
+
+        var output = Array!{u8}.createBuffer(size + 2)
+        output[0] = 0xDF
+        output[size + 1] = 0xFC
+        let plain = output.toSlice()[1 until size + 1]
+        expect table.decodeFour(plain, streams.toSlice())
+        for byte, index in plain
+        {
+            Swag.require(byte == PairSymbols[index % PairSymbols.count])
+        }
+        Swag.require(output[0] == 0xDF and output[size + 1] == 0xFC)
+
+        streams.resize(fourth)
+        writePairedLiteralStream(&streams, 3 * segment, tail - 1)
+        var truncated: Swag.Error
+        catch table.decodeFour(plain, streams.toSlice()) as truncated
+        Swag.require(truncated.value() is Errors.InvalidFormatError)
+    }
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    const Period = 3_u64 * 1024 * 1024
+    var data = Array!{u8}.createBuffer(2 * Period + 37)
+    var random = 17_u32
+    for index in Period
+    {
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    Memory.copy(data.storage() + Period, data.storage(), Period)
+    Memory.copy(data.storage() + 2 * Period, data.storage(), 37)
+    let packed = Zstd.compress(data.toSlice(), .Compact)
+    Swag.require(packed.count < Period + 128 * 1024)
+    let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }

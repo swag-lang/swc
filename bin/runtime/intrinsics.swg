@@ -475,6 +475,15 @@ func atomicStore(addr: *u64, value: u64)
     // after all input is read. Call when `.CarrylessMultiplyShuffle512` is available.
     func vecCarrylessMul2XorQuad(state: *[6, 8] u64, input: const [*] u8, groups: u64)
 
+    // Sums groups of 64 input bytes and their weighted prefixes in four-byte lanes.
+    //
+    // Row 0 receives the lane sums. Row 1 receives the signed-weight products plus
+    // 64 times the prior lane sum before each group. Both rows wrap modulo 2^32.
+    // Input, weights and result may overlap. Both rows are stored after all reads.
+    // Zero groups write zero rows without reading input or weights.
+    // Call only when [[hasCpuFeature]] reports `.WideByteDot`.
+    func vecWeightedByteSums(result: *[2, 16] u32, input: const [*] u8, weights: const *[64] s8, groups: u64)
+
     // XORs the full carry-less products of sixteen 128-bit lanes.
     //
     // Each output byte of a shuffled input lane reads the input byte selected

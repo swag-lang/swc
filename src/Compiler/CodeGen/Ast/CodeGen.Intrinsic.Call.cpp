@@ -781,6 +781,20 @@ namespace
         return Result::Continue;
     }
 
+    Result codeGenVecWeightedByteSums(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
+    {
+        const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
+        SWC_ASSERT(children.size() == 4);
+
+        const MicroReg result  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
+        const MicroReg input   = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
+        const MicroReg weights = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
+        const MicroReg groups  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[3]), MicroOpBits::B64);
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, result, 2 * 16 * sizeof(uint32_t)));
+        codeGen.builder().emitVecWeightedByteSums(result, input, weights, groups);
+        return Result::Continue;
+    }
+
     Result codeGenVecCarrylessProductSum16(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
     {
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
@@ -3054,6 +3068,8 @@ Result AstIntrinsicCallExpr::codeGenPostNode(CodeGen& codeGen) const
             return codeGenVecClmulXor(codeGen, *this);
         case TokenId::IntrinsicVecCarrylessProductSum16:
             return codeGenVecCarrylessProductSum16(codeGen, *this);
+        case TokenId::IntrinsicVecWeightedByteSums:
+            return codeGenVecWeightedByteSums(codeGen, *this);
 
         case TokenId::IntrinsicX64ReadXcr0:
             return codeGenX64ReadXcr0(codeGen);

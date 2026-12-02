@@ -10,8 +10,9 @@ private const MinBorrowedStreamSize = 65536
 
 private struct ImageObject
 {
-    number:   u32
-    firstUse: bool
+    number:      u32
+    firstUse:    bool
+    stencilTint: u32
 }
 
 private struct ImageSource
@@ -721,7 +722,21 @@ private func sameWriteClip(first, second: const *Item?)->bool
            not (second.kind == .Image and second.imageClipReady)
 }
 
-private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
+private var g_UnencodedImageSource: EncodedImageStream
+
+private func imageWriteSource(item: const *Item)->const *EncodedImageStream
+{
+    let encoded = item.image.encoded()
+    // A group can still attenuate an image after it was decoded.
+    if encoded.stencilTint and (item.fillColor.a != 255 or item.hasMask or item.blend != .Alpha)
+    {
+        return &g_UnencodedImageSource
+    }
+
+    return encoded
+}
+
+private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
 {
     var result: #returntype
     var imageIndex    = 0_u32
@@ -827,10 +842,25 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
 
         case .Image:
             let tr = item.transform
+            let image = images[imageIndex]
+            let tint = image.stencilTint
             result += "q\n"
+            if tint
+            {
+                appendColor(&result, Color.fromArgb(tint), false)
+            }
+
             appendPdfMatrix(&result, tr)
             appendPdfPoint(&result, {tr.tx + tr.m21, page.height - tr.ty - tr.m22}, " cm\n")
-            result.appendFormat("/Im% Do\nQ\n", imageIndex)
+            if tint
+            {
+                result.appendFormat("/S% Do\nQ\n", image.number)
+            }
+            else
+            {
+                result.appendFormat("/Im% Do\nQ\n", imageIndex)
+            }
+
             imageIndex += 1
         }
     }
@@ -1917,6 +1947,7 @@ private func sameEncodedSoftMask(first, second: const *EncodedSoftMask?)->bool
 private func sameEncodedImage(first, second: const *EncodedImageStream, image, prior: const *Image)->bool
 {
     return first.filter == second.filter and
+           (first.stencilTint != 0) == (second.stencilTint != 0) and
            first.channels == second.channels and
            first.bits == second.bits and
            first.predictor == second.predictor and
@@ -1944,6 +1975,7 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
        encoded.jpegColorTransform >= 0 or
        encoded.decodePresent or
        encoded.invertedSamples or
+       encoded.stencilTint or
        ((encoded.filter == .Jpx or encoded.filter == .Jbig2) and encoded.interpolatePresent) or
        mask
     {
@@ -1965,7 +1997,8 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
         let transform = cast(u8, encoded.jpegColorTransform + 1)
         let flags     = (encoded.interpolate ? 1_u8 : 0_u8) |
                         (encoded.decodePresent ? 2_u8 : 0_u8) |
-                        (encoded.interpolatePresent ? 4_u8 : 0_u8)
+                        (encoded.interpolatePresent ? 4_u8 : 0_u8) |
+                        (encoded.stencilTint ? 8_u8 : 0_u8)
         checksum.update([encoded.invertedSamples, transform, flags])
         if mask
         {
@@ -2052,13 +2085,15 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
     }
 
     let image    = unwrap item.imageValue()
-    let identity = cast(u64, cast(const *void, image))
+    let encoded  = imageWriteSource(item)
+    // Attenuated paints can share the same pixels as a retained stencil, but need a raster object.
+    #assert(#alignof(Image) >= 2)
+    let identity = cast(u64, cast(const *void, image)) | cast(u64, encoded != item.image.encoded())
     if let known = sources.byImage.tryFind(identity)
     {
         return {number: known.value, firstUse: false}
     }
 
-    let encoded = item.image.encoded()
     let mask    = encoded.softMask()
     let current = ImageSource{nextObject[], image, encoded}
     if not sources.byImage.count
@@ -2123,7 +2158,9 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
     nextObject[]    += 1
     for item in page.items where item.kind == .Image
     {
-        objects.images.add(allocateImageObject(item, nextObject, sources))
+        var image = allocateImageObject(item, nextObject, sources)
+        image.stencilTint = imageWriteSource(item).stencilTint
+        objects.images.add(image)
     }
 
     return objects
@@ -2341,7 +2378,7 @@ private impl Writer
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
-        let content = #move try pageContent(page, fonts, &cidFonts)
+        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts)
         for &font in cidFonts
         {
             font.object = try .writeCidFont(font.resource, nextObject)
@@ -2379,10 +2416,26 @@ private impl Writer
         if objects.images.count
         {
             .append(" /XObject <<")
+            var stencils: HashTable!{u32, bool}
             for imageObject, imageIndex in objects.images
             {
-                .append(" /Im")
-                .appendUnsigned(imageIndex)
+                if imageObject.stencilTint
+                {
+                    if stencils.contains(imageObject.number)
+                    {
+                        continue
+                    }
+
+                    stencils[imageObject.number] = true
+                    .append(" /S")
+                    .appendUnsigned(imageObject.number)
+                }
+                else
+                {
+                    .append(" /Im")
+                    .appendUnsigned(imageIndex)
+                }
+
                 .append(" ")
                 .appendReference(imageObject.number)
             }
@@ -2413,12 +2466,16 @@ private impl Writer
             }
 
             let image  = unwrap item.imageValue()
-            let source = item.image.encoded()
+            let source = imageWriteSource(item)
             if source.bytes.count
             {
                 let filter = encodedImageFilterName(source.filter)
                 var dictionary: String
-                if source.paletteChannels
+                if source.stencilTint
+                {
+                    dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ImageMask true /BitsPerComponent 1 /Filter /%", image.width, image.height, filter)
+                }
+                else if source.paletteChannels
                 {
                     let base = source.paletteChannels == 1 ? "Gray" : (source.paletteChannels == 4 ? "CMYK" : "RGB")
                     dictionary = indexedImageDictionary(image.width, image.height, source.bits, filter, base, source.palette.toSlice(), source.paletteChannels)

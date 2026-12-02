@@ -1253,8 +1253,10 @@ void X64Encoder::updateRegUseDef(const MicroInstr& inst, const MicroInstrOperand
         return;
     }
 
-    if (inst.op == MicroInstrOpcode::VecClmulXorQuadRun)
+    if (inst.op == MicroInstrOpcode::VecClmulXorQuadRun || inst.op == MicroInstrOpcode::VecWeightedByteSums)
     {
+        if (inst.op == MicroInstrOpcode::VecWeightedByteSums)
+            info.addUse(x64RegToMicroReg(X64Reg::R8));
         info.addDef(x64RegToMicroReg(X64Reg::R10));
         info.addDef(x64RegToMicroReg(X64Reg::R11));
         for (uint8_t reg = 0; reg < 6; ++reg)
@@ -2906,6 +2908,121 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
         emitMemoryOperand(store_, lane, accumulator, state);
     }
     encodePatchJump(empty);
+}
+
+void X64Encoder::encodeVecWeightedByteSums(MicroReg result, MicroReg input, MicroReg groups)
+{
+    constexpr auto     length      = EvexVectorLength::Zmm;
+    constexpr uint64_t vectorBytes = 64;
+    const MicroReg     cursor      = x64RegToMicroReg(X64Reg::R10);
+    const MicroReg     count       = x64RegToMicroReg(X64Reg::R11);
+    const MicroReg     weights     = x64RegToMicroReg(X64Reg::R8);
+    SWC_ASSERT(result.isInt() && input.isInt() && groups.isInt());
+    SWC_ASSERT(result != cursor && result != count && input != cursor && input != count &&
+               groups != cursor && groups != count);
+
+    constexpr uint8_t sumFirst        = 0;
+    constexpr uint8_t weightedFirst   = 1;
+    constexpr uint8_t sumSecond       = 2;
+    constexpr uint8_t weightedSecond  = 3;
+    constexpr uint8_t precedingFirst  = 4;
+    constexpr uint8_t precedingSecond = 5;
+    // These high registers are volatile with AVX-512VL and outside the allocator.
+    constexpr uint8_t ones          = 16;
+    constexpr uint8_t coefficients  = 17;
+    constexpr uint8_t firstInput    = 18;
+    constexpr uint8_t secondInput   = 19;
+
+    const auto emitVector = [this](uint8_t map, uint8_t opcode, uint8_t dst, uint8_t first, uint8_t second) {
+        emitEvex(store_, 0x66, map, dst, first, second, length);
+        emitCpuOp(store_, opcode);
+        emitModRm(store_, ModRmMode::Register, dst & 7, second & 7);
+    };
+    const auto add = [&emitVector](uint8_t dst, uint8_t left, uint8_t right) {
+        emitVector(VEX_MAP_0F, 0xFE, dst, left, right);
+    };
+    const auto clear = [&emitVector](uint8_t dst) {
+        emitVector(VEX_MAP_0F, 0xEF, dst, dst, dst);
+    };
+    const auto dot = [&emitVector](uint8_t dst, uint8_t data, uint8_t factors) {
+        emitVector(VEX_MAP_0F38, 0x50, dst, data, factors);
+    };
+    const auto shift = [this](uint8_t dst, uint8_t src, uint8_t amount) {
+        constexpr uint8_t extension = 6;
+        emitEvex(store_, 0x66, VEX_MAP_0F, extension, dst, src, length);
+        emitCpuOp(store_, 0x72);
+        emitModRm(store_, ModRmMode::Register, extension, src & 7);
+        store_.pushU8(amount);
+    };
+    const auto load = [this](uint8_t dst, MicroReg base, uint64_t vectorOffset) {
+        emitEvex(store_, 0xF3, VEX_MAP_0F, dst, 0, x64RegNumber(microRegToX64Reg(base)), length, true);
+        emitCpuOp(store_, 0x6F);
+        emitMemoryOperand(store_, vectorOffset, dst & 7, base);
+    };
+    const auto store = [this](MicroReg base, uint64_t vectorOffset, uint8_t reg) {
+        emitEvex(store_, 0xF3, VEX_MAP_0F, reg, 0, x64RegNumber(microRegToX64Reg(base)), length, true);
+        emitCpuOp(store_, 0x7F);
+        emitMemoryOperand(store_, vectorOffset, reg & 7, base);
+    };
+
+    clear(sumFirst);
+    clear(weightedFirst);
+    encodeLoadRegReg(count, groups, MicroOpBits::B64);
+    encodeTestRegReg(count, count, MicroOpBits::B64);
+    MicroJump empty{};
+    encodeJump(empty, MicroCond::Zero, MicroOpBits::B32);
+
+    encodeLoadRegImm(cursor, ApInt(1, 32), MicroOpBits::B32);
+    emitVector(VEX_MAP_0F38, 0x7A, ones, 0, x64RegNumber(X64Reg::R10));
+    load(coefficients, weights, 0);
+    encodeLoadRegReg(cursor, input, MicroOpBits::B64);
+    clear(sumSecond);
+    clear(weightedSecond);
+    clear(precedingFirst);
+    clear(precedingSecond);
+    encodeCmpRegImm(count, ApInt(2, 64), MicroOpBits::B64);
+    MicroJump single{};
+    encodeJump(single, MicroCond::Below, MicroOpBits::B32);
+
+    const uint64_t loop = store_.size();
+    load(firstInput, cursor, 0);
+    load(secondInput, cursor, 1);
+    add(precedingFirst, precedingFirst, sumFirst);
+    add(precedingSecond, precedingSecond, sumSecond);
+    dot(sumFirst, firstInput, ones);
+    dot(sumSecond, secondInput, ones);
+    dot(weightedFirst, firstInput, coefficients);
+    dot(weightedSecond, secondInput, coefficients);
+    encodeOpBinaryRegImm(cursor, ApInt(2 * vectorBytes, 64), MicroOp::Add, MicroOpBits::B64);
+    encodeOpBinaryRegImm(count, ApInt(2, 64), MicroOp::Subtract, MicroOpBits::B64);
+    encodeCmpRegImm(count, ApInt(2, 64), MicroOpBits::B64);
+    MicroJump again{};
+    encodeJump(again, MicroCond::AboveOrEqual, MicroOpBits::B32);
+    encodePatchJump(again, loop);
+
+    // Earlier pairs each advance by 128 bytes. The first stream precedes the second by 64 bytes.
+    add(precedingFirst, precedingFirst, precedingSecond);
+    shift(precedingFirst, precedingFirst, 7);
+    shift(precedingSecond, sumFirst, 6);
+    add(sumFirst, sumFirst, sumSecond);
+    add(weightedFirst, weightedFirst, weightedSecond);
+    add(weightedFirst, weightedFirst, precedingFirst);
+    add(weightedFirst, weightedFirst, precedingSecond);
+    encodeTestRegReg(count, count, MicroOpBits::B64);
+    MicroJump even{};
+    encodeJump(even, MicroCond::Zero, MicroOpBits::B32);
+
+    encodePatchJump(single);
+    load(firstInput, cursor, 0);
+    shift(precedingFirst, sumFirst, 6);
+    add(weightedFirst, weightedFirst, precedingFirst);
+    dot(weightedFirst, firstInput, coefficients);
+    dot(sumFirst, firstInput, ones);
+
+    encodePatchJump(empty);
+    encodePatchJump(even);
+    store(result, 0, sumFirst);
+    store(result, 1, weightedFirst);
 }
 
 void X64Encoder::encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun)

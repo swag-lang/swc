@@ -6,6 +6,7 @@ using Core, Core.Errors, Pixel, Gui
 #init
 {
     Video.Heif.registerImageDecoder()
+    Video.Avif.registerImageDecoder()
 }
 
 // Describes the picture viewer to the host.

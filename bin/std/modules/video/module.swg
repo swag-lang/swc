@@ -203,6 +203,12 @@ frame carries full-range SDR sRGB samples. An 8×8 block with at most eight valu
 is preserved exactly, and other blocks are quantized to a local palette. This
 initial profile provides still encoding for that pixel layout.
 
+[[Video.Avif.registerImageDecoder]] reads the corresponding single-tile Gray8
+still images and compatible AVIF files produced by other encoders. This first
+AV1 decode profile accepts square palette blocks with frozen entropy models
+and zero transform coefficients. It retains full-range samples and observes
+the Pixel input and geometry limits.
+
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
 streams with 4:2:0 sampling can use transform bypass at luma QP zero. Separately coded

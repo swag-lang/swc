@@ -58,16 +58,14 @@ impl Vp8BoolWriter
             .width = lowerWidth
         }
 
-        if .width < 128
+        // A width already in [128, 255] gives a zero shift.
+        let shift = Math.leadingZeros(.width) - 24
+        .width      <<= shift
+        .lower      <<= shift
+        .outputBits += cast(s32, shift)
+        if .outputBits >= 0
         {
-            let shift = Math.leadingZeros(.width) - 24
-            .width      <<= shift
-            .lower      <<= shift
-            .outputBits += cast(s32, shift)
-            if .outputBits >= 0
-            {
-                .writePrefixByte()
-            }
+            .writePrefixByte()
         }
     }
 
@@ -243,6 +241,19 @@ private func forwardVp8Dct(source, prediction: const [*] u8, stride: s32)->[16] 
     return result
 }
 
+// BT.601 studio-range 4:2:0 divisors for luma and the sum of four chroma samples.
+private const Vp8LumaDenominator = 255_u32 * 1000
+private const Vp8CbDenominator   = 4_u32 * 255 * 886
+private const Vp8CrDenominator   = 4_u32 * 255 * 701
+
+// Exact with the shift chosen for each bounded BT.601 numerator.
+#[Swag.Inline]
+private func(Denominator: u32, Shift: u8) divideColorLanes(numerator: Math.Simd.U32x4)->Math.Simd.U32x4
+{
+    const Reciprocal = cast(u32, (((1_u64 << Shift) + Denominator - 1) / Denominator))
+    return Math.Simd.mulHigh(numerator, Math.Simd.splat(Reciprocal)) >> (Shift - 32)
+}
+
 private struct Vp8SourceMacroblock
 {
     y:  [16][16] u8
@@ -270,14 +281,92 @@ impl Vp8SourceMacroblock
         }
     }
 
+    // Eight RGB pixels cover four 4:2:0 samples. The last RGB3 load ends
+    // exactly at the eighth pixel so complete edge macroblocks are safe.
+    #[Swag.Inline]
+    mtd(Channels: s32, Bgr: bool) loadColorPair(row0, row1: const [*] u8, x, cy: s32)
+    {
+        using Math.Simd
+
+        #[Swag.Inline]
+        func loadColorPairLanes(at: const [*] u8)->[2] U32x4
+        {
+            #static if Channels == 3
+            {
+                const Start = cast(U8x16, [0_u8, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80])
+                const End   = cast(U8x16, [4_u8, 5, 6, 0x80, 7, 8, 9, 0x80, 10, 11, 12, 0x80, 13, 14, 15, 0x80])
+                return [cast #bit(U32x4, shuffle(load(at), Start)), cast #bit(U32x4, shuffle(load(at + 8), End))]
+            }
+            else
+            {
+                return [load(cast(const [*] u32, at)), load(cast(const [*] u32, at + 16))]
+            }
+        }
+
+        #[Swag.Inline]
+        func unpackColor(pixels: U32x4)->[3] U32x4
+        {
+            let channel = splat(255_u32)
+            let red     = (pixels >> (Bgr ? 16 : 0)) & channel
+            let green   = (pixels >> 8) & channel
+            let blue    = (pixels >> (Bgr ? 0 : 16)) & channel
+            return [red, blue, splat(299_u32) * red + splat(587_u32) * green + splat(114_u32) * blue]
+        }
+
+        #[Swag.Inline]
+        func lumaLane(weighted: U32x4)->U32x4
+        {
+            // The ceiling reciprocal gives exact division throughout the
+            // bounded BT.601 luma numerator range 127500 through 55972500.
+            let num = splat(219_u32) * weighted + splat(Vp8LumaDenominator / 2)
+            return splat(16_u32) + divideColorLanes!{Vp8LumaDenominator, 43}(num)
+        }
+
+        #[Swag.Inline]
+        func storeLuma(target: [*] u8, low, high: U32x4)
+        {
+            let words       = packUnsigned(cast #bit(S32x4, lumaLane(low)), cast #bit(S32x4, lumaLane(high)))
+            let signedWords = cast #bit(S16x8, words)
+            storeLow8(target, packUnsigned(signedWords, signedWords))
+        }
+
+        #[Swag.Inline]
+        func pairSum(low, high: U32x4)->U32x4
+        {
+            let even = cast(U32x4, [0_u32, 2, 4, 6])
+            let odd  = cast(U32x4, [1_u32, 3, 5, 7])
+            return permute2(low, high, even) + permute2(low, high, odd)
+        }
+
+        let top     = loadColorPairLanes(row0)
+        let bottom  = loadColorPairLanes(row1)
+        let topLow  = unpackColor(top[0])
+        let topHigh = unpackColor(top[1])
+        let botLow  = unpackColor(bottom[0])
+        let botHigh = unpackColor(bottom[1])
+        storeLuma(&.y[2 * cy][x], topLow[2], topHigh[2])
+        storeLuma(&.y[2 * cy + 1][x], botLow[2], botHigh[2])
+
+        let weighted = pairSum(topLow[2] + botLow[2], topHigh[2] + botHigh[2])
+        let red      = pairSum(topLow[0] + botLow[0], topHigh[0] + botHigh[0])
+        let blue     = pairSum(topLow[1] + botLow[1], topHigh[1] + botHigh[1])
+        let cb       = splat(112_000_u32) * blue + splat(128 * Vp8CbDenominator + Vp8CbDenominator / 2) - splat(112_u32) * weighted
+        let cr       = splat(112_000_u32) * red + splat(128 * Vp8CrDenominator + Vp8CrDenominator / 2) - splat(112_u32) * weighted
+
+        // Cb and Cr cover studio values 16 through 240. All possible rounded
+        // numerators in those ranges divide exactly by these ceiling reciprocals.
+        let cbValues = cast #bit(S32x4, divideColorLanes!{Vp8CbDenominator, 46}(cb))
+        let crValues = cast #bit(S32x4, divideColorLanes!{Vp8CrDenominator, 47}(cr))
+        let chroma   = cast #bit(S16x8, packUnsigned(cbValues, crValues))
+        let bytes    = packUnsigned(chroma, chroma)
+        storeLow4(&.cb[cy][x >> 1], bytes)
+        cast([*] u32, &.cr[cy][x >> 1])[0] = cast #bit(U32x4, bytes)[1]
+    }
+
     mtd(Channels: s32, Bgr: bool) loadPixels(rgb: const [*] u8, width, height, rowStride, mbX, mbY: s32)
     {
         // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
         // Map RGB to studio ranges Y 16–235 and Cb/Cr 16–240.
-        const LumaDenominator = 255_u32 * 1000
-        const CbDenominator   = 4 * 255 * 886
-        const CrDenominator   = 4 * 255 * 701
-
         #[Swag.Inline]
         func readSample(rgb: const [*] u8)->{ red, blue, weighted: s32 }
         {
@@ -296,7 +385,7 @@ impl Vp8SourceMacroblock
 
         #[Swag.Inline]
         func luma(weighted: s32)->u8
-            => cast(u8, (16 + (219 * cast(u32, weighted) + LumaDenominator / 2) / LumaDenominator))
+            => cast(u8, (16 + (219 * cast(u32, weighted) + Vp8LumaDenominator / 2) / Vp8LumaDenominator))
 
         let firstX = 16 * mbX
         let firstY = 16 * mbY
@@ -307,6 +396,16 @@ impl Vp8SourceMacroblock
             let sourceY1 = Math.min(firstY + y + 1, height - 1)
             let row0     = rgb + (height - 1 - sourceY0) * rowStride
             let row1     = rgb + (height - 1 - sourceY1) * rowStride
+            #static if Channels >= 3
+            {
+                if firstX <= width - 16
+                {
+                    .loadColorPair!{Channels, Bgr}(row0 + Channels * firstX, row1 + Channels * firstX, 0, cy)
+                    .loadColorPair!{Channels, Bgr}(row0 + Channels * (firstX + 8), row1 + Channels * (firstX + 8), 8, cy)
+                    continue
+                }
+            }
+
             for cx in 8
             {
                 let x          = 2 * cx
@@ -330,10 +429,10 @@ impl Vp8SourceMacroblock
                 let weighted = upperLeft.weighted + upperRight.weighted + lowerLeft.weighted + lowerRight.weighted
                 let red      = upperLeft.red + upperRight.red + lowerLeft.red + lowerRight.red
                 let blue     = upperLeft.blue + upperRight.blue + lowerLeft.blue + lowerRight.blue
-                let cb       = 112 * (1000 * blue - weighted) + 128 * CbDenominator
-                let cr       = 112 * (1000 * red - weighted) + 128 * CrDenominator
-                .cb[cy][cx] = cast(u8, (cast(u32, (cb + CbDenominator / 2)) / CbDenominator))
-                .cr[cy][cx] = cast(u8, (cast(u32, (cr + CrDenominator / 2)) / CrDenominator))
+                let cb       = 112 * (1000 * blue - weighted) + 128 * cast(s32, Vp8CbDenominator)
+                let cr       = 112 * (1000 * red - weighted) + 128 * cast(s32, Vp8CrDenominator)
+                .cb[cy][cx] = cast(u8, (cast(u32, (cb + cast(s32, Vp8CbDenominator / 2))) / Vp8CbDenominator))
+                .cr[cy][cx] = cast(u8, (cast(u32, (cr + cast(s32, Vp8CrDenominator / 2))) / Vp8CrDenominator))
             }
         }
     }

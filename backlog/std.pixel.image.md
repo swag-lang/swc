@@ -270,8 +270,11 @@ ships; history lives in Git, not here.
   key image for 1 to 1024 pixels per dimension. Untagged Gray8 blocks with up to eight shades are
   exact. Blocks with more shades use a local palette. Libdav1d, libaom and Pillow/libavif reproduce
   the expected pixels in all 23 cases. The three photos measure 37.03, 39.41 and 42.14 dB PSNR.
-- Next: add AV1 still decoding, color sampling, 10- and 12-bit samples, alpha auxiliaries, metadata,
-  HDR and WCG color, progressive layers, and image sequences using the shared container limits.
+  The corresponding reader accepts the constrained palette key frame, including blocks with
+  all-zero 4×4 transform coefficients. Twenty-three Swag files and four independent libaom
+  files reproduce the expected raster. Scope registers the reader with its raster formats.
+- Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
+  sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
   codec tolerance, malformed containers obey shared limits, and unsupported sequence/HDR features
   are reported rather than silently flattened.
@@ -535,6 +538,12 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.055 — Remaining WebP decode stages need performance decisions
 
+- Evidence: grouping each eight-pixel BT.601 conversion and simplifying the VP8
+  interval normalization reduce one-core FileSamples lossy encode time from
+  137.58 to 105.55 ms CPU. The paired reduction is 24.61%. At 37.66 dB
+  versus 37.65 dB, libwebp 1.6 method 0 takes 157.71 ms and writes 757,430
+  bytes versus 804,094 bytes in Swag. Eleven images across Q0, Q55, Q90,
+  and Q100 and 168 layout and boundary checks preserve the Swag file bytes.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

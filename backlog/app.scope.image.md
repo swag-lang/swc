@@ -192,6 +192,15 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   Twenty preview rasters match equivalent uncompressed DNGs byte for byte.
   On the 350D Swag takes 30.08 ms CPU to unpack and 43.18 ms to develop,
   versus 165.90 and 216.17 ms in LibRaw at matched geometry.
+  Scope AOT first displays the JPEG-less 5D Mark IV at 448 × 672 in
+  158.0 ms and the JPEG-less FileSamples 5DS at 724 × 483 in 355.9 ms
+  on the same three-core affinity. The full previews follow at 184.1
+  and 394.0 ms. On one core the 5DS SOF3 decode accounts for 265.9 ms
+  of 272.6 ms measured through the native reduced-preview API.
+  EOS 40D sRAW uses a separate 2:1 luma and chroma path. The authentic
+  1944 × 1296 file matches LibRaw's camera-linear RGB and takes 22.29
+  versus 107.61 ms to unpack on one core. Scope can develop it when the
+  stored JPEG is unavailable and preserves the recorded orientation.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

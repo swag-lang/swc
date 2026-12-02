@@ -562,6 +562,12 @@ ms with a maximum per-sample difference of one level.
   The 4K camera and desktop controls vary by less than 3%. All 552 regression MP4
   pictures and reconstructed planes remain identical. Sixty-six encoder and rate
   control tests pass in native Release.
+  After a motion search step that fits the reference bounds, three hexagon vertices
+  have already been tested. Testing the other three reduces paired CPU time by 12.22%
+  on 1080p camera and 9.09% on the 4K pattern in nine one-worker QP25 brackets.
+  The identical-binary brackets give +13.90% and +3.04%. A first 4K camera pass
+  improves by 10.56%, while the confirmation varies within the control spread.
+  All 552 regression MP4 pictures and reconstructed planes remain identical.
   BGRA-to-NV12 conversion now reuses its two packed SIMD loads to calculate adjacent 2×2
   chroma blocks together. Two idle paired Release runs reduced conversion time per frame by
   a median 15.5% at 1080p (1,247/1,071 to 1,047/912 µs) and 23.6% at 4K

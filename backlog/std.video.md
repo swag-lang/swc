@@ -172,6 +172,13 @@ ms with a maximum per-sample difference of one level.
   32.55 ms CPU per Main10 4K picture, 22.02 and 22.47 ms on Main12 1080p
   all-intra, and 11.32 and 14.60 ms on Main12 1080p monochrome. The 114
   pictures match, including neutral chroma for the monochrome comparison.
+- Evidence: a one-worker replay without other benchmark load on the camera
+  clip upscaled to 4K and encoded as Main10 gives 41.10 ms CPU per picture
+  for Swag and 29.24 ms for FFmpeg 9.1. The packed 8-bit planes agree.
+  Comparing within a coding tree block by Morton order preserves the output
+  across 258 pictures including the WPP and all-intra controls. On the
+  camera clip its CPU delta is +0.73% across thirteen brackets, versus
+  +2.07% for the same-binary control. The experiment stays outside production.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

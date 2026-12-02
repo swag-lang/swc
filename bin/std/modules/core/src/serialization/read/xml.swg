@@ -365,9 +365,6 @@ public impl Xml
         // Does nothing: the struct ends with its last element.
         mtd endStruct() fail {}
 
-        // Returns false, so the decoder reads the elements one by one.
-        mtd beginSequence(_: typeinfo, _: *u8, _: *u64)->bool fail => false
-
         // Does nothing: the sequence ends before the next tag.
         mtd endSequence() fail {}
 
@@ -376,6 +373,83 @@ public impl Xml
 
         // Does nothing: an XML value needs no closing mark.
         mtd endValue() fail {}
+    }
+
+    private mtd(NT) readNativeSequence(data: *u8, count: *u64) fail
+    {
+        let start  = .stream.position()
+        let offset = Utf8.indexOf(.stream.remainingBytes(), "<")
+        if offset == Swag.U64.Max
+        {
+            .stream.setPosition(.stream.length())
+            fail .getError("XML sequence is missing its closing tag")
+        }
+
+        let closing = start + offset
+        .stream.setPosition(closing)
+        let tag = try .readTag()
+        if not tag.count or tag[0] != '/' or tag[1 to ] != .stackTags.back()
+        {
+            fail .getError("XML sequence has a mismatched closing tag")
+        }
+
+        .stream.setPosition(start)
+        defer #fail .stream.setPosition(closing)
+        let destination = cast(*Array!{NT}, data)
+        var values: Array!{NT}
+        values.allocator = destination.allocator
+        values.reserve(Math.min(destination.count, offset / 2 + 1))
+        while .toNextSequenceElement(count)
+        {
+            values.add(try .readNative!{NT}())
+        }
+
+        count[] = values.count
+        if values.count <= destination.capacity
+        {
+            destination.clear()
+            destination.add(values.toSlice())
+        }
+        else
+        {
+            destination.free()
+            destination[] = #nodrop #move values
+        }
+    }
+
+    // Begins a sequence and returns whether it read a complete native array.
+    mtd beginSequence(type: typeinfo?, data: *u8?, count: *u64)->bool fail
+    {
+        let elementType = Reflection.dynamicArrayElementType(type)
+        if not elementType or not data or .stackTags.isEmpty()
+        {
+            return false
+        }
+
+        let resolved = Reflection.resolveAliases(elementType)
+        if not Reflection.isNative(resolved)
+        {
+            return false
+        }
+
+        let nativeType = assume cast(const *TypeInfoNative, resolved)
+        switch nativeType.nativeKind
+        {
+        case .Bool:       try .readNativeSequence!{bool}(data, count)
+        case .S8:         try .readNativeSequence!{s8}(data, count)
+        case .S16:        try .readNativeSequence!{s16}(data, count)
+        case .S32:        try .readNativeSequence!{s32}(data, count)
+        case .S64:        try .readNativeSequence!{s64}(data, count)
+        case .U8:         try .readNativeSequence!{u8}(data, count)
+        case .U16:        try .readNativeSequence!{u16}(data, count)
+        case .U32, .Rune: try .readNativeSequence!{u32}(data, count)
+        case .U64:        try .readNativeSequence!{u64}(data, count)
+        case .F32:        try .readNativeSequence!{f32}(data, count)
+        case .F64:        try .readNativeSequence!{f64}(data, count)
+        default:          return false
+        }
+
+        return true
     }
 
     // Implementation entry point for the published generic native reader.

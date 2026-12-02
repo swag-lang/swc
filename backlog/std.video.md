@@ -199,6 +199,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
   report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
   planes also match after rounding, including six nonmonotone seeks per reader.
+- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr use the same range extension
+  limits. Two nine-picture I/P/B fixtures match all 351,477 native samples against
+  FFmpeg. MP4, Matroska and Annex B preserve the decoded geometry, rounded planes
+  and seeks across IDR groups.
 - Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.

@@ -121,6 +121,79 @@ private func analyze97(source: [*] f32, count, step: u64, line: [*] f32)
     }
 }
 
+private func liftFourAnalysisColumns(line: [*] Math.Simd.F32x4, count, phase: u64, coefficient: f32)
+{
+    mirrorEndpoints(line, count)
+    let factor = Math.Simd.splat(coefficient)
+    for i in lowCount(count, phase)
+    {
+        let at = line + 2 * i + phase
+        at[0] += factor * ((at - 1)[0] + at[1])
+    }
+}
+
+private func analyze97ColumnGroup(source: [*] f32, count, step: u64, line: [*] Math.Simd.F32x4)
+{
+    if count < 2
+    {
+        return
+    }
+    using Math.Simd
+    for i in count
+    {
+        line[i] = load(source + i * step)
+    }
+    liftFourAnalysisColumns(line, count, 1, DwtAlpha)
+    liftFourAnalysisColumns(line, count, 0, DwtBeta)
+    liftFourAnalysisColumns(line, count, 1, DwtGamma)
+    liftFourAnalysisColumns(line, count, 0, DwtDelta)
+    let low = lowCount(count, 0)
+    let evenScale = splat(WaveletInvScale)
+    let oddScale  = splat(WaveletScale)
+    for i in low
+    {
+        store(source + i * step, line[2 * i] * evenScale)
+    }
+    for i in count - low
+    {
+        store(source + (low + i) * step, line[2 * i + 1] * oddScale)
+    }
+}
+
+private func analyze97Row(row: [*] f32, width: u64, scratch: [*] f32)
+{
+    using Math.Simd
+    let low = lowCount(width, 0)
+    let high = width - low
+    let even = scratch + 1
+    let odd = even + low + 2
+    let groups = high / 4
+    let words = cast(const [*] u32, row)
+    for group in groups
+    {
+        let start = 4 * group
+        let first = load(words + start * 2)
+        let last = load(words + start * 2 + 4)
+        store(even + start, cast #bit(F32x4, deinterleaveEven(first, last)))
+        store(odd + start, cast #bit(F32x4, deinterleaveOdd(first, last)))
+    }
+    for i in groups * 4 until high
+    {
+        even[i] = row[i * 2]
+        odd[i] = row[i * 2 + 1]
+    }
+    if width & 1
+    {
+        even[high] = row[2 * high]
+    }
+    liftFloatBand(odd, even, high, low, 1, DwtAlpha)
+    liftFloatBand(even, odd, low, high, 0, DwtBeta)
+    liftFloatBand(odd, even, high, low, 1, DwtGamma)
+    liftFloatBand(even, odd, low, high, 0, DwtDelta)
+    copyFloatBand(row, even, low, WaveletInvScale)
+    copyFloatBand(row + low, odd, high, WaveletScale)
+}
+
 // A power-of-two tile size keeps the encoder's analysis origin even at each level.
 internal func forward97(samples: [..] f32, width, height, levels: u32)
 {
@@ -129,21 +202,41 @@ internal func forward97(samples: [..] f32, width, height, levels: u32)
         return
     }
 
+    var picture = samples
+    let matrix = picture.buffer
     let stride = cast(u64, width)
     var scratch: Array!{f32}
-    scratch.reserve(cast(u64, Math.max(width, height)) + 2)
+    scratch.reserve(cast(u64, Math.max(width, height)) + 4)
+    var columns: Array!{Math.Simd.F32x4}
+    columns.reserve(cast(u64, height) + 2)
     let line = scratch.storage() + 1
+    let column = columns.storage() + 1
     var w = cast(u64, width)
     var h = cast(u64, height)
     for levels
     {
-        for x in w
+        let groups = w / 4
+        for x in groups
         {
-            analyze97(samples.buffer + x, h, stride, line)
+            analyze97ColumnGroup(matrix + x * 4, h, stride, column)
         }
-        for y in h
+        for x in groups * 4 until w
         {
-            analyze97(samples.buffer + y * stride, w, 1, line)
+            analyze97(matrix + x, h, stride, line)
+        }
+        if w >= 16
+        {
+            for y in h
+            {
+                analyze97Row(matrix + y * stride, w, scratch.storage())
+            }
+        }
+        else
+        {
+            for y in h
+            {
+                analyze97(matrix + y * stride, w, 1, line)
+            }
         }
         w = (w + 1) / 2
         h = (h + 1) / 2

@@ -386,8 +386,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.019 — Embedded ICC profiles are preserved but not interpreted
 
-- Evidence: PNG `iCCP` and JPEG application records can survive as opaque metadata, but Pixel
-  cannot validate a profile, derive a color space from it, or convert pixels through it.
+- Evidence: PNG `iCCP` and JPEG application records can survive as opaque metadata.
+  Nikon TIFF RAW previews now interpret bounded RGB-to-XYZ matrix profiles with simple
+  v2 or v4 gamma curves and convert them to sRGB. The FileSamples D3 conversion
+  takes 0.41 ms for the 212 × 320 preview. Its RGB channels differ by at most
+  one code from LittleCMS, with a mean absolute difference of 0.027 out of 255.
 - Next: choose the supported matrix/TRC and LUT profile classes, define invalid-profile behavior,
   and integrate conversion with the std.pixel.001 color-space object.
 - Done when: embedded sRGB, Display P3, grayscale, and one LUT-profile fixture convert to a
@@ -408,7 +411,16 @@ ships; history lives in Git, not here.
   A direct path for large uniform blocks reduces progressive desktop CPU
   time from 5.69 to 1.21 ms in 4:2:0 and from 7.15 to 1.33 ms in 4:2:2.
   All 182 regression streams remain byte-identical.
-- Next: use shorter AC end-of-band runs and measure size at matching distortion.
+  The encoder now combines AC end-of-band runs and adapts Huffman codes to each
+  image. At matched RGB PSNR against libjpeg-turbo 3.2.1, the FileSamples JPG
+  encodes 2.03× faster in 4:2:0 and 2.08× faster in 4:2:2, with files 0.74% and
+  1.31% larger. The FileSamples JFIF and a textured 10 MP photo encode 1.82×
+  and 1.84× faster, with files 0.13% and 0.11% smaller. All 182 regression
+  cases reproduce the same coefficients and decoded pixels. The 10 MP case
+  uses about 22 MiB more peak memory. Larger images above 262,144 coded
+  blocks use streaming entropy output.
+- Next: measure higher-quality progressive scan arrangements on photographs and
+  graphics at matching distortion.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 
@@ -542,6 +554,12 @@ ships; history lives in Git, not here.
   69.11 ms with newly allocated RGBA output. Libwebp takes 58.33 ms with a
   reused buffer. The alpha photo takes 20.56 ms with Swag and 27.98 or
   26.00 ms with libwebp under the respective allocation policy.
+  Linux advises the kernel on full pages inside lossy default-allocator output
+  allocations of at least 16 MiB. On the 10.47 MP FileSamples image this lowers
+  cold RGBA thread CPU from 72.26 to 64.81 ms and minor page faults from
+  10,471 to 763 in a 21-pair run. Warm CPU is 61.17 versus 60.74 ms and
+  resident memory is about 46 MiB in both cases. Nine decoded fixtures match
+  libwebp 1.6.0 with nearest chroma.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback
@@ -575,3 +593,16 @@ ships; history lives in Git, not here.
   verify the decoded pixel checksums against the baseline.
 - Done when: both revised decoders preserve the baseline pixels and meet the original Windows
   reference timings on these fixtures.
+
+### std.pixel.image.059 — Reduce JPEG 2000 encoding time at matched fidelity
+
+- Evidence: the native 9/7 forward transform processes four columns at a time
+  and lifts contiguous rows with SIMD. In a one-core paired Release comparison,
+  both FileSamples-derived photos at quality 25 encode 41–44% faster. A 16-bit
+  gray fixture improves 7.3% at quality 50. The two photos at quality 75 improve
+  1.2% and 3.9%. Each encoded file and decoded raster is identical to the
+  previous Swag output. The lossless encoder uses the existing 5/3 transform.
+- Next: profile high-quality Tier-1 coding against OpenJPEG at matched RGB PSNR
+  and compare peak memory and output size alongside CPU and wall time.
+- Done when: high-quality and lossless cases meet the current reference times
+  with independently verified reconstruction and bounded memory.

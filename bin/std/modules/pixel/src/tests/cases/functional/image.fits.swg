@@ -115,3 +115,118 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     catch { image = try Image.decode("cube.fits", cube.toSlice(), {decodePixels: false}) } as unsupported
     Swag.require(unsupported.value() is UnsupportedFormatError)
 }
+
+func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..] u8, fill = 0_u8)
+{
+    let hdu = fitsBytes(cards, samples)
+    file.add(hdu.toSlice())
+    let remainder = file.count % 2880
+    if remainder
+    {
+        let start = file.count
+        file.resize(start + 2880 - remainder)
+        Memory.set(file.storage() + start, fill, 2880 - remainder)
+    }
+}
+
+#test
+{
+    const Primary: [5] string  = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Text:    [10] string = [
+        "XTENSION= 'TABLE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 4", "NAXIS2  = 2",
+        "PCOUNT  = 0", "GCOUNT  = 1", "TFIELDS = 1", "TFORM1  = 'A4'", "END"]
+    const Binary: [10] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 1",
+        "PCOUNT  = 2881", "GCOUNT  = 1", "TFIELDS = 1", "TFORM1  = '1PB'", "END"]
+    const Empty: [8] string = [
+        "XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 0", "NAXIS2  = 9",
+        "PCOUNT  = 0", "GCOUNT  = 1", "END"]
+    const Science: [12] string = [
+        "XTENSION= 'IMAGE   '", "BITPIX  = 16", "NAXIS   = 2", "NAXIS1  = 2", "NAXIS2  = 1",
+        "PCOUNT  = 0", "GCOUNT  = 1", "BZERO   = 32768", "EXTNAME = 'SCI     '", "EXTVER  = 2",
+        "OBJECT  = 'A / B' / source", "END"]
+    const Cube: [10] string = [
+        "XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 3", "NAXIS1  = 1", "NAXIS2  = 1", "NAXIS3  = 3",
+        "PCOUNT  = 0", "GCOUNT  = 1", "CTYPE3  = 'FREQ'", "END"]
+    const Final: [8] string = [
+        "XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 2",
+        "PCOUNT  = 0", "GCOUNT  = 1", "END"]
+
+    var table: [8 + 2881] u8
+    var file:  Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, Text, "one two ", ' ')
+    addFitsHdu(&file, Binary, table)
+    addFitsHdu(&file, Empty, "")
+    addFitsHdu(&file, Science, [0x80_u8, 0, 0, 0])
+    addFitsHdu(&file, Cube, [1_u8, 2, 3])
+    addFitsHdu(&file, Final, [4_u8, 7])
+
+    let first = expect Image.decode("telescope.fit", file.toSlice())
+    Swag.require(first.width == 2 and first.height == 1 and first.pixelFormat == .Gray16)
+    Swag.require(first.metadata[0].isTag("XTENSION") and first.metadata[10].isTag("OBJECT"))
+    Swag.require(cast(string, first.metadata[10].toSlice()) == "'A / B'")
+    let words = cast(const [*] u16, first.pixels.storage())
+    Swag.require(words[0] == 0 and words[1] == 32768)
+
+    let probe = expect Image.decode("telescope.fts", file.toSlice(), {decodePixels: false, decodeMetadata: false})
+    Swag.require(probe.width == first.width and probe.height == first.height and probe.pixels.isEmpty())
+    Swag.require(probe.metadata.isEmpty())
+
+    var reader = expect ImageReader.decode("telescope.fits", file.toSlice())
+    Swag.require(reader.info.frames.count == 2 and reader.info.representativeIndex == 0)
+    Swag.require(reader.info.frames[0].kind == .Page and reader.info.frames[0].name == "SCI (2)")
+    Swag.require(reader.info.frames[1].kind == .Page and reader.info.frames[1].name == "HDU 7")
+
+    let last  = expect reader.read(1)
+    let again = expect reader.read(0)
+    Swag.require(last.width == 1 and last.height == 2 and last.pixelFormat == .Gray8)
+    Swag.require(last.pixels[0] == 4 and last.pixels[1] == 7)
+    Swag.require(again.pixels.toSlice() == first.pixels.toSlice())
+
+    var outcome: Swag.Error
+    discard catch ImageReader.decode("limited.fits", file.toSlice(), {maxFrames: 1}) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+
+    let truncated = file.toSlice()[until 4 * 2880]
+    discard catch Image.decode("truncated-table.fits", truncated) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+#test
+{
+    const First: [7] string = [
+        "SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 1", "EXTEND  = T", "END"]
+    const Extra: [8] string = [
+        "XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 4", "NAXIS2  = 1",
+        "PCOUNT  = 0", "GCOUNT  = 1", "END"]
+    var file: Array!{u8}
+    addFitsHdu(&file, First, [11_u8])
+    addFitsHdu(&file, Extra, [12_u8, 13, 14, 15])
+
+    let image = expect Image.decode("primary.fits", file.toSlice(), {maxPixels: 1})
+    Swag.require(image.width == 1 and image.pixels[0] == 11)
+    var reader = expect ImageReader.decode("primary.fits", file.toSlice())
+    Swag.require(reader.info.frames.count == 2 and reader.info.frames[0].name == "Primary")
+    let extension = expect reader.read(1)
+    Swag.require(extension.width == 4 and extension.pixels[3] == 15)
+
+    var outcome: Swag.Error
+    discard catch ImageReader.decode("oversized.fits", file.toSlice(), {maxPixels: 1}) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+#test
+{
+    const Empty:    [4] string = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "END"]
+    const Overflow: [8] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 9223372036854775807", "NAXIS2  = 4",
+        "PCOUNT  = 2", "GCOUNT  = 1", "END"]
+    var file: Array!{u8}
+    addFitsHdu(&file, Empty, "")
+    addFitsHdu(&file, Overflow, "")
+
+    var outcome: Swag.Error
+    discard catch Image.decode("overflow.fts", file.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}

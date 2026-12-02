@@ -16,21 +16,6 @@ outcomes owned by `core` together.
 
 ## Entries
 
-### std.core.018 — Rebaseline and reduce Deflate match-search cost
-
-- Evidence: match search dominates `Compress.Deflate` level 6 on filtered PNG data. A budget of
-  88 probes improves throughput by 15% on filtered PNG, BGRA, and SCC fixtures compared with the
-  128-probe baseline at `91907e8173`. The stored size grows by 0.27% on that group. A budget of
-  80 grows individual files by over 1%. Stopping the search at a 128-byte match has negligible
-  effect on these inputs. Any remaining backend cause belongs in
-  [compiler.optimization.md](compiler.optimization.md).
-- Next: measure dictionary refill and candidate selection independently. Compare the cost and
-  compressed size of tuning the lazy-match rule on the same image fixtures.
-- Done when: level 6 on the PNG and `.scc` fixtures is at least 1.5x faster than that
-  baseline with no more than 1% growth in compressed size, and every `core` compression test
-  still round-trips.
-- Related: std.core.022
-
 ### std.core.010 — No AES implementation
 
 - Evidence: `Crypto.Aes` now implements AES-128/192/256 blocks with a constant-operation-path

@@ -65,6 +65,38 @@ SWC_TEST_BEGIN(ValueNumbering_DedupIdenticalCompute)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(ValueNumbering_DistinctShaMessageWordsAreNotUnified)
+{
+    constexpr MicroReg seedA  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg seedB  = MicroReg::virtualFloatReg(2);
+    constexpr MicroReg left   = MicroReg::virtualFloatReg(3);
+    constexpr MicroReg right  = MicroReg::virtualFloatReg(4);
+    constexpr MicroReg result = MicroReg::virtualFloatReg(5);
+    constexpr MicroReg other  = MicroReg::virtualFloatReg(6);
+    constexpr MicroReg words  = MicroReg::floatReg(0);
+    constexpr MicroReg input  = MicroReg::intReg(2);
+    constexpr MicroReg output = MicroReg::intReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadVecRegMem(seedA, input, 0, MicroOpBits::B128);
+    builder.emitLoadVecRegMem(seedB, input, 16, MicroOpBits::B128);
+    builder.emitLoadVecRegMem(left, input, 32, MicroOpBits::B128);
+    builder.emitLoadVecRegMem(right, input, 48, MicroOpBits::B128);
+    builder.emitLoadRegReg(words, left, MicroOpBits::B128);
+    builder.emitLoadRegReg(result, seedA, MicroOpBits::B128);
+    builder.emitOpBinaryRegReg(result, seedB, MicroOp::VecSha256Rounds2, MicroOpBits::B128);
+    builder.emitLoadRegReg(words, right, MicroOpBits::B128);
+    builder.emitLoadRegReg(other, seedA, MicroOpBits::B128);
+    builder.emitOpBinaryRegReg(other, seedB, MicroOp::VecSha256Rounds2, MicroOpBits::B128);
+    builder.emitStoreVecMemReg(output, 0, result, MicroOpBits::B128);
+    builder.emitStoreVecMemReg(output, 16, other, MicroOpBits::B128);
+    builder.emitRet();
+
+    SWC_RESULT(runValueNumberingPass(builder));
+    return Backend::Unittest::countBinaryRegRegOp(builder, MicroOp::VecSha256Rounds2) == 2 ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // `n % k` then `n / k`: one high multiply of `n`, its result overwritten in place
 // before the second. The first result is kept in a register of its own and the
 // second multiply becomes a copy of it. A cheap operation in the same position

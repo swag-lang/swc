@@ -1,7 +1,7 @@
 #global internal
 #global namespace Vp8
 
-using Core
+using Core, Math.Simd
 
 // The eight interpolation phases from RFC 6386, section 18.2. The horizontal pass
 // clips to bytes before the vertical pass uses those samples.
@@ -15,33 +15,87 @@ private const SubpixelTaps: [8] [6] s32 = [
     [1, -8, 36, 108, -11, 2],
     [0, -1, 12, 123, -6, 0]]
 
-private func interpolateBlock(destination: [*] u8, source: const [*] u8, stride, rows, x, y, phaseX, phaseY, size: s32)
+#[Swag.Inline]
+private func(SIZE: s32) tapProduct(source: const [*] u8, weight: s32)->S16x8
+{
+    var values: U8x16
+    #static if SIZE == 4
+    {
+        values = cast #bit(U8x16, splat(cast(const [*] u32, source)[0]))
+    }
+    else
+    {
+        values = cast #bit(U8x16, splat(cast(const [*] u64, source)[0]))
+    }
+
+    return cast #bit(S16x8, widenLow(values)) * cast(s16, weight)
+}
+
+#[Swag.Inline]
+private func(SIZE: s32) filterSamples(source: const [*] u8, step: s32, taps: const [*] s32)->S16x8
+{
+    // Include the two negative products before accumulating the positive ones.
+    // Saturation at 32767 still rounds to the same clipped sample, 255.
+    let negative = tapProduct!{SIZE}(source + step, taps[1]) + tapProduct!{SIZE}(source + 4 * step, taps[4])
+    var result   = negative + 64_s16
+    result = addSaturating(result, tapProduct!{SIZE}(source, taps[0]))
+    result = addSaturating(result, tapProduct!{SIZE}(source + 2 * step, taps[2]))
+    result = addSaturating(result, tapProduct!{SIZE}(source + 3 * step, taps[3]))
+    result = addSaturating(result, tapProduct!{SIZE}(source + 5 * step, taps[5]))
+    return result >> 7
+}
+
+#[Swag.Inline]
+private func(SIZE: s32) filterSpan(destination: [*] u8, source: const [*] u8, step: s32, taps: const [*] s32)
+{
+    let first = filterSamples!{SIZE}(source, step, taps)
+    #static if SIZE == 16
+    {
+        let second = filterSamples!{SIZE}(source + 8, step, taps)
+        store(destination, packUnsigned(first, second))
+    }
+    else if SIZE == 8
+    {
+        storeLow8(destination, packUnsigned(first, first))
+    }
+    else
+    {
+        storeLow4(destination, packUnsigned(first, first))
+    }
+}
+
+private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] u8, stride, rows, x, y, phaseX, phaseY: s32)
 {
     const ScratchStride     = 16
     const DestinationStride = 32
     var horizontal: [21] [ScratchStride] u8
-    let xTaps   = cast(const [*] s32, &SubpixelTaps[phaseX][0])
-    let start   = phaseY ? -2 : 0
-    let end     = phaseY ? size + 3 : size
-    let insideX = x >= 0 and x <= stride - size
+    let xTaps      = cast(const [*] s32, &SubpixelTaps[phaseX][0])
+    let start      = phaseY ? -2 : 0
+    let end        = phaseY ? SIZE + 3 : SIZE
+    let insideX    = x >= 0 and x <= stride - SIZE
+    let insideTaps = x >= 2 and x <= stride - SIZE - 3
     for row in start until end
     {
         let line = source + Math.clamp(y + row, 0, rows - 1) * stride
         let out  = phaseY ? cast([*] u8, &horizontal[row - start][0]) : destination + row * DestinationStride
         if not phaseX and insideX
         {
-            Memory.copy(out, line + x, cast(u64, size))
+            Memory.copy(out, line + x, cast(u64, SIZE))
         }
         else if not phaseX
         {
-            for column in size
+            for column in SIZE
             {
                 out[column] = line[Math.clamp(x + column, 0, stride - 1)]
             }
         }
+        else if insideTaps
+        {
+            filterSpan!{SIZE}(out, line + x - 2, 1, xTaps)
+        }
         else
         {
-            for column in size
+            for column in SIZE
             {
                 var value = 64
                 for tap in 6
@@ -57,19 +111,10 @@ private func interpolateBlock(destination: [*] u8, source: const [*] u8, stride,
     if phaseY
     {
         let yTaps = cast(const [*] s32, &SubpixelTaps[phaseY][0])
-        for row in size
+        for row in SIZE
         {
             let out = destination + row * DestinationStride
-            for column in size
-            {
-                var value = 64
-                for tap in 6
-                {
-                    value += yTaps[tap] * cast(s32, horizontal[row + tap][column])
-                }
-
-                out[column] = Webp.vp8Clip8(value >> 7)
-            }
+            filterSpan!{SIZE}(out, &horizontal[row][0], ScratchStride, yTaps)
         }
     }
 }
@@ -98,22 +143,22 @@ private func predictUnshifted(state: *Webp.Vp8Decoder, reference: const *Referen
 
 func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, block: const *MotionBlock, column, row: s32)
 {
-    func luma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row, size: s32, vector: MotionVector)
+    func(SIZE: s32) luma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row: s32, vector: MotionVector)
     {
         let x   = column * 16 + localX + (vector.x >> 2)
         let y   = row * 16 + localY + (vector.y >> 2)
         let dst = cast([*] u8, &state.ybr[1 + localY][8 + localX])
-        interpolateBlock(dst, reference.y.storage(), state.yStride, state.mbHeight * 16, x, y, (vector.x & 3) << 1, (vector.y & 3) << 1, size)
+        interpolateBlock!{SIZE}(dst, reference.y.storage(), state.yStride, state.mbHeight * 16, x, y, (vector.x & 3) << 1, (vector.y & 3) << 1)
     }
 
-    func chroma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row, size: s32, vector: MotionVector)
+    func(SIZE: s32) chroma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row: s32, vector: MotionVector)
     {
         let x  = column * 8 + localX + (vector.x >> 3)
         let y  = row * 8 + localY + (vector.y >> 3)
         let cb = cast([*] u8, &state.ybr[18 + localY][8 + localX])
         let cr = cast([*] u8, &state.ybr[18 + localY][24 + localX])
-        interpolateBlock(cb, reference.cb.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7, size)
-        interpolateBlock(cr, reference.cr.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7, size)
+        interpolateBlock!{SIZE}(cb, reference.cb.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7)
+        interpolateBlock!{SIZE}(cr, reference.cr.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7)
     }
 
     if block.mode == .Zero
@@ -124,14 +169,14 @@ func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, bl
 
     if block.mode != .Split
     {
-        luma(state, reference, 0, 0, column, row, 16, block.vector)
-        chroma(state, reference, 0, 0, column, row, 8, block.vector)
+        luma!{16}(state, reference, 0, 0, column, row, block.vector)
+        chroma!{8}(state, reference, 0, 0, column, row, block.vector)
         return
     }
 
     for index in 16
     {
-        luma(state, reference, (index % 4) * 4, (index / 4) * 4, column, row, 4, block.vectors[index])
+        luma!{4}(state, reference, (index % 4) * 4, (index / 4) * 4, column, row, block.vectors[index])
     }
 
     for index in 4
@@ -140,7 +185,7 @@ func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, bl
         let vy     = block.vectors[at].y + block.vectors[at + 1].y + block.vectors[at + 4].y + block.vectors[at + 5].y
         let vx     = block.vectors[at].x + block.vectors[at + 1].x + block.vectors[at + 4].x + block.vectors[at + 5].x
         let vector = MotionVector{(vy + (vy < 0 ? 1 : 2)) >> 2, (vx + (vx < 0 ? 1 : 2)) >> 2}
-        chroma(state, reference, (index % 2) * 4, (index / 2) * 4, column, row, 4, vector)
+        chroma!{4}(state, reference, (index % 2) * 4, (index / 2) * 4, column, row, vector)
     }
 }
 

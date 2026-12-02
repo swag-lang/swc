@@ -151,7 +151,7 @@ private impl Layout
             {
                 #static if B == 1
                 {
-                    Memory.set(target, source[offset], count)
+                    storeSgiRepeat(target, source[offset], count)
                 }
                 else
                 {
@@ -178,6 +178,19 @@ private impl Layout
         let sourceBytes = width * B
         let planeStride = .compressed ? sourceBytes : sourceBytes * height
         let resultBytes = cast(u64, image.rowStride)
+        #static if CHANNELS == 1 and B == 1
+        {
+            if .compressed
+            {
+                for y in height
+                {
+                    try .expandRow!{B}(y, image.pixels.storage() + y * resultBytes, width)
+                }
+
+                return
+            }
+        }
+
         var scratch: Array!{u8}
         if .compressed
         {
@@ -207,6 +220,44 @@ private impl Layout
 
             packRow!{CHANNELS, B}(target, source, width, planeStride)
         }
+    }
+}
+
+#[Swag.Inline]
+private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
+{
+    if count <= 4
+    {
+        target[0] = sample
+        target[count - 1] = sample
+        if count >= 3
+        {
+            cast([*] u16, target + 1)[0] = cast(u16, sample) * 0x0101_u16
+        }
+    }
+    else if count < 8
+    {
+        let word = cast(u32, sample) * 0x0101_0101_u32
+        cast([*] u32, target)[0] = word
+        cast([*] u32, target + count - 4)[0] = word
+    }
+    else if count < 16
+    {
+        let word = cast(u64, sample) * 0x0101_0101_0101_0101_u64
+        cast([*] u64, target)[0] = word
+        cast([*] u64, target + count - 8)[0] = word
+    }
+    else
+    {
+        let block = Simd.splat(sample)
+        var cursor: u64
+        while cursor < count - 16
+        {
+            Simd.store(target + cursor, block)
+            cursor += 16
+        }
+
+        Simd.store(target + count - 16, block)
     }
 }
 

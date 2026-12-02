@@ -812,6 +812,11 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         if (!ops)
             continue;
 
+        // The SHA round reads message words from XMM0, which the explicit
+        // operands cannot describe in this value numbering key.
+        if (inst->op == MicroInstrOpcode::OpBinaryRegReg && ops[info.microOpIndex].microOp == MicroOp::VecSha256Rounds2)
+            continue;
+
         const MicroReg dstReg = ops[0].reg;
         if (!isNumberableReg(dstReg))
             continue;

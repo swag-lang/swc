@@ -4274,6 +4274,8 @@ private impl RenderCpu
         let sourceHeight = srcBottom - srcY
         let sizeMismatch = sourceWidth != width or sourceHeight != height
         let scaledCopy   = copy and sizeMismatch
+        let sourceScaleX = cast(f32, sourceWidth) / cast(f32, width)
+        let sourceScaleY = cast(f32, sourceHeight) / cast(f32, height)
         if width <= 0 or height <= 0 or sourceWidth <= 0 or sourceHeight <= 0 or (not copy and sizeMismatch)
         {
             return false
@@ -4303,7 +4305,7 @@ private impl RenderCpu
         let rowBytes = cast(u64, right - left) * 4
         for y in top until bottom
         {
-            let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * cast(f32, sourceHeight) / cast(f32, height)), srcY, srcBottom - 1) : srcY + y - dstY
+            let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
             let sourceX = scaledCopy ? 0 : srcX + left - dstX
             let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
@@ -4315,7 +4317,7 @@ private impl RenderCpu
                     for column in right - left
                     {
                         let destinationX = left + column
-                        let sourceColumn = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * cast(f32, sourceWidth) / cast(f32, width)), srcX, srcRight - 1)
+                        let sourceColumn = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * sourceScaleX), srcX, srcRight - 1)
                         let sourcePixel = sourceRow + cast(u64, sourceColumn) * sourceBytes
                         let targetPixel = targetRow + cast(u64, column) * 4
                         if source.pixelFormat == .BGRA8

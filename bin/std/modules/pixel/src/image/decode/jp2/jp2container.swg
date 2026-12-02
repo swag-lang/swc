@@ -521,7 +521,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
 internal struct TilePart
 {
     index: u32
-    data: const [..] u8
+    data: const [..] u8 = ""
 }
 
 internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail

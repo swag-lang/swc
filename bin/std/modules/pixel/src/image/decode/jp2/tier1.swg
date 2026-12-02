@@ -32,7 +32,14 @@ private const Visited     = 0x2000_u16
 private const Refined     = 0x4000_u16
 private const RunContext  = 17_u32
 private const Uniform     = 18_u32
-private const MaxFlags    = (1024 + 2) * (4 + 2)
+
+// Four rows per column, with a surrounding column and stripe on each side.
+// The checked width and area limits keep this padded grid below MaxFlags entries.
+private const MaxFlags         = 16384
+private const LaneStride       = 0x0001_0001_0001_0001_u64
+private const GroupNeighbors   = Neighbors * LaneStride
+private const GroupSignificant = Significant * LaneStride
+private const GroupVisited     = Visited * LaneStride
 
 private struct Block
 {
@@ -66,9 +73,9 @@ private func significanceContext(orientation, pattern: u32)->u8
         let axial = horizontal + vertical
         switch diagonals
         {
-        case 0: return cast(u8, Math.min(axial, 2))
-        case 1: return 3 + cast(u8, Math.min(axial, 2))
-        case 2: return axial ? 7 : 6
+        case 0:  return cast(u8, Math.min(axial, 2))
+        case 1:  return 3 + cast(u8, Math.min(axial, 2))
+        case 2:  return axial ? 7 : 6
         default: return 8
         }
     }
@@ -77,17 +84,19 @@ private func significanceContext(orientation, pattern: u32)->u8
     {
         let swap = horizontal
         horizontal = vertical
-        vertical = swap
+        vertical   = swap
     }
 
     if not horizontal
     {
         return vertical ? cast(u8, vertical + 2) : cast(u8, Math.min(diagonals, 2))
     }
+
     if horizontal == 1
     {
         return vertical ? 7 : (diagonals ? 6 : 5)
     }
+
     return 8
 }
 
@@ -101,6 +110,7 @@ private func buildSignificance()->[4 * 256] u8
             result[orientation * 256 + pattern] = significanceContext(orientation, pattern)
         }
     }
+
     return result
 }
 
@@ -120,6 +130,7 @@ private func buildSign()->[4096] u8
         let context    = horizontal ? 12 + (horizontal < 0 ? -vertical : vertical) : (vertical ? 10 : 9)
         result[flags] = cast(u8, context) | (prediction ? 0x20_u8 : 0_u8)
     }
+
     return result
 }
 
@@ -142,7 +153,7 @@ private impl Block
     }
 
     #[Swag.Inline]
-    mtd(RAW: bool) setSignificant(flag: [*] u16, coefficient: *s32, midpoint: s32, skipNorth: bool)
+    mtd(RAW: bool) setSignificant(flag: [*] u16, coefficient: *s32, midpoint: s32, row: u32)
     {
         var negative: u32
         #static if RAW
@@ -156,20 +167,20 @@ private impl Block
         }
 
         coefficient[] = negative ? -midpoint : midpoint
-        flag[0] |= Significant
+        flag[0]       |= Significant
         let signBit = cast(u16, negative)
-        (flag - 1)[0] |= 0x10 | (signBit << 10)
-        flag[1] |= 0x08 | (signBit << 9)
-        let south = flag + .stride
-        (south - 1)[0] |= 0x04
-        south[0] |= 0x02 | (signBit << 8)
-        south[1] |= 0x01
-        if not skipNorth
+        (flag - 4)[0] |= 0x10 | (signBit << 10)
+        flag[4]       |= 0x08 | (signBit << 9)
+        let south = row == 3 ? flag + .stride - 3 : flag + 1
+        (south - 4)[0] |= 0x04
+        south[0]       |= 0x02 | (signBit << 8)
+        south[4]       |= 0x01
+        if row != 0 or not .verticalCausal
         {
-            let north = flag - .stride
-            (north - 1)[0] |= 0x80
-            north[0] |= 0x40 | (signBit << 11)
-            north[1] |= 0x20
+            let north = row == 0 ? flag - .stride + 3 : flag - 1
+            (north - 4)[0] |= 0x80
+            north[0]       |= 0x40 | (signBit << 11)
+            north[4]       |= 0x20
         }
     }
 
@@ -179,19 +190,29 @@ private impl Block
         return ZeroContexts[cast(u32, .orientation) * 256 + (flags & Neighbors)]
     }
 
-    mtd(RAW: bool) significancePass(midpoint: s32)
+    mtd(RAW: bool, BLOCK64: bool) significancePass(midpoint: s32)
     {
-        for strip in (.height + 3) / 4
+        let width  = BLOCK64 ? 64_u32 : .width
+        let height = BLOCK64 ? 64_u32 : .height
+        let stride = BLOCK64 ? (64 + 2) * 4 : .stride
+        for strip in (height + 3) / 4
         {
-            let y = strip * 4
-            let rows = Math.min(4, .height - y)
-            let flagStart = .flags + (y + 1) * .stride + 1
-            let sampleStart = .coefficients + y * .width
-            for x in .width
+            let y           = strip * 4
+            let rows        = BLOCK64 ? 4_u32 : Math.min(4, height - y)
+            let flagStart   = .flags + (strip + 1) * stride + 4
+            let sampleStart = .coefficients + y * width
+            for x in width
             {
+                let column = flagStart + x * 4
+                let group  = cast(const *u64, column)[]
+                if not (group & GroupNeighbors) or ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
+                {
+                    continue
+                }
+
                 for row in rows
                 {
-                    let flag = flagStart + x + row * .stride
+                    let flag  = column + row
                     let state = flag[0]
                     if (state & (Significant | Visited)) or not (state & Neighbors)
                     {
@@ -200,56 +221,69 @@ private impl Block
 
                     if .decision!{RAW}(.zeroContext(state))
                     {
-                        .setSignificant!{RAW}(flag, &(sampleStart + x)[row * .width], midpoint, .verticalCausal and row == 0)
+                        .setSignificant!{RAW}(flag, &(sampleStart + x)[row * width], midpoint, cast(u32, row))
                     }
+
                     flag[0] |= Visited
                 }
             }
         }
     }
 
-    mtd(RAW: bool) refinementPass(half: s32)
+    mtd(RAW: bool, BLOCK64: bool) refinementPass(half: s32)
     {
-        for strip in (.height + 3) / 4
+        let width  = BLOCK64 ? 64_u32 : .width
+        let height = BLOCK64 ? 64_u32 : .height
+        let stride = BLOCK64 ? (64 + 2) * 4 : .stride
+        for strip in (height + 3) / 4
         {
-            let y = strip * 4
-            let rows = Math.min(4, .height - y)
-            let flagStart = .flags + (y + 1) * .stride + 1
-            let sampleStart = .coefficients + y * .width
-            for x in .width
+            let y           = strip * 4
+            let flagStart   = .flags + (strip + 1) * stride + 4
+            let sampleStart = .coefficients + y * width
+            for x in width
             {
-                for row in rows
+                let column  = flagStart + x * 4
+                let group   = cast(const *u64, column)[]
+                var pending = group & GroupSignificant & ~(group >> 1)
+                while pending
                 {
-                    let flag = flagStart + x + row * .stride
-                    let state = flag[0]
-                    if (state & (Significant | Visited)) != Significant
-                    {
-                        continue
-                    }
-
+                    let row     = Math.trailingZeros(pending) / 16
+                    let flag    = column + row
+                    let state   = flag[0]
                     let context = state & Refined ? 16 : (state & Neighbors ? 15 : 14)
-                    let value = &(sampleStart + x)[row * .width]
-                    let set = .decision!{RAW}(context) != 0
+                    let value   = &(sampleStart + x)[row * width]
+                    let set     = .decision!{RAW}(context) != 0
                     value[] += set != (value[] < 0) ? half : -half
                     flag[0] |= Refined
+                    pending &= pending - 1
                 }
             }
         }
     }
 
-    mtd cleanupPass(midpoint: s32, segmentation: bool) fail
+    mtd(BLOCK64: bool) cleanupPass(midpoint: s32, segmentation: bool) fail
     {
-        for strip in (.height + 3) / 4
+        let width  = BLOCK64 ? 64_u32 : .width
+        let height = BLOCK64 ? 64_u32 : .height
+        let stride = BLOCK64 ? (64 + 2) * 4 : .stride
+        for strip in (height + 3) / 4
         {
-            let y = strip * 4
-            let rows = Math.min(4, .height - y)
-            let flagStart = .flags + (y + 1) * .stride + 1
-            let sampleStart = .coefficients + y * .width
-            for x in .width
+            let y           = strip * 4
+            let rows        = BLOCK64 ? 4_u32 : Math.min(4, height - y)
+            let flagStart   = .flags + (strip + 1) * stride + 4
+            let sampleStart = .coefficients + y * width
+            for x in width
             {
-                let column = flagStart + x
+                let column = flagStart + x * 4
+                let group  = cast(const *u64, column)[]
+                if ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
+                {
+                    cast(*u64, column)[] = group & ~GroupVisited
+                    continue
+                }
+
                 var begin = 0_u32
-                if rows == 4 and not (column[0] | column[.stride] | column[2 * .stride] | column[3 * .stride])
+                if rows == 4 and not group
                 {
                     if not .coder.read(RunContext)
                     {
@@ -257,19 +291,20 @@ private impl Block
                     }
 
                     let high = .coder.read(Uniform)
-                    let row = (high << 1) | .coder.read(Uniform)
-                    .setSignificant!{false}(column + row * .stride, &(sampleStart + x)[row * .width], midpoint, .verticalCausal and row == 0)
+                    let row  = (high << 1) | .coder.read(Uniform)
+                    .setSignificant!{false}(column + row, &(sampleStart + x)[row * width], midpoint, cast(u32, row))
                     begin = row + 1
                 }
 
                 for row in begin until rows
                 {
-                    let flag = column + row * .stride
+                    let flag  = column + row
                     let state = flag[0]
                     if not (state & (Significant | Visited)) and .coder.read(.zeroContext(state))
                     {
-                        .setSignificant!{false}(flag, &(sampleStart + x)[row * .width], midpoint, .verticalCausal and row == 0)
+                        .setSignificant!{false}(flag, &(sampleStart + x)[row * width], midpoint, cast(u32, row))
                     }
+
                     flag[0] &= ~Visited
                 }
             }
@@ -282,6 +317,7 @@ private impl Block
             {
                 symbol = (symbol << 1) | .coder.read(Uniform)
             }
+
             if symbol != 0xA
             {
                 fail InvalidFormatError{"invalid JPEG 2000 cleanup segmentation symbol"}
@@ -300,7 +336,13 @@ private func isBypassed(codingStyle: u8, plane, bitPlanes, pass: u32)->bool
 internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Orientation, bitPlanes: u32, codingStyle: u8, segments: const [..] Segment, roiShift = 0_u32) fail
 {
     let samples = cast(u64, width) * height
-    if not width or not height or width > 1024 or height > 1024 or samples > 4096 or samples != output.count or cast(u32, orientation) > 3
+    if not width or
+       not height or
+       width > 1024 or
+       height > 1024 or
+       samples > 4096 or
+       samples != output.count or
+       cast(u32, orientation) > 3
     {
         fail InvalidFormatError{"invalid JPEG 2000 code block geometry"}
     }
@@ -310,15 +352,18 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
         fail UnsupportedFormatError{"unsupported JPEG 2000 code block style or precision"}
     }
 
-    let planes = bitPlanes + roiShift
+    let planes    = bitPlanes + roiShift
     let maxPasses = planes ? 3 * planes - 2 : 0
     var remaining = maxPasses
     for segment in segments
     {
-        if not segment.passes or segment.passes > remaining or ((codingStyle & TerminateAll) and segment.passes != 1)
+        if not segment.passes or
+           segment.passes > remaining or
+           ((codingStyle & TerminateAll) and segment.passes != 1)
         {
             fail InvalidFormatError{"invalid JPEG 2000 coding-segment pass count"}
         }
+
         remaining -= segment.passes
     }
 
@@ -331,11 +376,22 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
     var flags: [MaxFlags] u16
     var block: Block = {
         flags: flags.buffer, coefficients: output.buffer, width: width, height: height,
-        stride: width + 2, orientation: orientation, verticalCausal: (codingStyle & Vertical) != 0, coder: {bytes: segments[0].bytes}
+        stride: (width + 2) * 4, orientation: orientation, verticalCausal: (codingStyle & Vertical) != 0, coder: {bytes: segments[0].bytes}}
+    if width == 64 and height == 64
+    {
+        try decodeSegments!{true}(&block, codingStyle, bitPlanes, planes, segments)
     }
+    else
+    {
+        try decodeSegments!{false}(&block, codingStyle, bitPlanes, planes, segments)
+    }
+}
+
+private func(BLOCK64: bool) decodeSegments(block: *Block, codingStyle: u8, bitPlanes, planes: u32, segments: const [..] Segment) fail
+{
     block.coder.resetContexts()
     var plane = planes
-    var pass = 2_u32
+    var pass  = 2_u32
     for segment in segments
     {
         let raw = isBypassed(codingStyle, plane, bitPlanes, pass)
@@ -347,28 +403,43 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
                 fail InvalidFormatError{"JPEG 2000 coding segment crosses an arithmetic bypass boundary"}
             }
 
-            let half = 1_s32 << (plane - 1)
+            let half     = 1_s32 << (plane - 1)
             let midpoint = half + (half << 1)
             switch pass
             {
             case 0:
-                if raw { block.significancePass!{true}(midpoint) }
-                else { block.significancePass!{false}(midpoint) }
+                if raw
+                {
+                    block.significancePass!{true, BLOCK64}(midpoint)
+                }
+                else
+                {
+                    block.significancePass!{false, BLOCK64}(midpoint)
+                }
+
             case 1:
-                if raw { block.refinementPass!{true}(half) }
-                else { block.refinementPass!{false}(half) }
+                if raw
+                {
+                    block.refinementPass!{true, BLOCK64}(half)
+                }
+                else
+                {
+                    block.refinementPass!{false, BLOCK64}(half)
+                }
+
             default:
-                try block.cleanupPass(midpoint, (codingStyle & Segmentation) != 0)
+                try block.cleanupPass!{BLOCK64}(midpoint, (codingStyle & Segmentation) != 0)
             }
 
             if not raw and (codingStyle & ResetContexts)
             {
                 block.coder.resetContexts()
             }
+
             pass += 1
             if pass == 3
             {
-                pass = 0
+                pass  = 0
                 plane -= 1
             }
         }

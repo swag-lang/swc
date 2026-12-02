@@ -44,6 +44,12 @@ internal impl FileStream
         return try .readExactFromTrackedPosition(offset, buffer, position)
     }
 
+    // Materializes padding on an ordinary file handle with explicit zero bytes.
+    mtd padNewFile(start, end: u64, _: bool) fail
+    {
+        try .writeZeroBytes(end - start)
+    }
+
     // Rewrites a file range and returns to the caller's known append position.
     mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, resume: u64) fail
     {

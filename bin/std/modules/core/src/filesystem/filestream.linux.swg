@@ -190,6 +190,25 @@ internal impl FileStream
         return try .readFileRange(offset, buffer)
     }
 
+    // Leaves a zero-filled hole between writes to a new regular file.
+    mtd padNewFile(start, end: u64, final: bool) fail
+    {
+        let count = end - start
+        if count < 4096
+        {
+            try .writeZeroBytes(count)
+            return
+        }
+
+        try checkFileRange(start, count)
+        try .seek(.Begin, end)
+        if final
+        {
+            // Seeking alone does not extend the file when no payload follows.
+            try .resizeNative()
+        }
+    }
+
     // Rewrites a file range without disturbing the caller's known append position.
     mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, _: u64) fail
     {

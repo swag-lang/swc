@@ -401,6 +401,19 @@ impl FileStream
         }
     }
 
+    // Writes physical zeros from the current position, including on hosts without sparse padding.
+    internal mtd writeZeroBytes(count: u64) fail
+    {
+        var zero: [4096] u8
+        var remaining = count
+        while remaining
+        {
+            let length = Math.min(remaining, zero.count)
+            try .writeAll(zero[until length])
+            remaining -= length
+        }
+    }
+
     // Moves to `offset` and writes the complete `buffer`.
     //
     // The resulting stream position follows the bytes written.

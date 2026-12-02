@@ -528,7 +528,7 @@ impl Writer
         }
 
         .header.chunks.clear()
-        for chunk in .chunks
+        for &chunk in .chunks
         {
             .header.chunks.add(chunk.info)
         }
@@ -597,25 +597,20 @@ impl Writer
         try output.writeAll(headerBytes.toSlice())
 
         var position = PrefixSize + headerBytes.count
-        var zero: [4096] u8
-        for chunk in .chunks
+        for &chunk in .chunks where chunk.bytes.count
         {
-            while position < chunk.info.offset
+            if position < chunk.info.offset
             {
-                let count = Math.min(chunk.info.offset - position, #sizeof(zero))
-                try output.writeAll(zero[until count])
-                position += count
+                try output.padNewFile(position, chunk.info.offset, final: false)
             }
 
             try output.writeAll(chunk.bytes.toSlice())
-            position += chunk.bytes.count
+            position = chunk.info.offset + chunk.bytes.count
         }
 
-        while position < .header.declaredFileSize
+        if position < .header.declaredFileSize
         {
-            let count = Math.min(.header.declaredFileSize - position, #sizeof(zero))
-            try output.writeAll(zero[until count])
-            position += count
+            try output.padNewFile(position, .header.declaredFileSize, final: true)
         }
 
         try output.flush()

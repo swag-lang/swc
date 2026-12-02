@@ -316,6 +316,7 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Ico.Decoder), true)
     Image.registerDecoderEntry(#typeof(Webp.Decoder), true)
     Image.registerDecoderEntry(#typeof(Qoi.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Wbmp.Decoder), true)
     Image.registerDecoderEntry(#typeof(Psd.Decoder), true)
     Image.registerDecoderEntry(#typeof(Dds.Decoder), true)
     Image.registerDecoderEntry(#typeof(Ktx2.Decoder), true)

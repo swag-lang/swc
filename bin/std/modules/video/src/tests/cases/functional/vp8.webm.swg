@@ -213,3 +213,19 @@ const InterReference: [8] [3] u32 = [
         Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), Timings[rank], 0.000001))
     }
 }
+
+// Updating one loop-filter delta leaves all omitted reference and mode deltas in effect.
+#test
+{
+    const Crcs: [3] [3] u32 = [
+        [0xCF0D5364, 0xF092C644, 0x1C3812E9],
+        [0xE6BB4CD3, 0x944BBD0F, 0x7AADF143],
+        [0x6A275B5E, 0x2CBB8323, 0xA6DDB84F]]
+
+    var reader = expect Reader.open(videoFixturePath("vp8-filter-deltas.webm"), pictureOnly: true)
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 2, 0, 2]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank])
+    }
+}

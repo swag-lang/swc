@@ -496,6 +496,43 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
     }
 }
 
+// Every two-row color band must survive conversion through the full-HD 4:2:0 path.
+#test
+{
+    const Width  = 1920
+    const Height = 1080
+    var image = Image.create(Width, Height, .BGRA8)
+    for row in Height
+    {
+        let red   = (row / 2) % 2 == 0
+        let pitch = cast(u64, image.rowStride)
+        let line  = image.pixels.storage() + cast(u64, (Height - row - 1)) * pitch
+        for column in Width
+        {
+            let pixel = line + column * 4
+            pixel[0] = red ? 0_u8 : 255_u8
+            pixel[1] = 0
+            pixel[2] = red ? 255_u8 : 0_u8
+            pixel[3] = 255
+        }
+    }
+
+    let rate = expect FrameRate.create(25, 1)
+    var clip = expect Clip.create(Width, Height, rate)
+    expect clip.addFrame(image)
+    let bytes   = expect clip.encodeToBytes("bands.y4m", Y4m.EncodeOptions{.Yuv420})
+    var reader  = expect Reader.openMemory("bands.y4m", bytes.toSlice())
+    let picture = expect reader.decodeFrame(0)
+    for row in Height
+    {
+        let red = (row / 2) % 2 == 0
+        for column in [0, Width - 1]
+        {
+            videoAssertColor(picture.pixelColor(column, cast(s32, row)), red ? 255 : 0, 0, red ? 0 : 255, tolerance: 2)
+        }
+    }
+}
+
 #test
 {
     let fileName = videoTempPath("roundtrip", "y4m")

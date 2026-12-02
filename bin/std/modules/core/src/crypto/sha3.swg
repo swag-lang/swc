@@ -26,18 +26,41 @@ private const KeccakRoundConstants: [24] u64 = [
     0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
 
 #[Swag.Inline]
-private func keccakChi(row: [*] u64, a, b, c, d, e: u64, roundConstant = 0_u64)
+private func(T) keccakChiValue(a, b, c: T)->T
 {
-    // Use each masked lane as the XOR accumulator and keep the input lanes live.
-    row[0] = (~b & c) ^ a ^ roundConstant
-    row[1] = (~c & d) ^ b
-    row[2] = (~d & e) ^ c
-    row[3] = (~e & a) ^ d
-    row[4] = (~a & b) ^ e
+    #static if T == u64
+    {
+        // Use the masked lane as the XOR accumulator and keep the input lanes live.
+        return (~b & c) ^ a
+    }
+    else
+    {
+        // Form both terms independently before combining the paired lanes.
+        return (a ^ c) ^ (b & c)
+    }
 }
 
 #[Swag.Inline]
-private func keccakRound(lanes: const [*] u64, output: [*] u64, roundConstant: u64)
+private func(T, Iota: bool) keccakChi(row: [*] T, a, b, c, d, e, roundConstant: T)
+{
+    #static if Iota
+    {
+        row[0] = keccakChiValue(a, b, c) ^ roundConstant
+    }
+    else
+    {
+        discard roundConstant
+        row[0] = keccakChiValue(a, b, c)
+    }
+
+    row[1] = keccakChiValue(b, c, d)
+    row[2] = keccakChiValue(c, d, e)
+    row[3] = keccakChiValue(d, e, a)
+    row[4] = keccakChiValue(e, a, b)
+}
+
+#[Swag.Inline]
+private func(T) keccakRound(lanes: const [*] T, output: [*] T, roundConstant: T)
 {
     // Retain the diagonal that rotates into the first destination row.
     let a0 = lanes[0]
@@ -65,35 +88,35 @@ private func keccakRound(lanes: const [*] u64, output: [*] u64, roundConstant: u
     let b20 = Math.rol(a2 ^ d2, 43)
     let b30 = Math.rol(a3 ^ d3, 21)
     let b40 = Math.rol(a4 ^ d4, 14)
-    keccakChi(output, b00, b10, b20, b30, b40, roundConstant)
+    keccakChi!{T, true}(output, b00, b10, b20, b30, b40, roundConstant)
 
     let b01 = Math.rol(lanes[3] ^ d3, 28)
     let b11 = Math.rol(lanes[9] ^ d4, 20)
     let b21 = Math.rol(lanes[10] ^ d0, 3)
     let b31 = Math.rol(lanes[16] ^ d1, 45)
     let b41 = Math.rol(lanes[22] ^ d2, 61)
-    keccakChi(output + 5, b01, b11, b21, b31, b41)
+    keccakChi!{T, false}(output + 5, b01, b11, b21, b31, b41, roundConstant)
 
     let b02 = Math.rol(lanes[1] ^ d1, 1)
     let b12 = Math.rol(lanes[7] ^ d2, 6)
     let b22 = Math.rol(lanes[13] ^ d3, 25)
     let b32 = Math.rol(lanes[19] ^ d4, 8)
     let b42 = Math.rol(lanes[20] ^ d0, 18)
-    keccakChi(output + 10, b02, b12, b22, b32, b42)
+    keccakChi!{T, false}(output + 10, b02, b12, b22, b32, b42, roundConstant)
 
     let b03 = Math.rol(lanes[4] ^ d4, 27)
     let b13 = Math.rol(lanes[5] ^ d0, 36)
     let b23 = Math.rol(lanes[11] ^ d1, 10)
     let b33 = Math.rol(lanes[17] ^ d2, 15)
     let b43 = Math.rol(lanes[23] ^ d3, 56)
-    keccakChi(output + 15, b03, b13, b23, b33, b43)
+    keccakChi!{T, false}(output + 15, b03, b13, b23, b33, b43, roundConstant)
 
     let b04 = Math.rol(lanes[2] ^ d2, 62)
     let b14 = Math.rol(lanes[8] ^ d3, 55)
     let b24 = Math.rol(lanes[14] ^ d4, 39)
     let b34 = Math.rol(lanes[15] ^ d0, 41)
     let b44 = Math.rol(lanes[21] ^ d1, 2)
-    keccakChi(output + 20, b04, b14, b24, b34, b44)
+    keccakChi!{T, false}(output + 20, b04, b14, b24, b34, b44, roundConstant)
 }
 
 private func(EraseScratch: bool) permuteKeccak(state: *[25] u64)
@@ -114,6 +137,21 @@ private func(EraseScratch: bool) permuteKeccak(state: *[25] u64)
     #static if EraseScratch
     {
         Crypto.secureClear(buffer)
+    }
+}
+
+#[Swag.NoInline]
+private func permuteKeccakPair(state, scratch: *[25] Math.Simd.U64x2)
+{
+    using Math.Simd
+
+    let lanes  = state[].buffer
+    let buffer = scratch[].buffer
+    for pair in 12
+    {
+        let round = pair * 2
+        keccakRound(lanes, buffer, splat(KeccakRoundConstants[round]))
+        keccakRound(buffer, lanes, splat(KeccakRoundConstants[round + 1]))
     }
 }
 
@@ -295,7 +333,7 @@ private func computeKeccak(data: const [..] u8, rate: u64, suffix: u8, destinati
 private const HmacSha3InnerPad = 0x3636363636363636_u64
 private const HmacSha3OuterPad = 0x5C5C5C5C5C5C5C5C_u64
 
-#[Swag.Inline]
+#[Swag.NoInline]
 private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: const [..] u8, rate, digestSize: u64)
 {
     let bytes = cast([*] u8, inner[].buffer)
@@ -308,16 +346,33 @@ private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: const [..] u8, ra
         Swag.memcpy(bytes, key.buffer, key.count)
     }
 
-    // Seed both sponges with the normalized key and their respective pad bytes.
+    // Corresponding lanes in the two padded keys use the same Keccak rotations.
+    const Pads = cast(Math.Simd.U64x2, [HmacSha3InnerPad, HmacSha3OuterPad])
+    // Clear both buffers after the permutation has restored its working registers.
+    var scratch: [2][25] Math.Simd.U64x2
+    defer Crypto.secureClear(scratch)
+    let paired = &scratch[0]
     for lane in rate / 8
     {
         let word = Math.littleEndianToNative(inner[][lane])
-        inner[][lane] = word ^ HmacSha3InnerPad
-        outer[][lane] = word ^ HmacSha3OuterPad
+        paired[][lane] = Math.Simd.splat(word) ^ Pads
     }
 
-    permuteKeccak!{true}(inner)
-    permuteKeccak!{true}(outer)
+    permuteKeccakPair(paired, &scratch[1])
+    let left  = inner[].buffer
+    let right = outer[].buffer
+    for group in 12
+    {
+        let lane = group * 2
+        let a    = paired[][lane]
+        let b    = paired[][lane + 1]
+        Math.Simd.store(left + lane, Math.Simd.interleaveLow(a, b))
+        Math.Simd.store(right + lane, Math.Simd.interleaveHigh(a, b))
+    }
+
+    let last = cast(const [*] u64, paired[].buffer + 24)
+    left[24]  = last[0]
+    right[24] = last[1]
 }
 
 internal func resetHmacSha3Sponges(inner, outer: *Sha3, key: const [..] u8, rate, digestSize: u64)

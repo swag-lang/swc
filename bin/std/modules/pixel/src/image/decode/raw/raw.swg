@@ -111,7 +111,7 @@ internal impl IImageDecoder for Decoder
     }
 }
 
-private func checkInputSize(size: u64, options: DecodeOptions) fail
+internal func checkInputSize(size: u64, options: DecodeOptions) fail
 {
     if options.maxInputBytes and size > options.maxInputBytes
     {

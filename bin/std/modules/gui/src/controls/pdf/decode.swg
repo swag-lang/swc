@@ -428,6 +428,193 @@ private func moveTextLine(state: *GraphicsState, x, y: f32)
     state.textMatrix = moved
 }
 
+// A colored Type3 glyph can set a device color and fill a path as a single mark. Check the
+// complete program before replay so a partial glyph never replaces the fallback text.
+private func simpleType3Glyph(bytes: const [..] u8)->bool
+{
+    if not bytes.count or bytes.count > 16 * 1024
+    {
+        return false
+    }
+
+    var content = PdfParser{bytes: bytes}
+    var number: f32
+    var count:  u64
+    var started, hasPath, filled: bool
+    while content.pos < bytes.count
+    {
+        content.skip()
+        if content.pos == bytes.count
+        {
+            break
+        }
+
+        if filled
+        {
+            return false
+        }
+
+        let start = content.pos
+        let c     = bytes[start]
+        if isDigit(c) or c == '+' or c == '-' or c == '.'
+        {
+            if count == 6
+            {
+                return false
+            }
+
+            var digit = start + (c == '+' or c == '-' ? 1 : 0)
+            if digit < bytes.count and bytes[digit] == '.'
+            {
+                digit += 1
+            }
+
+            number = parseContentNumber(&content)
+            if digit >= content.pos or not isDigit(bytes[digit]) or not Math.isFinite(number) or
+               (content.pos < bytes.count and not isDelimiter(bytes[content.pos]))
+            {
+                return false
+            }
+
+            count += 1
+            continue
+        }
+
+        while content.pos < bytes.count and not isDelimiter(bytes[content.pos])
+        {
+            content.pos += 1
+        }
+
+        let op = cast(string, Swag.makeSlice(bytes.buffer + start, content.pos - start))
+        if not started
+        {
+            if op != "d0" or count != 2 or number != 0
+            {
+                return false
+            }
+
+            started = true
+            count = 0
+            continue
+        }
+
+        var expected: u64
+        switch op
+        {
+        case "g":                 expected = 1
+        case "m", "l":            expected = 2
+        case "rg":                expected = 3
+        case "k", "re", "v", "y": expected = 4
+        case "c":                 expected = 6
+        case "h", "f", "F", "f*": break
+        default:                  return false
+        }
+
+        if count != expected
+        {
+            return false
+        }
+
+        switch op
+        {
+        case "g", "rg", "k":
+            if hasPath
+            {
+                return false
+            }
+        case "m", "re":
+            hasPath = true
+        default:
+            if not hasPath
+            {
+                return false
+            }
+
+            filled = op == "f" or op == "F" or op == "f*"
+        }
+
+        count = 0
+    }
+
+    return started and not count and (not hasPath or filled)
+}
+
+private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, font: const *FontResource, item: const *Item, depth: u32)->bool fail
+{
+    const PageBudget = 4 * 1024 * 1024_u64
+    if depth >= MaxFormDepth
+    {
+        return false
+    }
+
+    var glyphs: HashTable!{u32, const [..] u8}
+    var remaining = PageBudget - parser.type3Bytes
+    for code in item.textCodes
+    {
+        let cached = glyphs.tryFind(code)
+        var program: const [..] u8 = []
+        if cached
+        {
+            program = cached.value
+        }
+        else
+        {
+            let name = font.glyphNames.tryFind(code)
+            if not name or not font.widths.tryFind(code)
+            {
+                return false
+            }
+
+            let id = parser.dict(font.type3CharProcs, name.value.toString())
+            if id == InvalidNode or parser.dictRaw(id, "Filter") != InvalidNode
+            {
+                return false
+            }
+
+            program = parser.nodes[id].stream
+            if not simpleType3Glyph(program)
+            {
+                return false
+            }
+
+            glyphs[code] = program
+        }
+
+        if program.count > remaining
+        {
+            return false
+        }
+
+        remaining -= program.count
+    }
+
+    parser.type3Bytes = PageBudget - remaining
+    let first = page.items.count
+    defer #fail
+    {
+        while page.items.count > first
+        {
+            page.removeItem(page.items.count - 1)
+        }
+    }
+
+    var offset = 0.0_f32
+    var glyphState = state[]
+    let scale      = state.fontSize * state.horizScale
+    for code, index in item.textCodes
+    {
+        var glyph = font.type3Matrix
+        glyph.multiply(Transform2{scale, 0, 0, state.fontSize, offset * state.horizScale, state.rise})
+        glyph.multiply(state.textMatrix)
+        glyph.multiply(state.ctm)
+        glyphState.ctm = glyph
+        try parseContent(parser, page, resourcesId, glyphs[code], .Complete, &glyphState, depth + 1)
+        offset += item.textAdvances[index]
+    }
+
+    return true
+}
+
 private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode)
 {
     let index = fontIndex(parser, page, resourcesId, state.fontName.toString())
@@ -445,6 +632,12 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         item.text = #move Text.decode(cast(const [..] u8, bytes), .Windows1252)
     }
 
+    var paintedType3 = false
+    if decode == .Complete and font and font.type3CharProcs != InvalidNode and state.renderMode != 3 and item.textCodes.count
+    {
+        catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, font, &item, depth) }
+    }
+
     if not item.text.isEmpty()
     {
         var combined = Transform2{state.horizScale, 0, 0, 1, 0, state.rise}
@@ -456,8 +649,8 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         let m22       = combined.m22
         let baselineY = page.height - baseline.y
 
-        // Render modes 3 and 7 add no marks. Keep their text for search and selection.
-        item.invisibleText = state.renderMode == 3 or state.renderMode == 7
+        // Keep the run for search and selection after its Type3 glyphs have been painted.
+        item.invisibleText = paintedType3 or state.renderMode == 3 or state.renderMode == 7
         item.fontSize      = state.fontSize
         item.fillColor     = dimmed(state.fillColor, state.fillAlpha)
         item.fontIndex     = index
@@ -1860,6 +2053,7 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
         try decodeFonts(parser, &result, resources, decode)
     }
 
+    parser.type3Bytes = 0
     let contents = parser.dict(pageId, "Contents")
     if contents != InvalidNode
     {

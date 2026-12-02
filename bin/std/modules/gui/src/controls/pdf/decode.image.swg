@@ -2649,6 +2649,45 @@ private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, exp
     return maskedPackedImage!{PixelFormat.RGB8}(&image, &mask)
 }
 
+// Keep the compressed samples when the writer can reproduce their image declaration.
+private func retainOpaqueJpxImage(parser: *PdfParser, nodeId, resourcesId: u32, gray: bool, image: const *Image)->EncodedImageStream
+{
+    var result: #returntype
+    let bytes = parser.nodes[nodeId].stream
+    if not bytes.count or
+       bytes.count >= image.byteCount or
+       parser.name(parser.dict(nodeId, "Filter")) != "JPXDecode" or
+       parser.integer(parser.dict(nodeId, "BitsPerComponent")) != 8 or
+       parser.dict(nodeId, "Decode") != InvalidNode or
+       parser.dict(nodeId, "DecodeParms") != InvalidNode or
+       parser.dict(nodeId, "SMaskInData") != InvalidNode or
+       parser.dict(nodeId, "Matte") != InvalidNode or
+       parser.dict(nodeId, "Intent") != InvalidNode
+    {
+        return result
+    }
+
+    let spaces    = parser.dict(resourcesId, "ColorSpace")
+    let alternate = gray ? "DefaultGray" : "DefaultRGB"
+    if parser.dictRaw(spaces, alternate) != InvalidNode
+    {
+        return result
+    }
+
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    if interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean
+    {
+        return result
+    }
+
+    result.filter             = .Jpx
+    result.channels           = gray ? 1 : 3
+    result.interpolate        = parser.boolean(interpolate)
+    result.interpolatePresent = interpolate != InvalidNode
+    result.bytes.add(bytes)
+    return result
+}
+
 internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color)->ImageReference fail
 {
     if parser.boolean(parser.dict(nodeId, "ImageMask"))
@@ -2696,6 +2735,13 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     if codec == "JPXDecode"
     {
         var image = #move try decodeJpxImage(parser, nodeId, resourcesId, maskId, explicitMask, stencil)
+        if parser.retainEncodedStreams and unmasked and (colorName == "DeviceGray" or colorName == "DeviceRGB")
+        {
+            // Resource defaults can change whether the source dictionary can be reproduced.
+            var encoded = #move retainOpaqueJpxImage(parser, nodeId, resourcesId, colorName == "DeviceGray", &image)
+            return cacheDecodedImage(parser, nodeId, resourcesId, false, #move image, #move encoded)
+        }
+
         return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move image)
     }
 

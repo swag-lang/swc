@@ -8,6 +8,7 @@ enum EncodedImageFilter
     Dct
     Flate
     Ccitt
+    Jpx
 }
 
 struct EncodedFaxParameters

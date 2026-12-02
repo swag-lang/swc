@@ -603,12 +603,18 @@ public impl Xml
     #[Swag.NoDoc]
     mtd roundFloatingValue(value: f64, source: const [..] u8, length: u32)->f32 fail
     {
-        return try StrConv.Atod.roundF32(value, source, length, {})
+        var overflow: bool
+        let rounded = try StrConv.Atod.roundF32WithOverflow(value, source, length, &overflow)
+        if overflow
+        {
+            fail .getError("XML number is outside the range of its type")
+        }
+
+        return rounded
     }
 
     private mtd(NT) readFloatingValue()->NT fail
     {
-        const Maximum = NT == f32 ? cast(f64, Swag.F32.Max) : Swag.F64.Max
         .zapBlanks()
         let bytes  = .stream.remainingBytes()
         var length = 0_u64
@@ -624,21 +630,23 @@ public impl Xml
         }
 
         let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, length))
-        if parsed.ovf or (Math.isFinite(parsed.value) and Math.abs(parsed.value) > Maximum)
+        if parsed.ovf
         {
             fail .getError("XML number is outside the range of its type")
         }
 
-        .stream.advance(parsed.eat)
-
+        var value: NT
         #static if NT == f32
         {
-            return try .roundFloatingValue(parsed.value, bytes, parsed.eat)
+            value = try .roundFloatingValue(parsed.value, bytes, parsed.eat)
         }
         else
         {
-            return parsed.value
+            value = parsed.value
         }
+
+        .stream.advance(parsed.eat)
+        return value
     }
 
     // Reads a native value at the current XML position.

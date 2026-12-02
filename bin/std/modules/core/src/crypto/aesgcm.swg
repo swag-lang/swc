@@ -468,6 +468,19 @@ private func aesGcmWriteU64(destination: [*] u8, value: u64)
     }
 }
 
+#[Swag.Inline]
+private func aesGcmLoadNoncePrefix(nonce: const [*] u8)->U64x2
+{
+    let first  = cast(const [*] u64, nonce)[0]
+    var second = cast(u64, cast(const [*] u32, nonce + 8)[0])
+    #static if BIG_ENDIAN
+    {
+        second <<= 32
+    }
+
+    return interleaveLow(splat(first), splat(second))
+}
+
 private func aesGcmDeriveMasks(aes: *Aes, prefix: U64x2, hashKey, tagMask: *[16] u8) fail
 {
     const CounterOne = cast(U8x16, [0_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
@@ -897,10 +910,7 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
     }
 
     var aes = try Aes.create(key)
-    var nonceCopy: [AesBlockSize] u8
-    defer Crypto.secureClear(nonceCopy)
-    Swag.memcpy(&nonceCopy[0], nonce.buffer, AesGcmNonceSize)
-    let prefix = cast #bit (U64x2, load(&nonceCopy[0]))
+    let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
     defer Crypto.secureClear(Swag.makeSlice(&auth, 1))
     try aesGcmDeriveMasks(&aes, prefix, &auth.hashKey, &auth.tagMask)
@@ -952,10 +962,7 @@ func aesGcmDecrypt(key, nonce, associatedData, ciphertext: const [..] u8, tag: c
     }
 
     var aes = try Aes.create(key)
-    var nonceCopy: [AesBlockSize] u8
-    defer Crypto.secureClear(nonceCopy)
-    Swag.memcpy(&nonceCopy[0], nonce.buffer, AesGcmNonceSize)
-    let prefix = cast #bit (U64x2, load(&nonceCopy[0]))
+    let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
     defer Crypto.secureClear(Swag.makeSlice(&auth, 1))
     try aesGcmDeriveMasks(&aes, prefix, &auth.hashKey, &auth.tagMask)

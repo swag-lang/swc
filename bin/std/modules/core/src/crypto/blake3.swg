@@ -515,29 +515,56 @@ private func blake3StoreRootRows(destination: [*] u8, first, second, third, four
     }
 }
 
-#[Swag.NoInline]
-private func blake3WriteRootBatches(output: const *Blake3Output, destination: [*] u8, batches: u64)
+#[Swag.Inline]
+private func(Vector) blake3RootSplat(value: u32)->Vector
 {
-    const Offsets = cast(Blake3Vector, [0_u32, 1, 2, 3])
-    var message: [16] Blake3Vector
+    #static if #sizeof(Vector) == #sizeof(Blake3Vector)
+    {
+        return Math.Simd.splat(value)
+    }
+    else
+    {
+        return blake3WideSplat(value)
+    }
+}
+
+private const Blake3RootBatchBytes = 4 * Blake3BlockSize
+
+private func(Vector) blake3OutputCounterOffsets()->Vector
+{
+    var result: #returntype
+    for lane in #sizeof(Vector) / #sizeof(u32)
+    {
+        result[lane] = cast(u32, lane)
+    }
+    return result
+}
+
+#[Swag.NoInline]
+private func(Vector, PackedRotate: bool) blake3WriteRootBatches(output: const *Blake3Output, destination: [*] u8, batches, firstBatch: u64)
+{
+    const Lanes   = #sizeof(Vector) / #sizeof(u32)
+    const Offsets = #run blake3OutputCounterOffsets!{Vector}()
+
+    var message: [16] Vector
     for index in 16
     {
-        message[index] = Math.Simd.splat(output.block[index])
+        message[index] = blake3RootSplat!{Vector}(output.block[index])
     }
 
-    let cv0       = Math.Simd.splat(output.inputCv[0])
-    let cv1       = Math.Simd.splat(output.inputCv[1])
-    let cv2       = Math.Simd.splat(output.inputCv[2])
-    let cv3       = Math.Simd.splat(output.inputCv[3])
-    let cv4       = Math.Simd.splat(output.inputCv[4])
-    let cv5       = Math.Simd.splat(output.inputCv[5])
-    let cv6       = Math.Simd.splat(output.inputCv[6])
-    let cv7       = Math.Simd.splat(output.inputCv[7])
-    let blockSize = Math.Simd.splat(output.blockSize)
-    let flags     = Math.Simd.splat(output.flags | Blake3Root)
+    let cv0       = blake3RootSplat!{Vector}(output.inputCv[0])
+    let cv1       = blake3RootSplat!{Vector}(output.inputCv[1])
+    let cv2       = blake3RootSplat!{Vector}(output.inputCv[2])
+    let cv3       = blake3RootSplat!{Vector}(output.inputCv[3])
+    let cv4       = blake3RootSplat!{Vector}(output.inputCv[4])
+    let cv5       = blake3RootSplat!{Vector}(output.inputCv[5])
+    let cv6       = blake3RootSplat!{Vector}(output.inputCv[6])
+    let cv7       = blake3RootSplat!{Vector}(output.inputCv[7])
+    let blockSize = blake3RootSplat!{Vector}(output.blockSize)
+    let flags     = blake3RootSplat!{Vector}(output.flags | Blake3Root)
     for batch in batches
     {
-        let counter = 4 * batch
+        let counter = Lanes * (firstBatch + batch)
         var a0      = cv0
         var a1      = cv1
         var a2      = cv2
@@ -546,24 +573,33 @@ private func blake3WriteRootBatches(output: const *Blake3Output, destination: [*
         var b1      = cv5
         var b2      = cv6
         var b3      = cv7
-        var c0      = Math.Simd.splat(Blake3Iv[0])
-        var c1      = Math.Simd.splat(Blake3Iv[1])
-        var c2      = Math.Simd.splat(Blake3Iv[2])
-        var c3      = Math.Simd.splat(Blake3Iv[3])
+        var c0      = blake3RootSplat!{Vector}(Blake3Iv[0])
+        var c1      = blake3RootSplat!{Vector}(Blake3Iv[1])
+        var c2      = blake3RootSplat!{Vector}(Blake3Iv[2])
+        var c3      = blake3RootSplat!{Vector}(Blake3Iv[3])
 
-        // Each batch starts at a multiple of four, so the high word is common to all lanes.
-        var d0 = Math.Simd.splat(cast(u32, counter)) + Offsets
-        var d1 = Math.Simd.splat(cast(u32, counter >> 32))
+        // The aligned batch cannot straddle the low counter word.
+        var d0 = blake3RootSplat!{Vector}(cast(u32, counter)) + Offsets
+        var d1 = blake3RootSplat!{Vector}(cast(u32, counter >> 32))
         var d2 = blockSize
         var d3 = flags
 
-        blake3MixChunkRounds(&a0, &a1, &a2, &a3, &b0, &b1, &b2, &b3, &c0, &c1, &c2, &c3, &d0, &d1, &d2, &d3, &message)
+        blake3MixChunkRounds!{Vector, PackedRotate}(&a0, &a1, &a2, &a3, &b0, &b1, &b2, &b3, &c0, &c1, &c2, &c3, &d0, &d1, &d2, &d3, &message)
 
         let bytes = destination + counter * Blake3BlockSize
-        blake3StoreRootRows(bytes, a0 ^ c0, a1 ^ c1, a2 ^ c2, a3 ^ c3)
-        blake3StoreRootRows(bytes + 16, b0 ^ d0, b1 ^ d1, b2 ^ d2, b3 ^ d3)
-        blake3StoreRootRows(bytes + 32, c0 ^ cv0, c1 ^ cv1, c2 ^ cv2, c3 ^ cv3)
-        blake3StoreRootRows(bytes + 48, d0 ^ cv4, d1 ^ cv5, d2 ^ cv6, d3 ^ cv7)
+        #static if Lanes == 4
+        {
+            blake3StoreRootRows(bytes, a0 ^ c0, a1 ^ c1, a2 ^ c2, a3 ^ c3)
+            blake3StoreRootRows(bytes + 16, b0 ^ d0, b1 ^ d1, b2 ^ d2, b3 ^ d3)
+            blake3StoreRootRows(bytes + 32, c0 ^ cv0, c1 ^ cv1, c2 ^ cv2, c3 ^ cv3)
+            blake3StoreRootRows(bytes + 48, d0 ^ cv4, d1 ^ cv5, d2 ^ cv6, d3 ^ cv7)
+        }
+        else
+        {
+            let rows = cast([*] Blake3WideVector, bytes)
+            blake3TransposeWide!{2}(a0 ^ c0, a1 ^ c1, a2 ^ c2, a3 ^ c3, b0 ^ d0, b1 ^ d1, b2 ^ d2, b3 ^ d3, rows)
+            blake3TransposeWide!{2}(c0 ^ cv0, c1 ^ cv1, c2 ^ cv2, c3 ^ cv3, d0 ^ cv4, d1 ^ cv5, d2 ^ cv6, d3 ^ cv7, rows + 1)
+        }
     }
 }
 
@@ -612,7 +648,7 @@ private func blake3WideSplat(value: u32)->Blake3WideVector
 
 // Transpose each 128-bit half in two unpack stages, then exchange pairs of halves.
 #[Swag.Mixin]
-private func blake3TransposeWide(row0, row1, row2, row3, row4, row5, row6, row7: Blake3WideVector,
+private func(Stride: u64 = 1) blake3TransposeWide(row0, row1, row2, row3, row4, row5, row6, row7: Blake3WideVector,
                                  destination: [*] Blake3WideVector)
 {
     scope
@@ -643,13 +679,13 @@ private func blake3TransposeWide(row0, row1, row2, row3, row4, row5, row6, row7:
         let pair7 = Swag.vecShuffle2(word5, word7, HighPairs)
 
         destination[0] = Swag.vecShuffle2(pair0, pair4, LowHalves)
-        destination[1] = Swag.vecShuffle2(pair1, pair5, LowHalves)
-        destination[2] = Swag.vecShuffle2(pair2, pair6, LowHalves)
-        destination[3] = Swag.vecShuffle2(pair3, pair7, LowHalves)
-        destination[4] = Swag.vecShuffle2(pair0, pair4, HighHalves)
-        destination[5] = Swag.vecShuffle2(pair1, pair5, HighHalves)
-        destination[6] = Swag.vecShuffle2(pair2, pair6, HighHalves)
-        destination[7] = Swag.vecShuffle2(pair3, pair7, HighHalves)
+        destination[1 * Stride] = Swag.vecShuffle2(pair1, pair5, LowHalves)
+        destination[2 * Stride] = Swag.vecShuffle2(pair2, pair6, LowHalves)
+        destination[3 * Stride] = Swag.vecShuffle2(pair3, pair7, LowHalves)
+        destination[4 * Stride] = Swag.vecShuffle2(pair0, pair4, HighHalves)
+        destination[5 * Stride] = Swag.vecShuffle2(pair1, pair5, HighHalves)
+        destination[6 * Stride] = Swag.vecShuffle2(pair2, pair6, HighHalves)
+        destination[7 * Stride] = Swag.vecShuffle2(pair3, pair7, HighHalves)
     }
 }
 
@@ -1278,18 +1314,41 @@ public impl Blake3
     }
 
     #[Swag.NoInline]
+    private func writeRootBatchPrefix(output: const *Blake3Output, destination: [..] u8)->u64
+    {
+        const KeyedFlags = Blake3KeyedHash | Blake3DeriveKeyContext | Blake3DeriveKeyMaterial
+        if (output.flags & KeyedFlags) or not Swag.hasCpuFeature(.PackedRotate)
+        {
+            let batches = destination.count / Blake3RootBatchBytes
+            blake3WriteRootBatches!{Blake3Vector, false}(output, destination.buffer, batches, 0)
+            return batches * Blake3RootBatchBytes
+        }
+
+        const WideBytes = 2 * Blake3RootBatchBytes
+        let wideBatches = destination.count / WideBytes
+        if wideBatches
+        {
+            blake3WriteRootBatches!{Blake3WideVector, true}(output, destination.buffer, wideBatches, 0)
+        }
+
+        let written = wideBatches * WideBytes
+        let batches = (destination.count - written) / Blake3RootBatchBytes
+        if batches
+        {
+            blake3WriteRootBatches!{Blake3Vector, true}(output, destination.buffer, batches, written / Blake3RootBatchBytes)
+        }
+        return written + batches * Blake3RootBatchBytes
+    }
+
+    #[Swag.NoInline]
     private func writeExtendedRootOutput(output: const *Blake3Output, destination: [..] u8, flags: u32)
     {
-        var written       = 0_u64
-        var outputCounter = 0_u64
-        const BatchBytes = 4 * Blake3BlockSize
-        if destination.count >= BatchBytes
+        var written = 0_u64
+        if destination.count >= Blake3RootBatchBytes
         {
-            let batches = destination.count / BatchBytes
-            blake3WriteRootBatches(output, destination.buffer, batches)
-            written       = batches * BatchBytes
-            outputCounter = 4 * batches
+            written = writeRootBatchPrefix(output, destination)
         }
+        var outputCounter = written / Blake3BlockSize
 
         while destination.count - written >= Blake3BlockSize
         {

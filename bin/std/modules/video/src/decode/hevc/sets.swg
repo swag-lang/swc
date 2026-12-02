@@ -350,9 +350,10 @@ impl Sps
 
         let lumaMinus8   = reader.ue()
         let chromaMinus8 = reader.ue()
-        let matching12Bit = .chromaFormatIdc != 0 and lumaMinus8 == 4 and chromaMinus8 == 4
+        let twelveBit   = lumaMinus8 == 4 and (chromaMinus8 == 4 or
+                           (not .chromaFormatIdc and chromaMinus8 <= 2))
         if (.chromaFormatIdc != 0 and lumaMinus8 != chromaMinus8) or
-           (not matching12Bit and (lumaMinus8 > 2 or chromaMinus8 > 2))
+           (not twelveBit and (lumaMinus8 > 2 or chromaMinus8 > 2))
         {
             fail UnsupportedFormatError{"HEVC decoder supports matching bit depths of 8, 9, 10, or 12"}
         }

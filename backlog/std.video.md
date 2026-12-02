@@ -17,6 +17,11 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.041 — Reduce the remaining Y4M subsampled RGB conversion cost
 
+- Evidence: on two workers, row bands reduce paired decode time by 9.8% for
+  limited 1080p 4:2:0 and 12.3% for 4K. The medians are 1.17 and 5.68 ms per
+  picture for Swag versus 1.01 and 5.16 ms for FFmpeg 9.1. Odd 4:2:0 and 4:4:4
+  improve by 7.8% and 22.6%. All 104 RGB pictures match the prior reader.
+  A 720p 4:2:2 control stays on the serial path and also matches.
 - Evidence: adding signed remainders before rounding puts limited 1080p 4:2:0 at
   1.48–1.55 ms per picture and 720p 4:2:2 at 0.75–0.77 ms, against 1.20–1.28 and
   0.55–0.56 ms for libswscale. All 216 Swag pictures match the previous decoder.

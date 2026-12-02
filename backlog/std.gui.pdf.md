@@ -1094,6 +1094,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   interior pixels. The public rotated-image page takes 1.68 instead of 6.21 ms
   at 1200 px and 5.71 instead of 25.25 ms at 2400 px. PDFium takes 3.58 and
   13.03 ms. All 16 paired bitmaps match, including masks and all FileSamples.
+- The nearest CPU image sampler batches affine texels. Axis-aligned rectangles
+  can share the sampled columns and rows when both triangles select the same
+  texels after rounding. With nearest sampling on the inline-image fixture,
+  the rectangle pass takes 28.48 instead of 40.30 ms at 2400 px. The 94 paired
+  rasters match, as do the threshold controls at three scales.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

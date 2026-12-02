@@ -126,9 +126,9 @@ private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
 private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
     => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
-// Returns the width of a complete Boolean literal in the bounded span.
+// Returns the width of a complete Boolean or null literal in the bounded span.
 #[Swag.Inline]
-private func jsonBooleanWidth(start, end: const [*] u8)->u64
+private func jsonLiteralWidth(start, end: const [*] u8, includeNull = false)->u64
 {
     if end - start < 4
     {
@@ -138,7 +138,7 @@ private func jsonBooleanWidth(start, end: const [*] u8)->u64
     var word: u32
     Memory.copy(&word, start, 4)
     word = Math.nativeToLittleEndian(word)
-    if word == 0x6575_7274
+    if word == 0x6575_7274 or (includeNull and word == 0x6C6C_756E)
     {
         return 4
     }
@@ -508,31 +508,67 @@ public impl Json
 
     private mtd scanArray(depth: u32) fail
     {
-        .zapBlanks()
-        if .stream.peekU8() == ']'
+        let origin = .stream.position()
+        let bytes  = .stream.remainingBytes()
+        let end    = bytes.buffer + bytes.count
+        var next   = skipAsciiBlanks(bytes.buffer, end)
+        if next < end and next[] == ']'
         {
-            .stream.advance()
+            .stream.advance(cast(u64, next - bytes.buffer) + 1)
             return
         }
 
         while true
         {
-            try .skipValue(depth)
-            .zapBlanks()
-            let separator = .stream.readU8()
-            if separator == ']'
+            var width = 0_u64
+            if depth < 64 and next < end
             {
-                return
+                let first = next[]
+                if first == 't' or first == 'f' or first == 'n'
+                {
+                    width = jsonLiteralWidth(next, end, includeNull: true)
+                }
+                else if first == '-' or Latin1.isDigit(first)
+                {
+                    let span = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
+                    if span.problem
+                    {
+                        .stream.setPosition(origin + cast(u64, next - bytes.buffer) + span.count)
+                        fail .getError(span.problem)
+                    }
+
+                    width = span.count
+                }
             }
 
-            if separator != ','
+            if width
             {
+                next += width
+            }
+            else
+            {
+                // Nested containers still go through their ordinary scanner and range cache.
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
+                try .skipValue(depth)
+                next = bytes.buffer + (.stream.position() - origin)
+            }
+
+            next = skipAsciiBlanks(next, end)
+            if next == end or next[] != ','
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer) + (next < end ? 1 : 0))
+                if next < end and next[] == ']'
+                {
+                    return
+                }
+
                 fail .getError("JSON array needs a comma between values")
             }
 
-            .zapBlanks()
-            if .stream.peekU8() == ']'
+            next = skipAsciiBlanks(next + 1, end)
+            if next < end and next[] == ']'
             {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
                 fail .getError("JSON array has a trailing comma")
             }
         }
@@ -682,7 +718,7 @@ public impl Json
 
             #static if NT == bool
             {
-                let width = jsonBooleanWidth(next, end)
+                let width = jsonLiteralWidth(next, end)
                 var value: bool
                 if width
                 {

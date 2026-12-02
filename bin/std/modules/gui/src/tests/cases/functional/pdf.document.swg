@@ -641,3 +641,25 @@ private func buildIncrementalPdf(word, updated: string)->Array!{u8}
     Swag.require(labels[3] == "A-1" and labels[4] == "A-2" and labels[5] == "AA" and labels[6] == "Cover")
     Swag.require(Pdf.pageNumberText("R", 1994) == "MCMXCIV" and Pdf.pageNumberText("a", 53) == "aaa")
 }
+
+// Date strings preserve their offset and original precision through both writer entry points.
+#test
+{
+    const Created  = "D:20261202175831+01'30'"
+    const Modified = "D:202612"
+    var source = Document.create()
+    source.metadata.creationDate     = Created
+    source.metadata.modificationDate = Modified
+    source.addPage(Page.create(320, 240))
+
+    let bytes   = expect source.encode()
+    let decoded = expect Document.decode(bytes.toSlice())
+    Swag.require(decoded.metadata.creationDate == Created and decoded.metadata.modificationDate == Modified)
+
+    let fileName = Testing.tempFilePath("pdf-dates-", ".pdf")
+    defer discard catch File.delete(fileName)
+    expect decoded.save(fileName)
+    var reader   = expect Reader.open(fileName)
+    let metadata = reader.metadata()
+    Swag.require(metadata.creationDate == Created and metadata.modificationDate == Modified)
+}

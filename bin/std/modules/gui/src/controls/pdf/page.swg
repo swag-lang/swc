@@ -58,7 +58,10 @@ struct Page
         width:  f32     // Page width in PDF points.
         height: f32     // Page height in PDF points.
 
-        readonly items: Array!{Item}     // Page content in paint order.
+        label: PageLabel     // Label authored for this page or retained by Document loading.
+
+        readonly items: Array!{Item}         // Page content in paint order.
+        readonly links: Array!{PageLink}     // Passive link annotations in page order.
     }
 
     internal
@@ -177,6 +180,25 @@ impl Page
         }
 
         .items.add(#move item)
+    }
+
+    // Appends a link for the given URI reference inside `bounds`.
+    //
+    // Use a nonempty URI reference. The document may supply a base for relative references.
+    mtd addUriLink(bounds: Math.Rectangle, uri: string)
+    {
+        Swag.assert(validLinkBounds(bounds) and uri.count, "invalid URI link")
+        .links.add(PageLink{bounds: bounds, kind: .Uri, uri: String.from(uri)})
+    }
+
+    // Appends a link from `bounds` to a position on a page of the same document.
+    //
+    // `pageIndex` starts at zero and `position` is measured from that page's top-left.
+    // The destination index must be valid when the document is saved.
+    mtd addPageLink(bounds: Math.Rectangle, pageIndex: u64, position: Math.Point = {})
+    {
+        Swag.assert(validLinkBounds(bounds) and Math.isFinite(position.x) and Math.isFinite(position.y), "invalid PDF page link")
+        .links.add(PageLink{bounds: bounds, kind: .Page, pageIndex: pageIndex, position: position})
     }
 
     // Removes the item at `index` and preserves the paint order of the rest.
@@ -339,7 +361,12 @@ internal impl Page
     // page of scans costs a hundred times a page of text, and a page count says nothing about it.
     mtd const memoryUsage()->u64
     {
-        var result = cast(u64, #sizeof(Page))
+        var result = cast(u64, #sizeof(Page)) + .links.capacity * #sizeof(PageLink)
+        for &link in .links where link.uri.capacity > StringSmallSize
+        {
+            result += link.uri.capacity
+        }
+
         for item in .items
         {
             result += item.memoryUsage()
@@ -359,6 +386,32 @@ internal impl Page
         }
 
         return result
+    }
+
+    mtd setLinks(links: #move Array!{PageLink})
+    {
+        .links = #move links
+    }
+
+    mtd removeLinkDestination(index: u64)
+    {
+        var remaining = .links.count
+        while remaining
+        {
+            remaining -= 1
+            let link = &.links[remaining]
+            if link.kind == .Page
+            {
+                if link.pageIndex == index
+                {
+                    .links.removeAtOrdered(remaining)
+                }
+                else if link.pageIndex > index
+                {
+                    link.pageIndex -= 1
+                }
+            }
+        }
     }
 
     // Records one item in paint order, dropping a clip that cannot cut it.

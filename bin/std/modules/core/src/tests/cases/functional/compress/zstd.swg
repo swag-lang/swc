@@ -211,11 +211,23 @@ func fillLetters(output: [..] u8)
     var limited: Swag.Error
     discard catch Zstd.decompressInto(output.toSlice()[1 until input.count], packed.toSlice()) as limited
     Swag.require(limited.value() is Errors.UnsupportedFormatError)
+    var ownedLimit: Swag.Error
+    discard catch Zstd.decompress(packed.toSlice(), input.count - 1) as ownedLimit
+    Swag.require(ownedLimit.value() is Errors.UnsupportedFormatError)
+
+    // The advertised 8 MiB cannot come from a one-byte run-length block.
+    const OversizedFrame: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0x80, 0x38, 0, 0, 0x80, 0, 11, 0, 0, 0x37]
+    var oversized: Swag.Error
+    discard catch Zstd.decompress(OversizedFrame, 32 * ChunkBytes) as oversized
+    Swag.require(oversized.value() is Errors.InvalidFormatError)
 
     packed[packed.count - 1] ^= 1
     var corrupt: Swag.Error
     discard catch Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice()) as corrupt
     Swag.require(corrupt.value() is Errors.InvalidFormatError)
+    var ownedCorrupt: Swag.Error
+    discard catch Zstd.decompress(packed.toSlice(), input.count) as ownedCorrupt
+    Swag.require(ownedCorrupt.value() is Errors.InvalidFormatError)
     Swag.require(output[0] == 0xA5 and output[output.count - 1] == 0x5A)
     packed[packed.count - 1] ^= 1
 
@@ -241,6 +253,8 @@ func fillLetters(output: [..] u8)
     {
         let fallback = Zstd.compressParallel(bytes, .Balanced)
         Swag.require(Slice.equals(fallback.toSlice(), serial.toSlice()))
+        let owned = expect Zstd.decompress(packed.toSlice(), output.count)
+        Swag.require(Slice.equals(owned.toSlice(), output.toSlice()))
     }
 }
 

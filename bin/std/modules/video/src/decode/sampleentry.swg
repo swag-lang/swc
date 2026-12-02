@@ -16,6 +16,7 @@ struct SampleEntry
     isSync:           bool     // Whether the unit starts a decode that needs nothing before it.
     repeatPrevious:   bool     // A container slot that holds the preceding picture.
     needsBeforeSync:  bool     // A leading picture may reference samples before its random access point.
+    undisplayedBefore: u32     // VP8 reference packets preceding a displayed picture.
 }
 
 // Reads one stored frame, putting back whatever the container took off its front.

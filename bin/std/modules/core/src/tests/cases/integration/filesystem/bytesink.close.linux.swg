@@ -72,3 +72,26 @@ func checkFileCloseError()
                                                          standardOutput: .Pipe, standardError: .Pipe})
     Swag.require(process.exitCode() == 0, String.from(process.standardError()).toString())
 }
+
+// A native close error is reported once, and the sink then behaves as closed.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const Name = "invalid close descriptor"
+    var sink: ByteSink
+    sink.stream.open(Name, File.nativeFileHandle(Swag.S32.Max), false, true, false)
+    sink.fileName = Name
+    sink.isFile   = true
+
+    var failure: Swag.Error
+    catch sink.close() as failure
+    Swag.require(failure.value() is Swag.SystemError)
+    let systemError = assume cast(const *Swag.SystemError, failure.value())
+    Swag.require(systemError.errorID == cast(u64, Linux.EBADF))
+
+    expect sink.close()
+    var rejected: Swag.Error
+    catch sink.writeByte(0x33) as rejected
+    Swag.require(rejected.value() is Errors.BadParameterError)
+    Swag.require(sink.position() == 0)
+}

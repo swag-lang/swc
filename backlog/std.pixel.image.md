@@ -441,6 +441,14 @@ ships; history lives in Git, not here.
   5.21 and 6.00 ms at the interpolated reference settings. Swag packets are 6.0%
   and 13.2% larger than FFmpeg and about 1.3% smaller than turbo.
   The one-core measurements include RGB conversion and writing packets.
+- Evidence: a dedicated loader for complete 4:2:2 coding units reduces CPU and wall
+  time by 6.8% and 6.9% on 1080p Q80 BGRA and by 6.6% and 6.7% on a 640×360
+  Q80 desktop clip in a 21-pair confirmation. The matched 650×370 partial-block and
+  4:4:4 controls fall within the variation of runs of the same baseline. The 960
+  regression packets remain identical, including all 4:4:4 controls and the odd-edge
+  samples in all four packed layouts.
+  At 46.63 dB RGB PSNR on one core, the new 4:2:2 path measures 8.55 ms CPU per
+  picture versus 8.42 ms for libjpeg-turbo 3.2.1, with 7.4% fewer bytes.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

@@ -620,6 +620,19 @@ public impl Blake3
             {
                 if useWorkers and remaining >= Blake3ParallelBytes
                 {
+                    let alignment = .chunkCounter % Blake3SubtreeChunks
+                    if alignment
+                    {
+                        let prefix = (Blake3SubtreeChunks - alignment) * Blake3ChunkSize
+                        if remaining - prefix >= Blake3ParallelBytes
+                        {
+                            // Reuse serial buffering for the short prefix. The next iteration commits its final chunk.
+                            .updateChunks(data[offset until offset + prefix], false)
+                            offset += prefix
+                            continue
+                        }
+                    }
+
                     let batches = (remaining - 1) / BatchBytes
                     .pushParallelBatches(input + offset, batches)
                     offset += batches * BatchBytes

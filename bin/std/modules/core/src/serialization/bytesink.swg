@@ -305,14 +305,14 @@ impl ByteSink
         }
     }
 
-    // Flushes the stream and closes the sink; repeated calls do nothing.
+    // Flushes the stream and closes the sink; reports a write or close failure.
     //
     // This is the operation whose failure decides whether the stream is complete, so an
     // encoder calls it explicitly rather than leaving it to destruction: a sink that leaves
     // scope unclosed drops whatever its window still holds. Further writes, patches, and flushes
     // fail with [[Core.Errors.BadParameterError]]. If a file I/O operation failed, close only
     // releases the already-poisoned stream: pending bytes are abandoned and the destination may
-    // contain a partial stream.
+    // contain a partial stream. Repeated calls do nothing.
     mtd close() fail
     {
         if .isFile
@@ -333,7 +333,7 @@ impl ByteSink
             }
 
             try .flush()
-            .stream.close()
+            try .stream.closeChecked()
         }
         else
         {

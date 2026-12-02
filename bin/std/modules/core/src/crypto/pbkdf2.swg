@@ -145,6 +145,120 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
     }
 }
 
+#[Swag.Inline]
+private func finishPbkdf2DigestPair(prefix: const *[2] Math.Simd.U32x4, compressed: const *[2][2] Math.Simd.U32x4, digest: *[2][2] Math.Simd.U32x4)
+{
+    using Math
+
+    const Abcd: Simd.U32x4 = [3, 2, 7, 6]
+    const Efgh: Simd.U32x4 = [1, 0, 5, 4]
+    for index in 2
+    {
+        let abef = compressed[][index][0] + prefix[][0]
+        let cdgh = compressed[][index][1] + prefix[][1]
+        digest[][index][0] = Simd.permute2(abef, cdgh, Abcd)
+        digest[][index][1] = Simd.permute2(abef, cdgh, Efgh)
+    }
+}
+
+#[Swag.Inline]
+private func pbkdf2CompressDigestPair(prefix: const *[2] Math.Simd.U32x4, digest: *[2][2] Math.Simd.U32x4,
+                                      third, fourth: Math.Simd.U32x4)
+{
+    var compressed = Hash.Sha256.compressShaDigestPair(prefix, digest, third, fourth)
+    finishPbkdf2DigestPair(prefix, &compressed, digest)
+    let words = cast([*] u64, &compressed)
+    for index in #sizeof(#typeof(compressed)) / #sizeof(u64)
+    {
+        Swag.atomicStore(&words[index], 0)
+    }
+}
+
+private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u32,
+                                                    first, second: *[DigestSize] u8, rounds: u32)
+{
+    using Math
+
+    const DigestWords = DigestSize / #sizeof(u32)
+    const Abef: Simd.U32x4 = [5, 4, 1, 0]
+    const Cdgh: Simd.U32x4 = [7, 6, 3, 2]
+    const Third: Simd.U32x4 = [DigestWords == 8 ? 0x8000_0000 : 0, 0, 0, 0]
+    const Fourth: Simd.U32x4 = [0, 0, 0, (64 + DigestSize) * 8]
+
+    var scratch: struct
+    {
+        inner, outer: [2] Simd.U32x4
+        digest, sum: [2][2] Simd.U32x4
+    }
+    defer
+    {
+        let words = cast([*] u64, &scratch)
+        for index in #sizeof(#typeof(scratch)) / #sizeof(u64)
+        {
+            Swag.atomicStore(&words[index], 0)
+        }
+    }
+
+    let innerLow  = Simd.load(inner[].buffer)
+    let innerHigh = Simd.load(inner[].buffer + 4)
+    let outerLow  = Simd.load(outer[].buffer)
+    let outerHigh = Simd.load(outer[].buffer + 4)
+    scratch.inner[0] = Simd.permute2(innerLow, innerHigh, Abef)
+    scratch.inner[1] = Simd.permute2(innerLow, innerHigh, Cdgh)
+    scratch.outer[0] = Simd.permute2(outerLow, outerHigh, Abef)
+    scratch.outer[1] = Simd.permute2(outerLow, outerHigh, Cdgh)
+
+    let outputs = [first, second]
+    for index in outputs.count
+    {
+        let words = cast(const [*] u32, outputs[index][].buffer)
+        scratch.digest[index][0] = Math.byteSwap(Simd.load(words))
+        #static if DigestWords == 8
+        {
+            scratch.digest[index][1] = Math.byteSwap(Simd.load(words + 4))
+        }
+        else
+        {
+            let high: Simd.U32x4 = [words[4], words[5], words[6], 0]
+            scratch.digest[index][1] = Math.byteSwap(high)
+        }
+    }
+    scratch.sum = scratch.digest
+
+    for rounds
+    {
+        scratch.digest[0][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[0][1])
+        scratch.digest[1][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[1][1])
+        pbkdf2CompressDigestPair(&scratch.inner, &scratch.digest, Third, Fourth)
+
+        scratch.digest[0][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[0][1])
+        scratch.digest[1][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[1][1])
+        pbkdf2CompressDigestPair(&scratch.outer, &scratch.digest, Third, Fourth)
+        for index in 2
+        {
+            scratch.sum[index][0] ^= scratch.digest[index][0]
+            scratch.sum[index][1] ^= scratch.digest[index][1]
+        }
+    }
+
+    for index in 2
+    {
+        let output = cast([*] u32, outputs[index][].buffer)
+        Simd.store(output, Math.byteSwap(scratch.sum[index][0]))
+        let high = Math.byteSwap(scratch.sum[index][1])
+        #static if DigestWords == 8
+        {
+            Simd.store(output + 4, high)
+        }
+        else
+        {
+            output[4] = high[0]
+            output[5] = high[1]
+            output[6] = high[2]
+        }
+    }
+}
+
 // Each inner and outer MAC after the first PBKDF2 iteration hashes one
 // digest after a precomputed key pad. The final block length is fixed.
 private func(DigestSize: u64) repeatPbkdf2Sha2(inner, outer: const *[8] u32, first: const *[DigestSize] u8, result: *[DigestSize] u8, rounds: u32)
@@ -251,13 +365,58 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
     restoreHmacPrefix(&salted, &keyed)
     salted.update(salt)
 
-    var hmac: Hmac
-    var outputOffset = 0_u64
-    for block in 1 to blockCount
+    #[Swag.Inline]
+    func startBlock(hmac: *Hmac, salted: const *Hmac, block: u64)
     {
         let suffix = Math.nativeToBigEndian(cast(u32, block))
-        restoreHmacPrefix(&hmac, &salted)
+        restoreHmacPrefix(hmac, salted)
         hmac.update(Swag.makeSlice(cast(const [*] u8, &suffix), #sizeof(u32)))
+    }
+
+    var hmac: Hmac
+    var outputOffset = 0_u64
+    var nextBlock = 1_u64
+    #static if Hmac == HmacSha224 or Hmac == HmacSha256
+    {
+        if blockCount > 1 and iterations > 1 and Swag.hasCpuFeature(.Sha)
+        {
+            while nextBlock < blockCount
+            {
+                startBlock(&hmac, &salted, nextBlock)
+                var first = hmac.finalize()
+                startBlock(&hmac, &salted, nextBlock + 1)
+                var second = hmac.finalize()
+                defer
+                {
+                    for index in DigestSize
+                    {
+                        Swag.atomicStore(&first[index], 0)
+                        Swag.atomicStore(&second[index], 0)
+                    }
+                }
+                #static if Hmac == HmacSha224
+                {
+                    repeatPbkdf2DigestPair!{DigestSize}(keyed.inner.hmacPrefixState(),
+                        keyed.outer.hmacPrefixState(), &first, &second, iterations - 1)
+                }
+                else
+                {
+                    repeatPbkdf2DigestPair!{DigestSize}(&keyed.inner.state,
+                        &keyed.outer.state, &first, &second, iterations - 1)
+                }
+
+                let count = Math.min(destination.count - outputOffset - DigestSize, DigestSize)
+                Swag.memcpy(destination.buffer + outputOffset, first.buffer, DigestSize)
+                Swag.memcpy(destination.buffer + outputOffset + DigestSize, second.buffer, count)
+                outputOffset += DigestSize + count
+                nextBlock += 2
+            }
+        }
+    }
+
+    for block in nextBlock to blockCount
+    {
+        startBlock(&hmac, &salted, block)
         var current = hmac.finalize()
         var result  = current
         if iterations > 1

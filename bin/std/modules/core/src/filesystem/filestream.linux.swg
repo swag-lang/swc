@@ -226,11 +226,19 @@ internal impl FileStream
         }
     }
 
-    mtd closeNative()
+    mtd closeNative(handle: FileHandle)->bool
     {
         // Linux releases the descriptor even when close reports EINTR. Retrying could close
         // an unrelated descriptor another thread has just acquired under the reused number.
-        discard Linux.close(nativeFileDescriptor(.handle))
+        return Linux.close(nativeFileDescriptor(handle)) == 0
+    }
+
+    mtd closeCheckedNative(handle: FileHandle) fail
+    {
+        if not .closeNative(handle)
+        {
+            try Errors.failLinuxError(Linux.errno(), .name)
+        }
     }
 
     mtd sizeNative()->u64 fail

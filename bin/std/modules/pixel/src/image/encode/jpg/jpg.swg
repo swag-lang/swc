@@ -237,7 +237,7 @@ impl Encoder
                     continue
                 }
 
-                .loadFromRGB(source, columns, rows)
+                .loadFromRGB!{false}(source, columns, rows)
                 .processDU!{true}(.duY, .fdtblY, &dcy)
                 .processDU!{false}(.duCb, .fdtblCb, &dccb)
                 .processDU!{false}(.duCr, .fdtblCb, &dccr)
@@ -245,7 +245,7 @@ impl Encoder
         }
     }
 
-    mtd(HalfHeight: bool) encodeSubsampled()
+    mtd(HalfHeight: bool, Complete: bool) encodeSubsampled()
     {
         using Math.Simd
 
@@ -287,14 +287,14 @@ impl Encoder
                 // The scan orders luminance data units left to right, then top to bottom.
                 for blockY in LumaBlocksHigh
                 {
-                    let sourceY = Math.min(y + cast(u32, blockY) * 8, height - 1)
-                    let rows    = Math.min(8_u32, height - sourceY)
+                    let sourceY = Complete ? y + cast(u32, blockY) * 8 : Math.min(y + cast(u32, blockY) * 8, height - 1)
+                    let rows    = Complete ? 8_u32 : Math.min(8_u32, height - sourceY)
                     let line    = pixels + (height - 1 - sourceY) * .stride
                     for blockX in 2
                     {
-                        let sourceX = Math.min(x + cast(u32, blockX) * 8, width - 1)
-                        let columns = Math.min(8_u32, width - sourceX)
-                        .loadFromRGB(line + cast(u64, sourceX) * .pixelSize, columns, rows)
+                        let sourceX = Complete ? x + cast(u32, blockX) * 8 : Math.min(x + cast(u32, blockX) * 8, width - 1)
+                        let columns = Complete ? 8_u32 : Math.min(8_u32, width - sourceX)
+                        .loadFromRGB!{Complete}(line + cast(u64, sourceX) * .pixelSize, columns, rows)
 
                         .processDU!{true}(.duY, .fdtblY, &dcy)
                         let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
@@ -371,8 +371,17 @@ internal impl IImageEncoder for Encoder
         switch opt.chroma
         {
         case .Yuv444: .encoder()
-        case .Yuv422: .encodeSubsampled!{false}()
-        case .Yuv420: .encodeSubsampled!{true}()
+        case .Yuv422:
+            if (.imageX & 15) == 0 and (.imageY & 7) == 0
+            {
+                .encodeSubsampled!{false, true}()
+            }
+            else
+            {
+                .encodeSubsampled!{false, false}()
+            }
+
+        case .Yuv420: .encodeSubsampled!{true, false}()
         }
 
         // The last byte of the scan is padded with one bits, so a decoder cannot read the marker

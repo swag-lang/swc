@@ -263,28 +263,34 @@ public impl Json
 
     internal mtd readHexQuad()->u32 fail
     {
+        const InvalidHex = "JSON Unicode escape needs four hexadecimal digits"
+        let bytes = .stream.remainingBytes()
+        let count = Math.min(bytes.count, 4_u64)
         var value = 0_u32
-        for 4
+        for index in count
         {
-            let c = .stream.readU8()
-            if not Latin1.isHexDigit(c)
-            {
-                fail .getError("JSON Unicode escape needs four hexadecimal digits")
-            }
-
+            let byte  = bytes[index]
+            let lower = byte | 0x20
             value <<= 4
-            if Latin1.isDigit(c)
+            if Latin1.isDigit(byte)
             {
-                value += c - '0'_u8
+                value |= byte - '0'_u8
             }
-            else if c <= 'F'_u8
+            else if lower >= 'a' and lower <= 'f'
             {
-                value += 10 + c - 'A'_u8
+                value |= 10 + lower - 'a'_u8
             }
             else
             {
-                value += 10 + c - 'a'_u8
+                .stream.advance(index + 1)
+                fail .getError(InvalidHex)
             }
+        }
+
+        .stream.advance(count)
+        if count != 4
+        {
+            fail .getError(InvalidHex)
         }
 
         return value

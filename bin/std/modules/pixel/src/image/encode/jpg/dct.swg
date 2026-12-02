@@ -26,7 +26,7 @@ impl Encoder
     //
     // Each component is a dot product of the pixel, so a row is converted eight pixels at a time
     // and the luma one carries the level shift of the format.
-    mtd loadFromRGB(source: const [*] u8, columns, rows: u32)
+    mtd(Complete: bool) loadFromRGB(source: const [*] u8, columns, rows: u32)
     {
         using Math.Simd
 
@@ -43,7 +43,6 @@ impl Encoder
         }
 
         var edge: [32] u8
-        let padded = cast([*] u8, edge)
         let luma   = cast([*] s16, &.duY[0])
         let blue   = cast([*] s16, &.duCb[0])
         let red    = cast([*] s16, &.duCr[0])
@@ -55,19 +54,28 @@ impl Encoder
 
         for line in 8
         {
-            // Rows are stored bottom up. Repeat the last source row or column at a partial block.
-            var row = source - Math.min(line, rows - 1) * .stride
-            if columns < 8
+            var row: const [*] u8
+            #static if Complete
             {
-                let bytes = columns * .pixelSize
-                let last  = bytes - .pixelSize
-                Memory.copy(padded, row, bytes)
-                for column in columns until 8
+                row = source - line * .stride
+            }
+            else
+            {
+                // Rows are stored bottom up. Repeat the last source row or column at a partial block.
+                row = source - Math.min(line, rows - 1) * .stride
+                if columns < 8
                 {
-                    Memory.copy(padded + column * .pixelSize, padded + last, .pixelSize)
-                }
+                    let padded = cast([*] u8, edge)
+                    let bytes = columns * .pixelSize
+                    let last  = bytes - .pixelSize
+                    Memory.copy(padded, row, bytes)
+                    for column in columns until 8
+                    {
+                        Memory.copy(padded + column * .pixelSize, padded + last, .pixelSize)
+                    }
 
-                row = padded
+                    row = padded
+                }
             }
 
             let low         = load(row)

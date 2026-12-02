@@ -1494,13 +1494,19 @@ namespace ModuleApiExport
             return Result::Continue;
         }
 
-        // Supporting declarations keep their access and travel as source because
-        // foreign bindings cannot reach them. Their body dependencies were already
-        // published or diagnosed during collection.
+        // Supporting declarations keep their access. Helpers travel with their source;
+        // direct lifecycle hooks keep their implementation and state in the provider.
         if (root.supporting && root.symbol)
         {
             if (const auto* symbolFunction = root.symbol->safeCast<SymbolFunction>())
+            {
                 SWC_RESULT(validatePublicFunctionSymbol(ctx, *symbolFunction, validationStack));
+                if (ctx.compiler().isExportedSupportingLifecycle(*symbolFunction))
+                {
+                    outSnippet = buildFunctionSnippet(ctx, root, eol);
+                    return Result::Continue;
+                }
+            }
             else if (root.symbol->isAlias() || root.symbol->isStruct() || root.symbol->isEnum() || root.symbol->isInterface())
                 SWC_RESULT(validatePublicTypeSymbol(ctx, *root.symbol, validationStack));
 

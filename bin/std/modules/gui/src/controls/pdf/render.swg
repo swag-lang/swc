@@ -712,6 +712,30 @@ private func writeClipRegion(painter: *Painter, page: *Page, index: u32, pageToS
     painter.endClippingRegion()
 }
 
+private func permitsPointMagnification(item: const *Item, transform: Transform2, scale: f32)->bool
+{
+    if not item.image.permitsPointMagnification() or
+       item.blend != .Alpha or item.hasMask or item.fillColor.argb != Argb.White or
+       transform.m12 != 0 or transform.m21 != 0 or transform.m11 <= 0 or transform.m22 <= 0
+    {
+        return false
+    }
+
+    let image = unwrap item.imageValue()
+    let width  = Math.floor(transform.m11 * scale)
+    let height = Math.floor(transform.m22 * scale)
+    if not Math.isFinite(width) or not Math.isFinite(height) or
+       width > 16_777_216.0 or height > 16_777_216.0 or
+       width <= image.width or height <= image.height
+    {
+        return false
+    }
+
+    // Using lower bounds for the integer destination dimensions keeps the smooth
+    // path for ambiguous subpixel placements close to the threshold.
+    return cast(u64, height) / 8 >= cast(u64, image.width) * cast(u64, image.height) / cast(u64, width)
+}
+
 // Draws the decoded items of a page through a painter, in paint order.
 //
 // This is the one drawing path: [[Pdf.Page.render]] runs it against an offline CPU target,
@@ -735,11 +759,9 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
 
-    // A page's rasters are photographs and scans placed at whatever size the document chose, never
-    // pixel art the reader is meant to see the texels of, so they are sampled smoothly. The
-    // painter defaults to nearest, which is right for an icon and wrong for a picture: it turns
-    // the fine detail of a downscaled illustration into a moiré of the texels that happened to
-    // land under a pixel centre.
+    // Start with smooth sampling for photos and coverage masks. Strongly enlarged,
+    // small decoded rasters can choose nearest on the opaque CPU surface when the
+    // image does not request interpolation.
     let previousInterpolation = painter.interpolationMode()
     painter.setInterpolationMode(.Linear)
     defer painter.setInterpolationMode(previousInterpolation)
@@ -951,7 +973,17 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
 
             if item.clipPath == InvalidClipPath
             {
+                let point = scanClips and permitsPointMagnification(item, placed, devicePerPoint)
+                if point
+                {
+                    painter.setInterpolationMode(.Pixel)
+                }
+
                 painter.drawTexture(0, 0, 1, 1, textures[textureIndex], item.fillColor)
+                if point
+                {
+                    painter.setInterpolationMode(.Linear)
+                }
                 break
             }
 

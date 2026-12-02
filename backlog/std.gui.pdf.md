@@ -1099,6 +1099,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   texels after rounding. With nearest sampling on the inline-image fixture,
   the rectangle pass takes 28.48 instead of 40.30 ms at 2400 px. The 94 paired
   rasters match, as do the threshold controls at three scales.
+- Opaque CPU pages use nearest sampling for sufficiently enlarged small RGB
+  or gray images without a true interpolation hint. This brings the public
+  inline-image total from 26.42 to 25.41 ms at 2400 px, against PDFium at 25.54 ms.
+  The mean RGB difference against PDFium falls from 8.93 to 3.72 levels.
+  Saved images preserve explicit true and false hints, including after two saves.
+  That round-trip control matches the original PDFium raster at three scales.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

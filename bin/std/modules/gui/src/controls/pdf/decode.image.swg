@@ -3188,8 +3188,20 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 
 private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, deviceOnly: bool, image: #move Image, encoded: #move EncodedImageStream)->ImageReference
 {
-    let size   = image.byteCount + encoded.byteCount()
-    var result = #move ImageReference.create(#move image, #move encoded)
+    let opaque = image.byteCount <= 256 * 1024 and
+                 (image.pixelFormat == .RGB8 or image.pixelFormat == .BGR8 or image.pixelFormat == .Gray8)
+    var source = #move encoded
+    let record = parser.retainEncodedStreams and not source.interpolatePresent
+    let hint = opaque or record ? parser.dict(nodeId, "Interpolate") : InvalidNode
+    let interpolate = parser.boolean(hint)
+    if record and hint != InvalidNode and parser.nodes[hint].kind == .Boolean
+    {
+        source.interpolate        = interpolate
+        source.interpolatePresent = true
+    }
+
+    let size   = image.byteCount + source.byteCount()
+    var result = #move ImageReference.create(#move image, #move source, opaque and not interpolate)
     if parser.imageCacheBytes + size <= ImageCacheBudget
     {
         parser.imageCacheBytes += size

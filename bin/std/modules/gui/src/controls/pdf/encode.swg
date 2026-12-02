@@ -2067,7 +2067,7 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
        encoded.decodePresent or
        encoded.invertedSamples or
        encoded.stencilTint or
-       ((encoded.filter == .Jpx or encoded.filter == .Jbig2) and encoded.interpolatePresent) or
+       encoded.interpolate or encoded.interpolatePresent or
        mask
     {
         // Resource dictionaries can give equal streams different sample interpretations.
@@ -2123,7 +2123,9 @@ private func imageSourcesEqual(first, second: const *ImageSource)->bool
 {
     return (first.encoded.bytes.count or second.encoded.bytes.count) ?
            sameEncodedImage(first.encoded, second.encoded, first.image, second.image) :
-           sameImageSource(first.image, second.image)
+           (first.encoded.interpolatePresent == second.encoded.interpolatePresent and
+            first.encoded.interpolate == second.encoded.interpolate and
+            sameImageSource(first.image, second.image))
 }
 
 private func matchingImageSource(sources: *ImageSources, current: const *ImageSource)->u32
@@ -2826,6 +2828,11 @@ private impl Writer
             else
             {
                 dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /FlateDecode", image.width, image.height, encoded.isGray ? "Gray" : "RGB", encoded.bitsPerComponent)
+            }
+
+            if source.interpolate or source.interpolatePresent
+            {
+                dictionary += source.interpolate ? " /Interpolate true" : " /Interpolate false"
             }
 
             if maskObject

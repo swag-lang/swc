@@ -11,7 +11,7 @@ using Swag
 //
 // The mix is cheap and spreads every input bit over the whole result, which suits hash-table
 // keys that are already integers.
-#[Safety(.All, false)]
+#[Inline, Safety(.All, false)]
 public func jenkins(h: u64)->u64
 {
     var key = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9
@@ -21,7 +21,7 @@ public func jenkins(h: u64)->u64
 }
 
 // Returns a well-distributed hash of the 32-bit integer `h`, using Robert Jenkins' mix.
-#[Safety(.All, false)]
+#[Inline, Safety(.All, false)]
 public func jenkins(h: u32)->u32
 {
     var key = (h + 0x7ED55D16) + (h << 12)

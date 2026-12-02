@@ -354,7 +354,7 @@ private impl TileCoding
                 }
             }
 
-            dst.write(x, y, &lows, &hp.coefficients[component], plane.bands > 2)
+            dst.write(x, y, &lows, &hp.coefficients[component], hp.active[component])
         }
     }
 }

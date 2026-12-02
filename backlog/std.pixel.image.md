@@ -506,6 +506,17 @@ ships; history lives in Git, not here.
   and 3.48% on a 12.6 MP photo mosaic in 31 paired runs. The 4:2:0
   controls vary within 1.05%. Across 182 sequential and progressive
   cases the encoded bytes match the previous Swag encoder.
+  Bounded 4:2:2 fragments preserve the sequential bytes and reduce 10.5 MP
+  photo wall time from 43.33 to 23.47 ms with four workers at the same
+  quantization. Libjpeg-turbo takes 34.56 ms. At 50.847 dB RGB PSNR,
+  Swag takes 21.75 ms versus 36.17 ms with 3.53% more bytes.
+  Parallel CPU is 11.42% higher than the single-worker Swag baseline
+  in that comparison. Peak RSS adds under 0.8 MiB on the photographs
+  and 8.3 MiB on the noisy quality-100 control.
+  Pairing 4:2:0 chroma reduces CPU 2.00% on the 10.5 MP photo and 1.24%
+  on the 12.6 MP mosaic, with identical output across 52 interleaved
+  pairs. At the same PSNR these still take 36.27 and 50.28 ms versus
+  28.35 and 40.81 ms in libjpeg-turbo on one core.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

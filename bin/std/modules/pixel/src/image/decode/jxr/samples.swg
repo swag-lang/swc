@@ -26,7 +26,7 @@ internal impl ReconstructedPlane
         }
     }
 
-    mtd write(left, top: u64, lows: const *[16]s64, highs: const *[16][16]s32, withHigh: bool)
+    mtd write(left, top: u64, lows: const *[16]s64, highs: const *[16][16]s32, active: u32)
     {
         let width          = .width
         let columns        = cast(u64, .columns)
@@ -44,7 +44,7 @@ internal impl ReconstructedPlane
                 Memory.copy(low + row * lowWidth, lows[].buffer + row * columns, columns * #sizeof(s64))
             }
 
-            if not withHigh
+            if not active
             {
                 return
             }
@@ -57,7 +57,17 @@ internal impl ReconstructedPlane
             {
                 let index = row * columns + col
                 let dst   = start + (row * width + col) * 4
-                let high  = &highs[][index]
+                if not ((active >> index) & 1)
+                {
+                    if not deferTransform
+                    {
+                        writeDcBlock(dst, width, lows[][index])
+                    }
+
+                    continue
+                }
+
+                let high = &highs[][index]
                 if deferTransform
                 {
                     for blockY in 4
@@ -67,16 +77,16 @@ internal impl ReconstructedPlane
                             dst[blockY * width + blockX] = high[][blockY * 4 + blockX]
                         }
                     }
+
+                    // This slot is replaced by the filtered lowpass value at projection.
+                    dst[0] = 1
                 }
                 else
                 {
                     var block: [16]s64
-                    if withHigh
+                    for sample in 1 until 16
                     {
-                        for sample in 1 until 16
-                        {
-                            block[sample] = high[][sample]
-                        }
+                        block[sample] = high[][sample]
                     }
 
                     block[0] = lows[][index]
@@ -110,13 +120,20 @@ internal impl ReconstructedPlane
                 for col in lowWidth
                 {
                     let blockStart = target + col * 4
+                    let dc         = low[row * lowWidth + col]
+                    if not blockStart[0]
+                    {
+                        writeDcBlock(blockStart, width, dc)
+                        continue
+                    }
+
                     var block: [16]s64
                     for blockY in 4
                     {
                         Memory.copy(block.buffer + blockY * 4, blockStart + width * blockY, 4 * #sizeof(s64))
                     }
 
-                    block[0] = low[row * lowWidth + col]
+                    block[0] = dc
                     writeBlock(blockStart, width, &block)
                 }
             }
@@ -129,6 +146,33 @@ internal impl ReconstructedPlane
             filterPlane!{false}(.samples.toSlice(), stream, .columns * 4, .rows * 4)
         }
     }
+}
+
+#[Swag.Inline]
+private func writeDcBlock(target: [*]s64, width: u64, dc: s64)
+{
+    // The inverse lifting steps distribute the remainder according to the even groups.
+    let first = dc >> 1
+    let other = dc - first
+    let a     = first >> 1
+    let b     = other >> 1
+    let c     = other - b
+    target[0]             = first - a
+    target[1]             = c
+    target[2]             = b
+    target[3]             = a
+    target[width]         = c
+    target[width + 1]     = c
+    target[width + 2]     = b
+    target[width + 3]     = b
+    target[2 * width]     = b
+    target[2 * width + 1] = b
+    target[2 * width + 2] = b
+    target[2 * width + 3] = b
+    target[3 * width]     = a
+    target[3 * width + 1] = b
+    target[3 * width + 2] = b
+    target[3 * width + 3] = a
 }
 
 #[Swag.Inline]

@@ -429,12 +429,12 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeDc(dc: s16, prior: *s16, table: const [*] u32)
+    mtd(Raw: bool = false) writeDc(dc: s16, prior: *s16, table: const [*] u32)
     {
         let difference = dc - prior[]
         prior[] = dc
         let category = magnitudeCategory(difference)
-        .writePackedCode(withAmplitude(table[category], difference, category))
+        .writePackedCode!{Raw}(withAmplitude(table[category], difference, category))
     }
 
     #[Swag.Inline]
@@ -447,16 +447,16 @@ impl Encoder
         .writePackedCode(acTable[0])
     }
 
-    mtd(Luma: bool) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
+    mtd(Luma: bool, Raw: bool = false) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
     {
         let occupied = quantization(componentDU, fdtbl, .du)
         const DcCodes = Luma ? LumaDcCodes : ChromaDcCodes
-        .writeDc(.du[0], dC, DcCodes)
-        .writeAc!{Luma}(.du, occupied)
+        .writeDc!{Raw}(.du[0], dC, DcCodes)
+        .writeAc!{Luma, Raw}(.du, occupied)
     }
 
     #[Swag.Inline]
-    mtd(Luma: bool) writeAc(coefficients: const [*] s16, occupied: u64)
+    mtd(Luma: bool, Raw: bool = false) writeAc(coefficients: const [*] s16, occupied: u64)
     {
         const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
         const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes
@@ -468,7 +468,7 @@ impl Encoder
             var run   = index - next
             while run >= 16
             {
-                .writePackedCode(AcCodes[0xF0])
+                .writePackedCode!{Raw}(AcCodes[0xF0])
                 run -= 16
             }
 
@@ -485,7 +485,7 @@ impl Encoder
                 code = withAmplitude(AcCodes[run * 16 + category], value, category)
             }
 
-            .writePackedCode(code)
+            .writePackedCode!{Raw}(code)
 
             next      = index + 1
             remaining &= remaining - 1
@@ -493,7 +493,7 @@ impl Encoder
 
         if next < 64
         {
-            .writePackedCode(AcCodes[0])
+            .writePackedCode!{Raw}(AcCodes[0])
         }
     }
 }

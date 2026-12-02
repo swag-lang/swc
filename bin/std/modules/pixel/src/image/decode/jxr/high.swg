@@ -105,6 +105,7 @@ private impl PatternModel
 internal struct HighMacroblock
 {
     pattern:      [16]u32
+    active:       [4]u32
     coefficients: [4][16][16]s32
 }
 
@@ -306,6 +307,7 @@ internal impl HighContext
                 }
 
                 let index = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
+                block.active[component] |= 1_u32 << index
                 for coefficient in 1 until 16
                 {
                     let value = values[coefficient]
@@ -340,6 +342,10 @@ internal impl HighContext
                         }
 
                         blocks[][index][offset] = cast(s32, predicted)
+                        if predicted
+                        {
+                            block.active[component] |= 1_u32 << index
+                        }
                     }
                 }
             }

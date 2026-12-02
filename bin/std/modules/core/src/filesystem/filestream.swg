@@ -226,7 +226,7 @@ impl FileStream
     }
 
     // Reads one native value and returns whether all of its bytes were available.
-    mtd(T) readValue(buffer: *T)->bool fail => try .read(buffer, #sizeof(T)) == #sizeof(T)
+    mtd(T) readValue(buffer: *T)->bool fail => try .readImpl(buffer, #sizeof(T), exact: true) == #sizeof(T)
 
     // Reads at most the size of `buffer` and returns the number of bytes read.
     mtd read(buffer: [..] u8)->u64 fail => try .read(buffer.buffer, buffer.count)
@@ -255,7 +255,7 @@ impl FileStream
         var result: #returntype
         result.reserve(target + 1)
         let buffer = unwrap result.buffer
-        let count  = try .read(buffer, target)
+        let count  = try .readImpl(buffer, target, exact: true)
         if not count
         {
             return {}
@@ -319,7 +319,7 @@ impl FileStream
 
         var bytes: Array!{u8}
         bytes.resize(target)
-        let count         = try .read(bytes.toSlice())
+        let count         = try .readImpl(bytes.storage(), target, exact: true)
         let completeCount = count - count % unit
         if not count
         {

@@ -130,6 +130,14 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
   reference. Peak RSS is 84 MiB with one worker and 132 MiB with four.
+  Scope first paint for that JPEG 2000 image improves from 358 to 32 ms with a
+  340 x 463 preview. Full-resolution display follows after 326 ms, down from
+  358 ms before the preview and direct still-image path. These are medians of ten
+  warm opens per version, with the same two cores in alternating order.
+  Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
+  43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
+  Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
+  RGB8 level of difference.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -406,7 +414,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
 | FITS | `.fits` `.fts` `.fit` | Compatible primary and IMAGE HDU rasters with scale, offset and names | Higher-dimensional data and compressed image tables | [app.scope.viewers.009](app.scope.viewers.md) |
-| MNG | `.mng` | Single full-canvas PNG frame | Animation and composition | [app.scope.viewers.009](app.scope.viewers.md) |
+| MNG | `.mng` | Full-canvas PNG frames, MNG-LC delays and loops, alpha and global palettes | Object composition, partial frames and JNG | [app.scope.viewers.009](app.scope.viewers.md) |
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |

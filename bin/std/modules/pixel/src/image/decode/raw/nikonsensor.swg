@@ -56,7 +56,7 @@ private struct NikonStrip
     rows:    u32
 }
 
-private func constText(reader: const *Reader, entry: u64)->string fail
+internal func nikonTiffText(reader: const *Reader, entry: u64)->string fail
 {
     if not entry or reader.read16(entry + 2) != 2
     {
@@ -85,27 +85,26 @@ private struct NikonNoteCompression
     littleEndian:  bool
 }
 
-private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNoteCompression fail
+internal func readNikonMakerNote(reader: *Reader, root: const *Directory)->Reader fail
 {
-    var result: NikonNoteCompression
     let exif = try reader.scalar(root.exifDirectory)
     if not exif
     {
-        return result
+        return Reader{bytes: []}
     }
 
     let directory = try reader.readDirectory(exif)
     let entry     = directory.makerNote
     if not entry or reader.read16(entry + 2) != 7
     {
-        return result
+        return Reader{bytes: []}
     }
 
     const Signature: [7] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2]
     let field = try reader.entryData(entry, 1)
     if field.count < Signature.count or Memory.compare(reader.bytes.buffer + field.offset, Signature.buffer, Signature.count)
     {
-        return result
+        return Reader{bytes: []}
     }
 
     if field.count < 18
@@ -122,7 +121,11 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNot
         fail InvalidFormatError{"Nikon sensor maker note has an invalid TIFF header"}
     }
 
-    let fields = try DngSensorIfd.open(&note, note.read32(4))
+    return #move note
+}
+
+internal func nikonCompressionKind(fields: const *DngSensorIfd)->u32 fail
+{
     var kind   = try fields.integer(0x0093)
     if not kind
     {
@@ -130,12 +133,27 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNot
         let format = try fields.field(0x0051)
         if format.kind == 7 and format.count >= 12
         {
-            kind = Tiff.rd16(note.bytes.buffer + format.data + 10, true)
+            kind = Tiff.rd16(fields.reader.bytes.buffer + format.data + 10, true)
         }
     }
 
+    return kind
+}
+
+private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNoteCompression fail
+{
+    var result: NikonNoteCompression
+    var note   = try readNikonMakerNote(reader, root)
+    if not note.bytes.count
+    {
+        return result
+    }
+
+    let fields = try DngSensorIfd.open(&note, note.read32(4))
+    let kind   = try nikonCompressionKind(&fields)
+
     result.kind         = kind
-    result.littleEndian = little
+    result.littleEndian = note.littleEndian
     if kind == 1 or kind == 3 or kind == 4
     {
         var entry = try fields.field(0x0096)
@@ -146,7 +164,7 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNot
 
         if entry.count and (entry.kind == 1 or entry.kind == 7)
         {
-            result.curve = bytes[entry.data until entry.data + entry.count]
+            result.curve = note.bytes[entry.data until entry.data + entry.count]
         }
     }
 
@@ -158,7 +176,7 @@ private func isNikonCfa(reader: const *Reader, info: const *Directory)->bool fai
     return try reader.scalar(info.photometric) == 32803 and not try reader.scalar(info.subfileType)
 }
 
-private func findNikonCfa(reader: *Reader, root: const *Directory)->u32 fail
+internal func findNikonCfa(reader: *Reader, root: const *Directory)->u32 fail
 {
     if try isNikonCfa(reader, root)
     {
@@ -200,7 +218,7 @@ private func findNikonCfa(reader: *Reader, root: const *Directory)->u32 fail
     return selected
 }
 
-private func nikonCfaPattern(fields: const *DngSensorIfd)->[4] u8 fail
+internal func nikonCfaPattern(fields: const *DngSensorIfd)->[4] u8 fail
 {
     let repeat  = try fields.field(33421)
     let pattern = try fields.field(33422)
@@ -358,7 +376,7 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     var note: NikonNoteCompression
     var compressed: bool
     if bits == 12 and compression == 1 and reader.littleEndian and
-       Latin1.compare(try constText(&reader, root.model), "COOLPIX P1000", ignoreCase: true) == 0
+       Latin1.compare(try nikonTiffText(&reader, root.model), "COOLPIX P1000", ignoreCase: true) == 0
     {
         packing      = .Word12
         alignment    = 1

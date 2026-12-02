@@ -107,15 +107,22 @@ func heTiffField(writer: *ByteStream, tag, kind: u16, count, value: u32)
 }
 
 // Nikon stores the HE/HE★ code little-endian inside a big-endian maker-note TIFF.
-#test
+func heCalibratedNefFixture(validBalance = true)->Array!{u8}
 {
     const Make = "NIKON\0"
+    const Model = "NIKON Z6_3\0"
+    const Control = "0100STD\0"
     const RootOffset = 8_u32
-    const MakeOffset = RootOffset + 2 + 3 * 12 + 4
-    const RawIfd = MakeOffset + Make.count
+    const MakeOffset = RootOffset + 2 + 5 * 12 + 4
+    const ModelOffset = MakeOffset + Make.count
+    const RawIfd = ModelOffset + Model.count + 1
     const ExifIfd = RawIfd + 2 + 9 * 12 + 4
     const NoteOffset = ExifIfd + 2 + 12 + 4
-    const ProfileOffset = 8 + 2 + 12 + 4
+    const BalanceOffset = 8 + 2 + 6 * 12 + 4
+    const ControlOffset = BalanceOffset + 32
+    const BlackOffset = ControlOffset + Control.count
+    const CropOffset = BlackOffset + 8
+    const ProfileOffset = CropOffset + 8
     const NoteLength = 10 + ProfileOffset + 12
     const StripOffset = NoteOffset + NoteLength
 
@@ -125,12 +132,16 @@ func heTiffField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeBigEndian(0x4D4D_u16)
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(RootOffset)
-    writer.writeBigEndian(3_u16)
+    writer.writeBigEndian(5_u16)
     heTiffField(&writer, 271, 2, Make.count, MakeOffset)
+    heTiffField(&writer, 272, 2, Model.count, ModelOffset)
+    heTiffField(&writer, 274, 3, 1, 6)
     heTiffField(&writer, 330, 4, 1, RawIfd)
     heTiffField(&writer, 34665, 4, 1, ExifIfd)
     writer.writeBigEndian(0_u32)
     writer.writeBytes(cast(const [..] u8, Make))
+    writer.writeBytes(cast(const [..] u8, Model))
+    writer.writeLittleEndian(0_u8)
 
     writer.writeBigEndian(9_u16)
     heTiffField(&writer, 256, 4, 1, 64)
@@ -152,13 +163,37 @@ func heTiffField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeBigEndian(0x4D4D_u16)
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
-    writer.writeBigEndian(1_u16)
+    writer.writeBigEndian(6_u16)
+    heTiffField(&writer, 0x000C, 5, 4, BalanceOffset)
+    heTiffField(&writer, 0x001E, 3, 1, 1)
+    heTiffField(&writer, 0x0023, 7, Control.count, ControlOffset)
+    heTiffField(&writer, 0x003D, 3, 4, BlackOffset)
+    heTiffField(&writer, 0x0045, 3, 4, CropOffset)
     heTiffField(&writer, 0x0051, 7, 12, ProfileOffset)
     writer.writeBigEndian(0_u32)
+    writer.writeBigEndian(validBalance ? 1_u32 : 0_u32)
+    for 7
+    {
+        writer.writeBigEndian(1_u32)
+    }
+    writer.writeBytes(cast(const [..] u8, Control))
+    for 4
+    {
+        writer.writeBigEndian(1008_u16)
+    }
+    for value in [2_u16, 0, 60, 4]
+    {
+        writer.writeBigEndian(value)
+    }
     const Profile: [12] u8 = ['0', '1', '0', '2', 0, 0, 0, 0, 0, 0, 14, 0]
     writer.writeBytes(Profile)
     writer.writeBytes(strip.toSlice())
+    return #move nef
+}
 
+#test
+{
+    let nef = heCalibratedNefFixture()
     let sensor = expect Raw.decodeNikonSensor(nef.toSlice(), {})
     Swag.require(sensor.width == 64 and sensor.height == 4 and sensor.bits == 14)
     Swag.require(sensor.samples.count == 256)
@@ -166,4 +201,31 @@ func heTiffField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     {
         Swag.require(value == 2738)
     }
+}
+
+// A calibrated frame without rendered previews selects the camera crop and retains orientation.
+#test
+{
+    let nef  = heCalibratedNefFixture()
+    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-preview-%.NEF", Guid128.random()))
+    defer discard catch File.delete(name)
+    expect File.writeAllBytes(name, nef.toSlice())
+    let geometry = expect Raw.loadPreview(name, {decodePixels: false})
+    Swag.require(geometry.format == .Developed and geometry.orientation == 6 and not geometry.image.pixels.count)
+    Swag.require(geometry.image.width == 30 and geometry.image.height == 2)
+
+    let preview = expect Raw.loadPreview(name, {maxPixels: 10, maxDecodedBytes: 512}, rasterSide: 8)
+    Swag.require(preview.format == .Developed and preview.orientation == 6)
+    Swag.require(preview.image.width == 10 and preview.image.height == 1 and preview.image.pixelFormat == .RGB8)
+    for value in preview.image.pixels
+    {
+        Swag.require(value == 104)
+    }
+
+    var outcome: Swag.Error
+    discard catch Raw.loadPreview(name, {maxPixels: 10, maxDecodedBytes: 511}, rasterSide: 8) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    let invalid = heCalibratedNefFixture(validBalance: false)
+    discard catch Image.decode("preview.nef", invalid.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
 }

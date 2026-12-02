@@ -978,6 +978,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page from 38.80 to 32.00 ms of CPU time and the 80-column variant from 43.28
   to 34.37 ms. PDFium takes 41.44 and 39.73 ms. Seven paired bitmaps retain their
   checksums, including a narrow-line control and a wrapped JPEG.
+- Linear textures with advanced blend modes batch their bilinear samples on the
+  CPU and composite directly into the opaque backdrop. `blendmode.pdf` takes
+  21.48 instead of 33.34 ms at 1200 px and 82.28 instead of 128.21 ms at
+  2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
+  the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

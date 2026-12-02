@@ -736,6 +736,58 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     }
 }
 
+// Nearest-neighbor copy blits preserve pixel-center mapping when scaling under a scissor.
+#test
+{
+    var source = Image.create(3, 2, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 17 + x * 51)
+            pixel[1] = cast(u8, 23 + y * 83)
+            pixel[2] = cast(u8, 31 + x * 29 + y * 13)
+            pixel[3] = cast(u8, 41 + x * 37 + y * 19)
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.setBlendingMode(.Copy)
+    painter.setInterpolationMode(.Pixel)
+    painter.setClippingRect({1, 1, 5, 3})
+    painter.drawTexture({0, 0, 7, 5}, {0, 0, 3, 2}, texture)
+    painter.end()
+    expect renderer.draw(&painter)
+
+    let image = cpu.surfaceImage()
+    for y in image.height
+    {
+        for x in image.width
+        {
+            if x >= 1 and x < 6 and y >= 1 and y < 4
+            {
+                let sourceX = cast(s32, Math.floor(Math.round((cast(f32, x) + 0.5) * 3.0 / 7.0 * 256.0) / 256.0))
+                let sourceY = cast(s32, Math.floor(Math.round((cast(f32, y) + 0.5) * 2.0 / 5.0 * 256.0) / 256.0))
+                Swag.require(image.pixelColor(x, y) == source.pixelColor(sourceX, sourceY))
+            }
+            else
+            {
+                assertPixel(image, x, y, Argb.Zero)
+            }
+        }
+    }
+}
+
 // An aligned RGBA texture must blend the same bytes under a scissor as the full-mask path.
 #test
 {

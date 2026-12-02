@@ -4270,7 +4270,11 @@ private impl RenderCpu
         let sourceBytes = gray ? 1 : (rgb ? 3 : 4)
         let width     = dstRight - dstX
         let height    = dstBottom - dstY
-        if width <= 0 or height <= 0 or srcRight - srcX != width or srcBottom - srcY != height
+        let sourceWidth  = srcRight - srcX
+        let sourceHeight = srcBottom - srcY
+        let sizeMismatch = sourceWidth != width or sourceHeight != height
+        let scaledCopy   = copy and sizeMismatch
+        if width <= 0 or height <= 0 or sourceWidth <= 0 or sourceHeight <= 0 or (not copy and sizeMismatch)
         {
             return false
         }
@@ -4299,13 +4303,61 @@ private impl RenderCpu
         let rowBytes = cast(u64, right - left) * 4
         for y in top until bottom
         {
-            let sourceY   = srcY + y - dstY
-            let sourceX   = srcX + left - dstX
+            let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * cast(f32, sourceHeight) / cast(f32, height)), srcY, srcBottom - 1) : srcY + y - dstY
+            let sourceX = scaledCopy ? 0 : srcX + left - dstX
             let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * cast(u64, sourceBytes)
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
             if copy
             {
+                if scaledCopy
+                {
+                    for column in right - left
+                    {
+                        let destinationX = left + column
+                        let sourceColumn = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * cast(f32, sourceWidth) / cast(f32, width)), srcX, srcRight - 1)
+                        let sourcePixel = sourceRow + cast(u64, sourceColumn) * sourceBytes
+                        let targetPixel = targetRow + cast(u64, column) * 4
+                        if source.pixelFormat == .BGRA8
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[2]
+                            targetPixel[3] = sourcePixel[3]
+                        }
+                        else if rgba
+                        {
+                            targetPixel[0] = sourcePixel[2]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[0]
+                            targetPixel[3] = sourcePixel[3]
+                        }
+                        else if gray
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[0]
+                            targetPixel[2] = sourcePixel[0]
+                            targetPixel[3] = 255
+                        }
+                        else if source.pixelFormat == .BGR8
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[2]
+                            targetPixel[3] = 255
+                        }
+                        else
+                        {
+                            targetPixel[0] = sourcePixel[2]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[0]
+                            targetPixel[3] = 255
+                        }
+                    }
+
+                    continue
+                }
+
                 if rgba
                 {
                     var x: s32

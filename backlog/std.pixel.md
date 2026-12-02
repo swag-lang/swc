@@ -522,6 +522,11 @@ ships; history lives in Git, not here.
   through the direct path and 143.3 ms through triangle sampling across two direct and one fallback
   sample. A staged-buffer SIMD conversion measured 10.9 ms on the same workload, so the scalar
   expansion stays in place.
+- Evidence: nearest `Copy` rectangles that scale a texture still rasterized two triangles and
+  shaded every covered pixel. The direct rectangle path now maps clipped destination pixel centers
+  with the renderer's 1/256-quantized nearest rule and copies the selected texels into `BGRA8`.
+  The 3x2-to-7x5 clipped regression checks that mapping. Eight Linux Release copies from 640x480 to
+  1024x768 measured 35.6 ms direct versus 115.5 ms through triangle sampling.
 - Next: extend profitable horizontal spans to those remaining cases, specializing by program,
   blending and format rather than adding branches to one universal loop.
 - Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately

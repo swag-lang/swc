@@ -476,3 +476,48 @@ func fillLetters(output: [..] u8)
     discard catch Zstd.decompressInto(output.toSlice(), frames.toSlice()) as borrowedCorrupt
     Swag.require(borrowedCorrupt.value() is Errors.InvalidFormatError)
 }
+
+// Raw and run-length blocks declare exact sizes even when their frame header omits one.
+#[Swag.TestTag("stress")]
+#test
+{
+    const BlockBytes = 64_u64 * 1024
+    const ChunkCount = 22_u64
+    const PlainSize  = ChunkCount * BlockBytes
+    const Header: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0, 0x38]
+    var frames: Array!{u8}
+    var plain = Array!{u8}.createBuffer(PlainSize)
+    for index in ChunkCount
+    {
+        let start = index * BlockBytes
+        let value = cast(u8, 17 + index)
+        Memory.set(plain.storage() + start, value, BlockBytes)
+
+        frames.add(Header)
+        let rle = (index & 1) != 0
+        let block = (BlockBytes << 3) | (rle ? 3 : 1)
+        for byte in 3
+        {
+            frames.add(Math.byteAt(block, byte))
+        }
+
+        if rle
+        {
+            frames.add(value)
+        }
+        else
+        {
+            frames.add(plain.toSlice()[start until start + BlockBytes])
+        }
+    }
+
+    var output = Array!{u8}.createBuffer(PlainSize + 17)
+    Memory.set(output.storage() + PlainSize, 0x73, 17)
+    let written = expect Zstd.decompressInto(output.toSlice(), frames.toSlice())
+    Swag.require(written == PlainSize)
+    Swag.require(Slice.equals(output.toSlice()[until PlainSize], plain.toSlice()))
+    for byte in output.toSlice()[PlainSize to]
+    {
+        Swag.require(byte == 0x73)
+    }
+}

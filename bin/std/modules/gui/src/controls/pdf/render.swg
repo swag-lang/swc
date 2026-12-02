@@ -18,6 +18,11 @@ struct RenderOptions
         // rectangle renders the complete page. A viewer zooming into one part of a page renders
         // that part alone, so the cost of a deep zoom is the visible region, never the page.
         sourceRect: Math.Rectangle
+
+        // [[Gui.Pdf.Reader.renderPage]] may decode suitable JPEG 2000 images at the smallest
+        // native level that supplies the requested raster scale. The result can differ from
+        // sampling the full-resolution image. [[Gui.Pdf.Page.render]] uses its owned pixels.
+        reduceJpeg2000Images = false
     }
 }
 
@@ -115,6 +120,7 @@ internal struct RenderFontCache
     rasterizeAtDeviceSize: bool
     scanText:              bool
     glyphOutlines:         HashTable!{u64, LinePathList}
+    substituteAdvances:   HashTable!{u64, f32}
     outlineOrder:          Array!{u64}
 }
 
@@ -135,6 +141,7 @@ internal impl RenderFontCache
     mtd reset(count: u64)
     {
         .glyphOutlines.clear()
+        .substituteAdvances.clear()
         .embedded.clear()
         .embeddedResolved.clear()
         .substitute.clear()
@@ -259,11 +266,35 @@ private func cacheGlyphOutline(fonts: *RenderFontCache, key: u64, face: *TypeFac
     return true
 }
 
+private func referenceSubstituteAdvance(fonts: *RenderFontCache, font: *Font, fontIndex, glyphIndex: u32)->f32
+{
+    let key = (cast(u64, fontIndex) << 32) | glyphIndex
+    if let hit = fonts.substituteAdvances.tryFind(key)
+    {
+        return hit.value
+    }
+
+    var advance: f32
+    var outcome: Swag.Error
+    catch { advance = try font.referenceGlyphAdvance(glyphIndex) } as outcome
+    if not outcome.isEmpty()
+    {
+        return font.getGlyphDescByIndex(glyphIndex).advanceX
+    }
+
+    if fonts.substituteAdvances.count < 4096
+    {
+        fonts.substituteAdvances.add(key, advance)
+    }
+
+    return advance
+}
+
 // Keep the substitute's fitted advance and baseline while scan converting its glyphs.
 private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, item: const *Item, face: *TypeFace, font: *Font, index: u32, shaped: const *ShapedRun, info: TextDrawInfo, transform: Transform2)->bool
 {
     let prefix = 0x8000_0000_0000_0000_u64 | (cast(u64, index) << 32)
-    for glyph in shaped.glyphs where glyph.desc.width != 0 and glyph.desc.height != 0
+    for glyph in shaped.glyphs
     {
         if not cacheGlyphOutline(fonts, prefix | glyph.glyphIndex, face, glyph.glyphIndex)
         {
@@ -280,12 +311,11 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
     {
         let step = Painter.advanceTextX(position, glyph.offsetX, glyph.advanceX, info)
         position = step.rightX
-        if not glyph.desc.width or not glyph.desc.height
+        let outline = &fonts.glyphOutlines.tryFind(prefix | glyph.glyphIndex)!.value
+        if not outline.count()
         {
             continue
         }
-
-        let outline = &fonts.glyphOutlines.tryFind(prefix | glyph.glyphIndex)!.value
         var placed  = Transform2{scale, 0, 0, scale, step.glyphX, item.fontSize}
         placed.multiply(transform)
         painter.setTransform(placed)
@@ -306,6 +336,7 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
 private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: const *Item, base: Transform2, resource: const *FontResource, face: *TypeFace, font: *Font, fontSlot: u32, preferOutline: bool)
 {
     let info = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+    let useOutlines = preferOutline and not info.snapPixels and not font.forceBold and not font.forceItalic
 
     // Authored or edited runs have no encoded codes yet. Their standard PDF metrics must
     // already govern the preview, just as they will after encoding and decoding the page.
@@ -350,11 +381,19 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         {
             let glyphIndex = info.drawFont.glyphIndex(c)
             var glyph: ShapedGlyph
-            glyph.desc       = info.drawFont.getGlyphDescByIndex(glyphIndex)
             glyph.glyphIndex = glyphIndex
             glyph.cluster    = index
-            glyph.advanceX   = glyph.desc.advanceX
-            group.natural    += glyph.desc.advanceX
+            if useOutlines
+            {
+                glyph.advanceX = referenceSubstituteAdvance(fonts, info.drawFont, fontSlot, glyphIndex)
+            }
+            else
+            {
+                glyph.desc     = info.drawFont.getGlyphDescByIndex(glyphIndex)
+                glyph.advanceX = glyph.desc.advanceX
+            }
+
+            group.natural += glyph.advanceX
             shaped.glyphs.add(glyph)
         }
 
@@ -362,7 +401,11 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         {
             // A code with no character at all still separates what surrounds it.
             var blank: ShapedGlyph
-            blank.desc     = info.drawFont.getGlyphDescByIndex(0)
+            if not useOutlines
+            {
+                blank.desc = info.drawFont.getGlyphDescByIndex(0)
+            }
+
             blank.cluster  = index
             blank.advanceX = group.declared
             shaped.glyphs.add(blank)
@@ -408,13 +451,18 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
     var transform = Transform2.createScale(condense, 1, 0, 0)
     transform.multiply(base)
     painter.setTransform(transform)
-    if preferOutline and not info.snapPixels and not font.forceBold and not font.forceItalic
+    if useOutlines
     {
         let fitted = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
         if fitted.drawFont == info.drawFont and drawSubstituteOutlines(painter, fonts, item, face, font, fontSlot, &shaped, fitted, transform)
         {
             painter.setTransform(base)
             return
+        }
+
+        for &glyph in shaped.glyphs
+        {
+            glyph.desc = info.drawFont.getGlyphDescByIndex(glyph.glyphIndex)
         }
     }
 
@@ -880,7 +928,13 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     }
 }
 
-internal func renderPage(page: *Page, options: RenderOptions)->Image fail
+internal struct RasterBounds
+{
+    region: Math.Rectangle
+    width, height: s32
+}
+
+internal func checkRasterBounds(pageWidth, pageHeight: f32, options: RenderOptions)->RasterBounds fail
 {
     if options.scale <= 0 or not Math.isFinite(options.scale)
     {
@@ -892,7 +946,7 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
         fail Errors.BadParameterError{}
     }
 
-    var region = Math.Rectangle{0, 0, page.width, page.height}
+    var region = Math.Rectangle{0, 0, pageWidth, pageHeight}
     if options.sourceRect.width > 0 and options.sourceRect.height > 0
     {
         if not Math.isFinite(options.sourceRect.x) or
@@ -910,8 +964,8 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     let scaledHeight = Math.ceil(region.height * options.scale)
     if not Math.isFinite(scaledWidth) or
        not Math.isFinite(scaledHeight) or
-       scaledWidth > cast(f32, options.maxDimension) or
-       scaledHeight > cast(f32, options.maxDimension)
+       cast(f64, scaledWidth) > cast(f64, options.maxDimension) or
+       cast(f64, scaledHeight) > cast(f64, options.maxDimension)
     {
         fail Errors.UnsupportedFormatError{"rendered PDF page exceeds the configured dimension limit"}
     }
@@ -923,6 +977,20 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
         fail Errors.UnsupportedFormatError{"rendered PDF page exceeds the configured pixel limit"}
     }
 
+    return {region, width, height}
+}
+
+internal func renderPage(page: *Page, options: RenderOptions)->Image fail
+{
+    let bounds = try checkRasterBounds(page.width, page.height, options)
+    return try renderPageRaster(page, options, bounds)
+}
+
+internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: RasterBounds)->Image fail
+{
+    let region = bounds.region
+    let width  = bounds.width
+    let height = bounds.height
     var cpu:      RenderCpu
     let renderer: IRenderer = &cpu
     var context = #move try renderer.createContext(null, width, height)

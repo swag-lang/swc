@@ -1273,3 +1273,123 @@ func stripJsonFixtureBlanks(input: string)->String
     catch CoreTests.readAndDelete!{Tree, Serialization.Read.Json}(&decoder, Invalid) as outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
+
+// A scalar prefix leaves the nested values of an indexed array available for typed reads.
+#test
+{
+    alias Rows = Array!{Array!{u32}}
+
+    struct Branch
+    {
+        rows: Rows
+        pair: JsonPair
+    }
+
+    const Input = #raw """{"mixed":[true, false, null, 17, -2.5, {"pair":{"y":2,"x":1},"rows":[[31,32],[33]]}, [[4,5],[6]]], "tail":97}"""
+    let mixed     = TypeValue{name: "mixed"}
+    let tailField = TypeValue{name: "tail", pointedType: #typeof(u32)}
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    expect decoder.start(Input)
+    expect decoder.serializer.beginObject()
+    Swag.require(expect decoder.serializer.beginElement(mixed))
+    var count = 0_u64
+    Swag.require(not (expect decoder.serializer.beginSequence(null, null, &count)))
+
+    var yes, no:  bool
+    var none:     String = "old"
+    var integer:  s32
+    var fraction: f64
+    var branch:   Branch
+    var matrix:   Rows
+    expect decoder.readTypedContent(&yes, bool)
+    expect decoder.readTypedContent(&no, bool)
+    expect decoder.readTypedContent(&none, String)
+    expect decoder.readTypedContent(&integer, s32)
+    expect decoder.readTypedContent(&fraction, f64)
+    expect decoder.readTypedContent(&branch, Branch)
+    expect decoder.readTypedContent(&matrix, Rows)
+    expect decoder.serializer.endSequence()
+    expect decoder.serializer.endElement(mixed)
+
+    var tail: u32
+    expect decoder.readTypeValue(tailField, &tail)
+    expect decoder.serializer.endSection()
+    expect decoder.end()
+    Swag.require(yes and not no and none.isEmpty() and integer == 17 and fraction == -2.5)
+    Swag.require(branch.pair.x == 1 and branch.pair.y == 2 and branch.rows.count == 2)
+    Swag.require(Slice.equals(branch.rows[0].toSlice(), [31_u32, 32]))
+    Swag.require(Slice.equals(branch.rows[1].toSlice(), [33_u32]))
+    Swag.require(matrix.count == 2 and Slice.equals(matrix[0].toSlice(), [4_u32, 5]))
+    Swag.require(Slice.equals(matrix[1].toSlice(), [6_u32]) and tail == 97)
+}
+
+// Indexed arrays preserve lexical errors and the nesting limit after a scalar prefix.
+#test
+{
+    struct KnownField
+    {
+        tail: u32
+    }
+
+    struct ArrayFailure
+    {
+        token:   string
+        read:    u64
+        message: string
+    }
+
+    alias Decoder = Serialization.Decoder!{Serialization.Read.Json}
+    const Prefix       = "\r\n{\"mixed\":[true, false, null, 17, "
+    const Tail         = ", \"tail\":97}"
+    const LiteralError = "JSON literal is malformed"
+    const DepthError   = "JSON nesting is too deep"
+    const Failures     = [ArrayFailure{"truth", 4, LiteralError},
+                          ArrayFailure{"nulX", 4, LiteralError},
+                          ArrayFailure{"", 0, "JSON array has a trailing comma"}]
+
+    func reject(decoder: *Decoder, input: string, seek: u64, message: string)
+    {
+        var outcome: Swag.Error
+        catch CoreTests.readAndDelete!{KnownField, Serialization.Read.Json}(decoder, input) as outcome
+        let error = outcome.value()
+        Swag.require(error is Errors.SyntaxError and Errors.message(error) == message, input)
+        let position = assume cast(const *Errors.SyntaxError, error)
+        Swag.require(position.seek == seek and position.line == 2 and position.col == seek - 1, input)
+    }
+
+    var decoder: Decoder
+    for failure in Failures
+    {
+        let input = String.join(Prefix, failure.token, "]", Tail)
+        reject(&decoder, input, Prefix.count + failure.read, failure.message)
+    }
+
+    // The object and 62 non-empty array levels fit; the next value would exceed the limit.
+    for levels in [62_u64, 63]
+    {
+        var input: String = Prefix
+        for levels - 1
+        {
+            input.append("[")
+        }
+
+        let leaf = input.count
+        input.append("true")
+        for levels
+        {
+            input.append("]")
+        }
+
+        input.append(Tail)
+        if levels == 62
+        {
+            let decoded = expect decoder.readAll!{KnownField}(input.toSlice())
+            defer Memory.delete(decoded)
+            Swag.require(decoded.tail == 97)
+        }
+        else
+        {
+            reject(&decoder, input, leaf, DepthError)
+        }
+    }
+}

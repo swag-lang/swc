@@ -71,6 +71,20 @@ struct Type3Stencil
     evenOdd: bool
 }
 
+struct JpxPreviewKey
+{
+    imageKey:     u64
+    width, height: s32
+}
+
+impl JpxPreviewKey
+{
+    mtd const opEquals(other: JpxPreviewKey)->bool
+    {
+        return .imageKey == other.imageKey and .width == other.width and .height == other.height
+    }
+}
+
 struct PdfParser
 {
     bytes:   const [..] u8 = cast(const [..] u8, "")
@@ -107,6 +121,12 @@ struct PdfParser
     imageCache:           HashTable!{u64, ImageReference}
     deviceImageCache:     HashTable!{u32, ImageReference}
     imageCacheBytes:      u64
+
+    // Reduced resolutions belong to the dimensioned raster call. The native cache remains
+    // available to readers and editors of full-size pages.
+    jpxPreviewScale:      f32
+    jpxPreviewCache:      HashTable!{JpxPreviewKey, ImageReference}
+    jpxPreviewCacheBytes: u64
 
     // Fonts keep per-object encoding and widths, and share the immutable program streams.
     fontCache:    HashTable!{u32, FontResource}

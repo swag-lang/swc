@@ -52,7 +52,7 @@ public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fa
 // Overlapping slices fail with [[Core.Errors.BadParameterError]]. Insufficient capacity
 // fails with [[Core.Errors.UnsupportedFormatError]]. The call can modify `output` before failing.
 // Successful calls preserve unused bytes in `output`. For concurrent decoding of frames
-// without a declared size, this function uses a temporary buffer of up to 16 MiB.
+// without a declared size, this function can use a temporary buffer of up to 16 MiB.
 public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 {
     if lzBuffersOverlap(output, buffer)
@@ -289,15 +289,16 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
 }
 
 // Read the frame boundary and check the upper bound before reserving a destination.
-private func scanFrame(frame: const [..] u8, header: FrameHeader, capacity: u64)->{consumed: u64, size: u64} fail
+private func(TrackExact: bool) scanFrame(frame: const [..] u8, header: FrameHeader, capacity: u64)->{consumed: u64, size: u64, inexact: bool} fail
 {
     let maxBlock = Math.min(MaxBlock, header.window)
     var cursor   = header.consumed
     var required = header.known ? header.size : 0_u64
     var size     = required
+    var inexact  = not header.known and not TrackExact
     if size > capacity
     {
-        return {consumed: 0, size: 0}
+        return {consumed: 0, size: 0, inexact: false}
     }
 
     for
@@ -312,9 +313,14 @@ private func scanFrame(frame: const [..] u8, header: FrameHeader, capacity: u64)
         {
             if bound > capacity - size
             {
-                return {consumed: 0, size: 0}
+                return {consumed: 0, size: 0, inexact: false}
             }
-            size += bound
+            size    += bound
+            #static if TrackExact
+            {
+                // Stored and run-length blocks provide exact sizes.
+                inexact = inexact or block.kind == 2
+            }
         }
         cursor = block.end
         if block.last
@@ -338,7 +344,7 @@ private func scanFrame(frame: const [..] u8, header: FrameHeader, capacity: u64)
         cursor += 4
     }
 
-    return {consumed: cursor, size: size}
+    return {consumed: cursor, size: size, inexact: inexact}
 }
 
 private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64, allocator: Swag.IAllocator) fail
@@ -354,7 +360,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
         let capacity = limit - result.count
         let known    = Math.min(capacity, MaxKnownBytes)
         let bounded  = Math.min(capacity, MaxBufferedBytes)
-        var unknown  = false
+        var inexact  = false
         var count    = 0_u64
         var planned  = 0_u64
         while count < BatchSize and offset < buffer.count
@@ -366,13 +372,13 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
             }
 
             let header = try readHeader(frame)
-            let cap    = unknown or not header.known ? bounded : known
+            let cap    = inexact or not header.known ? bounded : known
             if planned > cap
             {
                 break
             }
 
-            let scan = try scanFrame(frame, header, cap - planned)
+            let scan = try scanFrame!{not Owned}(frame, header, cap - planned)
             if not scan.consumed
             {
                 break
@@ -383,7 +389,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
             count  += 1
             offset  = next
             planned += scan.size
-            unknown  = unknown or not header.known
+            inexact  = inexact or scan.inexact
         }
 
         if count < 2 or planned < MinParallelBytes
@@ -401,7 +407,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
 
         // Unknown sizes use disjoint upper-bound slots. A caller buffer stages these
         // slots separately so that compaction writes only the bytes actually decoded.
-        let staged = not Owned and unknown
+        let staged = not Owned and inexact
         if staged
         {
             workspace.reserve(planned)
@@ -425,7 +431,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
             ranges[index].decoded = segment.count
         }
 
-        if not unknown
+        if not inexact
         {
             result.count += planned
             continue

@@ -105,6 +105,8 @@ struct TagBin
         compressStream: bool
     }
 
+    private u64FieldPositionCallback: (func||(const *Plan, u64, ConcatBufferPosition))?
+
     // Writing state: the compressor, the section stack and the buffer pools it recycles.
 
     private
@@ -124,6 +126,15 @@ struct TagBin
         outStack:         Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
         elemStack:        Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
         freeTmpBuf:       Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
+    }
+}
+
+internal impl TagBin
+{
+    // Observes native u64 fields written directly to the caller's buffer.
+    mtd setU64FieldPositionCallback(callback: (func||(const *Plan, u64, ConcatBufferPosition))?)
+    {
+        .u64FieldPositionCallback = callback
     }
 }
 
@@ -626,6 +637,13 @@ impl TagBin
             sec.offsets.add(cast(u32, off))
 
             compressed = pf.compressed
+            if .u64FieldPositionCallback and
+               not compressed and
+               pf.value.pointedType == u64 and
+               output == .finalOutput
+            {
+                .u64FieldPositionCallback(plan, sec.fieldIndex - 1, output.position())
+            }
         }
         else
         {

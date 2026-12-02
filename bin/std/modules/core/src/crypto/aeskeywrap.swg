@@ -40,6 +40,50 @@ private func aesKeyWrapReadLength(source: const [*] u8)->u32
     return value
 }
 
+#[Swag.NoInline]
+private func(Rounds: u32) aesKeyUnwrapFixedRoundsHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
+{
+    const LowWord: U64x2 = [Swag.U64.Max, 0]
+    const HighWord: U64x2 = [0, Swag.U64.Max]
+    let words      = cast([*] u64, data.buffer)
+    let blockCount = data.count / 8
+    let saved      = cast(*u64, a)
+    var packed     = Swag.vecSplat(saved[]) & LowWord
+    var step       = blockCount * 6
+    for 6
+    {
+        for block in blockCount
+        {
+            let index   = blockCount - 1 - block
+            let counter = Swag.vecSplat(Swag.byteSwap(step)) & LowWord
+            let encrypted = Swag.vecSplat(words[index]) & HighWord
+            let block     = (packed & LowWord) ^ counter ^ encrypted
+            var state     = cast #bit (U8x16, block) ^ aes[].roundKey(Rounds)
+            for round in 1 until Rounds
+            {
+                state = Swag.vecAesDecryptRound(state, aes[].roundKey(Rounds - round))
+            }
+
+            packed = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, aes[].roundKey(0)))
+            words[index] = packed[1]
+            step -= 1
+        }
+    }
+
+    saved[] = packed[0]
+}
+
+private func aesKeyUnwrapLargeHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
+{
+    aes[].prepareHardwareDecryption()
+    switch aes[].hardwareRoundCount()
+    {
+        case 10: aesKeyUnwrapFixedRoundsHardware!{10}(aes, a, data)
+        case 12: aesKeyUnwrapFixedRoundsHardware!{12}(aes, a, data)
+        default: aesKeyUnwrapFixedRoundsHardware!{14}(aes, a, data)
+    }
+}
+
 private func(Decrypt: bool) aesKeyWrapRoundsHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
     #static if Decrypt
@@ -146,6 +190,15 @@ private func aesKeyWrapUnwrapCore(aes: *Aes, input: const [..] u8, a: *[AesKeyWr
     Swag.memcpy(output.buffer, input.buffer + 8, output.count)
     if aes[].usesHardwareRounds()
     {
+        #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+        {
+            if output.count >= 64
+            {
+                aesKeyUnwrapLargeHardware(aes, a, output)
+                return
+            }
+        }
+
         aesKeyWrapRoundsHardware!{true}(aes, a, output)
         return
     }

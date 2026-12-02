@@ -339,3 +339,58 @@ func lzStrictU32(value: BitCountStrictU32)->BitCountStrictU32 => Swag.leadingZer
     Swag.require(tz == cast(BitCountStrictU32, 16))
     Swag.require(lz == cast(BitCountStrictU32, 15))
 }
+
+#test
+{
+    #[Swag.NoInline]
+    func advance(input: const [*] u8, mask: u32)->const [*] u8
+    {
+        return input + Swag.trailingZeros(~mask)
+    }
+
+    #[Swag.NoInline]
+    func(T) widenedCounts(value: T)->[3] u64
+    {
+        return [Swag.countOnes(value), Swag.leadingZeros(value), Swag.trailingZeros(value)]
+    }
+
+    #[Swag.NoInline]
+    func signedLeadingCount(value: u32)->s64 => Swag.leadingZeros(value)
+
+    #[Swag.NoInline]
+    func hasSetBits(value: u32)->bool
+    {
+        if Swag.countOnes(value)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    var input: [33] u8
+    input[3]  = 11
+    input[32] = 23
+    Swag.require(advance(input.buffer, 7_u32)[0] == 11)
+    Swag.require(advance(input.buffer, 0xFFFF_FFFF_u32)[0] == 23)
+
+    let zeros = [widenedCounts(0_u8), widenedCounts(0_u16), widenedCounts(0_u32), widenedCounts(0_u64)]
+    for width, index in [8_u64, 16, 32, 64]
+    {
+        Swag.require(zeros[index][0] == 0)
+        Swag.require(zeros[index][1] == width)
+        Swag.require(zeros[index][2] == width)
+    }
+
+    let highBit = widenedCounts(0x8000_0000_u32)
+    Swag.require(highBit[0] == 1)
+    Swag.require(highBit[1] == 0)
+    Swag.require(highBit[2] == 31)
+    Swag.require(signedLeadingCount(1_u32) == 31)
+    Swag.require(not hasSetBits(0_u32))
+    Swag.require(hasSetBits(0x8000_0000_u32))
+
+    // Exercise the same contextual conversion while running code at compile time.
+    const LeadingCount = #run signedLeadingCount(1_u32)
+    #assert(LeadingCount == 31)
+}

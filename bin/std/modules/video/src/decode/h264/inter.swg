@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns motion compensation, interpolation, and weighted prediction.
 //
 
@@ -683,7 +683,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
 func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     let planeWidth  = reference.mbWidth * 8
-    let planeHeight = reference.mbHeight * 8
+    let planeHeight = reference.mbHeight * (16 >> reference.chromaShiftY)
     let base        = plane == 0 ? reference.cb.storage() : reference.cr.storage()
 
     // The right bound uses the sixteen-byte span of the packed row loads whatever the
@@ -694,7 +694,7 @@ func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, 
        x + 17 > planeWidth + FramePadding or
        y + height + 1 > planeHeight + FramePadding
     {
-        var window: [9 * 12] u8
+        var window: [9 * 19] u8
         copyClamped(window.buffer, 9, base, reference.strideChroma, x, y, width + 1, height + 1, planeWidth, planeHeight)
         interpolateChroma(dst, dstStride, window.buffer, 9, fracX, fracY, width, height)
         return
@@ -709,7 +709,7 @@ func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, 
 func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, fracX, fracY, width, height: s32)
 {
     let planeWidth  = reference.mbWidth * 8
-    let planeHeight = reference.mbHeight * 8
+    let planeHeight = reference.mbHeight * (16 >> reference.chromaShiftY)
     if x < -FramePadding or
        y < -FramePadding or
        x + 17 > planeWidth + FramePadding or

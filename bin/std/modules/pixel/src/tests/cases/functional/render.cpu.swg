@@ -71,6 +71,30 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 10, 8, Argb.Zero)
 }
 
+// A transferred surface retains its pixels after the renderer starts a fresh frame.
+#test
+{
+    var cpu: RenderCpu
+    cpu.begin(8, 8)
+    let renderer: IRenderer = &cpu
+    var painter:  Painter
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Color.fromArgb(Argb.Red))
+    painter.end()
+    expect renderer.draw(&painter)
+    renderer.end()
+
+    let image = cpu.takeSurfaceImage()
+    assertImage(image, 8, 8, .BGRA8)
+    Swag.require(renderer.targetSize().width == 0)
+
+    cpu.begin(8, 8)
+    assertPixel(cpu.surfaceImage(), 0, 0, Argb.Zero)
+    assertPixel(image, 0, 0, Argb.Red)
+    renderer.end()
+}
+
 // Alpha is an exact byte-weighted average, including integral results at float rounding boundaries.
 #test
 {

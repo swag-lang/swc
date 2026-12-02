@@ -967,6 +967,53 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(reverseImage.value()!.pixelColor(10, 12) == Color.fromRgb(4, 16, 27))
 }
 
+// Large authored image and mask streams keep their bytes and offsets through a deferred save.
+#test
+{
+    const Side = 257
+    var image = Image.create(Side, Side, .BGRA8)
+    var noise = 0xD5F12109_u32
+    for i in image.pixels.count
+    {
+        noise = (noise * #wrap 1664525_u32) + #wrap 1013904223_u32
+        image.pixels[i] = cast(u8, noise >> 24)
+    }
+
+    var document = Document.create()
+    for i in 2
+    {
+        image.pixels[0] = cast(u8, i)
+        var page = Page.create(Side, Side)
+        page.addImage(image, 0, 0, Side, Side)
+        document.addPage(#move page)
+    }
+
+    let path = Testing.tempFilePath("pdf-owned-image-streams-", ".pdf")
+    defer discard catch File.delete(path)
+    let encoded = expect document.encode()
+    expect document.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(encoded.toSlice(), saved.toSlice()))
+    let reopened = expect Document.decode(saved.toSlice())
+    Swag.require(reopened.pages.count == 2)
+    for page, index in reopened.pages
+    {
+        let item     = onlyItem(page, .Image)
+        let source   = onlyItem(document.pages[index], .Image)
+        let expected = unwrap source.imageValue()
+        let actual   = unwrap item.imageValue()
+        for y in Side
+        {
+            for x in Side
+            {
+                let column = cast(s32, x)
+                let row    = cast(s32, y)
+                Swag.require(expected.pixelColor(column, row) == actual.pixelColor(column, row))
+            }
+        }
+    }
+}
+
 // A Flate predictor keeps its parameters, image samples and interpolation request.
 #test
 {

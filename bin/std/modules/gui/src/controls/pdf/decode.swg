@@ -899,7 +899,7 @@ private func meanCoverage(coverage: const *Image)->f32
 // second texture, and keeps the item a single draw. The item's transform maps the unit square
 // onto the page, which is what turns a sample position into the page point the coverage is
 // stated at.
-private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.Rectangle)
+private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.Rectangle, cached: *MaskedImageCache? = null)
 {
     let stored = item.image.value()
     if not stored or not stored.isValid() or not coverage.isValid()
@@ -908,13 +908,18 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
     }
 
     Swag.assert(coverage.pixelFormat == .RGBA8)
-    if stored.pixelFormat != .RGBA8
-    {
-        var opaque = #move stored.convertedTo(.RGBA8)
-        item.image = #move ImageReference.create(#move opaque)
-    }
 
-    let image = item.image.edit()
+    #[Swag.Inline]
+    func editableImage(item: *Item, stored: const *Image)->*Image
+    {
+        if stored.pixelFormat != .RGBA8
+        {
+            var opaque = #move stored.convertedTo(.RGBA8)
+            item.image = #move ImageReference.create(#move opaque)
+        }
+
+        return item.image.edit()
+    }
 
     #[Swag.Inline]
     func maskCoordinate(point, origin, length: f32, count: s32)->s32
@@ -922,8 +927,8 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
         return Math.clamp(cast(s32, (point - origin) / length * cast(f32, count)), 0, count - 1)
     }
 
-    let width    = cast(u64, image.width)
-    let height   = cast(u64, image.height)
+    let width    = cast(u64, stored.width)
+    let height   = cast(u64, stored.height)
     let mask     = coverage.pixels.storage()
     let maskLast = coverage.height - 1
     let stride   = cast(u64, coverage.rowStride)
@@ -940,13 +945,43 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
             columns[column] = cast(u32, maskCoordinate(point.x, region.x, region.width, coverage.width))
         }
 
+        #[Swag.Inline]
+        func maskRow(row, height: u64, item: const *Item, coverage: const *Image, region: Math.Rectangle)->u32
+        {
+            let v     = (cast(f32, height - row - 1) + 0.5) / cast(f32, height)
+            let point = item.transform.transformPoint({0, v})
+            return cast(u32, maskCoordinate(point.y, region.y, region.height, coverage.height))
+        }
+
+        let eligible = width * height * 4 <= SoftMaskImageCacheByteLimit ? cached : null
+        var original: ImageReference
+        var rows:     Array!{u32}
+        if eligible
+        {
+            rows.resize(height)
+            for row in height
+            {
+                rows[row] = maskRow(row, height, item, coverage, region)
+            }
+
+            // Comparing the actual indices preserves sampling at floating-point ties after translation.
+            if eligible.source.value() == stored and
+               Slice.equals(columns.toSlice(), eligible.columns.toSlice()) and
+               Slice.equals(rows.toSlice(), eligible.rows.toSlice())
+            {
+                item.image = eligible.image
+                return
+            }
+
+            original = item.image
+        }
+
+        let image  = editableImage(item, stored)
         let source = columns.storage()
         for row in height
         {
-            let v      = (cast(f32, height - row - 1) + 0.5) / cast(f32, height)
-            let point  = item.transform.transformPoint({0, v})
-            let y      = maskCoordinate(point.y, region.y, region.height, coverage.height)
-            let alpha  = mask + cast(u64, maskLast - y) * stride
+            let y      = eligible ? rows[row] : maskRow(row, height, item, coverage, region)
+            let alpha  = mask + cast(u64, cast(u32, maskLast) - y) * stride
             let words  = cast(const [*] s32, alpha)
             let pixels = image.pixels.storage() + row * cast(u64, image.rowStride)
             var column = 0_u64
@@ -968,9 +1003,18 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
             }
         }
 
+        if eligible
+        {
+            eligible.source  = #move original
+            eligible.image   = item.image
+            eligible.columns = #move columns
+            eligible.rows    = #move rows
+        }
+
         return
     }
 
+    let image = editableImage(item, stored)
     for row in height
     {
         // An image stores its rows bottom-up while its unit square runs top-down.
@@ -1017,7 +1061,7 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef,
     local.y -= shift.y
     if item.kind == .Image and local == group.cachedRegion and group.cachedCoverage.isValid()
     {
-        maskImagePixels(item, &group.cachedCoverage, region.rect)
+        maskImagePixels(item, &group.cachedCoverage, region.rect, &group.cachedImage)
         return
     }
 
@@ -1033,11 +1077,16 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef,
 
         // An image is already a raster, so its coverage belongs in its own samples: exact, and it
         // keeps the item a single draw with no second texture.
-        maskImagePixels(item, &coverage, region.rect)
         if parser.softMaskCache.count <= SoftMaskCoverageCacheGroupLimit and coverage.byteCount <= SoftMaskCoverageCacheByteLimit
         {
             group.cachedRegion   = local
             group.cachedCoverage = #move coverage
+            group.cachedImage    = {}
+            maskImagePixels(item, &group.cachedCoverage, region.rect, &group.cachedImage)
+        }
+        else
+        {
+            maskImagePixels(item, &coverage, region.rect)
         }
 
     case .Text:

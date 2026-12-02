@@ -131,9 +131,9 @@ impl HuffmanTable
     }
 
     #[Swag.Inline]
-    private mtd const decodeByte(bits: *ReverseBits)->u8 fail
+    private mtd const decodeByte(bits: *ReverseBits, mask: u32)->u8 fail
     {
-        let entry = .entries[bits.peek(.log)]
+        let entry = .entries[bits.peekPadded(.log, mask)]
         if entry.bits > bits.remaining
         {
             fail InvalidFormatError{"truncated Zstandard Huffman literals"}
@@ -147,9 +147,10 @@ impl HuffmanTable
     {
         var bits: ReverseBits
         try bits.init(source)
+        let mask = (1_u32 << .log) - 1
         for index in output.count
         {
-            output[index] = try .decodeByte(&bits)
+            output[index] = try .decodeByte(&bits, mask)
         }
 
         if bits.remaining
@@ -187,19 +188,20 @@ impl HuffmanTable
         let output2 = output1 + segment
         let output3 = output2 + segment
         let common  = output.count - segment * 3
+        let mask    = (1_u32 << .log) - 1
         for index in common
         {
-            output0[index] = try .decodeByte(&bits[0])
-            output1[index] = try .decodeByte(&bits[1])
-            output2[index] = try .decodeByte(&bits[2])
-            output3[index] = try .decodeByte(&bits[3])
+            output0[index] = try .decodeByte(&bits[0], mask)
+            output1[index] = try .decodeByte(&bits[1], mask)
+            output2[index] = try .decodeByte(&bits[2], mask)
+            output3[index] = try .decodeByte(&bits[3], mask)
         }
 
         for index in common until segment
         {
-            output0[index] = try .decodeByte(&bits[0])
-            output1[index] = try .decodeByte(&bits[1])
-            output2[index] = try .decodeByte(&bits[2])
+            output0[index] = try .decodeByte(&bits[0], mask)
+            output1[index] = try .decodeByte(&bits[1], mask)
+            output2[index] = try .decodeByte(&bits[2], mask)
         }
 
         for stream in bits where stream.remaining

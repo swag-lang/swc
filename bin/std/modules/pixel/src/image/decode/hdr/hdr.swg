@@ -141,12 +141,20 @@ private func writePixel(dst: [*] f32, red, green, blue, exponent: u8)
 
 private func decodePlane(input: *Input, dst: [*] u8, width: u64) fail
 {
+    let bytes  = input.bytes
+    var cursor = input.offset
     var written: u64
     while written < width
     {
-        let code   = (try input.read(1))[0]
+        if bytes.count - cursor < 2
+        {
+            fail InvalidFormatError{"Radiance pixel data is truncated"}
+        }
+
+        let code   = bytes[cursor]
         let repeat = code > 128
         let count  = cast(u64, repeat ? code - 128 : code)
+        cursor += 1
         if not count or count > width - written
         {
             fail InvalidFormatError{"Radiance scanline packet exceeds its plane"}
@@ -154,17 +162,24 @@ private func decodePlane(input: *Input, dst: [*] u8, width: u64) fail
 
         if repeat
         {
-            let value = (try input.read(1))[0]
-            Memory.set(dst + written, value, count)
+            Memory.set(dst + written, bytes[cursor], count)
+            cursor += 1
         }
         else
         {
-            let data = try input.read(count)
-            Memory.copy(dst + written, data.buffer, count)
+            if count > bytes.count - cursor
+            {
+                fail InvalidFormatError{"Radiance pixel data is truncated"}
+            }
+
+            Memory.copy(dst + written, bytes.buffer + cursor, count)
+            cursor += count
         }
 
         written += count
     }
+
+    input.offset = cursor
 }
 
 private func decodeScanline(input: *Input, first: const [..] u8, dst: [*] f32, step: s64, width: u64) fail

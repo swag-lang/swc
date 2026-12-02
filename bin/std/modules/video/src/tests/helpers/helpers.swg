@@ -153,13 +153,13 @@ func videoAssertFixtureLumaFrame(frame: Image, index: u64, tolerance = 3)
 // decoders use, so a correct H.264 decode matches it byte for byte.
 //
 // `chromaShift` is how far a pixel coordinate shifts right to reach the chroma planes: one for a
-// 4:2:0 dump, none for a 4:4:4 one.
-func videoReferenceFrame(bytes: const [..] u8, index: u64, width, height: s32, chromaShift = 1_s32)->Image
+// 4:2:0 dump, none for a 4:4:4 one. A 4:2:2 dump shifts only X.
+func videoReferenceFrame(bytes: const [..] u8, index: u64, width, height: s32, chromaShift = 1_s32, chromaFullHeight = false)->Image
 {
     let round        = cast(u64, ((1_s32 << chromaShift) - 1))
     let lumaSize     = cast(u64, width) * cast(u64, height)
     let chromaWidth  = (cast(u64, width) + round) >> chromaShift
-    let chromaHeight = (cast(u64, height) + round) >> chromaShift
+    let chromaHeight = chromaFullHeight ? cast(u64, height) : (cast(u64, height) + round) >> chromaShift
     let chromaSize   = chromaWidth * chromaHeight
     let frameSize    = lumaSize + chromaSize * 2
     let base         = index * frameSize

@@ -6371,6 +6371,18 @@ impl RenderCpu
         return .surface
     }
 
+    // Transfers ownership of the current frame surface without copying its pixels.
+    //
+    // Requires an active CPU surface. The next `begin` creates a new surface and stencil.
+    mtd takeSurfaceImage()->Image
+    {
+        Swag.assert(.surface.isValid(), "takeSurfaceImage needs an active CPU surface")
+        var result: #returntype
+        swap(&result, &.surface)
+        .surfaceStencil = {}
+        return result
+    }
+
     // Clears the active target, or the frame surface, to transparent black.
     //
     // All color channels are written; an active direct scissor rectangle still limits the clear.

@@ -360,6 +360,63 @@ can hold:
 Their `.yuv` files are the same streams decoded by FFmpeg into `yuv444p`, one plane after another
 at the full picture size.
 
+`ffmpeg-h264-c422-cabac.mp4` and `ffmpeg-h264-c422-cavlc.mp4` are original synthetic,
+progressive 8-bit High 4:2:2 streams of eight 50x35 pictures at 25 fps. They carry independently
+varying chroma rows, motion in both axes with fractional positions, and two closed GOPs. The
+CABAC clip has two slices per picture and I, P, and B pictures. The CAVLC clip has one slice per
+picture and I and P pictures. On the first picture, deblocking changes 620 Y, 132 Cb, and 33 Cr
+samples in CABAC and 589 Y, 131 Cb, and 38 Cr samples in CAVLC.
+
+Generate the source using this Python 3 code. The planes are written top-down in Y, Cb, Cr order.
+
+```python
+width, height, frames = 50, 35, 8
+
+def level(x, y, channel):
+    base = x * (3 + channel) + y * (2 + channel) + ((x // 7 + y // 5) % 3) * 24
+    return 48 + (base + channel * 33) % 144
+
+with open("source.yuv", "wb") as raw:
+    for frame in range(frames):
+        for channel, columns in enumerate((width, width // 2, width // 2)):
+            for y in range(height):
+                for x in range(columns):
+                    sx, fx = divmod(x * 8 - frame * (13 if channel == 0 else 7), 8)
+                    sy, fy = divmod(y * 4 + frame * 5, 4)
+                    a, b = level(sx, sy, channel), level(sx + 1, sy, channel)
+                    c, d = level(sx, sy + 1, channel), level(sx + 1, sy + 1, channel)
+                    top, bottom = a * (8 - fx) + b * fx, c * (8 - fx) + d * fx
+                    sample = (top * (4 - fy) + bottom * fy + 16) // 32
+                    raw.write(bytes((sample + frame * (channel - 1),)))
+```
+
+Use FFmpeg 9.1 with libx264 core 164 for both encoding and reference decode.
+
+```sh
+for mode in cabac cavlc; do
+    if [ "$mode" = cabac ]; then
+        options='cabac=1:slices=2:bframes=2:8x8dct=1:ref=3'
+    else
+        options='cabac=0:slices=1:bframes=0:8x8dct=0:ref=2'
+    fi
+    name="ffmpeg-h264-c422-$mode"
+    ffmpeg -threads 1 -filter_threads 1 -f rawvideo -video_size 50x35 \
+        -pixel_format yuv422p -framerate 25 -i source.yuv -an -c:v libx264 \
+        -threads 1 -profile:v high422 -preset medium -qp 25 -pix_fmt yuv422p \
+        -x264-params "$options:keyint=4:min-keyint=4:scenecut=0:deblock=2,2" \
+        -fflags +bitexact "$name.mp4"
+    ffmpeg -threads 1 -filter_threads 1 -i "$name.mp4" -an -c:v rawvideo \
+        -threads 1 -pix_fmt yuv422p -f rawvideo "../goldens/$name.yuv"
+done
+```
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-c422-cabac.mp4` | 7371 | `c7078dd37c7c2a627ec5c8b38dcf94a24e257bb5fea47073441c49a909fba860` |
+| `ffmpeg-h264-c422-cavlc.mp4` | 7980 | `f5011295fd8116951d90ca5bba142bf0adf6a7268dac09a62a21e33c9d434022` |
+| `../goldens/ffmpeg-h264-c422-cabac.yuv` | 28000 | `5ba5279b406fdc8871e246d0e5db6fbc92c9429c14d33f0fb7a9824b8628a65b` |
+| `../goldens/ffmpeg-h264-c422-cavlc.yuv` | 28000 | `8ec0597136727fcb70bbad54625894ce559afa2948910d4836ae2790c7d71c21` |
+
 `ffmpeg-h264-c444-lowqp.mp4` is a 160x128, 12-frame clip generated for this repository and
 encoded with libx264 through PyAV 17.1 in the same profile, at a quality that keeps the
 quantizer low, with the largest chroma quantizer offset the syntax allows. That pair straddles

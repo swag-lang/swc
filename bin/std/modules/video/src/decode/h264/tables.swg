@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns normative entropy, scan, quantization, and filter tables.
 //
 #global namespace H264
@@ -587,6 +587,29 @@ const CoeffTokenBits: [272] u8 = [
 
 // Table 9-5, nC == -1: `coeff_token` lengths of the chroma DC block, indexed by `totalCoeff * 4 + trailingOnes`.
 
+// Coefficient tokens for the 2x4 chroma DC block, Table 9-5.
+const Chroma422DcCoeffTokenLen: [36] u8 = [
+    1, 0, 0, 0,
+    7, 2, 0, 0,
+    7, 7, 3, 0,
+    9, 7, 7, 5,
+    9, 9, 7, 6,
+    10, 10, 9, 7,
+    11, 11, 10, 7,
+    12, 12, 11, 10,
+    13, 12, 12, 11]
+
+const Chroma422DcCoeffTokenBits: [36] u8 = [
+    1, 0, 0, 0,
+    15, 1, 0, 0,
+    14, 13, 1, 0,
+    7, 12, 11, 1,
+    6, 5, 10, 1,
+    7, 6, 4, 9,
+    7, 6, 5, 8,
+    7, 6, 5, 4,
+    7, 5, 4, 4]
+
 const ChromaDcCoeffTokenLen: [20] u8 = [
     2, 0, 0, 0, 6, 1, 0, 0, 6, 6, 3, 0, 6, 7, 7, 6, 6, 8, 8, 7]
 
@@ -636,6 +659,25 @@ const TotalZerosBits: [256] u8 = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 // Table 9-9(a): bit length of the chroma DC `total_zeros`, indexed by `(totalCoeff - 1) * 4 + totalZeros`.
+
+// Total zero counts for the 2x4 chroma DC block, Table 9-9.
+const Chroma422DcTotalZerosLen: [56] u8 = [
+    1, 3, 3, 4, 4, 4, 5, 5,
+    3, 2, 3, 3, 3, 3, 3, 0,
+    3, 3, 2, 2, 3, 3, 0, 0,
+    3, 2, 2, 2, 3, 0, 0, 0,
+    2, 2, 2, 2, 0, 0, 0, 0,
+    2, 2, 1, 0, 0, 0, 0, 0,
+    1, 1, 0, 0, 0, 0, 0, 0]
+
+const Chroma422DcTotalZerosBits: [56] u8 = [
+    1, 2, 3, 2, 3, 1, 1, 0,
+    0, 1, 1, 4, 5, 6, 7, 0,
+    0, 1, 1, 2, 6, 7, 0, 0,
+    6, 0, 1, 2, 7, 0, 0, 0,
+    0, 1, 2, 3, 0, 0, 0, 0,
+    0, 1, 1, 0, 0, 0, 0, 0,
+    0, 1, 0, 0, 0, 0, 0, 0]
 
 const ChromaDcTotalZerosLen: [12] u8 = [
     1, 2, 3, 3,

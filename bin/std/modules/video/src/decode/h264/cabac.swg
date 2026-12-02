@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns CABAC arithmetic contexts and syntax decoding.
 //
 #global namespace H264
@@ -1031,7 +1031,7 @@ impl Slice
     // raster position the block shape's scan gives it, dequantized by the matching entry of
     // `scale`; a DC block has no `scale` and keeps its levels. Returns the coefficient count.
     //
-    // The block size and the DC distinction are compile-time parameters: the four block shapes a
+    // The block size and the DC distinction are compile-time parameters: the block shapes a
     // stream carries each get a body whose bounds, table choice and store are folded, and only
     // the values the loops read stay live across them. The shape also fixes the scan and the
     // dequantization shift, so neither is a value the level loop has to keep.
@@ -1072,8 +1072,8 @@ impl Slice
         }
 
         // Significance map: the scan positions of the coefficients, in scan order. The 8x8
-        // categories map every scan position through a table while every other category uses
-        // the position itself.
+        // categories and the 2x4 chroma DC block map scan positions to their contexts.
+        const Chroma422DcContexts = [0_u64, 0, 1, 1, 2, 2, 2]
         var indices: [64] u8
         var count      = 0_u32
         let sigStates  = .cabac.contexts.buffer + cast(u64, CabacSigBase[cat])
@@ -1082,12 +1082,13 @@ impl Slice
         var foundLast  = false
         while scan < MaxCoeffs - 1
         {
-            .binDecisionAt(sigStates + (MaxCoeffs == 64 ? cast(u64, CabacTables[CabacSigAt + scan]) : scan))
+            let context = MaxCoeffs == 8 ? Chroma422DcContexts[scan] : scan
+            .binDecisionAt(sigStates + (MaxCoeffs == 64 ? cast(u64, CabacTables[CabacSigAt + scan]) : context))
             if (binState & 1) != 0
             {
                 indices[count] = cast(u8, scan)
                 count += 1
-                .binDecisionAt(lastStates + (MaxCoeffs == 64 ? cast(u64, CabacTables[CabacLastAt + scan]) : scan))
+                .binDecisionAt(lastStates + (MaxCoeffs == 64 ? cast(u64, CabacTables[CabacLastAt + scan]) : context))
                 if (binState & 1) != 0
                 {
                     foundLast = true
@@ -1124,7 +1125,8 @@ impl Slice
             else
             {
                 magnitude = 2
-                let gt1State = absStates + cast(u64, CabacTables[CabacLevelGtAt + node])
+                let gt1Context = MaxCoeffs == 8 and node == 7 ? 8_u64 : cast(u64, CabacTables[CabacLevelGtAt + node])
+                let gt1State   = absStates + gt1Context
                 node = cast(u64, CabacTables[CabacNodeAt + 8 + node])
                 while magnitude < 15
                 {
@@ -1194,20 +1196,31 @@ impl Slice
             .parsePlaneResidualCabac(mb, plane)
         }
 
-        if planes > 1
+        if planes > 1 or mb.cbpChroma == 0
         {
             return
         }
 
-        if mb.cbpChroma != 0
+        if dec.sps.is422()
         {
-            for plane in 2_s32
-            {
-                let nzA   = .dcFlagNeighbor(mb, -1, 0, 1 + plane)
-                let nzB   = .dcFlagNeighbor(mb, 0, -1, 1 + plane)
-                let count = .residualCabac!{4, true}(mb, 3, (mb.residual!.chromaDc).buffer + cast(u64, plane) * 4, nzA, nzB, null)
-                mb.dcFlags[cast(u64, (1 + plane))] = count > 0 ? 1 : 0
-            }
+            let residual = cast(*MbResidual422, unwrap mb.extraResidual)
+            .parseChromaResidualCabac!{8}(mb, residual.dc.buffer, residual.ac.buffer)
+        }
+        else
+        {
+            let residual = unwrap mb.residual
+            .parseChromaResidualCabac!{4}(mb, residual.chromaDc.buffer, residual.chromaAc.buffer)
+        }
+    }
+
+    func(const Blocks: u32) parseChromaResidualCabac(me, mb: *Mb, dc, ac: [*] s16)
+    {
+        for plane in 2_s32
+        {
+            let nzA   = .dcFlagNeighbor(mb, -1, 0, 1 + plane)
+            let nzB   = .dcFlagNeighbor(mb, 0, -1, 1 + plane)
+            let count = .residualCabac!{Blocks, true}(mb, 3, dc + cast(u64, plane) * Blocks, nzA, nzB, null)
+            mb.dcFlags[cast(u64, (1 + plane))] = count > 0 ? 1 : 0
         }
 
         if mb.cbpChroma == 2
@@ -1216,12 +1229,12 @@ impl Slice
             {
                 let scale  = .dequantRow4(mb, cast(u32, plane) + 1)
                 let counts = plane == 0 ? (mb.nzCb).buffer : (mb.nzCr).buffer
-                for block in 4_s32
+                for block in cast(s32, Blocks)
                 {
                     // A neighbor inside the macroblock is its own count, decoded just before.
                     let nzA   = block & 1 ? cast(s32, counts[cast(u64, block) - 1]) : .chromaBlockNz(mb, cast(u32, plane), -1, block >> 1)
                     let nzB   = block >> 1 ? cast(s32, counts[cast(u64, block) - 2]) : .chromaBlockNz(mb, cast(u32, plane), block & 1, -1)
-                    let count = .residualCabac!{15, false}(mb, 4, (mb.residual!.chromaAc).buffer + cast(u64, plane) * 64 + cast(u64, block) * 16, nzA, nzB, scale)
+                    let count = .residualCabac!{15, false}(mb, 4, ac + (cast(u64, plane) * Blocks + cast(u64, block)) * 16, nzA, nzB, scale)
                     if plane == 0
                     {
                         mb.nzCb[cast(u64, block)] = cast(u8, count)

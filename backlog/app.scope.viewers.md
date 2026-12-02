@@ -109,7 +109,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   [Nokia conformance corpus](https://github.com/nokiatech/heif_conformance/tree/6ff1e33481d325296d8a787432453ef3fa91f591)
   The FileSamples mirror adds 640 x 426 WBMP, XBM, PCX, Sun Rasterfile, Netpbm and
   Radiance inputs. Native Release medians for in-memory decode are 0.020 ms WBMP,
-  2.38 ms XBM, 2.05 ms PCX, 0.022 ms Sun Raster RGB and 1.62 ms Radiance on one core.
+  0.73 ms XBM, 2.05 ms PCX, 0.022 ms Sun Raster RGB and 1.10 ms Radiance on one core.
+  A 640 x 426 Sun Raster RLE derivative decodes in 0.107 ms against 0.986 ms for
+  FFmpeg 7.1.5. SGI RLE decodes in 0.57 ms against 0.72 ms for FFmpeg RGB24
+  and 0.58 ms for planar output. XWD decodes in 0.024 ms against 0.021 ms for
+  FFmpeg and 3.60 ms for MagickWand Q16.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -384,6 +388,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
+| SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
+| FITS | `.fits` `.fts` `.fit` | Grayscale or planar RGB primary images with stored scale and offset | Image extensions and higher-dimensional data | [app.scope.viewers.009](app.scope.viewers.md) |
+| MNG | `.mng` | Single full-canvas PNG frame | Animation and composition | [app.scope.viewers.009](app.scope.viewers.md) |
+| XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

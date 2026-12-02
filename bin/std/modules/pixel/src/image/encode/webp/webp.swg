@@ -140,8 +140,15 @@ impl EncodeBitWriter
     mtd writeBits(value: u64, count: u32)
     {
         Swag.assert(count <= 51)
-        let mask = (1_u64 << count) - 1
-        .bits     |= (value & mask) << .bitCount
+        .writeField(value & ((1_u64 << count) - 1), count)
+    }
+
+    // Huffman words already fit within their declared width.
+    #[Swag.Inline]
+    mtd writeField(value: u64, count: u32)
+    {
+        Swag.assert(count <= 51 and value >> count == 0)
+        .bits     |= value << .bitCount
         .bitCount += count
 
         let completeBytes = .bitCount >> 3
@@ -682,7 +689,7 @@ impl Encoder
                                  (cast(u64, redCode & 0xFFFF) << redShift) |
                                  (cast(u64, blueCode & 0xFFFF) << blueShift) |
                                  (cast(u64, alphaCode & 0xFFFF) << alphaShift)
-                writer.writeBits(bits, alphaShift + (alphaCode >> 16))
+                writer.writeField(bits, alphaShift + (alphaCode >> 16))
             }
             else
             {
@@ -690,7 +697,7 @@ impl Encoder
                 let greenWidth = cast(u32, greenCode >> 9)
                 let colorCode  = redCodes[red] | blueCodes[blue] | alphaCodes[alpha]
                 let bits       = cast(u64, greenCode & 0x1FF) | (cast(u64, colorCode) << greenWidth)
-                writer.writeBits(bits, greenWidth + colorWidth)
+                writer.writeField(bits, greenWidth + colorWidth)
             }
 
             index += 1

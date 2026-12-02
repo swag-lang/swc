@@ -146,15 +146,42 @@ func fillLetters(output: [..] u8)
         expected.add(frame.toSlice())
     }
 
-    let packed = Zstd.compressParallel(bytes, .Balanced)
+    var packed = Zstd.compressParallel(bytes, .Balanced)
     Swag.require(Slice.equals(packed.toSlice(), expected.toSlice()))
     let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
     Swag.require(Slice.equals(decoded.toSlice(), bytes))
+
+    var output: Array!{u8}
+    output.resize(input.count + 2)
+    output[0]                = 0xA5
+    output[output.count - 1] = 0x5A
+    let written = expect Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice())
+    Swag.require(written == input.count)
+    Swag.require(Slice.equals(output.toSlice()[1 until input.count + 1], bytes))
+
+    var limited: Swag.Error
+    discard catch Zstd.decompressInto(output.toSlice()[1 until input.count], packed.toSlice()) as limited
+    Swag.require(limited.value() is Errors.UnsupportedFormatError)
+
+    packed[packed.count - 1] ^= 1
+    var corrupt: Swag.Error
+    discard catch Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice()) as corrupt
+    Swag.require(corrupt.value() is Errors.InvalidFormatError)
+    Swag.require(output[0] == 0xA5 and output[output.count - 1] == 0x5A)
+    packed[packed.count - 1] ^= 1
 
     let chunk  = bytes[until ChunkBytes]
     let single = Zstd.compress(chunk)
     let small  = Zstd.compressParallel(chunk)
     Swag.require(Slice.equals(small.toSlice(), single.toSlice()))
+
+    packed.add(Skippable)
+    packed.add(single.toSlice())
+    output.resize(input.count + ChunkBytes)
+    let complete = expect Zstd.decompressInto(output.toSlice(), packed.toSlice())
+    Swag.require(complete == output.count)
+    Swag.require(Slice.equals(output.toSlice()[until input.count], bytes))
+    Swag.require(Slice.equals(output.toSlice()[input.count to], chunk))
 
     let serial = Zstd.compress(bytes, .Balanced)
     var scratch: Swag.ScratchAllocator

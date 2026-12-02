@@ -405,3 +405,73 @@ func expectNativePicture(picture: *Hevc.Frame, reference: const [..] u8, rank: u
     expectNativePicture(last, reference.toSlice(), first + cast(u64, last.poc))
     Swag.require(count + 1 == 12)
 }
+
+// EOS before the CRA at control rank 42 drops two pending outputs and two leading RASLs.
+const EosMarker: [6] u8 = [0, 0, 1, 0x48, 1, 0x80]
+const FirstEosOffset     = 15_894_u64
+const SecondEosOffset    = 25_311_u64
+
+func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8}
+{
+    var result: Array!{u8}
+    var begin = 0_u64
+    for end in boundaries
+    {
+        result.add(bytes[begin until end])
+        result.add(EosMarker)
+        begin = end
+    }
+    result.add(bytes[begin to])
+    return result
+}
+
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    let bytes  = withEosMarkers(input.toSlice(), [FirstEosOffset])
+    var reader = expect Reader.openMemory("eos-cra.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 68 and reader.syncFrameAt(37) == 38)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+    for index in [38_u64, 37, 38, 39, 67, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+
+    var cut = expect Reader.openMemory("eos-entry.hevc", bytes.toSlice()[FirstEosOffset to])
+    Swag.require(cut.frameCount() == 30 and cut.syncFrameAt(0) == 0)
+    for index in cut.frameCount()
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), 42 + index)
+    }
+}
+
+// A second EOS closes the new sequence. The CRA after the POC wrap starts a fresh range.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    let bytes  = withEosMarkers(input.toSlice(), [FirstEosOffset, SecondEosOffset])
+    var reader = expect Reader.openMemory("eos-cra-twice.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 64 and reader.syncFrameAt(37) == 38 and reader.syncFrameAt(57) == 58)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
+        requireReferenceDigest(&picture, hashes.toSlice(), original)
+    }
+    for index in [58_u64, 57, 58, 38, 37, 38, 63, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
+        requireReferenceDigest(&picture, hashes.toSlice(), original)
+    }
+}

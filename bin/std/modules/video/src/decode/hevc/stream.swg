@@ -68,6 +68,8 @@ func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameter
 private const MaxReorderDepth       = 17_u64
 private const HevcMaxFrameThreads   = 8_u32
 private const HevcNoLane            = Swag.U32.Max
+private const HevcNoDisplayRank     = Swag.U32.Max
+private const HevcCraRestart        = 2_u8
 private const HevcBytesPerLanePixel = 6_u64
 private const HevcLaneMemoryBudget  = 640 * 1024 * 1024_u64
 
@@ -153,7 +155,7 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false) fail
+    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: const [..] u32 = []) fail
     {
         if not config.count
         {
@@ -192,6 +194,10 @@ impl HevcStream
         }
 
         try .installFrames(#move frames)
+        for sample in craRestarts
+        {
+            .syncFlags[sample] = HevcCraRestart
+        }
     }
 
     // Wavefront pictures already spend the global workers across their independently coded rows.
@@ -276,11 +282,16 @@ impl HevcStream
         order.reserve(count)
         for index in count
         {
+            if .readsAnnexB and .frames[index].presentationTime == AnnexBNoDisplayPoc
+            {
+                continue
+            }
+
             var position = order.count
             while position > 0 and .frames[cast(u64, order[position - 1])].presentationTime > .frames[index].presentationTime
             {
                 position -= 1
-                if .readsAnnexB and index - position > MaxReorderDepth
+                if .readsAnnexB and order.count - position > MaxReorderDepth
                 {
                     fail InvalidFormatError{"H.265 Annex B stream exceeds the picture reorder limit"}
                 }
@@ -299,7 +310,14 @@ impl HevcStream
         .rankOfSample.clear()
         .sampleAtRank.clear()
         .rankOfSample.resize(count)
-        .sampleAtRank.resize(count)
+        if order.count < count
+        {
+            for index in count
+            {
+                .rankOfSample[index] = HevcNoDisplayRank
+            }
+        }
+        .sampleAtRank.resize(order.count)
         for rank in order.count
         {
             .sampleAtRank[rank] = order[rank]
@@ -354,7 +372,7 @@ impl HevcStream
     mtd const syncRankAt(rank: u64)->u64
     {
         var scan = rank
-        while scan < .frames.count
+        while scan < .sampleAtRank.count
         {
             if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
             {
@@ -364,7 +382,7 @@ impl HevcStream
             scan += 1
         }
 
-        return .frames.count
+        return .sampleAtRank.count
     }
 
     // Returns the container presentation timestamp of one display-order picture.
@@ -511,6 +529,11 @@ impl HevcStream
             }
 
             let decoded = try .decodeStoredSample(source)
+            if decoded.rank == HevcNoDisplayRank
+            {
+                .release(decoded.frame)
+                continue
+            }
             if not decoded.frame.outputNeeded
             {
                 // A picture the standard says not to show still takes a place in the numbering the
@@ -659,6 +682,11 @@ impl HevcStream
         if .lastSetupLane != HevcNoLane and lane != .lastSetupLane
         {
             decoder.inheritPredictionState(&.decoders[.lastSetupLane])
+        }
+
+        if .syncFlags[sample] == HevcCraRestart
+        {
+            decoder.firstPicture = true
         }
 
         let payload = &.payloads[lane]

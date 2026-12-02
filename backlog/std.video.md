@@ -702,9 +702,11 @@ See std.pixel.image.054 for the matched-quality comparison.
 - Landed: BLA opens a new POC range and clears preceding references. The index keeps
   permitted RADL pictures and skips BLA-associated RASL. FFmpeg 9.1 comparisons
   cover all three BLA variants and their seeks on stable parameter sets.
-- Next: handle a CRA after an explicit end-of-sequence marker. Its preceding pictures
-  still awaiting output must be distinguished from pictures already displayed.
-  Extend indexing across parameter changes and AVC picture-order resets without
-  losing seek setup.
+- Evidence: a CRA after EOS starts a fresh picture order range. The decode index retains
+  pending pictures that earlier displayed pictures might reference, while display ranks
+  omit the pending output and the new CRA's RASL pictures. FFmpeg 9.1 produces the same
+  68 pictures with one boundary and 64 with two boundaries through a POC wrap.
+- Next: cover BLA after an end marker and explicit picture output suppression. Extend
+  indexing across parameter changes and AVC picture-order resets while preserving seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

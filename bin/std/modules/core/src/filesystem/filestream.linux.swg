@@ -179,6 +179,17 @@ internal impl FileStream
         return true
     }
 
+    // A discontinuous read can leave the actual native cursor where it was.
+    mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+    {
+        if position[] == offset
+        {
+            return try .readExactFromTrackedPosition(offset, buffer, position)
+        }
+
+        return try .readFileRange(offset, buffer)
+    }
+
     // Rewrites a file range without disturbing the caller's known append position.
     mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, _: u64) fail
     {

@@ -38,6 +38,12 @@ internal impl FileStream
     // Reads a range on an ordinary open handle. The caller does not use the stream's cursor.
     mtd readFileRange(offset: u64, buffer: [..] u8)->bool fail => try .readExactAt(offset, buffer)
 
+    // Preserve the sequential path for an ordinary handle without overlapped I/O.
+    mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+    {
+        return try .readExactFromTrackedPosition(offset, buffer, position)
+    }
+
     // Rewrites a file range and returns to the caller's known append position.
     mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, resume: u64) fail
     {

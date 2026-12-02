@@ -559,6 +559,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   direction. The public codec fixture saves in 0.111 instead of 10.34 ms of CPU time
   and shrinks from 31,895 to 9,978 bytes. Five retained samples, dictionaries, and
   PDFium rasters match. A 23 by 23 fixture grows by 41 bytes against Flate.
+- Stroke styles write their operands directly and keep the active page state while it
+  remains valid. Direct emission lowers thin-line save CPU from 49.24 to 34.98 ms.
+  A follow-up against that writer saves in 30.17 instead of 33.48 ms and loads in
+  19.57 instead of 24.68 ms. Effective stroke events and eight PDFium rasters match.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

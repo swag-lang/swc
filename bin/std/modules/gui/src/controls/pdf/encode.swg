@@ -383,7 +383,11 @@ private func appendStrokeStyle(result: *String, item: const *Item)
     case .Bevel: join = 2
     }
 
-    result.appendFormat("% J\n% j\n% M\n[", cap, join, pdfNumber(item.strokeStyle.miterLimit))
+    let commands: [8] u8 = ['0'_u8 + cast(u8, cap), ' '_u8, 'J'_u8, '\n'_u8,
+                             '0'_u8 + cast(u8, join), ' '_u8, 'j'_u8, '\n'_u8]
+    result[] += Swag.makeString(commands.buffer, commands.count)
+    appendPdfNumber(result, item.strokeStyle.miterLimit)
+    result[] += " M\n["
     for length, index in item.strokeStyle.dashPattern
     {
         if index
@@ -394,7 +398,9 @@ private func appendStrokeStyle(result: *String, item: const *Item)
         appendPdfNumber(result, length)
     }
 
-    result.appendFormat("] % d\n", pdfNumber(item.strokeStyle.dashPhase))
+    result[] += "] "
+    appendPdfNumber(result, item.strokeStyle.dashPhase)
+    result[] += " d\n"
 }
 
 private func encodedPoint(page: const *Page, item: const *Item, point: Vector2)->Vector2
@@ -403,7 +409,14 @@ private func encodedPoint(page: const *Page, item: const *Item, point: Vector2)-
     return Math.Vector2{transformed.x, page.height - transformed.y}
 }
 
-private func appendPath(result: *String, page: const *Page, item: const *Item)
+private func sameStrokeStyle(first, second: const *PathStrokeStyle)->bool
+{
+    return first.cap == second.cap and first.join == second.join and
+           first.miterLimit == second.miterLimit and first.dashPhase == second.dashPhase and
+           Slice.equals(first.dashPattern.toSlice(), second.dashPattern.toSlice())
+}
+
+private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
 {
     for path in item.path.toSlice()
     {
@@ -485,10 +498,22 @@ private func appendPath(result: *String, page: const *Page, item: const *Item)
 
     if item.hasStroke
     {
-        appendColor(result, item.strokeColor, true)
-        appendPdfNumber(result, item.strokeWidth)
-        result[] += " w\n"
-        appendStrokeStyle(result, item)
+        const Rgb = 0x00FF_FFFF_u32
+        if not previous or (previous.strokeColor.argb & Rgb) != (item.strokeColor.argb & Rgb)
+        {
+            appendColor(result, item.strokeColor, true)
+        }
+
+        if not previous or previous.strokeWidth != item.strokeWidth
+        {
+            appendPdfNumber(result, item.strokeWidth)
+            result[] += " w\n"
+        }
+
+        if not previous or not sameStrokeStyle(&previous.strokeStyle, &item.strokeStyle)
+        {
+            appendStrokeStyle(result, item)
+        }
     }
 
     if item.hasFill and item.hasStroke
@@ -561,7 +586,9 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
 {
     var result: #returntype
     var imageIndex = 0_u32
-    for item in page.items
+    // Text writes fill paint, and image transforms restore their graphics state.
+    var previousStroke: const *Item?
+    for item, index in page.items
     {
         switch item.kind
         {
@@ -594,7 +621,11 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
             result += item.invisibleText ? "0 Tr\nET\n" : "ET\n"
 
         case .Path:
-            appendPath(&result, page, item)
+            appendPath(&result, page, item, previousStroke)
+            if item.hasStroke
+            {
+                previousStroke = page.items.storage() + index
+            }
 
         case .Image:
             let tr = item.transform

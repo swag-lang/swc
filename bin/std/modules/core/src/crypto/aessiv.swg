@@ -5,20 +5,6 @@
 // AES-SIV synthetic IV and authentication tag size in bytes.
 public const AesSivTagSize = 16
 
-private func aesSivDouble(value: *[AesSivTagSize] u8)
-{
-    var carry = 0_u8
-    for index in AesSivTagSize
-    {
-        let byteIndex = AesSivTagSize - 1 - index
-        let next      = value[][byteIndex] >> 7
-        value[][byteIndex] = cast(u8, (value[][byteIndex] << 1) | carry)
-        carry = next
-    }
-
-    value[][AesSivTagSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
-}
-
 private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, associatedData, plaintext: const [..] u8)->[AesSivTagSize] u8 fail
 {
     var cmac = try AesCmac.create(macKey)
@@ -28,7 +14,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
     defer Crypto.secureClear(value)
     if hasAssociatedData
     {
-        aesSivDouble(&value)
+        aesDoubleBigEndianBlock(&value)
         try cmac.update(associatedData)
         var associatedTag = try cmac.finalizeKeepingKey()
         defer Crypto.secureClear(associatedTag)
@@ -67,7 +53,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
     }
 
     finalBlock[plaintext.count] = 0x80
-    aesSivDouble(&value)
+    aesDoubleBigEndianBlock(&value)
     for index in AesSivTagSize
     {
         finalBlock[index] ^= value[index]

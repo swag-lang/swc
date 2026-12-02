@@ -29,6 +29,11 @@ See std.pixel.image.054 for the matched-quality comparison.
   1.48–1.55 ms per picture and 720p 4:2:2 at 0.75–0.77 ms, against 1.20–1.28 and
   0.55–0.56 ms for libswscale. All 216 Swag pictures match the previous decoder.
   The odd full-range 4:2:0 fixture exposes a chroma placement difference.
+- Evidence: subtracting the limited-range black level in byte lanes before widening
+  preserves all 152 RGB pictures. Paired CPU time falls by 5.7–5.8% on the short
+  and long 4K clips. Confirmation also measures a 6.0% gain on odd 4:2:0 and
+  4.1% on 720p 4:2:2. The long 4K run has separate medians of 7.03 ms before,
+  7.10 ms after, and 5.06 ms for FFmpeg 9.1 on one core.
 - Next: profile packed RGB stores and file input separately. Use a fixture with isolated chroma
   transitions to compare siting conventions separately from matrix rounding.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures

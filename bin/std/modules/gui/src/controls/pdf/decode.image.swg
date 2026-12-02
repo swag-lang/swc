@@ -261,6 +261,86 @@ private func colorKey8(destination: [*] u8, source: const [*] u8, count: u64, lo
     }
 }
 
+private struct RgbColorKey8
+{
+    minimum: u32
+    maximum: u32
+}
+
+private impl RgbColorKey8
+{
+    mtd const opacity(r, g, b: u8)->u8
+    {
+        let lower   = cast(const [*] u8, &.minimum)
+        let upper   = cast(const [*] u8, &.maximum)
+        let matches = lower[3] == 0 and
+                      r >= lower[0] and
+                      r <= upper[0] and
+                      g >= lower[1] and
+                      g <= upper[1] and
+                      b >= lower[2] and
+                      b <= upper[2]
+        return matches ? 0 : 255
+    }
+}
+
+private func packedRgbColorKey8(bounds: const [..] s64)->RgbColorKey8
+{
+    var result: #returntype
+    for channel in 3
+    {
+        let low  = bounds[channel * 2]
+        let high = bounds[channel * 2 + 1]
+        if low > 255 or high < 0 or low > high
+        {
+            // Every packed source lane has a zero fourth byte. Set its lower bound above zero
+            // when no possible pixel can match the key.
+            result.minimum |= 0xFF00_0000_u32
+            break
+        }
+
+        result.minimum |= cast(u32, Math.max(low, 0)) << (channel * 8)
+        result.maximum |= cast(u32, Math.min(high, 255)) << (channel * 8)
+    }
+
+    return result
+}
+
+private func opaqueRgbKey8(samples, low, high: Math.Simd.U8x16)->Math.Simd.U32x4
+{
+    using Math.Simd
+    let outside = subSaturating(low, samples) | subSaturating(samples, high)
+    return cast #bit(U32x4, outside) != splat(0_u32)
+}
+
+private func colorKeyRgb8(destination: [*] u8, source: const [*] u8, count: u64, key: const *RgbColorKey8)
+{
+    using Math.Simd
+    const Colors = cast(U8x16, [0_u8, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    let low  = cast #bit(U8x16, splat(key.minimum))
+    let high = cast #bit(U8x16, splat(key.maximum))
+    var src  = source
+    var dst  = destination
+    var left = count
+    while left >= 6
+    {
+        let pixels = shuffle(load(src), RgbToRgba)
+        let opaque = cast #bit(U8x16, opaqueRgbKey8(pixels, low, high))
+        storeLow4(dst, shuffle(opaque, Colors))
+        src  += 12
+        dst  += 4
+        left -= 4
+    }
+
+    while left
+    {
+        dst[] = key.opacity(src[0], src[1], src[2])
+        src   += 3
+        dst   += 1
+        left  -= 1
+    }
+}
+
 private func(const SwapRedBlue: bool) composeRgba8(destination: [*] u8, colors, alpha: const [*] u8, count: u64)
 {
     const Channels = SwapRedBlue ? BgrToRgba : RgbToRgba
@@ -1038,6 +1118,13 @@ private func applyColorKeyMask(parser: *PdfParser, nodeId: u32, plane: *SamplePl
         bounds[i] = parser.integer(ranges[i])
     }
 
+    if depth == 8 and space.kind == .Rgb and space.components == 3
+    {
+        let key = packedRgbColorKey8(bounds.toSlice())
+        colorKeyRgb8(plane.alpha.storage(), bytes.buffer, plane.alpha.count, &key)
+        return
+    }
+
     for y in cast(u64, plane.height)
     {
         let rowBase = y * rowBytes
@@ -1212,10 +1299,60 @@ private func readJpegColorKey(parser: *PdfParser, keyId: u32, components: u8)->J
     return result
 }
 
+// Canonical ranges change channel bytes by XOR after the key compares the original samples.
+private func keyedRgbJpegImage(decoded: const *Image, inverted: u8, key: const *RgbColorKey8)->Image
+{
+    using Math.Simd
+    var result = #move Image.create(decoded.width, decoded.height, .RGBA8)
+    var channelMask: u32
+    for channel in 3
+    {
+        if inverted & (1_u8 << channel)
+        {
+            channelMask |= 255_u32 << (channel * 8)
+        }
+    }
+
+    let channels = splat(channelMask)
+    let alpha    = splat(0xFF00_0000_u32)
+    let low      = cast #bit(U8x16, splat(key.minimum))
+    let high     = cast #bit(U8x16, splat(key.maximum))
+    var src      = decoded.pixels.storage()
+    var dst      = cast([*] u32, result.pixels.storage())
+    var left     = cast(u64, decoded.width) * cast(u64, decoded.height)
+    while left >= 6
+    {
+        let pixels = shuffle(load(src), BgrToRgba)
+        let opaque = opaqueRgbKey8(pixels, low, high) & alpha
+        store(dst, (cast #bit(U32x4, pixels) ^ channels) | opaque)
+        src  += 12
+        dst  += 4
+        left -= 4
+    }
+
+    while left
+    {
+        let color   = cast(u32, src[2]) | (cast(u32, src[1]) << 8) | (cast(u32, src[0]) << 16)
+        let opacity = cast(u32, key.opacity(src[2], src[1], src[0])) << 24
+        dst[] = (color ^ channelMask) | opacity
+        src   += 3
+        dst   += 1
+        left  -= 1
+    }
+
+    return #move result
+}
+
 // Each entry holds the mapped color and that sample's contribution to opacity.
 // OR-ing the component entries writes a pixel whose alpha sees the original samples.
 private func keyedJpegImage(decoded: const *Image, components: u8, ranges: JpegDecodeRanges, colorKey: JpegColorKey)->Image
 {
+    if components == 3 and (ranges.canonical or ranges.identity)
+    {
+        let key = packedRgbColorKey8(colorKey.bounds)
+        return keyedRgbJpegImage(decoded, ranges.inverted, &key)
+    }
+
     var maps: [3][256] u32
     for channel in components
     {

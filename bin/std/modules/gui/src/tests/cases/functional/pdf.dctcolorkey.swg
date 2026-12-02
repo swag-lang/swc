@@ -99,3 +99,36 @@ private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string,
     let maskedImage = unwrap onlyItem(masked.pages[0], .Image).imageValue()
     Swag.require(maskedImage.pixelColor(10, 0) == Color.fromArgb(137, key.r, key.g, key.b))
 }
+
+// Packed RGB compares raw samples, including the scalar tail and impossible bounds.
+#test
+{
+    const Width  = 9
+    const Height = 3
+    var samples: [Width * Height * 3] u8
+    for i in Width * Height
+    {
+        samples[i * 3]     = cast(u8, 24 + i * 6)
+        samples[i * 3 + 1] = cast(u8, 35 + i * 8)
+        samples[i * 3 + 2] = cast(u8, 200 - i * 3)
+    }
+
+    let source  = Image.create(Width, Height, .RGB8, samples)
+    let encoded = expect source.encode(".jpg")
+    let jpeg    = encoded.toArray()
+    let decoded = expect Image.decode(".jpg", jpeg.toSlice())
+    for key, index in ["-10 118 70 300 0 255", "256 300 0 255 0 255", "0 255 185 40 0 255"]
+    {
+        let document = dctColorKeyPdf(Width, Height, "RGB", key, "/Decode [1 0 0 1 1 0]", jpeg.toSlice())
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        for y in Height
+        {
+            for x in Width
+            {
+                let sample = decoded.pixelColor(x, y)
+                let alpha  = index == 0 and sample.r <= 118 and sample.g >= 70 ? 0_u8 : 255_u8
+                Swag.require(image.pixelColor(x, y) == Color.fromArgb(alpha, 255 - sample.r, sample.g, 255 - sample.b))
+            }
+        }
+    }
+}

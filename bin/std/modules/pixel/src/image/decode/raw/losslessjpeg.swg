@@ -2,6 +2,7 @@
 //! Supported: Huffman-coded SOF3 Bayer scans with one or two samples and optional row-aligned restarts.
 //! Tiled LinearRaw RGB uses three samples and predictor seven.
 //! Sony lossless ARW tiles store the four photosites of each Bayer cell together.
+//! Canon CR2 Bayer strips pack vertical sensor slices into a two- or four-component scan.
 //! Role: Reconstructs stored integer samples from their spatial prediction differences.
 
 #global namespace Raw
@@ -942,4 +943,141 @@ internal func decodeSonyLosslessTile(destination: [*] u16, bytes: const [..] u8,
     {
         fail InvalidFormatError{"Sony lossless JPEG has surplus coded sample data"}
     }
+}
+
+internal struct CanonSliceLayout
+{
+    width, height: u32
+    fullCount, fullWidth, lastWidth: u32
+}
+
+private func openCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout)->LosslessFrame fail
+{
+    let frame = try LosslessFrame.open!{LosslessLookahead, 4}(bytes)
+    if (frame.components != 2 and frame.components != 4) or
+       (frame.bitDepth != 12 and frame.bitDepth != 14) or
+       frame.predictor != 1 or frame.pointTransform or frame.restartInterval
+    {
+        fail UnsupportedFormatError{"Canon CR2 needs two- or four-component lossless Bayer JPEG"}
+    }
+
+    let samples = cast(u64, frame.width) * frame.height * frame.components
+    let sliceWidth = cast(u64, layout.fullCount) * layout.fullWidth + layout.lastWidth
+    if not layout.width or not layout.height or not layout.lastWidth or
+       (layout.fullCount and not layout.fullWidth) or sliceWidth != layout.width or
+       layout.fullWidth % frame.components or layout.lastWidth % frame.components or
+       samples != cast(u64, layout.width) * layout.height
+    {
+        fail InvalidFormatError{"Canon CR2 slice geometry differs from the lossless JPEG"}
+    }
+    return frame
+}
+
+private impl LosslessFrame
+{
+    mtd(Components: u32) reconstructCanon(destination: [*] u16, layout: const *CanonSliceLayout) fail
+    {
+        let table0 = &.tables[.dcSelectors[0]]
+        let table1 = &.tables[.dcSelectors[1]]
+        let table2 = &.tables[.dcSelectors[2]]
+        let table3 = &.tables[.dcSelectors[3]]
+        let limit  = 1_u32 << .bitDepth
+        let middle = cast(s32, limit >> 1)
+        var first0, first1, first2, first3 = middle
+
+        var slice, column, row, origin: u32
+        var width = layout.fullCount ? layout.fullWidth : layout.lastWidth
+        for .height
+        {
+            try Jpg.checkDecodeCancellation()
+
+            var sample: u32
+            var left0, left1, left2, left3 = 0_s32
+            let scanWidth = .width * Components
+            while sample < scanWidth
+            {
+                // A scan row can cross several rows of a vertical sensor slice.
+                let count = Math.min(scanWidth - sample, width - column)
+                let target = destination + cast(u64, row) * layout.width + origin + column
+                var at: u32
+                if not sample
+                {
+                    first0 = try .entropy.reconstructSample(table0, first0, limit)
+                    first1 = try .entropy.reconstructSample(table1, first1, limit)
+                    left0 = first0
+                    left1 = first1
+                    target[0] = cast(u16, left0)
+                    target[1] = cast(u16, left1)
+                    #static if Components == 4
+                    {
+                        first2 = try .entropy.reconstructSample(table2, first2, limit)
+                        first3 = try .entropy.reconstructSample(table3, first3, limit)
+                        left2 = first2
+                        left3 = first3
+                        target[2] = cast(u16, left2)
+                        target[3] = cast(u16, left3)
+                    }
+                    at = Components
+                }
+
+                while at < count
+                {
+                    left0 = try .entropy.reconstructSample(table0, left0, limit)
+                    left1 = try .entropy.reconstructSample(table1, left1, limit)
+                    target[at] = cast(u16, left0)
+                    target[at + 1] = cast(u16, left1)
+                    #static if Components == 4
+                    {
+                        left2 = try .entropy.reconstructSample(table2, left2, limit)
+                        left3 = try .entropy.reconstructSample(table3, left3, limit)
+                        target[at + 2] = cast(u16, left2)
+                        target[at + 3] = cast(u16, left3)
+                    }
+                    at += Components
+                }
+
+                sample += count
+                column += count
+                if column == width
+                {
+                    column = 0
+                    row += 1
+                    if row == layout.height
+                    {
+                        row = 0
+                        origin += width
+                        slice += 1
+                        if slice == layout.fullCount
+                        {
+                            width = layout.lastWidth
+                        }
+                    }
+                }
+            }
+        }
+        if .entropy.count > 7 or .entropy.next != .entropy.bytes.count
+        {
+            fail InvalidFormatError{"Canon CR2 has surplus coded sample data"}
+        }
+    }
+}
+
+internal func inspectCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout)->u32 fail
+{
+    let frame = try openCanonLossless(bytes, layout)
+    return frame.bitDepth
+}
+
+internal func decodeCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout, destination: [*] u16)->u32 fail
+{
+    var frame = try openCanonLossless(bytes, layout)
+    if frame.components == 2
+    {
+        try frame.reconstructCanon!{2}(destination, layout)
+    }
+    else
+    {
+        try frame.reconstructCanon!{4}(destination, layout)
+    }
+    return frame.bitDepth
 }

@@ -50,6 +50,12 @@ internal impl BitOutput
         .put(value.bits, value.size)
     }
 
+    #[Swag.Inline]
+    mtd codeWithSuffix(value: VlcCode, suffix, width: u32)
+    {
+        .put((cast(u32, value.bits) << width) | suffix, cast(u32, value.size) + width)
+    }
+
     mtd align()
     {
         let padding = (8 - (.pending & 7)) & 7

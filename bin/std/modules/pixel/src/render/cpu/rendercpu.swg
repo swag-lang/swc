@@ -4192,21 +4192,42 @@ private impl RenderCpu
                         }
                         if lanes
                         {
-                            var fxs, fys: [4] f32
-                            for lane in 4
+                            // Keep the existing barycentric sampling order in four adjacent lanes.
+                            var texelU, texelV: Math.Simd.F32x4
+                            if Advanced and x1 < 8_388_608
                             {
-                                let center = cast(f32, first + cast(s32, lane)) + 0.5
-                                let bary0  = Math.mulAdd(-dy[0], center - origin[0].x, c0) * invArea
-                                let bary1  = Math.mulAdd(-dy[1], center - origin[1].x, c1) * invArea
-                                let bary2  = Math.mulAdd(-dy[2], center - origin[2].x, c2) * invArea
-                                let local  = p0 * bary0 + p1 * bary1 + p2 * bary2
-                                let localU = (local.x - paintRect.x) / paintWidth
-                                let localV = 1.0 - (local.y - paintRect.y) / paintHeight
-                                fxs[lane] = Math.saturate(localU) * source.width - 0.5
-                                fys[lane] = (1.0 - Math.saturate(localV)) * source.height - 0.5
+                                let centers = Math.Simd.splat(cast(f32, first)) + cast(Math.Simd.F32x4, [0.5_f32, 1.5, 2.5, 3.5])
+                                let w0 = Math.mulAdd(Math.Simd.splat(-dy[0]), centers - origin[0].x, Math.Simd.splat(c0)) * invArea
+                                let w1 = Math.mulAdd(Math.Simd.splat(-dy[1]), centers - origin[1].x, Math.Simd.splat(c1)) * invArea
+                                let w2 = Math.mulAdd(Math.Simd.splat(-dy[2]), centers - origin[2].x, Math.Simd.splat(c2)) * invArea
+                                let px = Math.mulAdd(w2, Math.Simd.splat(p2.x), Math.mulAdd(w1, Math.Simd.splat(p1.x), w0 * p0.x))
+                                let py = Math.mulAdd(w2, Math.Simd.splat(p2.y), Math.mulAdd(w1, Math.Simd.splat(p1.y), w0 * p0.y))
+                                let u  = (px - paintRect.x) / paintWidth
+                                let v  = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
+                                texelU = Math.saturate(u) * cast(f32, source.width) - 0.5
+                                texelV = (Math.Simd.splat(1.0_f32) - Math.saturate(v)) * cast(f32, source.height) - 0.5
+                            }
+                            else
+                            {
+                                var fxs, fys: [4] f32
+                                for lane in 4
+                                {
+                                    let center = cast(f32, first + cast(s32, lane)) + 0.5
+                                    let bary0  = Math.mulAdd(-dy[0], center - origin[0].x, c0) * invArea
+                                    let bary1  = Math.mulAdd(-dy[1], center - origin[1].x, c1) * invArea
+                                    let bary2  = Math.mulAdd(-dy[2], center - origin[2].x, c2) * invArea
+                                    let local  = p0 * bary0 + p1 * bary1 + p2 * bary2
+                                    let localU = (local.x - paintRect.x) / paintWidth
+                                    let localV = 1.0 - (local.y - paintRect.y) / paintHeight
+                                    fxs[lane] = Math.saturate(localU) * source.width - 0.5
+                                    fys[lane] = (1.0 - Math.saturate(localV)) * source.height - 0.5
+                                }
+
+                                texelU = Math.Simd.load(fxs.buffer)
+                                texelV = Math.Simd.load(fys.buffer)
                             }
 
-                            var ink = sampleBilinearTexels4(source, Math.Simd.load(fxs.buffer), Math.Simd.load(fys.buffer))
+                            var ink = sampleBilinearTexels4(source, texelU, texelV)
                             #static if Format == .RGBA8
                             {
                                 const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])

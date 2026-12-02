@@ -3,12 +3,6 @@
 
 using Core.Errors
 
-#[Swag.Inline]
-func readLe32(source: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, source)[0])
-
-#[Swag.Inline]
-func readLe64(source: const [*] u8)->u64 => Math.littleEndianToNative(cast(const [*] u64, source)[0])
-
 func readLittle(source: const [*] u8, count: u32)->u64
 {
     var value = 0_u64

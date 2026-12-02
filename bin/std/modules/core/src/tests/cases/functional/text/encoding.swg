@@ -233,6 +233,48 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     Swag.require(Text.decode(bytes.toSlice(), .Windows1252) == "café €")
 }
 
+// Windows-1252 encodes ASCII, Latin-1 and extension runs at either input alignment.
+#test
+{
+    const Ascii          = "\x000123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_.~"
+    const Latin          = "\u00A0\u00BF\u00C0\u00DF\u00E0\u00E9\u00FE\u00FF"
+    const Extensions     = "\u20AC\u0161\u2122\u0153\u201C\u0178\u0081\u008D\u008F\u0090\u009D"
+    const LatinBytes     = [0xA0_u8, 0xBF, 0xC0, 0xDF, 0xE0, 0xE9, 0xFE, 0xFF]
+    const ExtensionBytes = [0x80_u8, 0x9A, 0x99, 0x9C, 0x93, 0x9F, 0x81, 0x8D, 0x8F, 0x90, 0x9D]
+    let latin   = String.join(Latin, Latin, Latin, Latin)
+    var backing: [192] u8
+    let aligned = (32 - (cast(u64, &backing[0]) & 31)) & 31
+    for prefixSize in [0_u64, 15, 16, 17, 31, 32, 33, 65]
+    {
+        let prefix = Ascii[until prefixSize]
+        let text   = String.join(prefix, latin, Extensions)
+        var expected: Array!{u8}
+        expected.add(cast(const [..] u8, prefix))
+        for 4
+        {
+            expected.add(LatinBytes)
+        }
+
+        expected.add(ExtensionBytes)
+        for offset in [aligned, aligned + 1]
+        {
+            let start = backing.buffer + offset
+            Memory.copy(start, text.toSlice().buffer, text.count)
+            let encoded = expect Text.encode(Swag.makeString(start, text.count), .Windows1252, includeBom: true)
+            Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
+        }
+    }
+
+    // U+008C and the euro share a slot; the three other values share the dagger's slot.
+    for unsupported in ["\u008C", "\u0101", "\u0808", "\U00010000"]
+    {
+        let text = String.join(Ascii, latin, unsupported, Extensions)
+        var outcome: Swag.Error
+        catch encodeText(text, .Windows1252) as outcome
+        Swag.require(outcome.value() is Errors.InvalidFormatError)
+    }
+}
+
 // Encoding rejects malformed UTF-8 and runes that the selected single-byte page cannot represent.
 #test
 {
@@ -410,12 +452,15 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // unused controls.
 #test
 {
-    func checkDecode(bytes: const [..] u8, mapped: const [..] rune)
+    func checkRoundTrip(bytes: const [..] u8, mapped: const [..] rune)
     {
         let actual   = Text.decode(bytes, .Windows1252)
         let expected = Utf8.fromUnicode(mapped)
         Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
         Swag.require(actual.capacity > actual.count and actual.storage()[actual.count] == 0)
+
+        let encoded = expect Text.encode(expected, .Windows1252)
+        Swag.require(Slice.equals(encoded.toSlice(), bytes))
     }
 
     let bytes: [5] u8 = ['c', 'a', 'f', 0xE9, 0x85]
@@ -437,12 +482,12 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         mapped[index]   = Text.windows1252Rune(allBytes[index])
     }
 
-    checkDecode(allBytes, mapped)
+    checkRoundTrip(allBytes, mapped)
     for start in [0_u64, 0x7F]
     {
         for count in [15_u64, 16, 17]
         {
-            checkDecode(allBytes[start until start + count], mapped[start until start + count])
+            checkRoundTrip(allBytes[start until start + count], mapped[start until start + count])
         }
     }
 }

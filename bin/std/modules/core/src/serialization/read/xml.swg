@@ -502,6 +502,53 @@ public impl Xml
         .stream.advance(cast(u64, next - start))
     }
 
+    private mtd(NT) readFloatingSequence(values: *Array!{NT}, length: u64) fail
+    {
+        let origin = .stream.position()
+        let start  = .stream.remainingBytes().buffer
+        let end    = start + length
+        var next   = skipAsciiBlanks(start, end)
+        while next < end
+        {
+            let token  = scanDecimalFloat(next, end)
+            let suffix = token.end
+            if not suffix or (suffix < end and not isAsciiBlank(suffix[]))
+            {
+                // Preserve the scalar parser's additional spellings and its error position.
+                .stream.setPosition(origin + cast(u64, next - start))
+                values.add(try .readFloatingValue!{NT}())
+                next = start + (.stream.position() - origin)
+            }
+            else
+            {
+                #static if NT == f32
+                {
+                    let size   = cast(u32, suffix - next)
+                    let source = Swag.makeSlice(next, cast(u64, size))
+                    if Math.abs(token.value) > Swag.F32.Max
+                    {
+                        .stream.setPosition(origin + cast(u64, next - start))
+                        values.add(try .roundFloatingValue(token.value, source, size))
+                    }
+                    else
+                    {
+                        values.add(try StrConv.Atod.roundF32(token.value, source, size, {}))
+                    }
+                }
+                else
+                {
+                    values.add(token.value)
+                }
+
+                next = suffix
+            }
+
+            next = skipAsciiBlanks(next, end)
+        }
+
+        .stream.setPosition(origin + length)
+    }
+
     private mtd(NT) readNativeSequence(data: *u8, count: *u64) fail
     {
         let start  = .stream.position()
@@ -526,14 +573,21 @@ public impl Xml
         var values: Array!{NT}
         values.allocator = destination.allocator
         values.reserve(Math.min(destination.count, offset / 2 + 1))
-        #static if Reflection.isInteger(NT)
+        #static if Reflection.isFloat(NT)
         {
-            .readDecimalSequence(&values, offset)
+            try .readFloatingSequence(&values, offset)
         }
-
-        while .toNextSequenceElement(count)
+        else
         {
-            values.add(try .readNative!{NT}())
+            #static if Reflection.isInteger(NT)
+            {
+                .readDecimalSequence(&values, offset)
+            }
+
+            while .toNextSequenceElement(count)
+            {
+                values.add(try .readNative!{NT}())
+            }
         }
 
         count[] = values.count
@@ -603,12 +657,18 @@ public impl Xml
     #[Swag.NoDoc]
     mtd roundFloatingValue(value: f64, source: const [..] u8, length: u32)->f32 fail
     {
-        return try StrConv.Atod.roundF32(value, source, length, {})
+        var overflow: bool
+        let rounded = try StrConv.Atod.roundF32WithOverflow(value, source, length, &overflow)
+        if overflow
+        {
+            fail .getError("XML number is outside the range of its type")
+        }
+
+        return rounded
     }
 
     private mtd(NT) readFloatingValue()->NT fail
     {
-        const Maximum = NT == f32 ? cast(f64, Swag.F32.Max) : Swag.F64.Max
         .zapBlanks()
         let bytes  = .stream.remainingBytes()
         var length = 0_u64
@@ -624,21 +684,23 @@ public impl Xml
         }
 
         let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, length))
-        if parsed.ovf or (Math.isFinite(parsed.value) and Math.abs(parsed.value) > Maximum)
+        if parsed.ovf
         {
             fail .getError("XML number is outside the range of its type")
         }
 
-        .stream.advance(parsed.eat)
-
+        var value: NT
         #static if NT == f32
         {
-            return try .roundFloatingValue(parsed.value, bytes, parsed.eat)
+            value = try .roundFloatingValue(parsed.value, bytes, parsed.eat)
         }
         else
         {
-            return parsed.value
+            value = parsed.value
         }
+
+        .stream.advance(parsed.eat)
+        return value
     }
 
     // Reads a native value at the current XML position.

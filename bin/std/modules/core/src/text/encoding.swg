@@ -226,20 +226,97 @@ private const Windows1252Supplement: [32] rune = [
     0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
     0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178]
 
-// Returns whether code page 1252 represents `value` and, when it does, the encoded byte.
-private func windows1252Byte(value: rune)->{found: bool, byte: u8}
+#[Swag.Inline]
+private func windows1252Slot(value: u32)->u32 => (value ^ (value >> 8)) & 0xFF
+
+private const Windows1252Reverse = #run
 {
-    if value <= 0x7F or 0xA0 <= value and value <= 0xFF
+    var table: [256] u8
+    for codepoint, index in Windows1252Supplement
     {
-        return {found: true, byte: cast(u8, value)}
+        let slot = windows1252Slot(cast(u32, codepoint))
+        Swag.require(not table[slot])
+        table[slot] = cast(u8, 0x80 + index)
     }
 
-    for codepoint, index in Windows1252Supplement where codepoint == value
+    return table
+}
+
+// Transcodes validated UTF-8 directly to the single-byte result.
+private func encodeWindows1252(source: const [..] u8)->Array!{u8} fail
+{
+    var result: #returntype
+    result.reserve(source.count)
+    let start  = result.storage()
+    var target = start
+    var input  = source.buffer
+    var left   = source.count
+
+    const VectorSize = #sizeof(Math.Simd.U8x16)
+    while left
     {
-        return {found: true, byte: cast(u8, 0x80 + index)}
+        if left >= VectorSize
+        {
+            let block = Math.Simd.load(input)
+            let mask  = Math.Simd.bitmask(block)
+            if not (mask & 1)
+            {
+                // The allocation has room for the whole block. The next output overwrites
+                // any bytes after its ASCII prefix.
+                Math.Simd.store(target, block)
+                let ascii = mask ? cast(u64, Swag.trailingZeros(mask)) : VectorSize
+                input, target += ascii
+                left -= ascii
+                continue
+            }
+
+            #static if not BIG_ENDIAN
+            {
+                if mask == 0xFFFF
+                {
+                    let pairs = cast #bit(Math.Simd.U16x8, block)
+                    if Math.Simd.allTrue((pairs & Math.Simd.splat(0xFE_u16)) == Math.Simd.splat(0xC2_u16))
+                    {
+                        // The preceding validation guarantees continuation bytes in the odd lanes.
+                        let values = ((pairs & Math.Simd.splat(1_u16)) << 6) |
+                                     ((pairs >> 8) & Math.Simd.splat(0x3F_u16)) | Math.Simd.splat(0x80_u16)
+                        if Math.Simd.allTrue(values >= Math.Simd.splat(0xA0_u16))
+                        {
+                            let signed = cast #bit(Math.Simd.S16x8, values)
+                            Math.Simd.storeLow8(target, Math.Simd.packUnsigned(signed, signed))
+                            input  += VectorSize
+                            left   -= VectorSize
+                            target += 8
+                            continue
+                        }
+                    }
+                }
+            }
+        }
+
+        let {c, eat} = Utf8.decodeValidRune(input)
+        if c <= 0x7F or 0xA0 <= c and c <= 0xFF
+        {
+            target[] = cast(u8, c)
+        }
+        else
+        {
+            let byte = Windows1252Reverse[windows1252Slot(c)]
+            if not byte or cast(u32, Windows1252Supplement[byte - 0x80]) != c
+            {
+                fail InvalidFormatError{"text contains a rune that Windows-1252 cannot encode"}
+            }
+
+            target[] = byte
+        }
+
+        target += 1
+        input  += eat
+        left   -= eat
     }
 
-    return {found: false, byte: 0}
+    result.count = cast(u64, target - start)
+    return result
 }
 
 private func append16(output: *Array!{u8}, value: u16, littleEndian: bool)
@@ -499,16 +576,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         result.add(source)
 
     case .Windows1252:
-        for value in Unicode.fromUtf8(source)
-        {
-            let encoded = windows1252Byte(value)
-            if not encoded.found
-            {
-                fail InvalidFormatError{"text contains a rune that Windows-1252 cannot encode"}
-            }
-
-            result.add(encoded.byte)
-        }
+        return try encodeWindows1252(source)
 
     case .Utf16Le, .Utf16Be:
         let littleEndian = encoding == .Utf16Le

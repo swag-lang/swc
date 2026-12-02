@@ -5,29 +5,54 @@
 
 using Swag, Core, Core.Errors
 
-// Controls the maximum decomposition depth and the square tile size for JP2 output.
+public enum Compression
+{
+    Lossless
+    Lossy
+}
+
+// Controls the transform, quantization and tiling of JP2 output.
 public struct EncodeOptions
 {
     public
     {
         maximumLevels = 4_u32
         tileSide      = 512_u32
+        compression   = Compression.Lossless
+        // Lossy quality ranges from one to one hundred. The encoder sets quantization steps.
+        quality       = 85_u8
     }
 }
 
 internal struct Encoder {}
+internal struct CodestreamEncoder {}
 
 private const EncoderSignature: [12] u8 = [0, 0, 0, 12, 'j', 'P', ' ', ' ', 13, 10, 0x87, 10]
 private const BlockSide = 64_u32
 private const GuardBits = 3_u32
+// Euclidean norms of the separable 9/7 synthesis impulse responses. Each level
+// expands the previous one with the low-pass synthesis filter from Annex F.
+private const LowLowNorm: [11] f32 = [1.0, 1.9659073, 4.1224100, 8.4167442, 16.935572, 33.924927,
+                                       67.877165, 135.76805, 271.54296, 543.08936, 1086.1804]
+private const AxisNorm: [11] f32 = [1.0, 1.0112865, 1.9968125, 4.1833673, 8.5341155, 17.166726,
+                                     34.385202, 68.796663, 137.60651, 275.21962, 550.44255]
+private const DiagonalNorm: [11] f32 = [1.0, 0.5202180, 0.9672158, 2.0792556, 4.3004823, 8.6867239,
+                                         17.418849, 34.860786, 69.733172, 139.47215, 278.94721]
 private const EncodeOrientations: [4] Jp2Tier1.Orientation = [.LL, .HL, .LH, .HH]
+
+private struct QuantizationSpec
+{
+    encoded: u16
+    inverseStep: f32
+}
 
 private struct WritePlan
 {
     width, height: u32
     channels, precision, levels, tileSide: u32
     tilesX, tilesY: u32
-    swapped: bool
+    swapped, lossy: bool
+    quantization: [31] QuantizationSpec
 }
 
 private func integerPrecision(format: PixelFormat)->u32 fail
@@ -38,6 +63,17 @@ private func integerPrecision(format: PixelFormat)->u32 fail
     case .Gray16, .GrayAlpha16, .RGB16, .RGBA16: return 16
     default: fail UnsupportedFormatError{"JPEG 2000 encoder needs packed 8-bit or 16-bit integers"}
     }
+}
+
+private func quantizationSpec(precision, gain: u32, step: f32)->QuantizationSpec
+{
+    // T.800 Annex E represents each step with an eleven-bit fractional mantissa.
+    let bits = cast #bit(u32, step)
+    let power = cast(s32, (bits >> 23) & 255) - 127
+    let exponent = cast(u32, cast(s32, precision + gain) - power)
+    let fraction = (bits >> 12) & 2047
+    let actual = cast #bit(f32, bits & 0xFFFF_F000)
+    return {cast(u16, (exponent << 11) | fraction), 1.0 / actual}
 }
 
 private func makeWritePlan(image: const *Image, options: EncodeOptions)->WritePlan fail
@@ -61,7 +97,32 @@ private func makeWritePlan(image: const *Image, options: EncodeOptions)->WritePl
     let shortest = Math.min(Math.min(width, height), tile)
     let levels = Math.min(options.maximumLevels, 31 - Math.leadingZeros(shortest))
     let swapped = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
-    return {width, height, image.pixelFormat.bitsPerPixel() / p, p, levels, tile, tilesX, tilesY, swapped}
+    let channels = image.pixelFormat.bitsPerPixel() / p
+    let lossy = options.compression == .Lossy
+    var result = WritePlan{width, height, channels, p, levels, tile, tilesX, tilesY, swapped, lossy}
+    if lossy
+    {
+        if channels != 1 and channels != 3
+        {
+            fail UnsupportedFormatError{"lossy JPEG 2000 encoding needs grayscale or RGB without alpha"}
+        }
+        if not options.quality or options.quality > 100
+        {
+            fail BadParameterError{"lossy JPEG 2000 quality must be between 1 and 100"}
+        }
+        let scale = cast(f32, 1_u32 << (p - 8))
+        let step = scale * 0.25 * Math.pow(2.0_f32, cast(f32, 100 - options.quality) / 12.0)
+        result.quantization[0] = quantizationSpec(p, 0, step / LowLowNorm[levels])
+        for resolution in levels
+        {
+            let index = 1 + resolution * 3
+            let depth = levels - resolution
+            result.quantization[index]     = quantizationSpec(p, 1, step / AxisNorm[depth])
+            result.quantization[index + 1] = result.quantization[index]
+            result.quantization[index + 2] = quantizationSpec(p, 2, step / DiagonalNorm[depth])
+        }
+    }
+    return result
 }
 
 #[Swag.Inline]
@@ -136,8 +197,19 @@ private func writeCodestreamHeader(output: *ConcatBuffer, plan: const *WritePlan
 
     word(output, 0xFF52)
     word(output, 12)
-    output.addBytes([0_u8, 0, 0, 1, cast(u8, plan.channels >= 3), cast(u8, plan.levels), 4, 4, 0, 1])
+    output.addBytes([0_u8, 0, 0, 1, cast(u8, plan.channels >= 3), cast(u8, plan.levels), 4, 4, 0, cast(u8, not plan.lossy)])
     word(output, 0xFF5C)
+    if plan.lossy
+    {
+        let bands = 1 + 3 * plan.levels
+        word(output, cast(u16, 3 + 2 * bands))
+        output.addNative(cast(u8, (GuardBits << 5) | 2))
+        for band in bands
+        {
+            word(output, plan.quantization[band].encoded)
+        }
+        return
+    }
     word(output, cast(u16, 4 + 3 * plan.levels))
     output.addNative(cast(u8, GuardBits << 5))
     output.addNative(cast(u8, plan.precision << 3))
@@ -149,7 +221,7 @@ private func writeCodestreamHeader(output: *ConcatBuffer, plan: const *WritePlan
     }
 }
 
-private func(T) loadTile(image: const *Image, plan: const *WritePlan, left, top, width, height: u32)->[4] Array!{s32}
+private func(T, Lossy: bool) loadTile(image: const *Image, plan: const *WritePlan, left, top, width, height: u32)->[4] Array!{s32}
 {
     let count = cast(u64, width) * height
     let channels = plan.channels
@@ -178,20 +250,39 @@ private func(T) loadTile(image: const *Image, plan: const *WritePlan, left, top,
                 let b = cast(s32, row[at + 2]) - middle
                 let red = plan.swapped ? b : a
                 let blue = plan.swapped ? a : b
-                result[0][destinationIndex] = (red + 2 * g + blue) >> 2
-                result[1][destinationIndex] = blue - g
-                result[2][destinationIndex] = red - g
-                if channels == 4
+                #static if Lossy
                 {
-                    result[3][destinationIndex] = cast(s32, row[at + 3]) - middle
+                    let y  = 0.299_f32 * cast(f32, red) + 0.587_f32 * cast(f32, g) + 0.114_f32 * cast(f32, blue)
+                    let cb = (cast(f32, blue) - y) * (1.0_f32 / 1.772)
+                    let cr = (cast(f32, red) - y) * (1.0_f32 / 1.402)
+                    result[0][destinationIndex] = cast #bit(s32, y)
+                    result[1][destinationIndex] = cast #bit(s32, cb)
+                    result[2][destinationIndex] = cast #bit(s32, cr)
+                }
+                else
+                {
+                    result[0][destinationIndex] = (red + 2 * g + blue) >> 2
+                    result[1][destinationIndex] = blue - g
+                    result[2][destinationIndex] = red - g
+                    if channels == 4
+                    {
+                        result[3][destinationIndex] = cast(s32, row[at + 3]) - middle
+                    }
                 }
             }
             else
             {
-                result[0][destinationIndex] = cast(s32, row[at]) - middle
-                if channels == 2
+                #static if Lossy
                 {
-                    result[1][destinationIndex] = cast(s32, row[at + 1]) - middle
+                    result[0][destinationIndex] = cast #bit(s32, cast(f32, cast(s32, row[at]) - middle))
+                }
+                else
+                {
+                    result[0][destinationIndex] = cast(s32, row[at]) - middle
+                    if channels == 2
+                    {
+                        result[1][destinationIndex] = cast(s32, row[at + 1]) - middle
+                    }
                 }
             }
         }
@@ -303,7 +394,35 @@ private func writePacket(output: *ConcatBuffer, bands: const [..] EncodedBand) f
     }
 }
 
-private func encodeComponentPacket(output: *ConcatBuffer, plan: const *WritePlan, plane: const [..] s32,
+private func transformTileComponent(plane: [..] s32, width, height: u32, plan: const *WritePlan)
+{
+    if plan.lossy
+    {
+        // Both sample representations occupy four bytes and share the tile allocation.
+        let samples = Swag.makeSlice(cast([*] f32, plane.buffer), plane.count)
+        forward97(samples, width, height, plan.levels)
+    }
+    else
+    {
+        forward53(plane, width, height, plan.levels)
+    }
+}
+
+private func quantizeBand(plane: [..] s32, stride, x, y, width, height: u32, quant: QuantizationSpec)
+{
+    for row in height
+    {
+        let samples = plane.buffer + cast(u64, y + row) * stride + x
+        for column in width
+        {
+            let coefficient = cast #bit(f32, samples[column])
+            // Truncation toward zero gives the dead zone on either side of zero.
+            samples[column] = cast(s32, coefficient * quant.inverseStep)
+        }
+    }
+}
+
+private func encodeComponentPacket(output: *ConcatBuffer, plan: const *WritePlan, plane: [..] s32,
                                    width, height, resolution: u32) fail
 {
     let shift = plan.levels - resolution
@@ -324,7 +443,14 @@ private func encodeComponentPacket(output: *ConcatBuffer, plan: const *WritePlan
         let bandWidth  = resolution ? (highX ? w / 2 : lowWidth) : w
         let bandHeight = resolution ? (highY ? h / 2 : lowHeight) : h
         let gain = cast(u32, highX) + cast(u32, highY)
-        bands[b] = encodeBand(plane, width, left, top, bandWidth, bandHeight, orientation, plan.precision + gain + GuardBits - 1)
+        var exponent = plan.precision + gain
+        if plan.lossy
+        {
+            let spec = plan.quantization[resolution ? 1 + 3 * (resolution - 1) + b : 0_u32]
+            exponent = spec.encoded >> 11
+            quantizeBand(plane, width, left, top, bandWidth, bandHeight, spec)
+        }
+        bands[b] = encodeBand(plane, width, left, top, bandWidth, bandHeight, orientation, exponent + GuardBits - 1)
     }
     try writePacket(output, bands[until count])
 }
@@ -356,7 +482,7 @@ private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes
     {
         for c in plan.channels
         {
-            forward53(planes[][c].toSlice(), width, height, plan.levels)
+            transformTileComponent(planes[][c].toSlice(), width, height, plan)
         }
         for r in plan.levels + 1
         {
@@ -385,7 +511,7 @@ private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes
                 while c < format.channels
                 {
                     let plane = input.planes[c].toSlice()
-                    forward53(plane, input.width, input.height, format.levels)
+                    transformTileComponent(plane, input.width, input.height, format)
                     for r in format.levels + 1
                     {
                         try encodeComponentPacket(&input.packets[r * format.channels + c], format,
@@ -412,11 +538,13 @@ private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const 
     var planes: [4] Array!{s32}
     if plan.precision == 8
     {
-        planes = loadTile!{u8}(image, plan, left, top, width, height)
+        planes = plan.lossy ? loadTile!{u8, true}(image, plan, left, top, width, height) :
+                            loadTile!{u8, false}(image, plan, left, top, width, height)
     }
     else
     {
-        planes = loadTile!{u16}(image, plan, left, top, width, height)
+        planes = plan.lossy ? loadTile!{u16, true}(image, plan, left, top, width, height) :
+                            loadTile!{u16, false}(image, plan, left, top, width, height)
     }
     let start = output.count()
     word(output, 0xFF90)
@@ -506,26 +634,48 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
     }
 }
 
+private func writeJpeg2000(buf: *ConcatBuffer, img: const *Image, options: any?, container: bool) fail
+{
+    var settings: EncodeOptions
+    if options
+    {
+        if Swag.kindOf(options) != EncodeOptions
+        {
+            fail BadParameterError{"JPEG 2000 encoder options must be Jp2.EncodeOptions"}
+        }
+        settings = cast(const *EncodeOptions, options.buffer)[]
+    }
+
+    let plan = try makeWritePlan(img, settings)
+    if container
+    {
+        writeJp2Header(buf, &plan)
+    }
+    else if plan.channels != 1 and plan.channels != 3
+    {
+        fail UnsupportedFormatError{"raw JPEG 2000 codestreams need grayscale or RGB without alpha"}
+    }
+    writeCodestreamHeader(buf, &plan)
+    try encodeTiles(buf, img, &plan)
+    word(buf, 0xFFD9)
+}
+
 internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"JPEG 2000", ".jp2"}
 
     mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
     {
-        var settings: EncodeOptions
-        if options
-        {
-            if Swag.kindOf(options) != EncodeOptions
-            {
-                fail BadParameterError{"JPEG 2000 encoder options must be Jp2.EncodeOptions"}
-            }
-            settings = cast(const *EncodeOptions, options.buffer)[]
-        }
+        try writeJpeg2000(buf, &img, options, true)
+    }
+}
 
-        let plan = try makeWritePlan(&img, settings)
-        writeJp2Header(buf, &plan)
-        writeCodestreamHeader(buf, &plan)
-        try encodeTiles(buf, &img, &plan)
-        word(buf, 0xFFD9)
+internal impl IImageEncoder for CodestreamEncoder
+{
+    mtd impl format()->ImageFormat => {"JPEG 2000 codestream", ".j2k;.j2c;.jpc"}
+
+    mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
+    {
+        try writeJpeg2000(buf, &img, options, false)
     }
 }

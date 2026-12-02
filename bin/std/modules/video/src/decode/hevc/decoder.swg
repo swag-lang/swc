@@ -103,7 +103,7 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
-    allowMonochrome:      bool  // A monochrome picture is accepted only as a still-image mask.
+    allowMonochrome:      bool  // A monochrome picture is accepted only as an independently coded still.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  [*] Decoder?

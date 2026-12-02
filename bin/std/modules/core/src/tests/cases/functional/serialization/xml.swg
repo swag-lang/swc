@@ -401,6 +401,42 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     Swag.require(decoded.tail == 71)
 }
 
+// Float sequences can resume canonical decimals after historically accepted spellings.
+#test
+{
+    struct MixedFloats
+    {
+        singles: Array!{f32}
+        doubles: Array!{f64}
+        tail:    u32
+    }
+
+    const Singles = " \t1.5\t-0\n2.25\r+3.5\r\n4.25e+1\tNaN\r.5\t1.0000000596046447 1.0000000596046448 "
+    const Doubles = "\n0.125\t-0.0\r1.25e2\r\n+2.5 0.75\t+Inf\r0003.125\t-8.75E-1 19.25 "
+    let input   = Format.toString("<root><singles>%</singles><doubles>%</doubles><tail>71</tail></root>", Singles, Doubles)
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{MixedFloats}(input.toSlice())
+    defer Memory.delete(decoded)
+
+    let singles = decoded.singles.toSlice()
+    Swag.require(singles.count == 9)
+    Swag.require(Slice.equals(singles[until 5], [1.5_f32, 0, 2.25, 3.5, 42.5]))
+    Swag.require(cast #bit(u32, singles[1]) == 0x8000_0000_u32)
+    let singleNaN = cast #bit(u32, singles[5])
+    Swag.require((singleNaN & 0x7FFF_FFFF_u32) > 0x7F80_0000_u32)
+    Swag.require(singles[6] == 0.5)
+    Swag.require(cast #bit(u32, singles[7]) == 0x3F80_0000_u32)
+    Swag.require(cast #bit(u32, singles[8]) == 0x3F80_0001_u32)
+
+    let doubles = decoded.doubles.toSlice()
+    Swag.require(doubles.count == 9)
+    Swag.require(Slice.equals(doubles[until 5], [0.125_f64, 0, 125, 2.5, 0.75]))
+    Swag.require(cast #bit(u64, doubles[1]) == 0x8000_0000_0000_0000_u64)
+    Swag.require(cast #bit(u64, doubles[5]) == 0x7FF0_0000_0000_0000_u64)
+    Swag.require(Slice.equals(doubles[6 to], [3.125_f64, -0.875, 19.25]))
+    Swag.require(decoded.tail == 71)
+}
+
 // Unsupported dynamic sequences fail explicitly instead of returning incomplete XML.
 #test
 {

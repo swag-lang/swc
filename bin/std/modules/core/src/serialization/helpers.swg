@@ -211,16 +211,23 @@ private func(T) writeDecimalValue(end: [*] u8, value: T)->[*] u8
     }
 }
 
-// Appends a sequence of decimal integers with one delimiter between values.
-internal func(T) appendDecimalSequence(output: *ConcatBuffer, data: const [*] T, count: u64, delimiter: u8)
+// Appends decimal integers separated by a byte or a bounded byte sequence.
+internal func(T, Delimiter) appendDecimalSequence(output: *ConcatBuffer, data: const [*] T, count: u64, delimiter: Delimiter)
 {
     var block:  [1024] u8
     var digits: [20] u8
-    let end    = cast([*] u8, &digits[0]) + digits.count
-    var length = 0_u64
+    let end           = cast([*] u8, &digits[0]) + digits.count
+    var length        = 0_u64
+    var delimiterSize = 1_u64
+    #static if Delimiter != u8
+    {
+        delimiterSize = delimiter.count
+        Swag.assert(delimiterSize <= block.count - digits.count)
+    }
+
     for index in count
     {
-        if block.count - length < digits.count + 1
+        if block.count - length < digits.count + delimiterSize
         {
             output.addBytes(block[until length], contiguous: false)
             length = 0
@@ -228,8 +235,16 @@ internal func(T) appendDecimalSequence(output: *ConcatBuffer, data: const [*] T,
 
         if index
         {
-            block[length] = delimiter
-            length        += 1
+            #static if Delimiter == u8
+            {
+                block[length] = delimiter
+            }
+            else
+            {
+                Memory.copy(&block[length], delimiter.buffer, delimiterSize)
+            }
+
+            length += delimiterSize
         }
 
         let start = writeDecimalValue(end, data[index])
@@ -247,6 +262,35 @@ internal func(T) appendDecimalSequence(output: *ConcatBuffer, data: const [*] T,
 #[Swag.Inline]
 internal func isAsciiBlank(value: u8)->bool => value == ' ' or value == '\t' or value == '\n' or value == '\r'
 
+private func skipLongAsciiBlanks(start, end: const [*] u8)->const [*] u8
+{
+    const VectorSize = #sizeof(Math.Simd.U8x16)
+    let spaces   = Math.Simd.splat(' '_u8)
+    let tabs     = Math.Simd.splat('\t'_u8)
+    let newlines = Math.Simd.splat('\n'_u8)
+    let returns  = Math.Simd.splat('\r'_u8)
+    var blankCursor: const [*] u8 = start
+    while end - blankCursor >= VectorSize
+    {
+        let blankVector = Math.Simd.load(blankCursor)
+        let mask        = Math.Simd.bitmask((blankVector == spaces) | (blankVector == tabs) |
+                                            (blankVector == newlines) | (blankVector == returns))
+        if mask != 0xFFFF
+        {
+            return blankCursor + Swag.trailingZeros(~mask)
+        }
+
+        blankCursor += VectorSize
+    }
+
+    while blankCursor < end and isAsciiBlank(blankCursor[])
+    {
+        blankCursor += 1
+    }
+
+    return blankCursor
+}
+
 #[Swag.Inline]
 internal func skipAsciiBlanks(start, end: const [*] u8)->const [*] u8
 {
@@ -260,9 +304,127 @@ internal func skipAsciiBlanks(start, end: const [*] u8)->const [*] u8
         }
 
         blankEnd += 1
+        if blankEnd - start == 8 and end - blankEnd >= 16
+        {
+            let longBlankStart = assume cast(const [*] u8, blankEnd)
+            return skipLongAsciiBlanks(longBlankStart, end)
+        }
     }
 
     return assume cast(const [*] u8, blankEnd)
+}
+
+internal struct DecimalFloatSpan
+{
+    end:   const [*] u8?
+    value: f64
+}
+
+// Parses a bounded, canonical decimal with up to 19 significand digits and three exponent digits.
+internal func scanDecimalFloat(start, end: const [*] u8)->DecimalFloatSpan
+{
+    const MaxDigits = 19
+    const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+                                   1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+    var cursor   = start
+    let negative = cursor < end and cursor[] == '-'
+    if negative
+    {
+        cursor += 1
+    }
+
+    if cursor == end or not Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    let integerStart = cursor
+    var mantissa     = cast(u64, cursor[] - '0'_u8)
+    cursor += 1
+    if not mantissa and cursor < end and Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    while cursor < end and Latin1.isDigit(cursor[])
+    {
+        if cursor - integerStart == MaxDigits
+        {
+            return {}
+        }
+
+        mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+        cursor   += 1
+    }
+
+    var fraction = 0_u64
+    if cursor < end and cursor[] == '.'
+    {
+        cursor += 1
+        let fractionStart = cursor
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - integerStart == MaxDigits + 1
+            {
+                return {}
+            }
+
+            mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+            cursor   += 1
+        }
+
+        fraction = cast(u64, cursor - fractionStart)
+        if not fraction
+        {
+            return {}
+        }
+    }
+
+    var exponent    = -cast(s64, fraction)
+    let hasExponent = cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    if hasExponent
+    {
+        cursor += 1
+        let negativeExponent = cursor < end and cursor[] == '-'
+        if negativeExponent or (cursor < end and cursor[] == '+')
+        {
+            cursor += 1
+        }
+
+        let exponentStart = cursor
+        var power         = 0_s64
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - exponentStart == 3
+            {
+                return {}
+            }
+
+            power  = power * 10 + cast(s64, cursor[] - '0'_u8)
+            cursor += 1
+        }
+
+        if cursor == exponentStart
+        {
+            return {}
+        }
+
+        exponent += negativeExponent ? -power : power
+    }
+    else if cursor - integerStart <= (fraction ? 16 : 15)
+    {
+        let value = fraction ? cast(f64, mantissa) / PowersOfTen[fraction] : cast(f64, mantissa)
+        return {end: cursor, value: negative ? -value : value}
+    }
+
+    let exact = StrConv.Atod.exact(negative, mantissa, exponent)
+    if exact.ok
+    {
+        return {end: cursor, value: exact.f}
+    }
+
+    let scaled = StrConv.Atod.eiselLemire64(negative, mantissa, exponent)
+    return scaled.ok ? {end: cursor, value: scaled.f} : {}
 }
 
 internal struct DecimalIntegerSpan

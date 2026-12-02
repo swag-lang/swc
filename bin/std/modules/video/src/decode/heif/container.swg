@@ -23,6 +23,7 @@ const PropertyIdsId = boxType("ipco")
 const AssociationsId = boxType("ipma")
 const ExtentsId     = boxType("ispe")
 const ConfigId      = boxType("hvcC")
+const JpegConfigId  = boxType("jpgC")
 const ApertureId    = boxType("clap")
 const RotationId    = boxType("irot")
 const MirrorId      = boxType("imir")
@@ -464,8 +465,8 @@ impl Container
         }
     }
 
-    // Borrow one extent directly or concatenate the extents of a fragmented item.
-    mtd const itemBytes(item: const *Item, storage: *Array!{u8})->const [..] u8 fail
+    // Borrow one extent directly or assemble an optional prefix and the image item extents.
+    mtd const itemBytes(item: const *Item, storage: *Array!{u8}, prefix: const [..] u8 = "")->const [..] u8 fail
     {
         if not item.extents.count
         {
@@ -484,6 +485,10 @@ impl Container
         }
 
         storage.clear()
+        if prefix.count
+        {
+            storage.add(prefix)
+        }
         for extent in item.extents
         {
             if extent.offset > data.count
@@ -498,7 +503,7 @@ impl Container
             }
 
             let bytes = data[extent.offset until extent.offset + size]
-            if item.extents.count == 1
+            if item.extents.count == 1 and not prefix.count
             {
                 return bytes
             }

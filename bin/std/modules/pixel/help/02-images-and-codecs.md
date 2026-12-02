@@ -18,6 +18,9 @@ The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.j
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
+[[Pixel.Jpg.EncodeOptions]] writes 8-bit grayscale and RGB JPEG. Set
+`progressive` to write the DC scan first and one AC scan per component.
+RGB encoding supports 4:4:4, 4:2:2, and 4:2:0 sampling.
 Wireless Bitmap files (`.wbmp` and `.wbm`) decode type 0 monochrome pixels into Gray8.
 X Bitmap (`.xbm`) accepts LSB-first byte arrays and older 16-bit word arrays.
 Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples,
@@ -73,7 +76,8 @@ Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
 Color Erase, Erase, Merge, and Split.
 Older projects also support the legacy HSV and HSL component modes.
 Dissolve uses a deterministic pattern at the layer's canvas position.
-Floating selections attached to a raster layer render before that layer is composited.
+Floating selections render on their associated raster layer or mask before
+compositing. Both layer and group masks can receive a floating selection.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
@@ -88,9 +92,11 @@ orders and changes of packet progression, multiple quality layers, multiple
 tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
-[[Pixel.Jp2.EncodeOptions]] writes lossless `.jp2` from 8- or 16-bit grayscale
-and RGB, with optional straight alpha. It uses the reversible 5/3 transform
-and exposes the tile size and maximum decomposition levels.
+[[Pixel.Jp2.EncodeOptions]] writes 8- or 16-bit grayscale and RGB as `.jp2`,
+`.j2k`, `.j2c`, or `.jpc`. The default lossless compression uses the reversible
+5/3 transform and can include straight alpha in `.jp2`. Lossy grayscale and RGB
+use the 9/7 transform with a quality setting from 1 to 100. Both modes expose
+square tile size and maximum decomposition levels.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -117,6 +123,7 @@ when its embedded previews are unavailable.
 single packed strip with complete 32-sample groups.
 It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files.
 The same API reads uncompressed 14-bit Sony Bayer strips directly.
+Sony DSLR-A330 ARW supplies the original 12-bit samples from its column-predicted sensor strip.
 Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
 Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.
@@ -291,3 +298,13 @@ try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80, chroma: .Yuv420})
 [[Pixel.Jpg.EncodeOptions]] defaults to 4:4:4, with one sample of each component per pixel.
 4:2:2 averages chroma over horizontal pairs and 4:2:0 averages over 2×2 groups.
 A group at the edge repeats the last column or row when the image side is odd.
+JPEG accepts Gray8 as a single-component image. RGB8, BGR8, RGBA8 and BGRA8
+write three color components. JPEG encoding discards alpha.
+
+Set `progressive: true` to send the DC coefficients in the first scan and then
+write one scan of AC coefficients per component. This preserves the quality and
+chroma settings. The default writes a sequential JPEG.
+
+```swag
+try image.save("photo.jpg", Jpg.EncodeOptions{quality: 85, chroma: .Yuv420, progressive: true})
+```

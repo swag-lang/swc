@@ -328,6 +328,10 @@ impl Frame
         let yPitch = cast(u64, target.strideLuma)
         let yStart = cast(u64, y) * yPitch + cast(u64, x)
         .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, shift)
+        if not .chromaWidth
+        {
+            return
+        }
 
         let horizontal   = cast(s32, .subWidthC)
         let vertical     = cast(s32, .subHeightC)

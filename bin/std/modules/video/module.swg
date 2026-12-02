@@ -162,13 +162,15 @@ H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
 with 4:2:0, 4:2:2, or 4:4:4 sampling and matching luma and chroma depths from 8 to 10 bits.
 This covers Main and Main 10 and the subsets of Main 4:2:2 10, Main 4:4:4, and
 Main 4:4:4 10 that use the prediction and transform tools of Main 10.
+The readers also accept 12-bit 4:2:0 with the base prediction and transform tools,
+unscaled sample-adaptive offset and transform skip up to 4×4.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
-to the Pixel image registry. It reads HEVC Main and Main 10 stills and supported intra 4:2:2
-and 4:4:4 stills as single pictures, tiled grids, or identity-derived images. It applies
-whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
+to the Pixel image registry. It reads HEVC Main, Main 10 and supported monochrome, intra 4:2:2
+and 4:4:4 stills as single pictures, tiled grids, or identity-derived images. It reads JPEG still
+items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
 alpha images assembled from a grid. Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are

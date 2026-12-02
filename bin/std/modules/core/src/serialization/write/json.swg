@@ -57,9 +57,14 @@ impl Json
             return
         }
 
-        for .indent * .options.indentLevel
+        const Spaces = "                                                                "
+        let blanks = cast(const [..] u8, Spaces)
+        var left   = cast(u64, .indent) * .options.indentLevel
+        while left
         {
-            .output.addNative(' '_u8)
+            let count = Math.min(left, blanks.count)
+            .output.addBytes(blanks[until count], contiguous: false)
+            left -= count
         }
     }
 
@@ -169,23 +174,39 @@ impl Json
         }
     }
 
-    private mtd(NT) writeIntegerSequence(data: const [*] NT, count: u64)
-        => appendDecimalSequence(.output, data, count, ',')
+    private mtd(NT) writeIntegerSequence(data: const [*] NT, count: u64, separator: const [..] u8)
+    {
+        if separator.count
+        {
+            appendDecimalSequence(.output, data, count, separator)
+        }
+        else
+        {
+            appendDecimalSequence(.output, data, count, ','_u8)
+        }
+    }
 
-    private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64)
+    private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64, separator: const [..] u8)
     {
         for index in count
         {
             if index
             {
-                .output.addNative(','_u8)
+                if separator.count
+                {
+                    .output.addBytes(separator, contiguous: false)
+                }
+                else
+                {
+                    .output.addNative(','_u8)
+                }
             }
 
             .writeNative(data[index])
         }
     }
 
-    private mtd tryWriteNumericSequence(type: typeinfo?, data: const *void, count: u64)->bool
+    private mtd tryWriteNumericSequence(type: typeinfo?, data: const *void, count: u64, separator: const [..] u8)->bool
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let candidate   = dynamicType orelse type
@@ -209,16 +230,16 @@ impl Json
 
         switch nativeType.nativeKind
         {
-        case .S8:  .writeIntegerSequence(cast(const [*] s8, source), count)
-        case .S16: .writeIntegerSequence(cast(const [*] s16, source), count)
-        case .S32: .writeIntegerSequence(cast(const [*] s32, source), count)
-        case .S64: .writeIntegerSequence(cast(const [*] s64, source), count)
-        case .U8:  .writeIntegerSequence(source, count)
-        case .U16: .writeIntegerSequence(cast(const [*] u16, source), count)
-        case .U32: .writeIntegerSequence(cast(const [*] u32, source), count)
-        case .U64: .writeIntegerSequence(cast(const [*] u64, source), count)
-        case .F32: .writeFloatSequence(cast(const [*] f32, source), count)
-        case .F64: .writeFloatSequence(cast(const [*] f64, source), count)
+        case .S8:  .writeIntegerSequence(cast(const [*] s8, source), count, separator)
+        case .S16: .writeIntegerSequence(cast(const [*] s16, source), count, separator)
+        case .S32: .writeIntegerSequence(cast(const [*] s32, source), count, separator)
+        case .S64: .writeIntegerSequence(cast(const [*] s64, source), count, separator)
+        case .U8:  .writeIntegerSequence(source, count, separator)
+        case .U16: .writeIntegerSequence(cast(const [*] u16, source), count, separator)
+        case .U32: .writeIntegerSequence(cast(const [*] u32, source), count, separator)
+        case .U64: .writeIntegerSequence(cast(const [*] u64, source), count, separator)
+        case .F32: .writeFloatSequence(cast(const [*] f32, source), count, separator)
+        case .F64: .writeFloatSequence(cast(const [*] f64, source), count, separator)
         default:   return false
         }
 
@@ -238,13 +259,38 @@ impl Json
             .writeIndent()
         }
 
-        if not .options.saveBlanks and data and .tryWriteNumericSequence(type, data, count)
+        if not data
         {
-            .lastSeekValue = .output.position()
-            return true
+            return false
         }
 
-        return false
+        var handled: bool
+        if .options.saveBlanks
+        {
+            const MaxBatchedIndent = 128
+            let columns = cast(u64, .indent) * .options.indentLevel
+            if columns > MaxBatchedIndent
+            {
+                return false
+            }
+
+            var separator: [MaxBatchedIndent + 2] u8
+            separator[0] = ','
+            separator[1] = '\n'
+            Memory.set(cast([*] u8, &separator[0]) + 2, ' ', columns)
+            handled = .tryWriteNumericSequence(type, data, count, separator[until columns + 2])
+        }
+        else
+        {
+            handled = .tryWriteNumericSequence(type, data, count, cast(const [..] u8, ""))
+        }
+
+        if handled and count
+        {
+            .lastSeekValue = .output.position()
+        }
+
+        return handled
     }
 
     // Ends a JSON array.

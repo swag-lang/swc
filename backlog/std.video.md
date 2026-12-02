@@ -179,10 +179,19 @@ See std.pixel.image.054 for the matched-quality comparison.
   Progressive 4:4:4 YCbCr extends native chroma reconstruction and planar output to
   full width and height in all three readers. Two I/P/B fixtures match FFmpeg 9.1
   sample for sample at 8 and 10 bits and exercise seeking across IDR groups. They cover
-  odd visible dimensions and default scaling matrices. The decoder still rejects unequal
-  depths, depths above 10, separate colour planes, GBR 4:4:4, and additional tools such as explicit RDPCM,
-  persistent Rice adaptation, CABAC bypass alignment, cross-component prediction and per-unit
-  chroma offsets.
+  odd visible dimensions and default scaling matrices.
+- Evidence: a 12-bit 4:2:0 I/P/B fixture matches all 110,592 native samples against
+  FFmpeg 9.1. MP4 and Annex B also agree after planar rounding and seeking. This
+  uses the base coefficient range, unscaled SAO offsets, and transform skip up to
+  4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
+  explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
+  prediction and per-unit chroma offsets remain outside the video decoder's coverage.
+- Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
+  12 bits. Widening its interpolation before shifting matches all 149,299,200 native
+  samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per
+  picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
+  report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
+  planes also match after rounding, including six nonmonotone seeks per reader.
 - Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.

@@ -40,6 +40,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 ### compiler.codegen.005 — Keep hot SIMD values out of the frame
 
 - Evidence: `Video.H264.mcChroma`, `Hevc.Decoder.filterLumaEdge`, and `Hevc.Decoder.interpolateLuma` have had frame traffic in their hot loops. Previous measurements predate the split allocator and are no longer a current baseline.
+- Landed: an aligned pair of 128-bit reads can consume a private 256-bit value
+  from registers after a single store. The rewrite checks straight-line order,
+  overlapping accesses and address escape. In the experimental AVX2 JPEG reducer,
+  three MCU functions lose 24 vector stack references. On the same reducer,
+  13 paired runs on the d0e931be35 compiler base reduce 4K CPU time by 3.2% for
+  4:2:0 and 8.8% for 4:2:2 at Q80. The 960 controlled packets are byte-identical.
 - Next: dump the current Release functions and measure per-segment time. Attribute each remaining spill to register pressure or a missed allocation/hoist opportunity before changing the backend.
 - Done when: current evidence identifies a profitable change with byte-exact decoder output, or shows the remaining frame traffic is necessary and the entry is removed.
 

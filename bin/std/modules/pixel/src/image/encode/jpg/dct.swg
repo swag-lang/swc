@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
-//! Supported: Baseline Huffman-coded lossy output from 8-bit RGB/BGR images with configurable quality.
-//! Not supported: Progressive, arithmetic, lossless, CMYK/YCCK, and alpha output.
+//! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
+//! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.
 //! Role: This file owns forward DCT and quantization.
 //
 #global namespace Jpg
@@ -434,17 +434,22 @@ impl Encoder
 
     mtd(Luma: bool) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
     {
-        var occupied = quantization(componentDU, fdtbl, .du)
+        let occupied = quantization(componentDU, fdtbl, .du)
+        const DcCodes = Luma ? LumaDcCodes : ChromaDcCodes
+        .writeDc(.du[0], dC, DcCodes)
+        .writeAc!{Luma}(.du, occupied)
+    }
 
-        const DcCodes    = Luma ? LumaDcCodes : ChromaDcCodes
+    #[Swag.Inline]
+    mtd(Luma: bool) writeAc(coefficients: const [*] s16, occupied: u64)
+    {
         const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
         const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes
-        .writeDc(.du[0], dC, DcCodes)
-
-        var next = 1_u64
-        while occupied
+        var remaining = occupied
+        var next      = 1_u64
+        while remaining
         {
-            let index = Math.trailingZeros(occupied)
+            let index = Math.trailingZeros(remaining)
             var run   = index - next
             while run >= 16
             {
@@ -452,7 +457,7 @@ impl Encoder
                 run -= 16
             }
 
-            let value      = .du[ZigzagToBlock[index]]
+            let value      = coefficients[ZigzagToBlock[index]]
             let shortIndex = cast #bit(u32, (cast(s32, value) + cast(s32, ShortAcRadius)))
             var code: u32
             if run < ShortAcRuns and shortIndex < ShortAcWidth
@@ -467,8 +472,8 @@ impl Encoder
 
             .writePackedCode(code)
 
-            next     = index + 1
-            occupied &= occupied - 1
+            next      = index + 1
+            remaining &= remaining - 1
         }
 
         if next < 64

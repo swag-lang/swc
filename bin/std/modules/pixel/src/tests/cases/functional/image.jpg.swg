@@ -483,13 +483,13 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    let image = Image.create(1, 1, .Gray8)
+    let image = Image.create(1, 1, .Gray16)
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("unsupported-gray.jpg") } as errorOutcome
+    catch { encoded = try image.encode("unsupported-gray16.jpg") } as errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is UnsupportedFormatError)
-    Swag.require(Errors.message(error) == "JPEG encoder supports only BGR8, RGB8, BGRA8, and RGBA8")
+    Swag.require(Errors.message(error) == "JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8")
 }
 
 // Invalid and truncated buffers should fail without producing an image.

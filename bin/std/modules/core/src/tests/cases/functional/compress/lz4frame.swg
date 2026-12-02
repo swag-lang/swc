@@ -245,3 +245,39 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         Swag.require(value == 0xA7)
     }
 }
+
+// Independent stored blocks carry a checksum even without a decoded-size field.
+#test
+{
+    const BlockBytes = 64_u64 * 1024
+    const Blocks = 8_u64
+    const Header: [?] u8 = [0x04, 0x22, 0x4D, 0x18, 0x70, 0x40, 0xAD]
+    const Stored: [?] u8 = [0, 0, 1, 0x80]
+    const Digest: [?] u8 = [0x05, 0xEA, 0xEA, 0x08]
+    var data: Array!{u8}
+    data.resize(Blocks * BlockBytes)
+    Memory.set(data.storage(), 0xA7, data.count)
+
+    var frame: Array!{u8}
+    frame.add(Header)
+    for Blocks
+    {
+        frame.add(Stored)
+        frame.add(data.toSlice()[until BlockBytes])
+        frame.add(Digest)
+    }
+    frame.add([0_u8, 0, 0, 0])
+
+    var output: Array!{u8}
+    output.resize(data.count)
+    let written = expect Lz4Frame.decompressInto(output.toSlice(), frame.toSlice())
+    Swag.require(written == data.count and Slice.equals(output.toSlice(), data.toSlice()))
+
+    let offset = Header.count + 5 * (Stored.count + BlockBytes + Digest.count) + Stored.count + BlockBytes
+    var error: Swag.Error
+    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()[until offset + 3]) as error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+    frame[offset] ^= 0x80
+    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()) as error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}

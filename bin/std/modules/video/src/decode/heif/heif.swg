@@ -1,7 +1,7 @@
-//! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
+//! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
 //! Supported: HEVC Main and Main 10, supported intra 4:2:2 and 4:4:4, grids, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
-//! Supported: HEVC alpha auxiliary images as full-range opacity, including monochrome HEVC.
+//! Supported: Monochrome HEVC stills and HEVC alpha auxiliary images.
 //! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
@@ -17,8 +17,9 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
-// Reads HEVC Main, Main 10, and supported intra 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
-// An HEVC alpha auxiliary image produces RGBA8 and preserves the container's alpha mode.
+// Reads HEVC Main, Main 10, and supported monochrome, intra 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
+// JPEG items use the native Pixel decoder. An HEVC alpha auxiliary image produces RGBA8
+// and preserves the container's alpha mode.
 // Identity-derived images apply their source transformations first. The decoder applies
 // whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
 // with their chroma sampling grid.
@@ -118,24 +119,24 @@ impl Container
         {
             if index + 1 == candidates.count
             {
-                return try .decodeItem(candidate.item, options, allowJpeg: true)
+                return try .decodeItem(candidate.item, options)
             }
 
             // A wrong geometry or unsupported bitstream in one candidate need not hide a
             // separately coded thumbnail. Keep the error if none of the candidates work.
-            let image = catch .decodeItem(candidate.item, options, allowJpeg: true) { continue }
+            let image = catch .decodeItem(candidate.item, options) { continue }
             return #move image
         }
 
         fail UnsupportedFormatError{"HEIF contains no supported thumbnail"}
     }
 
-    mtd const decodeItem(id: u32, options: DecodeOptions, allowJpeg = false)->Image fail
+    mtd const decodeItem(id: u32, options: DecodeOptions)->Image fail
     {
         try checkDecodeCancellation()
         let resolved = try .resolveImage(id)
         let item = resolved.source
-        let isJpeg = allowJpeg and item.kind == JpegId
+        let isJpeg = item.kind == JpegId
         if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
@@ -184,39 +185,55 @@ impl Container
         if isJpeg
         {
             var storage: Array!{u8}
-            let bytes = try .itemBytes(item, &storage)
-            result = #move try Image.decode("thumbnail.jpg", bytes, options)
+            let bytes = try .itemBytes(item, &storage, source.jpegHeader)
+            result = #move try Image.decode("embedded.jpg", bytes, options)
             if result.width != source.width or result.height != source.height
             {
-                fail InvalidFormatError{"HEIF JPEG thumbnail does not match its spatial extents"}
+                fail InvalidFormatError{"HEIF JPEG item does not match its spatial extents"}
             }
 
             result.convertTo(.RGB8)
             Exif.resetOrientation(&result.metadata)
         }
-        else
+        else if item.kind == GridId
         {
             var planes: PlanarFrame
-            if item.kind == GridId
+            let monochrome = try .decodeGrid(item, resolved.sourceId, source, options, &planes)
+            if layout.hasColor
             {
-                try .decodeGrid(item, resolved.sourceId, source, options, &planes)
-                if layout.hasColor
-                {
-                    planes.studioRange = not layout.fullRange
-                    planes.matrix      = layout.matrix
-                }
+                planes.studioRange = not layout.fullRange
+                planes.matrix      = layout.matrix
+            }
+
+            if monochrome
+            {
+                convertMonochromeToRgb!{u8}(&result, planes.width, planes.height, planes.luma.storage(),
+                                          planes.strideLuma, 0, planes.studioRange)
             }
             else
             {
-                var decoder: ItemDecoder = {}
-                let frame = try decoder.decode(me, item, source, options)
-                let color = decoder.color(layout, frame)
+                planes.view().convertToRgb(&result)
+            }
+        }
+        else
+        {
+            var decoder: ItemDecoder = {}
+            let frame = try decoder.decode(me, item, source, options)
+            let color = decoder.color(layout, frame)
+            if frame.chromaWidth
+            {
+                var planes: PlanarFrame
                 frame.writePlanar(&planes)
                 planes.studioRange = color.studioRange
                 planes.matrix      = color.matrix
+                planes.view().convertToRgb(&result)
             }
-
-            planes.view().convertToRgb(&result)
+            else
+            {
+                let samples = unwrap frame.lumaAt(cast(s32, frame.cropLeft), cast(s32, frame.cropTop))
+                convertMonochromeToRgb!{u16}(&result, source.width, source.height, samples,
+                                           frame.strideLuma, frame.bitDepth - 8, color.studioRange)
+            }
         }
 
         source.transform(&result)
@@ -278,13 +295,12 @@ impl Container
         var mask = Image.create(layout.width, layout.height, .Gray8)
         if alpha.source.kind == GridId
         {
-            try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
+            discard try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
         }
         else
         {
             var decoder: ItemDecoder = {}
-            decoder.decoder.allowMonochrome = true
-            let frame = try decoder.decode(me, alpha.source, layout, options)
+            let frame = try decoder.decode(me, alpha.source, layout, options, opacity: true)
             frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
         }
         layout.transform(&mask)
@@ -297,7 +313,33 @@ impl Container
         let pixels = image.pixels.storage()
         let samples = mask.pixels.storage()
         let output = packed.pixels.storage()
-        for index in mask.pixels.count
+        let count = mask.pixels.count
+        // Four 12-byte RGB groups and sixteen alpha bytes form one 64-byte output block.
+        const RgbOrder = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
+        const Alpha0 = cast(Math.Simd.U8x16, [128_u8, 128, 128, 0, 128, 128, 128, 1, 128, 128, 128, 2, 128, 128, 128, 3])
+        const Alpha1 = cast(Math.Simd.U8x16, [128_u8, 128, 128, 4, 128, 128, 128, 5, 128, 128, 128, 6, 128, 128, 128, 7])
+        const Alpha2 = cast(Math.Simd.U8x16, [128_u8, 128, 128, 8, 128, 128, 128, 9, 128, 128, 128, 10, 128, 128, 128, 11])
+        const Alpha3 = cast(Math.Simd.U8x16, [128_u8, 128, 128, 12, 128, 128, 128, 13, 128, 128, 128, 14, 128, 128, 128, 15])
+        var index = 0_u64
+        while index + 16 <= count
+        {
+            let source = pixels + 3 * index
+            let destination = output + 4 * index
+            let alpha = Math.Simd.load(samples + index)
+            let first = Math.Simd.load(source)
+            let middle = Math.Simd.load(source + 16)
+            let last = Math.Simd.load(source + 32)
+            let rgb0 = Math.Simd.shuffle(first, RgbOrder)
+            let rgb1 = Math.Simd.shuffle(Math.Simd.align(first, middle, 12), RgbOrder)
+            let rgb2 = Math.Simd.shuffle(Math.Simd.align(middle, last, 8), RgbOrder)
+            let rgb3 = Math.Simd.shuffle(Math.Simd.align(last, last, 4), RgbOrder)
+            Math.Simd.store(destination,      rgb0 | Math.Simd.shuffle(alpha, Alpha0))
+            Math.Simd.store(destination + 16, rgb1 | Math.Simd.shuffle(alpha, Alpha1))
+            Math.Simd.store(destination + 32, rgb2 | Math.Simd.shuffle(alpha, Alpha2))
+            Math.Simd.store(destination + 48, rgb3 | Math.Simd.shuffle(alpha, Alpha3))
+            index += 16
+        }
+        while index < count
         {
             let source = pixels + 3 * index
             let destination = output + 4 * index
@@ -305,6 +347,7 @@ impl Container
             destination[1] = source[1]
             destination[2] = source[2]
             destination[3] = samples[index]
+            index += 1
         }
 
         packed.metadata = #move image.metadata
@@ -400,6 +443,7 @@ private struct Layout
     width:        s32
     height:       s32
     configuration: const [..] u8 = ""
+    jpegHeader:   const [..] u8 = ""
     rotation:     u8       // Clockwise turns, followed by a horizontal mirror when set.
     mirrored:     bool
     aperture:     Aperture
@@ -635,6 +679,13 @@ impl Container
                 try result.readDimensions(&stream)
             case ConfigId:
                 result.configuration = stream.remainingBytes()
+            case JpegConfigId:
+                if result.jpegHeader.count or not stream.remainingBytes().count
+                {
+                    fail InvalidFormatError{"HEIF JPEG item has an empty or repeated prefix"}
+                }
+
+                result.jpegHeader = stream.remainingBytes()
             case ColorId:
                 try result.readColor(&stream)
             case RotationId:
@@ -751,7 +802,7 @@ impl Container
         return result
     }
 
-    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null) fail
+    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null)->bool fail
     {
         var storage: Array!{u8}
         let descriptor = try .itemBytes(item, &storage)
@@ -792,7 +843,7 @@ impl Container
         }
 
         let tile = &tiles[0]
-        let subsampledWidth = tile.chromaFormat != 3
+        let subsampledWidth = tile.chromaFormat == 1 or tile.chromaFormat == 2
         let subsampledHeight = tile.chromaFormat == 1
         let tileWidth  = tile.region.width
         let tileHeight = tile.region.height
@@ -808,8 +859,13 @@ impl Container
 
         if picture
         {
-            picture.resize(layout.width, layout.height, chromaShift: subsampledWidth ? 1 : 0,
+            picture.resize(layout.width, layout.height, chromaShift: tile.chromaFormat == 3 ? 0 : 1,
                            fullHeightChroma: tile.chromaFormat == 2)
+            if not tile.chromaFormat
+            {
+                Memory.set(picture.chromaB.storage(), 128, picture.chromaB.count)
+                Memory.set(picture.chromaR.storage(), 128, picture.chromaR.count)
+            }
         }
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
         let laneCount = sharesSource ? 1_u64 : Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
@@ -821,7 +877,7 @@ impl Container
 
         if not picture
         {
-            return
+            return false
         }
 
         let color = context.colors[0]
@@ -835,7 +891,7 @@ impl Container
 
         picture.studioRange = layout.hasColor ? not layout.fullRange : color.studioRange
         picture.matrix      = layout.hasColor ? layout.matrix : color.matrix
-
+        return not tile.chromaFormat
     }
     mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions, alpha: bool)->GridTile fail
     {
@@ -854,10 +910,6 @@ impl Container
         try checkGeometry(layout.width, layout.height, options, alpha ? .Gray8 : .RGB8)
         let configuration = layout.configuration
         let chromaFormat = configuration.count >= 23 ? configuration[16] & 3 : 1_u8
-        if not alpha and not chromaFormat
-        {
-            fail UnsupportedFormatError{"HEIF color grid tile has no chroma"}
-        }
         var region = TileRegion{width: layout.width, height: layout.height}
         try region.applyCrop(&layout)
         for &step in resolved.transforms
@@ -865,7 +917,8 @@ impl Container
             try region.applyCrop(step)
         }
 
-        if not alpha and ((chromaFormat != 3 and (region.left & 1) != 0) or (chromaFormat == 1 and (region.top & 1) != 0))
+        if not alpha and (((chromaFormat == 1 or chromaFormat == 2) and (region.left & 1) != 0) or
+                           (chromaFormat == 1 and (region.top & 1) != 0))
         {
             fail UnsupportedFormatError{"HEIF grid tile aperture is not aligned with its chroma samples"}
         }
@@ -937,7 +990,6 @@ impl GridDecode
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
         let mask = .mask
-        decoder.decoder.allowMonochrome = mask != null
         var previous: const *Item?
         var decoded: *Hevc.Frame?
         var index = lane
@@ -948,7 +1000,7 @@ impl GridDecode
             // The decoder keeps the frame alive until another coded item replaces it.
             if tile.item != previous
             {
-                decoded = try decoder.decode(.container, tile.item, &tile.layout, .options)
+                decoded = try decoder.decode(.container, tile.item, &tile.layout, .options, opacity: mask != null)
                 previous = tile.item
             }
 
@@ -963,8 +1015,10 @@ impl GridDecode
             else
             {
                 let picture = unwrap .picture
-                if frame.subWidthC != (tile.chromaFormat == 3 ? 1 : 2) or
-                   frame.subHeightC != (tile.chromaFormat == 1 ? 2 : 1)
+                let chroma = tile.chromaFormat
+                if (frame.chromaWidth == 0) != (chroma == 0) or
+                   frame.subWidthC != (chroma == 1 or chroma == 2 ? 2 : 1) or
+                   frame.subHeightC != (chroma == 1 ? 2 : 1)
                 {
                     fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
                 }
@@ -1011,9 +1065,8 @@ private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
 {
     return configuration.count >= 23 and
            configuration[0] == 1 and
-           (configuration[16] & 3) != 0 and
            (configuration[17] & 7) <= 2 and
-           (configuration[17] & 7) == (configuration[18] & 7)
+           ((configuration[16] & 3) == 0 or (configuration[17] & 7) == (configuration[18] & 7))
 }
 
 private func apertureExtent(stream: *ByteStream)->s32 fail
@@ -1069,6 +1122,89 @@ private func checkGeometry(width, height: s32, options: DecodeOptions, format = 
     try options.checkImage(width, height, format)
 }
 
+// A monochrome picture has no chroma to interpolate, including at odd widths.
+private func(Sample) convertMonochromeToRgb(image: *Image, width, height: s32, samples: const [*] Sample,
+                                                stride: u64, shift: u32, studioRange: bool)
+{
+    image[] = Image.create(width, height, .RGB8)
+    parallel for |image, samples, stride, shift, studioRange| row in height
+    {
+        let input = samples + row * stride
+        let output = image.pixels.storage() + (cast(u64, image.height - 1) - row) * cast(u64, image.rowStride)
+        if studioRange
+        {
+            packMonochromeRow!{Sample, true}(output, input, image.width, shift)
+        }
+        else
+        {
+            packMonochromeRow!{Sample, false}(output, input, image.width, shift)
+        }
+    }
+}
+
+private func(Sample, Studio: bool) packMonochromeRow(output: [*] u8, input: const [*] Sample, width: s32, shift: u32)
+{
+    const Rgb0 = cast(Math.Simd.U8x16, [0_u8, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5])
+    const Rgb1 = cast(Math.Simd.U8x16, [5_u8, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10])
+    const Rgb2 = cast(Math.Simd.U8x16, [10_u8, 11, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15])
+    let rounding = shift ? 1_u16 << (shift - 1) : 0_u16
+    var column = 0_s32
+    while column + 16 <= width
+    {
+        var samples: Math.Simd.U8x16
+        #static if Sample == u16
+        {
+            let low  = (Math.Simd.load(input + column) + rounding) >> shift
+            let high = (Math.Simd.load(input + column + 8) + rounding) >> shift
+            samples = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, low), cast #bit(Math.Simd.S16x8, high))
+        }
+        else
+        {
+            samples = Math.Simd.load(input + column)
+        }
+
+        #static if Studio
+        {
+            // Clamping before the multiply keeps the scaled luma in the unsigned words.
+            let limited = Math.min(Math.max(samples, Math.Simd.splat(16_u8)), Math.Simd.splat(235_u8)) - 16
+            let low = (Math.Simd.widenLow(limited) * 298 + 128) >> 8
+            let high = (Math.Simd.widenHigh(limited) * 298 + 128) >> 8
+            samples = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, low), cast #bit(Math.Simd.S16x8, high))
+        }
+
+        let destination = output + 3 * column
+        Math.Simd.store(destination,      Math.Simd.shuffle(samples, Rgb0))
+        Math.Simd.store(destination + 16, Math.Simd.shuffle(samples, Rgb1))
+        Math.Simd.store(destination + 32, Math.Simd.shuffle(samples, Rgb2))
+        column += 16
+    }
+
+    while column < width
+    {
+        var value: u8
+        #static if Sample == u16
+        {
+            value = cast(u8, Math.min(255_u16, (input[column] + rounding) >> shift))
+        }
+        else
+        {
+            value = input[column]
+        }
+
+        #static if Studio
+        {
+            let limited = Math.clamp(cast(s32, value), 16, 235) - 16
+            value = cast(u8, (298 * limited + 128) >> 8)
+        }
+
+        let destination = output + 3 * column
+        destination[0] = value
+        destination[1] = value
+        destination[2] = value
+        column += 1
+    }
+}
+
 #[Swag.NoCopy]
 private struct ItemDecoder
 {
@@ -1080,7 +1216,7 @@ private struct ItemDecoder
 
 impl ItemDecoder
 {
-    mtd decode(container: const *Container, item: const *Item, layout: const *Layout, options: DecodeOptions)->*Hevc.Frame fail
+    mtd decode(container: const *Container, item: const *Item, layout: const *Layout, options: DecodeOptions, opacity = false)->*Hevc.Frame fail
     {
         if item.kind != Hvc1Id and item.kind != Hev1Id
         {
@@ -1094,6 +1230,7 @@ impl ItemDecoder
 
         let bytes = try container.itemBytes(item, &.storage)
         .decoder.reset()
+        .decoder.allowMonochrome = true
         if .configuration.buffer != layout.configuration.buffer or item.kind == Hev1Id
         {
             for &sequence in .decoder.sps
@@ -1110,7 +1247,7 @@ impl ItemDecoder
             .lengthSize    = try Hevc.readConfigurationArrays(&.decoder, .configuration, parameterSetsOnly: true)
         }
 
-        try .checkSequence(layout, options)
+        try .checkSequence(layout, options, opacity)
         var offset = 0_u64
         var started = false
         while offset < bytes.count
@@ -1156,7 +1293,7 @@ impl ItemDecoder
             started = started or beginsPicture
             if nalType == Hevc.NalSps
             {
-                try .checkSequence(layout, options)
+                try .checkSequence(layout, options, opacity)
             }
 
             offset += length
@@ -1183,7 +1320,7 @@ impl ItemDecoder
         return {frame.studioRange, matrix}
     }
 
-    private mtd const checkSequence(layout: const *Layout, options: DecodeOptions) fail
+    private mtd const checkSequence(layout: const *Layout, options: DecodeOptions, opacity: bool) fail
     {
         for &sequence in .decoder.sps where sequence.valid
         {
@@ -1192,12 +1329,16 @@ impl ItemDecoder
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
             }
 
-            if not .decoder.allowMonochrome and (sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18)
+            if sequence.bitDepthLuma > 10
+            {
+                fail UnsupportedFormatError{"HEIF image items accept at most 10-bit samples"}
+            }
+            if not opacity and (sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18)
             {
                 fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}
             }
 
-            let format = .decoder.allowMonochrome ? PixelFormat.Gray8 : PixelFormat.RGB8
+            let format = opacity ? PixelFormat.Gray8 : PixelFormat.RGB8
             try checkGeometry(cast(s32, sequence.width), cast(s32, sequence.height), options, format)
         }
     }

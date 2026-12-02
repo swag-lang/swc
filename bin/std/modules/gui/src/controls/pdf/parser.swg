@@ -1683,6 +1683,65 @@ impl PdfParser
         return ""
     }
 
+    // Reads only the byte wrappers supported on a JBIG2 shared dictionary stream.
+    // These wrappers cannot recurse into another image stream.
+    private mtd readJbig2Globals(nodeId: u32, owned: *Array!{u8})->const [..] u8 fail
+    {
+        let id = .resolve(nodeId)
+        if id == InvalidNode
+        {
+            fail InvalidFormatError{"PDF JBIG2 globals reference is unresolved"}
+        }
+
+        if .nodes[id].kind == .Null
+        {
+            return []
+        }
+
+        if .nodes[id].kind != .Dictionary or not cast(const [*] u8?, .nodes[id].stream.buffer)
+        {
+            fail InvalidFormatError{"PDF JBIG2 globals must refer to a stream"}
+        }
+
+        let bytes = .nodes[id].stream
+        if bytes.count > Jbig2GlobalsByteLimit
+        {
+            fail UnsupportedFormatError{"PDF JBIG2 globals exceed the encoded byte limit"}
+        }
+
+        let filter = .dict(id, "Filter")
+        if filter == InvalidNode or .nodes[filter].kind == .Null
+        {
+            return bytes
+        }
+
+        var name = .name(filter)
+        if .nodes[filter].kind == .Array and .nodes[filter].values.count == 1
+        {
+            name = .name(.nodes[filter].values[0])
+        }
+
+        switch streamFilterCode(name)
+        {
+        case .AsciiHex:
+            owned[] = #move try decodeAsciiHex(bytes)
+
+        case .Flate:
+            if .integer(.dict(.filterParameters(id, 0), "Predictor"), 1) != 1
+            {
+                fail UnsupportedFormatError{"PDF JBIG2 globals do not support Flate predictors"}
+            }
+
+            var zlib: Compress.ZLib
+            owned[] = #move try zlib.decompress(bytes, maxOutputSize: Jbig2GlobalsByteLimit)
+
+        default:
+            fail UnsupportedFormatError{"PDF JBIG2 globals stream filter is unsupported"}
+        }
+
+        return owned.toSlice()
+    }
+
     // Expands a stream through its filter chain.
     //
     // With `stopAtImageCodec`, a trailing image codec is left untouched and its input
@@ -1767,14 +1826,17 @@ impl PdfParser
                 decoded         = #move try decodeCcittFax(input, ccitt)
 
             case .Jbig2:
-                if .dict(parameters, "JBIG2Globals") != InvalidNode
+                var sharedBytes: Array!{u8}
+                var globals: const [..] u8 = []
+                let shared = .dictRaw(parameters, "JBIG2Globals")
+                if shared != InvalidNode
                 {
-                    fail UnsupportedFormatError{"PDF JBIG2 shared segments are unsupported"}
+                    globals = try .readJbig2Globals(shared, &sharedBytes)
                 }
 
                 let width  = .integer(.dict(id, "Width"))
                 let height = .integer(.dict(id, "Height"))
-                decoded = #move try decodeJbig2Bitmap(input, width, height)
+                decoded = #move try decodeJbig2Bitmap(input, width, height, globals)
 
             case .Crypt:
                 continue

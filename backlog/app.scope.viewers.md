@@ -159,6 +159,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   the 517 × 349 RGBA16 fixture from 109 to 60 ms with byte-identical output.
   Interleaving Swag and OpenJPEG on the same cores measures 139 versus 134 ms
   on the crop and 66 versus 59 ms on RGBA16.
+  Lossy 9/7 encoding measures similar file size at matched PSNR across nine
+  settings and three images. At about 31 dB on the FileSamples crop, Swag spends
+  102.24 ms CPU and writes 153,673 bytes versus 191.22 ms and 162,939 bytes in
+  OpenJPEG 2.5.4. At 53.25 dB the same crop takes 241.12 versus 209.19 ms,
+  with 856,502 versus 861,466 bytes. OpenJPEG reads the native output within
+  one RGB8 level and four levels on the Gray16 control.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
@@ -174,6 +180,16 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   For the 2048 × 2048 Nokia MIAF003 HEVC 4:4:4 still, Swag takes 53.79 ms CPU
   versus 57.92 ms with libheif. At matching RGB8 settings, the mean and
   maximum channel differences are 0.53 and two levels.
+  Packing alpha rows with SIMD preserves all RGBA8 bytes. In 44 paired
+  one-core measurements, Nokia C006 drops from 32.99 to 30.27 ms and the
+  assembled 4K alpha grid from 322.26 to 302.88 ms.
+  On full-range monochrome HEIF, four test rasters match libheif exactly.
+  The fused luma-to-RGB8 path brings the 1080p direct cases to 12.59 and
+  12.67 ms versus 13.26 and 13.54 ms in libheif. The cropped grid takes
+  0.13 versus 0.21 ms.
+  JPEG primary items use the same JPEG decoder as the file registry. In two
+  FileSamples JPEG and JFIF pictures remuxed into HEIF, Swag spends 1.08 and
+  1.19 ms CPU. Libheif with libjpeg spends 2.15 and 2.95 ms at its defaults.
   Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
   stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
   The 10-bit normalization into RGB16 differs by at most one level. Ginsu
@@ -184,6 +200,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Cornell Box RGBF32 512 × 512 fixture, little-endian encoding takes 69 µs
   in Swag and 223 µs in FFmpeg with ready planar samples. On an RGBF32
   1080p control it takes 1.77 versus 4.27 ms.
+  Packed 16-bit PBM thresholding reduces 2213 × 1234 encoding from 542 to
+  402 µs with identical bytes. A wider byte swap reduces big-endian Cornell
+  Box PFM from 114 to 85 µs in a separate paired run, with unchanged output.
   Eight XCF projections match the RGBA export of GIMP 3.0.4. The 48-layer
   GIMP fixture renders in 0.42 ms versus 13.22 ms, using a warm GIMP process.
   Five nested, masked, offset, or pass-through group projections also match exactly.
@@ -202,6 +221,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   the 1921 × 1281 photo from 96.14 to 39.08 ms in a separate CPU run.
   Four floating selections attached to raster layers take 1.48–2.80 ms
   versus 7.08–13.84 ms in GIMP. Five components differ by one level.
+  Nine floating selections attached to layer or group masks agree within
+  one level on at most five visible components per image. They take 1.50–2.16
+  ms against 8.57–14.41 ms in GIMP. Direct RLE unpacking of the 16-bit XCF
+  photo reduces Swag from 31.66 to 9.94 ms against 23.89 ms for GIMP, with
+  identical visible pixels.
   Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
   and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
   17 color components differ by one level. On two overlapping 1921 × 1281
@@ -533,7 +557,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 and 4:4:4 stills, grids and identity-derived items, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2, 4:4:4 and monochrome stills, grids and identity-derived items, JPEG primary items, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

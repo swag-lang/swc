@@ -49,18 +49,26 @@ private alias AesXtsWordPair = #simd [8] u32
 private alias AesXtsTweakPair = #simd [4] u64
 
 #[Swag.Inline]
-private func(Bits: u8) aesXtsAdvanceTweakPair(tweak: AesXtsTweakPair)->AesXtsTweakPair
+private func(Bits: u8) aesXtsAdvanceTweakPair(tweak, low, high: AesXtsTweakPair)->AesXtsTweakPair
 {
-    const SwapWords: AesXtsWordPair = [2, 3, 0, 1, 6, 7, 4, 5]
-    const LowWords:  AesXtsTweakPair = [Swag.U64.Max, 0, Swag.U64.Max, 0]
-    const HighWords: AesXtsTweakPair = [0, Swag.U64.Max, 0, Swag.U64.Max]
+    // Reduce the overflow from each 128-bit lane by x^7 + x^2 + x + 1.
+    let carry   = low >> (64_u8 - Bits)
+    let reduced = (carry ^ (carry << 1)) ^ ((carry << 2) ^ (carry << 7))
+    return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
+}
 
-    // Carry across the two 64-bit words and reduce each 128-bit lane by x^7 + x^2 + x + 1.
-    let carries = cast #bit (AesXtsWordPair, tweak >> (64_u8 - Bits))
-    let swapped = cast #bit (AesXtsTweakPair, Swag.vecShuffle(carries, SwapWords))
-    let carry   = swapped & LowWords
-    let reduced = carry ^ (carry << 1) ^ (carry << 2) ^ (carry << 7)
-    return (tweak << Bits) ^ (swapped & HighWords) ^ reduced
+#[Swag.Inline]
+private func aesXtsAdvanceEightTweaks(tweak: AesXtsTweakPair)->AesXtsTweakPair
+{
+    alias Bytes = #simd [32] u8
+    const Rotate: Bytes = [15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+                           15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    const LowBytes: AesXtsTweakPair = [0xFF, 0, 0xFF, 0]
+
+    // A one-byte rotation already inserts the constant term of x^7 + x^2 + x + 1.
+    let rotated = cast #bit (AesXtsTweakPair, Swag.vecPermute(cast #bit (Bytes, tweak), Rotate))
+    let carry   = rotated & LowBytes
+    return (rotated ^ (carry << 1)) ^ ((carry << 2) ^ (carry << 7))
 }
 
 #[Swag.Inline]
@@ -104,11 +112,18 @@ private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, ro
     var offset      = 0_u64
     while offset < blockCount / 2
     {
-        let first  = cast #bit (AesXtsWordPair, nextTweak)
-        let second = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{2}(nextTweak))
-        let third  = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{4}(nextTweak))
-        let fourth = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{6}(nextTweak))
-        nextTweak = aesXtsAdvanceTweakPair!{8}(nextTweak)
+        const SwapWords: AesXtsWordPair = [2, 3, 0, 1, 6, 7, 4, 5]
+        const LowWords:  AesXtsTweakPair = [Swag.U64.Max, 0, Swag.U64.Max, 0]
+        const HighWords: AesXtsTweakPair = [0, Swag.U64.Max, 0, Swag.U64.Max]
+        let words = cast #bit (AesXtsWordPair, nextTweak)
+        let swap  = cast #bit (AesXtsTweakPair, Swag.vecShuffle(words, SwapWords))
+        let low   = swap & LowWords
+        let high  = swap & HighWords
+        let first = cast #bit (AesXtsWordPair, nextTweak)
+        let second = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{2}(nextTweak, low, high))
+        let third  = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{4}(nextTweak, low, high))
+        let fourth = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{6}(nextTweak, low, high))
+        nextTweak = aesXtsAdvanceEightTweaks(nextTweak)
 
         var firstState  = source[offset]     ^ first  ^ initial
         var secondState = source[offset + 1] ^ second ^ initial
@@ -190,7 +205,7 @@ private func(Decrypt: bool) aesXtsDispatchHardware(aes: *Aes, tweak: *[AesXtsTwe
     // Keep instrumented stores on the four-block path so borrow checks cannot spill wide round state.
     #static if not #safety(Swag.SafetyWhat.ValueBorrow)
     {
-        if blockCount >= 256 and Swag.hasCpuFeature(.WideAes)
+        if blockCount >= 32 and Swag.hasCpuFeature(.WideAes)
         {
             aesXtsCryptBlocksWideHardware!{Decrypt}(aes, tweak, input, output, blockCount)
             return

@@ -74,6 +74,107 @@ using Swag, Core.Errors
     Swag.require(errorOutcome.value() is Errors.FileNotFoundError)
 }
 
+func requireWholeFileText(value: const *String, expected: string)
+{
+    Swag.require(Slice.equals(value[].toSlice(), expected))
+    let buffer = value.buffer
+    Swag.require(buffer and value.capacity > value.length)
+    Swag.require(buffer[value.length] == 0)
+}
+
+// Whole UTF-8 reads skip a leading mark and own terminated text across storage boundaries.
+#test
+{
+    func requireOwnedText(value: const *String, expected: string)
+    {
+        requireWholeFileText(value, expected)
+        var copied: String = value[]
+        requireWholeFileText(&copied, expected)
+        Swag.require(copied.buffer != value.buffer)
+
+        let copiedBuffer = copied.buffer
+        var moved: String
+        moved = #move copied
+        requireWholeFileText(&moved, expected)
+        if moved.capacity <= StringSmallSize
+        {
+            Swag.require(moved.buffer != copiedBuffer)
+        }
+    }
+
+    const Bom = "\uFEFF"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_whole_utf8_text.tmp")
+    defer discard catch File.delete(fileName)
+    for input in ["", Bom]
+    {
+        discard expect File.writeAllText(fileName, input)
+        let strict     = expect File.readAllText(fileName)
+        let permissive = expect File.readAllText(fileName, encoding: .Utf8)
+        Swag.require(strict.isEmpty() and permissive.isEmpty())
+    }
+
+    const LargeSize = 64 * 1024 + 2_u64
+    const Tail      = "\x00\U0001F642!"
+    let pattern = cast(const [..] u8, "aB9\r\nz?")
+    var prefix: Array!{u8}
+    prefix.resize(LargeSize - Tail.count)
+    for index in prefix.count
+    {
+        prefix[index] = pattern[index % pattern.count]
+    }
+
+    // Poison allocated buffers so a missing terminator cannot pass on fresh zeroed memory.
+    const ScratchSize = 2 * 1024 * 1024_u64
+    var scratch: Swag.ScratchAllocator
+    scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: IAllocator = &scratch
+    scope
+    {
+        let storage = Memory.alloc(ScratchSize, allocator)
+        Memory.set(storage, 0xA5, ScratchSize)
+    }
+
+    scratch.releaseAll()
+    for length in [Tail.count, StringSmallSize - 1, StringSmallSize, StringSmallSize + 1, LargeSize]
+    {
+        let expected = String.join(Swag.makeString(prefix.storage(), length - Tail.count), Tail)
+        for includeBom in [false, true]
+        {
+            let input = String.join(includeBom ? Bom : "", expected)
+            discard expect File.writeAllText(fileName, input)
+            Memory.withAllocator(allocator)
+            {
+                let strict     = expect File.readAllText(fileName)
+                let permissive = expect File.readAllText(fileName, encoding: .Utf8)
+                requireOwnedText(&strict, expected)
+                requireOwnedText(&permissive, expected)
+            }
+        }
+    }
+}
+
+// The implicit UTF-8 read rejects a truncated rune; explicit UTF-8 replaces each invalid byte.
+#test
+{
+    const Content = "left\x00\U0001F642"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_truncated_utf8_text.tmp")
+    defer discard catch File.delete(fileName)
+
+    var input: ConcatBuffer
+    input.addBytes("\uFEFF")
+    input.addBytes(Content)
+    input.addBytes([0xF0_u8, 0x9F, 0x99])
+    discard expect File.writeAllBytes(fileName, input)
+
+    var outcome: Swag.Error
+    discard catch File.readAllText(fileName) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let repaired = expect File.readAllText(fileName, encoding: .Utf8)
+    let expected = String.join(Content, "\uFFFD\uFFFD\uFFFD")
+    requireWholeFileText(&repaired, expected)
+}
+
 // Both backends reject empty and unknown access or sharing flags.
 #test
 {

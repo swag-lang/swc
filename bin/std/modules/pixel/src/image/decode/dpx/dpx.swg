@@ -336,6 +336,16 @@ func(Depth: u8) swapSampleBytes(source: const [*] u8, target: [*] u8, count: u64
         const Order = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
     }
     var i = 0_u64
+    while count - i >= Lanes * 4
+    {
+        let input  = source + i * Bytes
+        let output = target + i * Bytes
+        store(output, shuffle(load(input), Order))
+        store(output + 16, shuffle(load(input + 16), Order))
+        store(output + 32, shuffle(load(input + 32), Order))
+        store(output + 48, shuffle(load(input + 48), Order))
+        i += Lanes * 4
+    }
     while count - i >= Lanes
     {
         store(target + i * Bytes, shuffle(load(source + i * Bytes), Order))

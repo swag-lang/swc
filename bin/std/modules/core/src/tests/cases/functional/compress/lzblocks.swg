@@ -159,6 +159,19 @@ func checkRoundTrip(input: const [..] u8)
     let shortDecoded = expect Snappy.decompress(ShortCopy)
     Swag.require(Slice.equals(shortDecoded.toSlice(), cast(const [..] u8, "xxxxx")))
 
+    // A one-byte offset can carry high bits in the tag before another sequence.
+    const PrefixHeader: [?] u8 = [0x88, 2, 0xF4, 0, 1]
+    const PrefixBytes = 257
+    var extended: Array!{u8}
+    extended.add(PrefixHeader)
+    extended.add("WXYZ")
+    extended.resize(PrefixHeader.count + PrefixBytes)
+    const ExtendedCopy: [?] u8 = [0x21, 1, 8, 'e', 'n', 'd']
+    extended.add(ExtendedCopy)
+    let decoded = expect Snappy.decompress(extended.toSlice())
+    Swag.require(decoded.count == 264)
+    Swag.require(Slice.equals(decoded.toSlice()[PrefixBytes to], "WXYZend"))
+
     var large: Array!{u8}
     const Header: [?] u8 = [0x82, 0x80, 4, 0xF8, 0, 0, 1]
     large.add(Header)
@@ -244,4 +257,36 @@ func checkRoundTrip(input: const [..] u8)
     let direct = expect Snappy.compress(small)
     let fallback = expect Snappy.compressParallel(small)
     Swag.require(Slice.equals(direct.toSlice(), fallback.toSlice()))
+}
+
+// A Snappy match can use a four-byte offset to reach an earlier record.
+#test
+{
+    const Period = 96_u64 * 1024
+    var data: Array!{u8}
+    data.resize(4 * Period)
+    var random = 17_u32
+    for index in Period
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    for index in 1 to 3
+    {
+        Memory.copy(data.storage() + index * Period, data.storage(), Period)
+    }
+
+    let fast   = expect Snappy.compress(data.toSlice())
+    let packed = expect Snappy.compressCompact(data.toSlice())
+    Swag.require(packed.count < fast.count / 2)
+    let decoded = expect Snappy.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+
+    let small       = data.toSlice()[until 64 * 1024]
+    let fastSmall   = expect Snappy.compress(small)
+    let packedSmall = expect Snappy.compressCompact(small)
+    Swag.require(Slice.equals(fastSmall.toSlice(), packedSmall.toSlice()))
 }

@@ -93,6 +93,63 @@ private func(T) lift97(line: [*] T, length, phase: u64)
     liftFloat(line, length, 1 - phase, -DwtAlpha)
 }
 
+// Forward lifting follows T.800 Annex F in the opposite order to synthesis.
+private func analyze97(source: [*] f32, count, step: u64, line: [*] f32)
+{
+    if count < 2
+    {
+        return
+    }
+
+    for i in count
+    {
+        line[i] = source[i * step]
+    }
+    liftFloat(line, count, 1, DwtAlpha)
+    liftFloat(line, count, 0, DwtBeta)
+    liftFloat(line, count, 1, DwtGamma)
+    liftFloat(line, count, 0, DwtDelta)
+
+    let low = lowCount(count, 0)
+    for i in low
+    {
+        source[i * step] = line[2 * i] * WaveletInvScale
+    }
+    for i in count - low
+    {
+        source[(low + i) * step] = line[2 * i + 1] * WaveletScale
+    }
+}
+
+// A power-of-two tile size keeps the encoder's analysis origin even at each level.
+internal func forward97(samples: [..] f32, width, height, levels: u32)
+{
+    if not levels
+    {
+        return
+    }
+
+    let stride = cast(u64, width)
+    var scratch: Array!{f32}
+    scratch.reserve(cast(u64, Math.max(width, height)) + 2)
+    let line = scratch.storage() + 1
+    var w = cast(u64, width)
+    var h = cast(u64, height)
+    for levels
+    {
+        for x in w
+        {
+            analyze97(samples.buffer + x, h, stride, line)
+        }
+        for y in h
+        {
+            analyze97(samples.buffer + y * stride, w, 1, line)
+        }
+        w = (w + 1) / 2
+        h = (h + 1) / 2
+    }
+}
+
 #[Swag.Inline]
 private func(T) lift(line: [*] T, length, phase: u64)
 {

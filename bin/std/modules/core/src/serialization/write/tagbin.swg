@@ -109,19 +109,21 @@ struct TagBin
 
     private
     {
-        rootType:     typeinfo?                    // Root type supplied by the high-level encoder.
-        compressor:   Core.Compress.Deflate        // Compressor used for compressed sections.
-        finalOutput:  *ConcatBuffer?               // Caller buffer receiving the header, then the body.
-        output:       *ConcatBuffer?               // Current sink: the body, or a compressed element scratch.
-        body:         ConcatBuffer                 // Accumulates every section before the final assembly.
-        shapeIds:     HashTable!{u64, u32}         // Maps each serialization plan address to its shape id.
-        shapePlans:   Array!{const *Plan}          // The plan of each registered shape, by shape id.
-        headerPatch:  ConcatBufferPosition         // Position of the shape directory offset in the header.
-        freeSections: ArrayPtr!{TagBinSection}     // Pool of reusable section structures.
-        sections:     ArrayPtr!{TagBinSection}     // Stack of currently active sections.
-        outStack:     Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
-        elemStack:    Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
-        freeTmpBuf:   Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
+        rootType:         typeinfo?                    // Root type supplied by the high-level encoder.
+        compressor:       Core.Compress.Deflate        // Compressor used for compressed sections.
+        finalOutput:      *ConcatBuffer?               // Caller buffer receiving the document.
+        output:           *ConcatBuffer?               // Current sink: the document body or a field scratch buffer.
+        body:             ConcatBuffer                 // Stages a compressed body or a document overwriting existing bytes.
+        bodyStart:        u64                          // Position of the body when writing directly to the caller.
+        streamCompressed: bool                         // Compression mode recorded in the document header.
+        shapeIds:         HashTable!{u64, u32}         // Maps each serialization plan address to its shape id.
+        shapePlans:       Array!{const *Plan}          // The plan of each registered shape, by shape id.
+        headerPatch:      ConcatBufferPosition         // Position of the shape directory offset in the header.
+        freeSections:     ArrayPtr!{TagBinSection}     // Pool of reusable section structures.
+        sections:         ArrayPtr!{TagBinSection}     // Stack of currently active sections.
+        outStack:         Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
+        elemStack:        Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
+        freeTmpBuf:       Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
     }
 }
 
@@ -201,6 +203,13 @@ private impl TagBin
         return id
     }
 
+    // Returns a wire offset in the current body or in a field's temporary payload.
+    mtd frameOffset(position: ConcatBufferPosition)->u64
+    {
+        let offset = ConcatBuffer.offsetOf(position)
+        return .output == .finalOutput ? offset - .bodyStart : offset
+    }
+
     // Opens a section. A raw section starts with a patched byte length, so a reader can
     // verify that the raw layout it decoded is the one that was written.
     mtd beginSectionWithPlan(kind: SectionKind, plan: const *Plan?)
@@ -214,7 +223,7 @@ private impl TagBin
         {
             sec.startSeek = output.position()
             output.addNative(0_u64)     // Will store the raw byte length here
-            sec.payloadStart = ConcatBuffer.offsetOf(output.position())
+            sec.payloadStart = .frameOffset(output.position())
             return
         }
 
@@ -240,7 +249,7 @@ private impl TagBin
             output.addNative(0_u64)
         }     // Ad-hoc sections also store the fat count here
 
-        sec.payloadStart = ConcatBuffer.offsetOf(output.position())
+        sec.payloadStart = .frameOffset(output.position())
     }
 }
 
@@ -334,7 +343,8 @@ impl TagBin
     // Writes the stream header.
     mtd beginRoot()
     {
-        let header = unwrap .finalOutput
+        let header    = unwrap .finalOutput
+        let appending = ConcatBuffer.offsetOf(header.position()) == header.count()
         header.addNative(TagBinSignature.Root)
         header.addNative(TagBinVersion1)
 
@@ -344,7 +354,8 @@ impl TagBin
         header.addBytes(schema)
 
         var flags: TagBinHeaderFlags = .Zero
-        if .compressStream
+        .streamCompressed = .compressStream
+        if .streamCompressed
         {
             flags.add(.StreamCompressed)
         }
@@ -353,6 +364,13 @@ impl TagBin
 
         .headerPatch = header.position()
         header.addNative(0_u64)     // Will store the shape directory offset here
+
+        // Appending preserves borrowed patch positions in the caller's bucket chain.
+        if appending and not .streamCompressed
+        {
+            .bodyStart = ConcatBuffer.offsetOf(header.position())
+            .output    = header
+        }
     }
 
     // Writes the shape directory, patches the header, and appends the body to the caller buffer.
@@ -361,12 +379,14 @@ impl TagBin
     mtd endRoot()
     {
         Swag.assert(.sections.isEmpty())
-        Swag.assert(.output == &.body)
+        let header = unwrap .finalOutput
+        let output = unwrap .output
+        Swag.assert(output == header or output == &.body)
 
         // Shape directory: the field list of every struct type used by the stream,
         // written once.
-        let shapeDirOffset = ConcatBuffer.offsetOf(.body.position())
-        .body.addNative(TagBinSignature.ShapeDir)
+        let shapeDirOffset = .frameOffset(output.position())
+        output.addNative(TagBinSignature.ShapeDir)
         .writeVarint(.shapePlans.count)
         for plan in .shapePlans
         {
@@ -374,29 +394,33 @@ impl TagBin
             for &pf in plan.fields
             {
                 .writeVarint(pf.key.count)
-                .body.addBytes(pf.key)
-                .body.addNative(pf.wireCrc)
+                output.addBytes(pf.key)
+                output.addNative(pf.wireCrc)
                 var flags: TagBinShapeFlags = .Zero
                 if pf.compressed
                 {
                     flags.add(.Compressed)
                 }
 
-                .body.addNative(flags)
+                output.addNative(flags)
             }
         }
 
-        let header = unwrap .finalOutput
         let endPos = header.position()
         header.setPosition(.headerPatch)
         header.addNative(shapeDirOffset)
         header.setPosition(endPos)
 
+        if output == header
+        {
+            return
+        }
+
         // The body always holds at least the shape directory, so the slice exists.
         .body.makeLinear()
         let bodyBytes = unwrap .body.toSlice()
 
-        if .compressStream
+        if .streamCompressed
         {
             .compressor.init(.compressionLevel, .compressionStrategy, .compressionFlags)
 
@@ -443,7 +467,7 @@ impl TagBin
         {
             // Patch the raw byte length.
             let curSeek = output.position()
-            let rawLen  = ConcatBuffer.offsetOf(curSeek) - sec.payloadStart
+            let rawLen  = .frameOffset(curSeek) - sec.payloadStart
             output.setPosition(sec.startSeek)
             output.addNative(rawLen)
             output.setPosition(curSeek)
@@ -451,11 +475,9 @@ impl TagBin
         else if sec.kind == .Unordered and sec.plan
         {
             // Shaped section: the fat is the per-field offsets, in shape order.
-            let fatSeek = ConcatBuffer.offsetOf(output.position())
-            for off in sec.offsets
-            {
-                output.addNative(off)
-            }
+            let fatSeek = .frameOffset(output.position())
+            let offsets = Swag.makeSlice(cast(const [*] u8, sec.offsets.storage()), sec.offsets.count * #sizeof(u32))
+            output.addBytes(offsets, contiguous: false)
 
             let curSeek = output.position()
             output.setPosition(sec.startSeek)
@@ -465,13 +487,13 @@ impl TagBin
         else if sec.kind == .Unordered
         {
             // Ad-hoc section: the fat carries its own crc/offset pairs and its count.
-            let fatSeek = ConcatBuffer.offsetOf(output.position())
+            let fatSeek = .frameOffset(output.position())
             output.addNative(TagBinSignature.Fat)
             for k, v in sec.mapSeek
             {
                 .writeVarint(k.count)
                 output.addBytes(k)
-                output.addNative(ConcatBuffer.offsetOf(v))     // Offset inside the body
+                output.addNative(.frameOffset(v))     // Offset inside the body
             }
 
             let curSeek = output.position()
@@ -547,7 +569,7 @@ impl TagBin
             Swag.assert(pf.key == wireFieldKey(val))
             sec.fieldIndex += 1
 
-            let off = ConcatBuffer.offsetOf(output.position()) - sec.payloadStart
+            let off = .frameOffset(output.position()) - sec.payloadStart
             if off > cast(u64, Swag.U32.Max)
             {
                 fail SerializationError{"section payload exceeds the 4 GiB shaped section limit", field: val}

@@ -110,7 +110,7 @@ interface IDecoder
     // Starts reading `input`, which stays borrowed until [[Core.Serialization.IDecoder.end]].
     mtd start(input: const [..] u8) fail
 
-    // Finishes reading the document.
+    // Finishes reading the document and applies the decoder's error policy.
     mtd end() fail
 
     // Opens the field `val` and returns whether the input contains it.
@@ -413,9 +413,10 @@ impl Decoder
             // Core.String
             if type == String
             {
-                let strBuf = cast(*String, data)
-                strBuf[] = #nodrop try .serializer.readNative!{String}()
-                strBuf.opPostMove()
+                var decoded     = try .serializer.readNative!{String}()
+                let destination = cast(*String, data)
+                Swag.drop(destination, 1)
+                destination[] = #nodrop #move decoded
 
                 try validateDecodedEnumOrBoolean(enumType, data)
                 return
@@ -433,9 +434,10 @@ impl Decoder
                 if not treated
                 {
                     Reflection.clearDynamicArray(data, valueType)
+                    let initialize = Reflection.canDefaultInit(valueType)
                     while .serializer.toNextSequenceElement(&count)
                     {
-                        let bufArr = Reflection.appendDynamicArrayElement(data, valueType, initialize: false)
+                        let bufArr = Reflection.appendDynamicArrayElement(data, valueType, initialize)
                         try .readTypedContent(bufArr, valueType)
                     }
                 }
@@ -607,7 +609,9 @@ impl Decoder
     }
 
     // Finishes reading, and fails when a strict decode met corrupt payloads.
-    mtd end() fail
+    mtd end() fail => try .finishDocument()
+
+    private mtd finishDocument() fail
     {
         try .serializer.endRoot()
 
@@ -668,10 +672,7 @@ impl IDecoder for Decoder
         try .serializer.beginRoot()
     }
 
-    mtd impl end() fail
-    {
-        try .serializer.endRoot()
-    }
+    mtd impl end() fail => try .finishDocument()
 
     mtd impl beginField(val: Swag.TypeValue)->bool fail
     {

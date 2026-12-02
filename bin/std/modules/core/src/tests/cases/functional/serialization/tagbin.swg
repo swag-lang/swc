@@ -927,6 +927,39 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     Swag.require(decoder.serializer.diag.lostCount() == 0)
 }
 
+// Appending across buckets keeps every document byte and its offsets independent of the prefix.
+#test
+{
+    const Prefix = "existing bytes"
+    let payload   = makeTagBinPayload()
+    let reference = encodeTagBin(payload)
+    var output: ConcatBuffer
+    output.setBucketSize(7)
+    output.addBytes(Prefix, contiguous: false)
+
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
+    for 2
+    {
+        expect encoder.writeAll(&output, payload)
+    }
+
+    let bytes = output.moveToArray()
+    Swag.require(bytes.count == Prefix.count + 2 * reference.count)
+    Swag.require(Slice.equals(bytes.toSlice()[until Prefix.count], Prefix))
+    for index in 2
+    {
+        let start    = Prefix.count + index * reference.count
+        let document = bytes.toSlice()[start until start + reference.count]
+        Swag.require(Slice.equals(document, reference.toSlice()))
+
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        let decoded = expect decoder.readAll!{TagBinPayload}(document)
+        defer Memory.delete(decoded)
+        Swag.require(decoded.id == 17 and decoded.name == "tagbin")
+        Swag.require(assertCompressedBlob(decoded.blob))
+    }
+}
+
 // The root schema is readable in the header and prevents decoding a document through
 // an unrelated type that happens to have the same shape.
 #test
@@ -973,6 +1006,41 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     Swag.require(decoder.serializer.diag.fieldErrors == 1)
     Swag.require(decoder.serializer.diag.recoveredFields == 1)
     Swag.require(decoder.serializer.diag.droppedStreamFields == 0)
+}
+
+// A field stored without deflating still uses offsets relative to its own payload.
+#test
+{
+    struct StoredNestedPayload
+    {
+        #[Serialization.Compress]
+        pair: TagBinPair
+        tail: u32
+    }
+
+    let payload = StoredNestedPayload{pair: {x: 41, y: -17}, tail: 73}
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
+    encoder.serializer.compressionLevel = .NoCompression
+    expect encoder.writeAll(&output, payload)
+
+    let bytes = output.moveToArray()
+    let sizes = readTagBinCompressedSizes(bytes.toSlice(), "pair")
+    Swag.require(sizes.compressed == sizes.uncompressed)
+
+    for indexed in [false, true]
+    {
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        if indexed
+        {
+            decoder.serializer.ignoreElements.add("unused")
+        }
+
+        let decoded = expect decoder.readAll!{StoredNestedPayload}(bytes.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(decoded.pair.x == 41 and decoded.pair.y == -17 and decoded.tail == 73)
+        Swag.require(decoder.serializer.diag.lostCount() == 0)
+    }
 }
 
 // A length inside one field cannot consume the next field or leave trailing bytes before it.
@@ -1731,6 +1799,57 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
     Swag.require(decoded.name == "tagbin")
     Swag.require(Slice.equals(decoded.counts.toSlice(), [-8, 0, 7, 42]))
     Swag.require(decoder.serializer.diag.corruptPayloads >= 1)
+}
+
+// Direct reads apply the declared error policy to an incompletely consumed raw section.
+#test
+{
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
+    let writer:  Serialization.IEncoder = &encoder
+    expect writer.start(&output)
+    expect writer.beginSection(.Raw)
+    writer.writeU8(11)
+    writer.writeU8(42)
+    expect writer.endSection()
+    expect writer.end()
+    let bytes = output.moveToArray()
+
+    for tolerant in [false, true]
+    {
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        if tolerant
+        {
+            decoder.flags |= .IgnoreStructFieldError
+        }
+
+        let reader: Serialization.IDecoder = &decoder
+        expect reader.start(bytes.toSlice())
+        expect reader.beginSection(.Raw)
+        let first = expect reader.readU8()
+        expect reader.endSection()
+        Swag.require(first == 11 and decoder.serializer.diag.corruptPayloads == 1)
+
+        var outcome: Swag.Error
+        catch reader.end() as outcome
+        if tolerant
+        {
+            Swag.require(outcome.isEmpty())
+        }
+        else
+        {
+            Swag.require(outcome.value() is Errors.SerializationError)
+        }
+
+        expect reader.start(bytes.toSlice())
+        expect reader.beginSection(.Raw)
+        let firstOnRetry  = expect reader.readU8()
+        let secondOnRetry = expect reader.readU8()
+        expect reader.endSection()
+        expect reader.end()
+        Swag.require(firstOnRetry == 11 and secondOnRetry == 42)
+        Swag.require(decoder.serializer.diag.corruptPayloads == 0)
+    }
 }
 
 // A sequence count is validated against the bytes that remain, and a raw payload

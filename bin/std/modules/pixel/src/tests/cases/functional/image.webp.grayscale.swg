@@ -63,3 +63,37 @@ using Swag, Core
     Swag.require(decodedMixed.width == Width and decodedMixed.height == Height)
     Swag.require(Memory.compare(decodedMixed.pixels.storage(), expectedMixed.pixels.storage(), expectedMixed.byteCount) == 0)
 }
+
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 2051
+    const Height = 2951
+    for format in [PixelFormat.Gray8, .GrayAlpha8]
+    {
+        var image    = Image.create(Width, Height, format)
+        let data     = image.pixels.storage()
+        let channels = cast(u64, image.bytesPerPixel)
+        for y in Height
+        {
+            let row = data + y * image.rowStride
+            for x in Width
+            {
+                let pixel = row + channels * cast(u64, x)
+                pixel[0] = cast(u8, ((x / 3 + y + (x * y / 128) % 17) & 255))
+                if format == .GrayAlpha8
+                {
+                    pixel[1] = cast(u8, ((37 * x + y) & 255))
+                }
+            }
+        }
+
+        let expected = image.convertedTo(.RGBA8)
+        let encoded  = expect image.encodeToBytes("large-grayscale.webp")
+        Swag.require(encoded.count > 25 and (encoded[25] & 7) == 1)
+        let decoded = expect Image.decode("large-grayscale.webp", encoded.toSlice())
+        Swag.require(decoded.width == Width and decoded.height == Height and decoded.pixelFormat == .RGBA8)
+        Swag.require(decoded.byteCount == expected.byteCount)
+        Swag.require(Memory.compare(decoded.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+    }
+}

@@ -320,6 +320,9 @@ ships; history lives in Git, not here.
   photo drops from 61.32 to 48.29 ms and from 5,424,318 to 3,252,404 bytes,
   with exact pixels. Libwebp takes 402.39 ms and writes 3,992,824 bytes.
   A large GrayAlpha8 photo writes 32.7% fewer bytes at comparable encode time.
+  Fusing grayscale preparation with prediction lowers the large Gray8 encode
+  from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
+  34.46 ms process CPU. The output bytes match before and after the fusion.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
@@ -492,7 +495,10 @@ ships; history lives in Git, not here.
   two large photos and RGBA noise also improve through ImageReader. The green
   secondary table can consume the primary prefix and matched suffix together.
   Five photos and alpha images improve by 3.1–4.8% with exact pixels and the
-  2,600-group fixture uses the same median resident memory.
+  2,600-group fixture uses the same median resident memory. Building canonical
+  Huffman trees by code length lowers the 64, 1,024 and 2,600-group fixtures
+  from 3.03, 49.19 and 117.53 ms to 1.73, 26.47 and 61.92 ms with exact
+  output. Libwebp 1.6 takes 53.00 ms at 2,600 groups.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

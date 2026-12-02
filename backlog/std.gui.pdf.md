@@ -214,6 +214,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   buffer. The 3200 by 2200 unfiltered RGB control skips a 21.12 MB copy. Load CPU
   drops from 12.65 to 7.56 ms and total CPU from 26.60 to 20.45 ms, with identical
   pixels. PDFium takes 36.93 ms in the same one-core series.
+- Repeated form XObjects reuse their decoded operator stream within a 4 MiB budget.
+  Resources, transforms, and painting run for every placement. The 4,310-placement
+  fixture loads in 21.07 instead of 33.90 ms of CPU time. At 1200 px, total time goes
+  from 128.27 to 120.88 ms, against PDFium at 124.64 ms. Thirteen paired rasters match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).

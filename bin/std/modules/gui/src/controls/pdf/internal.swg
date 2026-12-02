@@ -111,6 +111,10 @@ struct PdfParser
     // element can reuse the decoded group. The key includes the transform that remains after
     // extracting any integral translation, along with the coverage mode and backdrop.
     softMaskCache: HashTable!{SoftMaskKey, SoftMaskGroup}
+
+    // A form's decoded content is independent of the resources and transform at each use.
+    formContentCache: HashTable!{u32, Array!{u8}}
+    formContentBytes: u64
 }
 
 // How much decoded image data one document keeps.
@@ -119,6 +123,9 @@ struct PdfParser
 // document's rasters: past this, a document with many distinct large images would trade an
 // unbounded amount of memory for pages it has already left behind.
 const ImageCacheBudget = 64 * 1024 * 1024_u64
+
+// Limit the retained buffers and hash slots for decoded form contents.
+const FormContentCacheBudget = 4 * 1024 * 1024_u64
 
 // Returns the cache key of one decoded image.
 func imageCacheKey(imageId, resourcesId: u32)->u64 => (cast(u64, imageId) << 32) | cast(u64, resourcesId)

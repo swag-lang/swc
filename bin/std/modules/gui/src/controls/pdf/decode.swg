@@ -497,6 +497,27 @@ private func appendImageItem(parser: *PdfParser, page: *Page, state: const *Grap
 // How deep one form XObject may nest inside another before the page is refused.
 const MaxFormDepth = 32_u32
 
+private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->const [..] u8 fail
+{
+    if let cached = parser.formContentCache.tryFind(formId)
+    {
+        return cached.value.toSlice()
+    }
+
+    let bytes = try parser.decodeStreamView(formId, owned)
+    // A half-full table can grow by as much as four slots per live entry.
+    let cost = owned.capacity + 4 * #sizeof(HashTableEntry!{u32, Array!{u8}})
+    if not owned.count or cost > FormContentCacheBudget - parser.formContentBytes
+    {
+        return bytes
+    }
+
+    // Only the table entry moves on growth; the buffer remains valid for nested forms.
+    let cached = parser.formContentCache.add(formId, #move owned[])
+    parser.formContentBytes += cost
+    return cached.value.toSlice()
+}
+
 // Paints one form XObject's content into the page, under its own matrix and bounding box.
 //
 // `resourcesId` is what the form inherits when it declares no resources of its own; a form
@@ -561,7 +582,7 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     }
 
     var owned: Array!{u8}
-    let bytes = try parser.decodeStreamView(formId, &owned)
+    let bytes = try formContent(parser, formId, &owned)
     let first = page.items.count
     try parseContent(parser, page, resources, bytes, decode, &formState, depth + 1)
     if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)

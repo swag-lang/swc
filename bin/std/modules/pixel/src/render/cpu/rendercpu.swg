@@ -4203,7 +4203,11 @@ private impl RenderCpu
         }
 
         let rgba = source.pixelFormat == .RGBA8
-        if source.pixelFormat != .BGRA8 and not rgba
+        let rgb  = source.pixelFormat == .RGB8 or source.pixelFormat == .BGR8
+        let gray = source.pixelFormat == .Gray8
+        if source.pixelFormat != .BGRA8 and
+           not rgba and
+           not (copy and (rgb or gray))
         {
             return false
         }
@@ -4263,6 +4267,7 @@ private impl RenderCpu
         let srcY      = blend ? 0 : cast(s32, params.texturePixelBounds.y)
         let srcRight  = blend ? source.width : cast(s32, params.texturePixelBounds.z) + 1
         let srcBottom = blend ? source.height : cast(s32, params.texturePixelBounds.w) + 1
+        let sourceBytes = gray ? 1 : (rgb ? 3 : 4)
         let width     = dstRight - dstX
         let height    = dstBottom - dstY
         if width <= 0 or height <= 0 or srcRight - srcX != width or srcBottom - srcY != height
@@ -4296,7 +4301,7 @@ private impl RenderCpu
         {
             let sourceY   = srcY + y - dstY
             let sourceX   = srcX + left - dstX
-            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * 4
+            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
             if copy
@@ -4325,9 +4330,37 @@ private impl RenderCpu
                         targetPixel[3] = sourcePixel[3]
                     }
                 }
-                else
+                else if source.pixelFormat == .BGRA8
                 {
                     Memory.copy(targetRow, sourceRow, rowBytes)
+                }
+                else
+                {
+                    for column in right - left
+                    {
+                        let sourcePixel = sourceRow + column * sourceBytes
+                        let targetPixel = targetRow + column * 4
+                        if gray
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[0]
+                            targetPixel[2] = sourcePixel[0]
+                        }
+                        else if source.pixelFormat == .BGR8
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[2]
+                        }
+                        else
+                        {
+                            targetPixel[0] = sourcePixel[2]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[0]
+                        }
+
+                        targetPixel[3] = 255
+                    }
                 }
 
                 continue

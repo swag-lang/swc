@@ -862,3 +862,26 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         Swag.require(Memory.compare(full, sparse, 64) == 0)
     }
 }
+
+// Separate components remain available in sequential and progressive 4:2:0 JPEGs.
+#test
+{
+    for name in ["restart-sequential.jpg", "restart-progressive.jpg"]
+    {
+        let input = expect File.readAllBytes(getTestDataPath(name))
+        let image = expect Image.decode(name, input.toSlice(), {keepJpegRgbSamples: true})
+        Swag.require(image.width == 29 and image.height == 19)
+        let top = image.pixelColor(0, 0)
+        assertNearByte(top.r, 190, 1)
+        assertNearByte(top.g, 132, 1)
+        assertNearByte(top.b, 135, 1)
+    }
+
+    for name in ["h1v1.jpg", "gray.jpg", "cmyk.jpg"]
+    {
+        let input = expect File.readAllBytes(getTestDataPath(name))
+        let plain = expect Image.decode(name, input.toSlice())
+        let image = expect Image.decode(name, input.toSlice(), {keepJpegRgbSamples: true})
+        Swag.require(Slice.equals(plain.pixels.toSlice(), image.pixels.toSlice()))
+    }
+}

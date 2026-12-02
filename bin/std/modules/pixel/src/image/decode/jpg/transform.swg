@@ -67,11 +67,13 @@ private struct ChromaBias
 private
 {
     // Joins the low eight bytes of two planes into one vector.
-    func joinLow8(low, high: const [*] u8)->Math.Simd.U8x16
+    func joinLow8(low, high: Math.Simd.U8x16)->Math.Simd.U8x16
     {
-        let joined = Math.Simd.interleaveLow(cast #bit(Math.Simd.U64x2, Math.Simd.load(low)), cast #bit(Math.Simd.U64x2, Math.Simd.load(high)))
+        let joined = Math.Simd.interleaveLow(cast #bit(Math.Simd.U64x2, low), cast #bit(Math.Simd.U64x2, high))
         return cast #bit(Math.Simd.U8x16, joined)
     }
+
+    func joinLow8(low, high: const [*] u8)->Math.Simd.U8x16 => joinLow8(Math.Simd.load(low), Math.Simd.load(high))
 
     // High-half multiplication plus the discarded high bit rounds exactly at 16 fractional bits.
     func roundedHigh(samples: Math.Simd.S16x8, factor: s16)->Math.Simd.S16x8
@@ -704,7 +706,7 @@ impl Decoder
         return result
     }
 
-    mtd(Rgb: bool) convertGeneric(output: [*] u8)
+    mtd(Rgb: bool, KeepSamples: bool) convertGeneric(output: [*] u8)
     {
         using Math.Simd
         let layout      = .genericRowLayout()
@@ -715,10 +717,18 @@ impl Decoder
         {
             for group in groups
             {
-                let y  = shuffle(load(mcu + layout.offsets[group][0]), layout.indices[group][0])
-                let cb = shuffle(load(mcu + layout.offsets[group][1]), layout.indices[group][1])
-                let cr = shuffle(load(mcu + layout.offsets[group][2]), layout.indices[group][2])
-                storeColorSamples!{Rgb}(destination, y, chromaBias8Samples(cb, cr))
+                let first  = shuffle(load(mcu + layout.offsets[group][0]), layout.indices[group][0])
+                let second = shuffle(load(mcu + layout.offsets[group][1]), layout.indices[group][1])
+                let last   = shuffle(load(mcu + layout.offsets[group][2]), layout.indices[group][2])
+                #static if KeepSamples
+                {
+                    storeTriplets(destination, joinLow8(Rgb ? first : last, second), Rgb ? last : first)
+                }
+                else
+                {
+                    storeColorSamples!{Rgb}(destination, first, chromaBias8Samples(second, last))
+                }
+
                 destination += 24
             }
 
@@ -787,12 +797,11 @@ impl Decoder
                 }
                 else
                 {
-                    let black      = channels[3] ^ blackMask
-                    let first      = subSaturating(channels[First] ^ colorMask, black)
-                    let green      = subSaturating(channels[1] ^ colorMask, black)
-                    let end        = subSaturating(channels[Last] ^ colorMask, black)
-                    let firstGreen = cast #bit(U8x16, interleaveLow(cast #bit(U64x2, first), cast #bit(U64x2, green)))
-                    storeTriplets(destination, firstGreen, end)
+                    let black = channels[3] ^ blackMask
+                    let first = subSaturating(channels[First] ^ colorMask, black)
+                    let green = subSaturating(channels[1] ^ colorMask, black)
+                    let end   = subSaturating(channels[Last] ^ colorMask, black)
+                    storeTriplets(destination, joinLow8(first, green), end)
                 }
 
                 destination += 24

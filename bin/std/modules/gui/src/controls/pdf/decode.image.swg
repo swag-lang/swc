@@ -1208,16 +1208,11 @@ private func jpegMappedSample(ranges: JpegDecodeRanges, channel, sample: u64)->u
 
 // Remap JPEG device samples before compositing. Returns their inversion bits when
 // the original stream and its identity or reversed ranges can be written unchanged.
-private func applyJpegDecode(parser: *PdfParser, nodeId, decodeId: u32, raw: const [..] u8, image: *Image, components: u8)->s32
+private func applyJpegDecode(parser: *PdfParser, decodeId: u32, raw: const [..] u8, image: *Image, components: u8)->s32
 {
     // Pixel already knows that Gray8 came from a single-component frame. A BGR8 result
     // alone cannot distinguish a three-component frame from a converted grayscale or CMYK one.
     if image.pixelFormat != .Gray8 and not matchesJpegFrame(raw, image.width, image.height, components)
-    {
-        return -1
-    }
-
-    if components == 3 and parser.dict(nodeId, "DecodeParms") != InvalidNode
     {
         return -1
     }
@@ -1408,7 +1403,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
                 let decodeId = parser.dict(nodeId, "Decode")
                 if decodeId != InvalidNode
                 {
-                    discard applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 1)
+                    discard applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 1)
                 }
             }
 
@@ -1743,15 +1738,26 @@ private func resolveJpegDeviceName(parser: *PdfParser, name: string, resourcesId
     return ""
 }
 
-private func retainedJpegChannels(parser: *PdfParser, nodeId: u32, colorName: string, raw: const [..] u8, image: const *Image, canKeepSamples: bool)->u8
+// The DCT filter can be wrapped by other stream filters with their own parameters.
+private func jpegColorTransform(parser: *PdfParser, nodeId, parameters: u32)->s64
+{
+    var codecParameters = parameters
+    if parser.nodes[parameters].kind == .Array
+    {
+        let filter = parser.dict(nodeId, "Filter")
+        let index  = parser.nodes[filter].kind == .Array ? parser.nodes[filter].values.count - 1 : 0
+        codecParameters = parser.filterParameters(nodeId, index)
+    }
+
+    return parser.integer(parser.dict(codecParameters, "ColorTransform"), -1)
+}
+
+private func retainedJpegChannels(parser: *PdfParser, colorName: string, raw: const [..] u8, image: const *Image, canKeepSamples: bool)->u8
 {
     let colorBytes = image.pixelFormat == .Gray8 ? image.byteCount * 3 : image.byteCount
     if not parser.retainEncodedStreams or
        raw.count >= colorBytes or
-       not canKeepSamples or
-       parser.dict(nodeId, "DecodeParms") != InvalidNode or
-       parser.dict(nodeId, "Mask") != InvalidNode or
-       parser.dict(nodeId, "SMask") != InvalidNode
+       not canKeepSamples
     {
         return 0
     }
@@ -1926,29 +1932,33 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             fail UnsupportedFormatError{"PDF image codec is not supported"}
         }
 
-        let jpegColor = literalDevice ? colorName : resolveJpegDeviceName(parser, colorName, resourcesId)
-        let hasKey    = maskId == InvalidNode and
-                        explicitMask != InvalidNode and
-                        parser.nodes[explicitMask].kind == .Array
+        let jpegColor          = literalDevice ? colorName : resolveJpegDeviceName(parser, colorName, resourcesId)
+        let parameters         = parser.dict(nodeId, "DecodeParms")
+        let colorTransform     = jpegColor == "DeviceRGB" and parameters != InvalidNode ? jpegColorTransform(parser, nodeId, parameters) : -1
+        let supportedRgbDecode = parameters == InvalidNode or colorTransform == 0 or colorTransform == 1
+        let hasKey             = maskId == InvalidNode and
+                                 explicitMask != InvalidNode and
+                                 parser.nodes[explicitMask].kind == .Array
         var keyComponents: u8
         if hasKey
         {
             switch jpegColor
             {
             case "DeviceGray": keyComponents = 1
-            case "DeviceRGB" where parser.dict(nodeId, "DecodeParms") == InvalidNode: keyComponents = 3
+            case "DeviceRGB" where supportedRgbDecode: keyComponents = 3
             }
         }
 
-        var raw            = #move try parser.decodeStream(nodeId, true)
-        let options        = DecodeOptions{keepJpegGrayscale: keyComponents == 1 or (unmasked and jpegColor == "DeviceGray")}
+        var raw     = #move try parser.decodeStream(nodeId, true)
+        let options = DecodeOptions{keepJpegGrayscale: keyComponents == 1 or (unmasked and jpegColor == "DeviceGray"),
+                                    keepJpegRgbSamples: colorTransform == 0}
         var decoded:         Image
         var canReuseDecode = false
         var invertedSamples: u8
         let decodeId       = parser.dict(nodeId, "Decode")
         if deviceOnly and
            colorName == "DeviceCMYK" and
-           parser.dict(nodeId, "DecodeParms") == InvalidNode
+           parameters == InvalidNode
         {
             var ranges: [4] Vector2 = [{0, 1}, {0, 1}, {0, 1}, {0, 1}]
             if decodeId != InvalidNode and
@@ -2006,7 +2016,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                    raw.count < keyed.byteCount and
                    colorKey.exact and
                    (decodeId == InvalidNode or ranges.canonical) and
-                   parser.dict(nodeId, "DecodeParms") == InvalidNode and
+                   parameters == InvalidNode and
                    parser.integer(parser.dict(nodeId, "Width")) == keyed.width and
                    parser.integer(parser.dict(nodeId, "Height")) == keyed.height and
                    parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8
@@ -2026,8 +2036,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 var directions = -1_s32
                 switch jpegColor
                 {
-                case "DeviceGray": directions = applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 1)
-                case "DeviceRGB":  directions = applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 3)
+                case "DeviceGray": directions = applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 1)
+                case "DeviceRGB" where supportedRgbDecode: directions = applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 3)
                 }
 
                 if directions >= 0
@@ -2056,7 +2066,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 result = decoded.convertedTo(.RGB8)
             }
 
-            let channels = retainedJpegChannels(parser, nodeId, jpegColor, raw.toSlice(), &result, decodeId == InvalidNode or canReuseDecode)
+            let canKeepSamples = unmasked and parameters == InvalidNode and (decodeId == InvalidNode or canReuseDecode)
+            let channels       = retainedJpegChannels(parser, jpegColor, raw.toSlice(), &result, canKeepSamples)
             if channels
             {
                 let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)

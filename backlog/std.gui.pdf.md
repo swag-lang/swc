@@ -322,8 +322,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - A resource name that resolves to `DeviceGray` or `DeviceRGB` uses the same range and color-key
   handling as its literal space. The progressive gray fixture takes 36.43 ms at 1200 px, down
   from 40.79 ms. Cached samples are scoped to the resource dictionary that resolved the name.
-- CMYK masks and RGB `DecodeParms` remain open. Direct CMYK refers to device colours without an
-  ICC transform.
+- RGB JPEGs with `ColorTransform 0` use the stored components as RGB when no Adobe APP14
+  marker supplies the conversion. The 4:4:4 and 4:2:0 fixtures fall from about 90 to below
+  0.4 levels of mean channel error against PDFium. The terminal DCT filter also reads its
+  own parameters when another filter wraps it.
+- CMYK masks and other DCT parameter values remain open. Direct CMYK refers to device colours
+  without an ICC transform.
 - Done when: each DCT image path honours `/Decode` with coverage for ranges, masks and
   colour spaces.
 - Related: std.gui.pdf.002

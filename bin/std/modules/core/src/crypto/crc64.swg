@@ -792,6 +792,36 @@ private impl Crc64
         return crc
     }
 
+    #[ConstExpr, Swag.Inline]
+    func(Words: u64) isoProductLow(word: u64)->u64
+    {
+        let third = word ^ (word >> (3 * Words))
+        return third ^ (third >> Words)
+    }
+
+    #[ConstExpr, Swag.Inline]
+    func(Words: u64) isoProductOverflow(word: u64)->u64
+        => (word << (64 - Words)) ^ (word << (64 - 3 * Words)) ^ (word << (64 - 4 * Words))
+
+    #[ConstExpr, Swag.NoInline, Swag.Safety(.All, false)]
+    func updateIsoWords(bytes: const [*] u8, length, initial: u64)->u64
+    {
+        // Modulo the ISO polynomial, x^64 is (1 + x)(1 + x^3).
+        var crc    = initial
+        var offset = 0_u64
+        while length - offset >= 16
+        {
+            let words    = cast(const [*] u64, bytes + offset)
+            let first    = Math.littleEndianToNative(words[0]) ^ crc
+            let second   = Math.littleEndianToNative(words[1])
+            let overflow = isoProductOverflow!{2}(first) ^ isoProductOverflow!{1}(second)
+            crc     = isoProductLow!{2}(first) ^ isoProductLow!{1}(second) ^ isoProductLow!{1}(overflow)
+            offset += 16
+        }
+
+        return updateTable(bytes + offset, length - offset, crc, IsoTable)
+    }
+
     #[ConstExpr, Swag.Inline, Swag.Safety(.All, false)]
     func updateValue(data: const [..] u8?, previous: u64, kind: Crc64Kind)->u64
     {
@@ -805,23 +835,30 @@ private impl Crc64
         var bytes = cast(const [*] u8, unwrap data.buffer)
         #static if not BIG_ENDIAN
         {
-            if length >= 32 and Swag.hasCpuFeature(.CarrylessMultiply)
+            if length >= 32
             {
-                let folded = length < 64 ? length : length & ~15_u64
-                if folded >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
+                if Swag.hasCpuFeature(.CarrylessMultiply)
                 {
-                    crc = foldAligned!{true}(bytes, folded, crc, kind)
-                }
-                else
-                {
-                    crc = foldAligned!{false}(bytes, folded, crc, kind)
-                }
+                    let folded = length < 64 ? length : length & ~15_u64
+                    if folded >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
+                    {
+                        crc = foldAligned!{true}(bytes, folded, crc, kind)
+                    }
+                    else
+                    {
+                        crc = foldAligned!{false}(bytes, folded, crc, kind)
+                    }
 
-                bytes  += folded
-                length -= folded
-                if length == 0
+                    bytes  += folded
+                    length -= folded
+                    if length == 0
+                    {
+                        return crc
+                    }
+                }
+                else if length >= 64 and kind == .Iso
                 {
-                    return crc
+                    return ~updateIsoWords(bytes, length, ~crc)
                 }
             }
         }

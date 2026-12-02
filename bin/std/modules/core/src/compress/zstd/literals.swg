@@ -3,15 +3,10 @@
 
 using Core.Errors
 
-private struct HuffmanEntry
-{
-    symbol: u8
-    bits:   u8
-}
-
 struct HuffmanTable
 {
-    private entries: [2048] HuffmanEntry
+    // The width occupies the high byte of each decoded symbol.
+    private entries: [2048] u16
     private pairs: Array!{u32}
     log: u32
 }
@@ -85,6 +80,7 @@ impl HuffmanTable
             }
         }
 
+        var counts: [12] u32
         var sum = 0_u32
         for index in count
         {
@@ -97,6 +93,7 @@ impl HuffmanTable
             if weight
             {
                 sum += 1_u32 << (weight - 1)
+                counts[weight] += 1
             }
         }
 
@@ -112,24 +109,50 @@ impl HuffmanTable
             fail InvalidFormatError{"invalid final Zstandard Huffman weight"}
         }
 
-        weights[count] = cast(u8, 32 - Math.leadingZeros(missing))
+        let finalWeight = 32 - Math.leadingZeros(missing)
+        weights[count] = cast(u8, finalWeight)
+        counts[finalWeight] += 1
         count += 1
 
-        var slot = 0_u32
+        // Compute each weight bucket once, then fill it in symbol order.
+        var positions: [12] u32
+        var next = 0_u32
         for weight in 1 to log
         {
-            let span = 1_u32 << (weight - 1)
-            let bits = cast(u8, log + 1 - weight)
-            for symbol in count where weights[symbol] == weight
-            {
-                let entry = HuffmanEntry{symbol: cast(u8, symbol), bits: bits}
-                for index in slot until slot + span
-                {
-                    .entries[index] = entry
-                }
+            positions[weight] = next
+            next += counts[weight] << (weight - 1)
+        }
 
-                slot += span
+        for symbol in count
+        {
+            let weight = cast(u32, weights[symbol])
+            if not weight
+            {
+                continue
             }
+
+            let span   = 1_u32 << (weight - 1)
+            let slot   = positions[weight]
+            let entry  = cast(u16, symbol | ((log + 1 - weight) << 8))
+            let output = .entries.buffer + slot
+            if span == 1
+            {
+                output[0] = entry
+            }
+            else if span == 2
+            {
+                cast([*] u32, output)[0] = cast(u32, entry) * 0x0001_0001_u32
+            }
+            else
+            {
+                let pattern = cast(u64, entry) * 0x0001_0001_0001_0001_u64
+                for index in span / 4
+                {
+                    cast([*] u64, output)[index] = pattern
+                }
+            }
+
+            positions[weight] += span
         }
 
         .pairs.clear()
@@ -141,21 +164,21 @@ impl HuffmanTable
     private mtd const decodeFullByte(bits: *ReverseBits, width, mask: u32)->u8
     {
         let entry = .entries[bits.peekFull(width, mask)]
-        bits.remaining -= entry.bits
-        return entry.symbol
+        bits.remaining -= (entry >> 8)
+        return cast #wrap (u8, entry)
     }
 
     #[Swag.Inline]
     private mtd const decodeByte(bits: *ReverseBits, mask: u32)->u8 fail
     {
         let entry = .entries[bits.peekPadded(.log, mask)]
-        if entry.bits > bits.remaining
+        if (entry >> 8) > bits.remaining
         {
             fail InvalidFormatError{"truncated Zstandard Huffman literals"}
         }
 
-        bits.remaining -= entry.bits
-        return entry.symbol
+        bits.remaining -= (entry >> 8)
+        return cast #wrap (u8, entry)
     }
 
     mtd const decode(output: [..] u8, source: const [..] u8) fail
@@ -186,16 +209,17 @@ impl HuffmanTable
         let output = .pairs.emplaceAddress(PairCount)
         for index in PairCount
         {
-            let first  = .entries[index >> extra]
-            let rest   = (index << first.bits) & PairMask
-            let second = .entries[rest >> extra]
-            var bits   = cast(u32, first.bits)
-            var word   = cast(u32, first.symbol)
-            var bytes  = 1_u32
-            if bits + second.bits <= PairLog
+            let first   = cast(u32, .entries[index >> extra])
+            var bits    = first >> 8
+            var word    = first & 255
+            let rest    = (index << bits) & PairMask
+            let second  = cast(u32, .entries[rest >> extra])
+            let secondBits = second >> 8
+            var bytes   = 1_u32
+            if bits + secondBits <= PairLog
             {
-                bits  += second.bits
-                word  |= cast(u32, second.symbol) << 8
+                bits  += secondBits
+                word  |= (second & 255) << 8
                 bytes  = 2
             }
 

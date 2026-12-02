@@ -410,6 +410,18 @@ public impl Aes
         return Swag.vecAesEncryptLastRound(state, .roundKey(.rounds))
     }
 
+    #[Swag.NoInline]
+    internal mtd encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: const [*] u8, blocks: u64)
+    {
+        var chained = load(&state[][0])
+        for block in blocks
+        {
+            chained = .encryptBlockHardware(chained ^ load(data + block * AesBlockSize))
+        }
+
+        store(&state[][0], chained)
+    }
+
     #[Swag.Inline]
     internal mtd hardwareRoundCount() => .rounds
 

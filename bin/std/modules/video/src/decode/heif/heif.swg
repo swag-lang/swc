@@ -1,5 +1,5 @@
 //! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
-//! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, identity-derived items, thumbnails, and whole-pixel apertures.
+//! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, overlays, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
 //! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
@@ -87,7 +87,7 @@ impl Container
             let resolved = catch .resolveImage(reference.from) { continue }
             let item = resolved.source
             let isHevc = item.kind == Hvc1Id or item.kind == Hev1Id
-            if not isHevc and item.kind != GridId and item.kind != JpegId
+            if not isHevc and item.kind != GridId and item.kind != OverlayId and item.kind != JpegId
             {
                 continue
             }
@@ -131,20 +131,32 @@ impl Container
         fail UnsupportedFormatError{"HEIF contains no supported thumbnail"}
     }
 
-    mtd const decodeItem(id: u32, options: DecodeOptions)->Image fail
+    mtd const decodeItem(id: u32, options: DecodeOptions, traversal: *OverlayTraversal? = null)->Image fail
     {
         try checkDecodeCancellation()
         let resolved = try .resolveImage(id)
         let item = resolved.source
-        let isJpeg = item.kind == JpegId
-        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg
+        let isJpeg    = item.kind == JpegId
+        let isOverlay = item.kind == OverlayId
+        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg and not isOverlay
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
         }
 
+        let source = &resolved.sourceLayout
+        var overlay: Overlay
+        if isOverlay
+        {
+            overlay = #move try .readOverlay(item, source.width, source.height)
+            if overlay.transparent and resolved.alpha.item
+            {
+                fail UnsupportedFormatError{"HEIF transparent overlay has a separate alpha auxiliary image"}
+            }
+        }
+
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
-        let pixelFormat = resolved.alpha.item ? PixelFormat.RGBA8 : PixelFormat.RGB8
+        let pixelFormat = resolved.alpha.item or overlay.transparent ? PixelFormat.RGBA8 : PixelFormat.RGB8
         if not options.decodePixels
         {
             try checkGeometry(size.width, size.height, options, pixelFormat)
@@ -162,8 +174,7 @@ impl Container
             return #move result
         }
 
-        let source = &resolved.sourceLayout
-        var format = PixelFormat.RGB8
+        var format = overlay.transparent ? PixelFormat.RGBA8 : PixelFormat.RGB8
         try source.checkTransformGeometry(options, format)
         try source.checkAlphaGeometry(options)
         if source.alpha.item
@@ -182,7 +193,11 @@ impl Container
         }
 
         var result: Image
-        if isJpeg
+        if isOverlay
+        {
+            result = #move try .decodeOverlay(&overlay, resolved.sourceId, item, source.width, source.height, options, traversal)
+        }
+        else if isJpeg
         {
             var storage: Array!{u8}
             let bytes = try .itemBytes(item, &storage, source.jpegHeader)

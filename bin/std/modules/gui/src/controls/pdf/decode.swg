@@ -345,6 +345,22 @@ private func applyPendingClip(page: *Page, state: *GraphicsState, path: *LinePat
     state.clipPath = page.addClipPath(#move shape, evenOdd, state.clipPath)
 }
 
+private func makePathMark(state: const *GraphicsState, fill, stroke, evenOdd: bool)->Item
+{
+    var result = Item.createPath()
+    result.hasFill     = fill
+    result.hasStroke   = stroke
+    result.evenOddFill = evenOdd
+    result.fillColor   = dimmed(state.fillColor, state.fillAlpha)
+    result.strokeColor = dimmed(state.strokeColor, state.strokeAlpha)
+    result.strokeWidth = state.strokeWidth
+    result.strokeStyle = state.strokeStyle
+    result.clip        = state.clip
+    result.hasClip     = state.hasClip
+    result.clipPath    = state.clipPath
+    return #move result
+}
+
 private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList, state: const *GraphicsState, fill, stroke, close: bool, depth: u32, decode: PageDecode, evenOdd = false)
 {
     if not path.count()
@@ -371,20 +387,8 @@ private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList
         }
     }
 
-    with var item = Item.createPath()
-    {
-        .path        = #move path[]
-        .hasFill     = paintFill
-        .hasStroke   = paintStroke
-        .evenOddFill = evenOdd
-        .fillColor   = dimmed(state.fillColor, state.fillAlpha)
-        .strokeColor = dimmed(state.strokeColor, state.strokeAlpha)
-        .strokeWidth = state.strokeWidth
-        .strokeStyle = state.strokeStyle
-        .clip        = state.clip
-        .hasClip     = state.hasClip
-        .clipPath    = state.clipPath
-    }
+    var item = makePathMark(state, paintFill, paintStroke, evenOdd)
+    item.path = #move path[]
 
     appendPaintedItem(parser, page, state, #move item, depth, decode)
     Swag.init(path, 1)
@@ -428,19 +432,28 @@ private func moveTextLine(state: *GraphicsState, x, y: f32)
     state.textMatrix = moved
 }
 
-// A colored Type3 glyph can set a device color and fill a path as a single mark. Check the
-// complete program before replay so a partial glyph never replaces the fallback text.
-private func simpleType3Glyph(bytes: const [..] u8)->bool
+private const MaxType3GlyphBytes = 16 * 1024_u64
+
+private enum Type3FillKind
 {
-    if not bytes.count or bytes.count > 16 * 1024
+    Unsupported
+    Colored
+    Stencil
+}
+
+// Check the complete program before replay so a partial glyph never replaces fallback text.
+private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
+{
+    if not bytes.count or bytes.count > MaxType3GlyphBytes
     {
-        return false
+        return .Unsupported
     }
 
     var content = PdfParser{bytes: bytes}
-    var number: f32
-    var count:  u64
-    var started, hasPath, filled: bool
+    var numbers: [6] f32 = [0_f32, 0, 0, 0, 0, 0]
+    var count:   u64
+    var kind:    Type3FillKind
+    var hasPath, filled: bool
     while content.pos < bytes.count
     {
         content.skip()
@@ -451,16 +464,16 @@ private func simpleType3Glyph(bytes: const [..] u8)->bool
 
         if filled
         {
-            return false
+            return .Unsupported
         }
 
         let start = content.pos
         let c     = bytes[start]
         if isDigit(c) or c == '+' or c == '-' or c == '.'
         {
-            if count == 6
+            if count == numbers.count
             {
-                return false
+                return .Unsupported
             }
 
             var digit = start + (c == '+' or c == '-' ? 1 : 0)
@@ -469,13 +482,14 @@ private func simpleType3Glyph(bytes: const [..] u8)->bool
                 digit += 1
             }
 
-            number = parseContentNumber(&content)
+            let number = parseContentNumber(&content)
             if digit >= content.pos or not isDigit(bytes[digit]) or not Math.isFinite(number) or
                (content.pos < bytes.count and not isDelimiter(bytes[content.pos]))
             {
-                return false
+                return .Unsupported
             }
 
+            numbers[count] = number
             count += 1
             continue
         }
@@ -486,14 +500,23 @@ private func simpleType3Glyph(bytes: const [..] u8)->bool
         }
 
         let op = cast(string, Swag.makeSlice(bytes.buffer + start, content.pos - start))
-        if not started
+        if kind == .Unsupported
         {
-            if op != "d0" or count != 2 or number != 0
+            if op == "d0" and count == 2 and numbers[1] == 0
             {
-                return false
+                kind = .Colored
+            }
+            else if op == "d1" and count == 6 and numbers[1] == 0 and numbers[2] <= numbers[4] and numbers[3] <= numbers[5]
+            {
+                // The d1 box bounds a conforming outline. Because marks outside it are
+                // implementation-defined, use the authored path like PDFium and Ghostscript.
+                kind = .Stencil
+            }
+            else
+            {
+                return .Unsupported
             }
 
-            started = true
             count = 0
             continue
         }
@@ -507,27 +530,27 @@ private func simpleType3Glyph(bytes: const [..] u8)->bool
         case "k", "re", "v", "y": expected = 4
         case "c":                 expected = 6
         case "h", "f", "F", "f*": break
-        default:                  return false
+        default:                  return .Unsupported
         }
 
         if count != expected
         {
-            return false
+            return .Unsupported
         }
 
         switch op
         {
         case "g", "rg", "k":
-            if hasPath
+            if hasPath or kind == .Stencil
             {
-                return false
+                return .Unsupported
             }
         case "m", "re":
             hasPath = true
         default:
             if not hasPath
             {
-                return false
+                return .Unsupported
             }
 
             filled = op == "f" or op == "F" or op == "f*"
@@ -536,26 +559,124 @@ private func simpleType3Glyph(bytes: const [..] u8)->bool
         count = 0
     }
 
-    return started and not count and (not hasPath or filled)
+    return count or (hasPath and not filled) ? .Unsupported : kind
+}
+
+private struct Type3Glyph
+{
+    program: const [..] u8 = []     // A colored program lives in the document stream.
+    stencil: const *Type3Stencil?
+}
+
+// Parses each stencil once. The cache owns glyph-space geometry and the page owns each mark.
+private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
+{
+    const MaxCachedGlyphs = 1024
+    const CacheBudget     = 1024 * 1024_u64
+    let stored = parser.nodes[id].stream
+    if not stored.count or stored.count > MaxType3GlyphBytes
+    {
+        return {}
+    }
+
+    if let cached = parser.type3StencilIndex.tryFind(id)
+    {
+        return {stencil: cached.value == InvalidNode ? null : parser.type3Stencils[cached.value]}
+    }
+
+    let filterId = parser.dictRaw(id, "Filter")
+    var decoded: Array!{u8}
+    var program = stored
+    if filterId != InvalidNode
+    {
+        let filter = parser.name(filterId)
+        if (filter != "FlateDecode" and filter != "Fl") or
+           parser.dictRaw(id, "DecodeParms") != InvalidNode or parser.type3StencilIndex.count >= MaxCachedGlyphs
+        {
+            return {}
+        }
+
+        var zlib: Compress.ZLib
+        catch { decoded = #move try zlib.decompress(stored, maxOutputSize: MaxType3GlyphBytes) }
+        program = decoded.toSlice()
+    }
+
+    let kind = simpleType3Glyph(program)
+    if kind == .Colored and filterId == InvalidNode
+    {
+        return {program: stored}
+    }
+
+    if parser.type3StencilIndex.count >= MaxCachedGlyphs
+    {
+        return {}
+    }
+
+    // Remember a refusal as well: a broken glyph may appear in many text runs.
+    parser.type3StencilIndex[id] = InvalidNode
+    if kind != .Stencil
+    {
+        return {}
+    }
+
+    // The path parser normally converts PDF's bottom-left coordinates to page coordinates.
+    // A zero-height sink and a flipped Y axis let it retain the authored glyph coordinates.
+    var geometry: Page
+    var glyphState = GraphicsState{ctm: Transform2{1, 0, 0, -1, 0, 0}}
+    var outcome: Swag.Error
+    catch { try parseContent(parser, &geometry, InvalidNode, program, .Complete, &glyphState) } as outcome
+    if not outcome.isEmpty()
+    {
+        return {}
+    }
+
+    var stencil: Type3Stencil
+    var path: LinePathList
+    if geometry.items.count
+    {
+        let item = geometry.itemAt(0)
+        path = #move item.path
+        stencil.evenOdd = item.evenOddFill
+    }
+
+    stencil.bytes  = path.memoryUsage()
+    stencil.stream = id
+    if stencil.bytes > CacheBudget - parser.type3StencilBytes
+    {
+        return {}
+    }
+
+    if path.count()
+    {
+        stencil.outline = #move Type3Outline.create(#move path)
+    }
+
+    parser.type3StencilBytes += stencil.bytes
+    parser.type3StencilIndex[id] = cast(u32, parser.type3Stencils.count)
+    let cached = parser.type3Stencils.addNew()
+    cached[] = #move stencil
+    return {stencil: cached}
 }
 
 private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, font: const *FontResource, item: const *Item, depth: u32)->bool fail
 {
-    const PageBudget = 4 * 1024 * 1024_u64
+    const ProgramBudget = 4 * 1024 * 1024_u64
+    const PlacedBudget  = 32 * 1024 * 1024_u64
     if depth >= MaxFormDepth
     {
         return false
     }
 
-    var glyphs: HashTable!{u32, const [..] u8}
-    var remaining = PageBudget - parser.type3Bytes
+    var glyphs: HashTable!{u32, Type3Glyph}
+    var programBytes = parser.type3Bytes
+    var placedBytes  = parser.type3PlacedBytes
     for code in item.textCodes
     {
         let cached = glyphs.tryFind(code)
-        var program: const [..] u8 = []
+        var mark: Type3Glyph
         if cached
         {
-            program = cached.value
+            mark = cached.value
         }
         else
         {
@@ -566,29 +687,34 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
             }
 
             let id = parser.dict(font.type3CharProcs, name.value.toString())
-            if id == InvalidNode or parser.dictRaw(id, "Filter") != InvalidNode
+            if id == InvalidNode
             {
                 return false
             }
 
-            program = parser.nodes[id].stream
-            if not simpleType3Glyph(program)
+            mark = type3Glyph(parser, id)
+            if not mark.program.count and not mark.stencil
             {
                 return false
             }
 
-            glyphs[code] = program
+            glyphs[code] = mark
         }
 
-        if program.count > remaining
+        programBytes += mark.program.count
+        if let stencil = mark.stencil
+        {
+            placedBytes += stencil.bytes + cast(u64, #sizeof(Item))
+        }
+
+        if programBytes > ProgramBudget or placedBytes > PlacedBudget
         {
             return false
         }
-
-        remaining -= program.count
     }
 
-    parser.type3Bytes = PageBudget - remaining
+    parser.type3Bytes       = programBytes
+    parser.type3PlacedBytes = placedBytes
     let first = page.items.count
     defer #fail
     {
@@ -608,7 +734,42 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
         glyph.multiply(state.textMatrix)
         glyph.multiply(state.ctm)
         glyphState.ctm = glyph
-        try parseContent(parser, page, resourcesId, glyphs[code], .Complete, &glyphState, depth + 1)
+        let mark = glyphs[code]
+        if let stencil = mark.stencil
+        {
+            if let outline = stencil.outline.path() where not glyphState.fillSpace.unsupported
+            {
+                glyph.multiply(Transform2{1, 0, 0, -1, 0, page.height})
+                let share = not glyphState.hasClip and glyphState.clipPath == InvalidClipPath and not glyphState.softMask.isActive()
+                let index = share ? page.cacheType3Path(stencil, glyph) : InvalidNode
+                if index != InvalidNode
+                {
+                    var item = makePathMark(&glyphState, true, false, stencil.evenOdd)
+                    item.type3Outline   = stencil.outline
+                    item.type3Path      = index
+                    item.type3Placement = glyph
+                    appendPaintedItem(parser, page, &glyphState, #move item, depth + 1, .Complete)
+                }
+                else
+                {
+                    var path = outline[]
+                    path.transform(glyph)
+                    let first = page.items.count
+                    appendPathItem(parser, page, &path, &glyphState, true, false, false, depth + 1, .Complete, stencil.evenOdd)
+                    if not share and page.items.count != first and not page.items[first].hasMask
+                    {
+                        let item = page.itemAt(first)
+                        item.type3Path      = page.cacheType3Path(stencil, glyph)
+                        item.type3Placement = glyph
+                    }
+                }
+            }
+        }
+        else
+        {
+            try parseContent(parser, page, resourcesId, mark.program, .Complete, &glyphState, depth + 1)
+        }
+
         offset += item.textAdvances[index]
     }
 
@@ -1256,6 +1417,7 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
 // before masks were read at all: losing a shadow's softness beats losing the mark under it.
 private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef, item: *Item, depth: u32) fail
 {
+    item.materializeType3Path()
     if item.kind == .Text and item.invisibleText
     {
         return
@@ -2053,7 +2215,11 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
         try decodeFonts(parser, &result, resources, decode)
     }
 
-    parser.type3Bytes = 0
+    parser.type3StencilIndex.clear()
+    parser.type3Stencils.clear()
+    parser.type3StencilBytes = 0
+    parser.type3PlacedBytes  = 0
+    parser.type3Bytes        = 0
     let contents = parser.dict(pageId, "Contents")
     if contents != InvalidNode
     {

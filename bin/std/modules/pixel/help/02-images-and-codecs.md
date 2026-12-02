@@ -56,7 +56,10 @@ that convention with `CTYPE3='RGB'`. Tile-compressed images support Rice integer
 and lossless GZIP_1 or GZIP_2 storage. Quantized floating-point tiles support
 native FITS scales and offsets, both subtractive dithering modes, and lossless
 GZIP fallback tiles. An image reader browses compatible image HDUs
-as pages in file order and displays their extension names and versions. MNG (`.mng`) opens full-canvas PNG and JNG frames
+as pages in file order and displays their extension names and versions.
+The `.fits`, `.fit`, and `.fts` writers store a primary grayscale or RGB image
+as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples.
+MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
 JNG uses its 8-bit JPEG stream.
@@ -106,6 +109,8 @@ JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, inclu
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
 CMYK and CMYKA render to RGB or RGBA. Images with additional independent
 components display their available grayscale or first three color components.
+Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
+Fixed-point and RGBE pictures convert to floating-point output.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

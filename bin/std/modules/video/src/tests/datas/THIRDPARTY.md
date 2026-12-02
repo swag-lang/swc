@@ -162,6 +162,39 @@ The H.264 SHA-256 is `c7137dfda42338959642784e04fdfc32cc96905cbe1e823813775f3020
 The planar SHA-256 is `a00b6806e75b18d773dc8db477a929d4a11e09ebd2767fabed48cf7f15275bf1`.
 [JM reference software](https://iphome.hhi.de/suehring/tml/)
 
+## H.264 High monochrome
+
+`x264-high-gray-cabac` and `x264-high-gray-cavlc` use a procedural monochrome
+51×35 source of eight progressive 8-bit pictures at 25 frames per second. The
+CABAC stream has full-range luma, weighted P prediction and four B pictures.
+The CAVLC stream has studio-range luma. Both contain two IDR pictures and two
+slices per picture. MP4 and Annex B are remuxes of the same access units.
+
+For frame `f` and pixel `(x,y)`, let `m = x + 2*f`. In row order, write a byte
+`16 + texture + square + 9*f` where `texture = ((3*m XOR 5*y) + 31*((m//9) XOR (y//7))) % 75`.
+`square` is 64 when `7 <= m%35 < 21` and `7 <= y < 25`, and zero otherwise.
+FFmpeg 7.1.5 with libx264 consumes the bytes as `gray` at 51×35 and 25 fps.
+Encode as High at CRF 20, preset medium, `threads=1:slices=2:ref=2:keyint=4:min-keyint=4:scenecut=0:aud=1`.
+Append `cabac=1:bframes=2:b-adapt=0:weightp=2:weightb=1` for CABAC or
+`cabac=0:bframes=0:weightp=0` for CAVLC. Encode with `-color_range pc` in both
+cases. Change the CAVLC range flag to zero using
+`-c copy -bsf:v h264_metadata=video_full_range_flag=0`. Remux each MP4 using
+`-c copy -bsf:v h264_mp4toannexb -f h264` to produce the Annex B version.
+
+FFmpeg 9.1 decodes both containers into the same planar bytes. Each reference
+in `goldens/` stores 51×35 luma samples and two neutral 26×18 chroma planes
+per displayed picture. The fixtures and references use the same license as
+this repository.
+
+| Local file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `x264-high-gray-cabac.h264` | 2,863 | `5d3b4fd7375b3513934942e48faeef51b9147e182cb7b9b5e8d5c8e6afad2212` |
+| `x264-high-gray-cabac.mp4` | 3,744 | `7d359c0ad3a3602bbbc60f66ecc16a32e85fd4033a88413ed7a00a5f626df007` |
+| `x264-high-gray-cavlc.h264` | 3,294 | `e6eb644c531b42a71d89aab9a703da4e84e0231c0876a03a57102d5ee49fb63a` |
+| `x264-high-gray-cavlc.mp4` | 4,112 | `17dcc16b4870262e3ce8f895f8e1c949cff84c124c9a015e6260ca5279654a88` |
+| `goldens/x264-high-gray-cabac.yuv` | 21,768 | `fe21f39b91411ca49342f530f7f44f3c7419149ca16974aef71d1780b7461163` |
+| `goldens/x264-high-gray-cavlc.yuv` | 21,768 | `2f18ddec469b306f415e484845fb08ef8f7589626b3f3e71f1ef3b9f52b4f41a` |
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -1326,4 +1359,25 @@ which was rounded to 8 bits and packed in bottom-up RGB order.
 - `edited-hevc-main422-12-still.heic`: 10,256 bytes, SHA-256 `6229ad30a9088dc5510be24a7bd2564f2272acd4156f4547968f4fd891a54bc6`.
 - `edited-hevc-main444-12-grid.heic`: 25,615 bytes, SHA-256 `00ce8dd547113d768482bcdb9a158321e690b4ca1e7870a3cd6257d333ff4d55`.
 - `edited-hevc-main444-12-gbr.heic`: 6,951 bytes, SHA-256 `084f3ec1543a07d8e9823ec56a9932689a9ffdea02453ec0e9f7a7da62001254`.
+- License: same as this repository.
+
+### HEIF image overlays
+
+The two fixtures compose 32×32 lossless HEVC tiles. FFmpeg 7.1.5 and libx265
+encode constant `gbrp` planes from a `nullsrc` at 1 frame per second with
+`geq=r=60:g=40:b=30` and `geq=r=200:g=100:b=50`. The opacity item has
+`format=yuv420p,geq=lum=128:cb=128:cr=128,setrange=full`. The encoder uses
+`-tag:v hvc1 -color_range pc` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The RGB items use profile `main444-8` and `-colorspace rgb`. The opacity
+item uses profile `main`.
+
+An `iovl` item places the first tile at (−10, 5) and the second tile with
+the auxiliary opacity at (16, −7), on a 36×27 translucent canvas. The
+nested fixture places that same image at (1, 1) on an opaque 38×29 canvas.
+The inner item uses signed 16-bit offsets and the outer item uses 32-bit
+fields.
+
+- `edited-hevc-overlay-alpha.heic`: 1,146 bytes, SHA-256 `8accebeca34cda7eb6f8e3b8e218795181f2c66880c225a9fab42df505eb0b2b`.
+- `edited-hevc-overlay-nested.heic`: 1,247 bytes, SHA-256 `071d12353dc0814ac777ab75be3b10df77a13db6a3919abc6dbd45ff9fc1e86f`.
 - License: same as this repository.

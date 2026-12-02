@@ -71,7 +71,17 @@ struct Page
         // it, a `q`/`Q` pair copies a number rather than a path, and a frame writes each shape
         // into the painter's clipping region once.
         clipPaths: ArrayPtr!{ClipPath}
+
+        type3Paths:     ArrayPtr!{LinePathList}
+        type3PathIds:   HashTable!{Type3PathKey, u32}
+        type3PathBytes: u64
     }
+}
+
+internal struct Type3PathKey
+{
+    stream: u32
+    scaleAndOrientation: [4] u32
 }
 
 // One clip shape a content stream established, beyond the rectangle every item carries.
@@ -217,6 +227,7 @@ impl Page
             discard .prepareImageClip(item)
         }
 
+        item.materializeType3Path()
         item.transform = transform
         item.refreshPaintBounds()
     }
@@ -232,6 +243,7 @@ impl Page
     mtd setPathStrokeColor(index: u64, color: Color)
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
+        .items[index].materializeType3Path()
         .items[index].strokeColor = color
         .items[index].hasStroke   = true
         .items[index].refreshPaintBounds()
@@ -244,6 +256,7 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(width >= 0 and Math.isFinite(width), "invalid stroke width")
+        .items[index].materializeType3Path()
         .items[index].strokeWidth = width
         .items[index].hasStroke   = true
         .items[index].refreshPaintBounds()
@@ -256,6 +269,7 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(isValidStrokeStyle(&style), "invalid path stroke style")
+        .items[index].materializeType3Path()
         .items[index].strokeStyle = normalizedStrokeStyle(style)
         .items[index].hasStroke   = true
         .items[index].refreshPaintBounds()
@@ -267,6 +281,9 @@ impl Page
         .items.clear()
         .fonts.clear()
         .clipPaths.clear()
+        .type3Paths.clear()
+        .type3PathIds.clear()
+        .type3PathBytes = 0
     }
 
     // Renders the complete page to an owned Pixel image.
@@ -328,6 +345,13 @@ internal impl Page
             result += item.memoryUsage()
         }
 
+        // The authored glyph paths may still be shared by placed items beside the painter's copies.
+        result += .type3PathBytes
+        for value in .type3Paths
+        {
+            result += (unwrap value).memoryUsage()
+        }
+
         for value in .clipPaths
         {
             let clip = unwrap value
@@ -352,6 +376,36 @@ internal impl Page
         }
 
         .items.add(#move item)
+    }
+
+    // Normalizes the outline to page units once for each scale and orientation in use.
+    // Its paint transform then only translates it to the glyph origin, so the painter
+    // prepares all its placements at the same tolerance.
+    mtd cacheType3Path(stencil: const *Type3Stencil, transform: Transform2)->u32
+    {
+        const Budget = 1024 * 1024_u64
+        let key = Type3PathKey{stencil.stream, [cast #bit(u32, transform.m11), cast #bit(u32, transform.m12),
+                                              cast #bit(u32, transform.m21), cast #bit(u32, transform.m22)]}
+        if let cached = .type3PathIds.tryFind(key)
+        {
+            return cached.value
+        }
+
+        if stencil.bytes > Budget - .type3PathBytes
+        {
+            return InvalidNode
+        }
+
+        var linear = transform
+        linear.tx = 0
+        linear.ty = 0
+        let index = cast(u32, .type3Paths.count)
+        let path  = .type3Paths.addNew()
+        path[] = (unwrap stencil.outline.path())[]
+        path.transform(linear)
+        .type3PathIds[key] = index
+        .type3PathBytes += stencil.bytes
+        return index
     }
 
     // Records one clip shape and returns the index items name it by.
@@ -455,6 +509,7 @@ internal impl Page
         case .Path:
             if item.hasFill
             {
+                item.materializeType3Path()
                 preparer.prepare(&item.path, scale, item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero)
             }
             else if item.hasStroke

@@ -170,9 +170,11 @@ for 4:4:4. It rounds samples wider than eight bits to eight bits.
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
 with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 10 bits. It handles single
-pictures, tiled grids, and identity-derived images.
+pictures, tiled grids, overlays, and identity-derived images.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
-declared by the identity color matrix. It reads JPEG still
+declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
+The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
+It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
 alpha images assembled from a grid. Grid tiles support
@@ -183,11 +185,12 @@ fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] 
 saving one opaque JPEG still in a `.heif` container. Use [[Pixel.Jpg.EncodeOptions]]
 to select quality, subsampling, and progressive coding.
 
-H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
+H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
 streams with 4:2:0 sampling can use transform bypass at luma QP zero. Separately coded
 colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
-Planar output preserves the decoded chroma layout.
+Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
+chroma planes and retains the source luma range.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

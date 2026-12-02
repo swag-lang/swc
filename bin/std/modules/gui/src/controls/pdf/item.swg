@@ -60,6 +60,12 @@ struct Item
         image:         ImageReference
         transform:     Transform2 = Transform2.Identity
 
+        // An unclipped Type3 stencil shares immutable glyph geometry. The page separately
+        // owns the mutable outline caches used by its painter.
+        type3Outline:   Type3Outline
+        type3Path:      u32        = Swag.U32.Max
+        type3Placement: Transform2 = Transform2.Identity
+
         fillColor:    Color        = Color.fromArgb(Argb.Black)
         strokeColor:  Color        = Color.fromArgb(Argb.Black)
         fontSize:     f32
@@ -234,13 +240,28 @@ internal impl Item
         }
     }
 
+    // Restores page-space geometry for edits, masks, and painters that need the placed path.
+    mtd materializeType3Path()
+    {
+        let outline = .type3Outline.path()
+        if not outline
+        {
+            return
+        }
+
+        .path = outline[]
+        .path.transform(.type3Placement)
+        .type3Outline = {}
+        .refreshPaintBounds()
+    }
+
     // Recomputes the box, after the item is built or after something moved or widened its marks.
     mtd refreshPaintBounds()
     {
         var local: Math.Rectangle
         switch .kind
         {
-        case .Path:  local = .path.controlBounds()
+        case .Path:  local = .type3Outline.path() ? .type3Outline.controlBounds() : .path.controlBounds()
         case .Image: local = {0, 0, 1, 1}
 
         case .Text: .paintBox = {}
@@ -256,11 +277,12 @@ internal impl Item
             local.applyPadding(Math.Vector4{-reach, -reach, -reach, -reach})
         }
 
+        let transform = .itemTransform()
         let corners: [4] Vector2 = [
-            .transform.transformPoint(Math.Vector2{local.x, local.y}),
-            .transform.transformPoint(Math.Vector2{local.right(), local.y}),
-            .transform.transformPoint(Math.Vector2{local.right(), local.bottom()}),
-            .transform.transformPoint(Math.Vector2{local.x, local.bottom()})]
+            transform.transformPoint(Math.Vector2{local.x, local.y}),
+            transform.transformPoint(Math.Vector2{local.right(), local.y}),
+            transform.transformPoint(Math.Vector2{local.right(), local.bottom()}),
+            transform.transformPoint(Math.Vector2{local.x, local.bottom()})]
 
         var min = corners[0]
         var max = corners[0]
@@ -283,7 +305,7 @@ impl Item
     mtd const textValue()->string => .kind == .Text ? .text.toString() : ""
 
     // Returns the transform applied when this item is rendered.
-    mtd const itemTransform()->Transform2 => .transform
+    mtd const itemTransform()->Transform2 => .type3Outline.path() ? .type3Placement : .transform
 
     // Returns the page-space region this item is confined to; `clipped` is false, and `rect` the whole page, without a clip.
     mtd const itemClip()->{ rect: Math.Rectangle, clipped: bool } => {rect: .clip, clipped: .hasClip}
@@ -315,7 +337,20 @@ impl Item
     // Returns a borrowed path list for a path item, or null for another kind.
     //
     // The pointer remains valid until the owning page or its item array is mutated.
-    mtd const pathValue()->const *LinePathList? => .kind == .Path ? &.path : null
+    mtd const pathValue()->const *LinePathList?
+    {
+        if .kind != .Path
+        {
+            return null
+        }
+
+        if let outline = .type3Outline.path()
+        {
+            return outline
+        }
+
+        return &.path
+    }
 
     // Returns a borrowed image for an image item, or null for another kind.
     //

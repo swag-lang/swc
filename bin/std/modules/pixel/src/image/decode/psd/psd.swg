@@ -61,46 +61,6 @@ func skipSection(buffer: const [..] u8, offset: *u64) fail
     offset[] += size
 }
 
-func decodePackBits(destination: [*] u8, expected: u64, source: const [..] u8) fail
-{
-    var input  = 0_u64
-    var output = 0_u64
-    while input < source.count and output < expected
-    {
-        let control = cast #bit (s8, source[input])
-        input += 1
-        if control >= 0
-        {
-            let count = cast(u64, control) + 1
-            if count > source.count - input or count > expected - output
-            {
-                fail InvalidFormatError{"PSD PackBits literal exceeds its row"}
-            }
-
-            Memory.copy(destination + output, source.buffer + input, count)
-            input  += count
-            output += count
-        }
-        else if control != -128
-        {
-            let count = cast(u64, (1 - cast(s32, control)))
-            if input >= source.count or count > expected - output
-            {
-                fail InvalidFormatError{"PSD PackBits run exceeds its row"}
-            }
-
-            Memory.set(destination + output, source[input], count)
-            input  += 1
-            output += count
-        }
-    }
-
-    if output != expected or input != source.count
-    {
-        fail InvalidFormatError{"PSD PackBits row has an invalid decoded length"}
-    }
-}
-
 func storeChannel(image: *Image, channel: u16, sourceY: s32, source: const [*] u8, depth: u16)
 {
     let targetY = image.height - sourceY - 1
@@ -311,7 +271,7 @@ private func decodePackedComposite(image: *Image, buffer: const [..] u8, rowLeng
         {
             let size = cast(u64, readU16(rowLengths + (channel * height + y) * 2))
             let at   = cursors[channel]
-            try decodePackBits(rows + rowBytes * channel, rowBytes, Swag.makeSlice(buffer.buffer + at, size))
+            try PackedPixel.decodePackBits!{false}(rows + rowBytes * channel, rowBytes, Swag.makeSlice(buffer.buffer + at, size))
             cursors[channel] += size
         }
 
@@ -329,7 +289,7 @@ private func decodePackedComposite(image: *Image, buffer: const [..] u8, rowLeng
                 fail InvalidFormatError{"PSD PackBits row is truncated"}
             }
 
-            try decodePackBits(rows, rowBytes, Swag.makeSlice(buffer.buffer + end, size))
+            try PackedPixel.decodePackBits!{false}(rows, rowBytes, Swag.makeSlice(buffer.buffer + end, size))
             end += size
         }
     }
@@ -730,7 +690,7 @@ impl Layer
                         fail InvalidFormatError{"PSD compressed layer row is truncated"}
                     }
 
-                    try decodePackBits(row, rowBytes, bytes[offset until offset + length])
+                    try PackedPixel.decodePackBits!{false}(row, rowBytes, bytes[offset until offset + length])
                     storeChannel(&result, component, y, row, depth)
                     offset += length
                 }

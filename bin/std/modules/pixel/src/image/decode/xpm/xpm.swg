@@ -45,6 +45,47 @@ impl Tokens
     }
 }
 
+// A C string only needs scalar handling at a quote, an escape, or an invalid byte.
+private func findCStringByte(source: const [..] u8, offset: u64)->u64
+{
+    const VectorBytes = #sizeof(Math.Simd.U8x16)
+    var index = offset
+    if source.count - index >= VectorBytes
+    {
+        let quote = Math.Simd.splat(cast(u8, '"'))
+        let escape = Math.Simd.splat(cast(u8, '\\'))
+        let lineFeed = Math.Simd.splat(10_u8)
+        let carriageReturn = Math.Simd.splat(13_u8)
+        let zero = Math.Simd.splat(0_u8)
+        while source.count - index >= VectorBytes
+        {
+            let bytes = Math.Simd.load(source.buffer + index)
+            let marks = Math.Simd.bitmask(bytes == quote) | Math.Simd.bitmask(bytes == escape) |
+                        Math.Simd.bitmask(bytes == lineFeed) | Math.Simd.bitmask(bytes == carriageReturn) |
+                        Math.Simd.bitmask(bytes == zero)
+            if marks
+            {
+                return index + Math.trailingZeros(marks)
+            }
+
+            index += VectorBytes
+        }
+    }
+
+    while index < source.count
+    {
+        let value = source[index]
+        if value == '"' or value == '\\' or value == 10 or value == 13 or value == 0
+        {
+            break
+        }
+
+        index += 1
+    }
+
+    return index
+}
+
 impl Lines
 {
     mtd skipCTrivia() fail
@@ -269,8 +310,14 @@ impl Lines
         .offset += 1
         .scratch.clear()
         var start = .offset
-        while .offset < .source.count
+        while true
         {
+            .offset = findCStringByte(.source, .offset)
+            if .offset == .source.count
+            {
+                break
+            }
+
             let value = .source[.offset]
             if value == 10 or value == 13 or value == 0
             {
@@ -290,17 +337,10 @@ impl Lines
                 return .scratch.toSlice()
             }
 
-            if value == '\\'
-            {
-                .scratch.add(.source[start until .offset])
-                .offset += 1
-                try .appendCEscape()
-                start = .offset
-            }
-            else
-            {
-                .offset += 1
-            }
+            .scratch.add(.source[start until .offset])
+            .offset += 1
+            try .appendCEscape()
+            start = .offset
         }
 
         fail InvalidFormatError{"XPM C string is unterminated"}
@@ -489,6 +529,24 @@ private func packKey(bytes: const [*] u8, count: u64)->u64
     return result
 }
 
+// Zero means undeclared, and one is the palette marker for transparent black.
+private const TransparentEntry = 1_u32
+
+private func(Symbols: u64) decodeDirectRow(target: [*] u32, line: const [*] u8, width: u64, palette: const [*] u32) fail
+{
+    for x in width
+    {
+        let key = packKey(line + x * Symbols, Symbols)
+        let color = palette[key]
+        if not color
+        {
+            fail InvalidFormatError{"XPM raster contains an undeclared pixel code"}
+        }
+
+        target[x] = color == TransparentEntry ? 0_u32 : color
+    }
+}
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"X PixMap and PICON", ".xpm;.picon"}
@@ -550,8 +608,19 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"XPM palette or raster is truncated"}
         }
 
+        // The two-byte table takes 256 KiB. Small icons benefit from the sparse lookup.
+        const MinDenseTwoBytePixels = 2048
+        let useDirect = symbols == 1 or (symbols == 2 and cast(u64, width) * height >= MinDenseTwoBytePixels)
+        var direct: Array!{u32}
         var palette: HashTable!{u64, u32}
-        palette.reserve(cast(u64, colors) * 2)
+        if useDirect
+        {
+            direct.resize(1_u64 << (8 * symbols))
+        }
+        else
+        {
+            palette.reserve(cast(u64, colors) * 2)
+        }
         for colors
         {
             let line = try lines.read()
@@ -561,13 +630,25 @@ internal impl IImageDecoder for Decoder
             }
 
             let key = packKey(line.buffer, symbols)
-            if palette.tryFind(key)
+            let color = Math.littleEndianToNative(try readPaletteColor(line[symbols until line.count]))
+            if useDirect
             {
-                fail InvalidFormatError{"XPM palette contains a duplicate pixel code"}
-            }
+                if direct[key]
+                {
+                    fail InvalidFormatError{"XPM palette contains a duplicate pixel code"}
+                }
 
-            let color = try readPaletteColor(line[symbols until line.count])
-            discard palette.add(key, color)
+                direct[key] = color ? color : TransparentEntry
+            }
+            else
+            {
+                if palette.tryFind(key)
+                {
+                    fail InvalidFormatError{"XPM palette contains a duplicate pixel code"}
+                }
+
+                discard palette.add(key, color)
+            }
         }
 
         var image = Image.create(imageWidth, imageHeight, .RGBA8)
@@ -581,6 +662,18 @@ internal impl IImageDecoder for Decoder
             }
 
             let target = output + cast(u64, height - y - 1) * width
+            if symbols == 1
+            {
+                try decodeDirectRow!{1}(target, line.buffer, width, direct.storage())
+                continue
+            }
+
+            if useDirect
+            {
+                try decodeDirectRow!{2}(target, line.buffer, width, direct.storage())
+                continue
+            }
+
             for x in width
             {
                 let key = packKey(line.buffer + x * symbols, symbols)
@@ -590,7 +683,7 @@ internal impl IImageDecoder for Decoder
                     fail InvalidFormatError{"XPM raster contains an undeclared pixel code"}
                 }
 
-                target[x] = Math.littleEndianToNative(entry.value)
+                target[x] = entry.value
             }
         }
 

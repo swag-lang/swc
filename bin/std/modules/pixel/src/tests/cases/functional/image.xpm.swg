@@ -61,3 +61,37 @@ using Swag, Core, Core.Errors
         Swag.require(error.value() is InvalidFormatError)
     }
 }
+
+// Longer pixel codes retain their full value, including spaces and bytes after the first word.
+#test
+{
+    let source = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefghabcdefg2        \n"
+    let bytes = cast(const [..] u8, source)
+    var error: Swag.Error
+    catch { discard try Image.decode("wide.xpm", bytes) } as error
+    Swag.require(error.value() is InvalidFormatError)
+
+    let valid = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefg1abcdefg2        \n"
+    let image = expect Image.decode("wide.xpm", cast(const [..] u8, valid))
+    const Expected: [12] u8 = [7, 8, 9, 255, 10, 11, 12, 255, 0, 0, 0, 0]
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
+// The C row scanner crosses SIMD chunks before it decodes an escaped two-byte key.
+#test
+{
+    var source = String.from("/* XPM */\nstatic char * pix[] = {\"2048 1 2 2\",\"aa c #102030\",\"a\\\" c None\",\"")
+    for 2047
+    {
+        source += "aa"
+    }
+    source += "a\\\"\"};"
+
+    let image = expect Image.decode("dense.xpm", source.toSlice())
+    let pixels = cast(const [*] u32, image.pixels.storage())
+    for i in 2047
+    {
+        Swag.require(pixels[i] == Math.littleEndianToNative(0xFF30_2010_u32))
+    }
+    Swag.require(pixels[2047] == 0)
+}

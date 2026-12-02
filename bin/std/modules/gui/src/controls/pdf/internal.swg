@@ -115,6 +115,8 @@ struct PdfParser
     // A form's decoded content is independent of the resources and transform at each use.
     formContentCache: HashTable!{u32, Array!{u8}}
     formContentBytes: u64
+
+    type3Bytes: u64     // CharProc bytes replayed on the current page.
 }
 
 // How much decoded image data one document keeps.

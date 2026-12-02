@@ -279,7 +279,7 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
         fail InvalidFormatError{"JPEG 2000 channel definitions have an invalid size"}
     }
 
-    let colors = header.channelCount <= 2 ? 1_u32 : 3_u32
+    let colors = header.color == 12 ? 4_u32 : (header.channelCount <= 2 ? 1_u32 : 3_u32)
     var mapping: [4] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
     var seen: u32
     for count
@@ -294,7 +294,7 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
 
         seen |= 1_u32 << channel
         var position: u32
-        if kind == 1 and role == 0
+        if kind == 1 and role == 0 and colors < 4
         {
             header.hasAlpha = true
             position = colors
@@ -463,7 +463,7 @@ private func readImageHeader(bytes: const [..] u8)->Header fail
             if method == 1
             {
                 let color = try body.long()
-                if color != 16 and color != 17 and color != 18
+                if color != 12 and color != 16 and color != 17 and color != 18
                 {
                     fail UnsupportedFormatError{"JPEG 2000 color space is unsupported"}
                 }
@@ -669,7 +669,7 @@ private func checkComponentSampling(stream: const *Stream) fail
     }
 }
 
-internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream fail
+internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = false)->Stream fail
 {
     if options.maxInputBytes and input.count > options.maxInputBytes
     {
@@ -797,9 +797,29 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
         result.paletteColumns[c] = header.paletteColumns[position]
     }
     result.palette = #move header.palette
-    if alpha != header.hasAlpha or
-       ((header.color == 16 or result.sycc) and colors != 3) or
-       (header.color == 17 and colors != 1)
+    if cmyk
+    {
+        if result.channelCount != 4 or
+           (header.count and header.color != 12) or
+           header.hasAlpha or
+           header.icc.count or
+           result.palette.entries
+        {
+            fail UnsupportedFormatError{"JPEG 2000 CMYK requires four ink components without a palette or alpha channel"}
+        }
+
+        for c in count
+        {
+            if result.geometry.precisions[c] != 8 or result.geometry.signedSamples[c]
+            {
+                fail UnsupportedFormatError{"JPEG 2000 CMYK needs unsigned eight-bit components"}
+            }
+        }
+    }
+    else if header.color == 12 or
+            alpha != header.hasAlpha or
+            ((header.color == 16 or result.sycc) and colors != 3) or
+            (header.color == 17 and colors != 1)
     {
         fail UnsupportedFormatError{"JPEG 2000 needs grayscale or RGB with explicitly identified straight alpha"}
     }
@@ -812,7 +832,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
     if result.coding.multipleComponent and
        (colors != 3 or result.sycc or result.channels[0] != 0 or result.channels[1] != 1 or result.channels[2] != 2)
     {
-        fail UnsupportedFormatError{"JPEG 2000 component transform needs the original RGB channel order"}
+        fail UnsupportedFormatError{"JPEG 2000 component transform needs the original first three channels"}
     }
 
     result.icc = header.icc

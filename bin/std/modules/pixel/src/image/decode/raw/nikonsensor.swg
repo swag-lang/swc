@@ -1,5 +1,5 @@
 //! Format: Nikon NEF and NRW sensor mosaics.
-//! Supported: Nikon packed, classic Huffman and High Efficiency NEF, and the COOLPIX P1000 word-packed NRW.
+//! Supported: Nikon packed, classic Huffman and High Efficiency NEF, and word-packed COOLPIX P1000 and P7100 NRW.
 //! Role: Unpacks the stored sensor samples and their CFA layout.
 
 #global namespace Raw
@@ -317,8 +317,10 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     var alignment, groupSamples: u32
     var note: NikonNoteCompression
     var compressed: bool
-    if bits == 12 and compression == 1 and reader.littleEndian and
-       Latin1.compare(try readTiffRawText(&reader, root.model), "COOLPIX P1000", ignoreCase: true) == 0
+    let wordStorage = bits == 12 and compression == 1 and reader.littleEndian
+    let model       = wordStorage ? try readTiffRawText(&reader, root.model) : ""
+    let p7100       = wordStorage and Latin1.compare(model, "COOLPIX P7100", ignoreCase: true) == 0
+    if p7100 or (wordStorage and Latin1.compare(model, "COOLPIX P1000", ignoreCase: true) == 0)
     {
         packing      = .Word12
         alignment    = 1
@@ -433,7 +435,15 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
         let first = try offsets.readInteger(index)
         let size  = try lengths.readInteger(index)
         let lines = Math.min(rows, height - index * rows)
-        if first < reader.headerBytes or size != rowSize * lines
+        let payload = rowSize * lines
+
+        // The P7100 counts the opaque bytes up to the next sector in its one sensor strip.
+        const SectorSize = 512_u32
+        let sectorTail = p7100 and
+                         expected == 1 and
+                         first % SectorSize == 0 and
+                         size == Memory.align(payload, SectorSize)
+        if first < reader.headerBytes or (size != payload and not sectorTail)
         {
             fail InvalidFormatError{"Nikon sensor strip does not cover its declared rows"}
         }

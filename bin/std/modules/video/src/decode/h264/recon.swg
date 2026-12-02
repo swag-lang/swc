@@ -196,7 +196,7 @@ impl Slice
             }
         }
 
-        if is444
+        if not dec.sps.hasSubsampledChroma()
         {
             return
         }
@@ -468,7 +468,8 @@ impl Slice
             // no AC level is flat: its transform is the rounded DC on every sample, and a zero
             // DC leaves the prediction as it is, as FFmpeg's intra 16x16 residual loop skips.
             // An 8x8 quarter whose four blocks are all flat takes one pass.
-            let dcScale = cast(s32, pps.dequant4[cast(u64, plane), cast(u64, qp), 0])
+            let matrix  = cast(u64, plane + cast(u32, .header.colourPlaneId))
+            let dcScale = cast(s32, pps.dequant4[matrix, cast(u64, qp), 0])
             for quarter in 4_s32
             {
                 let first = (quarter >> 1) * 8 + (quarter & 1) * 2

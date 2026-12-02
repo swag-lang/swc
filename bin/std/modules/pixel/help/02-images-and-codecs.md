@@ -104,12 +104,13 @@ supported embedded previews in their stored orientation, preferring the largest 
 Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
 Epson ERF opens its MakerNote JPEG and uncompressed RGB thumbnail. Nikon NEF and NRW
 can select reduced uncompressed RGB thumbnails for smaller preview requests.
+COOLPIX P7100 NRW also opens its JPEGs with camera-specific trailing data.
 Fujifilm XF10 RAF can develop a calibrated half-resolution Bayer preview when its
 embedded JPEG is unavailable. A reduced preview can read only the required samples.
 Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
 only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
-packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
+packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed P1000 and P7100 NRW,
 with their CFA pattern and orientation.
 Nikon Z6III High Efficiency SDR, D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF,
 and COOLPIX P1000 NRW can develop a Bayer preview when their embedded previews are
@@ -124,6 +125,8 @@ single packed strip with complete 32-sample groups.
 It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files.
 The same API reads uncompressed 14-bit Sony Bayer strips directly.
 Sony DSLR-A330 ARW supplies the original 12-bit samples from its column-predicted sensor strip.
+Sony DSC-R1 SR2 supplies 14-bit uncompressed sensor words and its GRBG CFA.
+Sony DSC-F828 SRF supplies 14-bit sensor words and the camera’s four-color RGBE CFA.
 Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
 Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.

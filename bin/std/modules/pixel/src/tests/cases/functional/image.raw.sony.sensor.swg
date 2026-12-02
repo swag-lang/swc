@@ -11,12 +11,11 @@ func sonySensorField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeLittleEndian(value)
 }
 
-func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32)->Array!{u8}
+func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32, model = "ILCE-7M3\0")->Array!{u8}
 {
     const RootOffset  = 8_u32
     const MakeOffset  = RootOffset + 2 + 22 * 12 + 4
     const Make        = "SONY\0"
-    const Model       = "ILCE-7M3\0"
     const ModelOffset = MakeOffset + 6
     const CurveOffset = ModelOffset + 10
     const BlackOffset = CurveOffset + 8
@@ -39,7 +38,7 @@ func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32)->Array!{u
     sonySensorField(&writer, 259, 3, 1, compression)
     sonySensorField(&writer, 262, 3, 1, 32803)
     sonySensorField(&writer, 271, 2, Make.count, MakeOffset)
-    sonySensorField(&writer, 272, 2, Model.count, ModelOffset)
+    sonySensorField(&writer, 272, 2, cast(u32, model.count), ModelOffset)
     sonySensorField(&writer, 273, 4, 1, PixelOffset)
     sonySensorField(&writer, 274, 3, 1, 6)
     sonySensorField(&writer, 277, 3, 1, 1)
@@ -57,8 +56,11 @@ func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32)->Array!{u
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(cast(const [..] u8, Make))
     writer.writeLittleEndian(0_u8)
-    writer.writeBytes(cast(const [..] u8, Model))
-    writer.writeLittleEndian(0_u8)
+    writer.writeBytes(cast(const [..] u8, model))
+    for 10 - model.count
+    {
+        writer.writeLittleEndian(0_u8)
+    }
     for knot in [64_u16, 128, 256, 512]
     {
         writer.writeLittleEndian(knot << 2)
@@ -202,4 +204,24 @@ const SonyPackedFixture: [64] u8 = [
     let preview = expect Raw.loadPreview(name, {maxDecodedBytes: 24}, rasterSide: 6)
     Swag.require(preview.image.width == 8 and preview.image.height == 1 and preview.orientation == 6)
     Swag.require(preview.encodedBytes == words.count and preview.format == .Developed)
+}
+
+#test
+{
+    var bigEndian: Array!{u8}
+    var writer = ByteStream.openWrite(&bigEndian)
+    var samples: [64] u16
+    for &sample, index in samples
+    {
+        sample[] = cast(u16, 17 + index * 257)
+        writer.writeBigEndian(sample[])
+    }
+    let fixture = sonySensorFixture(bigEndian.toSlice(), 1, "DSC-R1\0")
+    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-r1-%.SR2", Guid128.random()))
+    defer discard catch File.delete(name)
+    expect File.writeAllBytes(name, fixture.toSlice())
+    let sensor = expect Raw.loadSonySensor(name)
+    Swag.require(sensor.width == 32 and sensor.height == 2 and sensor.samples.count == 64)
+    Swag.require(sensor.orientation == 6 and sensor.bits == 14)
+    Swag.require(Memory.compare(sensor.samples.storage(), samples.buffer, #sizeof(samples)) == 0)
 }

@@ -122,6 +122,89 @@ impl Encoder
         }
     }
 
+    #[Swag.Inline]
+    private mtd(HalfHeight: bool) isProgressiveFlatMcu(source: const [*] u8)->bool
+    {
+        let right = source + 8 * .pixelSize
+        let color = rgbWord(source)
+        if rgbWord(right + 7 * .pixelSize) != color or rgbWord(right) != color
+        {
+            return false
+        }
+
+        #static if HalfHeight
+        {
+            let bottomLeft  = source - 8 * .stride
+            let bottomRight = right - 8 * .stride
+            if rgbWord(bottomLeft) != color or rgbWord(bottomRight) != color
+            {
+                return false
+            }
+        }
+
+        if not flatColorBlock(source, .stride, .pixelSize, 8, 8) or
+           not flatColorBlock(right, .stride, .pixelSize, 8, 8)
+        {
+            return false
+        }
+
+        #static if HalfHeight
+        {
+            if not flatColorBlock(bottomLeft, .stride, .pixelSize, 8, 8) or
+               not flatColorBlock(bottomRight, .stride, .pixelSize, 8, 8)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    #[Swag.Inline]
+    private mtd flatProgressiveMcuSamples(source: const [*] u8)->{y, cb, cr: s32}
+    {
+        let red   = cast(s32, source[.redOffset])
+        let green = cast(s32, source[1])
+        let blue  = cast(s32, source[.blueOffset])
+        let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
+        let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
+        let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
+        return {y, cb, cr}
+    }
+
+    #[Swag.Inline]
+    private func progressiveFlatDc(sample: s32, scale: f32)->s16
+    {
+        // A uniform block has one DC term, scaled by eight in each AAN pass.
+        let scaled = cast(f32, sample * 64) * scale
+        return cast(s16, (cast(s16, (scaled + 16384.5)) - 16384))
+    }
+
+    private mtd(HalfHeight: bool) writeFlatProgressiveMcu(source: const [*] u8, lumaBlock: u32, scans: [*] ProgressiveScan, lowerLuma: [*] ProgressiveBlock?)
+    {
+        let samples = .flatProgressiveMcuSamples(source)
+        let y       = progressiveFlatDc(samples.y, .fdtblY[0])
+        let cb      = progressiveFlatDc(samples.cb, .fdtblCb[0])
+        let cr      = progressiveFlatDc(samples.cr, .fdtblCb[0])
+        for (HalfHeight ? 4 : 2)
+        {
+            .writeDc(y, &scans[0].predictor, LumaDcCodes)
+        }
+
+        .writeDc(cb, &scans[1].predictor, ChromaDcCodes)
+        .writeDc(cr, &scans[2].predictor, ChromaDcCodes)
+        scans[0].writer.writePackedCode(LumaAcCodes[0])
+        scans[0].writer.writePackedCode(LumaAcCodes[0])
+        scans[1].writer.writePackedCode(ChromaAcCodes[0])
+        scans[2].writer.writePackedCode(ChromaAcCodes[0])
+        #static if HalfHeight
+        {
+            let lower = unwrap lowerLuma + lumaBlock
+            lower[0].occupied = 0
+            lower[1].occupied = 0
+        }
+    }
+
     private mtd(HalfHeight: bool, Complete: bool) writeProgressiveMcu(source: const [*] u8, columns, rows, lumaBlock: u32, scans: [*] ProgressiveScan, lowerLuma: [*] ProgressiveBlock?)
     {
         const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
@@ -175,8 +258,17 @@ impl Encoder
         .writeProgressiveBlock!{false}(cr, .fdtblCb, scans + 2)
     }
 
-    private mtd(HalfHeight: bool) encodeProgressiveSubsampled(scans: [*] ProgressiveScan)
+    private mtd(HalfHeight: bool, Flat: bool = false) encodeProgressiveSubsampled(scans: [*] ProgressiveScan)
     {
+        #static if not Flat
+        {
+            if cast(u32, .imageX) * .imageY >= 524_288 and .preferFlatMcus!{HalfHeight}()
+            {
+                .encodeProgressiveSubsampled!{HalfHeight, true}(scans)
+                return
+            }
+        }
+
         const McuHeight = HalfHeight ? 16_u32 : 8_u32
         let pixels = unwrap .pixels
         let width  = cast(u32, .imageX)
@@ -198,6 +290,15 @@ impl Encoder
                 let columns = Math.min(16_u32, width - x)
                 if rows == McuHeight and columns == 16
                 {
+                    #static if Flat
+                    {
+                        if .isProgressiveFlatMcu!{HalfHeight}(source)
+                        {
+                            .writeFlatProgressiveMcu!{HalfHeight}(source, x / 8, scans, lowerRow.storage())
+                            continue
+                        }
+                    }
+
                     .writeProgressiveMcu!{HalfHeight, true}(source, 16, McuHeight, x / 8, scans, lowerRow.storage())
                 }
                 else

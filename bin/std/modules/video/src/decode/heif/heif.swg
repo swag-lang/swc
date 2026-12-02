@@ -1,7 +1,7 @@
 //! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
 //! Supported: HEVC Main and Main 10, supported intra 4:2:2 and 4:4:4, grids, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
-//! Supported: Monochrome HEVC stills and HEVC alpha auxiliary images.
+//! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
 //! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
@@ -198,21 +198,22 @@ impl Container
         else if item.kind == GridId
         {
             var planes: PlanarFrame
-            let monochrome = try .decodeGrid(item, resolved.sourceId, source, options, &planes)
+            let components = try .decodeGrid(item, resolved.sourceId, source, options, &planes)
             if layout.hasColor
             {
                 planes.studioRange = not layout.fullRange
                 planes.matrix      = layout.matrix
             }
 
-            if monochrome
+            if components.monochrome
             {
                 convertMonochromeToRgb!{u8}(&result, planes.width, planes.height, planes.luma.storage(),
                                           planes.strideLuma, 0, planes.studioRange)
             }
             else
             {
-                planes.view().convertToRgb(&result)
+                let identity = layout.hasColor ? layout.identityMatrix : components.identityMatrix
+                try convertColorToRgb(&planes, &result, identity)
             }
         }
         else
@@ -222,11 +223,29 @@ impl Container
             let color = decoder.color(layout, frame)
             if frame.chromaWidth
             {
-                var planes: PlanarFrame
-                frame.writePlanar(&planes)
-                planes.studioRange = color.studioRange
-                planes.matrix      = color.matrix
-                planes.view().convertToRgb(&result)
+                if color.identityMatrix
+                {
+                    if frame.subWidthC != 1 or frame.subHeightC != 1
+                    {
+                        fail InvalidFormatError{"HEIF identity color matrix requires full-resolution color planes"}
+                    }
+
+                    let left = cast(s32, frame.cropLeft)
+                    let top = cast(s32, frame.cropTop)
+                    let red = frame.chromaAtMutable(1, left, top)
+                    let green = unwrap frame.lumaAt(left, top)
+                    let blue = frame.chromaAtMutable(0, left, top)
+                    convertIdentityToRgb!{u16}(&result, source.width, source.height, red, green, blue,
+                                               frame.strideLuma, frame.bitDepth - 8, color.studioRange)
+                }
+                else
+                {
+                    var planes: PlanarFrame
+                    frame.writePlanar(&planes)
+                    planes.studioRange = color.studioRange
+                    planes.matrix      = color.matrix
+                    planes.view().convertToRgb(&result)
+                }
             }
             else
             {
@@ -413,9 +432,10 @@ impl Container
 
             if not step.hasColor
             {
-                step.hasColor  = parent.hasColor
-                step.fullRange = parent.fullRange
-                step.matrix    = parent.matrix
+                step.hasColor       = parent.hasColor
+                step.fullRange      = parent.fullRange
+                step.matrix         = parent.matrix
+                step.identityMatrix = parent.identityMatrix
             }
 
             result.transforms.add(step)
@@ -451,6 +471,7 @@ private struct Layout
     hasColor:     bool
     fullRange:    bool
     matrix:       YuvMatrix = .Bt601
+    identityMatrix: bool
     alpha:        AlphaAssociation
 }
 
@@ -596,12 +617,13 @@ impl Layout
                 fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}
             }
 
-            .hasColor  = true
-            .fullRange = (range & 0x80) != 0
+            .hasColor       = true
+            .fullRange      = (range & 0x80) != 0
+            .identityMatrix = coefficients == 0
             switch coefficients
             {
+            case 0, 2, 5, 6: .matrix = .Bt601
             case 1:          .matrix = .Bt709
-            case 2, 5, 6:    .matrix = .Bt601
             case 9:          .matrix = .Bt2020
             default:
                 fail UnsupportedFormatError{"HEIF image uses an unsupported color matrix"}
@@ -802,7 +824,7 @@ impl Container
         return result
     }
 
-    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null)->bool fail
+    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null)->{monochrome, identityMatrix: bool} fail
     {
         var storage: Array!{u8}
         let descriptor = try .itemBytes(item, &storage)
@@ -877,13 +899,15 @@ impl Container
 
         if not picture
         {
-            return false
+            return {false, false}
         }
 
         let color = context.colors[0]
         if not layout.hasColor
         {
-            for lane in laneCount where context.colors[lane].studioRange != color.studioRange or context.colors[lane].matrix != color.matrix
+            for lane in laneCount where context.colors[lane].studioRange != color.studioRange or
+                                        context.colors[lane].matrix != color.matrix or
+                                        context.colors[lane].identityMatrix != color.identityMatrix
             {
                 fail UnsupportedFormatError{"HEIF grid tiles use inconsistent color encoding"}
             }
@@ -891,7 +915,7 @@ impl Container
 
         picture.studioRange = layout.hasColor ? not layout.fullRange : color.studioRange
         picture.matrix      = layout.hasColor ? layout.matrix : color.matrix
-        return not tile.chromaFormat
+        return {not tile.chromaFormat, layout.hasColor ? layout.identityMatrix : color.identityMatrix}
     }
     mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions, alpha: bool)->GridTile fail
     {
@@ -924,9 +948,10 @@ impl Container
         }
 
         let output = resolved.outputLayout()
-        layout.hasColor  = output.hasColor
-        layout.fullRange = output.fullRange
-        layout.matrix    = output.matrix
+        layout.hasColor       = output.hasColor
+        layout.fullRange      = output.fullRange
+        layout.matrix         = output.matrix
+        layout.identityMatrix = output.identityMatrix
         return GridTile{resolved.source, layout, region, chromaFormat}
     }
 
@@ -1028,7 +1053,9 @@ impl GridDecode
                 {
                     .colors[lane] = color
                 }
-                else if not .layout.hasColor and (.colors[lane].studioRange != color.studioRange or .colors[lane].matrix != color.matrix)
+                else if not .layout.hasColor and (.colors[lane].studioRange != color.studioRange or
+                                                   .colors[lane].matrix != color.matrix or
+                                                   .colors[lane].identityMatrix != color.identityMatrix)
                 {
                     fail UnsupportedFormatError{"HEIF grid tiles use inconsistent color encoding"}
                 }
@@ -1055,8 +1082,9 @@ private func checkDecodeCancellation() fail
 
 private struct TileColor
 {
-    studioRange: bool
-    matrix:      YuvMatrix
+    studioRange:    bool
+    matrix:         YuvMatrix
+    identityMatrix: bool
 }
 
 // Tests the hvcC precision and subsampling before a thumbnail is chosen. A HIF file
@@ -1151,25 +1179,11 @@ private func(Sample, Studio: bool) packMonochromeRow(output: [*] u8, input: cons
     var column = 0_s32
     while column + 16 <= width
     {
-        var samples: Math.Simd.U8x16
-        #static if Sample == u16
-        {
-            let low  = (Math.Simd.load(input + column) + rounding) >> shift
-            let high = (Math.Simd.load(input + column + 8) + rounding) >> shift
-            samples = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, low), cast #bit(Math.Simd.S16x8, high))
-        }
-        else
-        {
-            samples = Math.Simd.load(input + column)
-        }
+        var samples = reducedSamples!{Sample}(input + column, shift, rounding)
 
         #static if Studio
         {
-            // Clamping before the multiply keeps the scaled luma in the unsigned words.
-            let limited = Math.min(Math.max(samples, Math.Simd.splat(16_u8)), Math.Simd.splat(235_u8)) - 16
-            let low = (Math.Simd.widenLow(limited) * 298 + 128) >> 8
-            let high = (Math.Simd.widenHigh(limited) * 298 + 128) >> 8
-            samples = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, low), cast #bit(Math.Simd.S16x8, high))
+            samples = expandStudioSamples(samples)
         }
 
         let destination = output + 3 * column
@@ -1181,20 +1195,11 @@ private func(Sample, Studio: bool) packMonochromeRow(output: [*] u8, input: cons
 
     while column < width
     {
-        var value: u8
-        #static if Sample == u16
-        {
-            value = cast(u8, Math.min(255_u16, (input[column] + rounding) >> shift))
-        }
-        else
-        {
-            value = input[column]
-        }
+        var value = reducedSample!{Sample}(input[column], shift, rounding)
 
         #static if Studio
         {
-            let limited = Math.clamp(cast(s32, value), 16, 235) - 16
-            value = cast(u8, (298 * limited + 128) >> 8)
+            value = expandStudioSample(value)
         }
 
         let destination = output + 3 * column
@@ -1203,6 +1208,143 @@ private func(Sample, Studio: bool) packMonochromeRow(output: [*] u8, input: cons
         destination[2] = value
         column += 1
     }
+}
+
+private func convertColorToRgb(planes: const *PlanarFrame, image: *Image, identityMatrix: bool) fail
+{
+    if not identityMatrix
+    {
+        planes.view().convertToRgb(image)
+        return
+    }
+
+    if planes.chromaShift
+    {
+        fail InvalidFormatError{"HEIF identity color matrix requires full-resolution color planes"}
+    }
+
+    // With matrix coefficients zero, the coded planes contain green, blue, and red.
+    convertIdentityToRgb!{u8}(image, planes.width, planes.height, planes.chromaR.storage(), planes.luma.storage(),
+                              planes.chromaB.storage(), planes.strideLuma, 0, planes.studioRange)
+}
+
+private func(Sample) convertIdentityToRgb(image: *Image, width, height: s32, red, green, blue: const [*] Sample,
+                                          stride: u64, shift: u32, studioRange: bool)
+{
+    image[] = Image.create(width, height, .RGB8)
+    parallel for |image, red, green, blue, stride, shift, studioRange| row in height
+    {
+        let start = row * stride
+        let output = image.pixels.storage() + (cast(u64, image.height - 1) - row) * cast(u64, image.rowStride)
+        if studioRange
+        {
+            packIdentityRow!{Sample, true}(output, red + start, green + start, blue + start, image.width, shift)
+        }
+        else
+        {
+            packIdentityRow!{Sample, false}(output, red + start, green + start, blue + start, image.width, shift)
+        }
+    }
+}
+
+private func(Sample, Studio: bool) packIdentityRow(output: [*] u8, red, green, blue: const [*] Sample, width: s32, shift: u32)
+{
+    const Rg0 = cast(Math.Simd.U8x16, [0_u8, 1, 128, 2, 3, 128, 4, 5, 128, 6, 7, 128, 8, 9, 128, 10])
+    const Rg1 = cast(Math.Simd.U8x16, [1_u8, 128, 2, 3, 128, 4, 5, 128, 6, 7, 128, 8, 9, 128, 10, 11])
+    const Rg2 = cast(Math.Simd.U8x16, [128_u8, 6, 7, 128, 8, 9, 128, 10, 11, 128, 12, 13, 128, 14, 15, 128])
+    const B0  = cast(Math.Simd.U8x16, [128_u8, 128, 0, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 4, 128])
+    const B1  = cast(Math.Simd.U8x16, [128_u8, 5, 128, 128, 6, 128, 128, 7, 128, 128, 8, 128, 128, 9, 128, 128])
+    const B2  = cast(Math.Simd.U8x16, [10_u8, 128, 128, 11, 128, 128, 12, 128, 128, 13, 128, 128, 14, 128, 128, 15])
+    let rounding = shift ? 1_u16 << (shift - 1) : 0_u16
+    var column = 0_s32
+    while column + 16 <= width
+    {
+        var r = reducedSamples!{Sample}(red + column, shift, rounding)
+        var g = reducedSamples!{Sample}(green + column, shift, rounding)
+        var b = reducedSamples!{Sample}(blue + column, shift, rounding)
+        #static if Studio
+        {
+            r = expandStudioSamples(r)
+            g = expandStudioSamples(g)
+            b = expandStudioSamples(b)
+        }
+
+        let redGreenLow  = Math.Simd.interleaveLow(r, g)
+        let redGreenHigh = Math.Simd.interleaveHigh(r, g)
+        let redGreenMid  = Math.Simd.align(redGreenLow, redGreenHigh, 10)
+        let destination = output + 3 * column
+        Math.Simd.store(destination,      Math.Simd.shuffle(redGreenLow, Rg0)  | Math.Simd.shuffle(b, B0))
+        Math.Simd.store(destination + 16, Math.Simd.shuffle(redGreenMid, Rg1)  | Math.Simd.shuffle(b, B1))
+        Math.Simd.store(destination + 32, Math.Simd.shuffle(redGreenHigh, Rg2) | Math.Simd.shuffle(b, B2))
+        column += 16
+    }
+
+    while column < width
+    {
+        let destination = output + 3 * column
+        let r = reducedSample!{Sample}(red[column], shift, rounding)
+        let g = reducedSample!{Sample}(green[column], shift, rounding)
+        let b = reducedSample!{Sample}(blue[column], shift, rounding)
+        #static if Studio
+        {
+            destination[0] = expandStudioSample(r)
+            destination[1] = expandStudioSample(g)
+            destination[2] = expandStudioSample(b)
+        }
+        else
+        {
+            destination[0] = r
+            destination[1] = g
+            destination[2] = b
+        }
+
+        column += 1
+    }
+}
+
+#[Swag.Inline]
+private func(Sample) reducedSamples(input: const [*] Sample, shift: u32, rounding: u16)->Math.Simd.U8x16
+{
+    #static if Sample == u16
+    {
+        let unpackedLow  = (Math.Simd.load(input) + rounding) >> shift
+        let unpackedHigh = (Math.Simd.load(input + 8) + rounding) >> shift
+        return Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, unpackedLow), cast #bit(Math.Simd.S16x8, unpackedHigh))
+    }
+    else
+    {
+        return Math.Simd.load(input)
+    }
+}
+
+#[Swag.Inline]
+private func(Sample) reducedSample(input: Sample, shift: u32, rounding: u16)->u8
+{
+    #static if Sample == u16
+    {
+        return cast(u8, Math.min(255_u16, (input + rounding) >> shift))
+    }
+    else
+    {
+        return input
+    }
+}
+
+#[Swag.Inline]
+private func expandStudioSamples(samples: Math.Simd.U8x16)->Math.Simd.U8x16
+{
+    // Clamp before multiplying so the scaled samples fit in unsigned words.
+    let limited = Math.min(Math.max(samples, Math.Simd.splat(16_u8)), Math.Simd.splat(235_u8)) - 16
+    let low = (Math.Simd.widenLow(limited) * 298 + 128) >> 8
+    let high = (Math.Simd.widenHigh(limited) * 298 + 128) >> 8
+    return Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, low), cast #bit(Math.Simd.S16x8, high))
+}
+
+#[Swag.Inline]
+private func expandStudioSample(sample: u8)->u8
+{
+    let limited = Math.clamp(cast(s32, sample), 16, 235) - 16
+    return cast(u8, (298 * limited + 128) >> 8)
 }
 
 #[Swag.NoCopy]
@@ -1230,7 +1372,8 @@ impl ItemDecoder
 
         let bytes = try container.itemBytes(item, &.storage)
         .decoder.reset()
-        .decoder.allowMonochrome = true
+        .decoder.allowMonochrome     = true
+        .decoder.allowIdentityMatrix = true
         if .configuration.buffer != layout.configuration.buffer or item.kind == Hev1Id
         {
             for &sequence in .decoder.sps
@@ -1312,12 +1455,13 @@ impl ItemDecoder
     {
         if layout.hasColor
         {
-            return {not layout.fullRange, layout.matrix}
+            return {not layout.fullRange, layout.matrix, layout.identityMatrix}
         }
 
-        // HEIF uses the BT.601 default when neither the container nor SPS names a matrix.
-        let matrix = .decoder.activeSps!.matrixCoefficients == 2 ? YuvMatrix.Bt601 : frame.matrix
-        return {frame.studioRange, matrix}
+        // HEIF uses BT.601 when neither the container nor SPS names a matrix.
+        let coefficients = .decoder.activeSps!.matrixCoefficients
+        let matrix = coefficients == 2 ? YuvMatrix.Bt601 : frame.matrix
+        return {frame.studioRange, matrix, coefficients == 0}
     }
 
     private mtd const checkSequence(layout: const *Layout, options: DecodeOptions, opacity: bool) fail

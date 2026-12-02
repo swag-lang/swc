@@ -141,6 +141,27 @@ on MP4 or FFmpeg 7.1.5 on raw Annex B.
 
 The fixture and reference use the same license as this repository.
 
+## H.264 separate colour planes
+
+The fixture `jm19-separate-planes-idr-cavlc.h264` and its `goldens/jm19-separate-planes-idr-cavlc.yuv`
+reference use only procedurally generated samples. No third-party footage is used. JM 19.0
+encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4 Predictive,
+`SeparateColourPlane=1`, CAVLC, luma QP 28, one IDR per picture and one slice per plane.
+JM 19.0 reconstructs all 18,432 samples identically in its encoder and decoder.
+
+For each frame `f`, plane `p` and sample `(x,y)`, form a byte from `22 + 15*p + t + 34*b + s`.
+`t = (x*(p+1) + y*(4-p) + 13*f) % 70`. `b` is the low bit of `((x+2*f)//8) XOR ((y-f)//6)`
+with floor division. `s` is 36 for `6+3*f <= x < 20+3*f` and `7 <= y < 22`, otherwise zero.
+Write the samples in frame, plane, row and column order. Use the resulting planar 8-bit YUV as
+JM input, with `ProfileIDC=244`, `LevelIDC=30`, `YUVFormat=3`, `SymbolMode=0`, `SliceMode=0`,
+`NumberBFrames=0`, `HierarchicalCoding=0`, `NumberReferenceFrames=1`, `IntraPeriod=1`,
+`IDRPeriod=1`, `AdaptiveIntraPeriod=0`, `AdaptiveIDRPeriod=0`, `GenerateMultiplePPS=0`, `QPISlice=28` and `OutFileMode=0`.
+Decode with JM `ldecod`, with `FileFormat=0` and `ConcealMode=0`.
+
+The H.264 SHA-256 is `c7137dfda42338959642784e04fdfc32cc96905cbe1e823813775f30206d5263`.
+The planar SHA-256 is `a00b6806e75b18d773dc8db477a929d4a11e09ebd2767fabed48cf7f15275bf1`.
+[JM reference software](https://iphome.hhi.de/suehring/tml/)
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -1187,3 +1208,21 @@ ffmpeg9 -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -fps_mode passthrough \
 | `ffmpeg-hevc-main12.hevc` | 11,371 | `ca56bc7ba69f4e395efdd7eedb2c13da763976ac1f3e11e3e89a3c70dbcaaedc` |
 | `ffmpeg-hevc-main12.mp4` | 12,384 | `6cff4644ec42b7a5ff3d6aa74c54b6f7b3d2bd91fe6f33a355f89d602e838bd2` |
 | `ffmpeg-hevc-main12.yuv` | 221,184 | `430763964b9c2febe61f0e2a91623711363c01a4e1aa8911bfc4a53cc00262cc` |
+
+## Identity-matrix HEIF color planes
+
+The source clips have one 40x32 frame. FFmpeg 7.1.5 and libx265 encoded
+`testsrc=s=40x32:r=1` with `-frames:v 1 -filter_threads 1 -colorspace rgb -color_range pc -tag:v hvc1`
+and `-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`. The two
+pixel formats and profiles are `gbrp` / `main444-8` and `gbrp10le` / `main444-10`.
+The still's eight-bit primary carries an NCLX identity matrix. Its ten-bit thumbnail
+signals the matrix in the HEVC SPS. Both tests compare to the RGB samples of the FFmpeg
+decoded planes, with the ten-bit samples rounded to eight bits. The bottom-up RGB8 MD5
+is `600595e651a5c538b967caf23fe5b154`.
+
+The grid uses two 37x30 clean apertures from the eight-bit frame. It declares its identity
+matrix on the grid item and clips the right and bottom edges to give a 73x29 raster.
+
+- `edited-hevc-gbr-still.heic`: 3,877 bytes, SHA-256 `44969dfcabad57b3d862297176e9ac67f9e90a08c6695621832ec57c4dcd94e7`.
+- `edited-hevc-gbr-grid.heic`: 4,183 bytes, SHA-256 `3eb0e054bcd8b4c33d786ffb83e2c25e618c4fc3ed681fb94989333695bba24b`.
+- License: same as this repository.

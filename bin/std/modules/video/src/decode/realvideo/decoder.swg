@@ -548,15 +548,14 @@ impl Decoder
                     var next: [64] u8
                     predictMotion(&next[0], size, &.future.planes[channel], x, y, size, vectors[][1][part], chroma)
                     let average = kind == Bidirectional or w1 == 8192
-                    for row in size
+                    // Two-reference modes only occur in B pictures, with weights bounded by the interval check.
+                    if chroma
                     {
-                        for column in size
-                        {
-                            let a     = cast(s32, dst[row * plane.stride + column])
-                            let b     = cast(s32, next[row * size + column])
-                            let value = average ? (a + b + 1) >> 1 : (((w2 * a) >> 9) + ((w1 * b) >> 9) + 16) >> 5
-                            dst[row * plane.stride + column] = clipped(value)
-                        }
+                        blendMotion!{4}(dst, &next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
+                    }
+                    else
+                    {
+                        blendMotion!{8}(dst, &next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
                     }
                 }
             }

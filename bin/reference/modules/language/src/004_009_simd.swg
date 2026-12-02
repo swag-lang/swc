@@ -322,6 +322,23 @@ read. A zero group count leaves the state untouched. Guard this overload with
 }
 
 /**
+'Swag.vecRotateRight' rotates every lane by the same constant count, reduced
+modulo 32 or 64 for the lane type. It supports both 16-byte and 32-byte
+unsigned vectors. Guard the call with '.PackedRotate'. 'Swag.ror' also accepts
+runtime counts on systems without that feature.
+*/
+#test
+{
+    let input: #simd [8] u32 = [1_u32, 2, 4, 8, 3, 5, 7, 9]
+    if Swag.hasCpuFeature(.PackedRotate)
+    {
+        let rotated = Swag.vecRotateRight(input, 33)
+        Swag.require(rotated[0] == 0x80000000_u32)
+        Swag.require(rotated[7] == 0x80000004_u32)
+    }
+}
+
+/**
 'Swag.vecCarrylessProductSum16' multiplies sixteen pairs of 128-bit polynomials
 and XORs their full products into one 256-bit value. For each 16-byte input
 lane, the low four bits of each shuffle byte select an input byte and its high

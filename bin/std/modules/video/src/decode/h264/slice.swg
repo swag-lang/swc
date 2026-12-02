@@ -20,6 +20,7 @@ struct SliceHeader
     firstMb:        u32
     type:           u32
     allSameType:    bool     // The in-stream type promised every slice of the picture is alike.
+    colourPlaneId:  u8
     ppsId:          u32
     frameNum:       u32
     isIdr:          bool
@@ -159,6 +160,22 @@ impl Slice
         dec.pps = pps
         dec.sps = sps
         .pps    = pps
+
+        if sps.separateColourPlanes
+        {
+            if not isIdr or pps.cabac
+            {
+                fail UnsupportedFormatError{"video decoder supports H.264 separate colour planes only in CAVLC IDR pictures"}
+            }
+
+            let plane = .bits.read(2)
+            if plane > 2 or not refIdc
+            {
+                fail InvalidFormatError{"H.264 separate colour plane has an invalid IDR slice header"}
+            }
+
+            .header.colourPlaneId = cast(u8, plane)
+        }
 
         .header.frameNum = .bits.read(sps.log2MaxFrameNum)
 
@@ -341,7 +358,18 @@ impl Slice
         }
         else if refIdc != 0 and isIdr
         {
-            .bits.skip(2)
+            if sps.separateColourPlanes
+            {
+                .header.noPriorOutput = .bits.bit() != 0
+                if (.bits.bit() != 0) != dec.idrLongTerm
+                {
+                    fail InvalidFormatError{"H.264 separate colour planes disagree on reference marking"}
+                }
+            }
+            else
+            {
+                .bits.skip(2)
+            }
         }
         else if refIdc != 0
         {

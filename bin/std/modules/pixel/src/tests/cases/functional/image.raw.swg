@@ -155,7 +155,7 @@ func requireSameRawPixels(preview, reference: Image)
 
 const NikonScanSoftwareOffset = 136_u32
 
-func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = false)->Array!{u8}
+func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = false, p7100 = false)->Array!{u8}
 {
     const NoteOffset          = 160_u32
     const TiffOffset          = NoteOffset + 10
@@ -171,12 +171,13 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = fa
     header[1] = header[0]
     rawPutNumber(header, 2, 2, 42, false)
     rawPutNumber(header, 4, 4, 8, false)
-    if scan
+    if scan or p7100
     {
-        let software = cast(const [..] u8, "Nikon Scan 4.0.3 W\0")
-        let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [305, 2, cast(u32, software.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
+        let identity = cast(const [..] u8, p7100 ? "COOLPIX P7100\0" : "Nikon Scan 4.0.3 W\0")
+        let tag      = p7100 ? 272_u32 : 305_u32
+        let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [tag, 2, cast(u32, identity.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
         rawPutDirectory(header, 8, root, 0, false)
-        Memory.copy(header.buffer + NikonScanSoftwareOffset, software.buffer, cast(u32, software.count))
+        Memory.copy(header.buffer + NikonScanSoftwareOffset, identity.buffer, identity.count)
     }
     else
     {
@@ -184,7 +185,7 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = fa
         rawPutDirectory(header, 8, root, 0, false)
     }
 
-    let exif: [1] [4] u32 = [[37500, 7, 10 + (scan ? PreviewIfdOffset : JpegOffset + size), NoteOffset]]
+    let exif: [1] [4] u32 = [[37500, 7, 10 + (scan or p7100 ? PreviewIfdOffset : JpegOffset + size), NoteOffset]]
     rawPutDirectory(header, 64, exif, 0, false)
     Memory.copy(header.buffer + 128, NikonMake.buffer, NikonMake.count)
     Memory.copy(header.buffer + NoteOffset, NoteHeader.buffer, NoteHeader.count)
@@ -300,6 +301,43 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
     let malformed = rawNikonNoteFixture(padded.toSlice(), true)
     var outcome: Swag.Error
     discard catch Image.decode("preview.nrw", malformed.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+#test
+{
+    let jpeg     = expect File.readAllBytes(getTestDataPath("restart-progressive.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-p7100-%.nrw", Guid128.random()))
+    defer discard catch File.delete(fileName)
+
+    // The maker note ends before its PreviewIFD, and the declared JPEG range includes a trailer.
+    // The APP payload and trailer both contain bytes that resemble an EOI marker.
+    const App: [6] u8 = [0xFF, 0xEF, 0, 4, 0xFF, 0xD9]
+    var jpegWithApp: Array!{u8}
+    jpegWithApp.add(jpeg.toSlice()[0 until 2])
+    jpegWithApp.add(App)
+    jpegWithApp.add(jpeg.toSlice()[2 to])
+    var extended = jpegWithApp
+    extended.resize(extended.count + 65)
+    const Trailer: [3] u8 = [1, 0xFF, 0xD9]
+    extended.add(Trailer)
+
+    for encoded in [jpegWithApp.toSlice(), extended.toSlice()[0 until extended.count - Trailer.count], extended.toSlice()]
+    {
+        let raw = rawNikonNoteFixture(encoded, true, p7100: true)
+        expect File.writeAllBytes(fileName, raw.toSlice())
+        let preview = expect Raw.loadPreview(fileName)
+        requireSameRawPixels(preview.image, expected)
+        Swag.require(preview.orientation == 6 and preview.encodedBytes == jpegWithApp.count)
+    }
+
+    // A JPEG with a truncated scan is invalid even when the caller only requests dimensions.
+    jpegWithApp.resize(jpegWithApp.count - 2)
+    jpegWithApp.add(App)
+    let invalid = rawNikonNoteFixture(jpegWithApp.toSlice(), false, p7100: true)
+    var outcome: Swag.Error
+    discard catch Image.decode("truncated.nrw", invalid.toSlice(), {decodePixels: false}) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 

@@ -13,12 +13,12 @@ public struct SonySensor
         width, height: s32        // Stored sensor dimensions, including any border samples.
         bits:          u32        // Nominal number of bits from the raw IFD.
         orientation:   u32        // EXIF orientation. The samples retain their stored orientation.
-        cfa:           [4] u8     // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
+        cfa:           [4] u8     // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue, 3 emerald.
         samples:       Array!{u16} // Native-endian unsigned values, top row first.
     }
 }
 
-// Loads a supported Bayer mosaic from a Sony ARW file.
+// Loads a supported Bayer mosaic from a Sony ARW, SR2 or SRF file.
 // The result applies the recorded tone curve to ARW2 samples.
 // A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
 // File and image limits in [[Pixel.DecodeOptions]] apply.
@@ -26,10 +26,10 @@ public struct SonySensor
 // `UnsupportedFormatError` for unsupported storage or limits.
 public func loadSonySensor(fileName: string, options: DecodeOptions = {})->SonySensor fail
 {
-    const Format: ImageFormat = {"Sony ARW sensor", ".arw"}
+    const Format: ImageFormat = {"Sony sensor", ".arw;.sr2;.srf"}
     if not Format.matches(fileName)
     {
-        fail UnsupportedFormatError{"no matching Sony ARW sensor decoder"}
+        fail UnsupportedFormatError{"no matching Sony sensor decoder"}
     }
 
     var file = try File.MappedFile.open(fileName)
@@ -51,7 +51,8 @@ internal struct SonySensorLayout
     width, height, bits, orientation, directory: u32
     cfa:         [4] u8
     curveBounds: [4] u32
-    uncompressed, classic: bool
+    srfSeed: u32
+    uncompressed, classic, bigEndianWords, srf: bool
 }
 
 internal func isSonyArw(reader: const *Reader, root: const *Directory)->bool fail
@@ -106,11 +107,33 @@ private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
     return selected
 }
 
+private func inspectSonySrfSensor(reader: const *Reader, root: const *Directory)->SonySensorLayout fail
+{
+    let fields = try DngSensorIfd.open(reader, reader.read32(4))
+    let depths = try fields.field(258)
+    if try fields.integer(256) != SonySrfWidth or try fields.integer(257) != SonySrfHeight or
+       depths.kind != 3 or depths.count != 3 or try depths.readInteger(0) != 14 or
+       try depths.readInteger(1) != 14 or try depths.readInteger(2) != 14
+    {
+        fail UnsupportedFormatError{"Sony SRF dimensions or word precision differ from the DSC-F828 profile"}
+    }
+    let orientation = try reader.orientationOf(root[])
+    return {data: {SonySrfOffset, SonySrfLength}, width: SonySrfWidth, height: SonySrfHeight,
+            bits: 14, orientation: orientation ? orientation : 1, cfa: [3_u8, 0, 2, 1],
+            srf: true, srfSeed: try readSonySrfKey(reader.bytes)}
+}
+
 internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySensorLayout fail
 {
     if not reader.littleEndian or not try isSonyArw(reader, root)
     {
-        fail UnsupportedFormatError{"Sony ARW sensor decoder needs a little-endian ARW file"}
+        fail UnsupportedFormatError{"Sony sensor decoder needs a little-endian Sony RAW container"}
+    }
+
+    let model = try readTiffRawText(reader, root.model)
+    if model == "DSC-F828"
+    {
+        return try inspectSonySrfSensor(reader, root)
     }
 
     let directory = try findSonyCfa(reader, root)
@@ -119,7 +142,7 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
     let height = try fields.integer(257)
     let bits   = try fields.integer(258)
     let compression = try fields.integer(259)
-    let classic = compression == 32767 and bits == 12 and try readTiffRawText(reader, root.model) == "DSLR-A330"
+    let classic = compression == 32767 and bits == 12 and model == "DSLR-A330"
     if width < 2 or width > Swag.S32.Max / 2 or not height or height > Swag.S32.Max
     {
         fail InvalidFormatError{"Sony ARW sensor dimensions are out of range"}
@@ -183,6 +206,8 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
     result.data = {offset, length}
     if result.uncompressed
     {
+        // The DSC-R1 stores big-endian sensor words inside a little-endian TIFF.
+        result.bigEndianWords = model == "DSC-R1"
         return #move result
     }
 
@@ -362,6 +387,13 @@ private func unpackSonyTiles(bytes: const [..] u8, layout: const *SonySensorLayo
 
 internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
 {
+    if layout.srf
+    {
+        let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
+        try unpackSonySrfWords(source, layout.srfSeed, target)
+        return
+    }
+
     if layout.classic
     {
         let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
@@ -375,7 +407,15 @@ internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLa
         {
             fail SonyDecodeCancelledError{"Sony ARW decoding was cancelled"}
         }
-        Memory.copy(target, bytes.buffer + layout.data.offset, layout.data.length)
+        let source = bytes.buffer + layout.data.offset
+        if layout.bigEndianWords != (Math.bigEndianToNative(1_u16) == 1)
+        {
+            Dpx.swapSampleBytes!{16}(source, cast([*] u8, target), layout.data.length / 2)
+        }
+        else
+        {
+            Memory.copy(target, source, layout.data.length)
+        }
         return
     }
 

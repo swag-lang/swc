@@ -279,10 +279,13 @@ impl AnnexIndex
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
     {
-        let idr   = isIdrNal(kind)
-        let craRestart = kind == NalCraNut and .endMarker == NalEos
-        let reset = idr or isBlaNal(kind) or craRestart
-        let irap  = reset or kind == NalCraNut
+        let idr        = isIdrNal(kind)
+        let bla        = isBlaNal(kind)
+        let afterEos   = .endMarker == NalEos
+        let craRestart = afterEos and kind == NalCraNut
+        let blaRestart = afterEos and bla
+        let reset      = idr or bla or craRestart
+        let irap       = reset or kind == NalCraNut
         if kind > NalRaslR and not irap
         {
             fail UnsupportedFormatError{"H.265 Annex B stream carries an unsupported coded picture type"}
@@ -332,12 +335,12 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.265 Annex B stream needs an initial IDR, BLA or CRA picture"}
         }
 
-        if .endMarker and not (idr or craRestart)
+        if .endMarker and not (idr or craRestart or blaRestart)
         {
-            fail UnsupportedFormatError{"H.265 Annex B sequence after an end marker needs IDR or CRA after EOS"}
+            fail UnsupportedFormatError{"H.265 Annex B restart needs IDR or an EOS marker before BLA or CRA"}
         }
 
-        if .pictures and reset and noPrior and not craRestart
+        if .pictures and reset and noPrior and not (craRestart or blaRestart)
         {
             fail UnsupportedFormatError{"H.265 Annex B access point suppresses earlier pictures"}
         }
@@ -365,9 +368,13 @@ impl AnnexIndex
             .rate = try nominalFrameRate(sps)
         }
 
-        if craRestart
+        if craRestart or (blaRestart and noPrior)
         {
             try .suppressPendingOutput(source)
+        }
+
+        if craRestart
+        {
             .craRestarts.add(cast(u32, .frames.count))
             .probe.firstPicture = true
         }

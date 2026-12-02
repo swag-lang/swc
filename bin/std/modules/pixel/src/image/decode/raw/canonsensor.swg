@@ -103,7 +103,7 @@ internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->Canon
 
     var slices = CanonSliceLayout{width, height, lastWidth: width}
     let sliceField = try fields.field(0xC640)
-    if sliceField.count
+    if sliceField.kind
     {
         if sliceField.kind != 3 or sliceField.count != 3
         {

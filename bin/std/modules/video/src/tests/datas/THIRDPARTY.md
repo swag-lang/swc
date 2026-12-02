@@ -1553,3 +1553,18 @@ Cr planes in display order.
 | `ffmpeg-hevc-annexb-hidden-reference.sha256` | 256 | `e829ddf33eab01be5a7de35efb2b0a15fb90a849a49153fbf07c59bc80fcb296` |
 
 These fixtures use the same license as this repository.
+
+### Separately compressed HEIF tiles and rows
+
+The 34×10 tile fixtures use the same coordinate formula and 2×2 tile order
+as `edited-unci-packed-tiles.heif`. Python's zlib module compresses each tile
+at level 6 with `wbits=-15`. The modern `icef` index stores adjacent lengths.
+The draft `icbr` index stores absolute file offsets and lengths.
+The 9×7 row fixture uses the same RGB formula and one level-6 zlib stream
+per row. Its `icef` index points to the streams in display order while the
+file stores them in reverse order.
+
+- `edited-unci-deflate-tiles.heif`: 1,498 bytes, SHA-256 `20ece4706b79573b859a8e0e31a26969052ed14a765b5975c180aa83842fa70d`.
+- `edited-unci-deflate-legacy-tiles.heif`: 1,521 bytes, SHA-256 `354f4130b3dc347cea82a4a0e81a38740faf89a57af038cc769f98c08986da67`.
+- `edited-unci-zlib-rows.heif`: 576 bytes, SHA-256 `475438a4032983500bd9eb8fcba47441e0bf678e0b48b9a986ab548b5e3ffe23`.
+- License: same as this repository.

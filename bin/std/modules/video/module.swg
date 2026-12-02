@@ -148,13 +148,15 @@ The built-in formats cover these streams.
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
   up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses stable VPS, SPS and PPS.
-  An end-of-sequence marker permits a new IDR or CRA. A CRA after that marker starts a fresh
-  picture order range and omits the pictures of the preceding sequence still waiting for
-  display. The reader keeps permitted RADL pictures and the RASL pictures of an internal
-  CRA within one sequence. It omits RASL pictures associated with a BLA, an initial CRA or
+  An end-of-sequence marker permits a new IDR, BLA or CRA. A CRA after that marker starts
+  a fresh picture order range and omits the pictures of the preceding sequence still waiting
+  for display. A BLA after that marker omits pending pictures when it signals
+  `no_output_of_prior_pics_flag`. The reader keeps permitted RADL pictures and the RASL
+  pictures of an internal CRA within one sequence. It omits RASL pictures associated with
+  a BLA, an initial CRA or
   a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
   at that access point. Seeking to a preceding leading picture reuses an earlier access
-  point when available. Internal IDR and BLA pictures must preserve earlier decoded output.
+  point when available. Within one sequence, IDR and BLA pictures must preserve earlier decoded output.
   A picture with an explicit no-output flag remains available as a reference and has no display rank.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
@@ -182,7 +184,7 @@ The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested ov
 It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 The explicit layouts also preserve unsigned RGB16 and RGBA16 samples.
-A complete uncompressed item can be wrapped in Deflate or zlib.
+Deflate and zlib can wrap the complete item, individual contiguous tiles, or rows of a single image tile.
 It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
@@ -194,6 +196,12 @@ fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] 
 saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
 [[Video.Heif.UncompressedEncodeOptions]] to store packed RGB8, RGBA8, RGB16, or RGBA16 samples.
+
+[[Video.Avif.registerImageEncoder]] enables `.avif` output for untagged Gray8 still
+pictures from 1 to 1024 pixels in either dimension. The AV1 Main monochrome key
+frame carries full-range SDR sRGB samples. An 8×8 block with at most eight values
+is preserved exactly, and other blocks are quantized to a local palette. This
+initial profile provides still encoding for that pixel layout.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

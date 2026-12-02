@@ -47,10 +47,37 @@ private func compressedTile(table: const [..] u8, layout: const *TiledLayout, en
 
 private func unshuffleTile(output, input: [*] u8, count, bytesPerSample: u64)
 {
+    using Math.Simd
+    var pixel: u64
+    if bytesPerSample == 2
+    {
+        let second = input + count
+        while count - pixel >= 16
+        {
+            let firstBytes  = load(input + pixel)
+            let secondBytes = load(second + pixel)
+            let target      = output + pixel * 2
+            store(target, interleaveLow(firstBytes, secondBytes))
+            store(target + 16, interleaveHigh(firstBytes, secondBytes))
+            pixel += 16
+        }
+    }
+    else if bytesPerSample == 4
+    {
+        let second = input + count
+        let third  = second + count
+        let fourth = third + count
+        while count - pixel >= 16
+        {
+            PackedPixel.storeQuads16(output + pixel * 4, load(input + pixel), load(second + pixel), load(third + pixel), load(fourth + pixel))
+            pixel += 16
+        }
+    }
+
     for byte in bytesPerSample
     {
         let plane = input + byte * count
-        for index in count
+        for index in pixel until count
         {
             output[index * bytesPerSample + byte] = plane[index]
         }

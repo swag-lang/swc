@@ -238,8 +238,17 @@ func fillLetters(output: [..] u8)
         expected.add(frame.toSlice())
     }
 
+    var parallelAllocator: Swag.Allocator
+    parallelAllocator.setup()
+    defer parallelAllocator.releaseAll()
+    let parallelBacking: Swag.IAllocator = &parallelAllocator
+    Memory.withAllocator(parallelBacking)
+    {
+        let packedFrames = Zstd.compressParallel(bytes, .Balanced)
+        Swag.require(Slice.equals(packedFrames.toSlice(), expected.toSlice()))
+    }
+
     var packed = Zstd.compressParallel(bytes, .Balanced)
-    Swag.require(Slice.equals(packed.toSlice(), expected.toSlice()))
     let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
     Swag.require(Slice.equals(decoded.toSlice(), bytes))
 
@@ -520,4 +529,25 @@ func fillLetters(output: [..] u8)
     {
         Swag.require(byte == 0x73)
     }
+}
+
+#test
+{
+    const PositionCycle = 1024_u64 * 1024
+    const BlockStart    = PositionCycle + 8
+    const Word          = "ABCD"
+    const Alias         = "XBCD"
+    var input = Array!{u8}.createBuffer(BlockStart + Word.count)
+    Memory.copy(input.storage(), Word.buffer, Word.count)
+    Memory.copy(input.storage() + PositionCycle, Alias.buffer, Alias.count)
+    Memory.copy(input.storage() + BlockStart, Word.buffer, Word.count)
+
+    var finder: Zstd.FrameMatchFinder
+    finder.init(input.count)
+    discard finder.find(input.storage(), 0, 0, Word.count)
+    finder.blockStart = BlockStart
+
+    // The short position wraps to bytes with the same tag and a different prefix.
+    let match = finder.find(input.storage() + BlockStart, 0, 0, Word.count)
+    Swag.require(not match.length)
 }

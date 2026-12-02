@@ -832,14 +832,23 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     advanceText(state, advance * state.horizScale)
 }
 
-private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32) fail
+private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32, allowJpxPreview = false) fail
 {
     var item = Item.createImage()
-    item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
     let top    = transformPoint(state, page, 0, 1)
     let right  = transformPoint(state, page, 1, 1)
     let bottom = transformPoint(state, page, 0, 0)
     item.transform = Transform2{right.x - top.x, right.y - top.y, bottom.x - top.x, bottom.y - top.y, top.x, top.y}
+    if allowJpxPreview and parser.jpxPreviewScale and not depth and not state.softMask.isActive()
+    {
+        item.image = #move decodeJpxRasterPreview(parser, imageId, resourcesId, item.transform)
+    }
+
+    if not item.image.value()
+    {
+        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
+    }
+
     item.clip      = state.clip
     item.hasClip   = state.hasClip
     item.clipPath  = state.clipPath
@@ -974,7 +983,7 @@ private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, st
         return
     }
 
-    try appendImageItem(parser, page, state, id, resourcesId, depth)
+    try appendImageItem(parser, page, state, id, resourcesId, depth, true)
 }
 
 // Expands the abbreviated key an inline image dictionary uses.
@@ -1817,7 +1826,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
             }
 
         case "m":
-            if ops.count >= 2
+            if ops.count >= 2 and decode != .TextOnly
             {
                 let start = transformPoint(&state, page, operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
                 discard currentPath(&path, &current, start)
@@ -1867,7 +1876,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
             current?.close()
 
         case "re":
-            if ops.count >= 4
+            if ops.count >= 4 and decode != .TextOnly
             {
                 let n    = ops.count - 4
                 let x    = operandNumber(&content, ops, n)
@@ -2279,17 +2288,12 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
         return
     }
 
-    let resources     = parser.dict(id, "Resources")
-    let mediaBox      = parser.dict(id, "MediaBox")
-    let cropBox       = parser.dict(id, "CropBox")
-    let rotateId      = parser.dict(id, "Rotate")
-    let nextResources = resources != InvalidNode ? resources : inheritedResources
-    let nextMediaBox  = mediaBox != InvalidNode ? mediaBox : inheritedMediaBox
-    let nextCropBox   = cropBox != InvalidNode ? cropBox : inheritedCropBox
-    let nextRotate    = rotateId != InvalidNode ? parser.integer(rotateId) : inheritedRotate
+    let rotateId   = parser.dict(id, "Rotate")
+    let nextRotate = rotateId != InvalidNode ? parser.integer(rotateId) : inheritedRotate
     if parser.name(parser.dict(id, "Type")) == "Page"
     {
-        pages.add(PageSource{id, nextResources, nextMediaBox, nextCropBox, nextRotate})
+        // The size and content readers resolve a leaf's own fields when they need them.
+        pages.add(PageSource{id, inheritedResources, inheritedMediaBox, inheritedCropBox, nextRotate})
         return
     }
 
@@ -2298,6 +2302,13 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
     {
         return
     }
+
+    let resources     = parser.dict(id, "Resources")
+    let mediaBox      = parser.dict(id, "MediaBox")
+    let cropBox       = parser.dict(id, "CropBox")
+    let nextResources = resources != InvalidNode ? resources : inheritedResources
+    let nextMediaBox  = mediaBox != InvalidNode ? mediaBox : inheritedMediaBox
+    let nextCropBox   = cropBox != InvalidNode ? cropBox : inheritedCropBox
 
     for child in parser.nodes[kids].values
     {

@@ -1404,5 +1404,23 @@
       1
     ],
     "sha256": "c3c1ce9243f3ebb8914fc7b5e8b78a4f4011f2d0d65382e3ba4cc312bea5f3e2"
+  },
+  {
+    "file": "zoo1.pdf",
+    "source": "Derived from public OpenJPEG conformance data",
+    "workload": "large opaque JPEG 2000 image",
+    "pages": [
+      1
+    ],
+    "sha256": "3d889ba5d00eaed54d566ef7be24e3db6026f972d0062478137e0781e81a6b71"
+  },
+  {
+    "file": "zoo1-repeat.pdf",
+    "source": "Derived from public OpenJPEG conformance data",
+    "workload": "four placements of one JPEG 2000 image",
+    "pages": [
+      1
+    ],
+    "sha256": "4cbd927cd5c06e83d1aa3975198640b7e03d78c4dcf802198dcc4a0f567dd0c4"
   }
 ]

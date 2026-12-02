@@ -242,6 +242,15 @@ namespace PostRaPeephole
                 demand.read(ops[1].reg, mask);
                 return;
             }
+            if (inst.op == MicroInstrOpcode::OpBinaryRegReg && ops[1].reg.isFloat() &&
+                ops[3].microOp == MicroOp::ConvertFloatToInt)
+            {
+                // Scalar conversion consumes only the low source lane. Treating
+                // the whole XMM register as live blocks otherwise safe scalar
+                // rewrites across ordinary float-to-integer conversions.
+                demand.read(ops[1].reg, FloatLaneDemand::mask(ops[2].opBits));
+                return;
+            }
 
             const bool unpackPair   = inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B128 && ops[4].microOp == MicroOp::VecUnpackLo64;
             const bool unpackLegacy = inst.op == MicroInstrOpcode::OpBinaryRegReg && ops[2].opBits == MicroOpBits::B128 && ops[3].microOp == MicroOp::VecUnpackLo64;
@@ -2680,6 +2689,62 @@ namespace PostRaPeephole
         const MicroReg src1 = copyOps[1].reg;
         if (!dst.isFloat() || !src1.isFloat())
             return false;
+
+        // A scalar copy can feed the first operation of an expression without
+        // becoming its destination: `tmp = arg0; result = tmp + arg1`. Forward
+        // the original value when the copied value has no other use.
+        if ((copyOps[2].opBits == MicroOpBits::B32 || copyOps[2].opBits == MicroOpBits::B64))
+        {
+            const MicroInstrRef      opRef  = ctx.nextRef(copyRef);
+            const MicroInstr*        opInst = ctx.instruction(opRef);
+            const MicroInstrOperand* opOps =
+                opInst && opInst->op == MicroInstrOpcode::OpBinaryRegRegReg && opInst->numOperands >= 5 ? ctx.operandsFor(opRef) : nullptr;
+            if (opOps && opOps[0].reg.isFloat() && opOps[0].reg != dst &&
+                (opOps[1].reg == dst || opOps[2].reg == dst) &&
+                opOps[3].opBits == copyOps[2].opBits && foldableIntoThreeOperand(opOps[4].microOp, opOps[3].opBits) &&
+                areFloatUpperLanesDeadAfter(ctx, opRef, opOps[0].reg, opOps[3].opBits))
+            {
+                bool temporaryUnused = false;
+                auto afterOperation   = MicroStorage::Iterator{ctx.storage, opRef};
+                ++afterOperation;
+                for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN && afterOperation.current.isValid();
+                     ++step, ++afterOperation)
+                {
+                    const MicroInstr& candidate = *afterOperation;
+                    if (candidate.op == MicroInstrOpcode::Ret)
+                    {
+                        temporaryUnused = true;
+                        break;
+                    }
+
+                    const MicroInstrFlags flags = MicroInstr::info(candidate.op).flags;
+                    if (candidate.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                        flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                        break;
+
+                    const MicroInstrUseDef useDef = candidate.collectUseDef(*ctx.operands, ctx.encoder);
+                    if (std::ranges::find(useDef.uses, dst) != useDef.uses.end())
+                        break;
+                    if (std::ranges::find(useDef.defs, dst) != useDef.defs.end())
+                    {
+                        temporaryUnused = true;
+                        break;
+                    }
+                }
+
+                if (temporaryUnused && ctx.claimAll({copyRef, opRef}))
+                {
+                    MicroInstrOperand forwarded[5] = {opOps[0], opOps[1], opOps[2], opOps[3], opOps[4]};
+                    if (forwarded[1].reg == dst)
+                        forwarded[1].reg = src1;
+                    if (forwarded[2].reg == dst)
+                        forwarded[2].reg = src1;
+                    ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegReg, std::span{forwarded, 5}, true);
+                    ctx.emitErase(copyRef);
+                    return true;
+                }
+            }
+        }
 
         // The operation is rarely the next instruction: the second operand
         // usually has to be loaded first. Scan ahead for it, but only across

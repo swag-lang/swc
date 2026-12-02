@@ -29,7 +29,10 @@ alpha in PAM and linear floating-point samples in PFM.
 PFM output preserves the stored floating-point bits.
 PBM, PGM and PPM export binary bitmap, grayscale and RGB. PAM also writes
 alpha, and `.pnm` selects grayscale or RGB according to the source image.
-PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
+PCX reads monochrome, indexed, grayscale and three-plane RGB images. The writer uses RLE
+for RGB8, BGR8, and Gray8. [[Pixel.Pcx.EncodeOptions.monochrome]] stores black and white
+Gray8 samples as one bit each, with a set bit representing white as in FFmpeg.
+ImageMagick 7.1.1 uses the opposite polarity for one-bit PCX.
 Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
 and true-color images with raw or byte-run storage.
 Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32. DPX (`.dpx`) opens

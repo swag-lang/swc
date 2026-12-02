@@ -264,13 +264,14 @@ ships; history lives in Git, not here.
   renderer's verified output behavior is preserved.
 - Related: std.pixel.image.039, app.scope.image.010
 
-### std.pixel.image.026 — No AVIF codec
+### std.pixel.image.026 — Expand native AVIF beyond monochrome still writing
 
-- Evidence: AVIF 1.2 covers SDR, HDR/WCG, alpha, image sequences, progressive layers, auxiliary
-  depth, and tone-map derived images. Treating it as an 8-bit still codec would immediately create
-  debt across color and animation.
-- Next: implement the first AV1/AVIF still-image profile in Swag, reusing native ISO BMFF
-  parsing where applicable. Define bit-depth, YUV, alpha, color, metadata, and limit behavior.
+- Evidence: the Swag writer reuses the ISO BMFF item builder and emits an AV1 Main monochrome
+  key image for 1 to 1024 pixels per dimension. Untagged Gray8 blocks with up to eight shades are
+  exact. Blocks with more shades use a local palette. Libdav1d, libaom and Pillow/libavif reproduce
+  the expected pixels in all 23 cases. The three photos measure 37.03, 39.41 and 42.14 dB PSNR.
+- Next: add AV1 still decoding, color sampling, 10- and 12-bit samples, alpha auxiliaries, metadata,
+  HDR and WCG color, progressive layers, and image sequences using the shared container limits.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
   codec tolerance, malformed containers obey shared limits, and unsupported sequence/HDR features
   are reported rather than silently flattened.

@@ -55,3 +55,21 @@ using Core, Pixel, Pdf
 
     Swag.require(found)
 }
+
+// Page sizing only needs the boxes. Leave an indirect leaf resource unread until a page loads.
+#test
+{
+    var reader = expect Reader.open(guiTestDataPath("llvm-polly-grosser-diploma-thesis.pdf").toString())
+    let source = reader.sources[0]
+    let raw    = reader.parser.dictRaw(source.objectId, "Resources")
+    Swag.require(raw != InvalidNode and reader.parser.nodes[raw].kind == .Reference)
+    let number = reader.parser.nodes[raw].reference
+    Swag.require(reader.parser.objects.tryFind(number) == null)
+    let size = expect reader.pageSize(0)
+    Swag.require(reader.parser.objects.tryFind(number) == null)
+
+    let page = expect reader.loadPage(0)
+    Swag.require(not page.items.isEmpty())
+    Swag.require(page.width == size.x and page.height == size.y)
+    Swag.require(reader.parser.objects.tryFind(number) != null)
+}

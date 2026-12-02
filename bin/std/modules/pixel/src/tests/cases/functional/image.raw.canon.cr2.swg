@@ -59,4 +59,16 @@ using Swag, Core, Core.Errors
     fixture[183] = 10
     discard catch Raw.decodeCanonSensor(fixture, {}) as error
     Swag.require(error.value() is InvalidFormatError)
+
+    fixture[183] = 8
+    fixture[169] = 0
+    discard catch Raw.decodeCanonSensor(fixture, {decodePixels: false}) as error
+    Swag.require(error.value() is InvalidFormatError)
+
+    fixture[169] = 3
+    fixture[149] = 67
+    fixture[249] = 0xFF
+    fixture[250] = 0xD9
+    discard catch Raw.decodeCanonSensor(fixture[0 until 251], {decodePixels: false}) as error
+    Swag.require(error.value() is InvalidFormatError)
 }

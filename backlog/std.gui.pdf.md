@@ -420,6 +420,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.
 
+- `Reader.renderPage` can opt in to reduced JPEG 2000 previews. The reader chooses
+  the native resolution level from the placement's two device axes and caches up
+  to 16 MiB and 256 previews. Ordinary page loading retains the original pixels.
+  At 1200 px, `zoo1` takes 392.63 instead of 919.18 ms cold, against PDFium at
+  345.88 ms. The same image placed four times takes 147.08 instead of 969.46 ms,
+  against PDFium at 352.38 ms. PDFBox native controls and all three FileSamples
+  keep their rasters with the new API. The benchmark generator pins the input.
+
 ### std.gui.pdf.018 — Expose XMP metadata
 
 - `Document` reads page labels and preserves the Info values of `/CreationDate` and `/ModDate`
@@ -989,6 +997,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   1.24 instead of 7.23 ms and split-stream text takes 3.53 instead of 15.27 ms.
   PDFium takes 1.50 and 3.78 ms. All 202 supported corpus bitmaps and seven
   focus bitmaps at 2400 px retain their checksums.
+- The PDF parser copies name spans, reads fixed-width cross-reference rows with
+  SIMD, and resolves a leaf page's own boxes and resources when they are needed.
+  In separate paired runs, the 50,000-entry xref opens in 2.08 instead of
+  3.63 ms, and deferring leaf fields takes the thesis PDF from 1.08 to 0.79 ms
+  of open CPU time and from 11,416 to 9,512 KiB peak RSS. The xref and leaf
+  comparisons retain their bitmap checksums.
+- Plain-text extraction skips unused path construction and computes reading order
+  without allocating per-character boxes. In separate paired runs, the hairline
+  fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text
+  fixture takes 4.63 instead of 6.44 ms with the lighter text index. The ordered
+  text matches on eleven controls. The selection index keeps character geometry.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

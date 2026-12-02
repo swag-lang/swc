@@ -24,7 +24,9 @@ impl LzBlockMatchFinder
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd const hash(word: u32)->u32 => (word * 0x9E3779B1_u32) >> .shift
 
-    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    // The block bounds every returned match field to 32 bits.
+    #[Swag.Inline]
+    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
     {
         // A bounded block leaves high bits in each position for a hash tag.
         const PositionMask = cast(u32, (1_u64 << PositionBits) - 1)
@@ -54,7 +56,7 @@ impl LzBlockMatchFinder
                     positions[.hash(preceding)] = (preceding & TagMask) | cast(u32, end - 1)
                 }
 
-                return {at: at, distance: distance, length: length}
+                return {at: cast(u32, at), distance: cast(u32, distance), length: cast(u32, length)}
             }
 
             // Probe sparsely through long literal runs, resuming at full density after a match.

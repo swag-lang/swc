@@ -444,6 +444,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Packed BGR rows use the Pixel channel shuffle and fully written sample buffers start
   uninitialized. The large photo takes 313 instead of 343 ms of encode CPU time. The
   progressive RGB control takes 108 instead of 115 ms to save. Twelve PDFs keep the same bytes.
+- Simple JPEG images with grayscale JPEG soft masks retain both streams and their metadata.
+  `sample1.pdf` saves in 1.48 instead of 50.34 ms and shrinks from 917 to 557 kB.
+  A separate 4K case with a differently sized mask takes 0.68 instead of 171.38 ms.
+  Four isolated image pages retain the same PDFium pixels at scales 1 and 0.44.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

@@ -802,7 +802,7 @@ CodeGenNodePayload CodeGenFunctionHelpers::materializeFunctionParameter(CodeGen&
 
     CodeGenNodePayload outPayload;
     outPayload.typeRef = payloadSym.typeRef();
-    outPayload.reg     = codeGen.nextVirtualRegisterForType(payloadSym.typeRef());
+    outPayload.reg     = effectiveParamInfo.isFloat ? codeGen.nextVirtualFloatRegister() : codeGen.nextVirtualIntRegister();
     emitLoadFunctionParameterToReg(codeGen, symbolFunc, effectiveParamInfo, outPayload.reg);
     markImmutableIndirectParameter(codeGen, payloadSym, effectiveParamInfo, outPayload.reg);
 

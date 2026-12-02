@@ -32,8 +32,6 @@ impl Sha256
         func maj(x, y, z: u32) => ((x & y) ^ (x & z) ^ (y & z))
         func ep0(x: u32)       => (Swag.ror(x, 2) ^ Swag.ror(x, 13) ^ Swag.ror(x, 22))
         func ep1(x: u32)       => (Swag.ror(x, 6) ^ Swag.ror(x, 11) ^ Swag.ror(x, 25))
-        func sig0(x: u32)      => (Swag.ror(x, 7) ^ Swag.ror(x, 18) ^ (x >> 3))
-        func sig1(x: u32)      => (Swag.ror(x, 17) ^ Swag.ror(x, 19) ^ (x >> 10))
     }
 
     #[Swag.Inline]
@@ -283,20 +281,32 @@ impl Sha256
 
     mtd transformPortable(buf: const [*] u8)
     {
-        var m: [64] u32
+        using Math
+
+        #[Swag.Inline]
+        func smallSigma1(words: Simd.U32x4)->Simd.U32x4
+        {
+            return Swag.ror(words, 17_u8) ^ Swag.ror(words, 19_u8) ^ (words >> 10)
+        }
+
+        #[Swag.Inline]
+        func expandSchedule(oldest, older, newer, newest: Simd.U32x4)->Simd.U32x4
+        {
+            let zero = Simd.splat(0_u32)
+            let x = Swag.vecAlign(oldest, older, 4)
+            let sigma0 = Swag.ror(x, 7_u8) ^ Swag.ror(x, 18_u8) ^ (x >> 3)
+            let previous = Swag.vecAlign(newest, zero, 8)
+            let partial = oldest + sigma0 + Swag.vecAlign(newer, newest, 4) + smallSigma1(previous)
+
+            // The final two words also use the first two newly computed words.
+            return partial + Swag.vecAlign(zero, smallSigma1(partial), 8)
+        }
 
         let input = cast(const [*] u32, buf)
-        for index in 16
-        {
-            m[index] = Math.bigEndianToNative(input[index])
-        }
-
-        var i = 16_u32
-        while i < 64
-        {
-            m[i] = sig1(m[i - 2]) + m[i - 7] + sig0(m[i - 15]) + m[i - 16]
-            i    += 1
-        }
+        var words0 = Math.bigEndianToNative(Simd.load(input))
+        var words1 = Math.bigEndianToNative(Simd.load(input + 4))
+        var words2 = Math.bigEndianToNative(Simd.load(input + 8))
+        var words3 = Math.bigEndianToNative(Simd.load(input + 12))
 
         var a = .state[0]
         var b = .state[1]
@@ -307,20 +317,46 @@ impl Sha256
         var g = .state[6]
         var h = .state[7]
 
-        i = 0
-        while i < 64
+        // Two groups restore the roles of the eight chaining words.
+        #[Swag.Mixin]
+        func runFour(words: Simd.U32x4, a, b, c, d, e, f, g, h: *u32)
         {
-            let t1 = h + ep1(e) + ch(e, f, g) + K[i] + m[i]
-            let t2 = ep0(a) + maj(a, b, c)
-            h = g
-            g = f
-            f = e
-            e = d + t1
-            d = c
-            c = b
-            b = a
-            a = t1 + t2
-            i += 1
+            scope
+            {
+                let first0 = h[] + Sha256.ep1(e[]) + Sha256.ch(e[], f[], g[]) + words[0]
+                d[] += first0
+                h[] = first0 + Sha256.ep0(a[]) + Sha256.maj(a[], b[], c[])
+
+                let first1 = g[] + Sha256.ep1(d[]) + Sha256.ch(d[], e[], f[]) + words[1]
+                c[] += first1
+                g[] = first1 + Sha256.ep0(h[]) + Sha256.maj(h[], a[], b[])
+
+                let first2 = f[] + Sha256.ep1(c[]) + Sha256.ch(c[], d[], e[]) + words[2]
+                b[] += first2
+                f[] = first2 + Sha256.ep0(g[]) + Sha256.maj(g[], h[], a[])
+
+                let first3 = e[] + Sha256.ep1(b[]) + Sha256.ch(b[], c[], d[]) + words[3]
+                a[] += first3
+                e[] = first3 + Sha256.ep0(f[]) + Sha256.maj(f[], g[], h[])
+            }
+        }
+
+        runFour(words0 + Simd.load(K.buffer), &a, &b, &c, &d, &e, &f, &g, &h)
+        runFour(words1 + Simd.load(K.buffer + 4), &e, &f, &g, &h, &a, &b, &c, &d)
+        runFour(words2 + Simd.load(K.buffer + 8), &a, &b, &c, &d, &e, &f, &g, &h)
+        runFour(words3 + Simd.load(K.buffer + 12), &e, &f, &g, &h, &a, &b, &c, &d)
+
+        for scheduleGroup in 3
+        {
+            let index = 16 + scheduleGroup * 16
+            words0 = expandSchedule(words0, words1, words2, words3)
+            runFour(words0 + Simd.load(K.buffer + index), &a, &b, &c, &d, &e, &f, &g, &h)
+            words1 = expandSchedule(words1, words2, words3, words0)
+            runFour(words1 + Simd.load(K.buffer + index + 4), &e, &f, &g, &h, &a, &b, &c, &d)
+            words2 = expandSchedule(words2, words3, words0, words1)
+            runFour(words2 + Simd.load(K.buffer + index + 8), &a, &b, &c, &d, &e, &f, &g, &h)
+            words3 = expandSchedule(words3, words0, words1, words2)
+            runFour(words3 + Simd.load(K.buffer + index + 12), &e, &f, &g, &h, &a, &b, &c, &d)
         }
 
         .state[0] += a

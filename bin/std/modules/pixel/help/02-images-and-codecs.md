@@ -25,7 +25,8 @@ and true-color images with raw or byte-run storage.
 Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32. DPX (`.dpx`) opens
 uncompressed single-element grayscale, RGB, RGBA and ABGR in either byte order.
 The decoder supports bilevel grayscale, 8/10/12/16-bit integer samples, IEEE 32-bit
-float samples, and the stored orientation.
+float samples, and the stored orientation. [[Pixel.Dpx.EncodeOptions]] selects
+8-, 10-, 12-, or 16-bit integer output, byte order, and the 10/12-bit packing.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
 FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
@@ -45,10 +46,11 @@ full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
 versions 0 through 23. Version 12 or later can also render RGB and grayscale
-with unsigned 16-bit or 32-bit floating-point samples. Floating-point output is
-linear RGBA and preserves extended RGB values. The decoder applies nested groups,
-masks, normal pass-through,
-offsets, opacity, and supported blend modes. Non-destructive filters must be inactive.
+with unsigned 16-bit or 32-bit samples and 16-bit or 32-bit floating-point
+samples. Floating-point output is linear RGBA and preserves extended RGB
+values. The decoder applies nested groups, masks, normal pass-through, offsets,
+opacity, supported blend modes, and Source Clip or Intersection compositing.
+Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
@@ -58,8 +60,8 @@ per component, with explicitly defined straight alpha. JP2 also decodes enumerat
 sYCC with equal color precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
 can expand indexed components to gray or RGB and combine them with straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
-orders, multiple quality layers, multiple tile parts and main-header maximum-shift
-regions of interest.
+orders and changes of packet progression, multiple quality layers, multiple
+tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
 

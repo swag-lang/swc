@@ -144,7 +144,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   with 48 tiles takes 1,079 ms on one worker and 512 ms on four, versus 757 ms
   for OpenJPEG on four. Swag output is exact across the worker counts. Peak RSS
   grows from 101 to 120 MiB. A single 1080p tile saves 8.29 MB of scratch by
-  reconstructing directly into the component planes.
+  reconstructing directly into the component planes. Changes of packet
+  progression match OpenJPEG on the conformance files `e1_colr.j2c` and
+  `p0_07.j2k`, including their tile-part boundaries. The same renderer handles
+  packets that overlap between progression ranges.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
@@ -164,11 +167,17 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   within 1/65535 after rounding. RLE cases take 0.19–2.25 ms with Swag versus
   1.75–8.82 ms in the GIMP process. Eighteen 32-bit floating-point XCFs render
   within 3.25e-5 in color and 1.2e-7 in alpha of GIMP. The RLE cases take
-  0.33–3.20 ms with Swag versus 1.90–5.56 ms in GIMP.
+  0.33–3.20 ms with Swag versus 1.90–5.56 ms in GIMP. Fifteen binary16 and
+  U32 XCFs render within 3.01e-5 color and 1.2e-7 alpha of GIMP. A shorter RLE
+  path improves a 1921 × 1281 layer from about 7.0 to 5.3 ms, with identical
+  output. GIMP takes 46.8 ms on this file.
   Two Nuke DPX fixtures with packed 10-bit RGB or RGBA decode in 221 and
   280 µs with Swag. FFmpeg takes 467 and 659 µs in its native pixel layouts,
   or 607 and 834 µs for matching RGB16 and RGBA16 output. The matched pixels
   are exact. A 1920 × 1080 RGB10 control takes 1.69 vs 4.90 ms at RGB16.
+  Scope first displays the Nuke RGB10 in 14.1 ms median across five warm opens.
+  Eight encoder outputs are independently decoded to verify their stored codes.
+  Packed 10-bit RGB is read by OpenImageIO and ImageMagick.
   [Nuke DPX fixtures](https://github.com/OpenImageIO/oiio-images/tree/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/dpx)
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest
@@ -453,7 +462,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders, tile parts and 5/3 or 9/7 | Part 2, HTJ2K and progression changes | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
@@ -461,7 +470,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` | DPX single-element grayscale, RGB and alpha, 1–16-bit integer and 32-bit float | Multiple elements, RLE, YCbCr and 64-bit samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
-| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray to 16-bit integer or 32-bit float, nested groups, masks and modern blends | Floating selections, other sample depths, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
+| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | Floating selections, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 

@@ -182,4 +182,5 @@ public impl Image
     Image.registerEncoder!{Dds.Encoder}()
     Image.registerEncoder!{Ktx2.Encoder}()
     Image.registerEncoder!{Exr.Encoder}()
+    Image.registerEncoder!{Dpx.Encoder}()
 }

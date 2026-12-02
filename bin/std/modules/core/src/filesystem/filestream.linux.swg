@@ -25,6 +25,70 @@ public impl FileStream
 
 internal impl FileStream
 {
+    // Writes the borrowed bucket chain in bounded groups without flattening it.
+    mtd writeBuckets(buffer: const *ConcatBuffer) fail
+    {
+        Swag.assert(.isOpen() and .canWrite)
+        var vectors: [64] Linux.iovec
+        var count = 0_u64
+        for chunk in buffer where chunk.count
+        {
+            vectors[count] = {iov_base: chunk.data, iov_len: chunk.count}
+            count += 1
+            if count == vectors.count
+            {
+                try .writeVectors(vectors)
+                count = 0
+            }
+        }
+
+        if count
+        {
+            try .writeVectors(vectors[until count])
+        }
+    }
+
+    private mtd writeVectors(vectors: [..] Linux.iovec) fail
+    {
+        let descriptor = nativeFileDescriptor(.handle)
+        var current    = vectors.buffer
+        var remaining  = vectors.count
+        while remaining
+        {
+            let written = Linux.writev(descriptor, current, cast(s32, remaining))
+            if written < 0
+            {
+                let error = Linux.errno()
+                if error != Linux.EINTR
+                {
+                    try Errors.failLinuxError(error, .name)
+                }
+
+                continue
+            }
+
+            if not written
+            {
+                fail Swag.SystemError{"file write stopped before all bytes were written"}
+            }
+
+            // A partial write can stop inside a bucket.
+            var consumed = cast(u64, written)
+            while remaining and consumed >= current.iov_len
+            {
+                consumed  -= current.iov_len
+                current   += 1
+                remaining -= 1
+            }
+
+            if consumed
+            {
+                current.iov_base = cast([*] u8, unwrap current.iov_base) + consumed
+                current.iov_len  -= consumed
+            }
+        }
+    }
+
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {
         let bytes = cast([*] u8, buffer)
@@ -113,6 +177,36 @@ internal impl FileStream
         }
 
         return true
+    }
+
+    // A discontinuous read can leave the actual native cursor where it was.
+    mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+    {
+        if position[] == offset
+        {
+            return try .readExactFromTrackedPosition(offset, buffer, position)
+        }
+
+        return try .readFileRange(offset, buffer)
+    }
+
+    // Leaves a zero-filled hole between writes to a new regular file.
+    mtd padNewFile(start, end: u64, final: bool) fail
+    {
+        let count = end - start
+        if count < 4096
+        {
+            try .writeZeroBytes(count)
+            return
+        }
+
+        try checkFileRange(start, count)
+        try .seek(.Begin, end)
+        if final
+        {
+            // Seeking alone does not extend the file when no payload follows.
+            try .resizeNative()
+        }
     }
 
     // Rewrites a file range without disturbing the caller's known append position.

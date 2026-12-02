@@ -55,11 +55,11 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeAmplitude(code: u32, value: s32, category: u8)
+    func withAmplitude(code: u32, value: s32, category: u8)->u32
     {
         let mask      = (1_u32 << category) - 1
         let amplitude = cast #bit(u32, (value + (value >> 31))) & mask
-        .appendEntropyBits(code >> PackedLengthShift, (code & PackedBitsMask) | amplitude)
+        return code | amplitude
     }
 
     #[Swag.Inline]
@@ -168,7 +168,7 @@ impl Encoder
         .writeBytes(.dqtInfo.tableCb)
     }
 
-    mtd writeSOF0info(image: const *Image)
+    mtd writeSOF0info(image: const *Image, lumaSampling: u8)
     {
         .writeWord(SOF0info.marker)
         .writeWord(SOF0info.length)
@@ -177,7 +177,7 @@ impl Encoder
         .writeWord(cast(u16, image.width))
         .writeByte(SOF0info.numComponents)
         .writeByte(SOF0info.idy)
-        .writeByte(SOF0info.hvy)
+        .writeByte(lumaSampling)
         .writeByte(SOF0info.qty)
         .writeByte(SOF0info.idcb)
         .writeByte(SOF0info.hvcb)

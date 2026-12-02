@@ -833,6 +833,52 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
+// An authored image with vertical correlation selects Up rows and keeps its exact colors.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width    = 769
+    const Height   = 1031
+    const RowBytes = Width * 3
+    var columns: [RowBytes] u8
+    var random = 0x254A75F1_u32
+    for i in columns.count
+    {
+        random     = (random * #wrap 1664525_u32) + #wrap 1013904223_u32
+        columns[i] = cast(u8, random >> 24)
+    }
+
+    var source = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for column in RowBytes
+        {
+            source.pixels[y * RowBytes + column] = cast(u8, (columns[column] + y * (1 + column % 3 * 2)) & 255)
+        }
+    }
+
+    var document = Document.create()
+    var page     = Page.create(64, 64)
+    page.addImage(source, 0, 0, 64, 64)
+    document.addPage(#move page)
+    let encoded = expect document.encode()
+    let decoded = expect Document.decode(encoded.toSlice())
+    let item    = onlyItem(decoded.pages[0], .Image)
+    let stream  = item.image.encoded()
+    Swag.require(stream.predictor == 15 and stream.channels == 3 and stream.bits == 8)
+    var zlib: Compress.ZLib
+    let rows = expect zlib.decompress(stream.bytes.toSlice())
+    Swag.require(rows.count == Height * (RowBytes + 1))
+    for y in Height
+    {
+        Swag.require(rows[y * (RowBytes + 1)] == 2)
+    }
+
+    let samples = unwrap item.imageValue()
+    Swag.require(samples.pixelFormat == .RGB8)
+    Swag.require(Slice.equals(source.pixels.toSlice(), samples.pixels.toSlice()))
+}
+
 // A cached bitmap stays alive in both pages after the reader releases its own reference.
 #test
 {
@@ -967,6 +1013,89 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(reverseImage.value()!.pixelColor(10, 12) == Color.fromRgb(4, 16, 27))
 }
 
+// Large authored image and mask streams keep their bytes and offsets through a deferred save.
+#test
+{
+    const Side = 257
+    var image = Image.create(Side, Side, .BGRA8)
+    var noise = 0xD5F12109_u32
+    for i in image.pixels.count
+    {
+        noise = (noise * #wrap 1664525_u32) + #wrap 1013904223_u32
+        image.pixels[i] = cast(u8, noise >> 24)
+    }
+
+    var document = Document.create()
+    for i in 2
+    {
+        image.pixels[0] = cast(u8, i)
+        var page = Page.create(Side, Side)
+        page.addImage(image, 0, 0, Side, Side)
+        document.addPage(#move page)
+    }
+
+    let path = Testing.tempFilePath("pdf-owned-image-streams-", ".pdf")
+    defer discard catch File.delete(path)
+    let encoded = expect document.encode()
+    expect document.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(encoded.toSlice(), saved.toSlice()))
+    let reopened = expect Document.decode(saved.toSlice())
+    Swag.require(reopened.pages.count == 2)
+    for page, index in reopened.pages
+    {
+        let item     = onlyItem(page, .Image)
+        let source   = onlyItem(document.pages[index], .Image)
+        let expected = unwrap source.imageValue()
+        let actual   = unwrap item.imageValue()
+        for y in Side
+        {
+            for x in Side
+            {
+                let column = cast(s32, x)
+                let row    = cast(s32, y)
+                Swag.require(expected.pixelColor(column, row) == actual.pixelColor(column, row))
+            }
+        }
+    }
+}
+
+// A saved image stream can span several deferred chunks with a single PDF length.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 1001
+    const Height = 1451
+    var image = Image.create(Width, Height, .RGBA8)
+    var noise = 0x7AC4095F_u32
+    for i in image.pixels.count
+    {
+        noise = (noise * #wrap 1664525_u32) + #wrap 1013904223_u32
+        image.pixels[i] = cast(u8, noise >> 24)
+    }
+
+    var first = Page.create(100, 100)
+    first.addImage(image, 0, 0, 100, 100)
+    var last = Page.create(100, 100)
+    last.addText("Final page", 10, 10, 12)
+    var document = Document.create()
+    document.addPage(#move first)
+    document.addPage(#move last)
+    let encoded = expect document.encode()
+    let path    = Testing.tempFilePath("pdf-chunked-image-", ".pdf")
+    defer discard catch File.delete(path)
+    expect document.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(saved.toSlice(), encoded.toSlice()))
+
+    let reopened = expect Document.decode(saved.toSlice())
+    Swag.require(reopened.pages.count == 2)
+    Swag.require(onlyItem(reopened.pages[1], .Text).text == "Final page")
+    let output = unwrap onlyItem(reopened.pages[0], .Image).imageValue()
+    Swag.require(output.pixelFormat == .RGBA8)
+    Swag.require(Slice.equals(output.pixels.toSlice(), image.pixels.toSlice()))
+}
+
 // A Flate predictor keeps its parameters, image samples and interpolation request.
 #test
 {
@@ -996,6 +1125,51 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
                  stream.interpolate)
     Swag.require(Slice.equals(bytes.toSlice(), stream.bytes.toSlice()))
     Swag.require(image.value()!.pixelColor(15, 15) == Color.fromRgb(139, 139, 139))
+}
+
+// Authored color palettes use their natural bit depth and restart packing on every row.
+#test
+{
+    const Width  = 17
+    const Height = 11
+    const Cases: [4] { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
+    for entry in Cases
+    {
+        var image = Image.create(Width, Height, .BGRA8)
+        for y in Height
+        {
+            for x in Width
+            {
+                let color = cast(u8, (x + y * 3) % entry.colors)
+                let i     = (y * Width + x) * 4
+                image.pixels[i + 0] = 200 - color
+                image.pixels[i + 1] = 100 + color * 3
+                image.pixels[i + 2] = color
+                image.pixels[i + 3] = 255
+            }
+        }
+
+        var document = Document.create()
+        var page     = Page.create(Width, Height)
+        page.addImage(image, 0, 0, Width, Height)
+        document.addPage(#move page)
+        let encoded = expect document.encode()
+        let saved   = expect Document.decode(encoded.toSlice())
+        let item    = onlyItem(saved.pages[0], .Image)
+        let stream  = item.image.encoded()
+        let raster  = unwrap item.imageValue()
+        Swag.require(stream.paletteChannels == 3 and stream.palette.count == entry.colors * 3)
+        Swag.require(stream.bits == entry.bits and stream.channels == 1)
+        for y in Height
+        {
+            for x in Width
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                Swag.require(raster.pixelColor(px, py) == image.pixelColor(px, py))
+            }
+        }
+    }
 }
 
 // Indexed Flate retains packed rows and palettes, including different palettes for the same samples.

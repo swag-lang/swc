@@ -106,3 +106,105 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     let decoded = expect Lz4Frame.decompress(packed.toSlice(), maxOutputSize: data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
+
+#test
+{
+    const BlockSize = 256_u64 * 1024
+    var data: Array!{u8}
+    data.resize(8 * BlockSize + 19)
+    var random = 17_u32
+    for block in 9
+    {
+        let start = BlockSize * block
+        let count = Math.min(BlockSize, data.count - start)
+        if block & 1
+        {
+            for index in start until start + count
+            {
+                random ^= random << 13
+                random ^= random >> 17
+                random ^= random << 5
+                data[index] = Math.byteAt(random, 0)
+            }
+        }
+        else
+        {
+            Memory.set(data.storage() + start, cast(u8, block), count)
+        }
+    }
+
+    let packed = expect Lz4Frame.compress(data.toSlice())
+    var scratch: Swag.ScratchAllocator
+    scratch.setCapacity(1024 * 1024, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: Swag.IAllocator = &scratch
+    Memory.withAllocator(allocator)
+    {
+        let serial = expect Lz4Frame.compress(data.toSlice())
+        Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()))
+    }
+
+    let decoded = expect Lz4Frame.decompress(packed.toSlice(), maxOutputSize: data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+}
+
+#test
+{
+    const BlockSize = 256_u64 * 1024
+    const Sizes = [BlockSize - 37, BlockSize, BlockSize - 3, BlockSize, BlockSize,
+                   BlockSize, BlockSize, BlockSize, BlockSize, BlockSize]
+    var data: Array!{u8}
+    data.resize(10 * BlockSize - 40)
+
+    var random = 17_u32
+    for index in Sizes[0]
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    var start = Sizes[0]
+    for index in 1 until Sizes.count
+    {
+        Memory.set(data.storage() + start, cast(u8, index), Sizes[index])
+        start += Sizes[index]
+    }
+
+    // Reframe the same content with short blocks before the end of the frame.
+    const HeaderSize = 15
+    const TrailerSize = 8
+    let full = expect Lz4Frame.compress(data.toSlice())
+    var frame: Array!{u8}
+    frame.add(full.toSlice()[until HeaderSize])
+    start = 0
+    for size in Sizes
+    {
+        let block = expect Lz4Frame.compress(data.toSlice()[start until start + size])
+        frame.add(block.toSlice()[HeaderSize until block.count - TrailerSize])
+        start += size
+    }
+    frame.add(full.toSlice()[full.count - TrailerSize to])
+
+    var buffer: Array!{u8}
+    buffer.resize(data.count + 2)
+    buffer[0] = 13
+    buffer[buffer.count - 1] = 31
+    let output = buffer.toSlice()[1 until buffer.count - 1]
+    let written = expect Lz4Frame.decompressInto(output, frame.toSlice())
+    Swag.require(written == data.count and Slice.equals(output, data.toSlice()))
+    Swag.require(buffer[0] == 13 and buffer[buffer.count - 1] == 31)
+
+    let decoded = expect Lz4Frame.decompress(frame.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+
+    var limitError: Swag.Error
+    discard catch Lz4Frame.decompress(frame.toSlice(), data.count - 1) as limitError
+    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+
+    frame[frame.count - 1] ^= 0x80
+    var checksumError: Swag.Error
+    discard catch Lz4Frame.decompressInto(output, frame.toSlice()) as checksumError
+    Swag.require(checksumError.value() is Errors.InvalidFormatError)
+}

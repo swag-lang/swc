@@ -71,6 +71,36 @@ struct JsonKeyPayload
     sourceName: u32
 }
 
+struct JsonDefaultItem
+{
+    count: u32  = 27
+    valid: bool = true
+}
+
+struct JsonOldTextAllocator
+{
+    #[Swag.Align(16)]
+    storage:  [128] u8
+    released: bool
+}
+
+impl Swag.IAllocator for JsonOldTextAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest)
+    {
+        Swag.require(request.size <= .storage.count)
+        request.address = &.storage[0]
+    }
+
+    mtd impl realloc(request: *Swag.AllocatorRequest) => .alloc(request)
+
+    mtd impl free(request: *Swag.AllocatorRequest)
+    {
+        Swag.require(request.address == &.storage[0] and not .released)
+        .released = true
+    }
+}
+
 func makeJsonPayload()->JsonPayload
 {
     var result: #returntype
@@ -152,11 +182,13 @@ func assertJsonPayload(value: JsonPayload)->bool
 
 #test
 {
-    let source:  String = "{\"wire\\u004eame\":42}"
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let decoded         = expect decoder.readAll!{JsonKeyPayload}(source.toSlice())
-    defer Memory.delete(decoded)
-    Swag.require(decoded.sourceName == 42)
+    for source in ["{\"\":0,\"\\u0000\":9,\"wire\\u004eame\":42}", "{\"wireName\":42,\"café\":0}"]
+    {
+        let decoded = expect decoder.readAll!{JsonKeyPayload}(source)
+        defer Memory.delete(decoded)
+        Swag.require(decoded.sourceName == 42)
+    }
 }
 
 #test
@@ -241,6 +273,219 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(culture.numberFormat.decimalSeparator == ',')
 }
 
+func(T) expectJsonInteger(input: string, expected: T, encoded: string = "")
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var value:   T
+    expect decoder.start(input)
+    expect decoder.readTypedContent(&value, T)
+    expect decoder.end()
+    Swag.require(value == expected, input)
+
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var buffer:  ConcatBuffer
+    expect encoder.start(&buffer, T)
+    expect encoder.writeValue(&value, T)
+    expect encoder.end()
+    Swag.require(buffer.toString() == (encoded.count ? encoded : input), input)
+}
+
+func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for input in inputs
+    {
+        var value = initial
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&value, T) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(value == initial, input)
+    }
+}
+
+// Every integer width reads and writes its exact decimal endpoints, including values above 2^53.
+#test
+{
+    expectJsonInteger("-128", Swag.S8.Min)
+    expectJsonInteger("127", Swag.S8.Max)
+    expectJsonInteger("-32768", Swag.S16.Min)
+    expectJsonInteger("32767", Swag.S16.Max)
+    expectJsonInteger("-2147483648", Swag.S32.Min)
+    expectJsonInteger("2147483647", Swag.S32.Max)
+    expectJsonInteger("-9223372036854775808", Swag.S64.Min)
+    expectJsonInteger("9223372036854775807", Swag.S64.Max)
+    expectJsonInteger("0", 0_u8)
+    expectJsonInteger("255", Swag.U8.Max)
+    expectJsonInteger("0", 0_u16)
+    expectJsonInteger("65535", Swag.U16.Max)
+    expectJsonInteger("0", 0_u32)
+    expectJsonInteger("4294967295", Swag.U32.Max)
+    expectJsonInteger("0", 0_u64)
+    expectJsonInteger("18446744073709551615", Swag.U64.Max)
+
+    expectJsonInteger("-9007200000000001", -9_007_200_000_000_001_s64)
+    expectJsonInteger("9007200000000001", 9_007_200_000_000_001_u64)
+
+    expectJsonInteger("-0", 0_s8, "0")
+    expectJsonInteger("-0", 0_s16, "0")
+    expectJsonInteger("-0", 0_s32, "0")
+    expectJsonInteger("-0", 0_s64, "0")
+}
+
+// Typed integer reads reject out-of-range values and non-integer JSON number spellings.
+#test
+{
+    rejectJsonIntegers(7_s8, ["-129", "128"])
+    rejectJsonIntegers(7_s16, ["-32769", "32768"])
+    rejectJsonIntegers(7_s32, ["-2147483649", "2147483648"])
+    rejectJsonIntegers(7_s64, ["-9223372036854775809", "9223372036854775808", "-", "000", "-01", "1.0", "-1.25", "2e0", "1E+1"])
+    rejectJsonIntegers(7_u8, ["256", "-0"])
+    rejectJsonIntegers(7_u16, ["65536", "-0"])
+    rejectJsonIntegers(7_u32, ["4294967296", "-0"])
+    rejectJsonIntegers(7_u64, ["18446744073709551616", "-0", "-1", "01", "0.0", "1.25", "2e0", "1e-1"])
+}
+
+// JSON signed numbers always use an ASCII hyphen, even with a different locale sign.
+#test
+{
+    let culture = Globalization.currentCulture()
+    let previousNumberFmt = culture.numberFormat
+    defer culture.numberFormat = previousNumberFmt
+    culture.numberFormat.negativeSign = '~'
+    culture.numberFormat.positiveSign = '^'
+
+    expectJsonInteger("-128", Swag.S8.Min)
+    expectJsonInteger("-9223372036854775808", Swag.S64.Min)
+    expectJsonInteger("-0", 0_s64, "0")
+    rejectJsonIntegers(7_s64, ["~1", "^1", "+1"])
+    Swag.require(culture.numberFormat.negativeSign == '~' and culture.numberFormat.positiveSign == '^')
+}
+
+// These numeric fixtures have no whitespace inside strings.
+func stripJsonFixtureBlanks(input: string)->String
+{
+    var normalized: ConcatBuffer
+    for byte in cast(const [..] u8, input)
+    {
+        if byte != ' ' and byte != '\n' and byte != '\r' and byte != '\t'
+        {
+            normalized.addNative(byte)
+        }
+    }
+
+    return normalized.toString()
+}
+
+// Compact arrays span several output chunks and match the generic pretty encoder's values.
+#test
+{
+    struct Series
+    {
+        signed:   Array!{s64}
+        unsigned: [55] u64
+        empty:    Array!{u16}
+        tail:     u8
+    }
+
+    const Values = [Swag.S64.Min, 0_s64, 9_007_200_000_000_001_s64, -1_s64]
+    const Tokens = "-9223372036854775808,0,9007200000000001,-1"
+    var series:   Series
+    var expected: ConcatBuffer
+    expected.addBytes("{\"signed\":[")
+    for index in 32
+    {
+        series.signed.add(Values)
+        if index
+        {
+            expected.addBytes(",")
+        }
+
+        expected.addBytes(Tokens)
+    }
+
+    expected.addBytes("],\"unsigned\":[")
+    for index in series.unsigned.count
+    {
+        series.unsigned[index] = Swag.U64.Max
+        if index
+        {
+            expected.addBytes(",")
+        }
+
+        expected.addBytes("18446744073709551615")
+    }
+
+    series.tail = 7
+    expected.addBytes("],\"empty\":[],\"tail\":7}")
+    let expectedJson = expected.toString()
+
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var compact: ConcatBuffer
+    compact.setBucketSize(31)
+    expect encoder.writeAll(&compact, series)
+    let compactJson = compact.toString()
+    Swag.require(compactJson == expectedJson)
+
+    var pretty: ConcatBuffer
+    encoder.serializer.options.saveBlanks = true
+    expect encoder.writeAll(&pretty, series)
+    let prettyJson = pretty.toString()
+    Swag.require(stripJsonFixtureBlanks(prettyJson) == expectedJson)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for json in [compactJson, prettyJson]
+    {
+        let decoded = expect decoder.readAll!{Series}(json.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(Slice.equals(decoded.signed.toSlice(), series.signed.toSlice()))
+        Swag.require(Slice.equals(decoded.unsigned, series.unsigned))
+        Swag.require(decoded.empty.isEmpty() and decoded.tail == 7)
+    }
+}
+
+// Floating-point arrays keep their IEEE values through both JSON layouts.
+#test
+{
+    struct Series
+    {
+        values: Array!{f64}
+        fixed:  [4] f32
+    }
+
+    const Input = #raw """{"values":[-0,1.25e+02,-2.5E-1,5e-324],"fixed":[-0.0,1.25e-1,1.25E+06,1.401298464324817e-45]}"""
+    const Expected = #raw """{"values":[-0,125,-0.25,5e-324],"fixed":[-0,0.125,1.25e+06,1.401298464324817e-45]}"""
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let decoded = expect decoder.readAll!{Series}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(decoded.values.count == 4)
+    Swag.require(cast #bit (u64, decoded.values[0]) == 0x8000000000000000_u64)
+    Swag.require(decoded.values[1] == 125 and decoded.values[2] == -0.25)
+    Swag.require(cast #bit (u64, decoded.values[3]) == 1)
+    Swag.require(cast #bit (u32, decoded.fixed[0]) == 0x80000000_u32)
+    Swag.require(decoded.fixed[1] == 0.125 and decoded.fixed[2] == 1_250_000)
+    Swag.require(cast #bit (u32, decoded.fixed[3]) == 1)
+
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var compact: ConcatBuffer
+    compact.setBucketSize(11)
+    expect encoder.writeAll(&compact, decoded[])
+    let compactJson = compact.toString()
+    Swag.require(compactJson == Expected, compactJson)
+
+    var pretty: ConcatBuffer
+    encoder.serializer.options.saveBlanks = true
+    expect encoder.writeAll(&pretty, decoded[])
+    Swag.require(stripJsonFixtureBlanks(pretty.toString()) == compactJson)
+
+    decoded.values[1] = cast #bit (f64, 0x7FF8000000000000_u64)
+    decoded.fixed[2]  = cast #bit (f32, 0x7F800000_u32)
+    var nonFinite: ConcatBuffer
+    encoder.serializer.options.saveBlanks = false
+    expect encoder.writeAll(&nonFinite, decoded[])
+    Swag.require(nonFinite.toString() == #raw """{"values":[-0,null,-0.25,5e-324],"fixed":[-0,0.125,null,1.401298464324817e-45]}""")
+}
+
 #test
 {
     const InvalidFloats = [
@@ -323,11 +568,47 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(errorOutcome.value() is Errors.SyntaxError)
 }
 
+// Every escaped lane is written in order, even when a group spans a block edge.
+#test
+{
+    const Dense = "\"\\\x00\t\b\f\n\r\"\\\x01\x0B\x1F\"\\\n\x00"
+    const DenseWire = #raw """\"\\\u0000\t\b\f\n\r\"\\\u0001\u000B\u001F\"\\\n\u0000"""
+    const Sparse = "\"x\\y"
+    const SparseWire = #raw """\"x\\y"""
+    const Utf8  = "\u00E9\u20AC\U0001F642"
+    const Plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    const Tail  = "\\\x00"
+    const TailWire = #raw """\\\u0000"}"""
+    let gap = Plain[7 until 49]
+
+    for boundary in [15_u64, 16, 17, 31, 32, 33]
+    {
+        let prefix   = Plain[until boundary]
+        let payload  = JsonStringPayload{text: String.join(prefix, Dense, gap, Sparse, Utf8, Dense, prefix, Tail)}
+        let expected = String.join("{\"text\":\"", prefix, DenseWire, gap, SparseWire, Utf8, DenseWire, prefix, TailWire)
+
+        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        var output:  ConcatBuffer
+        output.setBucketSize(11)
+        expect encoder.writeAll(&output, payload)
+        let wire = output.toString()
+        Swag.require(Slice.equals(wire.toSlice(), expected.toSlice()))
+
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let decoded = expect decoder.readAll!{JsonStringPayload}(wire.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(Slice.equals(decoded.text.toSlice(), payload.text.toSlice()))
+    }
+}
+
 #test
 {
     const InvalidJson = [
         "{\"id\":1,\"id\":2}",
         "{\"id\":1,\"\\u0069d\":2}",
+        "{\"\\u0069d\":1,\"id\":2}",
+        "{\"\\u0069d\":1,\"i\\u0064\":2}",
+        "{\"\":1,\"\":2}",
         "{\"id\":01}",
         "{\"id\":1,}",
         "{\"id\":1} trailing",
@@ -379,4 +660,200 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(output.toString() == "prefix")
     expect encoder.writeAll(&output, JsonStringPayload{text: "good"})
     Swag.require(output.toString() == "prefix{\"text\":\"good\"}")
+}
+
+// A direct read releases the previously owned string only when it has a replacement.
+#test
+{
+    var allocation: JsonOldTextAllocator
+    var text:       String
+    text.allocator = &allocation
+    text.reserve(allocation.storage.count)
+    text.append("previous")
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    expect decoder.start("false")
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&text, String) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+    Swag.require(text == "previous" and not allocation.released)
+
+    expect decoder.start("\"replacement\"")
+    expect decoder.readTypedContent(&text, String)
+    expect decoder.end()
+    Swag.require(text == "replacement")
+    Swag.require(allocation.released)
+}
+
+// A newly read array element receives its declared defaults for missing members.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var items:   Array!{JsonDefaultItem}
+    expect decoder.start("[{}, {\"valid\":false}]")
+    expect decoder.readTypedContent(&items, #typeof(items))
+    expect decoder.end()
+    Swag.require(items.count == 2)
+    Swag.require(items[0].count == 27 and items[0].valid)
+    Swag.require(items[1].count == 27 and not items[1].valid)
+}
+
+// Escaped keys stay addressable as their storage grows and share identity with plain keys.
+#test
+{
+    var source: ConcatBuffer
+    source.addBytes("\"\\u0069d\":37")
+    for index in 64
+    {
+        source.addBytes(Format.toString(",\"\\u0061LongEscapedProperty%\":%", index, index))
+    }
+
+    source.addBytes(",\"\\u006Eame\":\"done\"")
+    let fields = source.toString()
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let valid   = Format.toString("{%}", fields)
+    let decoded = expect decoder.readAll!{JsonPayload}(valid.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.id == 37 and decoded.name == "done")
+
+    let duplicate = Format.toString("{%,\"id\":99}", fields)
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(&decoder, duplicate.toSlice()) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+}
+
+// A direct read of an invalid array preserves the contents of the destination.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var values:  Array!{u8}
+    values.add([42_u8, 43, 44])
+
+    for input in ["[1,256]", "[1 2]", "[1,,2]", "[1,]", "[1,2", "[1.2]", "[01]", "[1,\f2]"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(values.toSlice(), [42, 43, 44]), input)
+    }
+
+    expect decoder.start(" \n[\r\n3,\t5 ] ")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    Swag.require(Slice.equals(values.toSlice(), [3, 5]))
+}
+
+// A fixed-size array commits only after validating its length and closing bracket.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var values:  [2] u16 = [42, 43]
+    for input in ["[1]", "[1,2,3]", "[1,2,]", "[1,2"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(values, [42_u16, 43]), input)
+    }
+
+    expect decoder.start("[1,2]")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    Swag.require(Slice.equals(values, [1_u16, 2]))
+}
+
+// Float arrays commit only after validating their numbers and the entire array.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var dynamic: Array!{f64}
+    dynamic.add([42.25_f64, -13.5, 64.0])
+    for input in ["[0.5,-1e309]", "[0.5,1e+]", "[0.5,null]", "[0.5,2.5,]", "[0.5,2.5"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&dynamic, #typeof(dynamic)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(dynamic.toSlice(), [42.25_f64, -13.5, 64.0]), input)
+    }
+
+    expect decoder.start("[2.5e+1,-0]")
+    expect decoder.readTypedContent(&dynamic, #typeof(dynamic))
+    expect decoder.end()
+    Swag.require(dynamic.count == 2 and dynamic[0] == 25)
+    Swag.require(cast #bit (u64, dynamic[1]) == 0x8000000000000000_u64)
+
+    var fixed: [2] f32 = [6.25, 7.5]
+    for input in ["[0.5,-1e39]", "[0.5,1.25e]", "[0.5,null]", "[0.5]", "[0.5,1.25,4]", "[0.5,1.25"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&fixed, #typeof(fixed)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(fixed, [6.25_f32, 7.5]), input)
+    }
+
+    expect decoder.start("[-0e+5,1.25E+2]")
+    expect decoder.readTypedContent(&fixed, #typeof(fixed))
+    expect decoder.end()
+    Swag.require(cast #bit (u32, fixed[0]) == 0x80000000_u32 and fixed[1] == 125)
+}
+
+// A recoverable element error leaves the enclosing object ready for the next field.
+#test
+{
+    struct Fields
+    {
+        flags: Array!{bool}
+        tail:  u32
+    }
+
+    const Input = #raw """{"flags":[true,"invalid",false],"tail":97}"""
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Fields, Serialization.Read.Json}(&decoder, Input) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+
+    decoder.flags |= .IgnoreStructFieldError
+    let decoded = expect decoder.readAll!{Fields}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(decoded.tail == 97)
+}
+
+// Nested ranges are reused within one document, including during reordered reflected reads.
+#test
+{
+    struct Branch
+    {
+        pair:  JsonPair
+        label: String
+    }
+
+    struct Tree
+    {
+        left:  Array!{Branch}
+        right: Branch
+        tail:  u32
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for input in [
+        #raw """{"tail":97,"right":{"pair":{"y":5,"x":4},"label":"right"},"left":[{"pair":{"x":2,"y":3},"unknown":[[[0]]]}]}""",
+        #raw """ { "left" : [ { "pair" : { "x" : 2, "y" : 3 } } ], "right" : { "label" : "right", "pair" : {"x":4,"y":5} }, "tail":97 } """]
+    {
+        let tree = expect decoder.readAll!{Tree}(input)
+        defer Memory.delete(tree)
+        Swag.require(tree.left.count == 1 and tree.left[0].pair.x == 2 and tree.left[0].pair.y == 3)
+        Swag.require(tree.right.label == "right" and tree.right.pair.x == 4 and tree.right.pair.y == 5)
+        Swag.require(tree.tail == 97)
+    }
+
+    // Unknown nested objects still validate decoded property names.
+    const Invalid = #raw """{"left":[{"pair":{"x":2,"y":3},"unknown":[{"z":0,"\u007a":1}]}],"tail":97}"""
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Tree, Serialization.Read.Json}(&decoder, Invalid) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
 }

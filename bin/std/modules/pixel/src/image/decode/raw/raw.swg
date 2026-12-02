@@ -1,20 +1,20 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, SR2, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, FFF, IIQ, DCR, KDC, and DNG.
-//! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, SR2, RAF, PEF, ERF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, FFF, IIQ, DCR, KDC, and DNG.
+//! Supported: Nikon, Pentax, Epson, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.sr2;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.fff;.iiq;.dcr;.kdc;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.sr2;.raf;.pef;.erf;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.fff;.iiq;.dcr;.kdc;.dng"}
 
 // Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat
 {
     JPEG        // Rendered JPEG with the camera's color conversion.
     TiffRgb     // Rendered 8-bit RGB image stored as uncompressed TIFF strips.
-    Developed   // sRGB rendered from calibrated DNG samples.
+    Developed   // sRGB rendered from calibrated camera sensor samples.
     Kodak       // Display RGB rendered from a stored Kodak DCR preview.
 }
 
@@ -52,8 +52,11 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // are compared by pixel area. `options` bounds the container size and selected image decode.
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
+// Epson R-D1 can develop a half-resolution preview using the camera calibration when its stored previews are absent.
+// Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
-// is rendered at half resolution.
+// is rendered at half resolution. Calibrated Nikon Bayer development also covers Z6III HE/HE★ SDR,
+// D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF, and COOLPIX P1000 NRW without a stored preview.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
 // can still reach that size. It also lets a supported DNG develop a smaller image.
 // The integer step for developed DNG data is the full preview's longer side divided by
@@ -69,7 +72,7 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
     return try loadCameraPreview(fileName, options, preferredSide, rasterSide, {})
 }
 
-// Loads the full preview and may deliver an earlier result when developing DNG Bayer data.
+// Loads the full preview and may deliver an earlier result when developing Bayer data.
 //
 // The callback in `progress` runs synchronously at most once on the calling thread. It can move
 // the image out of its argument during the call. The pointer is valid for that call only.
@@ -111,7 +114,7 @@ internal impl IImageDecoder for Decoder
     }
 }
 
-private func checkInputSize(size: u64, options: DecodeOptions) fail
+internal func checkInputSize(size: u64, options: DecodeOptions) fail
 {
     if options.maxInputBytes and size > options.maxInputBytes
     {
@@ -163,7 +166,9 @@ internal struct Candidate
     orientation: u32
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
-    dngSensorDirectory, dngProfileDirectory: u32
+    epsonSensor: bool
+    dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
+    nikonSensor: bool
     dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
@@ -179,6 +184,7 @@ internal struct Reader
     samsung:          bool
     kodak:            bool
     orf:              bool
+    epson:            bool
     allowTiffRgb:     bool
     iiq:              bool
     headerBytes:      u32 = 8
@@ -384,8 +390,9 @@ internal impl Reader
             .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
             let eastman = Utf8.startsWith(make, "EASTMAN KODAK", .Latin1NoCase)
             .kodak   = eastman or Utf8.startsWith(make, "KODAK", .Latin1NoCase)
-            .allowTiffRgb = eastman or Utf8.startsWith(make, "Hasselblad", .Latin1NoCase)
-            return .allowTiffRgb or .pentax or .nikon or .samsung or .kodak or
+            .allowTiffRgb = eastman or Utf8.startsWith(make, "Hasselblad", .Latin1NoCase) or .nikon
+            .epson   = Utf8.startsWith(make, "SEIKO EPSON", .Latin1NoCase) or Utf8.startsWith(make, "EPSON", .Latin1NoCase)
+            return .allowTiffRgb or .pentax or .nikon or .samsung or .kodak or .epson or
                    Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }
 
@@ -774,6 +781,10 @@ internal impl Reader
             {
                 catch .considerOrfPreview(directory.makerNote, orientation) { .invalidJpeg = true }
             }
+            else if .epson
+            {
+                catch considerEpsonPreview(me, directory.makerNote, orientation) { .invalidJpeg = true }
+            }
             else if .pentax
             {
                 catch .considerPentaxPreview(directory.makerNote, orientation) { .invalidJpeg = true }
@@ -793,12 +804,13 @@ internal impl Reader
             catch .considerRicohPreview(directory.dngPrivateData, orientation) { .invalidJpeg = true }
         }
 
-        if (.allowTiffRgb or .iiq) and directory.stripOffsets and directory.stripLengths and directory.photometric
+        let renderedRoot = .epson and offset == .read32(4)
+        if (.allowTiffRgb or .iiq or renderedRoot) and directory.stripOffsets and directory.stripLengths and directory.photometric
         {
             var rgb: TiffRgbPreview
             catch
             {
-                rgb = .iiq ? try inspectTiffRgbPreview(me, &directory, offset, orientation) :
+                rgb = .iiq or renderedRoot ? try inspectTiffRgbPreview(me, &directory, offset, orientation) :
                              try inspectReducedTiffRgbPreview(me, &directory, offset, orientation)
             }
             {
@@ -939,11 +951,11 @@ private func nikonJpegEnd(bytes: const [..] u8)->u64
     return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9 ? end : 0
 }
 
-internal func inspectJpeg(bytes: const [..] u8, repairJpegStart = false)->JpegHeader fail
+internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8)->JpegHeader fail
 {
     const ExifSignature: [6] u8 = ['E', 'x', 'i', 'f', 0, 0]
     var result: #returntype
-    if not hasSoi(bytes) and not (repairJpegStart and bytes.count >= 2 and bytes[0] == 0 and bytes[1] == 0xD8)
+    if bytes.count < 2 or bytes[0] != expectedStartByte or bytes[1] != 0xD8
     {
         return result
     }
@@ -1152,12 +1164,31 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         return {orientation: rgb.orientation ? rgb.orientation : reader.orientation, tiffRgb: rgb}
     }
 
+    let previewSide = Math.max(selected.jpeg.width, selected.jpeg.height)
+    if reader.orf and previewSide <= 160 and (not preferredSide or preferredSide > previewSide) and
+       (catch isOrfInterlacedSensor(&reader, &root) orelse false)
+    {
+        selected.orfSensorDirectory = first
+        selected.orientation = selected.orientation ? selected.orientation : reader.orientation
+        return selected
+    }
+
     if not selected.data.length
     {
         if reader.dngSensorCount == 1
         {
             let orientation = reader.dngSensorOrientation ? reader.dngSensorOrientation : reader.orientation
             return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first, dngLinear: reader.dngSensorLinear}
+        }
+
+        if reader.nikon and hasNikonPreviewProfile(try nikonTiffText(&reader, root.model))
+        {
+            return {orientation: reader.orientation, nikonSensor: true}
+        }
+
+        if reader.epson and try hasEpsonPreviewProfile(&reader, root.model)
+        {
+            return {orientation: reader.orientation, epsonSensor: true}
         }
 
         if reader.invalidJpeg or reader.invalidTiffRgb
@@ -1229,6 +1260,40 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: selected.tiffRgb.encodedBytes,
                 format: .TiffRgb}
+    }
+
+    if selected.orfSensorDirectory
+    {
+        var preview: Preview
+        var sensorError: Swag.Error
+        catch
+        {
+            let sensor = try inspectOrfSensorPreview(bytes, selected.orfSensorDirectory, selected.orientation)
+            preview = {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
+                       orientation: selected.orientation ? selected.orientation : 1,
+                       encodedBytes: sensor.stripBytes, format: .Developed}
+        } as sensorError
+
+        if preview.format == .Developed
+        {
+            return #move preview
+        }
+
+        let cause = sensorError.value()
+        if not selected.data.length or not (cause is UnsupportedFormatError or cause is InvalidFormatError)
+        {
+            try sensorError.raise()
+        }
+    }
+
+    if selected.nikonSensor
+    {
+        return try developNikonPreview(bytes, options, rasterSide, progress)
+    }
+
+    if selected.epsonSensor
+    {
+        return try developEpsonPreview(bytes, options, rasterSide, progress)
     }
 
     if selected.dngSensorDirectory

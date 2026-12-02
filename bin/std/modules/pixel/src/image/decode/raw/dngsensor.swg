@@ -478,6 +478,20 @@ private func(Bits: u32) dngPackedBayerPairs(source: const [*] u8)->Math.Simd.U32
     }
 }
 
+#[Swag.Inline]
+private func dngHalfRatePacked12BayerPairs(source: const [*] u8)->Math.Simd.U32x4
+{
+    using Math.Simd
+
+    // Four reduced columns use pairs 1, 3, 5 and 7 from exactly 24 bytes.
+    let words = cast(const [*] u64, source)
+    let low   = cast #bit(U8x16, cast(U64x2, [words[0], words[1]]))
+    let high  = cast #bit(U8x16, cast(U64x2, [words[1], words[2]]))
+    const LowPositions = cast(U8x16, [5_u8, 4, 3, 128, 11, 10, 9, 128, 128, 128, 128, 128, 128, 128, 128, 128])
+    const HighPositions = cast(U8x16, [128_u8, 128, 128, 128, 128, 128, 128, 128, 9, 8, 7, 128, 15, 14, 13, 128])
+    return cast #bit(U32x4, shuffle(low, LowPositions) | shuffle(high, HighPositions))
+}
+
 private impl DngRaster
 {
     #[Swag.Inline]
@@ -573,11 +587,11 @@ private impl DngRaster
                             }
                             else if layout.bits == 12
                             {
-                                .renderGroups!{Storage, 12}(pixel, tileTop, tileBottom, grouped)
+                                .renderGroups!{Storage, 12, false}(pixel, tileTop, tileBottom, grouped)
                             }
                             else if layout.bits == 14
                             {
-                                .renderGroups!{Storage, 14}(pixel, tileTop, tileBottom, grouped)
+                                .renderGroups!{Storage, 14, false}(pixel, tileTop, tileBottom, grouped)
                             }
                             else
                             {
@@ -586,7 +600,7 @@ private impl DngRaster
                         }
                         else
                         {
-                            .renderGroups!{Storage, 0}(pixel, tileTop, tileBottom, grouped)
+                            .renderGroups!{Storage, 0, false}(pixel, tileTop, tileBottom, grouped)
                         }
 
                         if grouped
@@ -626,10 +640,14 @@ private impl DngRaster
     }
 
     #[Swag.Inline]
-    mtd(Storage: DngSampleLayout, PackedBits: u32) const loadBayerPairs(source, group: u64)->Math.Simd.U32x4
+    mtd(Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool) const loadBayerPairs(source, group: u64)->Math.Simd.U32x4
     {
         using Math.Simd
-        #static if Storage == .Packed
+        #static if HalfRate
+        {
+            return dngHalfRatePacked12BayerPairs(.bytes.buffer + (source >> 3) + group * 24)
+        }
+        else if Storage == .Packed
         {
             return dngPackedBayerPairs!{PackedBits}(.bytes.buffer + (source >> 3) + group * PackedBits)
         }
@@ -655,7 +673,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, OddRed: bool, PackedBits: u32) const renderGroupedRow(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
+    mtd(Storage: DngSampleLayout, OddRed: bool, PackedBits: u32, HalfRate: bool) const renderGroupedRow(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
     {
         using Math.Simd
         const FieldBits = PackedBits ? PackedBits : 16
@@ -677,8 +695,8 @@ private impl DngRaster
         for group in columns / 4
         {
             // Each pair holds one color and the green sample in the same row.
-            let redPair   = .loadBayerPairs!{Storage, PackedBits}(redSource, group)
-            let bluePair  = .loadBayerPairs!{Storage, PackedBits}(blueSource, group)
+            let redPair   = .loadBayerPairs!{Storage, PackedBits, HalfRate}(redSource, group)
+            let bluePair  = .loadBayerPairs!{Storage, PackedBits, HalfRate}(blueSource, group)
             let red       = dngBayerLanes(RedHigh ? redPair >> FieldBits : redPair & mask, redBlack, inverse)
             let blue      = dngBayerLanes(RedHigh ? bluePair & mask : bluePair >> FieldBits, blueBlack, inverse)
             let greenRed  = dngBayerLanes(RedHigh ? redPair & mask : redPair >> FieldBits, greenRedBlack, inverse)
@@ -695,18 +713,18 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, PackedBits: u32) const renderGroups(pixel: [*] u8, top, bottom: u64, columns: u32)
+    mtd(Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool) const renderGroups(pixel: [*] u8, top, bottom: u64, columns: u32)
     {
         let redPhase = .layout.channels[0]
         let redLine  = redPhase >> 1 ? bottom : top
         let blueLine = .layout.channels[3] >> 1 ? bottom : top
         if redPhase & 1
         {
-            .renderGroupedRow!{Storage, true, PackedBits}(pixel, redLine, blueLine, columns)
+            .renderGroupedRow!{Storage, true, PackedBits, HalfRate}(pixel, redLine, blueLine, columns)
         }
         else
         {
-            .renderGroupedRow!{Storage, false, PackedBits}(pixel, redLine, blueLine, columns)
+            .renderGroupedRow!{Storage, false, PackedBits, HalfRate}(pixel, redLine, blueLine, columns)
         }
     }
 
@@ -840,12 +858,12 @@ private impl DngRaster
                         if sampleStep == 12
                         {
                             firstScalar = columns & ~3_u32
-                            .renderGroups!{Storage, 12}(pixel, top, bottom, firstScalar)
+                            .renderGroups!{Storage, 12, false}(pixel, top, bottom, firstScalar)
                         }
                         else if sampleStep == 14
                         {
                             firstScalar = columns & ~3_u32
-                            .renderGroups!{Storage, 14}(pixel, top, bottom, firstScalar)
+                            .renderGroups!{Storage, 14, false}(pixel, top, bottom, firstScalar)
                         }
                     }
                 }
@@ -854,13 +872,21 @@ private impl DngRaster
                         Storage == .WordBigEndian
                 {
                     firstScalar = columns & ~3_u32
-                    .renderGroups!{Storage, 0}(pixel, top, bottom, firstScalar)
+                    .renderGroups!{Storage, 0, false}(pixel, top, bottom, firstScalar)
                 }
-
-                source += cast(u64, firstScalar) * advance
-                pixel  += cast(u64, firstScalar) * 3
+            }
+            else if not Linearize and not Profiled and Reduced and Storage == .Packed
+            {
+                if sampleStep == 12 and rasterStep == 2 and not ((top | bottom) & 7)
+                {
+                    // The last output column can cover only one cell.
+                    firstScalar = (layout.width / 2) & ~3_u32
+                    .renderGroups!{Storage, 12, true}(pixel, top, bottom, firstScalar)
+                }
             }
 
+            source += cast(u64, firstScalar) * advance
+            pixel  += cast(u64, firstScalar) * 3
             for column in firstScalar until columns
             {
                 var cell = source

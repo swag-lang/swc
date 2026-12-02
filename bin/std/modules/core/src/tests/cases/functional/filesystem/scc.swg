@@ -307,7 +307,7 @@ namespace Scc
     var writer: Scc.Writer
     writer.initialize(sccTestId("ac28b1b8-f5af-4a37-9c84-00b0889b5611"))
     writer.manifest().name = "old metadata"
-    discard expect writer.addChunk("old payload", {})
+    let reusedId = expect writer.addChunk("old payload", {})
 
     let nextKind = sccTestId("5c8f45c9-7389-44e1-a3d3-7fa56bce2684")
     writer.initialize(nextKind)
@@ -319,6 +319,16 @@ namespace Scc
     Swag.require(reader.kind() == nextKind)
     Swag.require(reader.manifest().name.isEmpty())
     Swag.require(reader.chunks().count == 0)
+    reader.close()
+
+    discard expect writer.addChunk("new payload", {id: reusedId})
+    var duplicate: Swag.Error
+    discard catch writer.addChunk("extra", {id: reusedId}) as duplicate
+    Swag.require(duplicate.value() is Errors.BadParameterError)
+    expect writer.saveAtomic(path)
+    expect reader.initialize(path)
+    let data = expect reader.readChunk(reusedId)
+    Swag.require(reader.chunks().count == 1 and Slice.equals(data.toSlice(), "new payload"))
 }
 
 // The virtual hierarchy can group one logical file and its alternate representations.
@@ -406,6 +416,60 @@ namespace Scc
     Swag.require((expect File.readAllText(path)) == "keep me")
 }
 
+// Gaps before aligned chunks read as zeros, including a final empty chunk at EOF.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("core_scc_aligned_empty_chunk.tmp")
+    defer discard catch File.delete(path)
+
+    const Payload          = "aligned payload"
+    const PayloadAlignment = 64 * 1024_u32
+    const EmptyAlignment   = 2 * PayloadAlignment
+    const HeaderSizeOffset = 16_u64
+
+    let kind      = sccTestId("1468fea9-14c3-462b-b0c0-6cc9152b2939")
+    let container = sccTestId("84b377c1-ad23-45f2-8d55-94c9bef0e79a")
+    let payload   = sccTestId("87362ad4-ffb2-4685-9d26-1148742532df")
+    let empty     = sccTestId("013ade3d-9201-4f47-bc87-5f11dc36f17b")
+    var writer: Scc.Writer
+    writer.initialize(kind)
+    writer.setIdentity(container, 1)
+    discard expect writer.addChunk(Payload, {id: payload, alignment: PayloadAlignment})
+    discard expect writer.addChunk("", {id: empty, alignment: EmptyAlignment})
+    expect writer.saveAtomic(path)
+
+    let bytes  = expect File.readAllBytes(path)
+    let wire   = bytes.toSlice()
+    var source = ByteSource.openMemory(wire)
+    expect source.seek(HeaderSizeOffset)
+    let headerSize    = expect source.readLittleEndian!{u64}()
+    let headerEnd     = Scc.PrefixSize + headerSize
+    let payloadOffset = cast(u64, PayloadAlignment)
+    let payloadEnd    = payloadOffset + Payload.count
+    let emptyOffset   = cast(u64, EmptyAlignment)
+    Swag.require(headerEnd < payloadOffset and wire.count == emptyOffset)
+    Swag.require(Slice.equals(wire[payloadOffset until payloadEnd], Payload))
+    for value in wire[headerEnd until payloadOffset]
+    {
+        Swag.require(value == 0)
+    }
+
+    for value in wire[payloadEnd until emptyOffset]
+    {
+        Swag.require(value == 0)
+    }
+
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    let payloadInfo = unwrap reader.findChunk(payload)
+    let emptyInfo   = unwrap reader.findChunk(empty)
+    Swag.require(payloadInfo.offset == payloadOffset and payloadInfo.storedSize == Payload.count)
+    Swag.require(emptyInfo.offset == emptyOffset and emptyInfo.storedSize == 0 and emptyInfo.decodedSize == 0)
+    let decoded      = expect reader.readChunk(payload)
+    let decodedEmpty = expect reader.readChunk(empty)
+    Swag.require(Slice.equals(decoded.toSlice(), Payload) and decodedEmpty.isEmpty())
+}
+
 // A writer cannot replace an existing file with a header that its Reader rejects.
 #test
 {
@@ -428,4 +492,54 @@ namespace Scc
     discard catch writer.saveAtomic(path) as zeroGenerationOutcome
     Swag.require(zeroGenerationOutcome.value() is Errors.BadParameterError)
     Swag.require((expect File.readAllText(path)) == "keep me")
+}
+
+// A failed reopen preserves the original metadata and its readable payload.
+#test
+{
+    let firstPath  = CoreTests.makeFilesystemTestPath("core_scc_reopen_first.tmp")
+    let secondPath = CoreTests.makeFilesystemTestPath("core_scc_reopen_second.tmp")
+    defer
+    {
+        discard catch File.delete(firstPath)
+        discard catch File.delete(secondPath)
+    }
+
+    const FirstPayload  = "original bytes"
+    const SecondPayload = "replacement bytes"
+    let kind        = sccTestId("bd8a12ad-6a03-40dd-a7f5-e7d4be610a5b")
+    let firstId     = sccTestId("bdeaf852-3cb6-4ea6-9aa4-d41cb81d5644")
+    let secondId    = sccTestId("c750e40c-a10b-435b-a005-0b77ccdfe9f3")
+    let firstChunk  = sccTestId("812044e1-491c-4c9f-b736-e8067f6d2199")
+    let secondChunk = sccTestId("eae427f2-4c0c-4847-a44b-18b0cbe132d7")
+
+    var writer: Scc.Writer
+    writer.initialize(kind)
+    writer.setIdentity(firstId, 3)
+    writer.manifest().name = "Original document"
+    discard expect writer.addChunk(FirstPayload, {id: firstChunk})
+    expect writer.saveAtomic(firstPath)
+
+    writer.initialize(kind)
+    writer.setIdentity(secondId, 4)
+    writer.manifest().name = "Replacement document"
+    discard expect writer.addChunk(SecondPayload, {id: secondChunk})
+    expect writer.saveAtomic(secondPath)
+
+    var reader: Scc.Reader
+    expect reader.initialize(firstPath)
+    var outcome: Swag.Error
+    catch reader.initialize(secondPath, {maxDecodedChunk: 1}) as outcome
+    Swag.require(outcome.value() is Errors.OverflowError)
+    Swag.require(reader.id() == firstId and reader.generation() == 3)
+    Swag.require(reader.manifest().name == "Original document")
+    Swag.require(reader.findChunk(firstChunk) != null and reader.findChunk(secondChunk) == null)
+    let firstBytes = expect reader.readChunk(firstChunk)
+    Swag.require(Slice.equals(firstBytes.toSlice(), FirstPayload))
+
+    expect reader.initialize(secondPath)
+    Swag.require(reader.id() == secondId and reader.generation() == 4)
+    Swag.require(reader.manifest().name == "Replacement document" and reader.findChunk(firstChunk) == null)
+    let secondBytes = expect reader.readChunk(secondChunk)
+    Swag.require(Slice.equals(secondBytes.toSlice(), SecondPayload))
 }

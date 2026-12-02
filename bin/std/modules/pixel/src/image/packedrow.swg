@@ -97,6 +97,23 @@ func swapRedBlue24Row(source: const [*] u8, destination: [*] u8, pixelCount: u64
     }
 }
 
+// Exchanges red and blue in packed RGB8 or BGR8 samples.
+//
+// The two slices must be disjoint, have the same size, and hold complete three-byte pixels.
+// Returns false without writing when any of these conditions fails.
+public func swapRedBlue24Row(source: const [..] u8, destination: [..] u8)->bool
+{
+    if source.count != destination.count or
+       source.count % 3 or
+       (source.count and source.buffer < destination.buffer + destination.count and destination.buffer < source.buffer + source.count)
+    {
+        return false
+    }
+
+    swapRedBlue24Row(source.buffer, destination.buffer, source.count / 3)
+    return true
+}
+
 func swapRedBlue32Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64

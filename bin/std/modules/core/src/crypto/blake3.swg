@@ -232,17 +232,49 @@ private const Blake3WordsPerCv     = Blake3KeySize / #sizeof(u32)
 private const Blake3ParallelBytes  = 64 * 1024
 private const Blake3BlocksPerChunk = Blake3ChunkSize / Blake3BlockSize
 
+// Interleave independent columns to hide the latency of each rotation.
 #[Swag.Mixin]
-private func blake3MixChunk(a, b, c, d: *Blake3Vector, x, y: Blake3Vector)
+private func(Round: u64, Offset: u64) blake3MixColumns(a0, a1, a2, a3, b0, b1, b2, b3,
+                                                       c0, c1, c2, c3, d0, d1, d2, d3: *Blake3Vector,
+                                                       message: const *[16] Blake3Vector)
 {
-    a[] = (a[] + x) + b[]
-    d[] = Math.ror(d[] ^ a[], 16)
-    c[] += d[]
-    b[] = Math.ror(b[] ^ c[], 12)
-    a[] = (a[] + y) + b[]
-    d[] = Math.ror(d[] ^ a[], 8)
-    c[] += d[]
-    b[] = Math.ror(b[] ^ c[], 7)
+    scope
+    {
+        const Schedule = Blake3MessageSchedule[Round]
+        a0[] = (a0[] + message[][Schedule[Offset + 0]]) + b0[]
+        a1[] = (a1[] + message[][Schedule[Offset + 2]]) + b1[]
+        a2[] = (a2[] + message[][Schedule[Offset + 4]]) + b2[]
+        a3[] = (a3[] + message[][Schedule[Offset + 6]]) + b3[]
+        d0[] = Math.ror(d0[] ^ a0[], 16)
+        d1[] = Math.ror(d1[] ^ a1[], 16)
+        d2[] = Math.ror(d2[] ^ a2[], 16)
+        d3[] = Math.ror(d3[] ^ a3[], 16)
+        c0[] += d0[]
+        c1[] += d1[]
+        c2[] += d2[]
+        c3[] += d3[]
+        b0[] = Math.ror(b0[] ^ c0[], 12)
+        b1[] = Math.ror(b1[] ^ c1[], 12)
+        b2[] = Math.ror(b2[] ^ c2[], 12)
+        b3[] = Math.ror(b3[] ^ c3[], 12)
+
+        a0[] = (a0[] + message[][Schedule[Offset + 1]]) + b0[]
+        a1[] = (a1[] + message[][Schedule[Offset + 3]]) + b1[]
+        a2[] = (a2[] + message[][Schedule[Offset + 5]]) + b2[]
+        a3[] = (a3[] + message[][Schedule[Offset + 7]]) + b3[]
+        d0[] = Math.ror(d0[] ^ a0[], 8)
+        d1[] = Math.ror(d1[] ^ a1[], 8)
+        d2[] = Math.ror(d2[] ^ a2[], 8)
+        d3[] = Math.ror(d3[] ^ a3[], 8)
+        c0[] += d0[]
+        c1[] += d1[]
+        c2[] += d2[]
+        c3[] += d3[]
+        b0[] = Math.ror(b0[] ^ c0[], 7)
+        b1[] = Math.ror(b1[] ^ c1[], 7)
+        b2[] = Math.ror(b2[] ^ c2[], 7)
+        b3[] = Math.ror(b3[] ^ c3[], 7)
+    }
 }
 
 #[Swag.Mixin]
@@ -250,15 +282,10 @@ private func(Round: u64) blake3MixChunkRound(a0, a1, a2, a3, b0, b1, b2, b3, c0,
 {
     scope
     {
-        const Schedule = Blake3MessageSchedule[Round]
-        blake3MixChunk(a0, b0, c0, d0, message[][Schedule[0]], message[][Schedule[1]])
-        blake3MixChunk(a1, b1, c1, d1, message[][Schedule[2]], message[][Schedule[3]])
-        blake3MixChunk(a2, b2, c2, d2, message[][Schedule[4]], message[][Schedule[5]])
-        blake3MixChunk(a3, b3, c3, d3, message[][Schedule[6]], message[][Schedule[7]])
-        blake3MixChunk(a0, b1, c2, d3, message[][Schedule[8]], message[][Schedule[9]])
-        blake3MixChunk(a1, b2, c3, d0, message[][Schedule[10]], message[][Schedule[11]])
-        blake3MixChunk(a2, b3, c0, d1, message[][Schedule[12]], message[][Schedule[13]])
-        blake3MixChunk(a3, b0, c1, d2, message[][Schedule[14]], message[][Schedule[15]])
+        blake3MixColumns!{Round, 0}(a0, a1, a2, a3, b0, b1, b2, b3,
+                                    c0, c1, c2, c3, d0, d1, d2, d3, message)
+        blake3MixColumns!{Round, 8}(a0, a1, a2, a3, b1, b2, b3, b0,
+                                    c2, c3, c0, c1, d3, d0, d1, d2, message)
     }
 }
 

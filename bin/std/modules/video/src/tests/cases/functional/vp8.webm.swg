@@ -1,0 +1,266 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Errors, Pixel
+
+// Packed Y, Cb, and Cr CRC-32 values from the VP8 decoder in FFmpeg 9.1.
+const Reference: [8] [3] u32 = [
+    [0xCF0D5364_u32, 0xF092C644, 0x1C3812E9], [0x0072BC24, 0x0D3913CE, 0x766FD16E],
+    [0xEA3B3751, 0x5260997C, 0xD8A602A2], [0x2EEDB2B4, 0x8B9FB193, 0xAA234304],
+    [0x4269AD89, 0xF849F6FD, 0xCE617872], [0x7F56E960, 0x75A05C07, 0xCE274451],
+    [0xF9C227D8, 0xA93C1763, 0xF77E2C98], [0xEC23A9AC, 0x3E390A20, 0x1B7C7AA4]]
+
+func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32)
+{
+    expect reader.decodeFramePlanesInto(picture, rank)
+    Swag.require(picture.isValid() and picture.width == 79 and picture.height == 53)
+    Swag.require(picture.strideLuma == 79 and picture.strideChroma == 40 and picture.chromaHeight() == 27)
+    Swag.require(picture.studioRange and picture.matrix == .Bt601)
+    Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == crc[0])
+    Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == crc[1])
+    Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == crc[2])
+    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
+}
+
+// Use the file-backed index, seek across cluster cues and cross-check the packed output path.
+#test
+{
+    let path = videoFixturePath("vp8-keyframes.webm")
+    Swag.require(Reader.canOpen(path))
+    var reader = expect Reader.open(path, pictureOnly: true)
+    Swag.require(reader.streamInfo().codecName == "VP8" and reader.hasPlanarFrames())
+    Swag.require(reader.width() == 79 and reader.height() == 53)
+    Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
+    var picture: PlanarFrame
+    for rank in [7_u64, 0, 5, 1, 6, 2, 4, 3]
+    {
+        checkPicture(&reader, &picture, rank, Reference[rank])
+    }
+
+    Swag.require(reader.frameCount() == Reference.count)
+    Swag.require(reader.frameAtTime(0.19) == 4)
+    var expectedRgb: Image
+    picture.view().convertToRgb(&expectedRgb)
+    let rgb = expect reader.decodeFrame(3)
+    Swag.require(Slice.equals(rgb.pixels.toSlice(), expectedRgb.pixels.toSlice()))
+}
+
+// Decode forward from memory, including the final partial chroma row.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("vp8-keyframes.webm"))
+    var reader = expect Reader.openMemory("keyframes.webm", bytes.toSlice(), pictureOnly: true)
+    Swag.require(reader.width() == 79 and reader.height() == 53 and reader.frameCount() == Reference.count)
+    var picture: PlanarFrame
+    for rank in Reference.count
+    {
+        checkPicture(&reader, &picture, rank, Reference[rank])
+    }
+}
+
+// The interleaved Opus track remains on its 48 kHz timeline across a picture seek.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("vp8-keyframes.webm"))
+    var tries  = 0
+    while reader.audioTrackCount() == 0 and tries < 1000
+    {
+        Threading.Thread.sleep(1_ms)
+        tries += 1
+    }
+
+    Swag.require(reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
+    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 15_360)
+    Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
+    var picture: PlanarFrame
+    checkPicture(&reader, &picture, 6, Reference[6])
+    checkPicture(&reader, &picture, 0, Reference[0])
+}
+
+// Truncated and corrupted raw VP8 packets fail before a picture is published.
+#test
+{
+    // FFprobe places the first packet after the four bytes of the SimpleBlock header.
+    const Offset = 701_u64
+    const Size   = 2811_u64
+    let bytes = expect File.readAllBytes(videoFixturePath("vp8-keyframes.webm"))
+    Swag.require(bytes.count >= Offset + Size)
+    let body = bytes.toSlice()[Offset until Offset + Size]
+    Swag.require(body[3] == 0x9D and body[4] == 0x01 and body[5] == 0x2A)
+    var decoder: Pixel.Vp8.Decoder
+    var outcome: Swag.Error
+
+    discard catch decoder.decodeFrame(body, 80, 53) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    for count in [0_u64, 3, 9, 20, body.count - 32]
+    {
+        discard catch decoder.decodeFrame(body[until count], 79, 53) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+
+    // A reserved version and an undisplayed key picture fail as unsupported.
+    var mutated: Array!{u8}
+    mutated.add(body)
+    for flag in [0x08_u8, 0x10]
+    {
+        mutated[0] = body[0] ^ flag
+        discard catch decoder.decodeFrame(mutated.toSlice(), 79, 53) as outcome
+        Swag.require(outcome.value() is UnsupportedFormatError)
+    }
+
+    let picture = expect decoder.decodeFrame(body, 79, 53)
+    Swag.require(picture.isValidLayout() and picture.lumaStride == 80 and picture.chromaStride == 40)
+    Swag.require(picture.studioRange and picture.matrix == .Bt601)
+}
+
+// The second fixture comprises two GOPs. Its P pictures use fractional and split motion.
+const InterReference: [8] [3] u32 = [
+    [0xCF0D5364_u32, 0xF092C644, 0x1C3812E9], [0x7F76A1F5, 0xC9FC7310, 0x146C204B],
+    [0x6B293E0B, 0xD683DFE9, 0xE412F565], [0x7C55CE59, 0x4BF21C0C, 0x8DD3F1BE],
+    [0xC9C3F2FC, 0x4663C4A1, 0x080147F2], [0xA1846C75, 0xCDB5F2B6, 0x94D27695],
+    [0x5143FA0F, 0xD5007C03, 0xE3B96BA3], [0x1AF2A473, 0x7C683670, 0xC76E45FB]]
+
+#test
+{
+    let path   = videoFixturePath("vp8-inter.webm")
+    let bytes  = expect File.readAllBytes(path)
+    var memory = expect Reader.openMemory("inter.webm", bytes.toSlice(), pictureOnly: true)
+    var picture: PlanarFrame
+    for rank in InterReference.count
+    {
+        checkPicture(&memory, &picture, rank, InterReference[rank])
+    }
+
+    var file = expect Reader.open(path, pictureOnly: true)
+    for rank in [7_u64, 1, 5, 4, 3, 0, 6, 2, 2, 7]
+    {
+        checkPicture(&file, &picture, rank, InterReference[rank])
+    }
+}
+
+// Decode failures invalidate the reference history until the next key picture.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("vp8-inter.webm"))
+    const KeyOffset   = 701_u64
+    const KeyBytes    = 2811_u64
+    const InterOffset = 3639_u64
+    const InterBytes  = 991_u64
+    Swag.require(bytes.count >= InterOffset + InterBytes)
+    let key   = bytes.toSlice()[KeyOffset until KeyOffset + KeyBytes]
+    let inter = bytes.toSlice()[InterOffset until InterOffset + InterBytes]
+    Swag.require((key[0] & 1) == 0 and (inter[0] & 1) == 1)
+
+    var decoder: Pixel.Vp8.Decoder
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    discard expect decoder.decodeFrame(key, 79, 53)
+    discard expect decoder.decodeFrame(inter, 79, 53)
+    discard catch decoder.decodeFrame(inter[until 8], 79, 53) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    discard expect decoder.decodeFrame(key, 79, 53)
+    let view = expect decoder.decodeFrame(inter, 79, 53)
+    Swag.require(view.isValidLayout() and view.studioRange and view.matrix == .Bt601)
+}
+
+// The reference-slot fixture refreshes and selects GOLDEN and ALT, keeps a segmentation
+// map across P pictures, and disables probability refresh before another P picture.
+// Its zero-motion and intra macroblocks also cover the remaining prediction paths.
+#test
+{
+    const Crcs: [10] [3] u32 = [
+        [0x556FA88D, 0xF1624578, 0xEC1C5D69], [0xD0850DCA, 0x47128D3F, 0x9F6AF2CB],
+        [0x0E952BCD, 0x60286E02, 0xE4658189], [0xF5FCE38A, 0xB18A2160, 0x543BC7CC],
+        [0xBC96FB0A, 0xDA6821D1, 0x5D8A376C], [0x1E8AFF50, 0xDB4F851E, 0xE6F3C86A],
+        [0x4DAAF9D6, 0x34F00281, 0x988995E4], [0x07388215, 0xF627F170, 0xD328FAA2],
+        [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
+
+    var reader = expect Reader.open(videoFixturePath("vp8-references.webm"), pictureOnly: true)
+    var picture: PlanarFrame
+    for rank in [9_u64, 2, 1, 4, 7, 0, 3, 5, 6, 8, 8]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank])
+    }
+}
+
+// A P picture may switch from motion compensation to intra prediction within a row.
+// The intra block takes its top-left samples from the row above the previous block.
+#test
+{
+    const Crcs: [3] [3] u32 = [
+        [0x9FFF19F9, 0x946E21CC, 0x6A63B31C],
+        [0xC41F55D9, 0xC3D23461, 0x7B3D9233],
+        [0x728FD819, 0xF4CEA15A, 0x9F6EF675]]
+    const Timings: [3] f64 = [0.0, 0.033, 0.067]
+
+    var reader = expect Reader.open(videoFixturePath("vp8-intra-neighbor.webm"), pictureOnly: true)
+    Swag.require(reader.width() == 1280 and reader.height() == 720)
+    var picture: PlanarFrame
+    for rank in [2_u64, 0, 1]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(picture.isValid())
+        Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == Crcs[rank][0])
+        Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == Crcs[rank][1])
+        Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == Crcs[rank][2])
+        Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), Timings[rank], 0.000001))
+    }
+}
+
+// Updating one loop-filter delta leaves all omitted reference and mode deltas in effect.
+#test
+{
+    const Crcs: [3] [3] u32 = [
+        [0xCF0D5364, 0xF092C644, 0x1C3812E9],
+        [0xE6BB4CD3, 0x944BBD0F, 0x7AADF143],
+        [0x6A275B5E, 0x2CBB8323, 0xA6DDB84F]]
+
+    var reader = expect Reader.open(videoFixturePath("vp8-filter-deltas.webm"), pictureOnly: true)
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 2, 0, 2]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank])
+    }
+}
+
+// Check the bilinear interpolation profiles, including version 3's whole-sample chroma.
+#test
+{
+    const Fixtures = ["vp8-version-1.webm", "vp8-version-2.webm", "vp8-version-3.webm"]
+    const Crcs: [3] [10] [3] u32 = [
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0x46D54CD5, 0x69F1C8AC, 0x49206802],
+            [0xDDE863CE, 0x31B21640, 0xB6B8B287], [0xFB4930A7, 0x4A587666, 0xBC06A57F],
+            [0x8E58EC59, 0x70EF49F0, 0x34E32C75], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0xCAF6AF9D, 0x49D5E45B, 0x0E24565C], [0xBCB2EF81, 0x328A30FA, 0x24AE6002],
+            [0x9D6B694F, 0x0740576F, 0x9DCEA8CB], [0x99E2590F, 0xDBA5B9F8, 0x78BFF051]],
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0x73AAD2BE, 0x69F1C8AC, 0x49206802],
+            [0xEF7634CD, 0xE6D226BA, 0x02C1277E], [0x4FF94A33, 0x1432029B, 0x1994002B],
+            [0x850BDEFC, 0x6962D612, 0xACECEFBA], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0xE595E798, 0x49D5E45B, 0x0E24565C], [0x9777FD46, 0x328A30FA, 0x24AE6002],
+            [0x68A5343D, 0xAD238179, 0x0D9D2073], [0x0AB1B27F, 0x9FC506C8, 0x91DCB6D1]],
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0xC0841316, 0x2702B574, 0xB4E80616],
+            [0x475B538C, 0x0C48BBE8, 0x57CD195E], [0x0F7EA56B, 0xA225204D, 0x26E2255E],
+            [0xFC517D4D, 0x3EE6BDF9, 0x2CDBD9B1], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0x6B1DBE74, 0x50DF4AB3, 0x126A6399], [0x3AC0D4F9, 0x74401B7D, 0x2959E6B5],
+            [0x9D5CE2D5, 0x00E6A93E, 0x15DBA7D8], [0xEB888992, 0x1658D564, 0x33871B54]]]
+
+    var picture: PlanarFrame
+    for fixture, index in Fixtures
+    {
+        var reader = expect Reader.open(videoFixturePath(fixture), pictureOnly: true)
+        for rank in [9_u64, 2, 1, 4, 7, 0, 3, 5, 6, 8, 8]
+        {
+            checkPicture(&reader, &picture, rank, Crcs[index][rank])
+        }
+    }
+}

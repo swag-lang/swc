@@ -37,6 +37,14 @@ Some redistributions are documented closer to the files they cover:
 - Origin: <https://github.com/golang/image>
 - Used by: the VP8 and VP8L WebP decoders.
 
+## libvpx
+
+- Licence: BSD-3-Clause
+- Copyright: Copyright (c) 2010, The WebM Project authors. All rights reserved.
+- Origin: <https://github.com/webmproject/libvpx/tree/v1.15.0>
+- Used by: the VP8 inter-picture motion parser. The source directory includes
+  the licence and the accompanying patent grant.
+
 ## Odin
 
 - Licence: Zlib

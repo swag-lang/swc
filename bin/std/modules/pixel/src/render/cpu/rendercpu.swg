@@ -420,21 +420,29 @@ private impl RenderCpu
         return &.surfaceStencil
     }
 
-    mtd ensureSurface(width, height: s32)
+    mtd ensureSurface(width, height: s32, background: const *Color? = null)
     {
         if width <= 0 or height <= 0
         {
             return
         }
 
-        if .surface.isValid() and .surface.width == width and .surface.height == height
+        let reuse = .surface.isValid() and .surface.width == width and .surface.height == height
+        if not reuse
         {
-            return
+            .surface = Image.create(width, height, .BGRA8)
         }
 
-        .surface = Image.create(width, height, .BGRA8)
-        .surface.clear()
-        .surfaceStencil = {}
+        if let color = background
+        {
+            .surface.fill(color[])
+            .surfaceStencil = {}
+        }
+        else if not reuse
+        {
+            .surface.clear()
+            .surfaceStencil = {}
+        }
     }
 
     mtd ensureStencil(width, height: s32)
@@ -4177,8 +4185,8 @@ private impl RenderCpu
             return false
         }
 
-        let copy  = .blendingMode == .Copy and .colorMask.a and not .scissorOn
-        let blend = .blendingMode == .Alpha and not .colorMask.a and batch.transform.isIdentity()
+        let copy  = .blendingMode == .Copy and .colorMask.a
+        let blend = .blendingMode == .Alpha and not .colorMask.a
         if (not copy and not blend) or .stencilOn or .stencilWrite or .overlapMode or .alphaResolve
         {
             return false
@@ -4195,7 +4203,11 @@ private impl RenderCpu
         }
 
         let rgba = source.pixelFormat == .RGBA8
-        if source.pixelFormat != .BGRA8 and not (blend and rgba)
+        let rgb  = source.pixelFormat == .RGB8 or source.pixelFormat == .BGR8
+        let gray = source.pixelFormat == .Gray8
+        if source.pixelFormat != .BGRA8 and
+           not rgba and
+           not (copy and (rgb or gray))
         {
             return false
         }
@@ -4255,14 +4267,16 @@ private impl RenderCpu
         let srcY      = blend ? 0 : cast(s32, params.texturePixelBounds.y)
         let srcRight  = blend ? source.width : cast(s32, params.texturePixelBounds.z) + 1
         let srcBottom = blend ? source.height : cast(s32, params.texturePixelBounds.w) + 1
+        let sourceBytes: u64 = gray ? 1 : (rgb ? 3 : 4)
         let width     = dstRight - dstX
         let height    = dstBottom - dstY
-        if width <= 0 or height <= 0 or srcRight - srcX != width or srcBottom - srcY != height
-        {
-            return false
-        }
-
-        if dstX < 0 or dstY < 0 or dstRight > target.width or dstBottom > target.height
+        let sourceWidth  = srcRight - srcX
+        let sourceHeight = srcBottom - srcY
+        let sizeMismatch = sourceWidth != width or sourceHeight != height
+        let scaledCopy   = copy and sizeMismatch
+        let sourceScaleX = cast(f32, sourceWidth) / cast(f32, width)
+        let sourceScaleY = cast(f32, sourceHeight) / cast(f32, height)
+        if width <= 0 or height <= 0 or sourceWidth <= 0 or sourceHeight <= 0 or (not copy and sizeMismatch)
         {
             return false
         }
@@ -4289,16 +4303,142 @@ private impl RenderCpu
         }
 
         let rowBytes = cast(u64, right - left) * 4
+        var localColumns: [128] s32
+        var ownedColumns: Array!{s32}
+        var sourceColumns: [..] s32 = []
+        if scaledCopy
+        {
+            let columnCount = cast(u64, right - left)
+            if columnCount <= localColumns.count
+            {
+                sourceColumns = localColumns[until columnCount]
+            }
+            else
+            {
+                ownedColumns.resize(columnCount)
+                sourceColumns = ownedColumns.toSlice()
+            }
+
+            for column in sourceColumns.count
+            {
+                let destinationX = left + cast(s32, column)
+                sourceColumns[column] = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * sourceScaleX), srcX, srcRight - 1)
+            }
+        }
+
         for y in top until bottom
         {
-            let sourceY   = srcY + y - dstY
-            let sourceX   = srcX + left - dstX
-            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * 4
+            let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
+            let sourceX = scaledCopy ? 0 : srcX + left - dstX
+            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
             if copy
             {
-                Memory.copy(targetRow, sourceRow, rowBytes)
+                if scaledCopy
+                {
+                    for column in right - left
+                    {
+                        let sourceColumn = sourceColumns[cast(u64, column)]
+                        let sourcePixel = sourceRow + cast(u64, sourceColumn) * sourceBytes
+                        let targetPixel = targetRow + cast(u64, column) * 4
+                        if source.pixelFormat == .BGRA8
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[2]
+                            targetPixel[3] = sourcePixel[3]
+                        }
+                        else if rgba
+                        {
+                            targetPixel[0] = sourcePixel[2]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[0]
+                            targetPixel[3] = sourcePixel[3]
+                        }
+                        else if gray
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[0]
+                            targetPixel[2] = sourcePixel[0]
+                            targetPixel[3] = 255
+                        }
+                        else if source.pixelFormat == .BGR8
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[2]
+                            targetPixel[3] = 255
+                        }
+                        else
+                        {
+                            targetPixel[0] = sourcePixel[2]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[0]
+                            targetPixel[3] = 255
+                        }
+                    }
+
+                    continue
+                }
+
+                if rgba
+                {
+                    var x: s32
+                    #static if not Core.BIG_ENDIAN
+                    {
+                        const SwapRedBlue = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+                        while right - left - x >= 4
+                        {
+                            let pixels = Math.Simd.load(sourceRow + x * 4)
+                            Math.Simd.store(targetRow + x * 4, Math.Simd.shuffle(pixels, SwapRedBlue))
+                            x += 4
+                        }
+                    }
+
+                    for column in x until right - left
+                    {
+                        let sourcePixel = sourceRow + column * 4
+                        let targetPixel = targetRow + column * 4
+                        targetPixel[0] = sourcePixel[2]
+                        targetPixel[1] = sourcePixel[1]
+                        targetPixel[2] = sourcePixel[0]
+                        targetPixel[3] = sourcePixel[3]
+                    }
+                }
+                else if source.pixelFormat == .BGRA8
+                {
+                    Memory.copy(targetRow, sourceRow, rowBytes)
+                }
+                else
+                {
+                    for column in right - left
+                    {
+                        let sourcePixel = sourceRow + cast(u64, column) * sourceBytes
+                        let targetPixel = targetRow + column * 4
+                        if gray
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[0]
+                            targetPixel[2] = sourcePixel[0]
+                        }
+                        else if source.pixelFormat == .BGR8
+                        {
+                            targetPixel[0] = sourcePixel[0]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[2]
+                        }
+                        else
+                        {
+                            targetPixel[0] = sourcePixel[2]
+                            targetPixel[1] = sourcePixel[1]
+                            targetPixel[2] = sourcePixel[0]
+                        }
+
+                        targetPixel[3] = 255
+                    }
+                }
+
                 continue
             }
 
@@ -4512,8 +4652,10 @@ private impl RenderCpu
 
         let vertices = batch.painter!.vertexBuffer.storage() + batch.start
         let color    = Color.fromArgb(vertices[0].color)
-        if .blendingMode != .Copy and
-           (.blendingMode != .Alpha or color.a != 255 or .colorMask.a)
+        let copy       = .blendingMode == .Copy
+        let alphaBlend = .blendingMode == .Alpha and
+                         .colorMask.r and .colorMask.g and .colorMask.b and not .colorMask.a
+        if not copy and not alphaBlend
         {
             return false
         }
@@ -4561,48 +4703,103 @@ private impl RenderCpu
             return true
         }
 
-        let blue  = .colorMask.b ? 255_u8 : 0_u8
-        let green = .colorMask.g ? 255_u8 : 0_u8
-        let red   = .colorMask.r ? 255_u8 : 0_u8
-        let alpha = .colorMask.a ? 255_u8 : 0_u8
+        let writeBlue  = .colorMask.b
+        let writeGreen = .colorMask.g
+        let writeRed   = .colorMask.r
+        let writeAlpha = .colorMask.a
+        let blue       = writeBlue ? 255_u8 : 0_u8
+        let green      = writeGreen ? 255_u8 : 0_u8
+        let red        = writeRed ? 255_u8 : 0_u8
+        let alpha      = writeAlpha ? 255_u8 : 0_u8
         let mask  = cast(Math.Simd.U8x16, [blue, green, red, alpha, blue, green, red, alpha,
                                            blue, green, red, alpha, blue, green, red, alpha])
         let fill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
                                           color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
-        let width = maxX - minX
-        for y in minY until maxY
+        if alphaBlend and color.a == 0
         {
-            var pixel = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, minX) * 4
-            for width / 4
+            return true
+        }
+
+        let alphaWeights = Math.Simd.splat(color.a)
+        let width = maxX - minX
+        // The RGB-only Alpha path shares the triangle kernel's exact byte blend for vectors and scalar tails.
+        func drawRows(batch: *RasterBatch, minX, width, firstY, endY: s32, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha: bool,
+                      color: Color, mask, fill, alphaWeights: Math.Simd.U8x16)
+        {
+            for y in firstY until endY
             {
-                Math.Simd.store(pixel, Math.Simd.select(mask, fill, Math.Simd.load(pixel)))
-                pixel += 16
-            }
+                var pixel = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, minX) * 4
+                for width / 4
+                {
+                    if alphaBlend
+                    {
+                        Math.Simd.store(pixel, blendAlphaBgra8x4(fill, Math.Simd.load(pixel), alphaWeights))
+                    }
+                    else
+                    {
+                        Math.Simd.store(pixel, Math.Simd.select(mask, fill, Math.Simd.load(pixel)))
+                    }
 
-            for width % 4
+                    pixel += 16
+                }
+
+                for width % 4
+                {
+                    if alphaBlend
+                    {
+                        blendAlphaBgra8(pixel, color)
+                    }
+                    else if writeBlue
+                    {
+                        pixel[0] = color.b
+                    }
+
+                    if not alphaBlend and writeGreen
+                    {
+                        pixel[1] = color.g
+                    }
+
+                    if not alphaBlend and writeRed
+                    {
+                        pixel[2] = color.r
+                    }
+
+                    if not alphaBlend and writeAlpha
+                    {
+                        pixel[3] = color.a
+                    }
+
+                    pixel += 4
+                }
+            }
+        }
+
+        let pixelCount = cast(u64, width) * cast(u64, maxY - minY)
+        if pixelCount >= CpuBandPixelThreshold and maxY - minY > CpuBandRows and Swag.workerCount() > 1
+        {
+            let bandCount = (maxY - minY - 1) / CpuBandRows + 1
+            parallel for |batch, minX, width, minY, maxY, alphaBlend,
+                            writeBlue, writeGreen, writeRed, writeAlpha, color| index in cast(u64, bandCount)
             {
-                if blue
-                {
-                    pixel[0] = color.b
-                }
-
-                if green
-                {
-                    pixel[1] = color.g
-                }
-
-                if red
-                {
-                    pixel[2] = color.r
-                }
-
-                if alpha
-                {
-                    pixel[3] = color.a
-                }
-
-                pixel += 4
+                let firstY = minY + cast(s32, index) * CpuBandRows
+                let blue     = writeBlue ? 255_u8 : 0_u8
+                let green    = writeGreen ? 255_u8 : 0_u8
+                let red      = writeRed ? 255_u8 : 0_u8
+                let alpha    = writeAlpha ? 255_u8 : 0_u8
+                let bandMask = cast(Math.Simd.U8x16, [blue, green, red, alpha, blue, green, red, alpha,
+                                                      blue, green, red, alpha, blue, green, red, alpha])
+                let bandFill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
+                                                      color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
+                let bandWeights = Math.Simd.splat(color.a)
+                drawRows(batch, minX, width, firstY, Math.min(firstY + CpuBandRows, maxY), alphaBlend,
+                         writeBlue, writeGreen, writeRed, writeAlpha, color, bandMask, bandFill, bandWeights)
             }
+        }
+        else
+        {
+            drawRows(batch, minX, width, minY, maxY, alphaBlend,
+                     writeBlue, writeGreen, writeRed, writeAlpha,
+                     color, mask, fill, alphaWeights)
         }
 
         return true
@@ -6273,6 +6470,16 @@ impl RenderCpu
         .resetTransformImpl()
     }
 
+    // Starts a CPU frame with its surface filled by `background`.
+    //
+    // Reuses a same-sized surface, replacing every pixel and resetting its stencil.
+    mtd begin(width, height: s32, background: Color)
+    {
+        Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
+        .ensureSurface(width, height, &background)
+        .resetTransformImpl()
+    }
+
     // Finishes a CPU frame.
     //
     // CPU rendering is synchronous, so this operation does not present or wait for work.
@@ -6312,6 +6519,18 @@ impl RenderCpu
     {
         Swag.assert(.surface.isValid(), "surfaceImage needs an active CPU surface")
         return .surface
+    }
+
+    // Transfers ownership of the current frame surface without copying its pixels.
+    //
+    // Requires an active CPU surface. The next `begin` creates a new surface and stencil.
+    mtd takeSurfaceImage()->Image
+    {
+        Swag.assert(.surface.isValid(), "takeSurfaceImage needs an active CPU surface")
+        var result: #returntype
+        swap(&result, &.surface)
+        .surfaceStencil = {}
+        return result
     }
 
     // Clears the active target, or the frame surface, to transparent black.

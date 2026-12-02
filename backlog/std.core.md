@@ -16,21 +16,6 @@ outcomes owned by `core` together.
 
 ## Entries
 
-### std.core.018 — Rebaseline and reduce Deflate match-search cost
-
-- Evidence: match search dominates `Compress.Deflate` level 6 on filtered PNG data. A budget of
-  88 probes improves throughput by 15% on filtered PNG, BGRA, and SCC fixtures compared with the
-  128-probe baseline at `91907e8173`. The stored size grows by 0.27% on that group. A budget of
-  80 grows individual files by over 1%. Stopping the search at a 128-byte match has negligible
-  effect on these inputs. Any remaining backend cause belongs in
-  [compiler.optimization.md](compiler.optimization.md).
-- Next: measure dictionary refill and candidate selection independently. Compare the cost and
-  compressed size of tuning the lazy-match rule on the same image fixtures.
-- Done when: level 6 on the PNG and `.scc` fixtures is at least 1.5x faster than that
-  baseline with no more than 1% growth in compressed size, and every `core` compression test
-  still round-trips.
-- Related: std.core.022
-
 ### std.core.010 — No AES implementation
 
 - Evidence: `Crypto.Aes` now implements AES-128/192/256 blocks with a constant-operation-path
@@ -83,22 +68,6 @@ outcomes owned by `core` together.
 - Done when: the capture corpus returns identical groups and spans, ambiguous patterns retain
   the existing fallback, and interleaved measurements show the cost of the second walk removed.
 - Related: std.core.020, std.core.030
-
-### std.core.032 — The recovered inflate rewrite fails a real-document golden
-
-- Evidence: the rewrite, with a refill of its own for the careful path's length/distance group,
-  is preserved in commit `643900899`; `bin/std` keeps master's inflate. The rewrite decoded the
-  native InDesign fixture `publicdomain.indd` (removed from Swag Scope with its viewer; still in the
-  history of `bin/apps/modules/swagscope/src/tests/datas/`) to an image the golden rejected, and the
-  mismatch has not been attributed to specific decoded bytes. No synthetic Deflate stream from the
-  repository's own compressor reaches the careful path with a drained bit buffer, so that file is
-  what exercises the real shape.
-- Next: decode the document's streams with both decoders and compare the output, rather than
-  rendered images, so the divergence is a byte offset instead of a pixel. Only then decide
-  whether the rewrite is repairable, and measure what it buys over master's inflate.
-- Done when: the rewrite decodes every stream byte-for-byte as master's inflate does, a `core`
-  test fails without the careful path's refill, and a measurement says what the rewrite buys;
-  or the rewrite is abandoned and this entry deleted.
 
 ### std.core.022 — No reusable ZIP reader and writer
 

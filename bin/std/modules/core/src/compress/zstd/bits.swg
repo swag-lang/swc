@@ -99,11 +99,16 @@ impl ReverseBits
 
     // Huffman lookup may pad the low end of its final index with zeros.
     #[Swag.Inline]
-    mtd peek(width: u32)->u32
+    mtd peekPadded(width, mask: u32)->u32
     {
-        let count = Math.min(width, .remaining)
-        let value = cast(u32, .window(.remaining - count) & ((1_u64 << count) - 1))
-        return value << (width - count)
+        let remaining = .remaining
+        if remaining >= width
+        {
+            return cast #wrap (u32, .window(remaining - width)) & mask
+        }
+
+        let value = cast #wrap (u32, .window(0)) & ((1_u32 << remaining) - 1)
+        return value << (width - remaining)
     }
 
     #[Swag.Inline]

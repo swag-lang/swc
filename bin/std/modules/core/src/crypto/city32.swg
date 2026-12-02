@@ -20,9 +20,9 @@ impl City32
     func fetch(buf: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, buf)[0])
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd len0to4(data: const [..] u8)
+    func len0to4(data: const [..] u8, seed: u32)->u32
     {
-        var b = .currentValue
+        var b = seed
         var c = 9_u32
         for v in data
         {
@@ -30,26 +30,26 @@ impl City32
             c ^= b
         }
 
-        .currentValue = murmur3(murmur3(b, murmur3(cast(u32, data.count), c)))
+        return murmur3(murmur3(b, murmur3(cast(u32, data.count), c)))
     }
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd len5to12(data: const [..] u8)
+    func len5to12(data: const [..] u8, seed: u32)->u32
     {
         let s   = data.buffer
         let len = data.count
-        var a   = cast(u32, len) + .currentValue
+        var a   = cast(u32, len) + seed
         var b   = cast(u32, len) * 5
         var c   = 9_u32
         let d   = b
         a += fetch(s)
         b += fetch(s + len - 4)
         c += fetch(s + ((len >> 1) & 4))
-        .currentValue = murmur3(murmur3(c, murmur3(b, murmur3(a, d))))
+        return murmur3(murmur3(c, murmur3(b, murmur3(a, d))))
     }
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd len13to24(data: const [..] u8)
+    func len13to24(data: const [..] u8, seed: u32)->u32
     {
         let s   = data.buffer
         let len = data.count
@@ -59,33 +59,26 @@ impl City32
         let d   = fetch(s + (len >> 1))
         let e   = fetch(s)
         let f   = fetch(s + len - 4)
-        let h   = .currentValue + cast(u32, len)
-        .currentValue = murmur3(murmur3(f, murmur3(e, murmur3(d, murmur3(c, murmur3(b, murmur3(a, h)))))))
+        let h   = seed + cast(u32, len)
+        return murmur3(murmur3(f, murmur3(e, murmur3(d, murmur3(c, murmur3(b, murmur3(a, h)))))))
     }
 
-    mtd reset(seed: u32)
+    // Computes CityHash32 for `buffer`, optionally mixed with `seed`.
+    #[Swag.ConstExpr, Swag.Safety(.Overflow, false)]
+    public func compute(buffer: const [..] u8, seed: u32 = 0)->u32
     {
-        .currentValue = seed
-    }
-
-    // CityHash32 is not an incremental algorithm. Keep this mutating operation
-    // internal so callers cannot mistake successive calls for concatenation.
-    #[Swag.Safety(.Overflow, false)]
-    mtd update(data: const [..] u8)
-    {
-        let len = data.count
+        let len = buffer.count
 
         switch
         {
-        case len <= 4:  return .len0to4(data)
-        case len <= 12: return .len5to12(data)
-        case len <= 24: return .len13to24(data)
+        case len <= 4:  return len0to4(buffer, seed)
+        case len <= 12: return len5to12(buffer, seed)
+        case len <= 24: return len13to24(buffer, seed)
         }
 
-        let seed = .currentValue
-        var s    = data.buffer
-        var h    = cast(u32, len) + seed
-        var g    = C1 * cast(u32, len)
+        var s = buffer.buffer
+        var h = cast(u32, len) + seed
+        var g = C1 * cast(u32, len)
 
         // len > 24
         var f  = g
@@ -151,16 +144,6 @@ impl City32
         h = Math.ror(h + f, 19)
         h = h * 5 + 0xE6546B64
         h = Math.ror(h, 17) * C1
-        .currentValue = h
-    }
-
-    // Computes CityHash32 for `buffer`, optionally mixed with `seed`.
-    #[Swag.ConstExpr]
-    public func compute(buffer: const [..] u8, seed: u32 = 0)->u32
-    {
-        var v: City32
-        v.reset(seed)
-        v.update(buffer)
-        return v.currentValue
+        return h
     }
 }

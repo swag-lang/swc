@@ -1,19 +1,44 @@
 #global namespace Serialization
 
+// Version and shaped section prefix before a struct's field bytes.
+internal struct TagBinStructPrefix
+{
+    signature: Write.TagBinSignature
+    version:   u32
+    fat:       Write.TagBinSignature
+    shape:     u32
+    fatSeek:   u64
+}
+
+#assert(#sizeof(TagBinStructPrefix) == 24)
+
+#[Swag.Inline]
+internal func jsonEscapeMask(block: Simd.U8x16)->u32
+{
+    return Simd.bitmask((block < Simd.splat(0x20_u8)) |
+                        (block == Simd.splat('"'_u8)) |
+                        (block == Simd.splat('\\'_u8)))
+}
+
+#[Swag.Inline]
+internal func jsonNeedsEscape(byte: u8)->bool => byte < 0x20 or byte == '"' or byte == '\\'
+
 // Returns the run of JSON string bytes that can be copied verbatim.
 internal func jsonPlainByteCount(bytes: const [..] u8)->u64
 {
+    if bytes.count and jsonNeedsEscape(bytes[0])
+    {
+        return 0
+    }
+
     const VectorSize = #sizeof(Simd.U8x16)
     var length = 0_u64
     if bytes.count >= VectorSize
     {
-        let control   = Simd.splat(0x20_u8)
-        let quote     = Simd.splat('"'_u8)
-        let backslash = Simd.splat('\\'_u8)
         while bytes.count - length >= VectorSize
         {
             let block   = Simd.load(bytes.buffer + length)
-            let special = Simd.bitmask((block < control) | (block == quote) | (block == backslash))
+            let special = jsonEscapeMask(block)
             if special
             {
                 return length + Math.trailingZeros(special)
@@ -25,8 +50,7 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
 
     while length < bytes.count
     {
-        let byte = bytes[length]
-        if byte < 0x20 or byte == '"' or byte == '\\'
+        if jsonNeedsEscape(bytes[length])
         {
             break
         }
@@ -35,6 +59,130 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
     }
 
     return length
+}
+
+// Checks an XML character boundary in bytes already known to be well-formed UTF-8.
+private func xmlForbiddenAt(bytes: const [..] u8, offset: u64)->bool
+{
+    let byte = bytes[offset]
+    if byte < 0x20
+    {
+        return byte != '\t' and byte != '\n' and byte != '\r'
+    }
+
+    return byte == 0xEF and
+           bytes.count - offset >= 3 and
+           bytes[offset + 1] == 0xBF and
+           bytes[offset + 2] >= 0xBE
+}
+
+// Returns the first raw XML 1.0 forbidden character, or the end of validated UTF-8.
+internal func xmlForbiddenByteOffset(bytes: const [..] u8)->u64
+{
+    const VectorSize = #sizeof(Simd.U8x16)
+    var offset = 0_u64
+    while bytes.count - offset >= VectorSize
+    {
+        let block      = Simd.load(bytes.buffer + offset)
+        let whitespace = (block == Simd.splat('\t'_u8)) |
+                         (block == Simd.splat('\n'_u8)) |
+                         (block == Simd.splat('\r'_u8))
+        let controls   = (block < Simd.splat(0x20_u8)) & ~whitespace
+        var candidates = Simd.bitmask(controls | (block == Simd.splat(0xEF_u8)))
+        while candidates
+        {
+            let index = offset + Math.trailingZeros(candidates)
+            if xmlForbiddenAt(bytes, index)
+            {
+                return index
+            }
+
+            candidates &= candidates - 1
+        }
+
+        offset += VectorSize
+    }
+
+    while offset < bytes.count and not xmlForbiddenAt(bytes, offset)
+    {
+        offset += 1
+    }
+
+    return offset
+}
+
+// Writes an ASCII decimal magnitude backwards from `end`, with an optional minus sign.
+internal func writeDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
+{
+    const DigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+    var current   = end
+    var remaining = value
+    while remaining >= 100
+    {
+        let quotient = remaining / 100
+        let pair     = (remaining - quotient * 100) * 2
+        current    -= 2
+        current[0] = DigitPairs[pair]
+        current[1] = DigitPairs[pair + 1]
+        remaining  = quotient
+    }
+
+    if remaining < 10
+    {
+        current   -= 1
+        current[] = '0'_u8 + cast(u8, remaining)
+    }
+    else
+    {
+        current    -= 2
+        current[0] = DigitPairs[remaining * 2]
+        current[1] = DigitPairs[remaining * 2 + 1]
+    }
+
+    if negative
+    {
+        current   -= 1
+        current[] = '-'
+    }
+
+    return current
+}
+
+// Computes a signed integer's magnitude, including the minimum s64.
+internal func decimalMagnitude(value: s64)->u64
+{
+    return value < 0 ? cast(u64, -(value + 1)) + 1 : cast(u64, value)
+}
+
+internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
+{
+    var buffer: [20] u8
+    let end   = cast([*] u8, &buffer[0]) + buffer.count
+    let start = writeDecimal(end, value, negative)
+    output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
+}
+
+internal func appendDecimal(output: *ConcatBuffer, value: s64)
+{
+    appendDecimal(output, decimalMagnitude(value), value < 0)
+}
+
+// Returns the encoded width of an unsigned LEB128 value.
+#[Swag.Inline]
+internal func leb128Length(value: u64)->u64 => value < 128 ? 1_u64 : (70 - Math.leadingZeros(value)) / 7
+
+// Writes a complete unsigned LEB128 value into a span of its known length.
+#[Swag.Inline]
+internal func writeLeb128(destination: [*] u8, value, length: u64)
+{
+    var bits = value
+    for byteIndex in length - 1
+    {
+        destination[byteIndex] = cast(u8, (bits & 0x7F) | 0x80)
+        bits >>= 7
+    }
+
+    destination[length - 1] = cast(u8, bits)
 }
 
 // Returns the canonical wire key of a field. Explicit keys survive source renames;

@@ -59,6 +59,28 @@ private func markedPixels(frame: const *Image)->u64
     Swag.require((expect reader.loadPageText(0)) == index.text)
 }
 
+// Translated image placements share the samples only when their mask sampling agrees.
+#test
+{
+    var objects = #move luminosityMaskObjects()
+    let source  = [220_u8, 10, 20, 220, 10, 20, 220, 10, 20, 220, 10, 20]
+    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", source)
+    let resources = "/ExtGState << /M 5 0 R >> /XObject << /Im 7 0 R >>"
+    let content   = """q /M gs 100 0 0 100 0 0 cm /Im Do Q
+                     q 1 0 0 1 100 0 cm /M gs 100 0 0 100 0 0 cm /Im Do Q
+                     q /M gs -100 0 0 100 100 0 cm /Im Do Q"""
+    let document  = transparencyDocument(resources, content, objects.toSlice())
+    let page      = &document.pages[0]
+    Swag.require(page.items.count == 3)
+    let first      = unwrap page.items[0].imageValue()
+    let translated = unwrap page.items[1].imageValue()
+    let reflected  = unwrap page.items[2].imageValue()
+    Swag.require(first == translated)
+    Swag.require(first != reflected)
+    Swag.require(first.pixelColor(0, 1).a == 255 and first.pixelColor(1, 1).a == 0)
+    Swag.require(reflected.pixelColor(0, 1).a == 0 and reflected.pixelColor(1, 1).a == 255)
+}
+
 // Constant alpha modulates the fill and the stroke independently.
 #test
 {
@@ -111,6 +133,22 @@ private func markedPixels(frame: const *Image)->u64
     Swag.require(item.maskImage.pixelColor(20, 20).a == 0)
     Swag.require(item.maskImage.pixelColor(180, 180).a == 0)
     Swag.require(item.maskImage.pixelColor(180, 20).a == 0)
+}
+
+// Luminosity weights the red, green, and blue channels in the mask group's color space.
+#test
+{
+    var objects: Array!{u8}
+    addObject(&objects, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>")
+    let colors = "1 0 0 rg 0 0 31 30 re f 0 1 0 rg 31 0 30 30 re f 0 0 1 rg 61 0 30 30 re f"
+    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Form /BBox [0 0 91 30] /Group << /S /Transparency /CS /DeviceRGB >>", cast(const [..] u8, colors))
+
+    let document = transparencyDocument("/ExtGState << /M 5 0 R >>", "/M gs 0 g 0 0 91 30 re f", objects.toSlice())
+    let item     = onlyItem(document.pages[0], .Path)
+    Swag.require(item.hasMask)
+    Swag.require(item.maskImage.pixelColor(30, 30).a == 76)
+    Swag.require(item.maskImage.pixelColor(90, 30).a == 150)
+    Swag.require(item.maskImage.pixelColor(150, 30).a == 27)
 }
 
 // An image takes its coverage in its own alpha channel rather than through a second texture.

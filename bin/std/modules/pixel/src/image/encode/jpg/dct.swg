@@ -241,7 +241,7 @@ impl Encoder
         finishHorizontal!{true}(biasedDc, biased4, biased13, biasedMix, biased10, biased11, biased12, biased7, left + 4, right + 4)
     }
 
-    // Expands a row's eight occupancy bits to the corresponding entropy-order positions.
+    // Expands a row's inverted occupancy bits to the corresponding entropy-order positions.
     func makeZigzagOccupancyMasks()->[8 * 256] u64
     {
         var result: #returntype
@@ -250,7 +250,7 @@ impl Encoder
             for bits in 256
             {
                 var mask: u64
-                for col in 8 where bits & (1 << col)
+                for col in 8 where not (bits & (1 << col))
                 {
                     mask |= 1_u64 << ZigZag[row * 8 + col]
                 }
@@ -296,7 +296,7 @@ impl Encoder
             let high   = Math.mulAdd(right[row], Math.Simd.load(fdtbl + offset + 4), rounding)
             let values = Math.Simd.packSigned(Math.Simd.truncateToS32(low) - 16384,
                                               Math.Simd.truncateToS32(high) - 16384)
-            let rowMask = Math.Simd.bitmask(values != zero)
+            let rowMask = Math.Simd.bitmask(values == zero)
             Math.Simd.store(outData + offset, values)
             occupied |= ZigzagOccupancyMasks[row * 256 + rowMask]
         }
@@ -407,7 +407,7 @@ impl Encoder
         let difference = dc - prior[]
         prior[] = dc
         let category = magnitudeCategory(difference)
-        .writeAmplitude(table[category], difference, category)
+        .writePackedCode(withAmplitude(table[category], difference, category))
     }
 
     #[Swag.Inline]
@@ -420,35 +420,40 @@ impl Encoder
         .writePackedCode(acTable[0])
     }
 
-    mtd processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16, hTDC, hTAC: const [*] u32)
+    mtd(Luma: bool) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
     {
         var occupied = quantization(componentDU, fdtbl, .du)
 
-        .writeDc(.du[0], dC, hTDC)
+        const DcCodes    = Luma ? LumaDcCodes : ChromaDcCodes
+        const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
+        const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes
+        .writeDc(.du[0], dC, DcCodes)
 
-        let shortCodes = hTAC == cast(const [*] u32, LumaAcCodes) ? cast(const [*] u32, ShortLumaAcCodes) : cast(const [*] u32, ShortChromaAcCodes)
-        var next       = 1_u64
+        var next = 1_u64
         while occupied
         {
             let index = Math.trailingZeros(occupied)
             var run   = index - next
             while run >= 16
             {
-                .writePackedCode(hTAC[0xF0])
+                .writePackedCode(AcCodes[0xF0])
                 run -= 16
             }
 
             let value      = .du[ZigzagToBlock[index]]
             let shortIndex = cast #bit(u32, (cast(s32, value) + cast(s32, ShortAcRadius)))
+            var code: u32
             if run < ShortAcRuns and shortIndex < ShortAcWidth
             {
-                .writePackedCode(shortCodes[run * ShortAcWidth + shortIndex])
+                code = ShortCodes[run * ShortAcWidth + shortIndex]
             }
             else
             {
                 let category = magnitudeCategory(value)
-                .writeAmplitude(hTAC[run * 16 + category], value, category)
+                code = withAmplitude(AcCodes[run * 16 + category], value, category)
             }
+
+            .writePackedCode(code)
 
             next     = index + 1
             occupied &= occupied - 1
@@ -456,7 +461,7 @@ impl Encoder
 
         if next < 64
         {
-            .writePackedCode(hTAC[0])
+            .writePackedCode(AcCodes[0])
         }
     }
 }

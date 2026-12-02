@@ -204,6 +204,7 @@ public struct Inflate
     // Maximum number of bytes that this call may append to the destination.
     private outputLimit: u64
     private outputStart: u64
+    private computeAdler: bool
 
     // Input cursor and running checksum. The container formats built on top of Inflate read
     // them to parse their own trailer once the compressed block is consumed.
@@ -522,8 +523,11 @@ impl Inflate
                 .stream.curByte    = cur
                 dest.count         = count
 
-                let newSlice = Swag.makeSlice(dest.buffer + startBufCount, count - startBufCount)
-                .adler.update(newSlice)
+                if .computeAdler
+                {
+                    .adler.update(Swag.makeSlice(dest.buffer + startBufCount, count - startBufCount))
+                }
+
                 return
             }
 
@@ -795,16 +799,25 @@ impl Inflate
     // `maxOutputSize` bytes.
     public mtd decompress(result: *Array!{u8}, buf: const [..] u8, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
     {
+        try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false)
+    }
+
+    internal mtd decompressBlocks(result: *Array!{u8}, buf: const [..] u8, winSize: u32, maxOutputSize: u64, computeAdler: bool) fail
+    {
         if not winSize
         {
             fail Errors.BadParameterError{"Deflate window size must be nonzero"}
         }
 
         .stream.reset(buf)
-        .adler.reset()
-        .windowSize  = Math.min(winSize, MaxDistance)
-        .outputLimit = maxOutputSize
-        .outputStart = result.count
+        .computeAdler = computeAdler
+        .windowSize   = Math.min(winSize, MaxDistance)
+        .outputLimit  = maxOutputSize
+        .outputStart  = result.count
+        if computeAdler
+        {
+            .adler.reset()
+        }
 
         for
         {
@@ -847,7 +860,11 @@ impl Inflate
                 }
 
                 let newSlice = Swag.makeSlice(.stream.currentPointer(), uncompressedLen)
-                .adler.update(newSlice)
+                if .computeAdler
+                {
+                    .adler.update(newSlice)
+                }
+
                 result.add(newSlice)
                 .stream.advanceBytes(uncompressedLen)
 

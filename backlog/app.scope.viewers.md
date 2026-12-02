@@ -107,6 +107,45 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   coded item, reusing that item reduces Swag wall time from 103.4 to 26.5 ms on one
   core and from 54.3 to 19.3 ms on four, with unchanged RGB8.
   [Nokia conformance corpus](https://github.com/nokiatech/heif_conformance/tree/6ff1e33481d325296d8a787432453ef3fa91f591)
+  The FileSamples mirror adds 640 x 426 WBMP, XBM, PCX, Sun Rasterfile, Netpbm and
+  Radiance inputs. Native Release medians for in-memory decode are 0.020 ms WBMP,
+  0.73 ms XBM, 2.05 ms PCX, 0.022 ms Sun Raster RGB and 1.10 ms Radiance on one core.
+  A 640 x 426 Sun Raster RLE derivative decodes in 0.107 ms against 0.986 ms for
+  FFmpeg 7.1.5. SGI RLE decodes in 0.57 ms against 0.72 ms for FFmpeg RGB24
+  and 0.58 ms for planar output. XWD decodes in 0.024 ms against 0.021 ms for
+  FFmpeg and 3.60 ms for MagickWand Q16.
+  FITS decodes in 0.13 ms against 0.44 ms for CFITSIO with RGB interleaving. The
+  single-frame MNG decodes in 2.63 ms against 5.31 ms for MagickWand Q16. PES
+  stitch rasterization takes 0.59 ms against 1.17 ms for libembroidery with the same
+  rasterizer rules and 21.77 ms for PyEmbroidery with Pillow.
+  The PICT v2 raster decodes in 0.51 ms against 1.04 ms for FFmpeg QuickDraw and
+  3.27 ms for MagickWand Q16.
+  Photo CD Base takes 1.23 ms against 8.78 ms for MagickWand with sRGB conversion.
+  On two Kodak Sampler images, the 4Base and 16Base PhotoYCC planes match pcdtojpeg
+  with bilinear interpolation. Native 16Base RGB output takes 78 and 91 ms versus
+  173 and 147 ms for pcdtojpeg, which applies a different RGB transfer.
+  PFM with a nonunit scale decodes 640 x 426 RGB in 0.19 ms in both byte orders,
+  down from 0.75 to 0.82 ms with bit-identical float samples.
+  Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
+  on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
+  across worker counts and differs by at most one RGB8 level from the OpenJPEG
+  reference. Peak RSS is 84 MiB with one worker and 132 MiB with four.
+  Scope first paint for that JPEG 2000 image improves from 358 to 32 ms with a
+  340 x 463 preview. Full-resolution display follows after 326 ms, down from
+  358 ms before the preview and direct still-image path. These are medians of ten
+  warm opens per version, with the same two cores in alternating order.
+  Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
+  43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
+  Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
+  RGB8 level of difference.
+  Eight XCF projections match the RGBA export of GIMP 3.0.4. The 48-layer
+  GIMP fixture renders in 0.42 ms versus 13.22 ms, using a warm GIMP process.
+  Five nested, masked, offset, or pass-through group projections also match exactly.
+  They render in 1.47–5.80 ms with Swag and 18.96–30.43 ms with warm GIMP.
+  Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
+  for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest
+  JPEG chroma, with at most three RGB8 levels of difference.
+  [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
   selection-to-first-content latency under rapid adjacent-file browsing.
@@ -378,11 +417,22 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.tiff` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
 | Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
-| Simple raster | `.pnm` `.ppm` | none | Pixel codecs | — |
+| Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
+| Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
+| SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
+| FITS | `.fits` `.fts` `.fit` | Compatible primary and IMAGE HDU rasters with scale, offset and names | Higher-dimensional data and compressed image tables | [app.scope.viewers.009](app.scope.viewers.md) |
+| MNG | `.mng` | Full-canvas PNG frames, MNG-LC delays and loops, alpha and global palettes | Object composition, partial frames and JNG | [app.scope.viewers.009](app.scope.viewers.md) |
+| XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
+| Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
+| Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray and RGB with straight alpha, all packet orders, tile parts and 5/3 or 9/7 | Part 2, HTJ2K, subsampling, palette and progression changes | [app.scope.viewers.009](app.scope.viewers.md) |
+| Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
+| Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
+| WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
-| High dynamic range | `.exr` `.hdr` | EXR images and indexed parts | Radiance HDR codec | — |
-| Layered | `.psd` `.xcf` | PSD composite and bounded indexed layer selector; XCF signature | — | — |
+| High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
+| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v13 projection with nested groups and masks | Floating selections, higher bit depths and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 

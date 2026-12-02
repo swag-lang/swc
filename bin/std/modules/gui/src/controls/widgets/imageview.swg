@@ -52,6 +52,7 @@ struct ImageView
     // Chroma subsampling of the planar texture that is up: its plane textures are sized from it,
     // so a picture that changes it needs a new texture rather than an upload into this one.
     planarChromaShift: s32
+    planarFullHeightChroma: bool
 
     // Size the content is laid out and drawn at, when that is not its own pixel size.
     //
@@ -714,7 +715,8 @@ impl ImageView
            not .uploadedTexture.isValid() or
            view.width != .planarWidth or
            view.height != .planarHeight or
-           view.chromaShift != .planarChromaShift
+           view.chromaShift != .planarChromaShift or
+           view.fullHeightChroma != .planarFullHeightChroma
         {
             let uploaded = .app().renderer.addImage(view)
             if not uploaded.isValid()
@@ -723,10 +725,11 @@ impl ImageView
             }
 
             .clear()
-            .planarWidth       = view.width
-            .planarHeight      = view.height
-            .planarChromaShift = view.chromaShift
-            .uploadedTexture   = uploaded
+            .planarWidth            = view.width
+            .planarHeight           = view.height
+            .planarChromaShift      = view.chromaShift
+            .planarFullHeightChroma = view.fullHeightChroma
+            .uploadedTexture       = uploaded
             .zoomToFit()
             return
         }

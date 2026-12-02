@@ -68,6 +68,37 @@ using Swag
     Swag.require(prefix.value == positive.value and prefix.eat == positive.eat)
 }
 
+// Bounded and delimited decimal tokens keep identical rounding and consumed byte counts.
+#test
+{
+    struct Sample
+    {
+        text: string
+        bits: u64
+    }
+
+    const Samples: [?] Sample = [
+        Sample{"1.2345678901234567e+12", 0x4271_F71F_B04C_B74F},
+        Sample{"-123456789012345678E-17", 0xBFF3_C0CA_428C_59FB},
+        Sample{"+9999999999999999999e-18", 0x4024_0000_0000_0000},
+        Sample{"12345678901234567", 0x4345_EE2A_2EB5_A5C4},
+        Sample{"-0.00e+07", 0x8000_0000_0000_0000},
+        // The extra twentieth digit crosses the rounding midpoint above 1.
+        Sample{"1000000000000000111e-18", 0x3FF0_0000_0000_0000},
+        Sample{"10000000000000001111e-19", 0x3FF0_0000_0000_0001}]
+
+    for sample in Samples
+    {
+        let complete  = expect StrConv.parseF64Invariant(sample.text)
+        let delimited = String.join(sample.text, ",7")
+        let prefix    = expect StrConv.parseF64Invariant(delimited)
+        let bits      = cast #bit (u64, complete.value)
+        Swag.require(bits == sample.bits and cast #bit (u64, prefix.value) == bits)
+        Swag.require(complete.eat == sample.text.count and prefix.eat == complete.eat)
+        Swag.require(not complete.ovf and not prefix.ovf)
+    }
+}
+
 // Integer zeros beyond the decimal digit buffer still contribute to the exponent scale.
 #test
 {
@@ -140,6 +171,26 @@ using Swag
     Swag.require(Latin1.isNumber(0xB2))
     Swag.require(not Unicode.isDigit('²'))
     Swag.require(Unicode.isNumber('¾'))
+}
+
+// Overflow keeps the sign of the decimal magnitude and the exact token length.
+#test
+{
+    const Positive = "1.7976931348623159e308"
+    const Negative = "-1.7976931348623159e308"
+    let positive = expect StrConv.parseF64Invariant(Positive)
+    let negative = expect StrConv.parseF64Invariant(Negative)
+    Swag.require(positive.eat == Positive.count and positive.ovf)
+    Swag.require(negative.eat == Negative.count and negative.ovf)
+    Swag.require(cast #bit(u64, positive.value) == 0x7FF0000000000000_u64)
+    Swag.require(cast #bit(u64, negative.value) == 0xFFF0000000000000_u64)
+
+    let wide = expect StrConv.parseF64Invariant("+1e400,")
+    Swag.require(wide.eat == 6 and wide.ovf)
+    Swag.require(cast #bit(u64, wide.value) == 0x7FF0000000000000_u64)
+
+    let narrowed = expect StrConv.parseF32Invariant("1e400")
+    Swag.require(narrowed.value == Swag.F32.Max and narrowed.ovf)
 }
 
 // An f32 below the smallest normal value is a subnormal, not an overflow: it reads back exactly.

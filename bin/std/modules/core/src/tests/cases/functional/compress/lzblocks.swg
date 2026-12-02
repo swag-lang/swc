@@ -80,9 +80,44 @@ func checkRoundTrip(input: const [..] u8)
     let lz4Decoded = expect Lz4.decompress(lz4Packed.toSlice(), input.count)
     Swag.require(Slice.equals(lz4Decoded.toSlice(), input))
 
+    let compact = expect Lz4.compressCompact(input)
+    let compactDecoded = expect Lz4.decompress(compact.toSlice(), input.count)
+    Swag.require(Slice.equals(compactDecoded.toSlice(), input))
+
     let snappyPacked  = expect Snappy.compress(input)
     let snappyDecoded = expect Snappy.decompress(snappyPacked.toSlice(), input.count)
     Swag.require(Slice.equals(snappyDecoded.toSlice(), input))
+}
+
+#test
+{
+    const HistorySize = 32768
+    const ChunkSize   = 16
+    const ChunkCount  = 1024
+    var data: Array!{u8}
+    data.resize(HistorySize + ChunkSize * ChunkCount)
+
+    // Start with a literal-heavy prefix, then reuse short chunks at scattered offsets.
+    var random = 117_u32
+    for index in HistorySize
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    for index in ChunkCount
+    {
+        let start = ((index * 197) & 2047) * ChunkSize
+        Memory.copy(data.storage() + HistorySize + index * ChunkSize, data.storage() + start, ChunkSize)
+    }
+
+    let fast    = expect Lz4.compress(data.toSlice())
+    let compact = expect Lz4.compressCompact(data.toSlice())
+    let decoded = expect Lz4.decompress(compact.toSlice(), data.count)
+    Swag.require(compact.count < fast.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
 
 #test

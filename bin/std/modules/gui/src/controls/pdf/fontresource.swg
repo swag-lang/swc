@@ -39,6 +39,9 @@ struct FontResource
     program:     FontProgramKind
     programData: FontProgram
 
+    // The reader completes the embedded program when a full page needs its outlines.
+    pendingProgramDescriptor: u32 = InvalidNode
+
     // Code to text, from a `/ToUnicode` CMap, and code to character from the font's simple
     // encoding. The CMap wins when both describe a code.
     unicode:  HashTable!{u32, String}
@@ -82,6 +85,21 @@ impl FontResource
 {
     mtd const programBytes()->const [..] u8 => .programData.bytes.toSlice()
     mtd const programKey()->string => .programData.key.toString()
+
+    // Text runs use character mappings and widths. Leave the embedded outline data in the reader.
+    mtd const copyForText(name: string)->FontResource
+    {
+        return FontResource{objectId: .objectId,
+                            name: name,
+                            unicode: .unicode,
+                            encoding: .encoding,
+                            widths: .widths,
+                            defaultWidth: .defaultWidth,
+                            codeBytes: .codeBytes,
+                            standard: .standard,
+                            hasStandard: .hasStandard,
+                            baseEncoding: .baseEncoding}
+    }
 
     // Returns the advance width of one character code, in fractions of the text size.
     mtd const codeWidth(code: u32)->f32
@@ -279,7 +297,7 @@ impl FontResource
 }
 
 // Reads one font dictionary into the resource a decoded page keeps.
-internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string)->FontResource fail
+internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, decode: PageDecode)->FontResource fail
 {
     var result: #returntype
     result.objectId = fontId
@@ -350,10 +368,10 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string)-
             result.defaultWidth = cast(f32, parser.number(missing)) / 1000.0
         }
 
-        try readFontProgram(parser, &result, descriptor)
-        if result.identityHorizontal and result.program == .TrueType
+        result.pendingProgramDescriptor = descriptor
+        if decode == .Complete
         {
-            result.hasCidDescriptor = readCidDescriptor(parser, descriptor, &result.cidDescriptor)
+            try loadFontProgram(parser, &result)
         }
     }
 
@@ -436,6 +454,24 @@ private func readCidDescriptor(parser: *PdfParser, descriptor: u32, result: *Cid
     result.italicAngle = cast(f32, parser.number(parser.dict(descriptor, "ItalicAngle")))
     result.stemV       = cast(f32, parser.number(parser.dict(descriptor, "StemV")))
     return true
+}
+
+// Completes a font whose metrics were read before the page needed its outlines.
+internal func loadFontProgram(parser: *PdfParser, font: *FontResource) fail
+{
+    let descriptor = font.pendingProgramDescriptor
+    if descriptor == InvalidNode
+    {
+        return
+    }
+
+    try readFontProgram(parser, font, descriptor)
+    if font.identityHorizontal and font.program == .TrueType
+    {
+        font.hasCidDescriptor = readCidDescriptor(parser, descriptor, &font.cidDescriptor)
+    }
+
+    font.pendingProgramDescriptor = InvalidNode
 }
 
 // Reads the embedded font program, whichever of the three forms a descriptor stores it in.

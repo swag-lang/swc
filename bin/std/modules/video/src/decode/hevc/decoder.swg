@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -76,11 +76,10 @@ struct DpbReference
 #[Swag.NoCopy]
 struct Decoder
 {
-    sps:       [16] Sps
-    pps:       [64] Pps
-    activeSps: const *Sps?
-    activePps: const *Pps?
-    allowIntra422: bool     // HEIF still input only. Movie readers use the 4:2:0 output layout.
+    sps:           [16] Sps
+    pps:           [64] Pps
+    activeSps:     const *Sps?
+    activePps:     const *Pps?
 
     dpb:            [MaxDpbFrames] Frame
     current:        *Frame?
@@ -104,6 +103,7 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
+
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  [*] Decoder?
     wavefrontEvents:   [*] Sync.Event?
@@ -150,12 +150,13 @@ struct Decoder
     coefficientRows:      [32] u32     // Significant coefficient rows, one bitset per column.
     coefficientColumns:   u32          // Columns that contain at least one significant coefficient.
     residual:             [32 * 32] s32
-    predSamples:          [64 * 64] u16
+    predSamples:          [64 * 67] u16      // Also holds the chroma intermediate and its filter taps.
     predBuffer:           [2, 64 * 64] s16     // Intermediate inter prediction, one per list.
     transformMatrix:      [32 * 32] s16
     transformMatrixReady: bool
 
     // Slice-scoped decoding state.
+    splitChromaModes: [3] u8                 // Modes of the remaining intra PUs at the CU root.
     qpYPred:          s32
     sliceAddrRs:      u32
     currentQp:        s32
@@ -269,7 +270,7 @@ impl Decoder
             // The identifier sits after the profile structure, so the set is parsed into a
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
-            try parsed.read(&reader, .allowIntra422)
+            try parsed.read(&reader)
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)
@@ -520,6 +521,15 @@ impl Decoder
     // Computes the picture order count of the picture starting here, clause 8.3.1.
     mtd updatePictureOrder(nalType, temporalId, pocLsb: u32, sps: const *Sps)
     {
+        // Only a random access point that starts a decode, refreshes the picture buffer,
+        // or breaks the link suppresses leading pictures that need older references.
+        .noRaslOutput = false
+        if isIrapNal(nalType)
+        {
+            .noRaslOutput   = isIdrNal(nalType) or isBlaNal(nalType) or .firstPicture
+            .raslSuppressed = .noRaslOutput
+        }
+
         if isIdrNal(nalType)
         {
             .pocMsb   = 0
@@ -530,7 +540,8 @@ impl Decoder
             .computePictureOrder(nalType, pocLsb, sps)
         }
 
-        if isReferenceNal(nalType) and temporalId == 0
+        // Leading pictures precede the IRAP in display order and cannot advance PrevTid0Pic.
+        if temporalId == 0 and isReferenceNal(nalType) and not isLeadingNal(nalType)
         {
             .prevPocLsb = pocLsb
             .prevPocMsb = .pocMsb

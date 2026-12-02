@@ -440,6 +440,56 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
     }
 }
 
+// Vector edges keep complete runes together and report the first byte of an invalid rune.
+#test
+{
+    func check(bytes: const [..] u8, prefix: u64)
+    {
+        Swag.require(Utf8.validPrefixLength(bytes) == prefix)
+        Swag.require(Utf8.isValid(bytes) == (prefix == bytes.count))
+    }
+
+    const VectorSize         = 16_u64
+    const Dense              = "\u07FF\u0800\uD7FF\uE000\U00010000\U0010FFFF"
+    const Mixed              = "\u00E9A\u20ACB\U0001F642C"
+    const Padding            = "0123456789abcdefghijklmnopqrstuv"
+    const Complete           = ["\u00A2", "\u0800", "\U0010FFFF"]
+    const Invalid: [6][4] u8 = [
+        [0xE0, 0x9F, 0x80, 'a'],
+        [0xED, 0xA0, 0x80, 'a'],
+        [0xF0, 0x8F, 0xBF, 0xBF],
+        [0xF4, 0x90, 0x80, 0x80],
+        [0x80, 'a', 'b', 'c'],
+        [0xF0, 0x9F, 0x99, 'X']]
+
+    let dense = String.join(Dense, Dense, Dense)
+    check(dense.toSlice(), dense.count)
+
+    for alignment in VectorSize + 3
+    {
+        let offset = VectorSize - 1 + alignment
+        let prefix = String.join("!", Mixed, Padding[until offset - Mixed.count])
+        for value in Complete
+        {
+            let text = String.join(prefix, value, Dense, Mixed, Dense)
+
+            // Drop the sentinel so validation starts at an unaligned address.
+            let bytes = text.toSlice()[1 until text.count]
+            check(bytes, bytes.count)
+            for partial in value.count - 1
+            {
+                check(bytes[until offset + partial + 1], offset)
+            }
+        }
+
+        for value in Invalid
+        {
+            let text = String.join(prefix, Swag.makeString(value.buffer, value.count), Dense)
+            check(text.toSlice()[1 until text.count], offset)
+        }
+    }
+}
+
 #test
 {
     let text = "A\u00E9\u20AC\U0001F642"

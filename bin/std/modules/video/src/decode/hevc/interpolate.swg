@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns the luma and chroma sample interpolation filters.
 //
 #global namespace Hevc
@@ -235,11 +235,12 @@ impl Decoder
         let weighted = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
         for component in 3_u32
         {
-            let scale  = component == 0 ? 1_s32 : 2_s32
-            let width  = cast(u32, (nPbW / scale))
-            let height = cast(u32, (nPbH / scale))
-            let x      = xPb / scale
-            let y      = yPb / scale
+            let shiftX = component == 0 or sps.subWidthC == 1 ? 0_u32 : 1_u32
+            let shiftY = component == 0 or sps.subHeightC == 1 ? 0_u32 : 1_u32
+            let width  = cast(u32, (nPbW >> shiftX))
+            let height = cast(u32, (nPbH >> shiftY))
+            let x      = xPb >> shiftX
+            let y      = yPb >> shiftY
             if not width or not height
             {
                 continue
@@ -263,23 +264,27 @@ impl Decoder
                 }
             }
 
+            let motionShiftX = 2 + shiftX
+            let motionShiftY = 2 + shiftY
+            let motionMaskX  = (1_s32 << motionShiftX) - 1
+            let motionMaskY  = (1_s32 << motionShiftY) - 1
             if identityWeights and usesL0 and usesL1
             {
-                let unit = component == 0 ? 4_s32 : 8_s32
                 let mv0X = cast(s32, motion.mv[0, 0])
                 let mv0Y = cast(s32, motion.mv[0, 1])
                 let mv1X = cast(s32, motion.mv[1, 0])
                 let mv1Y = cast(s32, motion.mv[1, 1])
-                if (mv0X & (unit - 1)) == 0 and
-                   (mv0Y & (unit - 1)) == 0 and
-                   (mv1X & (unit - 1)) == 0 and
-                   (mv1Y & (unit - 1)) == 0
+                if ((mv0X | mv1X) & motionMaskX) == 0 and
+                   ((mv0Y | mv1Y) & motionMaskY) == 0
                 {
                     let reference0 = .refList.frames[0, cast(u32, motion.refIdx[0])]
                     let reference1 = .refList.frames[1, cast(u32, motion.refIdx[1])]
                     if reference0 and reference1
                     {
-                        .averageIntegerPrediction(reference0, reference1, component, x + mv0X / unit, y + mv0Y / unit, x + mv1X / unit, y + mv1Y / unit, x, y, width, height)
+                        .averageIntegerPrediction(reference0, reference1, component,
+                                                  x + (mv0X >> motionShiftX), y + (mv0Y >> motionShiftY),
+                                                  x + (mv1X >> motionShiftX), y + (mv1Y >> motionShiftY),
+                                                  x, y, width, height)
                         continue
                     }
                 }
@@ -291,15 +296,15 @@ impl Decoder
             if identityWeights and usesL0 != usesL1
             {
                 let list = usesL0 ? 0_u32 : 1_u32
-                let unit = component == 0 ? 4_s32 : 8_s32
                 let mvX  = cast(s32, motion.mv[list, 0])
                 let mvY  = cast(s32, motion.mv[list, 1])
-                if (mvX & (unit - 1)) == 0 and (mvY & (unit - 1)) == 0
+                if (mvX & motionMaskX) == 0 and (mvY & motionMaskY) == 0
                 {
                     let reference = .refList.frames[list, cast(u32, motion.refIdx[list])]
                     if reference
                     {
-                        .copyIntegerPrediction(reference, component, x + mvX / unit, y + mvY / unit, x, y, width, height)
+                        .copyIntegerPrediction(reference, component,
+                                               x + (mvX >> motionShiftX), y + (mvY >> motionShiftY), x, y, width, height)
                         continue
                     }
                 }
@@ -325,7 +330,11 @@ impl Decoder
                 }
                 else
                 {
-                    .interpolateChroma(frame, component, x, y, width, height, motion.mv[list, 0], motion.mv[list, 1], list)
+                    // The filter table uses eighth-sample positions. Each
+                    // unsubsampled axis has quarter-sample motion like luma.
+                    let motionX = cast(s32, motion.mv[list, 0]) << (1 - shiftX)
+                    let motionY = cast(s32, motion.mv[list, 1]) << (1 - shiftY)
+                    .interpolateChroma(frame, component, x, y, width, height, motionX, motionY, list)
                 }
             }
 
@@ -838,13 +847,12 @@ impl Decoder
     }
 
     // Interpolates one chroma prediction block, clause 8.5.3.3.3.3.
-    private mtd interpolateChroma(frame: *Frame, component: u32, x, y: s32, width, height: u32, mvX, mvY: s16, list: u32)
+    private mtd interpolateChroma(frame: *Frame, component: u32, x, y: s32, width, height: u32, mvX, mvY: s32, list: u32)
     {
-        // In 4:2:0 the chroma vector is the luma one read in eighths of a chroma sample.
-        let xInt  = x + (cast(s32, mvX) >> 3)
-        let yInt  = y + (cast(s32, mvY) >> 3)
-        let xFrac = cast(u32, (cast(s32, mvX) & 7))
-        let yFrac = cast(u32, (cast(s32, mvY) & 7))
+        let xInt  = x + (mvX >> 3)
+        let yInt  = y + (mvY >> 3)
+        let xFrac = cast(u32, (mvX & 7))
+        let yFrac = cast(u32, (mvY & 7))
 
         let firstX = xInt - 1
         let firstY = yInt - 1
@@ -866,12 +874,21 @@ impl Decoder
     #[Swag.NoInline]
     private mtd interpolateChromaGathered(frame: *Frame, component: u32, xInt, yInt: s32, width, height, xFrac, yFrac, list: u32)
     {
-        // Residual reconstruction starts after inter prediction. A chroma window is at most
-        // 35 by 35 samples, which fits in the decoder's residual scratch as 16-bit samples.
-        let gathered = cast([*] u16, &.residual[0])
-        let stride   = cast(u64, (width + 3))
-        .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, gathered, stride)
-        .interpolateChromaWindow(gathered, stride, width, height, xFrac, yFrac, list)
+        let stride = cast(u64, (width + 3))
+        if stride * (height + 3) <= #sizeof(.residual) / #sizeof(u16)
+        {
+            // Residual reconstruction starts after prediction, so its scratch can hold
+            // the small window without allocating or initializing a second buffer.
+            let gathered = cast([*] u16, &.residual[0])
+            .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, gathered, stride)
+            .interpolateChromaWindow(gathered, stride, width, height, xFrac, yFrac, list)
+            return
+        }
+
+        // A full-size 4:4:4 prediction needs 64x64 chroma samples plus filter taps.
+        var gathered: [67 * 67] u16
+        .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, &gathered[0], stride)
+        .interpolateChromaWindow(&gathered[0], stride, width, height, xFrac, yFrac, list)
     }
 
     #[Swag.NoInline]
@@ -1013,7 +1030,7 @@ impl Decoder
         }
 
         // Intra and inter prediction do not overlap on a decoder. The chroma window is at
-        // most 32 by 35 samples, so it fits in the existing intra prediction scratch.
+        // most 64 by 67 samples, including the three filter rows.
         let intermediate = cast([*] s16, &.predSamples[0])
         for row in height + 3
         {

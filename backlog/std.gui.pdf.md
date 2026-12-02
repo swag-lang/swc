@@ -202,6 +202,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   of each document about 2.4x MuPDF, and walking all 360 pages about 4.9x. A profile from that
   time put most of `decodePage` in the content parser, with images dominating (71% for 150
   draws) ahead of text (12% for 163 000 runs). The decoder has changed since.
+- A first text-only scan of `sample3.pdf` now takes 1.62 ms on page 1 and 2.16 ms on page 13,
+  down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
+  and the full page finishes loading the embedded font program. Measure full page loading
+  separately, since it still needs the outline data.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -315,8 +319,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   RGB fixture's mean channel difference against PDFium drops from 62.31 to 0.47 levels.
 - Composing the keyed RGB samples straight into RGBA reduces load on the large JPEG key
   fixture from 75.08 to 56.47 ms against the new key-aware reader, with identical Swag pixels.
-- Resource-named DCT paths, CMYK masks and RGB `DecodeParms` remain open. Direct CMYK refers
-  to device colours without an ICC transform.
+- A resource name that resolves to `DeviceGray` or `DeviceRGB` uses the same range and color-key
+  handling as its literal space. The progressive gray fixture takes 36.43 ms at 1200 px, down
+  from 40.79 ms. Cached samples are scoped to the resource dictionary that resolved the name.
+- RGB JPEGs with `ColorTransform 0` use the stored components as RGB when no Adobe APP14
+  marker supplies the conversion. The 4:4:4 and 4:2:0 fixtures fall from about 90 to below
+  0.4 levels of mean channel error against PDFium. The terminal DCT filter also reads its
+  own parameters when another filter wraps it.
+- CMYK masks and other DCT parameter values remain open. Direct CMYK refers to device colours
+  without an ICC transform.
 - Done when: each DCT image path honours `/Decode` with coverage for ranges, masks and
   colour spaces.
 - Related: std.gui.pdf.002
@@ -331,15 +342,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   the embedded stream form with a shared `/JBIG2Globals` segment.
 - Related: std.gui.pdf.002, std.gui.pdf.015
 
-### std.gui.pdf.015 — JPEG 2000 images are refused
+### std.gui.pdf.015 — JPEG 2000 support needs more color layouts
 
-- Intent: `JPXDecode` appears in print production and in some scanner output. It is the largest
-  single decoder on this list and the rarest of the three, which is why it sits last.
-- Next: implement the PDF JPEG 2000 codestream subset or report it as an explicit per-item
-  limitation.
-- Done when: the codestream form used by PDF decodes, or the codec is removed from the
-  recognized set and reported as a first-class limitation instead of being half-recognized.
-- Related: std.gui.pdf.002
+- PDF image XObjects use the native Pixel decoder for grayscale and RGB JPEG 2000. It
+  reads boxed and raw codestreams, straight embedded alpha, separate masks, and packets
+  split across interleaved tile parts.
+- Three formerly rejected public pages render at 1200 px. The PDFBox gray page takes
+  4.20 ms against PDFium at 3.97 ms, the PDFBox RGB page takes 9.61 against 16.00 ms,
+  and the PDF.js reset-probability page takes 2.98 against 1.98 ms. The decoded PDFBox
+  images differ by at most one sample level from OpenJPEG and PDFium.
+- Embedded alpha mode 2 restores straight colors using the declared matte or black. All
+  eight decoded samples in the PDF.js fixture match PDF.js, and the rendered pixel centers
+  differ by at most one level per channel.
+- CMYK and unequal component sampling remain open. A per-item limitation would let the
+  rest of a page with an unsupported image render.
+- Related: std.gui.pdf.002.
 
 ### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read
 
@@ -413,8 +430,46 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   unchanged raw JPEG bytes and PDFium raster. A fourth case retains explicit interpolation.
 - JPEGs with direct gray or RGB color keys retain their original compressed data and mask
   bounds. Three derived fixtures save in 0.18–0.46 ms, down from 175–572 ms. PDFium renders
-  the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct.
-- Next: retain fractional JPEG decode ranges and encode newly authored palette images.
+  the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct. A named
+  RGB space with a color key also retains its JPEG, taking 0.62 ms to save instead of 358 ms.
+- Newly authored opaque images with 2, 4, 16, or 256 colors use their exact palette when
+  it pays to store one. Save CPU time falls by 39 to 49 percent on the four fixtures, and the
+  encoded streams reconstruct the original RGB samples. The large photo keeps the same bytes
+  and takes 367 ms of save CPU time with either writer.
+- The writer transfers large newly compressed images and masks to the file flush. The large
+  authored photo takes 364 ms of save CPU time, down from 377 ms in an interleaved tmpfs series.
+  The seven measured PDFs have identical bytes.
+- Sampling compressed rows can choose the Up predictor for images with vertically repeated
+  samples. The large photo takes 322 ms of save CPU time, down from 377 ms, and its PDF shrinks
+  from 11.95 to 11.41 MB. The column fixture takes 8.02 instead of 82.88 ms. The twelve
+  compared files retain their PDFium rasters.
+- A simple DCT stream with explicit `ColorTransform` retains its JPEG and metadata. The
+  two keyed RGB fixtures save in 0.74 to 0.75 ms, down from 358 to 423 ms, with identical
+  PDFium rasters at scales 1 and 0.44. Distinct transform, decode and interpolation
+  settings keep separate image objects.
+- Packed BGR rows use the Pixel channel shuffle and fully written sample buffers start
+  uninitialized. The large photo takes 313 instead of 343 ms of encode CPU time. The
+  progressive RGB control takes 108 instead of 115 ms to save. Twelve PDFs keep the same bytes.
+- Simple JPEG images with grayscale JPEG soft masks retain both streams and their metadata.
+  `sample1.pdf` saves in 1.48 instead of 50.34 ms and shrinks from 917 to 557 kB.
+  A separate 4K case with a differently sized mask takes 0.68 instead of 171.38 ms.
+  Four isolated image pages retain the same PDFium pixels at scales 1 and 0.44.
+- Large image and mask sample streams can compress independent Deflate fragments on the
+  runtime workers and write them in order. With two workers the large photo saves in
+  193 instead of 309 ms of elapsed time and uses 343 instead of 309 ms of CPU time.
+  Its file adds 357 bytes and peak save RSS rises by about 9 MiB. The progressive
+  RGB image saves in 61 instead of 106 ms. The decoded samples and PDFium rasters match.
+- Device images and soft masks can also retain a direct Flate stream in either object. The
+  public soft-mask page saves in 0.66 instead of 58.18 ms. The resulting 2.31 MB preserves
+  the source streams, while recompression produces 1.50 MB. PDFium produces identical
+  rasters at scales 0.25, 0.44, 1, and 2. Derived JPEG/Flate pairs save in about 0.16 ms.
+- Supported JPEG and Flate soft masks also retain `/Matte`. The isolated FileSamples
+  photograph saves in 0.13 instead of 0.81 ms. Its twenty occurrences preserve the
+  original encoded samples and matte. Five isolated fixtures have identical PDFium
+  rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
+  7.13 ms and retains its 415 kB source representation, compared with 186 kB after
+  recompression.
+- Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
@@ -478,7 +533,29 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
   image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
   total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.
-- Next: vectorize remaining decode arrays, packed and 16-bit samples, color-key comparisons,
+- Reusing decoded RGB and grayscale mask buffers cuts load CPU from 18.47 to 17.26 ms
+  on the public image soft-mask fixture and 58.94 to 50.58 ms on a 4K Flate mask.
+  The seven measured rasters match the original output.
+- Composing mismatched JPEG and mask dimensions directly into RGBA reduces load CPU from
+  69.00 to 62.62 ms on the 4K case with a 1267 by 1473 mask. The 1200 px bitmap takes
+  66.78 ms across open, load and render, down from 82.10 ms, with identical pixels.
+- Packed 8-bit RGB color-key comparisons reduce load CPU from 21.67 to 18.96 ms on the
+  public masks page. The 4K JPEG with selectively inverted keyed channels goes from 63.86 to
+  55.35 ms overall. The six measured rasters match the original output.
+- Packed mask group coverage reads BGRA red, green and blue in their logical order. The
+  saturated luminosity fixture differs from PDFium by at most one channel level, down from
+  49. The expanded 130-page corpus retains its existing bitmap checksums.
+- Grayscale JPEGs with masks keep one-channel samples until the final packed RGBA write.
+  The 4K fractional-range fixture loads in 54.33 ms of CPU time, down from 85.87 ms.
+  Its 1200 px bitmap takes 79.58 instead of 107.20 ms overall with the same pixels.
+- A direct DCT filter can borrow the parser stream during page load. Loading 400 short JPEGs
+  takes 5.40 instead of 5.57 ms of CPU time and removes four reallocations per image. The
+  eight compared Swag rasters and three rewritten documents keep their previous bytes.
+- Restoring straight colors from a soft-mask `/Matte` reduces the extracted FileSamples
+  photograph from 0.642 to 0.008 levels of mean channel error against PDFium. A lookup
+  table preserves exact integer rounding and saves about 22 ms of CPU over scalar
+  division on a three-megapixel image. Four pages without a matte keep their checksums.
+- Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
   arrays, and indexed spaces, with separate conversion benchmarks.
@@ -639,6 +716,27 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   images to use the packed CPU sampler. At 1200 px, the stencil page changes from 113 to
   45 ms, inline images from 62 to 31 ms, and repeated images from 82 to 54 ms. PDFium takes
   24, 14 and 71 ms in the same series. Image differences are at most one level per channel.
+- Transferring the opaque CPU surface to the PDF bitmap result removes a full-frame copy.
+  The 130 measured rasters match at 1200 px. At 2400 px, `sample2.pdf` goes from 21.35 to
+  16.16 ms, and the rotated PDFBox page goes from 18.89 to 12.98 ms. PDFium takes 6.61
+  and 2.04 ms in the same comparison.
+- Matching the source image and the sampled soft mask addresses lets repeated translated forms
+  share the composed pixels. The 48-image public fixture takes 18.39 ms at 1200 px, down from
+  100.50 ms in the same series. Load time drops from 67.08 to 5.93 ms. PDFium takes 81.18 ms
+  overall. All 130 pages retain their bitmap checksums in the expanded comparison.
+- Initializing opaque frame storage with its PDF background removes a redundant clear.
+  The median page takes 0.15 ms less at 1200 px across the 130-page corpus. The rotated
+  PDFBox page takes 11.53 ms instead of 12.95 ms at 2400 px, with unchanged pixels.
+- Short stroke rows keep four intervals beside their count and reuse overflow storage.
+  The dense curves page has 5.14 million intervals at 2400 px, and only 4.6 percent of
+  nonempty subrows have more than four. The page takes 936 instead of 972 ms in the same
+  paired series, and 130 corpus rasters match their previous checksums at 1200 px.
+- Recording a complete square- or round-capped dash as one contour leaves fewer short
+  overlaps for the CPU scan converter. The dense curves page takes 417 instead of 470 ms
+  at 1200 px and 844 instead of 936 ms at 2400 px. PDFium takes 238 and 468 ms in the
+  same comparisons. At 1200 px, 129 of 130 rasters are identical, and the dense curves
+  page differs by one level on 37 pixels. At 2400 px, the curves page differs by one
+  level on 89 pixels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

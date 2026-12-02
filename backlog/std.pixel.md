@@ -143,9 +143,23 @@ ships; history lives in Git, not here.
   1 ms each. The material pass alone takes about 50-60 ms and 9-18 ms respectively; ordinary
   textured batches account for much of the remainder. These are diagnostic scene timings,
   not a portable performance threshold.
-- Next: measure these remaining batches separately from `Copy` blits, establish equivalence for
-  each blend and clip-mask operation, then select the cheapest correct program centrally. Include
-  the extra program switches in the cost rather than counting fragment instructions alone.
+- Evidence: the CPU aligned-rectangle path now uses exact packed BGRA8 alpha blending for
+  RGB-only masks and parallelizes large row spans. A matched Linux Release 1024 x 1024
+  translucent-rectangle comparison measured 59 ms median on the triangle route and 39 ms
+  median on the packed route across five runs. Integer-translation 1:1 texture blends now
+  reach the existing SIMD blit path; focused 4 x 4 and 1024 x 1024 comparisons preserve
+  every output pixel. In two matched Release runs, eight 1024 x 1024 translated texture
+  draws took 273-282 ms through triangles and 15 ms through the direct path; eight identity
+  draws took 11-12 ms. The Pixel functional and golden suites pass with these changes.
+- Evidence: scissored and target-clipped BGRA8 Copy blits now keep the direct row-copy path.
+  A matched Linux Release probe with five samples of eight 768 x 768 scissored copies into a
+  1024 x 1024 target measured a 1.7 ms median on the direct path and 289 ms on the triangle
+  fallback. The focused case compares the clipped draws against explicit source crops and
+  verifies pixels outside each clip remain untouched.
+- Next: profile the remaining triangle-routed textured and complex-shading batches against the
+  direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
+  combinations, then select the cheapest correct program centrally. Include extra program
+  switches in the cost rather than counting fragment instructions alone.
   Profile CPU sampling, color modulation, coverage and blending separately. Packing all four
   bilinear channels into U32 SIMD preserved the reference pixels but did not demonstrate a frame
   gain under shared-machine load; inspect its final instructions and use matched load before
@@ -500,6 +514,21 @@ ships; history lives in Git, not here.
 - Evidence: `rendercpu.swg` already clears packed spans, evaluates four edge samples, and writes
   full covered constant-color BGRA groups with channel masks. Its translucent alpha path keeps
   scalar float rounding, and gradient, MSDF and general texture shading retain per-pixel work.
+- Evidence: aligned `RGBA8`, `RGB8`, `BGR8` and `Gray8` copy rectangles also used to fall through
+  triangle rasterization even though their mapping is one texel per device pixel. They now reuse
+  the clipped direct-copy path: RGBA reorders four pixels at a time into the `BGRA8` target, while
+  24-bit and gray inputs expand with a short scalar row loop. Clipped channel and alpha checks
+  cover the conversions. A Linux Release run of eight 1024x768 `RGB8` copies measured 8.2 ms
+  through the direct path and 143.3 ms through triangle sampling across two direct and one fallback
+  sample. A staged-buffer SIMD conversion measured 10.9 ms on the same workload, so the scalar
+  expansion stays in place.
+- Evidence: nearest `Copy` rectangles that scale a texture still rasterized two triangles and
+  shaded every covered pixel. The direct rectangle path now maps clipped destination pixel centers
+  with the renderer's 1/256-quantized nearest rule and copies the selected texels into `BGRA8`.
+  The 3x2-to-7x5 clipped regression checks that mapping. Eight Linux Release copies from 640x480 to
+  1024x768 measured 10.2 ms direct versus 115.5 ms through triangle sampling. Hoisting the x/y
+  scale factors first reduced the direct route from 35.6 ms to 30.4 ms median; caching the x map
+  once per rectangle reduced it again to a 10.2 ms median across three runs.
 - Next: extend profitable horizontal spans to those remaining cases, specializing by program,
   blending and format rather than adding branches to one universal loop.
 - Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately

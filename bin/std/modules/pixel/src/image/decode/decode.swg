@@ -27,7 +27,8 @@ public struct DecodeOptions
         maxDecodedBytes: u64 = 536870912     // Maximum bytes in one decoded pixel buffer; zero removes the limit.
         maxInputBytes:   u64 = 536870912     // Maximum encoded bytes accepted by an image reader; zero removes the limit.
 
-        keepJpegGrayscale = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
+        keepJpegGrayscale  = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
+        keepJpegRgbSamples = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
     }
 }
 
@@ -316,6 +317,24 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Ico.Decoder), true)
     Image.registerDecoderEntry(#typeof(Webp.Decoder), true)
     Image.registerDecoderEntry(#typeof(Qoi.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Wbmp.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Xbm.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Sgi.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Xwd.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Fits.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Mng.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Xpm.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Pes.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Pict.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Pcd.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Wpg.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Jp2.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Xcf.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Sfw.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Pnm.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Pcx.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Ras.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Hdr.Decoder), true)
     Image.registerDecoderEntry(#typeof(Psd.Decoder), true)
     Image.registerDecoderEntry(#typeof(Dds.Decoder), true)
     Image.registerDecoderEntry(#typeof(Ktx2.Decoder), true)

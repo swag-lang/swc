@@ -970,6 +970,107 @@ private func shortDecimal(s: const [..] u8, numberFormat: NumberFormatInfo)->{ v
     return {value, true}
 }
 
+// Parses a complete ASCII decimal whose mantissa fits in one word.
+private func shortScientific(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f: f64, ok: bool }
+{
+    let unmatched: #returntype = {0, false}
+    if s.count > 32 or
+       numberFormat.decimalSeparator != '.' or
+       numberFormat.negativeSign != '-' or
+       numberFormat.positiveSign != '+'
+    {
+        return unmatched
+    }
+
+    let negative  = s[0] == '-'
+    var position  = negative or s[0] == '+' ? 1_u64 : 0_u64
+    var mantissa  = 0_u64
+    var digits    = 0_u64
+    var pointSeen = false
+    var exponent  = 0_s64
+    while position < s.count
+    {
+        let c = s[position]
+        if c == '.' and not pointSeen
+        {
+            pointSeen = true
+            position  += 1
+            continue
+        }
+
+        if not Latin1.isDigit(c)
+        {
+            break
+        }
+
+        if digits == 19
+        {
+            return unmatched
+        }
+
+        mantissa = mantissa * 10 + cast(u64, c - '0')
+        digits   += 1
+        position += 1
+        if pointSeen
+        {
+            exponent -= 1
+        }
+    }
+
+    if not digits
+    {
+        return unmatched
+    }
+
+    if position < s.count
+    {
+        if s[position] != 'e' and s[position] != 'E'
+        {
+            return unmatched
+        }
+
+        position += 1
+        let negativeExponent = position < s.count and s[position] == '-'
+        if position < s.count and (negativeExponent or s[position] == '+')
+        {
+            position += 1
+        }
+
+        if position == s.count
+        {
+            return unmatched
+        }
+
+        var magnitude = 0_s64
+        while position < s.count
+        {
+            let c = s[position]
+            if not Latin1.isDigit(c)
+            {
+                return unmatched
+            }
+
+            magnitude = magnitude * 10 + (c - '0')
+            if magnitude > 400
+            {
+                return unmatched
+            }
+
+            position += 1
+        }
+
+        exponent += negativeExponent ? -magnitude : magnitude
+    }
+
+    let exactValue = exact(negative, mantissa, exponent)
+    if exactValue.ok
+    {
+        return exactValue
+    }
+
+    return eiselLemire64(negative, mantissa, exponent)
+}
+
 // Parses a floating-point number using the supplied separators and signs.
 public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
 {
@@ -983,6 +1084,12 @@ public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f6
     if decimal.ok
     {
         return {value: decimal.value, eat: cast(u32, s.count), ovf: false}
+    }
+
+    let scientific = shortScientific(s, numberFormat)
+    if scientific.ok
+    {
+        return {value: scientific.f, eat: cast(u32, s.count), ovf: false}
     }
 
     // Special values, infinity, nan

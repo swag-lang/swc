@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -77,9 +77,8 @@ struct Sps
     valid:   bool
     profile: u8
 
-    // `chroma_format_idc`: 1 for 4:2:0, 3 for 4:4:4. It is the one number the rest of the
-    // decoder reads to know whether a chroma plane is half the picture or all of it, and in
-    // 4:4:4 whether a colour plane is coded like luma rather than with the chroma syntax.
+    // `chroma_format_idc`: 1 for 4:2:0, 2 for 4:2:2, and 3 for 4:4:4. It determines the
+    // plane dimensions and whether the chroma planes follow luma syntax.
     chromaFormat: u8
 
     pocType:              u8
@@ -302,9 +301,9 @@ impl Sps
             let bitDepthLuma    = bits.ue() + 8
             let bitDepthChroma  = bits.ue() + 8
             let transformBypass = bits.bit()
-            if chromaFormat != 1 and chromaFormat != 3
+            if chromaFormat < 1 or chromaFormat > 3
             {
-                fail UnsupportedFormatError{"video decoder only supports 4:2:0 and 4:4:4 H.264 streams"}
+                fail UnsupportedFormatError{"video decoder only supports 4:2:0, 4:2:2, and 4:4:4 H.264 streams"}
             }
 
             // Separate colour planes code each plane as its own monochrome picture with its own
@@ -400,14 +399,13 @@ impl Sps
         .direct8x8Inference = bits.bit() != 0
         if bits.bit()
         {
-            // Cropping is expressed in chroma samples, section 7.4.2.1.1, so a unit is two luma
-            // samples on both axes in 4:2:0 and one in 4:4:4, whose chroma planes are the size
-            // of luma. Keep luma pixels.
-            let unit        = 1_s32 << .chromaShift()
-            let cropLeft    = cast(u64, bits.ue()) * cast(u64, unit)
-            let cropRight   = cast(u64, bits.ue()) * cast(u64, unit)
-            let cropTop     = cast(u64, bits.ue()) * cast(u64, unit)
-            let cropBottom  = cast(u64, bits.ue()) * cast(u64, unit)
+            // Express the chroma sample units of section 7.4.2.1.1 in luma pixels.
+            let unitX       = 1_u64 << .chromaShift()
+            let unitY       = 1_u64 << .chromaShiftY()
+            let cropLeft    = cast(u64, bits.ue()) * unitX
+            let cropRight   = cast(u64, bits.ue()) * unitX
+            let cropTop     = cast(u64, bits.ue()) * unitY
+            let cropBottom  = cast(u64, bits.ue()) * unitY
             let codedWidth  = cast(u64, .mbWidth) * 16
             let codedHeight = cast(u64, .mbHeight) * 16
             if cropLeft + cropRight >= codedWidth or cropTop + cropBottom >= codedHeight
@@ -506,10 +504,21 @@ impl Sps
     #[Swag.Inline]
     mtd const is444()->bool => .chromaFormat == 3
 
-    // Returns how far a luma coordinate shifts right to address the chroma planes: one in
-    // 4:2:0, none in 4:4:4.
+    // Reports whether chroma has half luma's width and its full height.
+    #[Swag.Inline]
+    mtd const is422()->bool => .chromaFormat == 2
+
+    // Returns the shift from horizontal luma coordinates to chroma coordinates.
     #[Swag.Inline]
     mtd const chromaShift()->s32 => .chromaFormat == 3 ? 0 : 1
+
+    // Returns the shift from vertical luma coordinates to chroma coordinates.
+    #[Swag.Inline]
+    mtd const chromaShiftY()->s32 => .is422() or .is444() ? 0 : 1
+
+    // Returns the number of chroma transform block rows in a macroblock.
+    #[Swag.Inline]
+    mtd const chromaBlockRows()->s32 => 4 >> .chromaShiftY()
 
     // Returns the visible frame width, in pixels.
     mtd const width()->s32 => .mbWidth * 16 - .cropLeft - .cropRight

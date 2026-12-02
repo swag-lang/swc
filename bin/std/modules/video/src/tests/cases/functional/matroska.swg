@@ -205,7 +205,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var mp4      = expect Reader.open(videoFixturePath("ffmpeg-h264-baseline.mp4"))
     var indexed: Image
     expect matroska.decodeFrameInto(&indexed, 0)
-    Swag.require(matroska.streamFormat().extensions == ".mkv")
+    Swag.require(matroska.streamFormat().matches("clip.mkv"))
+    Swag.require(matroska.streamFormat().matches("clip.webm"))
     Swag.require(matroska.width() == 64 and matroska.height() == 48)
     Swag.require(matroska.frameCount() == 0 and matroska.frameRate() == expect FrameRate.create(25, 1))
     Swag.require(matroska.hasPlanarFrames())
@@ -434,18 +435,19 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(memory.subtitleTrackCount() == 0 and memory.decoder != null)
 }
 
-// The registry claims Matroska alone, and malformed or unrelated EBML input remains a format
-// error rather than being decoded from a coincidental extension.
+// Both container extensions select the EBML reader, which still checks the file format.
 #test
 {
     Swag.require(Reader.canOpen("clip.mkv"))
-    Swag.require(not Reader.canOpen("clip.webm"))
+    Swag.require(Reader.canOpen("clip.webm"))
 
     const Truncated: [5] u8 = [0x1A, 0x45, 0xDF, 0xA3, 0x80]
-    var truncatedOutcome: Swag.Error
-    discard catch Reader.openMemory("broken.mkv", Truncated) as truncatedOutcome
-    let truncated = truncatedOutcome.value()
-    Swag.require((truncated is InvalidFormatError))
+    for path in ["broken.mkv", "broken.webm"]
+    {
+        var outcome: Swag.Error
+        discard catch Reader.openMemory(path, Truncated) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
 }
 
 // An unsupported picture codec is rejected as soon as the track metadata names it. The damaged

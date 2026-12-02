@@ -3,8 +3,12 @@
 
 using Swag, Core.Errors
 
-// The byte the stream fixture holds at `index`, chosen so a read landing one byte off is caught.
-func sourcePattern(index: u64)->u8 => cast(u8, ((index * 7 + 3) & 0xFF))
+// A byte depends on its offset within the window and the window number.
+func sourcePattern(index: u64)->u8
+{
+    let window = index / ByteSource.WindowSize
+    return cast(u8, ((index * 7 + window * 31 + 3) & 0xFF))
+}
 
 func sourceMatches(bytes: const [..] u8, start: u64)->bool
 {
@@ -109,6 +113,52 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(source.isAtEnd())
 }
 
+// Typed values read identically from memory, a cached file window, and across its edge.
+#test
+{
+    func checkTypedValues(source: *ByteSource, split: u64)
+    {
+        discard expect source.peek(1)
+        Swag.require(expect source.readByte() == 0xD2)
+        Swag.require(expect source.readLittleEndian!{u16}() == 0x1234)
+        Swag.require(expect source.readNative!{u32}() == Math.littleEndianToNative(0x7893BCF5_u32))
+        Swag.require(expect source.readByte() == 0xAE)
+        Swag.require(source.position() == 8)
+
+        expect source.seek(split)
+        Swag.require(expect source.readLittleEndian!{u32}() == 0x87654321)
+        Swag.require(source.position() == split + 4)
+        Swag.require(expect source.readByte() == 0x29)
+        Swag.require(expect source.readLittleEndian!{u16}() == 0x6D4B)
+
+        let before = source.position()
+        Swag.require(before == split + 7 and source.remaining() == 2)
+        var outcome: Swag.Error
+        discard catch source.readNative!{u32}() as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+        Swag.require(source.position() == before)
+        Swag.require(expect source.readLittleEndian!{u16}() == 0xA18F)
+        Swag.require(source.isAtEnd())
+    }
+
+    const Split        = ByteSource.WindowSize - 2
+    const Head: [8] u8 = [0xD2, 0x34, 0x12, 0xF5, 0xBC, 0x93, 0x78, 0xAE]
+    const Edge: [9] u8 = [0x21, 0x43, 0x65, 0x87, 0x29, 0x4B, 0x6D, 0x8F, 0xA1]
+    var bytes: Array!{u8}
+    bytes.resize(Split)
+    bytes.fill(0xA5)
+    Memory.copy(bytes.storage(), Head.buffer, Head.count)
+    bytes.add(Edge)
+
+    let path = CoreTests.makeFilesystemTestPath("bytesource_typed_window.bin")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    var file   = expect ByteSource.openFile(path)
+    var memory = ByteSource.openMemory(bytes.toSlice())
+    checkTypedValues(&file, Split)
+    checkTypedValues(&memory, Split)
+}
+
 // Native reads must reject owned headers before initializing from raw bytes or advancing.
 #test
 {
@@ -199,6 +249,18 @@ func writeSourceFixture(name: string, count: u64)->String
     expect source.seek(12345)
     Swag.require(expect source.readByte() == sourcePattern(12345))
 
+    // Seek between the same local offset in three windows and read what each peek found.
+    for window in [2_u64, 0, 1]
+    {
+        let offset = window * ByteSource.WindowSize + 7
+        expect source.seek(offset)
+        let preview = expect source.peek(small.count)
+        Swag.require(sourceMatches(preview[until small.count], offset))
+        Swag.require(source.position() == offset)
+        expect source.readExact(small)
+        Swag.require(sourceMatches(small, offset) and source.position() == offset + small.count)
+    }
+
     // An at-most read at the tail returns the bytes that remain.
     expect source.seek(Count - 10)
     Swag.require(expect source.read(small) == 10)
@@ -265,6 +327,35 @@ func writeSourceFixture(name: string, count: u64)->String
     expect source.readExact(bytes)
     Swag.require(sourceMatches(bytes, Count - 3))
     Swag.require(source.isAtEnd())
+}
+
+// Shortening an open file makes an uncached peek fail without moving the read position.
+#test
+{
+    const InitialSize = 3 * ByteSource.WindowSize
+    const PeekOffset  = 2 * ByteSource.WindowSize + 7
+    const ShortSize   = PeekOffset + 5
+    const PeekSize    = 16_u64
+    let path = writeSourceFixture("bytesource_shortened.bin", InitialSize)
+    defer discard catch File.delete(path)
+
+    var source = expect ByteSource.openFile(path, share: .ReadWrite)
+    discard expect source.peek(1)
+    scope
+    {
+        var editor = expect File.open(path, .Open, .Write, .ReadWrite)
+        expect editor.resize(ShortSize)
+    }
+
+    expect source.seek(PeekOffset)
+    Swag.require(source.remaining() >= PeekSize)
+    var outcome: Swag.Error
+    catch checkPeek(&source, PeekSize) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    Swag.require(source.position() == PeekOffset)
+
+    expect source.seek(0)
+    Swag.require(expect source.readByte() == sourcePattern(0))
 }
 
 // CR and LF can land on opposite sides of a window, even at the exact byte limit.

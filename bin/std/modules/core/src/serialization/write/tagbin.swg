@@ -109,19 +109,21 @@ struct TagBin
 
     private
     {
-        rootType:     typeinfo?                    // Root type supplied by the high-level encoder.
-        compressor:   Core.Compress.Deflate        // Compressor used for compressed sections.
-        finalOutput:  *ConcatBuffer?               // Caller buffer receiving the header, then the body.
-        output:       *ConcatBuffer?               // Current sink: the body, or a compressed element scratch.
-        body:         ConcatBuffer                 // Accumulates every section before the final assembly.
-        shapeIds:     HashTable!{u64, u32}         // Maps each serialization plan address to its shape id.
-        shapePlans:   Array!{const *Plan}          // The plan of each registered shape, by shape id.
-        headerPatch:  ConcatBufferPosition         // Position of the shape directory offset in the header.
-        freeSections: ArrayPtr!{TagBinSection}     // Pool of reusable section structures.
-        sections:     ArrayPtr!{TagBinSection}     // Stack of currently active sections.
-        outStack:     Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
-        elemStack:    Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
-        freeTmpBuf:   Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
+        rootType:         typeinfo?                    // Root type supplied by the high-level encoder.
+        compressor:       Core.Compress.Deflate        // Compressor used for compressed sections.
+        finalOutput:      *ConcatBuffer?               // Caller buffer receiving the document.
+        output:           *ConcatBuffer?               // Current sink: the document body or a field scratch buffer.
+        body:             ConcatBuffer                 // Stages a compressed body or a document overwriting existing bytes.
+        bodyStart:        u64                          // Position of the body when writing directly to the caller.
+        streamCompressed: bool                         // Compression mode recorded in the document header.
+        shapeIds:         HashTable!{u64, u32}         // Maps each serialization plan address to its shape id.
+        shapePlans:       Array!{const *Plan}          // The plan of each registered shape, by shape id.
+        headerPatch:      ConcatBufferPosition         // Position of the shape directory offset in the header.
+        freeSections:     ArrayPtr!{TagBinSection}     // Pool of reusable section structures.
+        sections:         ArrayPtr!{TagBinSection}     // Stack of currently active sections.
+        outStack:         Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
+        elemStack:        Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
+        freeTmpBuf:       Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
     }
 }
 
@@ -201,6 +203,52 @@ private impl TagBin
         return id
     }
 
+    // Returns a wire offset in the current body or in a field's temporary payload.
+    mtd frameOffset(position: ConcatBufferPosition)->u64
+    {
+        let offset = ConcatBuffer.offsetOf(position)
+        return .output == .finalOutput ? offset - .bodyStart : offset
+    }
+
+    // Emits the same versioned records as the field-wise path, omitting native padding.
+    mtd writeNumericRecords(plan: const *Plan, data: const [*] u8, count: u64)
+    {
+        let output      = unwrap .output
+        let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
+        let rowSize     = #sizeof(TagBinStructPrefix) + plan.numericSize + offsetsSize
+        var prefix      = TagBinStructPrefix{
+            signature: .Version,
+            version: plan.version,
+            fat: .Fat,
+            shape: .shapeIdFor(plan),
+            fatSeek: .frameOffset(output.position()) + #sizeof(TagBinStructPrefix) + plan.numericSize}
+        let offsets = plan.numericOffsets.storage()
+        var source  = data
+        for count
+        {
+            let record = output.reserveInPlace(rowSize)
+            let packed = record + #sizeof(TagBinStructPrefix)
+            Memory.copy(record, &prefix, #sizeof(TagBinStructPrefix))
+            if plan.numericRuns.isEmpty()
+            {
+                Memory.copy(packed, source, plan.numericSize)
+            }
+            else
+            {
+                var destination = packed
+                for &run in plan.numericRuns
+                {
+                    Memory.copy(destination, source + run.offset, run.size)
+                    destination += run.size
+                }
+            }
+
+            Memory.copy(packed + plan.numericSize, offsets, offsetsSize)
+            prefix.fatSeek += rowSize
+            source         += plan.numericStride
+        }
+    }
+
     // Opens a section. A raw section starts with a patched byte length, so a reader can
     // verify that the raw layout it decoded is the one that was written.
     mtd beginSectionWithPlan(kind: SectionKind, plan: const *Plan?)
@@ -214,7 +262,7 @@ private impl TagBin
         {
             sec.startSeek = output.position()
             output.addNative(0_u64)     // Will store the raw byte length here
-            sec.payloadStart = ConcatBuffer.offsetOf(output.position())
+            sec.payloadStart = .frameOffset(output.position())
             return
         }
 
@@ -240,7 +288,7 @@ private impl TagBin
             output.addNative(0_u64)
         }     // Ad-hoc sections also store the fat count here
 
-        sec.payloadStart = ConcatBuffer.offsetOf(output.position())
+        sec.payloadStart = .frameOffset(output.position())
     }
 }
 
@@ -265,14 +313,16 @@ impl TagBin
     // Writes `value` as LEB128 to `output`.
     mtd writeVarintTo(output: *ConcatBuffer, value: u64)
     {
-        var v = value
-        while v >= 0x80
+        if value < 128
         {
-            output.addNative(cast(u8, ((v & 0x7F) | 0x80)))
-            v >>= 7
+            output.addNative(cast(u8, value))
+            return
         }
 
-        output.addNative(cast(u8, v))
+        var bytes: [10] u8
+        let width = leb128Length(value)
+        writeLeb128(cast([*] u8, &bytes[0]), value, width)
+        output.addBytes(bytes[until width], contiguous: false)
     }
 
     // Writes an unsigned value as LEB128, the framing encoding of a version 1 stream.
@@ -334,7 +384,8 @@ impl TagBin
     // Writes the stream header.
     mtd beginRoot()
     {
-        let header = unwrap .finalOutput
+        let header    = unwrap .finalOutput
+        let appending = ConcatBuffer.offsetOf(header.position()) == header.count()
         header.addNative(TagBinSignature.Root)
         header.addNative(TagBinVersion1)
 
@@ -344,7 +395,8 @@ impl TagBin
         header.addBytes(schema)
 
         var flags: TagBinHeaderFlags = .Zero
-        if .compressStream
+        .streamCompressed = .compressStream
+        if .streamCompressed
         {
             flags.add(.StreamCompressed)
         }
@@ -353,6 +405,13 @@ impl TagBin
 
         .headerPatch = header.position()
         header.addNative(0_u64)     // Will store the shape directory offset here
+
+        // Appending preserves borrowed patch positions in the caller's bucket chain.
+        if appending and not .streamCompressed
+        {
+            .bodyStart = ConcatBuffer.offsetOf(header.position())
+            .output    = header
+        }
     }
 
     // Writes the shape directory, patches the header, and appends the body to the caller buffer.
@@ -361,12 +420,14 @@ impl TagBin
     mtd endRoot()
     {
         Swag.assert(.sections.isEmpty())
-        Swag.assert(.output == &.body)
+        let header = unwrap .finalOutput
+        let output = unwrap .output
+        Swag.assert(output == header or output == &.body)
 
         // Shape directory: the field list of every struct type used by the stream,
         // written once.
-        let shapeDirOffset = ConcatBuffer.offsetOf(.body.position())
-        .body.addNative(TagBinSignature.ShapeDir)
+        let shapeDirOffset = .frameOffset(output.position())
+        output.addNative(TagBinSignature.ShapeDir)
         .writeVarint(.shapePlans.count)
         for plan in .shapePlans
         {
@@ -374,29 +435,33 @@ impl TagBin
             for &pf in plan.fields
             {
                 .writeVarint(pf.key.count)
-                .body.addBytes(pf.key)
-                .body.addNative(pf.wireCrc)
+                output.addBytes(pf.key)
+                output.addNative(pf.wireCrc)
                 var flags: TagBinShapeFlags = .Zero
                 if pf.compressed
                 {
                     flags.add(.Compressed)
                 }
 
-                .body.addNative(flags)
+                output.addNative(flags)
             }
         }
 
-        let header = unwrap .finalOutput
         let endPos = header.position()
         header.setPosition(.headerPatch)
         header.addNative(shapeDirOffset)
         header.setPosition(endPos)
 
+        if output == header
+        {
+            return
+        }
+
         // The body always holds at least the shape directory, so the slice exists.
         .body.makeLinear()
         let bodyBytes = unwrap .body.toSlice()
 
-        if .compressStream
+        if .streamCompressed
         {
             .compressor.init(.compressionLevel, .compressionStrategy, .compressionFlags)
 
@@ -443,7 +508,7 @@ impl TagBin
         {
             // Patch the raw byte length.
             let curSeek = output.position()
-            let rawLen  = ConcatBuffer.offsetOf(curSeek) - sec.payloadStart
+            let rawLen  = .frameOffset(curSeek) - sec.payloadStart
             output.setPosition(sec.startSeek)
             output.addNative(rawLen)
             output.setPosition(curSeek)
@@ -451,11 +516,9 @@ impl TagBin
         else if sec.kind == .Unordered and sec.plan
         {
             // Shaped section: the fat is the per-field offsets, in shape order.
-            let fatSeek = ConcatBuffer.offsetOf(output.position())
-            for off in sec.offsets
-            {
-                output.addNative(off)
-            }
+            let fatSeek = .frameOffset(output.position())
+            let offsets = Swag.makeSlice(cast(const [*] u8, sec.offsets.storage()), sec.offsets.count * #sizeof(u32))
+            output.addBytes(offsets, contiguous: false)
 
             let curSeek = output.position()
             output.setPosition(sec.startSeek)
@@ -465,13 +528,13 @@ impl TagBin
         else if sec.kind == .Unordered
         {
             // Ad-hoc section: the fat carries its own crc/offset pairs and its count.
-            let fatSeek = ConcatBuffer.offsetOf(output.position())
+            let fatSeek = .frameOffset(output.position())
             output.addNative(TagBinSignature.Fat)
             for k, v in sec.mapSeek
             {
                 .writeVarint(k.count)
                 output.addBytes(k)
-                output.addNative(ConcatBuffer.offsetOf(v))     // Offset inside the body
+                output.addNative(.frameOffset(v))     // Offset inside the body
             }
 
             let curSeek = output.position()
@@ -484,8 +547,8 @@ impl TagBin
         .releaseSection()
     }
 
-    // Opens the struct `structType`, writing its version, and returns false so the encoder writes its fields.
-    mtd beginStruct(structType: typeinfo?, _: const [*] u8?)->bool fail
+    // Opens the struct `structType` and returns whether it wrote all of its fields.
+    mtd beginStruct(structType: typeinfo?, data: const [*] u8?)->bool fail
     {
         let output = unwrap .output
         if not structType
@@ -497,6 +560,13 @@ impl TagBin
         }
 
         let plan = try planFor(assume cast(const *Swag.TypeInfoStruct, structType))
+        if data and plan.numericSize
+        {
+            .writeNumericRecords(plan, data, 1)
+            .beginSectionWithPlan(.Ordered, null)
+            return true
+        }
+
         if plan.podFinal
         {
             output.addNative(TagBinSignature.Raw)
@@ -547,7 +617,7 @@ impl TagBin
             Swag.assert(pf.key == wireFieldKey(val))
             sec.fieldIndex += 1
 
-            let off = ConcatBuffer.offsetOf(output.position()) - sec.payloadStart
+            let off = .frameOffset(output.position()) - sec.payloadStart
             if off > cast(u64, Swag.U32.Max)
             {
                 fail SerializationError{"section payload exceeds the 4 GiB shaped section limit", field: val}
@@ -665,63 +735,58 @@ impl TagBin
     // Does nothing: TagBin values need no closing mark.
     mtd endValue() {}
 
-    // Opens a sequence of `countElem` values and returns whether it wrote them in bulk as raw bytes.
+    // Opens a sequence of `countElem` values and returns whether it wrote all of them.
     mtd beginSequence(typeElem: typeinfo?, data: const *void?, countElem: u64)->bool
     {
         let output = unwrap .output
         output.addNative(TagBinSignature.Sequence)
         .writeVarint(countElem)
 
-        // Dynamic array of raw serializable types
-        // Just write them in one batch
-        if Reflection.isDynamicArray(typeElem)
+        let dynamicArray  = Reflection.isDynamicArray(typeElem)
+        let valueType     = dynamicArray ? Reflection.dynamicArrayElementType(typeElem) : typeElem
+        let {raw, sizeof} = isPodFinal(valueType)
+        output.addNative(raw ? TagBinSignature.Raw : TagBinSignature.UnRaw)
+        if raw
         {
-            let valueType     = Reflection.dynamicArrayElementType(typeElem)
-            let {raw, sizeof} = isPodFinal(valueType)
+            // The byte length lets a reader verify the raw element layout or skip it.
+            let byteCount = countElem * sizeof
+            .writeVarint(byteCount)
+            if data
+            {
+                let bytes = dynamicArray ? cast(const *Array!{u8}, data).storage() : cast(const [*] u8, data)
+                output.addBytes(Swag.makeSlice(bytes, byteCount))
+            }
 
-            if raw
-            {
-                // The byte length lets a reader verify the raw element layout and skip
-                // the payload even when the element type changed.
-                output.addNative(TagBinSignature.Raw)
-                .writeVarint(countElem * sizeof)
-                if not data
-                {
-                    return true
-                }
-
-                let bufArr = cast(const *Array!{u8}, data)
-                output.addBytes(Swag.makeSlice(bufArr.buffer, countElem * sizeof))
-                return true
-            }
-            else
-            {
-                output.addNative(TagBinSignature.UnRaw)
-            }
-        }
-        // Static array of raw serializable types
-        else
-        {
-            let {raw, sizeof} = isPodFinal(typeElem)
-            if raw
-            {
-                output.addNative(TagBinSignature.Raw)
-                .writeVarint(countElem * sizeof)
-                if not data
-                {
-                    return true
-                }
-
-                output.addBytes(Swag.makeSlice(cast(const [*] u8, data), countElem * sizeof))
-                return true
-            }
-            else
-            {
-                output.addNative(TagBinSignature.UnRaw)
-            }
+            return true
         }
 
-        return false
+        if not data or not countElem or not valueType
+        {
+            return false
+        }
+
+        let resolved = Reflection.resolveAliases(valueType)
+        if not Reflection.isStruct(resolved) or
+           resolved == String or
+           Reflection.isDynamicArray(resolved)
+        {
+            return false
+        }
+
+        let plan = catch planFor(assume cast(const *Swag.TypeInfoStruct, resolved))
+        {
+            // The field-wise writer reports any invalid plan before writing an element.
+            return false
+        }
+
+        if not plan.numericSize
+        {
+            return false
+        }
+
+        let records = dynamicArray ? cast(const *Array!{u8}, data).storage() : cast(const [*] u8, data)
+        .writeNumericRecords(plan, records, countElem)
+        return true
     }
 
     // Does nothing: a TagBin sequence needs no closing mark.

@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-4 Part 2 and RealVideo 4 picture tracks, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and visible VP8 version 0 through 3 picture tracks, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible picture blocks, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -23,6 +23,7 @@ private const VorbisCodecId       = "A_VORBIS"
 private const OpusCodecId         = "A_OPUS"
 private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
 private const RealVideoCodecId    = "V_REAL/RV40"
+private const Vp8CodecId          = "V_VP8"
 private const VfwCodecId          = "V_MS/VFW/FOURCC"
 private const Utf8SubtitleCodecId = "S_TEXT/UTF8"
 private const AssSubtitleCodecId  = "S_TEXT/ASS"
@@ -290,7 +291,7 @@ private impl Track
             return not .codecPrivate.isEmpty()
         }
 
-        return .isVfwMpeg4()
+        return .codecId == Vp8CodecId or .isVfwMpeg4()
     }
 
     mtd const isHevcVideo()->bool => .codecId == HevcCodecId
@@ -336,6 +337,11 @@ private impl Track
     // Which coded picture format this track names.
     mtd const pictureKind()->u32
     {
+        if .codecId == Vp8CodecId
+        {
+            return PictureVp8
+        }
+
         if .codecId == RealVideoCodecId
         {
             return PictureRealVideo
@@ -2192,9 +2198,22 @@ private impl Layout
                     timestamp = try track.realVideoClock.presentationTime(cursor.bytes[frameOffset until frameOffset + size], track.headerStrip.toSlice(), timestamp)
                 }
 
-                // The SimpleBlock/BlockGroup random-access flag describes the first
-                // lace; later payloads still need their own codec dependencies.
-                track.videoSamples.add(SampleEntry{frameOffset, size, timestamp, isSync and index == 0})
+                // The container random-access flag describes the first lace. VP8 has
+                // its own frame-type bit, including in independently coded laces.
+                var frameSync = isSync and index == 0
+                if track.codecId == Vp8CodecId
+                {
+                    if track.headerStrip.count
+                    {
+                        frameSync = (track.headerStrip[0] & 1) == 0
+                    }
+                    else
+                    {
+                        frameSync = size != 0 and (cursor.bytes[frameOffset] & 1) == 0
+                    }
+                }
+
+                track.videoSamples.add(SampleEntry{frameOffset, size, timestamp, frameSync})
                 if track.videoSamples.count == 1 and track.needsInlineSetup()
                 {
                     let end = Math.min(frameOffset + size, cursor.bytes.count)
@@ -2586,6 +2605,21 @@ struct Decoder
 
 private impl Decoder
 {
+    mtd configureVp8Metadata(track: const *Track) fail
+    {
+        if track.width <= 0 or track.height <= 0 or track.width > 0x3FFF or track.height > 0x3FFF
+        {
+            fail InvalidFormatError{"Matroska VP8 track has invalid coded dimensions"}
+        }
+
+        let display = track.displaySize(track.width, track.height)
+        .info.codecName     = "VP8"
+        .info.width         = track.width
+        .info.height        = track.height
+        .info.displayWidth  = display.width
+        .info.displayHeight = display.height
+    }
+
     mtd configureMetadata(layout: *Layout) fail
     {
         var video        = &layout.tracks[layout.selectedVideo]
@@ -2599,7 +2633,11 @@ private impl Decoder
             video = &layout.tracks[layout.selectedVideo]
         }
 
-        if video.pictureKind() == PictureRealVideo
+        if video.pictureKind() == PictureVp8
+        {
+            try .configureVp8Metadata(video)
+        }
+        else if video.pictureKind() == PictureRealVideo
         {
             .info.codecName = "RealVideo 4"
             let size = try RealVideo.configurationSize(video.videoConfiguration())
@@ -2677,8 +2715,13 @@ private impl Decoder
             fail OverflowError{"Matroska video sample table is too large"}
         }
 
+        if video.pictureKind() == PictureVp8
+        {
+            try .configureVp8Metadata(video)
+        }
+
         .info.frameCount = video.videoSamples.count
-        try .video.open(video.pictureKind(), video.videoConfiguration(), video.videoSamples.toSlice(), video.headerStrip.toSlice())
+        try .video.open(video.pictureKind(), video.videoConfiguration(), video.videoSamples.toSlice(), video.headerStrip.toSlice(), video.width, video.height)
         .streamOpen         = true
         .streamSampleCount  = .info.frameCount
         .presentationOrigin = .video.presentationTimeAtRank(0)
@@ -2706,7 +2749,7 @@ private impl Decoder
         let added = samples[.streamSampleCount until samples.count]
         if not .streamOpen
         {
-            try .video.open(track.pictureKind(), track.videoConfiguration(), added, track.headerStrip.toSlice())
+            try .video.open(track.pictureKind(), track.videoConfiguration(), added, track.headerStrip.toSlice(), track.width, track.height)
             .streamOpen         = true
             .presentationOrigin = .video.presentationTimeAtRank(0)
         }
@@ -2723,7 +2766,7 @@ private impl Decoder
         let samples = track.videoSamples.toSlice()
         if not .streamOpen
         {
-            try .video.open(track.pictureKind(), track.videoConfiguration(), samples, track.headerStrip.toSlice())
+            try .video.open(track.pictureKind(), track.videoConfiguration(), samples, track.headerStrip.toSlice(), track.width, track.height)
             .streamOpen = true
         }
         else
@@ -3104,7 +3147,7 @@ private impl Decoder
 
 impl IDecoder for Decoder
 {
-    mtd impl format()->StreamFormat => {"Matroska multimedia container", ".mkv"}
+    mtd impl format()->StreamFormat => {"Matroska multimedia container", ".mkv;.webm"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {

@@ -28,6 +28,7 @@ private struct TagBinElement
     parentSection: *TagBinSection?
     resume:        u64
     tmpBuf:        *Buffer?
+    rebased:       bool
     exact:         bool
 }
 
@@ -287,8 +288,13 @@ struct TagBinShape
 
     internal
     {
-        checkedPlan: const *Plan?
-        matchesPlan: bool
+        fieldSlots:          HashTable!{string, u32}
+        planSlots:           Array!{u32}
+        mappedPlan:          const *Plan?
+        slotsBuilt:          bool
+        checkedPlan:         const *Plan?
+        matchesPlan:         bool
+        hasCompressedFields: bool
     }
 }
 
@@ -297,7 +303,7 @@ struct TagBinSection
 {
     public
     {
-        mapSeek:       HashTable!{String, TagBinFieldRef}     // Field index of the section, keyed by readable identity.
+        mapSeek:       HashTable!{String, TagBinFieldRef}     // Field index for an ad-hoc section, keyed by readable identity.
         afterFatSeek:  u64                     // Stream position right after the section and its fat.
         fatSeek:       u64                     // Stream position of the fat table.
         fatCount:      u64                     // Number of fat entries.
@@ -307,13 +313,16 @@ struct TagBinSection
         version:       u32                     // Struct version stored in the stream for this section.
         kind:          SectionKind             // How the values of the section are framed.
         positional:    bool                    // Shape matches the plan, so fields are read in order.
-        mapLoaded:     bool                    // Whether 'mapSeek' is populated.
+        mapLoaded:     bool                    // Whether the section's keyed lookup is ready.
         shape:         const *TagBinShape?     // Shape describing the stream fields.
         plan:          const *Plan?            // The reader plan of the struct, when known.
     }
 
     internal
     {
+        shapedFields:    Array!{TagBinFieldRef}
+        shapeId:         u32
+        elementDepth:    u64
         recoveryFailed:  bool
         previousPayload: *TagBinSection?
     }
@@ -335,6 +344,7 @@ private impl TagBin
         {
             let recycled = unwrap .freeSections.popBack()
             recycled.mapSeek.clear()
+            recycled.shapedFields.clear()
             .sections.add(recycled)
             ptr = recycled
         }
@@ -352,6 +362,7 @@ private impl TagBin
         sec.recoveryFailed  = false
         sec.shape           = null
         sec.plan            = null
+        sec.elementDepth    = .elemStack.count
         sec.previousPayload = .payloadSection
         .payloadSection     = sec
         return sec
@@ -635,10 +646,21 @@ private impl TagBin
     mtd setFieldEnds(sec: *TagBinSection) fail
     {
         defer .fieldRefs.clear()
-        for &key, reference in sec.mapSeek
+        .fieldRefs.reserve(sec.fatCount)
+        if sec.shape
         {
-            discard key
-            .fieldRefs.add(reference)
+            for &reference in sec.shapedFields
+            {
+                .fieldRefs.add(reference)
+            }
+        }
+        else
+        {
+            for &key, reference in sec.mapSeek
+            {
+                discard key
+                .fieldRefs.add(reference)
+            }
         }
 
         .fieldRefs.sort(func||(left, right) => left.seek <=> right.seek)
@@ -781,6 +803,7 @@ private impl TagBin
         sec.kind         = kind
         sec.plan         = plan
         sec.shape        = shape
+        sec.shapeId      = shapeId
         sec.fatSeek      = fatSeek
         sec.fatCount     = shape.fields.count
         sec.payloadStart = payloadStart
@@ -790,14 +813,7 @@ private impl TagBin
         // building a lookup table. Ignored and custom fields force keyed lookup.
         if plan and not plan.hasCustom and .ignoreElements.isEmpty()
         {
-            // Repeated instances of the same shape share the compatibility check.
-            if shape.checkedPlan != plan
-            {
-                shape.matchesPlan = .shapeMatchesPlan(shape, plan)
-                shape.checkedPlan = plan
-            }
-
-            if shape.matchesPlan
+            if .matchesPlan(shape, plan)
             {
                 sec.positional = true
                 return
@@ -807,38 +823,224 @@ private impl TagBin
         try .loadShapedFat(sec)
     }
 
-    // Pairs the shape entries of a section with the per-field offsets of the current
-    // instance, building the field index.
-    mtd loadShapedFat(sec: *TagBinSection) fail
+    // Repeated instances of a shape share its compatibility check.
+    mtd matchesPlan(shape: *TagBinShape, plan: const *Plan)->bool
     {
-        let shape     = unwrap sec.shape
-        let savedSeek = .stream.position()
-        .stream.setPosition(sec.fatSeek)
-        defer .stream.setPosition(savedSeek)
-        let payloadSize = sec.fatSeek - sec.payloadStart
-        for i in shape.fields.count
+        if shape.checkedPlan != plan
         {
-            if #sizeof(u32) > .remainingPayload()
+            shape.matchesPlan = .shapeMatchesPlan(shape, plan)
+            shape.checkedPlan = plan
+        }
+
+        return shape.matchesPlan
+    }
+
+    #[Swag.Inline]
+    func copyNumericBody(plan: const *Plan, destination: [*] u8, source: const [*] u8)
+    {
+        if plan.numericRuns.isEmpty()
+        {
+            Memory.copyOverlapping(destination, source, plan.numericSize)
+            return
+        }
+
+        var packed = source
+        for &run in plan.numericRuns
+        {
+            Memory.copyOverlapping(destination + run.offset, packed, run.size)
+            packed += run.size
+        }
+    }
+
+    // Checks every record before allocating or touching storage so compatibility can retry the same input.
+    mtd readNumericRecords(valueType: typeinfo?, data: *u8?, count: u64, dynamicArray: bool)->bool
+    {
+        if not valueType or not data or not count or not .ignoreElements.isEmpty()
+        {
+            return false
+        }
+
+        let type = Reflection.resolveAliases(valueType)
+        if not Reflection.isStruct(type) or type == String or Reflection.isDynamicArray(type)
+        {
+            return false
+        }
+
+        let plan = catch planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        {
+            return false
+        }
+
+        if not plan.numericSize
+        {
+            return false
+        }
+
+        const PrefixSize = #sizeof(TagBinStructPrefix)
+        let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
+        let rowSize     = PrefixSize + plan.numericSize + offsetsSize
+        if count > .remainingPayload() / rowSize or count > Swag.U64.Max / plan.numericStride
+        {
+            return false
+        }
+
+        let start = .stream.position()
+        let input = .stream.data() + start
+        var prefix: TagBinStructPrefix
+        Memory.copy(&prefix, input, PrefixSize)
+        if prefix.signature != .Version or
+           prefix.version != plan.version or
+           prefix.fat != .Fat or
+           prefix.shape >= .shapes.count
+        {
+            return false
+        }
+
+        let shape = .shapes.storage() + prefix.shape
+        if shape.hasCompressedFields or not .matchesPlan(shape, plan)
+        {
+            return false
+        }
+
+        prefix.fatSeek = start + PrefixSize + plan.numericSize
+        let offsets = plan.numericOffsets.storage()
+        var record  = input
+        for count
+        {
+            if Memory.compare(record, &prefix, PrefixSize) != 0 or
+               Memory.compare(record + PrefixSize + plan.numericSize, offsets, offsetsSize) != 0
             {
-                fail SerializationError{"fat table runs past the end of its section"}
+                return false
             }
 
-            let off = cast(u64, (try .stream.readNative!{u32}()))
-            if off >= payloadSize
-            {
-                fail SerializationError{"field offset runs past the payload area"}
-            }
+            prefix.fatSeek += rowSize
+            record         += rowSize
+        }
 
-            let sf = shape.fields[i]
-            if sec.mapSeek.contains(sf.key)
+        var destination = cast([*] u8, data)
+        if dynamicArray
+        {
+            Reflection.reserveDynamicArray(data, valueType, count)
+            destination = cast(*Array!{u8}, data).storage()
+        }
+
+        var source = input + PrefixSize
+        for count
+        {
+            copyNumericBody(plan, destination, source)
+            destination += plan.numericStride
+            source      += rowSize
+        }
+
+        if dynamicArray
+        {
+            cast(*Array!{u8}, data).count = count
+        }
+
+        .stream.setPosition(start + count * rowSize)
+        return true
+    }
+
+    // A repeated shape needs only one lookup table. The keys borrow its owned field names.
+    mtd buildFieldSlots(shape: *TagBinShape) fail
+    {
+        if shape.slotsBuilt
+        {
+            return
+        }
+
+        shape.fieldSlots.clear()
+        let count = shape.fields.count
+        if count > Swag.U32.Max
+        {
+            fail SerializationError{"shape has too many fields"}
+        }
+
+        if count
+        {
+            shape.fieldSlots.reserve(count * 2)
+        }
+
+        for &field, index in shape.fields
+        {
+            let key = field.key.toString()
+            if shape.fieldSlots.contains(key)
             {
                 fail SerializationError{"serialized field key is duplicated"}
             }
 
-            sec.mapSeek.add(sf.key, {seek: sec.payloadStart + off, shapeIndex: cast(u32, i), consumed: i < sec.posIndex})
+            shape.fieldSlots.add(key, cast(u32, index))
         }
 
-        try .setFieldEnds(sec)
+        shape.slotsBuilt = true
+    }
+
+    // A skipped value may have no bytes. Native values and compression framing cannot.
+    mtd checkEmptyField(field: const *TagBinShapeField) fail
+    {
+        let type = Reflection.typeFromCrc(field.crcType)
+        if field.flags.has(.Compressed) or
+           Reflection.isSimpleNative(type) or
+           Reflection.isType(type) or
+           field.crcType == wireTypeCrc(String)
+        {
+            fail SerializationError{"field index leaves a known value without a payload"}
+        }
+    }
+
+    // Stores instance offsets by shape slot. Writer-ordered offsets already delimit each field.
+    mtd loadShapedFat(sec: *TagBinSection) fail
+    {
+        let shape = .shapes.storage() + sec.shapeId
+        try .buildFieldSlots(shape)
+        if sec.afterFatSeek > .stream.length()
+        {
+            fail SerializationError{"fat table runs past the end of its section"}
+        }
+
+        let payloadSize = sec.fatSeek - sec.payloadStart
+        sec.shapedFields.resize(sec.fatCount)
+        let ranges  = sec.shapedFields.toSlice()
+        var ordered = true
+        for &range, index in ranges
+        {
+            let offset = .shapedOffset(sec, index)
+            if offset > payloadSize
+            {
+                fail SerializationError{"field offset runs past the payload area"}
+            }
+
+            let seek = sec.payloadStart + offset
+            range[] = {seek: seek, shapeIndex: cast(u32, index), consumed: index < sec.posIndex}
+            if index
+            {
+                let previous = &ranges[index - 1]
+                if seek == previous.seek
+                {
+                    try .checkEmptyField(shape.fields.storage() + index - 1)
+                }
+
+                ordered      = ordered and seek >= previous.seek
+                previous.end = seek
+            }
+        }
+
+        if not ordered
+        {
+            // Older streams can store distinct payloads in a different physical order.
+            try .setFieldEnds(sec)
+        }
+        else if ranges.count
+        {
+            let last = ranges.count - 1
+            if ranges[last].seek == sec.fatSeek
+            {
+                try .checkEmptyField(shape.fields.storage() + last)
+            }
+
+            ranges[last].end = sec.fatSeek
+        }
+
         sec.consumedCount = sec.posIndex
         sec.mapLoaded     = true
     }
@@ -882,7 +1084,52 @@ private impl TagBin
         .stream.readBuffer = Swag.makeSlice(.stream.data(), end)
     }
 
-    // Installs the decompressed payload when the element's flags request it.
+    // Restores the preceding stream and reports whether an exact range was left unread.
+    mtd closeElementView()->bool
+    {
+        .convertNextNative = null
+        .convertValToArray = false
+        .convertArrayToVal = false
+
+        Swag.assert(not .elemStack.isEmpty())
+        let ctx        = .elemStack.popBack()
+        let incomplete = ctx.exact and .stream.position() != .stream.length()
+        if ctx.parentInput
+        {
+            .stream.readBuffer = ctx.parentInput
+            .stream.seek       = ctx.resume
+        }
+
+        if ctx.rebased
+        {
+            .payloadSection = ctx.parentSection
+        }
+
+        if ctx.tmpBuf
+        {
+            .releaseTmpBuf(ctx.tmpBuf)
+        }
+
+        return incomplete
+    }
+
+    // Gives a compression-framed field its own offset origin and remembers its enclosing view.
+    mtd useElementPayload(bytes: const [..] u8, storedSize: u64)
+    {
+        let element = .elemStack.backPtr()
+        if not element.parentInput
+        {
+            element.parentInput = .stream.readBuffer
+            element.resume      = .stream.position() + storedSize
+        }
+
+        element.parentSection = .payloadSection
+        element.rebased       = true
+        .stream               = ByteStream.openRead(bytes)
+        .payloadSection       = null
+    }
+
+    // Opens the compression-framed payload when the element's flags request it.
     mtd enterElementPayload(compressed: bool, val: TypeValue) fail
     {
         if not compressed
@@ -917,8 +1164,10 @@ private impl TagBin
             fail SerializationError{"corrupted compressed payload", field: val}
         }
 
+        let input = Swag.makeSlice(.stream.remainingBytes().buffer, compressedSize)
         if uncompressedSize == compressedSize
         {
+            .useElementPayload(input, compressedSize)
             return
         }
 
@@ -927,11 +1176,6 @@ private impl TagBin
         // The announced size passed the format ratio check above. Reserve it once,
         // and give the same size to the inflater as a hard output limit.
         decompressedBuffer.reserve(uncompressedSize)
-
-        // Feed the decompressor exactly the announced run, so a malformed payload can
-        // never consume the bytes of the elements that follow.
-        let rem   = .stream.remainingBytes()
-        let input = Swag.makeSlice(rem.buffer, compressedSize)
 
         var decompressor: Core.Compress.Inflate
         var errOutcome:   Swag.Error
@@ -943,17 +1187,8 @@ private impl TagBin
             fail SerializationError{"corrupted compressed payload", field: val}
         }
 
-        if not element.parentInput
-        {
-            element.parentInput = .stream.readBuffer
-            element.resume      = .stream.position() + compressedSize
-        }
-
-        element.tmpBuf        = decompressedBuffer
-        element.parentSection = .payloadSection
-        .stream.readBuffer    = decompressedBuffer.toSlice()
-        .stream.seek          = 0
-        .payloadSection       = null
+        element.tmpBuf = decompressedBuffer
+        .useElementPayload(decompressedBuffer.toSlice(), compressedSize)
     }
 
     // Matches the element type or arms a compatible conversion. Returns true for an exact match.
@@ -1024,25 +1259,66 @@ private impl TagBin
         return false
     }
 
-    // Looks a field up by its canonical key. Marks the entry consumed and returns its
-    // range, or null for a missing field.
-    mtd findFieldRef(sec: *TagBinSection, val: TypeValue)->*TagBinFieldRef?
+    // Remaps one reader plan to the writer's slots when the same shape is read repeatedly.
+    mtd plannedSlot(sec: const *TagBinSection, plan: const *Plan, index: u64)->u32
     {
-        let reqKey = wireFieldKey(val)
-        var ent    = sec.mapSeek.tryFind(reqKey)
-
-        if not ent
+        let shape = .shapes.storage() + sec.shapeId
+        if shape.mappedPlan != plan
         {
-            return null
+            shape.planSlots.resize(plan.fields.count)
+            for &field, fieldIndex in plan.fields
+            {
+                let found = shape.fieldSlots.tryFind(field.key.toString())
+                shape.planSlots[fieldIndex] = found ? found.value : NoShapeIndex
+            }
+
+            shape.mappedPlan = plan
         }
 
-        if not ent.value.consumed
+        return shape.planSlots[index]
+    }
+
+    // Looks up a field by its plan ordinal or its canonical key and marks it consumed.
+    mtd findFieldRef(sec: *TagBinSection, val: TypeValue, plan: const *Plan? = null, index = 0_u64)->*TagBinFieldRef?
+    {
+        var field: *TagBinFieldRef?
+        if sec.shape
         {
-            ent.value.consumed = true
-            sec.consumedCount  += 1
+            var slot = NoShapeIndex
+            if plan
+            {
+                slot = .plannedSlot(sec, plan, index)
+            }
+            else
+            {
+                let found = sec.shape.fieldSlots.tryFind(wireFieldKey(val))
+                if found
+                {
+                    slot = found.value
+                }
+            }
+
+            if slot != NoShapeIndex
+            {
+                field = sec.shapedFields.storage() + slot
+            }
+        }
+        else
+        {
+            let entry = sec.mapSeek.tryFind(wireFieldKey(val))
+            if entry
+            {
+                field = &entry.value
+            }
         }
 
-        return &ent.value
+        if field and not field.consumed
+        {
+            field.consumed    = true
+            sec.consumedCount += 1
+        }
+
+        return field
     }
 
     // Reads the stream header, re-bases the stream on the body, and loads the shape directory.
@@ -1168,6 +1444,7 @@ private impl TagBin
                     fail SerializationError{"invalid shape field flags"}
                 }
 
+                shape.hasCompressedFields = shape.hasCompressedFields or sf.flags.has(.Compressed)
                 shape.fields.add(sf)
                 fieldCount -= 1
             }
@@ -1272,6 +1549,17 @@ impl TagBin
     {
         let sec = unwrap .sections.back()
 
+        // A custom read can fail while a field still holds a shorter or rebased view.
+        if .elemStack.count > sec.elementDepth
+        {
+            while .elemStack.count > sec.elementDepth
+            {
+                discard .closeElementView()
+            }
+
+            .diag.corruptPayloads += 1
+        }
+
         if sec.kind == .Raw
         {
             // A raw section knows its byte length: a decode that consumed a
@@ -1289,9 +1577,9 @@ impl TagBin
         {
             // Count the stream fields the decode never requested; they are data a
             // rewrite of the value would lose.
-            if sec.mapLoaded and sec.consumedCount < sec.mapSeek.count
+            if sec.mapLoaded and sec.consumedCount < sec.fatCount
             {
-                .diag.droppedStreamFields += cast(u32, (sec.mapSeek.count - sec.consumedCount))
+                .diag.droppedStreamFields += cast(u32, sec.fatCount - sec.consumedCount)
             }
 
             // Fat is after the datas. We need to be sure to point
@@ -1302,11 +1590,11 @@ impl TagBin
         .releaseSection()
     }
 
-    // Opens the struct `structType` and returns false, so the decoder reads its fields.
+    // Opens the struct `structType` and returns whether it read all of its fields.
     //
     // Fails with [[Core.Errors.InvalidVersion]] when the stream holds a newer version of the
     // struct and `options.tryForward` is not set.
-    mtd beginStruct(structType: typeinfo?, _: [*] u8?)->bool fail
+    mtd beginStruct(structType: typeinfo?, data: [*] u8?)->bool fail
     {
         var sig = try .stream.readNative!{u32}()
         if sig == Write.TagBinSignature.Raw
@@ -1354,7 +1642,25 @@ impl TagBin
 
         try .openSection(.Unordered, plan)
 
-        .sections.back()!.version = streamVersion
+        let section = unwrap .sections.back()
+        section.version = streamVersion
+        if data and
+           plan and
+           plan.numericSize and
+           section.positional and
+           not section.shape!.hasCompressedFields and
+           section.fatSeek - section.payloadStart == plan.numericSize
+        {
+            let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
+            let input       = .stream.data()
+            if Memory.compare(input + section.fatSeek, plan.numericOffsets.storage(), offsetsSize) == 0
+            {
+                copyNumericBody(plan, data, input + section.payloadStart)
+                .stream.setPosition(section.fatSeek)
+                return true
+            }
+        }
+
         return false
     }
 
@@ -1365,7 +1671,17 @@ impl TagBin
     }
 
     // Opens the field `val` and returns whether the stream contains it.
-    mtd beginElement(val: TypeValue)->bool fail
+    mtd beginElement(val: TypeValue)->bool fail => try .beginElementImpl(val)
+
+    // Opens a field already identified by a struct's compiled plan.
+    #[Swag.NoDoc]
+    mtd beginPlannedElement(plan: const *Plan, index: u64)->bool fail
+    {
+        let field = &plan.fields[index]
+        return try .beginElementImpl(field.value, plan, index, field.wireCrc)
+    }
+
+    private mtd beginElementImpl(val: TypeValue, plan: const *Plan? = null, planIndex = 0_u64, crc = 0_u32)->bool fail
     {
         Swag.assert(not .sections.isEmpty(), "Missing a previous 'beginSection' call")
 
@@ -1391,7 +1707,7 @@ impl TagBin
             Swag.assert(sec.posIndex < shape.fields.count)
             let index = sec.posIndex
             let sf    = shape.fields.storage() + index
-            Swag.assert(sf.key == wireFieldKey(val))
+            Swag.assert((plan and sec.plan == plan and planIndex == index) or sf.key == wireFieldKey(val))
             sec.posIndex += 1
 
             catch
@@ -1423,7 +1739,8 @@ impl TagBin
         // Shaped indexed path.
         if sec.shape
         {
-            let ent = .findFieldRef(sec, val)
+            let mappedPlan = plan and sec.plan == plan and not plan.hasCustom ? plan : null
+            let ent        = .findFieldRef(sec, val, mappedPlan, planIndex)
             if not ent
             {
                 .elemStack.add({})
@@ -1437,7 +1754,7 @@ impl TagBin
             defer #fail catch .endElement(val)
             try .enterElementPayload(sf.flags.has(.Compressed), val)
 
-            let exact = try .checkElementType(sf.crcType, val)
+            let exact = (mappedPlan and sf.crcType == crc) or (try .checkElementType(sf.crcType, val))
             .elemStack.backPtr().exact = exact and sec.plan and not sec.plan.hasCustom
             return true
         }
@@ -1511,26 +1828,7 @@ impl TagBin
     // Closes the current field and validates that an exact-layout value filled its payload.
     mtd endElement(val: TypeValue) fail
     {
-        .convertNextNative = null
-        .convertValToArray = false
-        .convertArrayToVal = false
-
-        Swag.assert(not .elemStack.isEmpty())
-        let ctx        = .elemStack.popBack()
-        let incomplete = ctx.exact and .stream.position() != .stream.length()
-        if ctx.parentInput
-        {
-            .stream.readBuffer = ctx.parentInput
-            .stream.seek       = ctx.resume
-        }
-
-        if ctx.tmpBuf
-        {
-            .payloadSection = ctx.parentSection
-            .releaseTmpBuf(ctx.tmpBuf)
-        }
-
-        if incomplete
+        if .closeElementView()
         {
             fail SerializationError{"serialized value does not fill its field", field: val}
         }
@@ -1667,6 +1965,8 @@ impl TagBin
                 bufArr.count = countElem[]
                 return true
             }
+
+            return .readNumericRecords(valueType, data, countElem[], dynamicArray: true)
         }
         // Static array
         else
@@ -1728,6 +2028,11 @@ impl TagBin
                 }
 
                 return true
+            }
+
+            if orgCount == streamCount
+            {
+                return .readNumericRecords(typeElem, data, streamCount, dynamicArray: false)
             }
         }
 

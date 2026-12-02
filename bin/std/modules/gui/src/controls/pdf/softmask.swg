@@ -32,6 +32,9 @@ const SoftMaskMaxDimension = 2048_s32
 const SoftMaskCoverageCacheGroupLimit = 16
 const SoftMaskCoverageCacheByteLimit  = 512 * 1024
 
+// Cache one small composed image per group. The source reference keeps its identity alive.
+const SoftMaskImageCacheByteLimit = 2 * 1024 * 1024
+
 // One soft mask as the graphics state carries it.
 //
 // `q` copies the whole graphics state, so this names the group rather than holding its coverage:
@@ -107,6 +110,14 @@ impl Hash.IHash32 for SoftMaskKey
     }
 }
 
+// The sampled mask addresses describe a composition regardless of its page translation.
+struct MaskedImageCache
+{
+    source:        ImageReference
+    image:         ImageReference
+    columns, rows: Array!{u32}
+}
+
 // One soft mask group after its content stream has been read.
 //
 // The page holds the decoded group marks. The coverage cache can hold one small
@@ -118,6 +129,7 @@ struct SoftMaskGroup
     kind:           SoftMaskKind
     cachedRegion:   Math.Rectangle
     cachedCoverage: Image
+    cachedImage:    MaskedImageCache
 }
 
 // Reads the soft mask an `ExtGState` dictionary names.
@@ -231,31 +243,59 @@ internal func softMaskCoverage(group: *SoftMaskGroup, region: Math.Rectangle)->I
 private func coverageImage(rendered: const *Image, kind: SoftMaskKind)->Image
 {
     var result = #move Image.create(rendered.width, rendered.height, .RGBA8)
-    let width  = cast(u64, rendered.width)
-    for y in cast(u64, rendered.height)
+    Swag.assert(rendered.pixelFormat == .BGRA8)
+    if kind == .Luminosity
     {
-        var out    = result.pixels.storage() + y * cast(u64, result.rowStride)
-        var source = rendered.pixels.storage() + y * cast(u64, rendered.rowStride)
-        let step   = cast(u64, rendered.bytesPerPixel)
-        for width
-        {
-            out[0], out[1], out[2] = 0xFF
-
-            // Luminosity is the brightness of the composited group, weighted the way the format
-            // states it; an alpha mask reads the coverage the group itself accumulated.
-            if kind == .Luminosity
-            {
-                out[3] = cast(u8, ((cast(u32, source[0]) * 77 + cast(u32, source[1]) * 151 + cast(u32, source[2]) * 28) >> 8))
-            }
-            else
-            {
-                out[3] = step >= 4 ? source[3] : 0xFF
-            }
-
-            out    += 4
-            source += step
-        }
+        copyMaskCoverage!{true}(&result, rendered)
+    }
+    else
+    {
+        copyMaskCoverage!{false}(&result, rendered)
     }
 
     return #move result
+}
+
+private func(const Luminosity: bool) copyMaskCoverage(result: *Image, rendered: const *Image)
+{
+    const White = 0x00FF_FFFF_u32
+    let count  = cast(u64, rendered.width) * cast(u64, rendered.height)
+    var source = rendered.pixels.storage()
+    var target = result.pixels.storage()
+    for count / 4
+    {
+        let pixels = cast #bit(Math.Simd.U32x4, Math.Simd.load(source))
+        #static if Luminosity
+        {
+            // Rendered masks come from a BGRA surface. The coefficients follow red, green, blue.
+            let blue  = pixels & 255_u32
+            let green = (pixels >> 8) & 255_u32
+            let red   = (pixels >> 16) & 255_u32
+            let alpha = (77_u32 * red + 151_u32 * green + 28_u32 * blue) >> 8
+            Math.Simd.store(target, cast #bit(Math.Simd.U8x16, (alpha << 24) | White))
+        }
+        else
+        {
+            Math.Simd.store(target, cast #bit(Math.Simd.U8x16, pixels | White))
+        }
+
+        source += 16
+        target += 16
+    }
+
+    for count % 4
+    {
+        target[0], target[1], target[2] = 0xFF
+        #static if Luminosity
+        {
+            target[3] = cast(u8, (77_u32 * source[2] + 151_u32 * source[1] + 28_u32 * source[0]) >> 8)
+        }
+        else
+        {
+            target[3] = source[3]
+        }
+
+        source += 4
+        target += 4
+    }
 }

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns slice segment headers, reference picture sets, and prediction weights.
 //
 #global namespace Hevc
@@ -21,6 +21,8 @@ func deriveChromaOffset(deltaOffset, weight: s32, denominator: u32)->s32
 
 // Network abstraction layer unit types, Table 7-1. Only the ones this decoder acts on are named.
 const NalTrailN            = 0_u32
+const NalRadlN             = 6_u32
+const NalRaslN             = 8_u32
 const NalRaslR             = 9_u32
 const NalBlaWLp            = 16_u32
 const NalIdrWRadl          = 19_u32
@@ -54,8 +56,11 @@ func isIrapNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalRes
 // Reports whether a unit type starts an instantaneous decoding refresh picture.
 func isIdrNal(nalType: u32)->bool => nalType == NalIdrWRadl or nalType == NalIdrNLp
 
-// Reports whether a unit type carries a picture that is skipped after a random access point.
-func isRaslNal(nalType: u32)->bool => nalType == 8 or nalType == NalRaslR
+// Reports whether a unit type carries a leading picture, which precedes its random access point in display order.
+func isLeadingNal(nalType: u32)->bool => nalType >= NalRadlN and nalType <= NalRaslR
+
+// Reports whether a leading picture may need references from before its random access point.
+func isRaslNal(nalType: u32)->bool => nalType == NalRaslN or nalType == NalRaslR
 
 // Reports whether a unit type starts a broken link access picture.
 //

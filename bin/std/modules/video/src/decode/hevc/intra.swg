@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns intra luma and chroma prediction.
 //
 #global namespace Hevc
@@ -447,7 +447,7 @@ impl Decoder
         let pps    = unwrap .activePps
         let frame  = unwrap .current
         let total  = size * 2
-        let scaleX = component == 0 ? 1_s32 : 2_s32
+        let scaleX = component == 0 ? 1_s32 : cast(s32, sps.subWidthC)
         let scaleY = component == 0 ? 1_s32 : cast(s32, sps.subHeightC)
 
         reference.size  = size
@@ -597,7 +597,7 @@ impl Decoder
     mtd filterReference(reference: *IntraReference, size, log2Size, component, mode, bitDepth: u32)
     {
         let sps = unwrap .activeSps
-        if component != 0 or size == 4 or mode == IntraDc or sps.intraSmoothingDisabled
+        if (component != 0 and sps.chromaFormatIdc != 3) or size == 4 or mode == IntraDc or sps.intraSmoothingDisabled
         {
             return
         }
@@ -612,7 +612,7 @@ impl Decoder
 
         // A large flat block is interpolated between its corners instead of smoothed, which is
         // what keeps a gradient from banding, clause 8-37.
-        if sps.strongIntraSmoothing and size == 32
+        if component == 0 and sps.strongIntraSmoothing and size == 32
         {
             let limit    = 1_s32 << (bitDepth - 5)
             let corner   = cast(s32, reference.corner())

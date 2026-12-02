@@ -34,6 +34,8 @@ struct XmlPairSequencePayload
     pairs: Array!{XmlPair}
 }
 
+const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
 // XML writes fields in declaration order, escapes text, and round-trips its supported values.
 #test
 {
@@ -64,6 +66,45 @@ struct XmlPairSequencePayload
     Swag.require(decoded.pair.x == 3 and decoded.pair.y == -2)
 }
 
+// XML emits portable integer signs and keeps reading older localized signs.
+#test
+{
+    struct Integers
+    {
+        small: s8
+        short: s16
+        word:  s32
+        wide:  s64
+        limit: u64
+    }
+
+    let culture  = Globalization.currentCulture()
+    let previous = culture.numberFormat
+    defer culture.numberFormat = previous
+    culture.numberFormat.negativeSign = '~'
+    culture.numberFormat.positiveSign = '^'
+
+    let payload = Integers{small: Swag.S8.Min, short: Swag.S16.Min, word: 93, wide: Swag.S64.Min, limit: Swag.U64.Max}
+    const Canonical = "<root><small>-128</small><short>-32768</short><word>93</word><wide>-9223372036854775808</wide><limit>18446744073709551615</limit></root>"
+    const Legacy    = "<root><small>~128</small><short>~32768</short><word>^93</word><wide>~9223372036854775808</wide><limit>18446744073709551615</limit></root>"
+    const AsciiPlus = "<root><small>-128</small><short>-32768</short><word>+93</word><wide>-9223372036854775808</wide><limit>18446744073709551615</limit></root>"
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    expect encoder.writeAll(&output, payload)
+    Swag.require(output.toString() == Canonical)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    for input in [Canonical, Legacy, AsciiPlus]
+    {
+        let decoded = expect decoder.readAll!{Integers}(input)
+        defer Memory.delete(decoded)
+        Swag.require(decoded.small == payload.small and
+                     decoded.short == payload.short and
+                     decoded.word == payload.word)
+        Swag.require(decoded.wide == payload.wide and decoded.limit == payload.limit)
+    }
+}
+
 // XML writes floating-point values with an invariant decimal separator.
 #test
 {
@@ -79,6 +120,119 @@ struct XmlPairSequencePayload
     let decoded = expect decoder.readAll!{XmlFloatPayload}(xml.toSlice())
     defer Memory.delete(decoded)
     Swag.require(decoded.single == payload.single and decoded.double == payload.double)
+}
+
+// XML reads the nonfinite tokens written for both floating-point widths.
+#test
+{
+    struct NonfiniteValues
+    {
+        singles: [3] f32
+        doubles: [3] f64
+        tail:    u32
+    }
+
+    var payload: NonfiniteValues
+    payload.singles = [Swag.F32.Inf, Swag.F32.NegInf, cast #bit (f32, 0x7FC0_0001_u32)]
+    payload.doubles = [Swag.F64.NaN, Swag.F64.Inf, Swag.F64.NegInf]
+    payload.tail    = 41
+
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    expect encoder.writeAll(&output, payload)
+    let wire = output.toString()
+    Swag.require(wire == "<root><singles>+Inf -Inf NaN</singles><doubles>NaN +Inf -Inf</doubles><tail>41</tail></root>")
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{NonfiniteValues}(wire.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(cast #bit (u32, decoded.singles[0]) == 0x7F80_0000_u32)
+    Swag.require(cast #bit (u32, decoded.singles[1]) == 0xFF80_0000_u32)
+    let singleNaN = cast #bit (u32, decoded.singles[2])
+    Swag.require((singleNaN & 0x7FFF_FFFF_u32) > 0x7F80_0000_u32)
+
+    let doubleNaN = cast #bit (u64, decoded.doubles[0])
+    Swag.require((doubleNaN & 0x7FFF_FFFF_FFFF_FFFF_u64) > 0x7FF0_0000_0000_0000_u64)
+    Swag.require(cast #bit (u64, decoded.doubles[1]) == 0x7FF0_0000_0000_0000_u64)
+    Swag.require(cast #bit (u64, decoded.doubles[2]) == 0xFFF0_0000_0000_0000_u64)
+    Swag.require(decoded.tail == payload.tail)
+}
+
+// Repeated ASCII runs preserve the exact wire form around escape and UTF-8 boundaries.
+#test
+{
+    const Escapes  = ["&", "<", ">", "\"", "'", "\r"]
+    const Entities = ["&amp;", "&lt;", "&gt;", "&quot;", "&apos;", "&#13;"]
+    const Utf8Tail = "\t\n\u00E9\u20AC\uFFFD\U0001F642\U0001FFFE"
+    for boundary in [15_u64, 16, 17, 31, 32, 33]
+    {
+        var payload:  XmlTextPayload
+        var expected: String = "<root><value>"
+        for marker, index in Escapes
+        {
+            let count = index == 0 ? boundary : boundary + 16
+            let span  = XmlAsciiFixture[index until index + count]
+            payload.value.append(span)
+            payload.value.append(marker)
+            expected.append(span)
+            expected.append(Entities[index])
+        }
+
+        payload.value.append(Utf8Tail)
+        payload.value.append(XmlAsciiFixture)
+        expected.append(Utf8Tail)
+        expected.append(XmlAsciiFixture)
+        expected.append("</value></root>")
+
+        var output:  ConcatBuffer
+        var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+        expect encoder.writeAll(&output, payload)
+        let wire = output.toString()
+        Swag.require(Slice.equals(wire.toSlice(), expected.toSlice()))
+
+        var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+        let decoded = expect decoder.readAll!{XmlTextPayload}(wire.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(decoded.value == payload.value)
+
+        // A raw carriage return is legal and normalizes to LF. Its entity keeps the CR.
+        var raw = String.from(expected)
+        raw.replace("&#13;", "\r")
+        var normalizedValue = String.from(payload.value)
+        normalizedValue.replace('\r', "\n")
+        let normalized = expect decoder.readAll!{XmlTextPayload}(raw.toSlice())
+        defer Memory.delete(normalized)
+        Swag.require(normalized.value == normalizedValue)
+    }
+}
+
+// XML 1.0 forbids these raw characters in full blocks and at the end of the input.
+#test
+{
+    const Invalid = ["\x00", "\x01", "\x1F", "\uFFFE", "\uFFFF"]
+    for offset in [15_u64, 16, 17, 31, 32, 33]
+    {
+        for character in Invalid
+        {
+            for suffix in ["", XmlAsciiFixture]
+            {
+                let value = String.join(XmlAsciiFixture[until offset], character, suffix)
+                var reader:    Serialization.Read.Xml
+                var readError: Swag.Error
+                catch reader.startRead(value.toSlice()) as readError
+                Swag.require(readError.value() is SyntaxError)
+                let syntax = assume cast(const *SyntaxError, readError.value())
+                Swag.require(syntax.seek == offset)
+
+                let payload = XmlTextPayload{value: value}
+                var output:     ConcatBuffer
+                var encoder:    Serialization.Encoder!{Serialization.Write.Xml}
+                var writeError: Swag.Error
+                discard catch encoder.writeAll(&output, payload) as writeError
+                Swag.require(writeError.value() is Errors.SerializationError)
+            }
+        }
+    }
 }
 
 // XML 1.0-forbidden text fails instead of producing a document the reader rejects.
@@ -114,6 +268,42 @@ struct XmlPairSequencePayload
     let decoded = expect decoder.readAll!{XmlTextPayload}(cast(const [..] u8, xml))
     defer Memory.delete(decoded)
     Swag.require(decoded.value == "  preserve this  ")
+}
+
+// A numeric array replaces its destination only after its values and closing tag are valid.
+#test
+{
+    const Original: [3] u16 = [42, 43, 44]
+    const Invalid = ["<values>1 2 bad</values>", "<values>1 2", "<values>1 2</other>"]
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var values:  Array!{u16}
+    values.add(Original)
+
+    for input in Invalid
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(values.toSlice(), Original), input)
+    }
+
+    expect decoder.start("<values>\t3\r\n65535 </values>")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    Swag.require(Slice.equals(values.toSlice(), [3_u16, 65535]))
+
+    struct Record
+    {
+        values: Array!{u16}
+        tail:   u32
+    }
+
+    // A permissive field error must leave the following field readable.
+    decoder.flags = .IgnoreStructFieldError
+    let record = expect decoder.readAll!{Record}("<r><values>1 65536 2</values><tail>37</tail></r>")
+    defer Memory.delete(record)
+    Swag.require(record.values.isEmpty() and record.tail == 37)
 }
 
 // Unsupported dynamic sequences fail explicitly instead of returning incomplete XML.

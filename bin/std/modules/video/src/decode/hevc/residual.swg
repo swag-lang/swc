@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns residual coding syntax and coefficient decoding.
 //
 #global namespace Hevc
@@ -53,7 +53,8 @@ impl Decoder
         // The scan follows the intra direction in the small blocks where it pays for itself,
         // clause 7.4.9.11.
         var scanIdx     = ScanDiagonal
-        let directional = isIntra and (log2TrafoSize == 2 or (log2TrafoSize == 3 and component == 0))
+        let directional = isIntra and (log2TrafoSize == 2 or
+                                    (log2TrafoSize == 3 and (component == 0 or .activeSps!.chromaFormatIdc == 3)))
         if directional
         {
             if predModeIntra >= 6 and predModeIntra <= 14

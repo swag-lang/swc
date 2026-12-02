@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns normative in-loop edge filtering.
 //
 
@@ -283,8 +283,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         maxQp = Math.max(maxQp, cast(s32, dec.mbInfo[mbIndex - cast(u64, sps.mbWidth)].qp))
     }
 
+    let is422 = sps.is422()
     let thresholdOffset = Math.min(cast(s32, info.alphaOffset), cast(s32, info.betaOffset))
-    if maxQp + thresholdOffset < 16 and chromaQpAtLevel(dec, maxQp) + thresholdOffset < 16
+    if maxQp + thresholdOffset < 16 and
+       chromaQpAtLevel(dec, maxQp) + thresholdOffset < 16 and
+       (not is422 or chromaQpAtLevel(dec, maxQp, plane: 1) + thresholdOffset < 16)
     {
         return
     }
@@ -396,6 +399,12 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         // The matching chroma edges sit at chroma columns 0 and 4.
         if edge == 0 or edge == 2
         {
+            if is422
+            {
+                filterChroma422Edge!{true}(dec, frame, info, &strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
+                continue
+            }
+
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
             let qpcP    = edge == 0 ? chromaQpAt(dec, mbX - 1, mbY) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
@@ -443,11 +452,13 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
             topUniform = topInfo.uniform
         }
-        else if info.transform8x8 and (edge & 1) != 0
+        else if info.uniform
         {
             continue
         }
-        else if info.uniform
+
+        let filterLuma = not info.transform8x8 or (edge & 1) == 0
+        if not filterLuma and not is422
         {
             continue
         }
@@ -494,7 +505,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         // Each plane opens on its own thresholds. The chroma quantizer offsets can put the
         // colour planes above the level where the filter starts while luma is still below it,
         // so luma declining an edge does not answer for them.
-        if alpha != 0 and beta != 0
+        if filterLuma and alpha != 0 and beta != 0
         {
             let pix = frame.pixLuma(mbX * 16, mbY * 16 + edge * 4)
             if strengths.bs[0] < 4 and
@@ -542,6 +553,12 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             continue
         }
 
+        if is422
+        {
+            filterChroma422Edge!{false}(dec, frame, info, &strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
+            continue
+        }
+
         if edge == 0 or edge == 2
         {
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
@@ -568,6 +585,57 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                         filterChromaStrongHorizontal(pix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
                     }
                 }
+            }
+        }
+    }
+}
+
+// A 4:2:2 vertical edge spans sixteen rows, and a horizontal one spans eight columns.
+// Each chroma plane uses its own QP offset even though their strengths come from luma.
+#[Swag.NoInline]
+private func(const Vertical: bool) filterChroma422Edge(dec: *Decoder, frame: *Frame, info: const *MbInfo, strengths: const *EdgeStrength, x, y, qpP: s32)
+{
+    for plane in 2_u32
+    {
+        let qpChromaP = chromaQpAtLevel(dec, qpP, plane)
+        let qpChromaQ = chromaQpAtLevel(dec, cast(s32, info.qp), plane)
+        let qp        = (qpChromaP + qpChromaQ + 1) >> 1
+        let indexA    = Math.clamp(qp + cast(s32, info.alphaOffset), 0, 51)
+        let indexB    = Math.clamp(qp + cast(s32, info.betaOffset), 0, 51)
+        let alpha     = cast(s32, DeblockAlpha[cast(u64, indexA)])
+        let beta      = cast(s32, DeblockBeta[cast(u64, indexB)])
+        if not alpha or not beta
+        {
+            continue
+        }
+
+        let pix    = frame.pixChroma(plane, x, y)
+        let stride = frame.strideChroma
+        if Vertical
+        {
+            for segment in 4_u64
+            {
+                let bs = strengths.bs[segment]
+                if bs == 0
+                {
+                    continue
+                }
+
+                for row in 4_u64
+                {
+                    filterChroma(pix + (segment * 4 + row) * stride, 1, stride, bs, indexA, alpha, beta)
+                }
+            }
+        }
+        else
+        {
+            if strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
+            {
+                filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+            }
+            else
+            {
+                filterChromaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
             }
         }
     }
@@ -1019,7 +1087,7 @@ private func chromaQpAt(dec: *Decoder, mbX, mbY: s32)->s32
 
 // Returns the chroma QP that goes with the luma QP `qp`, with the same offset as [[chromaQpAt]].
 #[Swag.Inline]
-private func chromaQpAtLevel(dec: *Decoder, qp: s32)->s32 => cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[0], 0, 51))])
+private func chromaQpAtLevel(dec: *Decoder, qp: s32, plane = 0_u32)->s32 => cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[plane], 0, 51))])
 
 // Filters one luma line across an edge; `pix` sits on the first q sample, `step` walks
 // across the edge and `lineStride` along it.

@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -99,7 +99,8 @@ struct Slice
     // it, so the next macroblock starts from a clean record without clearing all of it.
     scratchClean: bool
 
-    // The colour planes of the macroblock a 4:4:4 picture reconstructs inline.
+    // The colour planes of the macroblock a 4:2:2 or 4:4:4 picture reconstructs inline.
+    scratchResidual422: MbResidual422
     scratchResidual444: MbResidual444
     scratchExtraJobs:   MbExtraJobs
 

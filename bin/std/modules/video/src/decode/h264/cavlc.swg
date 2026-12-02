@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns CAVLC residual decoding.
 //
 #global namespace H264
@@ -115,6 +115,9 @@ private func(const Rows: u64, const Width: u64) buildVlcLookup(lengths, codes: c
     return result
 }
 
+private const Chroma422Tokens = #run buildVlcLookup!{1, 13}(Chroma422DcCoeffTokenLen, Chroma422DcCoeffTokenBits)
+private const Chroma422Zeros  = #run buildVlcLookup!{7, 5}(Chroma422DcTotalZerosLen, Chroma422DcTotalZerosBits)
+
 private const ChromaTokens     = #run buildVlcLookup!{1, 8}(ChromaDcCoeffTokenLen, ChromaDcCoeffTokenBits)
 private const FirstTotalZeros  = #run buildVlcLookup!{1, 9}(TotalZerosLen[0 until 16], TotalZerosBits[0 until 16])
 private const OtherTotalZeros  = #run buildVlcLookup!{14, 6}(TotalZerosLen[16 until 240], TotalZerosBits[16 until 240])
@@ -150,8 +153,8 @@ func matchCoeffToken(bits: *BitReader, table: u64)->u64
 
 // Decodes one CAVLC residual block into `coeffs`, filled in scan order.
 //
-// `nC` is the predicted nonzero count of section 9.2.1, with -1 selecting the chroma DC
-// table. Returns the number of nonzero coefficients.
+// `nC` is the predicted nonzero count of section 9.2.1. The chroma DC tables use -1 for
+// 4:2:0 and -2 for 4:2:2. Returns the number of nonzero coefficients.
 func(const MaxCoeffs: u32) residualCavlc(bits: *BitReader, nC: s32, coeffs: [*] s16)->u32 fail
 {
     Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(s16))
@@ -159,7 +162,18 @@ func(const MaxCoeffs: u32) residualCavlc(bits: *BitReader, nC: s32, coeffs: [*] 
     // coeff_token: total coefficients and trailing ones.
     var totalCoeff   = 0_u32
     var trailingOnes = 0_u32
-    if nC == -1
+    if MaxCoeffs == 8
+    {
+        let index = readVlcLeaf(bits, Chroma422Tokens[bits.peek16() >> 3], 36)
+        if index == Chroma422DcCoeffTokenLen.count
+        {
+            fail InvalidFormatError{"H.264 chroma DC coefficient token does not decode"}
+        }
+
+        totalCoeff   = cast(u32, (index / 4))
+        trailingOnes = cast(u32, (index % 4))
+    }
+    else if nC == -1
     {
         let index = readVlcLeaf(bits, ChromaTokens[bits.peek16() >> 8], 20)
         if index == ChromaDcCoeffTokenLen.count
@@ -284,7 +298,18 @@ func(const MaxCoeffs: u32) residualCavlc(bits: *BitReader, nC: s32, coeffs: [*] 
     var totalZeros = 0_u32
     if totalCoeff < MaxCoeffs
     {
-        if nC == -1
+        if MaxCoeffs == 8
+        {
+            let row   = (totalCoeff - 1) * 32
+            let index = readVlcLeaf(bits, Chroma422Zeros[row + (bits.peek16() >> 11)], 8)
+            if index == 8
+            {
+                fail InvalidFormatError{"H.264 chroma DC zero count does not decode"}
+            }
+
+            totalZeros = cast(u32, index)
+        }
+        else if nC == -1
         {
             let row   = (totalCoeff - 1) * 8
             let index = readVlcLeaf(bits, ChromaTotalZeros[row + (bits.peek16() >> 13)], 4)

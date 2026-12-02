@@ -1,8 +1,50 @@
 using Core, Core.Math
 
+// A stroke sample usually resolves only a few intervals. The overflow keeps its allocation
+// between bands, while the short rows operate in the same storage as their count.
+internal struct StrokeIntervalRow
+{
+    const InlineCount = 4
+    count:    u64
+    local:    [InlineCount] ScanInterval
+    overflow: Array!{ScanInterval}
+}
+
+private impl StrokeIntervalRow
+{
+    #[Swag.Inline]
+    mtd storage()->[*] ScanInterval => .count > InlineCount ? .overflow.storage() : cast([*] ScanInterval, &.local[0])
+
+    #[Swag.Inline]
+    mtd add(interval: ScanInterval)
+    {
+        if .count < InlineCount
+        {
+            .local[.count] = interval
+        }
+        else
+        {
+            if .count == InlineCount
+            {
+                .overflow.add(.local)
+            }
+
+            .overflow.add(interval)
+        }
+
+        .count += 1
+    }
+
+    mtd clear()
+    {
+        .overflow.clear()
+        .count = 0
+    }
+}
+
 internal impl ScanScratch
 {
-    mtd startIntervalRows(height: s32)->[..] Array!{ScanInterval}
+    mtd startIntervalRows(height: s32)->[..] StrokeIntervalRow
     {
         let count = cast(u64, height) * VerticalSamples
         .intervalRows.growResize(count)
@@ -15,7 +57,7 @@ internal impl ScanScratch
         return rows
     }
 
-    mtd resolveIntervals(rows: [..] Array!{ScanInterval}, row, width: s32)->{values: [*] f32, first, end: u64}
+    mtd resolveIntervals(rows: [..] StrokeIntervalRow, row, width: s32)->{values: [*] f32, first, end: u64}
     {
         .coverage.growResize(cast(u64, width))
         let coverage = .coverage.storage()
@@ -38,10 +80,10 @@ internal impl ScanScratch
 
             if not ordered
             {
-                sample.sort(func||(lhs, rhs) => lhs.left <=> rhs.left)
+                Slice.sort(Swag.makeSlice(intervals, sample.count), func||(lhs, rhs) => lhs.left <=> rhs.left)
             }
 
-            low = Math.min(low, sample[0].left)
+            low = Math.min(low, intervals[0].left)
         }
 
         let first = cast(u64, Math.floor(low))
@@ -54,7 +96,7 @@ internal impl ScanScratch
         Memory.clear(coverage + first, (end - first) * #sizeof(f32))
         for &sample in samples where sample.count
         {
-            paintIntervals(coverage, sample.toSlice())
+            paintIntervals(coverage, Swag.makeSlice(sample.storage(), sample.count))
         }
 
         return {coverage, first, end}
@@ -90,7 +132,7 @@ private struct IntervalEdge
 
 // Both chains of a vertically monotone stroke fragment cover the same sample rows.
 // Pair their crossings as they are generated, so the winding resolver sees only intervals.
-internal func addStrokeIntervals(rows: [..] Array!{ScanInterval}, source: const [..] Vector2, transform: const *Transform2, origin: Vector2, forwardRight: bool, firstRow: s32, minX, maxX: f32)->bool
+internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..] Vector2, transform: const *Transform2, origin: Vector2, forwardRight: bool, firstRow: s32, minX, maxX: f32)->bool
 {
     const Capacity = 16
     if source.count < 3 or source.count > Capacity

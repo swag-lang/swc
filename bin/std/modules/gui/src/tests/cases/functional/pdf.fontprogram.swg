@@ -135,8 +135,28 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     // The codes point to Inter's O and Omega glyphs by index.
     addStreamObject(&objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12])
 
-    let content  = "BT /F0 24 Tf 1 0 0 1 18 42 Tm <00020003> Tj ET"
-    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let content = "BT /F0 24 Tf 1 0 0 1 18 42 Tm <00020003> Tj ET"
+    let source  = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let path    = Testing.tempFilePath("pdf-font-text-first-", ".pdf")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, source.toSlice())
+
+    func loadAfterText(path: string)->Page
+    {
+        var reader = expect Reader.open(path)
+        Swag.require((expect reader.loadPageText(0)) == "OΩ")
+        var page = #move expect reader.loadPage(0)
+        Swag.require((expect reader.loadPageText(0)) == "OΩ")
+        return #move page
+    }
+
+    // Reusing the reader for display completes the CID font and gives the page its own program.
+    var afterText  = #move loadAfterText(path.toString())
+    let loadedRun  = onlyItem(afterText, .Text)
+    let loadedFont = &afterText.fonts[loadedRun.fontIndex]
+    Swag.require(Slice.equals(loadedFont.programBytes(), FontBytes))
+    Swag.require(loadedFont.hasCidDescriptor and loadedFont.glyphIndices[3] == 1042)
+
     var document = #move expect Document.decode(source.toSlice())
     let encoded  = expect document.encode()
     Swag.require(Slice.findSubslice(encoded.toSlice(), packed.toSlice()) != Swag.U64.Max)
@@ -158,9 +178,14 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     Swag.require(font.glyphIndices[2] == 321 and font.glyphIndices[3] == 1042)
     var originalPage  = document.pages[0]
     var roundTripPage = rewritten.pages[0]
-    let before        = expect originalPage.render()
-    let after         = expect roundTripPage.render()
+    let originalRun   = onlyItem(originalPage, .Text)
+    Swag.require(loadedRun.itemTransform() == originalRun.itemTransform())
+    Swag.require(Slice.equals(loadedRun.textAdvances.toSlice(), originalRun.textAdvances.toSlice()))
+    let before = expect originalPage.render()
+    let after  = expect roundTripPage.render()
+    let loaded = expect afterText.render()
     Swag.require(Slice.equals(before.pixels.toSlice(), after.pixels.toSlice()))
+    Swag.require(Slice.equals(before.pixels.toSlice(), loaded.pixels.toSlice()))
 }
 
 // A rotated substitute run keeps its baseline, declared spacing and open counters.

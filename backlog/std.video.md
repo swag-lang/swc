@@ -13,10 +13,18 @@ The remaining work covers codec and container breadth, decoding cost, and the li
 bounded sound windows.
 
 Motion JPEG decoding in AVI uses Pixel's JPEG decoder. Its generic minimum-coded-unit walker accepts
-the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output.
+4:2:0, 4:2:2, and 4:4:4. The AVI and MP4 writers select these layouts through their shared JPEG
+chroma option. The default 4:4:4 produced identical bytes on 384 controlled JPEG packets.
+The 4:2:0 and 4:2:2 paths replicate odd edges and preserve the original frame size.
+See std.pixel.image.054 for the matched-quality comparison.
 
 ### std.video.041 — Reduce the remaining Y4M subsampled RGB conversion cost
 
+- Evidence: on two workers, row bands reduce paired decode time by 9.8% for
+  limited 1080p 4:2:0 and 12.3% for 4K. The medians are 1.17 and 5.68 ms per
+  picture for Swag versus 1.01 and 5.16 ms for FFmpeg 9.1. Odd 4:2:0 and 4:4:4
+  improve by 7.8% and 22.6%. All 104 RGB pictures match the prior reader.
+  A 720p 4:2:2 control stays on the serial path and also matches.
 - Evidence: adding signed remainders before rounding puts limited 1080p 4:2:0 at
   1.48–1.55 ms per picture and 720p 4:2:2 at 0.75–0.77 ms, against 1.20–1.28 and
   0.55–0.56 ms for libswscale. All 216 Swag pictures match the previous decoder.
@@ -77,6 +85,12 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.039 — Reduce the measured serial cost of MPEG-4 Part 2 decoding
 
+- Evidence: the inverse transform accumulates two output rows in one pass through
+  the frequencies and preserves the accumulation order of each row. Five fixtures
+  keep all 456 Swag pictures sample-exact. Maximum differences from FFmpeg remain
+  one to four sample levels. The 1080p camera confirmation reduces paired time
+  by 4.6%, to 6.07 ms per picture versus 2.82 ms for FFmpeg 9.1 on one worker.
+  The textured intra clip improves by 1.4% to 7.1% over three runs.
 - Evidence: with complete coefficient lookahead, the confirmation run puts 720p Simple
   Profile at 2.28× single-threaded FFmpeg 9.1, weighted 720p at 2.09×, textured intra at
   3.16×, and MPEG matrix B pictures at 2.19×. The four clips keep their exact Swag planes;
@@ -89,6 +103,15 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Evidence: transposing four rows lets vertical edges use the same packed filter.
+  On 2,880 pictures at one worker the two paired runs improve by 13.3% and 14.9%.
+  The confirmation medians are 0.0736 ms per picture for Swag and 0.0343 ms
+  for FFmpeg 9.1. All 2,922 pictures across the five fixtures remain sample-exact.
+- Evidence: packed strong horizontal filtering trims paired time by 3.7% and
+  7.2% on 2,880 pictures at one worker. The confirmation medians are 0.0852 ms
+  per picture for Swag and 0.0356 ms for FFmpeg 9.1. All 2,922 pictures across
+  the long sequence and four short clips remain sample-exact. The short-clip
+  timings vary in both directions.
 - Evidence: packed weak horizontal deblocking cuts paired time by another 10.1–15.2%
   on the 2,880-picture sequence. The confirmation medians are 0.0936 ms for Swag
   and 0.0341 ms for FFmpeg 9.1. All benchmark planes remain exact.
@@ -110,33 +133,47 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Done when: the same benchmarks show a repeatable reduction and all reference planes
   remain exact, including motion vectors outside the visible picture.
 
-### std.video.009 — Extend H.265 beyond intra 4:2:2 still pictures
+### std.video.009 — Extend H.265 chroma coverage and range extension tools
 
+- Measurement: 72 camera pictures in 1080p 4:4:4 match FFmpeg 9.1 across
+  447,897,600 native luma and chroma samples. At one worker, CPU time is
+  29.62 versus 14.49 ms per picture at 8 bits and 25.78 versus 16.97 ms at
+  10 bits. Each clip has I, P, and B pictures. The camera source was 4:2:0.
+  The smaller conformance runs include independent 4:4:4 chroma detail.
 - Evidence: the HEIF path accepts independently coded 4:2:2 HEVC pictures. Swag Scope
   displays all 7008 × 4672 pixels of the Sony A7 IV HIF. The six tile planes match FFmpeg
   exactly at 10 bits. Median Linux Release RGB8 decode takes 1,211 ms CPU for Swag and
   1,995 ms for libheif 1.23.2 with libde265 1.1.3, using one pinned core and bilinear chroma
   interpolation. Writing directly into the grid reduces paired Swag CPU time from 1,246 to
   1,180 ms and four-core elapsed time from 539 to 527 ms, with identical RGB8. [Sony sample](https://github.com/drewnoakes/metadata-extractor-images/tree/7b56b649039c57903bcd5cbe9846ab81eb518ec4/heif)
-  Movie readers still select the 4:2:0 profile. The decoder rejects unequal depths, depths
-  above 10, 4:4:4, and additional range-extension tools such as explicit RDPCM, persistent
-  Rice adaptation, CABAC bypass alignment, cross-component prediction and per-unit chroma offsets.
-- Next: qualify separately coded and predicted 4:2:2 video, including motion compensation and
-  streaming output. Select a conformance profile before adding 4:4:4 and additional tools.
+  MP4, Matroska and Annex B share the 4:2:2 prediction path. Two I/P/B fixtures compare
+  full-height chroma at 8 and 10 bits against FFmpeg 9.1.
+  Progressive 4:4:4 YCbCr extends native chroma reconstruction and planar output to
+  full width and height in all three readers. Two I/P/B fixtures match FFmpeg 9.1
+  sample for sample at 8 and 10 bits and exercise seeking across IDR groups. They cover
+  odd visible dimensions and default scaling matrices. The decoder still rejects unequal
+  depths, depths above 10, separate colour planes, GBR 4:4:4, and additional tools such as explicit RDPCM,
+  persistent Rice adaptation, CABAC bypass alignment, cross-component prediction and per-unit
+  chroma offsets.
+- Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.
 - Related: std.video.005
 
-### std.video.012 — 4:2:2 is the chroma format H.264 still refuses
+### std.video.012 — Decode progressive 8-bit H.264 4:2:2
 
-- Evidence: `decode/h264/sets.swg` fails a sequence set whose `chroma_format_idc` is neither 1
-  nor 3, and `Sps.chromaShift` states one halving or none, so it cannot express half width at
-  full height. 4:2:2 needs its own geometry: eight chroma blocks per plane, a 2x4 chroma DC
-  transform with its own scan, a chroma quantizer offset of `+3`, and its own CABAC categories.
-- Next: decide whether a real file needs it; if so, give `Sps` separate horizontal and
-  vertical chroma shifts, then implement the chroma DC transform.
-- Done when: a 4:2:2 fixture encoded by x264 decodes byte-exact against FFmpeg, beside the
-  4:2:0 and 4:4:4 ones in `video/src/tests/datas`.
+- Evidence: 4:2:2 stores half-width, full-height chroma, so its macroblock carries eight
+  chroma blocks per plane. It uses a 2x4 chroma DC transform with a different scan, DC
+  quantizer offset `+3`, and its own CAVLC tables and CABAC contexts.
+- Landed: the H.264 decoder keeps the 4:2:2 plane geometry through motion compensation,
+  intra prediction, residual reconstruction, and the loop filter. Planar frames use the
+  existing half-width, full-height texture layout. Two 50x35 x264 High 4:2:2 fixtures cover
+  CABAC with two slices and reordered B pictures, and CAVLC with one slice and I/P pictures.
+  All three planes across sixteen pictures, plus forward and backward seeks, match FFmpeg 9.1
+  byte for byte. The existing 4:2:0 and 4:4:4 reference fixtures also match.
+  A one-lane 1920x1080 High 4:2:2 clip matches FFmpeg 9.1 on all 199,065,600 visible samples.
+  Over seven trials of 40 timed pictures after eight warmup pictures, the median is 7.56 ms
+  per picture in Swag and 4.26 ms in FFmpeg.
 - Related: std.video.014
 
 ### std.video.013 — H.264 multi-slice scheduling needs its own cost and progress contract
@@ -619,29 +656,50 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
 - Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
 
-### std.video.036 — Decode VP8 pictures in Matroska and WebM
+### std.video.036 — Support invisible VP8 reference pictures
 
-- Evidence: the Matroska reader accepts WebM documents and already handles their timestamps and
-  Vorbis/Opus tracks, but it has no `V_VP8` picture decoder. Pixel's VP8 path decodes still WebP
-  pictures; video also needs inter-picture references and motion prediction. The base VP8 profile
-  is limited to 8-bit 4:2:0, making it a bounded first codec for WebM.
-- Next: define a bounded VP8 profile, reuse only the applicable WebP reconstruction primitives,
-  implement video entropy parsing, reference frames and filtering, and route `V_VP8` blocks through
-  the Matroska reader. Add redistributable FFmpeg reference fixtures for sequential decode and seek.
-- Done when: the selected VP8 profile decodes and seeks against reference planes, malformed input
-  stays bounded, audio timestamps remain aligned, and `.webm` is advertised by the reader.
+- Evidence: Matroska and WebM decode and seek displayed version 0 VP8 pictures against FFmpeg
+  planes, including split motion, segmentation and all three reference slots. A 180-picture
+  1280×720 version 0 libvpx stream with GOPs of 16 matches all 248,832,000 visible plane bytes
+  from FFmpeg 9.1 with x86 assembly. The three-picture `vp8-intra-neighbor.webm` excerpt
+  covers intra prediction immediately after an inter macroblock, including chroma true motion.
+  On one core, five alternating native runs measure a median 2.368 ms per picture for Swag
+  with packed plane output and 0.807 ms for FFmpeg 9.1 with a borrowed AVFrame, after 30 warmup
+  pictures and over 150 measured pictures per run. A direct reference-plane copy for zero
+  motion preserves every plane byte. Nine interleaved runs measure 2.340 ms per picture
+  before and 1.756 ms after the copy path, with a median paired gain of 22.34%.
+  In the same runs, FFmpeg 9.1 measures 0.822 ms with a borrowed AVFrame and 0.844 ms
+  when copying the visible planes into a reused packed buffer.
+  SIMD six-tap interpolation for 4-, 8- and 16-wide blocks matches FFmpeg 9.1 on
+  the same stream and a second 180-picture 720p stream that rotates the generated source
+  with bilinear subpixel displacement. On one core after the range-decoder change in
+  `1631bb87be`, seven interleaved runs measure 1.821 to 1.180 ms of CPU time per
+  picture on the first clip and 3.214 to 1.577 ms on the rotating clip. Paired gains
+  are 36.02% and 55.84%. FFmpeg 9.1 with packed output takes 0.852 and
+  0.995 ms.
+  Separate 79×53 WebM fixtures cover visible versions 1 to 3 against FFmpeg 9.1.
+  Versions 1 to 3 use bilinear motion compensation. Version 3 clears the chroma
+  fractional phase. The fixtures include simple loop filtering, split motion,
+  all three reference slots and nonmonotone seeks.
+  Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
+  from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
+  picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
+- Next: keep invisible reference pictures in the VP8 decode order without adding them to the
+  presentation timeline.
+- Done when: visible and invisible-reference streams seek with exact reference planes and aligned
+  audio, including each supported interpolation profile.
 - Related: std.video.010, std.video.011
 
-### std.video.038 — Extend Annex B video decoding to open groups and parameter changes
+### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
-  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS, SPS and PPS
-  in closed IDR groups. Both reorder by picture order, seek from IDRs, and use the
-  SPS VUI rate or 25 frames per second. The AVC and HEVC reference fixtures cover
-  reordered B pictures, multiple slices and streams without nominal timing. The
-  HEVC reader rejects a valid open-GOP CRA fixture before playback begins.
-- Next: support CRA and BLA in raw HEVC. Index the leading RADL and RASL pictures
-  consistently across playback and seeking. Extend indexing across parameter changes
-  and codec picture-order resets without losing seek setup.
-- Done when: open groups and configuration changes decode and seek against reference
-  planes, with stable display numbering and bounded handling of incomplete access units.
+  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS, SPS and PPS.
+  Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
+  IDR and CRA access points and preserves RADL and internal RASL in the display
+  index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
+  cover 72 pictures through a POC wrap, three CRA entry points and an IDR with RADL.
+- Next: add BLA and handle an HEVC CRA after an explicit end-of-sequence marker.
+  Extend indexing across parameter changes and AVC picture-order resets without
+  losing seek setup.
+- Done when: these access points and configuration changes preserve stable
+  display numbering and decode and seek against bounded reference fixtures.

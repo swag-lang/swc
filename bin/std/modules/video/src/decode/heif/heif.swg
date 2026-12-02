@@ -912,7 +912,6 @@ impl ItemDecoder
 
         let bytes = try container.itemBytes(item, &.storage)
         .decoder.reset()
-        .decoder.allowIntra422 = true
         if .configuration.buffer != layout.configuration.buffer or item.kind == Hev1Id
         {
             for &sequence in .decoder.sps
@@ -1009,6 +1008,11 @@ impl ItemDecoder
             if sequence.visibleWidth() != cast(u32, layout.width) or sequence.visibleHeight() != cast(u32, layout.height)
             {
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
+            }
+
+            if sequence.chromaFormatIdc == 3
+            {
+                fail UnsupportedFormatError{"HEIF image items accept only 4:2:0 or 4:2:2 chroma"}
             }
 
             if sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18

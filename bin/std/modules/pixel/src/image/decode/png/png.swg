@@ -362,15 +362,18 @@ impl Decoder
         }
     }
 
-    mtd(INDEX_FRAMES: bool) doIt(buffer: const [..] u8, selected: s32 = -1)->Image fail
+    mtd(INDEX_FRAMES: bool, Signature: bool = true) doIt(buffer: const [..] u8, selected: s32 = -1)->Image fail
     {
         .stream.reset(buffer)
 
-        var signature: u64
-        .stream.readBytes(#sizeof(signature), cast([*] u8, &signature))
-        if signature != 0x0A1A0A0D474E5089
+        #static if Signature
         {
-            fail InvalidFormatError{"not a png"}
+            var signature: u64
+            .stream.readBytes(#sizeof(signature), cast([*] u8, &signature))
+            if signature != 0x0A1A0A0D474E5089
+            {
+                fail InvalidFormatError{"not a png"}
+            }
         }
 
         var result:    #returntype
@@ -1059,6 +1062,14 @@ impl Decoder
         result.allocPixels()
         .convert(result)
     }
+}
+
+// MNG embeds a PNG datastream without a PNG signature.
+internal func decodeDatastream(buffer: const [..] u8, options: DecodeOptions)->Image fail
+{
+    var decoder: Decoder
+    decoder.decOptions = options
+    return try decoder.doIt!{false, false}(buffer)
 }
 
 internal impl IImageDecoder for Decoder

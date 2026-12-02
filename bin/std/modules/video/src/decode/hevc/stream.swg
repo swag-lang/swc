@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
 //
 #global namespace Hevc
@@ -57,6 +57,7 @@ func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameter
             offset += length
         }
     }
+
     return cast(u32, (config[21] & 3)) + 1
 }
 
@@ -171,7 +172,15 @@ impl HevcStream
         let pixels = cast(u64, .width) * cast(u64, .height)
         let wanted = cast(u32, Math.min((pixels + HevcPixelsPerLane - 1) / HevcPixelsPerLane, cast(u64, HevcMaxFrameThreads)))
         .laneCount = Math.min(.laneCount, Math.max(wanted, HevcMinFrameThreads))
-        let laneBytes = pixels * HevcBytesPerLanePixel
+        var laneBytes = pixels * HevcBytesPerLanePixel
+        for &sequence in .decoders[0].sps where sequence.valid and sequence.subHeightC == 1
+        {
+            // Compared with 4:2:0, the padded 16-bit surfaces have one additional
+            // byte per luma sample in 4:2:2 and three in 4:4:4.
+            laneBytes += pixels * (sequence.subWidthC == 1 ? 3 : 1)
+            break
+        }
+
         if laneBytes
         {
             .laneCount = Math.max(1_u32, Math.min(.laneCount, cast(u32, Math.max(HevcLaneMemoryBudget / laneBytes, 1_u64))))
@@ -376,7 +385,10 @@ impl HevcStream
         .stopFrameThreads()
         let sample = cast(u64, .sampleAtRank[rank])
         var sync   = sample
-        while sync > 0 and .syncFlags[sync] == 0
+
+        // A raw leading picture sorts before its own access point. Start at an
+        // earlier point so a seek preserves every intervening display rank.
+        while sync > 0 and (.syncFlags[sync] == 0 or (.readsAnnexB and .rankOfSample[sync] > rank))
         {
             sync -= 1
         }
@@ -617,6 +629,24 @@ impl HevcStream
 
     private mtd startFrame(source: *ByteSource)->bool fail
     {
+        let sample = .nextDecode
+        let entry  = .frames[sample]
+        if entry.needsBeforeSync and
+           .lastSetupLane != HevcNoLane and
+           .decoders[.lastSetupLane].raslSuppressed
+        {
+            // The indexed stream retains internal RASL ranks for continuous decode.
+            // Starting the decoder at the CRA lacks their references, and those
+            // pictures precede the requested display rank.
+            if .rankOfSample[sample] >= .skipBefore
+            {
+                fail InvalidFormatError{"H.265 seek cannot reach the requested leading picture"}
+            }
+
+            .nextDecode += 1
+            return true
+        }
+
         let lane = .reserveLane()
         if lane == HevcNoLane
         {
@@ -631,8 +661,6 @@ impl HevcStream
             decoder.inheritPredictionState(&.decoders[.lastSetupLane])
         }
 
-        let sample  = .nextDecode
-        let entry   = .frames[sample]
         let payload = &.payloads[lane]
         if .readsAnnexB
         {

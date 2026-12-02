@@ -8,16 +8,66 @@ the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.
+Image codecs are implemented in Swag. External codecs serve as test and benchmark references.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
+Wireless Bitmap files (`.wbmp` and `.wbm`) decode type 0 monochrome pixels into Gray8.
+X Bitmap (`.xbm`) accepts LSB-first byte arrays and older 16-bit word arrays.
+Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples,
+alpha in PAM and linear floating-point samples in PFM.
+PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
+Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
+and true-color images with raw or byte-run storage.
+Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32.
+SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
+RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
+FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
+and applies the stored scale and zero offset. Three-plane primary images use the
+planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
+An image reader browses compatible image HDUs as pages in file order and displays
+their extension names and versions. MNG (`.mng`) opens full-canvas PNG frames and
+simple MNG-LC animation with framing delays, alpha and loops. X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11
+colors and transparent pixels.
+Brother PES and PEC (`.pes`, `.pec`) rasterize the stitch paths as a transparent RGBA8
+preview using the built-in or stored thread colors.
+Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
+full-frame component PackBits raster.
+WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
+GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
+versions 0 through 13, including nested groups, group masks, normal pass-through,
+offsets, opacity, and supported blend modes.
+Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
+Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
+PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
+or browse Photo CD Overview album pages.
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
+images up to 16 bits per component, with explicitly defined straight alpha.
+It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
+orders, multiple quality layers, multiple tile parts and main-header maximum-shift
+regions of interest.
+[[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
+initial preview.
 
-For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.orf`, `.rw2`, `.rwl`,
+For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
 supported embedded previews in their stored orientation, preferring the largest JPEG.
 Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
+Epson ERF opens its MakerNote JPEG and uncompressed RGB thumbnail. Nikon NEF and NRW
+can select reduced uncompressed RGB thumbnails for smaller preview requests.
+Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
+only a small thumbnail and the reader asks for a larger picture.
+[[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
+packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
+with their CFA pattern and orientation.
+Nikon Z6III High Efficiency SDR, D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF,
+and COOLPIX P1000 NRW can develop a Bayer preview when their embedded previews are
+absent and the camera calibration is available.
+[[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
+R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
+when its embedded previews are unavailable.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr
@@ -183,5 +233,9 @@ limits and requested output behavior belong in [[Pixel.DecodeOptions]] when load
 untrusted or unusually large files.
 
 ```swag
-try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80})
+try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80, chroma: .Yuv420})
 ```
+
+[[Pixel.Jpg.EncodeOptions]] defaults to 4:4:4, with one sample of each component per pixel.
+4:2:2 averages chroma over horizontal pairs and 4:2:0 averages over 2×2 groups.
+A group at the edge repeats the last column or row when the image side is odd.

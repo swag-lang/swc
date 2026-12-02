@@ -360,6 +360,63 @@ can hold:
 Their `.yuv` files are the same streams decoded by FFmpeg into `yuv444p`, one plane after another
 at the full picture size.
 
+`ffmpeg-h264-c422-cabac.mp4` and `ffmpeg-h264-c422-cavlc.mp4` are original synthetic,
+progressive 8-bit High 4:2:2 streams of eight 50x35 pictures at 25 fps. They carry independently
+varying chroma rows, motion in both axes with fractional positions, and two closed GOPs. The
+CABAC clip has two slices per picture and I, P, and B pictures. The CAVLC clip has one slice per
+picture and I and P pictures. On the first picture, deblocking changes 620 Y, 132 Cb, and 33 Cr
+samples in CABAC and 589 Y, 131 Cb, and 38 Cr samples in CAVLC.
+
+Generate the source using this Python 3 code. The planes are written top-down in Y, Cb, Cr order.
+
+```python
+width, height, frames = 50, 35, 8
+
+def level(x, y, channel):
+    base = x * (3 + channel) + y * (2 + channel) + ((x // 7 + y // 5) % 3) * 24
+    return 48 + (base + channel * 33) % 144
+
+with open("source.yuv", "wb") as raw:
+    for frame in range(frames):
+        for channel, columns in enumerate((width, width // 2, width // 2)):
+            for y in range(height):
+                for x in range(columns):
+                    sx, fx = divmod(x * 8 - frame * (13 if channel == 0 else 7), 8)
+                    sy, fy = divmod(y * 4 + frame * 5, 4)
+                    a, b = level(sx, sy, channel), level(sx + 1, sy, channel)
+                    c, d = level(sx, sy + 1, channel), level(sx + 1, sy + 1, channel)
+                    top, bottom = a * (8 - fx) + b * fx, c * (8 - fx) + d * fx
+                    sample = (top * (4 - fy) + bottom * fy + 16) // 32
+                    raw.write(bytes((sample + frame * (channel - 1),)))
+```
+
+Use FFmpeg 9.1 with libx264 core 164 for both encoding and reference decode.
+
+```sh
+for mode in cabac cavlc; do
+    if [ "$mode" = cabac ]; then
+        options='cabac=1:slices=2:bframes=2:8x8dct=1:ref=3'
+    else
+        options='cabac=0:slices=1:bframes=0:8x8dct=0:ref=2'
+    fi
+    name="ffmpeg-h264-c422-$mode"
+    ffmpeg -threads 1 -filter_threads 1 -f rawvideo -video_size 50x35 \
+        -pixel_format yuv422p -framerate 25 -i source.yuv -an -c:v libx264 \
+        -threads 1 -profile:v high422 -preset medium -qp 25 -pix_fmt yuv422p \
+        -x264-params "$options:keyint=4:min-keyint=4:scenecut=0:deblock=2,2" \
+        -fflags +bitexact "$name.mp4"
+    ffmpeg -threads 1 -filter_threads 1 -i "$name.mp4" -an -c:v rawvideo \
+        -threads 1 -pix_fmt yuv422p -f rawvideo "../goldens/$name.yuv"
+done
+```
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-c422-cabac.mp4` | 7371 | `c7078dd37c7c2a627ec5c8b38dcf94a24e257bb5fea47073441c49a909fba860` |
+| `ffmpeg-h264-c422-cavlc.mp4` | 7980 | `f5011295fd8116951d90ca5bba142bf0adf6a7268dac09a62a21e33c9d434022` |
+| `../goldens/ffmpeg-h264-c422-cabac.yuv` | 28000 | `5ba5279b406fdc8871e246d0e5db6fbc92c9429c14d33f0fb7a9824b8628a65b` |
+| `../goldens/ffmpeg-h264-c422-cavlc.yuv` | 28000 | `8ec0597136727fcb70bbad54625894ce559afa2948910d4836ae2790c7d71c21` |
+
 `ffmpeg-h264-c444-lowqp.mp4` is a 160x128, 12-frame clip generated for this repository and
 encoded with libx264 through PyAV 17.1 in the same profile, at a quality that keeps the
 quantizer low, with the largest chroma quantizer offset the syntax allows. That pair straddles
@@ -383,6 +440,94 @@ difference shows in the samples:
 - Its `.yuv` file is the same stream decoded by FFmpeg into `yuv444p`.
 
 - License: same as this repository, as for every generated file above.
+
+`vp8-keyframes.webm` is a synthetic WebM with eight 79×53 VP8 key pictures at 25 fps,
+multiple clusters and a 733 Hz mono Opus tone at 48 kHz. The odd picture size exercises
+partial macroblocks and the final chroma row and column. For each YUV420p plane `p`
+with rank `r` and coordinate `x,y`, its input sample is
+`16 + (x*(3+2*p) + y*(2+p) + (((x+2*r)//5) XOR (y//7))*31 + 7*r + 33*p) % 220`.
+The packaged FFmpeg 7.1.5 built it with libvpx (`-c:v libvpx -deadline good -cpu-used 0
+-threads:v 1 -g 1 -keyint_min 1 -b:v 180k -crf 25 -lag-in-frames 0 -auto-alt-ref 0`),
+libopus (`-c:a libopus -b:a 24k -threads:a 1`), and `-cluster_time_limit 80
+-write_crc32 0 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact`.
+The sample source and encoded file use the repository's licence. The file is 17,777
+bytes, SHA-256 `71c7118cc7bffc465360df4f7f4c5068bc723e623dcc868c4d596e6913266e0a`.
+Native FFmpeg 9.1 decodes 50,776 bytes of visible YUV420p planes with SHA-256
+`6092666cc704a943bb0bcc1990b4c98409da76c40a67009eef94b1d8880c475c`.
+
+`vp8-inter.webm` uses the same procedural source and encoder as `vp8-keyframes.webm`
+with `-g 4 -keyint_min 4`. Two GOPs each hold one key picture and three visible
+predicted pictures. The inter blocks select LAST and include fractional motion and
+three split geometries. Its 12,113 bytes have SHA-256
+`5cbefd964907560de8a80e45f8031d9aac0e32ed37e6f1f0367c12c04eac946e`.
+FFmpeg 9.1 decodes 50,776 visible YUV420p bytes with SHA-256
+`86e5fb5b53bc18b9cf4aca5b18bd1f033603774c0d377d436d9a21e0a77f46fb`.
+
+`vp8-references.webm` uses the same sample formula for two five-picture GOPs.
+The last picture of each GOP repeats the first two macroblocks of the previous
+picture and replaces the upper-right blocks with a constant. A libvpx 1.15.0
+encoder with one worker, no lookahead, and a 180 kbps target writes IVF, then
+FFmpeg 7.1.5 stream-copies it to WebM using `-fflags +bitexact
+-cluster_time_limit 80 -write_crc32 0`. The encoder assigns region
+`(x + 2*y) % 3` per macroblock, with quantizer deltas `[0,-3,4]` and
+loop filter deltas `[0,4,-2]`. Per GOP it forces a key, refreshes GOLDEN
+while holding LAST and ALT, predicts from GOLDEN while refreshing ALT and
+holding LAST, predicts from ALT with transient probabilities, and then
+uses the previous probability state. The stream covers all four motion
+split geometries, intra and zero-motion blocks inside P pictures, and all
+three reference slots. Its 11,787 bytes have SHA-256
+`b754aa2409e9cf87890c6c02d9a9bc3f9b315ab6e04b9275f06d5c2d0885f0ce`.
+FFmpeg 9.1 decodes 63,470 visible YUV420p bytes with SHA-256
+`ce971973c19c585f7ccd14e26eb8f4d16271cadbb06bbdfaa26b37f7236d069c`.
+
+`vp8-intra-neighbor.webm` holds the first three packets of a single-threaded
+libvpx 1.15.0 encode of FFmpeg 7.1.5 `testsrc2=size=1280x720:rate=30`.
+Encode 180 frames with `-c:v libvpx -threads 1 -deadline good -cpu-used 4
+-lag-in-frames 0 -auto-alt-ref 0 -g 16 -keyint_min 16 -crf 30 -b:v 800k`,
+then stream-copy the first three with `-map 0:v:0 -c copy -frames:v 3
+-fflags +bitexact -write_crc32 0`. The first P picture uses intra 4×4 after
+an inter block at column 50, row 1. The next picture uses chroma true motion
+after an inter block. Its 28,893 bytes have SHA-256
+`453f0b7991c5f7aed920e0b03d168089f794d1f668134d35d09c76f47481955f`.
+FFmpeg 9.1 decodes 4,147,200 visible YUV420p bytes with SHA-256
+`dc6369e5c9a4ac90f48bebb640ae10490623bb70ecd55a86836fed5694fc8d95`.
+
+`vp8-filter-deltas.webm` reuses the first keyframe of `vp8-inter.webm`.
+The two generated P pictures copy LAST with zero motion and skip all residuals.
+The first P picture uses loop-filter level 17, a LAST reference delta of +16,
+and a zero-motion mode delta of +14. The second uses level 1 and updates only
+the GOLDEN reference delta to +4. The previous LAST and zero-motion deltas
+remain active when filtering the second P picture. The three packets were
+written to IVF at 25 fps and stream-copied to WebM by FFmpeg 7.1.5 using
+`-fflags +bitexact -write_crc32 0`. Its 3,297 bytes have SHA-256
+`0f1f5fe53e6a3291bdb4abb8a0c4d1a983757f28ab759520e9b3afff46d54498`.
+FFmpeg 9.1 decodes 19,041 visible YUV420p bytes with SHA-256
+`0a736664980e931d096786a261bc3fb06060d635aa23dbf8a35049edd0ece14f`.
+
+`vp8-version-1.webm`, `vp8-version-2.webm`, and `vp8-version-3.webm` use
+`vp8-references.webm`'s sample formula, ROI map, and two-GOP reference
+schedule with libvpx 1.15.0's `g_profile` set to 1, 2, and 3. FFmpeg 7.1.5
+stream-copies the ten IVF packets per version to WebM using `-fflags
++bitexact -cluster_time_limit 80 -write_crc32 0`. Versions 1 and 2 have
+fractional luma and chroma motion. Version 1 exercises the simple loop
+filter. Versions 2 and 3 have a loop-filter level of zero, as emitted by
+libvpx. Version 3 has 61 inter macroblocks with a chroma phase that the
+decoder must discard before sampling.
+
+- Version 1, 11,700 WebM bytes with SHA-256
+  `26ce94f5aad0d40b6472ad533d55168ff0c84ddd818289f9bca8573d1cf0be53`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `62333aca42ac312efe7434d39bfc6f461eeb5032c9ac5323a8f0988d9309e69c`.
+- Version 2, 11,783 WebM bytes with SHA-256
+  `505de740f05a20754363d26b37f941ad363dd7fcfae32344321352fc2f27a1a3`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `cb9b424205bd5c6f0227a3f80f6890856a1050a54063b09e0904f6827472c708`.
+- Version 3, 11,765 WebM bytes with SHA-256
+  `8ccc2ccdde75e0b41859920eacfbc9f96b29092f12e1508533691b1636c7eb53`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `265da2223913b6e203d2cf3353b6728e78585ff4ebea0194ac4560f48820d563`.
+
+These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
 `ffmpeg-h264-eac3-5.1.mkv` combine the repository's synthetic H.264 fixture with the corresponding
@@ -410,14 +555,22 @@ in `-x265-params`. For each stream, use `-an -f hevc` and the following settings
 | --- | --- | --- |
 | `main10` | `testsrc2=size=96x64:rate=30000/1001,format=yuv420p10le`, Main 10, 12 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0` |
 | `main` | `testsrc2=size=96x64:rate=24`, Main, 5 pictures | `pools=1:ctu=32:wpp=1:slices=2:open-gop=0:bframes=0:aud=1:vui-timing-info=0:sao=0` |
-| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 9 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0` |
+| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 72 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0:log2-max-poc-lsb=4` |
+| `radl` | `testsrc2=size=96x64:rate=24`, Main, 14 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0:radl=2` |
 
 The Main 10 stream contains two IDR groups and reordered B pictures. The Main stream uses
-two slices per picture, disables SAO, and carries no VUI timing. The open-GOP stream contains a CRA and
-leading RASL pictures. FFmpeg 9.1's HEVC parser and decoder read the closed streams to the
-reference 4:2:0 YUV planes in display order. The Main 10 reference keeps the original
-ten-bit samples in little-endian words. Reader tests compare after rounding those samples
-to the eight bits the planar API returns.
+two slices per picture, disables SAO, and carries no VUI timing. FFmpeg 9.1's HEVC parser
+and decoder read each stream to the reference 4:2:0 YUV planes in display order. The Main 10
+reference keeps the original ten-bit samples in little-endian words. Reader tests compare
+after rounding those samples to the eight bits the planar API returns.
+
+The open-GOP stream has internal CRAs and leading RASL pictures and wraps the POC at 64.
+The RADL stream has two IDR_W_RADL pictures. The `.sha256` references contain one 32-byte
+SHA-256 per displayed picture, hashing Y, Cb and Cr in that order. FFmpeg's standalone
+decodes starting at byte 1,636, 15,894, and 25,311 of `open-gop` match the full
+stream's output from display ranks 6, 42, and 66. Starting at byte 1,633 of `radl`
+matches its full
+output from rank 4, including the two RADL pictures displayed before the IDR.
 
 | Local file | Size in bytes | SHA-256 |
 | --- | ---: | --- |
@@ -425,7 +578,107 @@ to the eight bits the planar API returns.
 | `ffmpeg-hevc-annexb-main10.yuv` | 221,184 | `9b2fd1324b1a59aa2c2e3bd7529e5fbf2b7ed7763a29e7b59599f351a1b578ce` |
 | `ffmpeg-hevc-annexb-main.hevc` | 1,993 | `e949cc955e856578df36bf3d46b9cd27d36362189499a1dc128c8e7ae9455e81` |
 | `ffmpeg-hevc-annexb-main.yuv` | 46,080 | `f65b6b8692e2f82b2d58def341d582674d7609fb7256beb1c8238a18ca8aa749` |
-| `ffmpeg-hevc-annexb-open-gop.hevc` | 3,363 | `4aefd375be1f1431059fa4eae632fcc3e344aa22f24ad092ce1568aea3061e79` |
+| `ffmpeg-hevc-annexb-open-gop.hevc` | 27,828 | `febc22cdfc36aa4a9e91514eb6d50e36893326fa8b92870877834c724fa4a759` |
+| `ffmpeg-hevc-annexb-open-gop.sha256` | 2,304 | `e3419031c82036d018102bf76c4b6c6674f94dacfc22c4d8d7e8039626abf16c` |
+| `ffmpeg-hevc-annexb-radl.hevc` | 5,409 | `9f143d69426c538d2e5beeadb7fc1005d20e13e0e412356a3de416c7e9eb73fe` |
+| `ffmpeg-hevc-annexb-radl.sha256` | 448 | `d6437763c131c2a999be22b84159191e573b3b7b5fb105105db542611cda43bb` |
+
+These fixtures use the same license as this repository.
+
+The `ffmpeg-hevc-main444-*` fixtures contain nine synthetic Main 4:4:4 or Main 4:4:4 10
+pictures with two closed IDR groups and interleaved I, P, and B pictures. The 8-bit
+stream crops to 107x73 and independently varies Y, Cb, and Cr over space and time.
+The 10-bit stream uses the default quantization matrices. FFmpeg 7.1.5 encoded both
+clips with libx265 and remuxed each from MP4 to Annex B without re-encoding. It also
+remuxed the 10-bit stream to Matroska, which FFmpeg 9.1 decodes to the same planes.
+
+```sh
+params='pools=none:frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1:tu-intra-depth=3:tu-inter-depth=3:rect=1'
+source8="nullsrc=size=107x73:rate=24,format=yuv444p,geq=lum='16+mod(5*X+7*Y+11*N,220)':cb='16+mod(3*X+9*Y+19*N,224)':cr='16+mod(11*X+5*Y+17*N,224)'"
+source10='testsrc2=size=96x64:rate=30000/1001,format=yuv444p10le'
+for depth in 8 10; do
+  if [ "$depth" = 8 ]; then
+    source="$source8"
+    format=yuv444p
+    options="$params"
+  else
+    source="$source10"
+    format=yuv444p10le
+    options="$params:scaling-list=default"
+  fi
+  name="ffmpeg-hevc-main444-$depth"
+  ffmpeg -filter_threads 1 -f lavfi -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v "main444-$depth" \
+    -pix_fmt "$format" -x265-params "$options" -tag:v hvc1 "$name.mp4"
+  ffmpeg -i "$name.mp4" -map 0:v:0 -c copy \
+    -bsf:v hevc_mp4toannexb -f hevc "$name.hevc"
+  ffmpeg-9.1 -threads 1 -i "$name.mp4" -map 0:v:0 \
+    -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$name.yuv"
+done
+ffmpeg -i ffmpeg-hevc-main444-10.mp4 -map 0:v:0 -c copy ffmpeg-hevc-main444-10.mkv
+```
+
+The reference files store full-size Y, Cb, and Cr planes in display order. Samples
+use one byte at 8 bits and little-endian words at 10 bits. FFmpeg 7.1.5 gives identical
+planes when decoding each raw stream directly.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main444-10.hevc` | 3,202 | `90c316b1f9f5dd0bce1825fcae21831b40868a01a57190345d8192290cb036e8` |
+| `ffmpeg-hevc-main444-10.mkv` | 3,952 | `13f282d08ad0ca2ee526c3afb2205b069a34da39401516c96c832ae908318e59` |
+| `ffmpeg-hevc-main444-10.mp4` | 4,112 | `0fd5992d286faf5510005881b3eeda37f984eb3eed9c162bac51f3d4cc1b8012` |
+| `ffmpeg-hevc-main444-10.yuv` | 331,776 | `a29d020d126c8f9cd43309f253921491e25d9d5c3968f1f1d4657d58e9d0ba98` |
+| `ffmpeg-hevc-main444-8.hevc` | 10,227 | `d0c23e6655de1426587129531becb83e24780de8f3d715eb9a283e0690b2ad18` |
+| `ffmpeg-hevc-main444-8.mp4` | 11,134 | `aff5773367cdecfa74b0366f4534e4ad9e9f3348e957402835ac43c5e201b4ae` |
+| `ffmpeg-hevc-main444-8.yuv` | 210,897 | `aeb7f24a9bff12f8f3a187422e8b82f546b372a4609a75e6f0623580b5ac59ed` |
+
+These fixtures use the same license as this repository.
+
+The `ffmpeg-hevc-main422-*` fixtures contain nine synthetic Main 4:2:2 10 pictures each.
+They use two closed IDR groups and interleaved I, P, and B pictures, with weighted
+prediction enabled. The 10-bit fixture uses independent chroma values on every row and
+the conformance window crops its decoded height to 71. FFmpeg 7.1.5 encoded both clips
+with libx265 and remuxed each from MP4 to Annex B without re-encoding. It also
+remuxed the 10-bit stream to Matroska, which FFmpeg 9.1 decodes to the same planes.
+
+```sh
+params='pools=none:frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1'
+source8='testsrc2=size=96x64:rate=24,format=yuv422p'
+source10="nullsrc=size=110x71:rate=30000/1001,format=yuv422p10le,geq=lum='64+mod(7*X+11*Y+19*N,832)':cb='64+mod(21*X+13*Y+17*N,896)':cr='64+mod(5*X+27*Y+31*N,896)'"
+for depth in 8 10; do
+  if [ "$depth" = 8 ]; then
+    source="$source8"
+    format=yuv422p
+  else
+    source="$source10"
+    format=yuv422p10le
+  fi
+  name="ffmpeg-hevc-main422-$depth"
+  ffmpeg -filter_threads 1 -f lavfi -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v main422-10 \
+    -pix_fmt "$format" -x265-params "$params" -tag:v hvc1 "$name.mp4"
+  ffmpeg -i "$name.mp4" -map 0:v:0 -c copy \
+    -bsf:v hevc_mp4toannexb -f hevc "$name.hevc"
+  ffmpeg-9.1 -threads 1 -i "$name.mp4" -map 0:v:0 \
+    -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$name.yuv"
+done
+ffmpeg -i ffmpeg-hevc-main422-10.mp4 -map 0:v:0 -c copy ffmpeg-hevc-main422-10.mkv
+```
+
+The reference files store Y, Cb and Cr in display order, using one byte per sample for
+the 8-bit clip and a little-endian word for the 10-bit clip. FFmpeg 7.1.5 gives identical
+planes when decoding each raw stream directly.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main422-10.hevc` | 6,022 | `da2277c82eae17b2318d8665b77c048b4c2a56f707b5430a22469c0f676cd17f` |
+| `ffmpeg-hevc-main422-10.mkv` | 6,778 | `43c78dca9749bf504810750e6f7d53426c9110e96e4af3c18f8d9c97ff0b1bc9` |
+| `ffmpeg-hevc-main422-10.mp4` | 6,933 | `e0e5f501e1caa64bd6a4748a12cf3d82bdc206461eb311c6ae06d0ba3d5eff96` |
+| `ffmpeg-hevc-main422-10.yuv` | 281,160 | `37dc08bfa4d3ca587f1ec9b80b69565cc7764ec13634aacba8173a8f96dac6fe` |
+| `ffmpeg-hevc-main422-8.hevc` | 4,280 | `e127f17b714de1afe8d1ccdc34ae624ffe60d02f8d5128167d82661dc901d4c4` |
+| `ffmpeg-hevc-main422-8.mp4` | 5,192 | `a26ee41c829206f234ea4510aea69dbd1c8084ea259a69347b8ce9289dc28764` |
+| `ffmpeg-hevc-main422-8.yuv` | 110,592 | `0f4e5661698e40d32989f57eaffb1ee275baf3349c3b54421e0e969d47cd3bfc` |
+| `ffmpeg-hevc-main422-intra.hevc` | 2,298 | `802fb7ef43c92a50442d4f6dc99ea5e8a2ace6c8a773f54a8a7fa5417ad60f17` |
 
 These fixtures use the same license as this repository.
 

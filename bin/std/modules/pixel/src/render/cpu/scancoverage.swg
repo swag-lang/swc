@@ -28,7 +28,7 @@ internal struct ScanScratch
     order:        Array!{u32}
     reordered:    Array!{Crossing}
     keys, sorted: Array!{u64}
-    intervalRows: Array!{Array!{ScanInterval}}
+    intervalRows: Array!{StrokeIntervalRow}
 }
 
 internal impl ScanScratch

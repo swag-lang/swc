@@ -1,0 +1,403 @@
+//! GIMP XCF layers and visible raster projection.
+//! Supports 8-bit RGB, grayscale and indexed images, layer offsets, opacity and masks.
+#global namespace Xcf
+
+using Swag, Core, Core.Errors
+
+internal struct Decoder {}
+
+internal enum Compression: u8
+{
+    Raw
+    Rle
+    Zlib
+}
+
+internal struct Input
+{
+    bytes: const [..] u8
+    at:    u64
+}
+
+internal struct Layout
+{
+    width, height: s32
+    compression:   Compression = .Raw
+    linearSamples: bool
+    offsetBytes:   u64
+    layerTable:    u64
+    colors:        u32
+    palette:       [256] [3] u8
+}
+
+internal struct Layer
+{
+    width, height: s32
+    x, y:          s32
+    kind:          u32
+    mode:          u32
+    compSpace:     s32
+    compMode:      s32
+    opacity:       f32  = 1
+    visible:       bool = true
+    applyMask:     bool = true
+    showMask:      bool
+    hasFloatAlpha: bool
+    unsupported:   bool
+    group:         bool
+    itemPath:      const [..] u8?
+    depth:         u64
+    sibling:       u32
+    subtreeEnd:    u64
+    hierarchy:     u64
+    mask:          u64
+}
+
+#[Swag.Inline]
+internal func read16(source: const [*] u8)->u32 => (cast(u32, source[0]) << 8) | source[1]
+
+#[Swag.Inline]
+internal func read32(source: const [*] u8)->u32 => (read16(source) << 16) | read16(source + 2)
+
+internal impl Input
+{
+    #[Swag.Inline]
+    mtd take(count: u64)->const [*] u8 fail
+    {
+        if count > .bytes.count - .at
+        {
+            fail InvalidFormatError{"XCF data ends inside a record"}
+        }
+
+        let output = .bytes.buffer + .at
+        .at += count
+        return output
+    }
+
+    mtd word()->u32 fail => read32(try .take(4))
+
+    mtd offset(width: u64)->u64 fail
+    {
+        let src   = try .take(width)
+        let value = width == 4 ? cast(u64, read32(src)) : (cast(u64, read32(src)) << 32) | read32(src + 4)
+        if value and value >= .bytes.count
+        {
+            fail InvalidFormatError{"XCF offset is outside the file"}
+        }
+
+        return value
+    }
+
+    mtd prop()->{ kind: u32, data: const [..] u8 } fail
+    {
+        let pair  = try .take(8)
+        let kind  = read32(pair)
+        let count = cast(u64, read32(pair + 4))
+        if not kind and count
+        {
+            fail InvalidFormatError{"XCF property list terminator has a payload"}
+        }
+
+        return {kind, Swag.makeSlice(try .take(count), count)}
+    }
+
+    mtd skipName() fail
+    {
+        let size = try .word()
+        discard try .take(size)
+    }
+}
+
+private func propertyWord(bytes: const [..] u8)->u32 fail
+{
+    if bytes.count < 4
+    {
+        fail InvalidFormatError{"XCF property is shorter than its value"}
+    }
+
+    return read32(bytes.buffer)
+}
+
+private func dimension(size: u32)->s32 fail
+{
+    if not size or size > Swag.S32.Max
+    {
+        fail InvalidFormatError{"XCF dimensions are invalid"}
+    }
+
+    return cast(s32, size)
+}
+
+private func readVersion(header: const [..] u8)->u32 fail
+{
+    if cast(string, header[until 9]) != "gimp xcf " or header[13] != 0
+    {
+        fail InvalidFormatError{"XCF signature is invalid"}
+    }
+
+    if cast(string, header[9 until 13]) == "file"
+    {
+        return 0
+    }
+
+    if header[9] != 'v'
+    {
+        fail InvalidFormatError{"XCF version is invalid"}
+    }
+
+    var result: u32
+    for index in 10 until 13
+    {
+        let digit = header[index]
+        if digit < '0' or digit > '9'
+        {
+            fail InvalidFormatError{"XCF version is invalid"}
+        }
+
+        result = result * 10 + digit - '0'
+    }
+
+    return result
+}
+
+private impl Layout
+{
+    func read(bytes: const [..] u8)->Layout fail
+    {
+        var input: Input = {bytes: bytes}
+        let header       = Swag.makeSlice(try input.take(26), 26)
+        let version      = try readVersion(header)
+        if version > 13 or read32(header.buffer + 22) > 2
+        {
+            fail UnsupportedFormatError{"unsupported XCF version or base color model"}
+        }
+
+        var result: Layout
+        result.width  = try dimension(read32(header.buffer + 14))
+        result.height = try dimension(read32(header.buffer + 18))
+        if result.width > Swag.S32.Max / 4
+        {
+            fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
+        }
+
+        result.offsetBytes = version >= 11 ? 8 : 4
+        if version >= 4
+        {
+            let precision = try input.word()
+            if version == 4 ? precision != 0 : (precision != 100 and precision != 150)
+            {
+                fail UnsupportedFormatError{"unsupported XCF channel precision"}
+            }
+
+            result.linearSamples = precision == 100
+        }
+
+        while true
+        {
+            let property = try input.prop()
+            if not property.kind
+            {
+                break
+            }
+
+            switch property.kind
+            {
+            case 1:
+                let size = try propertyWord(property.data)
+                if not size or size > 256 or size > (property.data.count - 4) / 3
+                {
+                    fail InvalidFormatError{"XCF colormap is truncated or oversized"}
+                }
+
+                result.colors = size
+                Memory.copy(result.palette.buffer, property.data.buffer + 4, size * 3)
+
+            case 17:
+                if property.data.count != 1 or property.data[0] > 2
+                {
+                    fail UnsupportedFormatError{"unsupported XCF tile compression"}
+                }
+
+                const Kinds: [3] Compression = [.Raw, .Rle, .Zlib]
+                result.compression = Kinds[property.data[0]]
+            }
+        }
+
+        result.layerTable = input.at
+        return result
+    }
+}
+
+private impl Layer
+{
+    func read(bytes: const [..] u8, offset, offsetBytes: u64)->Layer fail
+    {
+        var input:  Input = {bytes, offset}
+        var result: Layer
+        result.width  = try dimension(try input.word())
+        result.height = try dimension(try input.word())
+        result.kind   = try input.word()
+        try input.skipName()
+        while true
+        {
+            let property = try input.prop()
+            if not property.kind
+            {
+                break
+            }
+
+            switch property.kind
+            {
+            case 5:
+                result.unsupported = true
+
+            case 29:
+                result.group = true
+
+            case 30:
+                if property.data.count < 4 or property.data.count % 4 or property.data.count > 65 * 4
+                {
+                    fail InvalidFormatError{"invalid XCF layer path"}
+                }
+
+                result.itemPath = property.data
+
+            case 6:
+                if not result.hasFloatAlpha
+                {
+                    result.opacity = cast(f32, Math.min(try propertyWord(property.data), 255)) / 255.0
+                }
+
+            case 7:
+                result.mode = try propertyWord(property.data)
+
+            case 8:
+                result.visible = (try propertyWord(property.data)) != 0
+
+            case 11:
+                result.applyMask = (try propertyWord(property.data)) != 0
+
+            case 13:
+                result.showMask = (try propertyWord(property.data)) != 0
+
+            case 15:
+                if property.data.count < 8
+                {
+                    fail InvalidFormatError{"XCF layer offsets are truncated"}
+                }
+
+                result.x = cast #bit(s32, read32(property.data.buffer))
+                result.y = cast #bit(s32, read32(property.data.buffer + 4))
+
+            case 33:
+                result.opacity = cast #bit(f32, try propertyWord(property.data))
+                if not (result.opacity >= 0 and result.opacity <= 1)
+                {
+                    fail InvalidFormatError{"XCF layer opacity is outside the usable range"}
+                }
+
+                result.hasFloatAlpha = true
+
+            case 35:
+                result.compMode = cast #bit(s32, try propertyWord(property.data))
+
+            case 36:
+                result.compSpace = cast #bit(s32, try propertyWord(property.data))
+            }
+        }
+
+        result.hierarchy = try input.offset(offsetBytes)
+        result.mask      = try input.offset(offsetBytes)
+        return result
+    }
+}
+
+// The layer directory is depth-first; item paths record child positions in that tree.
+private func linkLayerGroups(layers: *Array!{Layer}) fail
+{
+    var parents:    [65] u64
+    var childIndex: [66] u32
+    var active:     u64
+    for i in layers.count
+    {
+        let path  = layers[i].itemPath
+        let depth = path ? path.count / 4 - 1 : 0_u64
+        while active > depth
+        {
+            layers[parents[active - 1]].subtreeEnd = i
+            childIndex[active] = 0
+            active -= 1
+        }
+
+        if active != depth or (depth and not layers[parents[depth - 1]].group)
+        {
+            fail InvalidFormatError{"XCF layer path does not follow a parent group"}
+        }
+
+        if path
+        {
+            for ancestor in depth
+            {
+                if read32(path.buffer + ancestor * 4) != layers[parents[ancestor]].sibling
+                {
+                    fail InvalidFormatError{"XCF layer path references a different parent"}
+                }
+            }
+
+            if read32(path.buffer + depth * 4) != childIndex[depth]
+            {
+                fail InvalidFormatError{"XCF layer path is out of group order"}
+            }
+        }
+
+        layers[i].depth   = depth
+        layers[i].sibling = childIndex[depth]
+        childIndex[depth] += 1
+        parents[active]   = i
+        active += 1
+    }
+
+    while active
+    {
+        layers[parents[active - 1]].subtreeEnd = layers.count
+        active -= 1
+    }
+}
+
+internal impl IImageDecoder for Decoder
+{
+    mtd impl format()->ImageFormat => {"XCF - GIMP Image", ".xcf"}
+
+    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    {
+        let layout = try Layout.read(buffer)
+        try options.checkImage(layout.width, layout.height, .RGBA8)
+        if not options.decodePixels
+        {
+            return Image.describe(layout.width, layout.height, .RGBA8)
+        }
+
+        var directory: Input = {buffer, layout.layerTable}
+        var layers:    Array!{Layer}
+        while true
+        {
+            let offset = try directory.offset(layout.offsetBytes)
+            if not offset
+            {
+                break
+            }
+
+            try options.checkFrameCount(layers.count + 1)
+            let layer = try Layer.read(buffer, offset, layout.offsetBytes)
+            if layer.unsupported
+            {
+                fail UnsupportedFormatError{"XCF floating selections are unsupported"}
+            }
+
+            layers.add(layer)
+        }
+
+        try linkLayerGroups(&layers)
+        return try render(buffer, &layout, layers.toSlice(), options)
+    }
+}

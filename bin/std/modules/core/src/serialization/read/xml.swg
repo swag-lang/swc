@@ -7,7 +7,9 @@ using Swag, Core.Errors
 //
 // Every struct field is an element named after the field, and the document root is one more
 // element around them, whatever its name, after an optional `<?xml ...?>` declaration. A
-// sequence holds native values separated by blanks.
+// sequence holds native values separated by blanks. Signed integers also accept the current
+// culture's sign characters for compatibility with documents written by earlier encoders.
+// Floating-point values accept the explicit spellings `+Inf`, `-Inf` and `NaN`.
 // Unknown, missing, and reordered elements fail. The input slice is borrowed until decoding
 // completes.
 public struct Xml
@@ -275,19 +277,11 @@ public impl Xml
             fail .getError("XML document is not valid UTF-8")
         }
 
-        var offset = 0_u64
-        while offset < input.count
+        let forbidden = xmlForbiddenByteOffset(input)
+        if forbidden < input.count
         {
-            let {c, eat} = Utf8.decodeRune(input[offset to])
-            if (c < 0x20 and c != '\t' and c != '\n' and c != '\r') or
-               c == 0xFFFE or
-               c == 0xFFFF
-            {
-                .stream.setPosition(offset)
-                fail .getError("XML document contains a character forbidden by XML 1.0")
-            }
-
-            offset += eat
+            .stream.setPosition(forbidden)
+            fail .getError("XML document contains a character forbidden by XML 1.0")
         }
 
         let bytes = .stream.remainingBytes()
@@ -371,9 +365,6 @@ public impl Xml
         // Does nothing: the struct ends with its last element.
         mtd endStruct() fail {}
 
-        // Returns false, so the decoder reads the elements one by one.
-        mtd beginSequence(_: typeinfo, _: *u8, _: *u64)->bool fail => false
-
         // Does nothing: the sequence ends before the next tag.
         mtd endSequence() fail {}
 
@@ -382,6 +373,124 @@ public impl Xml
 
         // Does nothing: an XML value needs no closing mark.
         mtd endValue() fail {}
+    }
+
+    private mtd(NT) readNativeSequence(data: *u8, count: *u64) fail
+    {
+        let start  = .stream.position()
+        let offset = Utf8.indexOf(.stream.remainingBytes(), "<")
+        if offset == Swag.U64.Max
+        {
+            .stream.setPosition(.stream.length())
+            fail .getError("XML sequence is missing its closing tag")
+        }
+
+        let closing = start + offset
+        .stream.setPosition(closing)
+        let tag = try .readTag()
+        if not tag.count or tag[0] != '/' or tag[1 to ] != .stackTags.back()
+        {
+            fail .getError("XML sequence has a mismatched closing tag")
+        }
+
+        .stream.setPosition(start)
+        defer #fail .stream.setPosition(closing)
+        let destination = cast(*Array!{NT}, data)
+        var values: Array!{NT}
+        values.allocator = destination.allocator
+        values.reserve(Math.min(destination.count, offset / 2 + 1))
+        while .toNextSequenceElement(count)
+        {
+            values.add(try .readNative!{NT}())
+        }
+
+        count[] = values.count
+        if values.count <= destination.capacity
+        {
+            destination.clear()
+            destination.add(values.toSlice())
+        }
+        else
+        {
+            destination.free()
+            destination[] = #nodrop #move values
+        }
+    }
+
+    // Begins a sequence and returns whether it read a complete native array.
+    mtd beginSequence(type: typeinfo?, data: *u8?, count: *u64)->bool fail
+    {
+        let elementType = Reflection.dynamicArrayElementType(type)
+        if not elementType or not data or .stackTags.isEmpty()
+        {
+            return false
+        }
+
+        let resolved = Reflection.resolveAliases(elementType)
+        if not Reflection.isNative(resolved)
+        {
+            return false
+        }
+
+        let nativeType = assume cast(const *TypeInfoNative, resolved)
+        switch nativeType.nativeKind
+        {
+        case .Bool:       try .readNativeSequence!{bool}(data, count)
+        case .S8:         try .readNativeSequence!{s8}(data, count)
+        case .S16:        try .readNativeSequence!{s16}(data, count)
+        case .S32:        try .readNativeSequence!{s32}(data, count)
+        case .S64:        try .readNativeSequence!{s64}(data, count)
+        case .U8:         try .readNativeSequence!{u8}(data, count)
+        case .U16:        try .readNativeSequence!{u16}(data, count)
+        case .U32, .Rune: try .readNativeSequence!{u32}(data, count)
+        case .U64:        try .readNativeSequence!{u64}(data, count)
+        case .F32:        try .readNativeSequence!{f32}(data, count)
+        case .F64:        try .readNativeSequence!{f64}(data, count)
+        default:          return false
+        }
+
+        return true
+    }
+
+    // Implementation entry point for the published generic native reader.
+    #[Swag.NoDoc]
+    mtd readSignedInteger(minimum, maximum: s64)->s64 fail
+    {
+        .zapBlanks()
+        let parsed = try StrConv.parseS64ForXml(.stream.remainingString())
+        if parsed.ovf or parsed.value < minimum or parsed.value > maximum
+        {
+            fail .getError("XML number is outside the range of its type")
+        }
+
+        .stream.advance(parsed.eat)
+        return parsed.value
+    }
+
+    private mtd readFloatingValue(maximum: f64)->f64 fail
+    {
+        .zapBlanks()
+        let bytes  = .stream.remainingBytes()
+        var length = 0_u64
+        while length < bytes.count
+        {
+            let byte = bytes[length]
+            if byte == '<' or byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r'
+            {
+                break
+            }
+
+            length += 1
+        }
+
+        let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, length))
+        if parsed.ovf or (Math.isFinite(parsed.value) and Math.abs(parsed.value) > maximum)
+        {
+            fail .getError("XML number is outside the range of its type")
+        }
+
+        .stream.advance(parsed.eat)
+        return parsed.value
     }
 
     // Reads a native value at the current XML position.
@@ -437,17 +546,30 @@ public impl Xml
                 }
             }
 
+        case f32:
+            #[Swag.Safety(.NaN, false)]
+            return cast(f32, (try .readFloatingValue(Swag.F32.Max)))
+
+        case f64:
+            return try .readFloatingValue(Swag.F64.Max)
+
+        case s8:
+            return cast(s8, (try .readSignedInteger(Swag.S8.Min, Swag.S8.Max)))
+
+        case s16:
+            return cast(s16, (try .readSignedInteger(Swag.S16.Min, Swag.S16.Max)))
+
+        case s32:
+            return cast(s32, (try .readSignedInteger(Swag.S32.Min, Swag.S32.Max)))
+
+        case s64:
+            return try .readSignedInteger(Swag.S64.Min, Swag.S64.Max)
+
         default:
             .zapBlanks()
             var parsed: {value: NT, eat: u32, ovf: bool}
             #static switch NT
             {
-            case f32: parsed = try StrConv.parseF32Invariant(.stream.remainingString())
-            case f64: parsed = try StrConv.parseF64Invariant(.stream.remainingString())
-            case s8:  parsed = try StrConv.parseS8(.stream.remainingString())
-            case s16: parsed = try StrConv.parseS16(.stream.remainingString())
-            case s32: parsed = try StrConv.parseS32(.stream.remainingString())
-            case s64: parsed = try StrConv.parseS64(.stream.remainingString())
             case u8:  parsed = try StrConv.parseU8(.stream.remainingString())
             case u16: parsed = try StrConv.parseU16(.stream.remainingString())
             case u32: parsed = try StrConv.parseU32(.stream.remainingString())

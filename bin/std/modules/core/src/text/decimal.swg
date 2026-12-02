@@ -720,13 +720,13 @@ impl Decimal
         if overflow
         {
             mant = 0
-            .exp = ((1_s64 << Swag.F64.MantBits) - 1) + cast(s64, Swag.F64.Bias)
+            .exp = ((1_s64 << Swag.F64.ExpBits) - 1) + cast(s64, Swag.F64.Bias)
         }
 
         // Assemble bits.
         var result: #returntype
         var bits = mant & ((1_u64 << Swag.F64.MantBits) - 1)
-        bits |= cast(u64, ((.exp - Swag.F64.Bias) & ((1_s64 << Swag.F64.MantBits) - 1))) << Swag.F64.MantBits
+        bits |= cast(u64, ((.exp - Swag.F64.Bias) & ((1_s64 << Swag.F64.ExpBits) - 1))) << Swag.F64.MantBits
         if .neg
         {
             bits |= (1_u64 << 63)

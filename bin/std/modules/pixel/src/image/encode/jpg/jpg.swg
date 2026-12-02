@@ -238,9 +238,73 @@ impl Encoder
                 }
 
                 .loadFromRGB(source, columns, rows)
-                .processDU(.duY, .fdtblY, &dcy, LumaDcCodes, LumaAcCodes)
-                .processDU(.duCb, .fdtblCb, &dccb, ChromaDcCodes, ChromaAcCodes)
-                .processDU(.duCr, .fdtblCb, &dccr, ChromaDcCodes, ChromaAcCodes)
+                .processDU!{true}(.duY, .fdtblY, &dcy)
+                .processDU!{false}(.duCb, .fdtblCb, &dccb)
+                .processDU!{false}(.duCr, .fdtblCb, &dccr)
+            }
+        }
+    }
+
+    mtd(HalfHeight: bool) encodeSubsampled()
+    {
+        using Math.Simd
+
+        const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
+        const McuHeight      = 8 * LumaBlocksHigh
+        const ChromaRows     = 8 / LumaBlocksHigh
+        const ChromaShift    = HalfHeight ? 2 : 1
+        const ChromaBias     = 1 << (ChromaShift - 1)
+
+        // Reduce an 8×8 tile of centered samples into its part of an 8×8 chroma block.
+        #[Swag.Inline]
+        func reduceChroma(source: const [*] s16, destination: [*] s16)
+        {
+            let ones = splat(1_s16)
+            for row in ChromaRows
+            {
+                let samples = source + row * 8 * LumaBlocksHigh
+                var sum = mulAddPairs(load(samples), ones)
+                #static if HalfHeight
+                {
+                    sum += mulAddPairs(load(samples + 8), ones)
+                }
+
+                let average = (sum + ChromaBias) >> ChromaShift
+                let packed  = packSigned(average, average)
+                storeLow8(cast([*] u8, destination + row * 8), cast #bit(U8x16, packed))
+            }
+        }
+
+        var dcy, dccb, dccr: s16
+        var cb, cr: [64] s16
+        let pixels = unwrap .pixels
+        let width  = cast(u32, .imageX)
+        let height = cast(u32, .imageY)
+        for var y = 0_u32; y < height; y += McuHeight
+        {
+            for var x = 0_u32; x < width; x += 16
+            {
+                // The scan orders luminance data units left to right, then top to bottom.
+                for blockY in LumaBlocksHigh
+                {
+                    let sourceY = Math.min(y + cast(u32, blockY) * 8, height - 1)
+                    let rows    = Math.min(8_u32, height - sourceY)
+                    let line    = pixels + (height - 1 - sourceY) * .stride
+                    for blockX in 2
+                    {
+                        let sourceX = Math.min(x + cast(u32, blockX) * 8, width - 1)
+                        let columns = Math.min(8_u32, width - sourceX)
+                        .loadFromRGB(line + cast(u64, sourceX) * .pixelSize, columns, rows)
+
+                        .processDU!{true}(.duY, .fdtblY, &dcy)
+                        let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
+                        reduceChroma(.duCb, cb.buffer + chromaOffset)
+                        reduceChroma(.duCr, cr.buffer + chromaOffset)
+                    }
+                }
+
+                .processDU!{false}(cb, .fdtblCb, &dccb)
+                .processDU!{false}(cr, .fdtblCb, &dccr)
             }
         }
     }
@@ -276,6 +340,15 @@ internal impl IImageEncoder for Encoder
             opt = cast(const *EncodeOptions, unwrap options.buffer)[]
         }
 
+        var lumaSampling: u8
+        switch opt.chroma
+        {
+        case .Yuv444: lumaSampling = SOF0info.hvy
+        case .Yuv422: lumaSampling = 0x21
+        case .Yuv420: lumaSampling = 0x22
+        default:      fail BadParameterError{"JPEG chroma sampling accepts 4:4:4, 4:2:2, and 4:2:0"}
+        }
+
         .stream      = result
         .scaleFactor = cast(u8, (100 - Math.clamp(opt.quality, 1_u8, 100_u8)))
 
@@ -289,13 +362,18 @@ internal impl IImageEncoder for Encoder
 
         try .writeMetadata(&image)
         .writeDQTinfo()
-        .writeSOF0info(&image)
+        .writeSOF0info(&image, lumaSampling)
         .writeDHTinfo()
         .writeSOSinfo()
 
         .bitBuffer = 0
         .bitCount  = 0
-        .encoder()
+        switch opt.chroma
+        {
+        case .Yuv444: .encoder()
+        case .Yuv422: .encodeSubsampled!{false}()
+        case .Yuv420: .encodeSubsampled!{true}()
+        }
 
         // The last byte of the scan is padded with one bits, so a decoder cannot read the marker
         // that follows as entropy-coded data.

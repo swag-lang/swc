@@ -63,6 +63,14 @@ struct ObjectStream
     first:   u64
 }
 
+struct Type3Stencil
+{
+    outline: Type3Outline
+    bytes:   u64
+    stream:  u32
+    evenOdd: bool
+}
+
 struct PdfParser
 {
     bytes:   const [..] u8 = cast(const [..] u8, "")
@@ -116,7 +124,13 @@ struct PdfParser
     formContentCache: HashTable!{u32, Array!{u8}}
     formContentBytes: u64
 
-    type3Bytes: u64     // CharProc bytes replayed on the current page.
+    // Type3 glyphs retain one path per stencil in the current page. Indices keep the objects
+    // stable while the hash table grows, and the budgets bound copying and program replay.
+    type3StencilIndex: HashTable!{u32, u32}
+    type3Stencils:     ArrayPtr!{Type3Stencil}
+    type3StencilBytes: u64
+    type3PlacedBytes:  u64
+    type3Bytes:        u64
 }
 
 // How much decoded image data one document keeps.

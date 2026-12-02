@@ -153,3 +153,38 @@ private func strokedPath(y: f32)->LinePathList
     Swag.require(image.pixelColor(78, 60).r > 223)
     Swag.require(image.pixelColor(86, 60).r < 32)
 }
+
+// A saved path keeps even-odd fill, including the closing edge of a stroked `b*` path.
+#test
+{
+    let content = """
+        1 0 0 rg 0 0 0 RG 2 w
+        10 20 40 40 re 20 30 20 20 re f*
+        70 20 40 40 re 80 30 20 20 re B*
+        130 20 40 40 re 140 30 m 160 30 l 160 50 l 140 50 l b*
+        """
+    let source = singlePagePdf("", cast(const [..] u8, content), "")
+    let document = expect Document.decode(source.toSlice())
+    var page = document.pages[0]
+    let image = expect page.render()
+
+    let saved = expect document.encode()
+    let reopened = expect Document.decode(saved.toSlice())
+    var decoded = reopened.pages[0]
+    Swag.require(decoded.items.count == 3)
+    for item in decoded.items
+    {
+        Swag.require(item.pathUsesEvenOddFill())
+    }
+
+    let paths = (unwrap decoded.items[2].pathValue()).toSlice()
+    Swag.require(paths.count == 2 and paths[1].isClosed)
+    let raster = expect decoded.render()
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == Hash.Crc32.compute(raster.pixels.toSlice()))
+    for x in [30_s32, 90, 150]
+    {
+        Swag.require(raster.pixelColor(x, 60).argb == Argb.White)
+    }
+
+    Swag.require(raster.pixelColor(140, 60).argb == Argb.Black)
+}

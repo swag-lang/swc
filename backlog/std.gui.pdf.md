@@ -313,8 +313,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   65.52 ms in the same series. At 2400 px, all 5,760,000 pixels match Poppler and
   Ghostscript. PDFium and PDF.js render the colored glyph opaque. Swag inherits the
   nonstroking alpha in effect for the glyph, as for the other filled shapes on the page.
-- Next: cover `d1`, filtered glyph streams, general font matrices and glyphs using resources or
-  multiple paint operations. Documents produced by older TeX toolchains often need bitmap glyphs.
+- A `d1` glyph with a single fill takes the current fill color. Flate stencil streams have a
+  fixed inflate limit, and each validated stencil is parsed into reusable glyph geometry. The
+  CPU renderer shares flattened outlines across placements at the same scale and orientation.
+  The public Mozilla case draws 5,319 glyphs and its 2400 px mean RGB difference
+  from PDFium falls from 31.63 to 2.65. Unclipped placements share the original
+  outline. In the paired 2400 px series, load falls from 10.38 to 3.67 ms and
+  the whole page takes 52.77 instead of 63.11 ms. PDFium takes 48.95 ms.
+  The two Swag variants produce the same bitmap and saved PDF bytes.
+- Next: cover general font matrices, more stream filters and glyphs using resources or multiple
+  paint operations. Documents produced by older TeX toolchains often need bitmap glyphs.
 - Done when: Type3 glyphs can use the supported content-stream operations under their own resources
   and font matrices, with the proper advance and color for both `d0` and `d1`.
 

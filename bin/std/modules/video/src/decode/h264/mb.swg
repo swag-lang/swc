@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -1462,6 +1462,7 @@ impl Slice
     {
         let dec = unwrap .dec
         let pps = unwrap dec.pps
+        let sps = unwrap dec.sps
         if mbType > 25
         {
             fail InvalidFormatError{"H.264 intra macroblock type is out of range"}
@@ -1520,16 +1521,20 @@ impl Slice
             mb.class   = MbClassIntra16x16
             mb.i16Mode = (mbType - 1) % 4
             let helper = (mbType - 1) / 4
+            if sps.isMonochrome() and helper % 3 != 0
+            {
+                fail InvalidFormatError{"monochrome H.264 macroblock declares coded chroma"}
+            }
 
             // The chroma part of the type says nothing in 4:4:4: the colour planes take the
             // luma pattern, and the residual syntax never reads a chroma pattern again.
-            mb.cbpChroma = dec.sps!.hasSubsampledChroma() ? helper % 3 : 0
+            mb.cbpChroma = sps.hasSubsampledChroma() ? helper % 3 : 0
             mb.cbpLuma   = helper >= 3 ? 15 : 0
         }
 
         // A 4:4:4 colour plane is predicted with the luma modes of the macroblock, so no chroma
         // prediction mode is coded at all.
-        if not dec.sps!.hasSubsampledChroma()
+        if not sps.hasSubsampledChroma()
         {
             return
         }

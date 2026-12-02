@@ -179,6 +179,60 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     Swag.require(Slice.equals(decoded.fixed, payload.fixed) and decoded.tail == 71)
 }
 
+// Nested numeric and Boolean rows share separators without adding spaces inside struct elements.
+#test
+{
+    struct NestedArrays
+    {
+        matrix:  [2][2] u16
+        samples: [2][2][2] f32
+        flags:   [2][2] bool
+        pairs:   [2] XmlPair
+        tail:    u32
+    }
+
+    var payload: NestedArrays
+    payload.matrix  = [[0_u16, 64541], [54565, 1]]
+    payload.samples = [[[1.25_f32, -2.5], [3.75, 4.5]], [[5.125, 6.25], [-7.5, 8]]]
+    payload.flags   = [[true, false], [false, true]]
+    payload.pairs   = [XmlPair{x: 3, y: -2}, XmlPair{x: 11, y: 7}]
+    payload.tail    = 37
+
+    const StructTail = "<pairs><x>3</x><y>-2</y><x>11</x><y>7</y></pairs><tail>37</tail></root>"
+    let expected = String.join("<root><matrix>0 64541 54565 1</matrix>",
+                               "<samples>1.25 -2.5 3.75 4.5 5.125 6.25 -7.5 8</samples>",
+                               "<flags>true false false true</flags>",
+                               StructTail)
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    output.setBucketSize(11)
+    expect encoder.writeAll(&output, payload)
+    let wire = output.toString()
+    Swag.require(wire.endsWith(StructTail), wire)
+    let matches = wire == expected
+    Swag.check(matches, wire)
+    if not matches
+    {
+        return
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{NestedArrays}(wire.toSlice())
+    defer Memory.delete(decoded)
+    for index in 2
+    {
+        Swag.require(Slice.equals(decoded.matrix[index], payload.matrix[index]))
+        Swag.require(Slice.equals(decoded.flags[index], payload.flags[index]))
+        Swag.require(decoded.pairs[index].x == payload.pairs[index].x and decoded.pairs[index].y == payload.pairs[index].y)
+        for row in 2
+        {
+            Swag.require(Slice.equals(decoded.samples[index][row], payload.samples[index][row]))
+        }
+    }
+
+    Swag.require(decoded.tail == payload.tail)
+}
+
 // XML writes floating-point values with an invariant decimal separator.
 #test
 {

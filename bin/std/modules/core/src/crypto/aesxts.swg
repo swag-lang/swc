@@ -84,23 +84,6 @@ private func(Decrypt: bool, Last: bool) aesXtsRoundPair(value, key: AesXtsWordPa
     }
 }
 
-#[Swag.Inline]
-private func(LastScheduleKey: bool) aesXtsRoundKeyPair(schedule: const [*] u32, round: u32)->AesXtsWordPair
-{
-    #static if LastScheduleKey
-    {
-        const Broadcast: AesXtsWordPair = [4, 5, 6, 7, 4, 5, 6, 7]
-        let keys = cast(const [*] AesXtsWordPair, schedule + (round - 1) * 4)[0]
-        return Swag.vecShuffle(keys, Broadcast)
-    }
-    else
-    {
-        const Broadcast: AesXtsWordPair = [0, 1, 2, 3, 0, 1, 2, 3]
-        let keys = cast(const [*] AesXtsWordPair, schedule + round * 4)[0]
-        return Swag.vecShuffle(keys, Broadcast)
-    }
-}
-
 #[Swag.NoInline]
 private func aesXtsPrepareTweakPair(tweak: const *[AesXtsTweakSize] u8)->[4] u64
 {
@@ -112,8 +95,8 @@ private func aesXtsPrepareTweakPair(tweak: const *[AesXtsTweakSize] u8)->[4] u64
 #[Swag.NoInline]
 private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
 {
-    let initial     = aesXtsRoundKeyPair!{Decrypt}(schedule, Decrypt ? rounds : 0)
-    let final       = aesXtsRoundKeyPair!{not Decrypt}(schedule, Decrypt ? 0 : rounds)
+    let initial     = aesRoundKeyPair!{Decrypt}(schedule, Decrypt ? rounds : 0)
+    let final       = aesRoundKeyPair!{not Decrypt}(schedule, Decrypt ? 0 : rounds)
     let source      = cast(const [*] AesXtsWordPair, input)
     let destination = cast([*] AesXtsWordPair, output)
     let tweakPair   = cast(*AesXtsTweakPair, tweaks)
@@ -133,7 +116,7 @@ private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, ro
         var fourthState = source[offset + 3] ^ fourth ^ initial
         for index in 1 until rounds
         {
-            let key = aesXtsRoundKeyPair!{false}(schedule, Decrypt ? rounds - index : index)
+            let key = aesRoundKeyPair!{false}(schedule, Decrypt ? rounds - index : index)
             firstState  = aesXtsRoundPair!{Decrypt, false}(firstState, key)
             secondState = aesXtsRoundPair!{Decrypt, false}(secondState, key)
             thirdState  = aesXtsRoundPair!{Decrypt, false}(thirdState, key)

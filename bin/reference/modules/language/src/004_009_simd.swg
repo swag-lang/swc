@@ -335,6 +335,9 @@ a permute against a constant byte table. A pattern that only exists at run time
 keeps the same meaning through the dynamic byte permute, which is what
 'Swag.vecPermute' exposes on its own. The 32-byte '[8] u32' overloads use
 whole-vector dword permutations and can select across both halves.
+The 32-byte 'Swag.vecPermute' overload selects within each sixteen-byte
+half independently. It preserves the rule that a control byte with the
+high bit set writes zero.
 */
 #test
 {
@@ -359,6 +362,24 @@ whole-vector dword permutations and can select across both halves.
     // Past the concatenation there is nothing to read.
     let empty = cast([16] u8, Swag.vecAlign(bytes, next, 32))
     Swag.require(empty[0] == 0 and empty[15] == 0)
+}
+
+#test
+{
+    alias Bytes = #simd [32] u8
+    let values: Bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                        32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
+    let table: Bytes = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0x80,
+                        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+                        0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0xFF]
+    let permuted = cast([32] u8, Swag.vecPermute(values, table))
+    for index in 15
+    {
+        Swag.require(permuted[index] == 15 - index)
+        Swag.require(permuted[index + 16] == 32 + index)
+    }
+
+    Swag.require(permuted[15] == 0 and permuted[31] == 0)
 }
 
 /**

@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -67,6 +67,15 @@ struct MbResidual
     chromaAc: [128] s16     // Sixteen per chroma block; the DC joins at reconstruction.
 }
 
+// An identity multiplier for the shift used by each entropy coefficient store.
+private const BypassScale4: [16] u32 = [
+    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+private const BypassScale8: [64] u32 = [
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64]
+
 // The coefficients of the two colour planes of a 4:2:2 macroblock.
 struct MbResidual422
 {
@@ -128,7 +137,7 @@ struct Mb
     cbpChroma:    u32
     qp:           s32
 
-    residual:    *MbResidual?
+    residual:      *MbResidual?
     extraResidual: *void?     // The colour plane storage of a 4:2:2 or 4:4:4 macroblock.
 
     // Nonzero bookkeeping, CAVLC count semantics.
@@ -2597,17 +2606,31 @@ impl Slice
         return cast(s32, ChromaQp[cast(u64, Math.clamp(mb.qp + .pps!.chromaQpOffset[cast(u64, plane) - 1], 0, 51))])
     }
 
+    // TransformBypassModeFlag is selected by the luma QP, including for chroma residuals.
+    #[Swag.Inline]
+    mtd const usesTransformBypass(mb: const *Mb)->bool => mb.qp == 0 and .dec!.sps!.transformBypass
+
     // Returns the 4x4 dequantization factors of one colour plane of `mb`, in raster order.
-    mtd dequantRow4(mb: *Mb, plane: u32)->[*] u32
+    mtd dequantRow4(mb: *Mb, plane: u32)->const [*] u32
     {
+        if .usesTransformBypass(mb)
+        {
+            return BypassScale4.buffer
+        }
+
         let list = cast(u64, plane) + (mb.class == MbClassInter ? 3_u64 : 0_u64)
         return cast([*] u32, &.pps!.dequant4[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 
     // Returns the 8x8 dequantization factors of one colour plane of `mb`, in raster order;
     // the list is the plane's intra one of Table 7-2, or the inter one beside it.
-    mtd dequantRow8(mb: *Mb, plane: u32)->[*] u32
+    mtd dequantRow8(mb: *Mb, plane: u32)->const [*] u32
     {
+        if .usesTransformBypass(mb)
+        {
+            return BypassScale8.buffer
+        }
+
         let list = cast(u64, plane) * 2 + (mb.class == MbClassInter ? 1_u64 : 0_u64)
         return cast([*] u32, &.pps!.dequant8[list, cast(u64, .planeQp(mb, plane)), 0])
     }

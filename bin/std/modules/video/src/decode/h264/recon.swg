@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns prediction/residual combination and macroblock reconstruction.
 //
 #global namespace H264
@@ -128,6 +128,18 @@ impl Slice
             return
         }
 
+        if .usesTransformBypass(mb)
+        {
+            try .reconstructResidual!{true}(mb)
+        }
+        else
+        {
+            try .reconstructResidual!{false}(mb)
+        }
+    }
+
+    private func(const Bypass: bool) reconstructResidual(me, mb: *Mb) fail
+    {
         let dec     = unwrap .dec
         let pps     = unwrap .pps
         let frame   = unwrap dec.current
@@ -145,7 +157,7 @@ impl Slice
         {
             for plane in planes
             {
-                .predictIntraPlane(mb, frame, plane)
+                .predictIntraPlane!{Bypass}(mb, frame, plane)
             }
         }
         else
@@ -161,19 +173,26 @@ impl Slice
         // 16x16 macroblock always carries; the chroma planes have their own pattern.
         if (mb.class == MbClassInter and mb.cbpLuma != 0) or mb.class == MbClassIntra16x16
         {
-            for plane in planes
+            #static if Bypass
             {
-                var planeQp = qpCr
-                if plane == 0
+                .addBypassLumaResidual(mb, frame)
+            }
+            else
+            {
+                for plane in planes
                 {
-                    planeQp = mb.qp
-                }
-                else if plane == 1
-                {
-                    planeQp = qpCb
-                }
+                    var planeQp = qpCr
+                    if plane == 0
+                    {
+                        planeQp = mb.qp
+                    }
+                    else if plane == 1
+                    {
+                        planeQp = qpCb
+                    }
 
-                .addPlaneResidual(mb, frame, plane, planeQp)
+                    .addPlaneResidual(mb, frame, plane, planeQp)
+                }
             }
         }
 
@@ -205,14 +224,21 @@ impl Slice
         {
             for plane in 2_u32
             {
-                let qp = plane == 0 ? qpCb : qpCr
-                if is422
+                #static if Bypass
                 {
-                    .addChromaResidual422(mb, frame, plane, qp)
+                    .addBypassChromaResidual(mb, frame, plane)
                 }
                 else
                 {
-                    .addChromaResidual(mb, frame, plane, qp)
+                    let qp = plane == 0 ? qpCb : qpCr
+                    if is422
+                    {
+                        .addChromaResidual422(mb, frame, plane, qp)
+                    }
+                    else
+                    {
+                        .addChromaResidual(mb, frame, plane, qp)
+                    }
                 }
             }
         }
@@ -236,7 +262,7 @@ impl Slice
 
     // Runs the intra prediction of one colour plane, interleaved with the residual for the
     // 4x4 and 8x8 classes whose later blocks predict from earlier reconstructed ones.
-    mtd predictIntraPlane(mb: *Mb, frame: *Frame, plane: u32)
+    func(const Bypass: bool) predictIntraPlane(me, mb: *Mb, frame: *Frame, plane: u32)
     {
         let stride        = frame.planeStride(plane)
         let hasLeftMb     = .intraMbAvailable(mb.mbX - 1, mb.mbY)
@@ -295,7 +321,15 @@ impl Slice
                     storage.nz[anchor + 4] |
                     storage.nz[anchor + 5]) != 0
                 {
-                    addIdct8x8(dst, stride, storage.t8 + cast(u64, quad) * 64)
+                    let block = storage.t8 + cast(u64, quad) * 64
+                    #static if Bypass
+                    {
+                        addBypassResidual!{8, 8, false}(dst, stride, block, mode)
+                    }
+                    else
+                    {
+                        addIdct8x8(dst, stride, block)
+                    }
                 }
             }
 
@@ -342,11 +376,73 @@ impl Slice
 
             if storage.nz[cast(u64, raster)] != 0
             {
-                addPlane4x4Residual(storage, raster, dst, stride)
+                #static if Bypass
+                {
+                    addBypassResidual!{4, 4, false}(dst, stride, storage.ac + cast(u64, raster) * 16, mode)
+                }
+                else
+                {
+                    addPlane4x4Residual(storage, raster, dst, stride)
+                }
             }
 
             mb.decodedMask |= 1_u32 << cast(u32, raster)
         }
+    }
+
+    private mtd addBypassLumaResidual(mb: *Mb, frame: *Frame)
+    {
+        let luma     = frame.pixLuma(mb.mbX * 16, mb.mbY * 16)
+        let residual = unwrap mb.residual
+        if mb.class == MbClassIntra16x16
+        {
+            var dc: [16] s16
+            for scan in 16_u64
+            {
+                dc[cast(u64, Zigzag4[scan])] = residual.lumaDc[scan]
+            }
+
+            addBypassResidual!{16, 4, true}(luma, frame.strideLuma, residual.lumaAc.buffer, mb.i16Mode, dc.buffer)
+            return
+        }
+
+        if mb.transform8x8
+        {
+            for quad in 4_u64 where mb.cbpLuma & (1_u32 << cast(u32, quad))
+            {
+                let offset = (quad >> 1) * 8 * frame.strideLuma + (quad & 1) * 8
+                addBypassResidual!{8, 8, false}(luma + offset, frame.strideLuma, residual.luma8.buffer + quad * 64, IntraDc)
+            }
+
+            return
+        }
+
+        for block in 16_u64 where mb.nzLuma[block]
+        {
+            let offset = (block >> 2) * 4 * frame.strideLuma + (block & 3) * 4
+            addBypassResidual!{4, 4, false}(luma + offset, frame.strideLuma, residual.lumaAc.buffer + block * 16, IntraDc)
+        }
+    }
+
+    private mtd addBypassChromaResidual(mb: *Mb, frame: *Frame, plane: u32)
+    {
+        var mode = IntraDc
+        if mb.class != MbClassInter
+        {
+            if mb.chromaMode == IntraChromaVertical
+            {
+                mode = IntraVertical
+            }
+            else if mb.chromaMode == IntraChromaHorizontal
+            {
+                mode = IntraHorizontal
+            }
+        }
+
+        let residual = unwrap mb.residual
+        let index    = cast(u64, plane)
+        addBypassResidual!{8, 4, true}(frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma,
+                                       residual.chromaAc.buffer + index * 64, mode, residual.chromaDc.buffer + index * 4)
     }
 
     // Adds the residual of one colour plane of a macroblock whose prediction is already in place.
@@ -848,8 +944,8 @@ impl Slice
     {
         let mvX = cast(s32, job.mv[list, 0])
         let mvY = cast(s32, job.mv[list, 1])
-        let x      = mb.mbX * 8 + job.x / 2 + (mvX >> 3)
-        let y      = ((mb.mbY * 16 + job.y) >> ShiftY) + (mvY >> (2 + ShiftY))
+        let x   = mb.mbX * 8 + job.x / 2 + (mvX >> 3)
+        let y   = ((mb.mbY * 16 + job.y) >> ShiftY) + (mvY >> (2 + ShiftY))
         mcChroma(dst, dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
     }
 
@@ -916,6 +1012,46 @@ private func reconstructBand(decoder: *Decoder, first, end: u32) fail
         if mb.class == MbClassInter
         {
             try decoder.pictureSlices[mb.sliceIndex].reconstructMb(mb)
+        }
+    }
+}
+
+// Adds spatial residuals in sample order, section 8.5.15. A vertical or horizontal intra
+// mode first restores its differences across the full prediction block. Coefficients stay
+// in the entropy decoder's transposed blocks, with separate first samples for DC syntax.
+private func(const Size: u64, const Block: u64, const SeparateDc: bool) addBypassResidual(destination: [*] u8, stride: u64, residual: const [*] s16, mode: u32, dc: const [*] s16? = null)
+{
+    const BlocksPerRow = Size / Block
+    var columns: [Size] s32
+    for y in Size
+    {
+        let row        = destination + y * stride
+        var horizontal = 0_s32
+        for x in Size
+        {
+            let block = y / Block * BlocksPerRow + x / Block
+            let index = x % Block * Block + y % Block
+            var delta = cast(s32, residual[block * Block * Block + index])
+            #static if SeparateDc
+            {
+                if index == 0
+                {
+                    delta = cast(s32, dc![block])
+                }
+            }
+
+            if mode == IntraVertical
+            {
+                columns[x] += delta
+                delta      = columns[x]
+            }
+            else if mode == IntraHorizontal
+            {
+                horizontal += delta
+                delta      = horizontal
+            }
+
+            row[x] = clampPixel(cast(s32, row[x]) + delta)
         }
     }
 }

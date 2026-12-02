@@ -493,6 +493,58 @@ private impl SamplePlane
 
 func componentByte(value: f32)->u8 => cast(u8, Math.clamp(Math.round(value * 255.0), 0, 255))
 
+// Normalize each possible sample once for an image with a custom Decode range.
+private func(const Entries: u64) buildSampleDecodeTable(low, high: f32)->[Entries] u8
+{
+    var result: #returntype
+    let range   = high - low
+    let maximum = cast(f32, Entries - 1)
+    for i in Entries
+    {
+        result[i] = componentByte(low + cast(f32, i) * range / maximum)
+    }
+
+    return result
+}
+
+private func(const Channels: u64) remapDeviceSamples8(target: [..] u8, source: const [..] u8, low, high: const [..] f32)
+{
+    #static if Channels == 1
+    {
+        let level = buildSampleDecodeTable!{256}(low[0], high[0])
+        for i in source.count
+        {
+            target[i] = level[source[i]]
+        }
+    }
+    else
+    {
+        let red    = buildSampleDecodeTable!{256}(low[0], high[0])
+        let green  = buildSampleDecodeTable!{256}(low[1], high[1])
+        let blue   = buildSampleDecodeTable!{256}(low[2], high[2])
+        var input  = source.buffer
+        var output = target.buffer
+        for source.count / 3
+        {
+            output[0] = red[input[0]]
+            output[1] = green[input[1]]
+            output[2] = blue[input[2]]
+            input     += 3
+            output    += 3
+        }
+    }
+}
+
+private func remapGray16(target: [*] u8, source: const [*] u8, count: u64, low, high: f32)
+{
+    let level = buildSampleDecodeTable!{65536}(low, high)
+    let words = cast(const [*] u16, source)
+    for i in count
+    {
+        target[i] = level[Math.bigEndianToNative(words[i])]
+    }
+}
+
 func grayColor(value: f64)->Color
 {
     let level = componentByte(cast(f32, value))
@@ -994,6 +1046,14 @@ private func takeImageSamples(owned: *Array!{u8}, samples: const [..] u8, count:
     return #move owned[]
 }
 
+// Writes a remapped plane into the owned storage, or allocates its final buffer.
+private func(const Channels: u64) takeMappedImageSamples8(owned: *Array!{u8}, samples: const [..] u8, count: u64, low, high: const [..] f32)->Array!{u8}
+{
+    owned.resize(count)
+    remapDeviceSamples8!{Channels}(owned.toSlice(), samples[until count], low, high)
+    return #move owned[]
+}
+
 private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direct: *Image?, encodedSource: *EncodedImageStream?)->SamplePlane fail
 {
     var result: #returntype
@@ -1087,20 +1147,36 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     if depth == 8 and
        space.kind == .Rgb and
        space.components == 3 and
-       (decodeId == InvalidNode or invertRgb8)
+       (decodeId == InvalidNode or invertRgb8 or pixelCount >= 256)
     {
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
-        result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertRgb8)
+        if decodeId == InvalidNode or invertRgb8
+        {
+            result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertRgb8)
+        }
+        else
+        {
+            result.colors = #move takeMappedImageSamples8!{3}(&owned, bytes, byteCount, lowest, highest)
+        }
+
         return result
     }
 
-    if canonicalGray
+    if canonicalGray or (gray and ((depth == 8 and pixelCount >= 256) or (depth == 16 and pixelCount >= 65536)))
     {
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         result.grayscale = true
         if depth == 8
         {
-            result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertGray)
+            if canonicalGray
+            {
+                result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertGray)
+            }
+            else
+            {
+                result.colors = #move takeMappedImageSamples8!{1}(&owned, bytes, byteCount, lowest, highest)
+            }
+
             return result
         }
 
@@ -1126,10 +1202,17 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
             expandPackedGray!{4}(target, source, cast(u64, width), cast(u64, height), rowBytes, invertGray)
 
         case 16:
-            quantizeSamples16(target, source, pixelCount)
-            if invertGray
+            if canonicalGray
             {
-                invertSamples8(target, target, pixelCount)
+                quantizeSamples16(target, source, pixelCount)
+                if invertGray
+                {
+                    invertSamples8(target, target, pixelCount)
+                }
+            }
+            else
+            {
+                remapGray16(target, source, pixelCount, lowest[0], highest[0])
             }
         }
 
@@ -2537,9 +2620,9 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         var canReuseDecode = false
         var invertedSamples: u8
         let decodeId       = parser.dict(nodeId, "Decode")
-        if deviceOnly and
-           colorName == "DeviceCMYK" and
-           parameters == InvalidNode
+        if colorName == "DeviceCMYK" and
+           parameters == InvalidNode and
+           (deviceOnly or maskId != InvalidNode)
         {
             var ranges: [4] Vector2 = [{0, 1}, {0, 1}, {0, 1}, {0, 1}]
             if decodeId != InvalidNode and

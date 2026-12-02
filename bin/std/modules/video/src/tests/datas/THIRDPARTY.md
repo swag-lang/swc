@@ -511,6 +511,54 @@ output from rank 4, including the two RADL pictures displayed before the IDR.
 
 These fixtures use the same license as this repository.
 
+The `ffmpeg-hevc-main422-*` fixtures contain nine synthetic Main 4:2:2 10 pictures each.
+They use two closed IDR groups and interleaved I, P, and B pictures, with weighted
+prediction enabled. The 10-bit fixture uses independent chroma values on every row and
+the conformance window crops its decoded height to 71. FFmpeg 7.1.5 encoded both clips
+with libx265 and remuxed each from MP4 to Annex B without re-encoding. It also
+remuxed the 10-bit stream to Matroska, which FFmpeg 9.1 decodes to the same planes.
+
+```sh
+params='pools=none:frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1'
+source8='testsrc2=size=96x64:rate=24,format=yuv422p'
+source10="nullsrc=size=110x71:rate=30000/1001,format=yuv422p10le,geq=lum='64+mod(7*X+11*Y+19*N,832)':cb='64+mod(21*X+13*Y+17*N,896)':cr='64+mod(5*X+27*Y+31*N,896)'"
+for depth in 8 10; do
+  if [ "$depth" = 8 ]; then
+    source="$source8"
+    format=yuv422p
+  else
+    source="$source10"
+    format=yuv422p10le
+  fi
+  name="ffmpeg-hevc-main422-$depth"
+  ffmpeg -filter_threads 1 -f lavfi -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v main422-10 \
+    -pix_fmt "$format" -x265-params "$params" -tag:v hvc1 "$name.mp4"
+  ffmpeg -i "$name.mp4" -map 0:v:0 -c copy \
+    -bsf:v hevc_mp4toannexb -f hevc "$name.hevc"
+  ffmpeg-9.1 -threads 1 -i "$name.mp4" -map 0:v:0 \
+    -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$name.yuv"
+done
+ffmpeg -i ffmpeg-hevc-main422-10.mp4 -map 0:v:0 -c copy ffmpeg-hevc-main422-10.mkv
+```
+
+The reference files store Y, Cb and Cr in display order, using one byte per sample for
+the 8-bit clip and a little-endian word for the 10-bit clip. FFmpeg 7.1.5 gives identical
+planes when decoding each raw stream directly.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main422-10.hevc` | 6,022 | `da2277c82eae17b2318d8665b77c048b4c2a56f707b5430a22469c0f676cd17f` |
+| `ffmpeg-hevc-main422-10.mkv` | 6,778 | `43c78dca9749bf504810750e6f7d53426c9110e96e4af3c18f8d9c97ff0b1bc9` |
+| `ffmpeg-hevc-main422-10.mp4` | 6,933 | `e0e5f501e1caa64bd6a4748a12cf3d82bdc206461eb311c6ae06d0ba3d5eff96` |
+| `ffmpeg-hevc-main422-10.yuv` | 281,160 | `37dc08bfa4d3ca587f1ec9b80b69565cc7764ec13634aacba8173a8f96dac6fe` |
+| `ffmpeg-hevc-main422-8.hevc` | 4,280 | `e127f17b714de1afe8d1ccdc34ae624ffe60d02f8d5128167d82661dc901d4c4` |
+| `ffmpeg-hevc-main422-8.mp4` | 5,192 | `a26ee41c829206f234ea4510aea69dbd1c8084ea259a69347b8ce9289dc28764` |
+| `ffmpeg-hevc-main422-8.yuv` | 110,592 | `0f4e5661698e40d32989f57eaffb1ee275baf3349c3b54421e0e969d47cd3bfc` |
+| `ffmpeg-hevc-main422-intra.hevc` | 2,298 | `802fb7ef43c92a50442d4f6dc99ea5e8a2ace6c8a773f54a8a7fa5417ad60f17` |
+
+These fixtures use the same license as this repository.
+
 The `ffmpeg-hevc-sao-boundary-*` fixtures have five synthetic 96×64 pictures
 with two independent 32-pixel CTB rows, sample adaptive offset, and a forbidden
 cross-slice filter boundary. FFmpeg 7.1.5 encoded the raw streams with libx265

@@ -147,6 +147,19 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   The FITS reader also accepts Astropy's lossless GZIP floating-point tables
   with explicit `NO_DITHER` and `NOISEBIT=0` and no per-tile scale columns.
   Eight original Astropy float32 and float64 files match their sample arrays.
+  Direct float32 stores preserve signed zeros and NaN payloads. The 2047 × 1439
+  Galactic Center grayscale image takes 0.97 versus 2.19 ms in CFITSIO for
+  the primary raster. With GZIP_2, SIMD unshuffling cuts the native tiled
+  load from 8.35 to 4.22 ms, against 12.19 ms in CFITSIO. The FileSamples
+  RGBF32 derivative takes 0.20 versus 0.47 ms with ready planar CFITSIO
+  output and 4.06 ms with interleaved output. For GZIP_2 writing, preparing
+  GrayF32 samples per tile preserves the file bytes and reduces a large
+  single tile from 15.65 to 11.97 ms CPU, versus 38.85 ms for CFITSIO.
+  Peak RSS falls from 51.43 to 40.31 MiB.
+  PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes
+  in 1.61 ms CPU versus 1.64 in FFmpeg and 5.05 in ImageMagick, with
+  identical 861,288-byte files. Its decoded pixels stay exact after batched
+  row output reduces time from 2.09 to 1.26 ms, against 2.13 in FFmpeg.
   The SGI writer covers 8- and 16-bit Gray, RGB, and RGBA, with raw and RLE
   rows. Fourteen outputs match FFmpeg samples exactly. The FileSamples
   photo takes 0.079 ms CPU to write raw versus 0.576 ms in FFmpeg and
@@ -322,7 +335,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Complete uncompressed HEIF items wrapped in Deflate or zlib open with
   Swag's compression code. Six sample arrays match libheif. The FileSamples
   Deflate derivative takes 2.92 versus 9.47 ms CPU, and a Full HD zlib
-  control takes 0.78 versus 45.35 ms.
+  control takes 0.78 versus 45.35 ms. Independently compressed tile and
+  row units also open, including three original public fixtures with
+  legacy range properties. A Full HD 4×4 zlib image decodes in 0.89 ms
+  versus 43.46 ms in libheif, with identical samples.
   Repeated placements of the same item share its decoded raster.
   The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
   output. Libheif rejects that file's repeated item reference.
@@ -690,7 +706,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
-| Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
+| Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, PCX monochrome and RGB or gray writing, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
 | FITS | `.fits` `.fts` `.fit` `.fz` | Compatible primary and IMAGE HDU rasters, tiled Rice and GZIP_1 or GZIP_2, quantized floats, scale, offset and names, primary and tiled writing | Higher-dimensional data | [app.scope.viewers.009](app.scope.viewers.md) |
 | MNG and JNG | `.mng` `.jng` | Full-canvas PNG and JNG frames, MNG-LC delays and loops, PNG and JPEG alpha, native MNG-LC and JNG writing | Object composition, partial frames and JNG with only 12-bit JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
@@ -702,14 +718,15 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed 8- and 16-bit RGB and alpha layouts, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
-| Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed 8- and 16-bit RGB and alpha layouts, Deflate and zlib tiles or rows, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| AVIF | `.avif` | Gray8 SDR palette still writing through Video | Reading, color, wider samples, alpha, HDR and sequences | std.pixel.image.026 |
+| JPEG XL | `.jxl` | — | Pixel codec | std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |
 | Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | Floating selections, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
-| Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.erf` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, companded Apple ProRAW LinearRaw development, and supported Sony, Nikon, Epson, Olympus and Fujifilm sensor paths | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
+| Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.erf` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, companded Apple ProRAW LinearRaw development, and supported Sony, Nikon, Canon, Pentax, Epson, Olympus and Fujifilm sensor paths | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 
 #### Audio and video
 

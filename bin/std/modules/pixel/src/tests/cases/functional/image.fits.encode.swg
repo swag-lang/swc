@@ -111,6 +111,22 @@ using Swag, Core, Core.Errors
     Swag.require(decoded.width == 3 and decoded.height == 1 and decoded.pixelFormat == .RGBF32)
     Swag.require(decoded.pixels.count == source.count and Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
 
+    var grayscale   = Image.create(19, 3, .GrayF32)
+    let graySamples = cast([*] f32, grayscale.pixels.storage())
+    for index in grayscale.byteCount / 4
+    {
+        graySamples[index] = Samples[index % Samples.count]
+    }
+
+    for compression in [Fits.Compression.Gzip, .GzipShuffle]
+    {
+        let settings = Fits.EncodeOptions{compression, tileRows: 2}
+        let file     = expect grayscale.encodeToBytes("grayscale.fz", settings)
+        let pixels   = expect Image.decode("grayscale.fz", file.toSlice())
+        Swag.require(pixels.pixelFormat == .GrayF32 and pixels.width == 19 and pixels.height == 3)
+        Swag.require(Slice.equals(pixels.pixels.toSlice(), grayscale.pixels.toSlice()))
+    }
+
     var result: Swag.Error
     discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .Rice}) as result
     Swag.require(result.value() is UnsupportedFormatError)

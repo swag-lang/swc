@@ -46,13 +46,27 @@ func openFullByteSink()->ByteSink
 #test
 {
     // A direct write failure must not advance the logical position or allow reuse.
-    var sink = openFullByteSink()
     var bytes: [ByteSink.WindowSize] u8
-    var originalFailure: Swag.Error
-    discard catch sink.write(bytes) as originalFailure
-    Swag.require(originalFailure.value() is Swag.SystemError)
-    let systemError = assume cast(const *Swag.SystemError, originalFailure.value())
-    Swag.require(systemError.errorID == cast(u64, Linux.ENOSPC))
-    Swag.require(sink.position() == 0 and not sink.stream.isOpen())
-    expect sink.close()
+    for prefixed in [false, true]
+    {
+        var sink = openFullByteSink()
+        if prefixed
+        {
+            expect sink.writeByte(0x5A)
+        }
+
+        let accepted = prefixed ? 1_u64 : 0_u64
+        var originalFailure: Swag.Error
+        discard catch sink.write(bytes) as originalFailure
+        Swag.require(originalFailure.value() is Swag.SystemError)
+        let systemError = assume cast(const *Swag.SystemError, originalFailure.value())
+        Swag.require(systemError.errorID == cast(u64, Linux.ENOSPC))
+        Swag.require(sink.position() == accepted and not sink.stream.isOpen())
+
+        var rejected: Swag.Error
+        discard catch sink.writeByte(0x33) as rejected
+        Swag.require(rejected.value() is BadParameterError)
+        expect sink.close()
+        Swag.require(sink.position() == accepted)
+    }
 }

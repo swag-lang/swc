@@ -205,7 +205,7 @@ private func(Decrypt: bool) aesXtsDispatchHardware(aes: *Aes, tweak: *[AesXtsTwe
     // Keep instrumented stores on the four-block path so borrow checks cannot spill wide round state.
     #static if not #safety(Swag.SafetyWhat.ValueBorrow)
     {
-        if blockCount >= 256 and Swag.hasCpuFeature(.WideAes)
+        if blockCount >= 32 and Swag.hasCpuFeature(.WideAes)
         {
             aesXtsCryptBlocksWideHardware!{Decrypt}(aes, tweak, input, output, blockCount)
             return

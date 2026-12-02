@@ -576,6 +576,15 @@ FFmpeg 9.1 decodes eight visible pictures at 0, 40, 120, 160, 200, 240, 320,
 and 360 milliseconds. The 50,776 packed YUV420p bytes have SHA-256
 `365e9c51348d4cbca9d24f393e15cdde3842da778eaf23c5086e04743c66777f`.
 
+`vp8-hidden-keys.webm` uses the same VP8 and Opus source and muxing settings as
+`vp8-hidden.webm`. The display bit is also cleared on the two key pictures in
+coded packets 0 and 5, counted from zero. The first displayed picture of each
+group requires that undisplayed key. The 13,218-byte fixture has SHA-256
+`a8a321434ef5db938b44e1db341adf7cfeb6713e47e7e473ca46c5840d277e22`.
+FFmpeg 9.1 decodes six visible pictures at 40, 120, 160, 240, 320, and 360
+milliseconds. The 38,082 packed YUV420p bytes have SHA-256
+`c99701e66b2608413b15e016fa64a48e5ab8d9dacfa22e74a0ee52a92face035`.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

@@ -9,7 +9,6 @@ private func imageCodecForFilter(filter: string)->string
     case "DCTDecode":   return "DCTDecode"
     case "DCT":         return "DCT"
     case "JPXDecode":   return "JPXDecode"
-    case "JBIG2Decode": return "JBIG2Decode"
     default:            return ""
     }
 }
@@ -24,6 +23,7 @@ private enum StreamFilter
     Ascii85
     RunLength
     CcittFax
+    Jbig2
     Crypt
 }
 
@@ -37,6 +37,7 @@ private func streamFilterCode(name: string)->StreamFilter
     case "ASCII85Decode", "A85":  return .Ascii85
     case "RunLengthDecode", "RL": return .RunLength
     case "CCITTFaxDecode", "CCF": return .CcittFax
+    case "JBIG2Decode":           return .Jbig2
     case "Crypt":                 return .Crypt
     default:                      return imageCodecForFilter(name).count ? .Image : .Unknown
     }
@@ -1764,6 +1765,16 @@ impl PdfParser
                 ccitt.blackIs1  = .boolean(.dict(parameters, "BlackIs1"), false)
                 ccitt.byteAlign = .boolean(.dict(parameters, "EncodedByteAlign"), false)
                 decoded         = #move try decodeCcittFax(input, ccitt)
+
+            case .Jbig2:
+                if .dict(parameters, "JBIG2Globals") != InvalidNode
+                {
+                    fail UnsupportedFormatError{"PDF JBIG2 shared segments are unsupported"}
+                }
+
+                let width  = .integer(.dict(id, "Width"))
+                let height = .integer(.dict(id, "Height"))
+                decoded = #move try decodeJbig2Bitmap(input, width, height)
 
             case .Crypt:
                 continue

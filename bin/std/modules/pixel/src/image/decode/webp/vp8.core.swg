@@ -294,7 +294,7 @@ struct Vp8Decoder
 
 func vp8Clip(value, minimum, maximum: s32)->s32 => Math.min(Math.max(value, minimum), maximum)
 
-func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8) fail
+func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8, displayedOnly = true) fail
 {
     if source.count < 10
     {
@@ -316,7 +316,7 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8) fail
         fail UnsupportedFormatError{"VP8 frame uses a reserved version"}
     }
 
-    if (data[0] & 0x10) == 0
+    if displayedOnly and (data[0] & 0x10) == 0
     {
         fail UnsupportedFormatError{"VP8 frame is not marked for display"}
     }

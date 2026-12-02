@@ -119,6 +119,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   preserves all 456 pictures. The 15-triplet textured intra confirmation reduces paired
   CPU time by 7.4% with an A/A delta of 1.1%. Across the five clips Swag takes 1.59 to
   2.64 times the median CPU time of FFmpeg 9.1 on one worker.
+- Evidence: a bounded big-endian word read for fields of one to 24 bits preserves
+  all 456 pictures and 7,920 bit-reader comparisons. Fifteen triplets confirm a 3.3%
+  paired CPU reduction on textured intra, with A/A at 0.3%. FFmpeg 9.1 remains
+  1.89 to 2.37 times faster across the five fixture medians.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.
@@ -726,9 +730,16 @@ See std.pixel.image.054 for the matched-quality comparison.
   displayed pictures and their timestamps after nonmonotone seeks, with 19,200 aligned
   Opus samples. Derived streams also verify distant rank seeks at rank 2,080 and a final
   cluster containing only an undisplayed picture.
-- Next: handle undisplayed key pictures as GOP access points.
-- Done when: seeks that must begin at an undisplayed key picture match the reference
-  planes and keep the same presentation and audio timelines.
+- Evidence: two fixtures with undisplayed keys match the planes and normalized PTS of
+  all 13 displayed pictures after nonmonotone file seeks. The fixture with both keys
+  undisplayed keeps 19,200 Opus samples and its original audio timeline. A key retains
+  its packet position in decode order and the following displayed picture gets its rank.
+- Evidence: progressively opened files verify the Segment-level element headers up to
+  the requested cue and reuse that prefix on backward seeks. Two H.264 file previews
+  match FFmpeg 9.1 at file PTS 449.280 s and 179.680 s.
+- Next: use the first displayed VP8 PTS when the initial preview asks for a later group.
+- Done when: the first preview at a nonzero time selects the appropriate group from
+  its cue and keeps the presentation and audio timelines.
 - Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes

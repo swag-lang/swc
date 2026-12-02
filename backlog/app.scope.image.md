@@ -113,6 +113,9 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   A DNG constructed from LibRaw's independently unpacked mosaic has the same
   pixels as the RAF when rendered with the same calibration. Reading pairs of
   packed samples speeds the four reduced sizes by 5–12% with identical pixels.
+- The Sony ARW2 sensor path reproduces 24,337,152 camera-linearized Bayer samples
+  from an α7 III and 5,271,552 from an α7S exactly against LibRaw. On one core,
+  native Swag takes 10.23 and 2.21 ms versus 129.31 and 23.61 ms for LibRaw.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

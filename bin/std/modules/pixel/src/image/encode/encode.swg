@@ -183,4 +183,6 @@ public impl Image
     Image.registerEncoder!{Ktx2.Encoder}()
     Image.registerEncoder!{Exr.Encoder}()
     Image.registerEncoder!{Dpx.Encoder}()
+    Image.registerEncoder!{Cineon.Encoder}()
+    Image.registerEncoder!{Jp2.Encoder}()
 }

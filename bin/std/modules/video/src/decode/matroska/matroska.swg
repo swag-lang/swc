@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed prediction references, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
-//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible picture blocks, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
+//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible non-VP8 pictures, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
@@ -179,6 +179,7 @@ private struct Track
     videoSamples:    Array!{SampleEntry}
     vp8Undisplayed:  Array!{SampleEntry}
     pendingVp8:      u32
+    pendingVp8Key:   bool
     realVideoClock:  RealVideo.Clock
     audioPackets:    Array!{SoundPacket}
     subtitleSamples: Array!{SubtitleSample}
@@ -532,6 +533,7 @@ private struct Layout
     tracks:               Array!{Track}
     clusters:             Array!{Element}
     clusterOffsets:       Array!{u64}
+    clusterScanPosition:  u64      // End of the verified Segment-level element walk.
     audioTracks:          Array!{u64}
     subtitleTracks:       Array!{u64}
     selectedVideo:        u64  = NoTrack
@@ -952,7 +954,8 @@ private impl Layout
         {
             track.videoSamples.clear()
             track.vp8Undisplayed.clear()
-            track.pendingVp8 = 0
+            track.pendingVp8    = 0
+            track.pendingVp8Key = false
             track.realVideoClock = {}
             track.audioPackets.clear()
             track.subtitleSamples.clear()
@@ -976,7 +979,7 @@ private impl Layout
     // while that cluster starts after the target. Indexing then walks forward from it as it walks
     // from a cue, so the seek lands on the same picture; only the reading before it shrinks. Returns
     // the start of the segment when no cluster qualifies.
-    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64)->u64 fail
+    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64, cancelled: *u32? = null)->u64 fail
     {
         let start    = .segment.data
         let end      = Math.min(.segment.end, bytes.count)
@@ -1004,7 +1007,7 @@ private impl Layout
                 continue
             }
 
-            if not (try .hasTopLevelClusterAt(bytes, found.offset))
+            if not (try .hasTopLevelClusterAt(bytes, found.offset, cancelled))
             {
                 return try .verifiedClusterBefore(bytes, timestampNanoseconds)
             }
@@ -1021,22 +1024,38 @@ private impl Layout
         return start
     }
 
-    // Verifies a candidate against the Segment's indexed Cluster boundaries. Block payloads are
-    // skipped by the first pass that builds `.clusters`, so a Cluster signature inside a picture
-    // is never a boundary.
-    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64)->bool fail
+    // Verifies a Cluster boundary by walking Segment-level headers as far as the candidate.
+    // The verified prefix survives packet-window seeks. A known-size Cluster is skipped in
+    // one step, so picture payloads never supply a candidate boundary.
+    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64, cancelled: *u32? = null)->bool fail
     {
         if offset < .segment.data or offset >= .segment.end
         {
             return false
         }
 
-        var cursor = Cursor.open(bytes)
-        try cursor.seek(offset)
-        let candidate = try .readSegmentElement(&cursor, .segment)
-        if candidate.id != ClusterId
+        if offset >= .clusterScanPosition
         {
-            return false
+            var cursor = Cursor.open(bytes)
+            try cursor.seek(Math.max(.clusterScanPosition, .segment.data))
+            while cursor.position <= offset and not cursor.atEnd(.segment.end)
+            {
+                if cancelled and Atomic.get(cancelled)
+                {
+                    fail BadParameterError{"video reader operation was cancelled"}
+                }
+
+                let position = cursor.position
+                let element  = try .readSegmentElement(&cursor, .segment)
+                if element.id == ClusterId
+                {
+                    .clusters.add(element)
+                    .clusterOffsets.add(position)
+                }
+
+                .clusterScanPosition = element.end
+                try cursor.seek(element.end)
+            }
         }
 
         var low  = 0_u64
@@ -1047,7 +1066,7 @@ private impl Layout
             let found  = .clusterOffsets[middle]
             if found == offset
             {
-                return .clusters[middle].data == candidate.data and .clusters[middle].end == candidate.end
+                return true
             }
 
             if found < offset
@@ -1389,6 +1408,7 @@ private impl Layout
             try cursor.seek(element.end)
         }
 
+        .clusterScanPosition = segment.end
         if .selectedVideo == NoTrack
         {
             try .selectTracks()
@@ -1861,7 +1881,7 @@ private impl Layout
             if .stopAtSync
             {
                 let samples = &.tracks[.selectedVideo].videoSamples
-                if samples.count > firstVideoSample and samples.back().isSync
+                if samples.count > firstVideoSample and samples.back().startsDecodableGroup()
                 {
                     break
                 }
@@ -2220,24 +2240,22 @@ private impl Layout
                     sample.isSync = (tag & 1) == 0
                     if not (tag & 0x10) or (flags & 0x08)
                     {
-                        if sample.isSync
-                        {
-                            fail UnsupportedFormatError{"Matroska VP8 needs a displayed key picture"}
-                        }
-
                         if track.pendingVp8 == Swag.U32.Max
                         {
                             fail OverflowError{"Matroska VP8 reference packet index is too large"}
                         }
 
                         track.vp8Undisplayed.add(sample)
-                        track.pendingVp8 += 1
-                        frameOffset += size
+                        track.pendingVp8    += 1
+                        track.pendingVp8Key = track.pendingVp8Key or sample.isSync
+                        frameOffset        += size
                         continue
                     }
 
-                    sample.undisplayedBefore = track.pendingVp8
-                    track.pendingVp8        = 0
+                    sample.undisplayedBefore    = track.pendingVp8
+                    sample.undisplayedKeyBefore = track.pendingVp8Key
+                    track.pendingVp8            = 0
+                    track.pendingVp8Key         = false
                 }
 
                 track.videoSamples.add(sample)
@@ -2895,6 +2913,11 @@ private impl Decoder
 
             let video = &layout.tracks[layout.selectedVideo]
             try .replaceAvailableFrames(video)
+            if .video.kind == PictureVp8
+            {
+                .presentationOrigin = .video.presentationTimeAtRank(0)
+            }
+
             .windowBaseRank = 0
             return
         }
@@ -3335,7 +3358,7 @@ impl IDecoder for Decoder
             let samples = layout.tracks[layout.selectedVideo].videoSamples.toSlice()
             while .syncScanAt < samples.count
             {
-                if samples[.syncScanAt].isSync
+                if samples[.syncScanAt].startsDecodableGroup()
                 {
                     .sawVideoSync = true
                     return
@@ -3414,7 +3437,7 @@ impl IKeyPictureDecoder for Decoder
         var clusterOffset = layout.segment.data
         if layout.cues.isEmpty()
         {
-            clusterOffset = try layout.clusterBefore(bytes, target)
+            clusterOffset = try layout.clusterBefore(bytes, target, &fileIndex.cancel)
         }
         else
         {
@@ -3424,7 +3447,7 @@ impl IKeyPictureDecoder for Decoder
                 return false
             }
 
-            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset))
+            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset, &fileIndex.cancel))
             {
                 return false
             }
@@ -3451,13 +3474,13 @@ impl IKeyPictureDecoder for Decoder
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            if not video.videoSamples.isEmpty() and video.videoSamples.back().isSync
+            if not video.videoSamples.isEmpty() and video.videoSamples.back().startsDecodableGroup()
             {
                 break
             }
         }
 
-        if video.videoSamples.isEmpty() or not video.videoSamples.back().isSync
+        if video.videoSamples.isEmpty() or not video.videoSamples.back().startsDecodableGroup()
         {
             return false
         }

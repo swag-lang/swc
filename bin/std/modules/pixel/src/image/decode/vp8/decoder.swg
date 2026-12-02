@@ -37,8 +37,8 @@ impl Decoder
 
     // Decodes one VP8 packet in order and updates the decoder's references.
     //
-    // The packet may be an undisplayed predicted picture. `width` and `height` have the same requirements
-    // as in [[Pixel.Vp8.Decoder.decodeFrame]]. A decode error requires a fresh key picture.
+    // The packet may be an undisplayed key or predicted picture. `width` and `height` follow
+    // [[Pixel.Vp8.Decoder.decodeFrame]]. A decode error requires a fresh key picture.
     mtd advanceFrame(source: const [..] u8, width, height: s32) fail
     {
         discard try .decodePacket(source, width, height, false)
@@ -85,7 +85,7 @@ impl Decoder
 
         if isKey
         {
-            try Webp.vp8DecodeFrameHeader(state, source)
+            try Webp.vp8DecodeFrameHeader(state, source, displayedOnly)
             if source[7] & 0xC0 or source[9] & 0xC0
             {
                 fail UnsupportedFormatError{"VP8 video needs unscaled pictures"}

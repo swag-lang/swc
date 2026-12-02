@@ -768,7 +768,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
-// An unsupported codec is reported instead of producing a wrong picture.
+// A truncated JBIG2 stream is reported instead of producing a wrong picture.
 #test
 {
     var extra: Array!{u8}

@@ -98,6 +98,15 @@ private func placeJbig2Region(target: [*] u8, stride: u64, source: const [..] u8
     }
 }
 
+private func initializeJbig2Bitmap(bitmap: *Array!{u8}, count: u64, black: bool)
+{
+    bitmap.resize(count)
+    if black
+    {
+        Memory.set(bitmap.storage(), 0xFF, count)
+    }
+}
+
 internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!{u8} fail
 {
     if width <= 0 or height <= 0 or width > Swag.S32.Max or height > Swag.S32.Max
@@ -113,10 +122,12 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
     var remainingPixels = limits.maxPixels
 
     var input = ByteStream.openRead(data)
-    var bitmap:    #returntype
-    var page, previousNumber: u32
-    var pageFlags: u8
-    var ended:     bool
+    var bitmap:                        #returntype
+    var page, previousNumber:          u32
+    var stripeStart, stripeContentEnd: u32
+    var stripeRows:                    u32
+    var pageFlags:                     u8
+    var ended, striped, unknownHeight: bool
     while input.remainingBytes().count
     {
         let segment = try readJbig2Segment(&input)
@@ -137,24 +148,18 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
 
             let declaredWidth  = try body.readBigEndian!{u32}()
             let declaredHeight = try body.readBigEndian!{u32}()
-            if declaredWidth != pageWidth or declaredHeight != pageHeight
+            body.advance(8)     // Resolution does not change the stored bitmap.
+            pageFlags = body.readU8()
+            let striping = try body.readBigEndian!{u16}()
+            striped       = (striping & 0x8000) != 0
+            stripeRows    = striping & 0x7FFF
+            unknownHeight = declaredHeight == Swag.U32.Max
+            if declaredWidth != pageWidth or (unknownHeight ? not striped : declaredHeight != pageHeight)
             {
                 fail InvalidFormatError{"PDF and JBIG2 image dimensions disagree"}
             }
 
-            body.advance(8)     // Resolution does not change the stored bitmap.
-            pageFlags = body.readU8()
-            if (try body.readBigEndian!{u16}()) & 0x8000
-            {
-                fail UnsupportedFormatError{"JBIG2 striped pages are unsupported"}
-            }
-
             page = segment.page
-            bitmap.resize(stride * pageHeight)
-            if pageFlags & 4
-            {
-                Memory.set(bitmap.storage(), 0xFF, bitmap.count)
-            }
 
         case 38, 39:     // Immediate generic region, with either lossless flag.
             if not page or ended or segment.page != page or segment.bytes.count < 18
@@ -178,6 +183,16 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
                 fail InvalidFormatError{"JBIG2 generic region lies outside its page or has an invalid operator"}
             }
 
+            if striped
+            {
+                if y < stripeStart
+                {
+                    fail InvalidFormatError{"JBIG2 generic region overlaps a finished stripe"}
+                }
+
+                stripeContentEnd = Math.max(stripeContentEnd, y + regionHeight)
+            }
+
             let pixels = cast(u64, regionWidth) * regionHeight
             if pixels > remainingPixels
             {
@@ -193,15 +208,39 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
             }
             else
             {
-                if coding & 0xF6
+                if coding & 0xF0
                 {
-                    fail UnsupportedFormatError{"JBIG2 arithmetic generic regions need template zero"}
+                    fail UnsupportedFormatError{"JBIG2 arithmetic generic region has unsupported coding flags"}
                 }
 
-                region = #move try Jbig2.decodeTemplate0(body.remainingBytes(), regionWidth, regionHeight, prediction: (coding & 8) != 0)
+                region = #move try Jbig2.decodeArithmeticRegion(body.remainingBytes(), regionWidth, regionHeight, template: (coding >> 1) & 3, prediction: (coding & 8) != 0)
             }
 
             let op = pageFlags & 64 ? regionOp : (pageFlags >> 3) & 3
+            if not bitmap.count
+            {
+                let black   = (pageFlags & 4) != 0
+                let neutral = black ? (op == 1 or op == 3) : (op == 0 or op == 2)
+                if pageWidth == regionWidth and pageHeight == regionHeight and (neutral or op == 4)
+                {
+                    bitmap = #move region
+
+                    // Both region decoders leave the last byte's unused bits zero.
+                    if black and (pageWidth & 7)
+                    {
+                        let padding = 0xFF_u8 >> (pageWidth & 7)
+                        for row in pageHeight
+                        {
+                            bitmap[(row + 1) * stride - 1] |= padding
+                        }
+                    }
+
+                    continue
+                }
+
+                initializeJbig2Bitmap(&bitmap, stride * pageHeight, black)
+            }
+
             placeJbig2Region(bitmap.storage(), stride, region.toSlice(), x, y, regionWidth, regionHeight, op)
 
         case 49:     // End of page, omitted by conforming PDF writers.
@@ -212,6 +251,24 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
 
             ended = true
 
+        case 50:     // End of stripe, with an inclusive zero-based page row.
+            if not striped or ended or segment.page != page or segment.bytes.count != 4
+            {
+                fail InvalidFormatError{"JBIG2 end-of-stripe segment is invalid"}
+            }
+
+            let endRow      = try body.readBigEndian!{u32}()
+            let previousEnd = stripeStart ? stripeStart - 1 : 0
+            if endRow >= pageHeight or
+               endRow < stripeStart or
+               endRow + 1 < stripeContentEnd or
+               endRow - previousEnd > stripeRows
+            {
+                fail InvalidFormatError{"JBIG2 end-of-stripe row is outside its allowed range"}
+            }
+
+            stripeStart = endRow + 1
+
         default:
             fail UnsupportedFormatError{"JBIG2 segment type is unsupported"}
         }
@@ -220,6 +277,17 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
     if not page
     {
         fail InvalidFormatError{"JBIG2 page information is missing"}
+    }
+
+    // The PDF dimensions bound allocation even when the JBIG2 page height is unknown.
+    if unknownHeight and stripeStart != pageHeight
+    {
+        fail InvalidFormatError{"JBIG2 final stripe does not reach the PDF image height"}
+    }
+
+    if not bitmap.count
+    {
+        initializeJbig2Bitmap(&bitmap, stride * pageHeight, (pageFlags & 4) != 0)
     }
 
     // JBIG2 uses one for black, while the PDF sample domain uses zero for black.

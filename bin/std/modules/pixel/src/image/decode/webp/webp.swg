@@ -619,7 +619,7 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
             storageY = 2
         }
 
-        vp8DecodeMacroblockRow(&decoder, mbY, storageY)
+        vp8DecodeMacroblockRow!{false}(&decoder, mbY, storageY)
 
         if mbY >= 1
         {

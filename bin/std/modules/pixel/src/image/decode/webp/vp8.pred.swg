@@ -393,7 +393,7 @@ func vp8ParsePredC8(decoder: *Vp8Decoder)
 }
 
 #[Swag.Inline]
-private func vp8ReadPredY4(partition: *Vp8Partition, probability: const [*] u8)->u8
+func vp8ReadPredY4(partition: *Vp8Partition, probability: const [*] u8)->u8
 {
     if not partition.readBit(probability[0])
     {

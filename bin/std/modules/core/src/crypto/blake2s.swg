@@ -218,8 +218,13 @@ public impl Blake2s
         }
 
         Swag.memset(.buffer.buffer + .bufferCount, 0, Blake2sBlockSize - .bufferCount)
-        .compress(&.buffer[0], .bufferCount, true)
+        .compress(.buffer.buffer, .bufferCount, true)
+        .writeDigest(destination)
+    }
 
+    #[Swag.Inline]
+    private mtd writeDigest(destination: [..] u8)
+    {
         #static if BIG_ENDIAN
         {
             var words: [8] u32
@@ -260,6 +265,12 @@ public impl Blake2s
     func compute(data: const [..] u8, destination: [..] u8) fail
     {
         var hash = try Blake2s.create(destination.count)
+        if data.count <= Blake2sBlockSize
+        {
+            hash.computeFinalBlock(data, destination)
+            return
+        }
+
         hash.update(data)
         try hash.finalize(destination)
     }
@@ -270,8 +281,48 @@ public impl Blake2s
     func computeKeyed(key, data: const [..] u8, destination: [..] u8) fail
     {
         var hash = try Blake2s.createKeyed(key, destination.count)
+        if data.count <= Blake2sBlockSize
+        {
+            hash.computeFinalBlock(data, destination)
+            return
+        }
+
         hash.update(data)
         try hash.finalize(destination)
+    }
+
+    #[Swag.Inline]
+    private mtd computeFinalBlock(data: const [..] u8, destination: [..] u8)
+    {
+        // A pending key block needs its own compression before a nonempty message.
+        if .bufferCount
+        {
+            if not data.count
+            {
+                .compress(.buffer.buffer, .bufferCount, true)
+                .writeDigest(destination)
+                return
+            }
+
+            .compress(.buffer.buffer, .bufferCount, false)
+        }
+
+        if data.count == Blake2sBlockSize
+        {
+            .compress(data.buffer, data.count, true)
+        }
+        else
+        {
+            if data.count
+            {
+                Swag.memcpy(.buffer.buffer, data.buffer, data.count)
+            }
+
+            Swag.memset(.buffer.buffer + data.count, 0, Blake2sBlockSize - data.count)
+            .compress(.buffer.buffer, data.count, true)
+        }
+
+        .writeDigest(destination)
     }
 
     private mtd compress(input: const [*] u8, count: u64, last: bool)

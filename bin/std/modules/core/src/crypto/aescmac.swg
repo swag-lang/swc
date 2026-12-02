@@ -10,20 +10,6 @@ public const AesCmacTagSize = 16
 // Stores an AES-CMAC result as a full 128-bit tag.
 alias AesCmacTag = [AesCmacTagSize] u8
 
-private func aesCmacDouble(value: *[AesBlockSize] u8)
-{
-    var carry = 0_u8
-    for index in AesBlockSize
-    {
-        let byteIndex = AesBlockSize - 1 - index
-        let next      = value[][byteIndex] >> 7
-        value[][byteIndex] = cast(u8, (value[][byteIndex] << 1) | carry)
-        carry = next
-    }
-
-    value[][AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
-}
-
 // Computes AES-CMAC incrementally using an opaque key schedule and chaining state.
 #[Swag.NoCopy, Swag.Opaque]
 struct AesCmac
@@ -56,9 +42,9 @@ impl AesCmac
         var zero:  [AesBlockSize] u8
         var value: [AesBlockSize] u8
         try .aes.encryptBlock(zero, value)
-        aesCmacDouble(&value)
+        aesDoubleBigEndianBlock(&value)
         .subKey1 = value
-        aesCmacDouble(&value)
+        aesDoubleBigEndianBlock(&value)
         .subKey2     = value
         .initialized = true
         Crypto.secureClear(value)

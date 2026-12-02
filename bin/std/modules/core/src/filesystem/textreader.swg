@@ -21,6 +21,7 @@ public struct TextReader
         stream:        FileStream     // Owned file stream.
         buffer:        Array!{u8}     // Bytes read from the stream and not yet consumed.
         byteSeek:      u64            // Offset of the first unconsumed byte in `buffer`.
+        sizeHint:      u64            // Reported bytes beyond the current buffered data.
         checkPreamble: bool           // Whether the next refill is the first one, which may start with a byte-order mark.
     }
 }
@@ -30,8 +31,10 @@ impl TextReader
     // Refills the buffer from the stream and skips a byte-order mark on the first refill.
     mtd readBuffer() fail
     {
-        .byteSeek     = 0
+        .byteSeek = 0
+        .buffer.clear()
         .buffer.count = try .stream.read(unwrap .buffer.buffer, .buffer.capacity)
+        .sizeHint     = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
         if not .checkPreamble
         {
             return
@@ -46,10 +49,12 @@ impl TextReader
             let count = try .stream.read(.buffer.storage() + .buffer.count, Bom.count - .buffer.count)
             if not count
             {
+                .sizeHint = 0
                 break
             }
 
             .buffer.count += count
+            .sizeHint     -= Math.min(.sizeHint, count)
         }
 
         .checkPreamble = false
@@ -75,11 +80,12 @@ public impl TextReader
         var stream = try openRead(fullName)
 
         // Small files are read in one refill; large ones through a 64 KiB window.
-        let capacity = Math.clamp(try stream.size(), 16_u64, 64 * 1024_u64)
+        let size = try stream.size()
         .buffer.clear()
-        .buffer.reserve(capacity)
+        .buffer.reserve(Math.clamp(size, 16_u64, 64 * 1024_u64))
         .stream        = #move stream
         .byteSeek      = 0
+        .sizeHint      = size
         .checkPreamble = true
     }
 
@@ -184,19 +190,23 @@ public impl TextReader
     // Invalid UTF-8 fails with [[Core.Errors.InvalidFormatError]].
     mtd readToEnd()->String fail
     {
+        if .checkPreamble
+        {
+            try .readBuffer()
+        }
+
+        // The size seen at open may be stale. Let actual reads drive further growth.
+        let hint   = Math.min(.sizeHint, 64 * 1024 * 1024_u64)
+        let prefix = Swag.makeSlice(.buffer.storage() + .byteSeek, .buffer.count - .byteSeek)
+        .sizeHint = 0
+        defer
+        {
+            .byteSeek = 0
+            .buffer.clear()
+        }
+
         var result: #returntype
-        if .byteSeek == .buffer.count
-        {
-            try .readBuffer()
-        }
-
-        while .byteSeek < .buffer.count
-        {
-            let remainingBytes = .buffer.count - .byteSeek
-            result.append(Swag.makeString(.buffer.storage() + .byteSeek, remainingBytes))
-            try .readBuffer()
-        }
-
+        try readRemainingFile(&.stream, &result, &result.length, prefix, hint, Swag.U64.Max)
         try validateUtf8(&result)
         return result
     }

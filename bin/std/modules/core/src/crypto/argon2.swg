@@ -119,7 +119,7 @@ private func permuteQuadRow(block: [*] Argon2Quad)
 }
 
 #[Swag.Inline]
-private func permuteQuadColumns(block: [*] Argon2Quad)
+private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target: [*] Argon2Quad, accumulate: bool)
 {
     let row0 = block[0]
     let row1 = block[4]
@@ -142,14 +142,28 @@ private func permuteQuadColumns(block: [*] Argon2Quad)
     permuteQuad(&a0, &b0, &c0, &d0)
     permuteQuad(&a1, &b1, &c1, &d1)
 
-    block[0]  = joinHalves!{false}(a0, a1)
-    block[4]  = joinHalves!{true}(a0, a1)
-    block[8]  = joinHalves!{false}(b0, b1)
-    block[12] = joinHalves!{true}(b0, b1)
-    block[16] = joinHalves!{false}(c0, c1)
-    block[20] = joinHalves!{true}(c0, c1)
-    block[24] = joinHalves!{false}(d0, d1)
-    block[28] = joinHalves!{true}(d0, d1)
+    if accumulate
+    {
+        target[0] ^= joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
+        target[4] ^= joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
+        target[8] ^= joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
+        target[12] ^= joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
+        target[16] ^= joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
+        target[20] ^= joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
+        target[24] ^= joinHalves!{false}(d0, d1) ^ left[24] ^ right[24]
+        target[28] ^= joinHalves!{true}(d0, d1) ^ left[28] ^ right[28]
+    }
+    else
+    {
+        target[0] = joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
+        target[4] = joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
+        target[8] = joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
+        target[12] = joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
+        target[16] = joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
+        target[20] = joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
+        target[24] = joinHalves!{false}(d0, d1) ^ left[24] ^ right[24]
+        target[28] = joinHalves!{true}(d0, d1) ^ left[28] ^ right[28]
+    }
 }
 
 // The segment scratch is replaced on every call. Address generation can alias
@@ -173,22 +187,7 @@ private func compress(destination: [*] u64, x, y: const [*] u64, scratch: [*] Ar
 
     for columnPair in 4
     {
-        permuteQuadColumns(&state[columnPair])
-    }
-
-    if accumulate
-    {
-        for i in Argon2Quads
-        {
-            target[i] ^= state[i] ^ left[i] ^ right[i]
-        }
-    }
-    else
-    {
-        for i in Argon2Quads
-        {
-            target[i] = state[i] ^ left[i] ^ right[i]
-        }
+        permuteQuadColumns(state + columnPair, left + columnPair, right + columnPair, target + columnPair, accumulate)
     }
 }
 

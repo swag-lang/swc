@@ -290,6 +290,63 @@ using Swag
     Swag.require(expect reader.readToEnd() == "second\nthird")
 }
 
+// A prefetched tail preserves its bytes across refills and subsequent reads at EOF.
+#test
+{
+    const Window     = 64 * 1024_u64
+    const Bom        = "\uFEFF"
+    const TailStart  = Window + 1
+    const RuneStart  = 2 * Window - 2
+    const TailPrefix = "\uFEFFtail\x00pre\r\n"
+    const Ending     = "\U0001F642\r\nlast"
+    var payload: [RuneStart + Ending.count] u8
+    #assert(payload.count - TailStart > Window)
+
+    Memory.copy(payload.buffer, Bom.buffer, Bom.count)
+    Memory.set(payload.buffer + Bom.count, 'a'_u8, Window - Bom.count - 1)
+    payload[Window - 1] = '\r'
+    payload[Window]     = '\n'
+    Memory.copy(payload.buffer + TailStart, TailPrefix.buffer, TailPrefix.count)
+    let pattern = cast(const [..] u8, "x9Z\r\nq")
+    for index in RuneStart - TailStart - TailPrefix.count
+    {
+        payload[TailStart + TailPrefix.count + index] = pattern[index % pattern.count]
+    }
+
+    Memory.copy(payload.buffer + RuneStart, Ending.buffer, Ending.count)
+    let fileName = CoreTests.makeFilesystemTestPath("core_textreader_large_tail.tmp")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllBytes(fileName, payload)
+
+    var reader: File.TextReader
+    expect reader.open(fileName)
+    defer reader.close()
+    var line: String
+    Swag.require(expect reader.readLine(&line))
+    Swag.require(Slice.equals(line.toSlice(), payload[Bom.count until Window - 1]))
+    let tail = expect reader.readToEnd()
+    Swag.require(Slice.equals(tail.toSlice(), payload[TailStart to]))
+    Swag.require(tail.capacity > tail.length and tail.storage()[tail.length] == 0)
+
+    for 2
+    {
+        Swag.require(expect reader.readToEnd().isEmpty())
+        line = "stale"
+        Swag.require(not (expect reader.readLine(&line)))
+        Swag.require(line.isEmpty())
+    }
+
+    // Replace the first continuation byte beyond the second window boundary.
+    reader.close()
+    payload[2 * Window] = 'A'
+    discard expect File.writeAllBytes(fileName, payload)
+    expect reader.open(fileName)
+    Swag.require(expect reader.readLine(&line))
+    var outcome: Swag.Error
+    discard catch reader.readToEnd() as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
+}
+
 // A CR at the end of the 64 KiB read window consumes a following LF from the next refill.
 #test
 {

@@ -401,6 +401,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
   Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,
   against PDFium at 3.23 ms in that separate 1200 px series.
+- Single-component Separation images can apply a Type 2 tint function into DeviceRGB.
+  A sample lookup preserves the declared domain, range, and color key. The 3K tint
+  fixture loads in 12.73 instead of 49.09 ms of CPU time. The 1200 px page takes
+  21.75 ms against PDFium at 26.21 ms. Across the four tint fixtures, mean RGB
+  error against PDFium falls to 0.0004 to 0.215 levels.
 - DeviceN, custom ink profiles and other unsupported component layouts remain open.
   Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.

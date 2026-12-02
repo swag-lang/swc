@@ -17,7 +17,7 @@ enum ImageSpaceKind
     Cmyk
     Lab
     Indexed
-    Subtractive     // Separation and DeviceN, approximated by their darkest tint.
+    Subtractive     // Separation and DeviceN tint spaces.
 }
 
 struct ImageSpace
@@ -30,6 +30,7 @@ struct ImageSpace
     hival:             u32
     indexedDeviceBase: bool
     range:             [4] f32        = [-100, 100, -100, 100]
+    tintFunction:      u32            = InvalidNode
 
     // The space could not be reduced to a color — a pattern, or an unresolvable name. A mark
     // painted with it is dropped rather than painted in a color the stream never asked for:
@@ -802,6 +803,15 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     case "Separation":
         result.kind       = .Subtractive
         result.components = 1
+        if values.count >= 4 and parser.name(values[2]) == "DeviceRGB"
+        {
+            let spaces = parser.dict(resourcesId, "ColorSpace")
+            if parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
+            {
+                result.tintFunction = parser.resolve(values[3])
+            }
+        }
+
         return result
 
     case "DeviceN":
@@ -981,6 +991,103 @@ private func writeColor(kind: ImageSpaceKind, count: u32, components: const [8] 
     case .Indexed:
         break
     }
+}
+
+private func readTintNumbers(parser: *PdfParser, id: u32, target: [..] f64)->bool
+{
+    if id == InvalidNode or
+       parser.nodes[id].kind != .Array or
+       parser.nodes[id].values.count != target.count
+    {
+        return false
+    }
+
+    for raw, i in parser.nodes[id].values
+    {
+        let value = parser.number(raw, Swag.F64.NaN)
+        if not Math.isFinite(value)
+        {
+            return false
+        }
+
+        target[i] = value
+    }
+
+    return true
+}
+
+// Prepare the alternate DeviceRGB color of each packed tint before expanding the image.
+private func expandExponentialTintRgb(parser: *PdfParser, id: u32, plane: *SamplePlane, data: const [..] u8, depth: u32, rowBytes: u64, low, high: f32)->bool
+{
+    if parser.integer(parser.dict(id, "FunctionType")) != 2
+    {
+        return false
+    }
+
+    let exponent = parser.number(parser.dict(id, "N"), Swag.F64.NaN)
+    let rangeId  = parser.dict(id, "Range")
+    var domain: [2] f64
+    var first, last: [3] f64
+    var range: [6] f64 = [0, 1, 0, 1, 0, 1]
+    if not Math.isFinite(exponent) or
+       exponent <= 0 or
+       not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "C0"), first) or
+       not readTintNumbers(parser, parser.dict(id, "C1"), last) or
+       (rangeId != InvalidNode and not readTintNumbers(parser, rangeId, range)) or
+       domain[0] < 0 or domain[1] > 1 or domain[0] > domain[1]
+    {
+        return false
+    }
+
+    for channel in 3
+    {
+        if first[channel] < 0 or first[channel] > 1 or
+           last[channel] < 0 or last[channel] > 1 or
+           range[channel * 2] > range[channel * 2 + 1]
+        {
+            return false
+        }
+    }
+
+    let count = 1_u32 << depth
+    let maximum = cast(f32, count - 1)
+    var colors: [256][3] u8
+    for sample in count
+    {
+        let decoded   = low + cast(f32, sample) * (high - low) / maximum
+        let tint      = Math.clamp(cast(f64, decoded), domain[0], domain[1])
+        let fraction  = Math.pow(tint, exponent)
+        for channel in 3
+        {
+            let value = first[channel] + fraction * (last[channel] - first[channel])
+            let color = Math.clamp(value, range[channel * 2], range[channel * 2 + 1])
+            colors[sample][channel] = componentByte(cast(f32, color))
+        }
+    }
+
+    let target = cast([*] [3] u8, plane.colors.storage())
+    let width  = cast(u64, plane.width)
+    let height = cast(u64, plane.height)
+    if depth == 8
+    {
+        for pixel in width * height
+        {
+            target[pixel] = colors[data[pixel]]
+        }
+
+        return true
+    }
+
+    for y in height
+    {
+        for x in width
+        {
+            target[y * width + x] = colors[sampleAt(data, y * rowBytes, x, depth)]
+        }
+    }
+
+    return true
 }
 
 // Resolves the palette and Decode mapping before expanding the packed raster.
@@ -1304,6 +1411,13 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     }
 
     result.colors.resize(pixelCount * 3)
+    if space.tintFunction != InvalidNode and depth <= 8 and
+       expandExponentialTintRgb(parser, space.tintFunction, &result, bytes, depth, rowBytes, lowest[0], highest[0])
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        return result
+    }
+
     if space.kind == .Indexed
     {
         expandIndexedPlane(&result, &space, bytes, depth, rowBytes, lowest[0], highest[0], maxValue)

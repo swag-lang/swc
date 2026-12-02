@@ -21,6 +21,24 @@ internal func nativePathInfo(path: string, flags: s32 = 0)->Linux.stat fail
     }
 }
 
+internal func nativeDescriptorInfo(descriptor: s32, path: string)->Linux.stat fail
+{
+    var result: #returntype
+    for
+    {
+        if Linux.fstat(descriptor, &result) == 0
+        {
+            return result
+        }
+
+        let error = Linux.errno()
+        if error != Linux.EINTR
+        {
+            try Errors.failLinuxError(error, path)
+        }
+    }
+}
+
 // Returns whether `fullName` names an existing entry other than a directory.
 //
 // Symbolic links are followed. An empty or invalid name, a missing target, or a path the
@@ -143,21 +161,7 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
         discard Linux.close(descriptor)
     }
 
-    var info: Linux.stat
-    for
-    {
-        if Linux.fstat(descriptor, &info) == 0
-        {
-            break
-        }
-
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error, fullName)
-        }
-    }
-
+    let info = try nativeDescriptorInfo(descriptor, fullName)
     if (info.st_mode & Linux.S_IFMT) == Linux.S_IFDIR
     {
         try Errors.failLinuxError(Linux.EISDIR, fullName)

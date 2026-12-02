@@ -431,6 +431,32 @@ func decodeRune(buffer: const [..] u8)->{ c: rune, eat: u32 }
     return result
 }
 
+// Decodes the next rune when the entire input has already passed UTF-8 validation.
+#[Swag.Inline]
+internal func decodeValidRune(input: const [*] u8)->{ c: u32, eat: u32 }
+{
+    let first = cast(u32, input[0])
+    if first < 0x80
+    {
+        return {c: first, eat: 1}
+    }
+
+    let second = cast(u32, input[1] & MaskX)
+    if first < 0xE0
+    {
+        return {c: (((first & Mask2) << 6) | second), eat: 2}
+    }
+
+    let third = cast(u32, input[2] & MaskX)
+    if first < 0xF0
+    {
+        return {c: (((first & Mask3) << 12) | (second << 6) | third), eat: 3}
+    }
+
+    let fourth = cast(u32, input[3] & MaskX)
+    return {c: (((first & Mask4) << 18) | (second << 12) | (third << 6) | fourth), eat: 4}
+}
+
 // Encodes `src` as UTF-8 into `dest` and returns the number of bytes written.
 //
 // `dest` must hold at least 4 bytes. A rune UTF-8 cannot encode, a surrogate or a value above

@@ -243,20 +243,8 @@ internal impl FileStream
 
     mtd sizeNative()->u64 fail
     {
-        var info: Linux.stat
-        for
-        {
-            if Linux.fstat(nativeFileDescriptor(.handle), &info) == 0
-            {
-                return cast(u64, info.st_size)
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error, .name)
-            }
-        }
+        let info = try nativeDescriptorInfo(nativeFileDescriptor(.handle), .name)
+        return cast(u64, info.st_size)
     }
 
     mtd resizeNative() fail

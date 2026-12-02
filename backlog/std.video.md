@@ -119,6 +119,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   preserves all 456 pictures. The 15-triplet textured intra confirmation reduces paired
   CPU time by 7.4% with an A/A delta of 1.1%. Across the five clips Swag takes 1.59 to
   2.64 times the median CPU time of FFmpeg 9.1 on one worker.
+- Evidence: a bounded big-endian word read for fields of one to 24 bits preserves
+  all 456 pictures and 7,920 bit-reader comparisons. Fifteen triplets confirm a 3.3%
+  paired CPU reduction on textured intra, with A/A at 0.3%. FFmpeg 9.1 remains
+  1.89 to 2.37 times faster across the five fixture medians.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.

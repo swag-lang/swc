@@ -40,6 +40,17 @@ impl BitReader
     // Reads `count` bits. Past the end every bit reads as zero, and `overran` says so.
     mtd read(count: u32)->u32
     {
+        let at   = .bitPos
+        let byte = at >> 3
+        if count and count <= 24 and byte + 4 <= (.bitEnd >> 3)
+        {
+            let data  = unwrap .data + byte
+            let word  = Swag.byteSwap(cast(const [*] u32, data)[0])
+            let shift = cast(u32, at & 7)
+            .bitPos += count
+            return (word << shift) >> (32 - count)
+        }
+
         var result = 0_u32
         for count
         {

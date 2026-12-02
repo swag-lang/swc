@@ -146,6 +146,33 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
     }
 }
 
+// Word reads match the bit reader at every alignment, including reads past the payload.
+#test
+{
+    const Bytes: [7] u8 = [0xA6, 0x30, 0xFC, 0x49, 0x01, 0x87, 0xBE]
+    for size in 0_u64 to Bytes.count
+    {
+        for offset in 0_u64 to size * 8 + 1
+        {
+            for width in 0_u32 to 32_u32
+            {
+                var reader = Mpeg4.BitReader.create(Bytes[until size])
+                reader.bitPos = offset
+                var scalar = reader
+                var expected = 0_u32
+                for width
+                {
+                    expected = (expected << 1) | scalar.bit()
+                }
+
+                Swag.require(reader.read(width) == expected)
+                Swag.require(reader.bitPos == offset + width)
+                Swag.require(reader.overran() == scalar.overran())
+            }
+        }
+    }
+}
+
 // A constant intra block must match both passes of the transform and the final byte clamp.
 #test
 {

@@ -236,7 +236,7 @@ private impl Adler32
     {
         if byteCount >= 2048
         {
-            if byteCount >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
+            if byteCount >= 5 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
             {
                 .updateParallel(input, byteCount)
                 return

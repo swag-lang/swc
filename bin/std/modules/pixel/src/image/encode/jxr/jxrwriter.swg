@@ -13,6 +13,14 @@ public enum ChromaSampling: u8
     Yuv420
 }
 
+public enum RgbPacking: u8
+{
+    Native
+    Rgb555
+    Rgb565
+    Rgb101010
+}
+
 // Integer and half-float samples default to lossless coding. Full floats retain 13 fraction bits.
 // Larger quantizer indices reduce precision in all three color bands. Opacity uses the lossless quantizer.
 public struct EncodeOptions
@@ -33,6 +41,9 @@ public struct EncodeOptions
 
     // Discard up to 15 low bits from highpass refinements for smaller output.
     trimFlexbits: u8
+
+    // Quantize integer RGB to a packed JPEG XR pixel format.
+    packing: RgbPacking
 }
 
 private const FloatFractionBits = 13_u32
@@ -147,11 +158,19 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, al
     else
     {
         output.addBytes(PixelGuidPrefix)
-        let wide  = depth == .Word
-        let pixel = depth == .Bilevel ? 0x05_u8 :
-                    depth == .Float ? (gray ? 0x11_u8 : 0x19_u8) :
-                    depth == .Half ? (gray ? 0x3E_u8 : alpha ? 0x3A_u8 : 0x3B_u8) :
-                    gray ? (wide ? 0x0B_u8 : 0x08_u8) : alpha ? 0x16_u8 : wide ? 0x15_u8 : 0x0D_u8
+        var pixel: u8
+        switch depth
+        {
+        case .Bilevel:      pixel = 0x05
+        case .Float:        pixel = gray ? 0x11_u8 : 0x19_u8
+        case .Half:         pixel = gray ? 0x3E_u8 : alpha ? 0x3A_u8 : 0x3B_u8
+        case .Word:         pixel = gray ? 0x0B_u8 : alpha ? 0x16_u8 : 0x15_u8
+        case .Packed555:    pixel = 0x09
+        case .Packed565:    pixel = 0x0A
+        case .Packed101010: pixel = 0x14
+        default:            pixel = gray ? 0x08_u8 : 0x0D_u8
+        }
+
         output.addNative(pixel)
     }
 
@@ -291,6 +310,36 @@ private func writeTileOffset(output: *BitOutput, offset: u32)
         output.put(0xFB, 8)
         output.put(offset, 32)
     }
+}
+
+private func(Input, Output) preparePackedInput(image: const *Image, depth: ComponentDepth)->Image
+{
+    const InputMaximum = #sizeof(Input) == 1 ? 255_u32 : 65535_u32
+    const InputRound   = InputMaximum / 2
+    const InputFormat  = #sizeof(Output) == 1 ? PixelFormat.RGB8 : PixelFormat.RGB16
+    const OutputBias   = (#sizeof(Output) == 1 ? 128_u32 : 32768_u32)
+    let maximum      = depth == .Packed101010 ? 1023_u32 : 31_u32
+    let scale        = depth == .Packed565 ? 1_u32 : 0_u32
+    let greenMaximum = depth == .Packed565 ? 63_u32 : maximum
+    let offset       = OutputBias - (greenMaximum + 1) / 2
+    let source       = cast(const [*]Input, image.pixels.storage())
+    let blueFirst    = image.pixelFormat == .BGR8
+    var converted    = Image.create(image.width, image.height, InputFormat)
+    let target       = cast([*]Output, converted.pixels.storage())
+    for i in image.byteCount / (3 * #sizeof(Input))
+    {
+        let at    = i * 3
+        let blue  = cast(u32, source[at + (blueFirst ? 0 : 2)])
+        let green = cast(u32, source[at + 1])
+        let red   = cast(u32, source[at + (blueFirst ? 2 : 0)])
+
+        // Packed samples are coded in the low-to-high order of their BGR word.
+        target[at + 0] = cast(Output, offset + (((blue * maximum + InputRound) / InputMaximum) << scale))
+        target[at + 1] = cast(Output, offset + ((green * greenMaximum + InputRound) / InputMaximum))
+        target[at + 2] = cast(Output, offset + (((red * maximum + InputRound) / InputMaximum) << scale))
+    }
+
+    return #move converted
 }
 
 #[Swag.Inline]
@@ -1035,12 +1084,10 @@ private func(Channel, Model: ColorModel) writeTilePackets(work: const *TileWrite
     writeTileLane!{Channel, Model}(work, 0, lanes)
 }
 
-private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, opacity: bool, options: EncodeOptions)
+private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, depth: ComponentDepth, opacity: bool, options: EncodeOptions)
 {
     var bits         = BitOutput{output}
     let quantization = makeQuantizer(options.quantizer)
-    let depth        = Channel == s32 ? ComponentDepth.Float : Channel == s16 ? ComponentDepth.Half :
-                       Channel == u16 ? ComponentDepth.Word : Channel == s8 ? ComponentDepth.Bilevel : ComponentDepth.Byte
     writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), Model, depth, tiles, options)
     let count = tiles.across * tiles.down
     if count == 1 and not options.frequency
@@ -1096,11 +1143,11 @@ private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer,
     }
 }
 
-private func(Channel) writeStreams(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, gray, alpha: bool, options: EncodeOptions)->u64
+private func(Channel) writeStreams(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, depth: ComponentDepth, gray, alpha: bool, options: EncodeOptions)->u64
 {
     if gray
     {
-        writeImageStream!{Channel, ColorModel.Gray}(output, image, tiles, false, options)
+        writeImageStream!{Channel, ColorModel.Gray}(output, image, tiles, depth, false, options)
     }
     else
     {
@@ -1108,14 +1155,14 @@ private func(Channel) writeStreams(output: *ConcatBuffer, image: const *Image, t
         {
             switch options.chroma
             {
-            case .Yuv420: writeImageStream!{Channel, ColorModel.Yuv420}(output, image, tiles, false, options)
-            case .Yuv422: writeImageStream!{Channel, ColorModel.Yuv422}(output, image, tiles, false, options)
-            default:      writeImageStream!{Channel, ColorModel.Yuv444}(output, image, tiles, false, options)
+            case .Yuv420: writeImageStream!{Channel, ColorModel.Yuv420}(output, image, tiles, depth, false, options)
+            case .Yuv422: writeImageStream!{Channel, ColorModel.Yuv422}(output, image, tiles, depth, false, options)
+            default:      writeImageStream!{Channel, ColorModel.Yuv444}(output, image, tiles, depth, false, options)
             }
         }
         else
         {
-            writeImageStream!{Channel, ColorModel.Yuv444}(output, image, tiles, false, options)
+            writeImageStream!{Channel, ColorModel.Yuv444}(output, image, tiles, depth, false, options)
         }
     }
 
@@ -1123,7 +1170,7 @@ private func(Channel) writeStreams(output: *ConcatBuffer, image: const *Image, t
     if alpha
     {
         let opacitySettings = EncodeOptions{overlap: options.overlap, frequency: options.frequency}
-        writeImageStream!{Channel, ColorModel.Gray}(output, image, tiles, true, opacitySettings)
+        writeImageStream!{Channel, ColorModel.Gray}(output, image, tiles, depth, true, opacitySettings)
     }
 
     return alphaStart
@@ -1195,8 +1242,25 @@ internal impl IImageEncoder for Encoder
             }
         }
 
-        let depth = settings.bilevel ? ComponentDepth.Bilevel : full ? ComponentDepth.Float : half ? ComponentDepth.Half :
+        var depth = settings.bilevel ? ComponentDepth.Bilevel : full ? ComponentDepth.Float : half ? ComponentDepth.Half :
                     wide ? ComponentDepth.Word : ComponentDepth.Byte
+        let packed = settings.packing != .Native
+        if packed
+        {
+            if format != .RGB8 and format != .BGR8 and format != .RGB16
+            {
+                fail BadParameterError{"packed JPEG XR writing requires RGB8, BGR8 or RGB16 pixels"}
+            }
+
+            switch settings.packing
+            {
+            case .Rgb555:    depth = .Packed555
+            case .Rgb565:    depth = .Packed565
+            case .Rgb101010: depth = .Packed101010
+            default:         fail BadParameterError{"unsupported JPEG XR RGB packing"}
+            }
+        }
+
         let width  = cast(u32, img.width)
         let height = cast(u32, img.height)
         let tiles  = tileLayout(width, height, settings.overlap != 0)
@@ -1224,17 +1288,31 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"JPEG XR color profile exceeds the directory range"}
         }
 
+        var prepared: Image
+        if packed
+        {
+            if depth == .Packed101010
+            {
+                prepared = wide ? preparePackedInput!{u16, u16}(&img, depth) : preparePackedInput!{u8, u16}(&img, depth)
+            }
+            else
+            {
+                prepared = wide ? preparePackedInput!{u16, u8}(&img, depth) : preparePackedInput!{u8, u8}(&img, depth)
+            }
+        }
+
+        let source = packed ? &prepared : &img
         let begin  = buf.count()
         let fields = writeFileHeader(buf, width, height, gray, alpha, depth, profile)
         let start  = buf.count()
         var alphaStart: u64
         switch depth
         {
-        case .Bilevel: alphaStart = writeStreams!{s8}(buf, &img, tiles, gray, alpha, settings)
-        case .Float:   alphaStart = writeStreams!{s32}(buf, &img, tiles, gray, alpha, settings)
-        case .Half:    alphaStart = writeStreams!{s16}(buf, &img, tiles, gray, alpha, settings)
-        case .Word:    alphaStart = writeStreams!{u16}(buf, &img, tiles, gray, alpha, settings)
-        default:       alphaStart = writeStreams!{u8}(buf, &img, tiles, gray, alpha, settings)
+        case .Bilevel: alphaStart = writeStreams!{s8}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Float:   alphaStart = writeStreams!{s32}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Half:    alphaStart = writeStreams!{s16}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Word, .Packed101010: alphaStart = writeStreams!{u16}(buf, source, tiles, depth, gray, alpha, settings)
+        default:       alphaStart = writeStreams!{u8}(buf, source, tiles, depth, gray, alpha, settings)
         }
 
         if buf.count() - begin > Swag.U32.Max

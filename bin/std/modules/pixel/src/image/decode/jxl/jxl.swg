@@ -427,7 +427,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     }
 
     var globalGroup = BitInput{source: bytes[start until start + sectionSize[0]]}
-    let plan = try readTree(&globalGroup)
+    let plan = try readTree(&globalGroup, cast(u64, width) * height >= 16_384)
     let transforms = try readGroupHeader(&globalGroup, channels)
 
     if groupCount == 1

@@ -66,8 +66,9 @@ The `.fits`, `.fit`, and `.fts` writers store a primary grayscale or RGB image
 as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples.
 The `.fz` writer uses Rice for integers and lossless GZIP_1 for floating-point samples.
 Pass [[Pixel.Fits.EncodeOptions]] to select a compression method and the number of
-rows per tile. The available methods are RICE_1 for integers and lossless GZIP_1
-or GZIP_2 for integers and floating-point samples.
+rows per tile. The available methods are RICE_1 and PLIO_1 for integers, and
+lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores
+unsigned grayscale or RGB masks in lossless runs.
 MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
@@ -142,7 +143,8 @@ independent tiles, and RGBA stores a separate alpha plane.
 [[Pixel.Jxr.EncodeOptions]] controls color quantization, overlap, bilevel
 Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
 groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
-high-frequency color coefficients. Alpha stays exact. The default writes
+high-frequency color coefficients. Alpha stays exact. The `packing` option
+writes RGB555, RGB565, or RGB101010 from unsigned RGB samples. The default writes
 lossless spatial tiles. Writing retains an ICC
 profile carried in image metadata.
 

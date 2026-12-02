@@ -98,14 +98,20 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
 
     if layout.tile.compression != .None
     {
-        let table        = try readTileTable(buffer, layout)
-        let nativeWords  = format == .Gray16 and (layout.tile.compression == .Rice or layout.tile.compression == .Plio)
-        let nativeFloats = format == .GrayF32 and hasNativeFloats(layout) and layout.tile.quantized.mode == .None
-        let doubleTiles  = (format == .GrayF32 or format == .RGBF32) and
-                           layout.bitpix == -64 and
-                           layout.tile.quantized.mode == .None
+        let table           = try readTileTable(buffer, layout)
+        let nativeWords     = format == .Gray16 and (layout.tile.compression == .Rice or layout.tile.compression == .Plio)
+        let quantizedFloats = format == .GrayF32 and layout.tile.quantized.mode != .None
+        let nativeFloats    = format == .GrayF32 and hasNativeFloats(layout) and not quantizedFloats
+        let doubleTiles     = (format == .GrayF32 or format == .RGBF32) and
+                              layout.bitpix == -64 and
+                              layout.tile.quantized.mode == .None
         result.allocPixels()
-        if format == .Gray8 or nativeWords or nativeFloats or doubleTiles
+        if format == .Gray8 or
+           nativeWords or
+           nativeFloats or
+           doubleTiles or
+           quantizedFloats or
+           nativePlioFloats(layout)
         {
             let pixels = result.pixels.storage()
             try decodeTiles(pixels, table, layout, nativeWords, doubleTiles)

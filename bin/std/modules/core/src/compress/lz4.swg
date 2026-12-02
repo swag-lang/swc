@@ -255,6 +255,7 @@ private func writeLengthExtension(output: [*] u8, length, size: u64)
     output[full] = cast(u8, length - 15 - full * 255)
 }
 
+#[Swag.Inline]
 private func readExtendedLength(buffer: const [..] u8, offset: *u64)->u64 fail
 {
     var length = 15_u64

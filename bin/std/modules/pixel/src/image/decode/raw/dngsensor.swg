@@ -24,6 +24,7 @@ internal struct DngSensorPreview
     colorProfile:              DngColorProfile
     operations:                Array!{DngStage3Operation}
     littleEndian:              bool
+    rafPacked:                 bool
 }
 
 private impl DngSensorPreview
@@ -400,6 +401,7 @@ private enum DngSampleLayout
     WordLittleEndian
     WordBigEndian
     Packed
+    RafWord14
 }
 
 private struct DngBayerColorCache
@@ -632,7 +634,7 @@ private impl DngRaster
             {
                 let rows = .layout.stripRows
                 let offset = cast(u64, .layout.strips[row / rows])
-                return (Storage == .Packed ? offset * 8 : offset) + (row % rows) * pitch
+                return (Storage == .Packed or Storage == .RafWord14 ? offset * 8 : offset) + (row % rows) * pitch
             }
         }
 
@@ -650,6 +652,10 @@ private impl DngRaster
         else if Storage == .Packed
         {
             return dngPackedBayerPairs!{PackedBits}(.bytes.buffer + (source >> 3) + group * PackedBits)
+        }
+        else if Storage == .RafWord14
+        {
+            return readRaf14BayerPairs(.bytes.buffer, (source >> 3) + group * 14)
         }
         else
         {
@@ -750,6 +756,9 @@ private impl DngRaster
             let source = .bytes.buffer + index
             sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
 
+        case .RafWord14:
+            sample = readRaf14Sample(.bytes.buffer, index)
+
         case .Packed:
 
             // At least nine bits span two bytes. Read a third only if this sample crosses it.
@@ -776,7 +785,7 @@ private impl DngRaster
     mtd(Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool) const renderRows(destination: *Image, start, end: u32, rasterStep: u32 = 1)
     {
         let layout      = .layout
-        #static if Storage != .Reconstructed
+        #static if Storage != .Reconstructed and Storage != .RafWord14
         {
             if layout.blocks.tileRowBytes
             {
@@ -792,7 +801,7 @@ private impl DngRaster
         let rowStride   = cast(u64, destination.rowStride)
         var pitch       = cast(u64, layout.rawWidth)
         var sampleStep  = 1_u32
-        #static if Storage == .Packed
+        #static if Storage == .Packed or Storage == .RafWord14
         {
             sampleStep = layout.bits
             pitch      = ((pitch * sampleStep + 7) / 8) * 8
@@ -865,6 +874,14 @@ private impl DngRaster
                             firstScalar = columns & ~3_u32
                             .renderGroups!{Storage, 14, false}(pixel, top, bottom, firstScalar)
                         }
+                    }
+                }
+                else if Storage == .RafWord14
+                {
+                    if not ((top | bottom) & 15)
+                    {
+                        firstScalar = columns & ~3_u32
+                        .renderGroups!{Storage, 14, false}(pixel, top, bottom, firstScalar)
                     }
                 }
                 else if Storage == .Reconstructed or
@@ -1009,7 +1026,7 @@ private impl DngRaster
         let layout = .layout
         var pitch  = cast(u64, layout.rawWidth)
         var sampleStep: u32 = 1
-        #static if Storage == .Packed
+        #static if Storage == .Packed or Storage == .RafWord14
         {
             sampleStep = layout.bits
             pitch      = ((pitch * sampleStep + 7) / 8) * 8
@@ -1026,7 +1043,7 @@ private impl DngRaster
             let y      = layout.activeTop + grid.originY + 2 * row
             let x      = layout.activeLeft + grid.originX
             let target = grid.pixels.storage() + cast(u64, row) * grid.width
-            #static if Storage != .Reconstructed
+            #static if Storage != .Reconstructed and Storage != .RafWord14
             {
                 if layout.blocks.tileRowBytes
                 {
@@ -1244,6 +1261,10 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
         if candidate.bits == 8
         {
             try raster.developPreview!{DngSampleLayout.Byte}(&result, rasterStep, progress, options.maxDecodedBytes)
+        }
+        else if candidate.rafPacked
+        {
+            try raster.developPreview!{DngSampleLayout.RafWord14}(&result, rasterStep, progress, options.maxDecodedBytes)
         }
         else if candidate.bits != 16
         {

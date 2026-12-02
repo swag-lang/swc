@@ -707,6 +707,12 @@ See std.pixel.image.054 for the matched-quality comparison.
   Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
   from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
   picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
+  An in-bounds integral motion block copies its rows directly after one extent check.
+  Four 180-picture 720p streams across versions 0, 1 and 3 match every FFmpeg plane byte.
+  Seven interleaved triplets for the version 3 rotation stream measure 0.778 to 0.714 ms
+  of CPU time per picture, with FFmpeg 9.1 at 0.551 ms for packed output. Nine paired Swag
+  runs confirm a 12.94% median gain and improve in eight pairs. The version 0 static and
+  rotating controls and version 1 rotation also improve in their paired medians.
   Matroska and WebM keep undisplayed VP8 prediction packets in decode order and count only
   the displayed pictures. A ten-packet WebM with two ALTREF updates matches all eight
   displayed pictures and their timestamps after nonmonotone seeks, with 19,200 aligned

@@ -79,12 +79,23 @@ private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] 
 {
     const ScratchStride     = 16
     const DestinationStride = 32
+    let insideX = x >= 0 and x <= stride - SIZE
+    if not phaseX and not phaseY and insideX and y >= 0 and y <= rows - SIZE
+    {
+        let first = source + y * stride + x
+        for row in SIZE
+        {
+            Memory.copy(destination + row * DestinationStride, first + row * stride, cast(u64, SIZE))
+        }
+
+        return
+    }
+
     var horizontal: [21] [ScratchStride] u8
     let horizontalTaps = bilinear ? &BilinearTaps[phaseX][0] : &SubpixelTaps[phaseX][0]
     let xTaps          = cast(const [*] s32, horizontalTaps)
     let start          = phaseY ? -2 : 0
     let end            = phaseY ? SIZE + 3 : SIZE
-    let insideX        = x >= 0 and x <= stride - SIZE
     let insideTaps     = x >= 2 and x <= stride - SIZE - 3
     for row in start until end
     {

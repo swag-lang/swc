@@ -106,6 +106,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   and the same sRGB conversion. All 12,122,880 output bytes match. Scope first
   displays an 822 × 547 preview in 14.7 ms and the full image in 47.4 ms,
   medians of six warm headless opens with three cores.
+- A Fujifilm XF10 RAF with unusable embedded JPEGs renders directly from the
+  mapped 14-bit mosaic. On a 43 MB capture, Scope first displays 750 × 500 in
+  23.7 ms and the full 3000 × 2000 preview in 53.5 ms, medians of six warm opens.
+  On one core this crop renders in 25.39 ms in Swag versus 214.28 ms in LibRaw.
+  A DNG constructed from LibRaw's independently unpacked mosaic has the same
+  pixels as the RAF when rendered with the same calibration.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

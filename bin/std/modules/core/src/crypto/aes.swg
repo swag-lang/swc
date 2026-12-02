@@ -375,6 +375,12 @@ public impl Aes
     }
 
     #[Swag.Inline]
+    internal mtd hardwareRoundKeyWords()->const [..] u32
+    {
+        return .roundKeys[until 4 * (cast(u64, .rounds) + 1)]
+    }
+
+    #[Swag.Inline]
     internal mtd encryptBlockHardware(value: U8x16)->U8x16
     {
         var state = value ^ .roundKey(0)

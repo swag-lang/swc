@@ -12,6 +12,68 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
 }
 
+// Untagged pixels retain their order as None and Up rows compact into the input buffer.
+#test
+{
+    const Width  = 21
+    const Height = 3
+    var rows: [(Width + 1) * Height] u8
+    for y in Height
+    {
+        let row = y * (Width + 1)
+        rows[row] = y == 1 ? 2 : 0
+        for x in Width
+        {
+            let sample = cast(u8, (x * 7 + y * 83) & 255)
+            let above  = cast(u8, (x * 7) & 255)
+            rows[row + x + 1] = y == 1 ? sample - #wrap above : sample
+        }
+    }
+
+    var zlib: Compress.ZLib
+    let encoded = expect zlib.compress(rows)
+    let dictionary = "/Type /XObject /Subtype /Image /Width 21 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 21 >>"
+    let document = imageDocument(dictionary, encoded.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.width == Width and image.height == Height)
+    for y in Height
+    {
+        for x in Width
+        {
+            let wanted = cast(u8, (x * 7 + y * 83) & 255)
+            Swag.require(image.pixelColor(x, y).r == wanted)
+        }
+    }
+}
+
+// Deflate-owned RGB rows can be moved into the image and inverted with an odd middle row.
+#test
+{
+    const Width  = 7
+    const Height = 3
+    var samples: [Width * Height * 3] u8
+    for sample in samples.count
+    {
+        samples[sample] = cast(u8, (sample * 37 + 13) & 255)
+    }
+
+    var zlib: Compress.ZLib
+    let encoded = expect zlib.compress(samples)
+    let dictionary = "/Type /XObject /Subtype /Image /Width 7 /Height 3 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Decode [1 0 1 0 1 0]"
+    let document = imageDocument(dictionary, encoded.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.width == Width and image.height == Height)
+    for y in Height
+    {
+        for x in Width
+        {
+            let at = (y * Width + x) * 3
+            let color = image.pixelColor(x, y)
+            Swag.require(color.r == ~samples[at] and color.g == ~samples[at + 1] and color.b == ~samples[at + 2])
+        }
+    }
+}
+
 // Every bit depth expands to the same eight-bit samples.
 #test
 {

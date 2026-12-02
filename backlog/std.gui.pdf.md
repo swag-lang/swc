@@ -739,6 +739,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   case loads in 7.83 instead of 62.93 ms and renders in 12.97 ms end to end
   at 1200 px, against PDFium at 42.44 ms. Twelve paired rasters keep their
   checksums, including keyed, masked, and default-range controls.
+- Owned PNG Up data can restore rows in place and use a bounded Inflate size estimate.
+  The large photo loads in 85.92 instead of 93.88 ms, and the wide RGBA case
+  loads in 7.09 instead of 10.68 ms. Opaque eight-bit device rows can also
+  reuse the decoded allocation. The public gray image loads in 11.75 instead
+  of 13.48 ms and uses about 8 MiB less peak RSS. The paired rasters match.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

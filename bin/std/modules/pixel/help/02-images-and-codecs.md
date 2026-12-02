@@ -24,8 +24,11 @@ and true-color images with raw or byte-run storage.
 Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
-FITS (`.fits`, `.fts`, `.fit`) opens primary images with grayscale or planar RGB data
-and applies the stored scale and zero offset. MNG (`.mng`) opens a single full-canvas
+FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
+and applies the stored scale and zero offset. Three-plane primary images use the
+planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
+An image reader browses compatible image HDUs as pages in file order and displays
+their extension names and versions. MNG (`.mng`) opens a single full-canvas
 PNG frame. X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11
 colors and transparent pixels.
 Brother PES and PEC (`.pes`, `.pec`) rasterize the stitch paths as a transparent RGBA8

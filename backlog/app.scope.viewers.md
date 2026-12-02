@@ -126,6 +126,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   173 and 147 ms for pcdtojpeg, which applies a different RGB transfer.
   PFM with a nonunit scale decodes 640 x 426 RGB in 0.19 ms in both byte orders,
   down from 0.75 to 0.82 ms with bit-identical float samples.
+  Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
+  on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
+  across worker counts and differs by at most one RGB8 level from the OpenJPEG
+  reference. Peak RSS is 84 MiB with one worker and 132 MiB with four.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -401,7 +405,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
-| FITS | `.fits` `.fts` `.fit` | Grayscale or planar RGB primary images with stored scale and offset | Image extensions and higher-dimensional data | [app.scope.viewers.009](app.scope.viewers.md) |
+| FITS | `.fits` `.fts` `.fit` | Compatible primary and IMAGE HDU rasters with scale, offset and names | Higher-dimensional data and compressed image tables | [app.scope.viewers.009](app.scope.viewers.md) |
 | MNG | `.mng` | Single full-canvas PNG frame | Animation and composition | [app.scope.viewers.009](app.scope.viewers.md) |
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |

@@ -71,6 +71,45 @@
     }
 }
 
+// Whole-file wide decoding preserves short files at the 64-byte read boundary.
+#test
+{
+    const Padding = "abcdefghijklmnopqrstuvwxyz0123456789"
+    const Marker  = "\x00\U0001F600"
+    const Partial = [0xA5_u8, 0xBB, 0xCC]
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_short_encoded_text.tmp")
+    defer discard catch File.delete(fileName)
+
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    {
+        let unit = Text.unitSize(encoding)
+        for includeBom in [false, true]
+        {
+            let bytes = expect Text.encode("", encoding, includeBom: includeBom)
+            Swag.require(bytes.count == (includeBom ? unit : 0))
+            discard expect File.writeAllBytes(fileName, bytes.toSlice())
+            Swag.require(expect File.readAllText(fileName, encoding: encoding).isEmpty())
+        }
+
+        let marker = expect Text.encode(Marker, encoding)
+        for rawSize in [63_u64, 64, 65]
+        {
+            let prefix  = Padding[until (rawSize - unit - marker.count) / unit]
+            let content = String.join(prefix, Marker)
+            var bytes   = expect Text.encode(content, encoding, includeBom: true)
+            let tail    = rawSize % unit
+            bytes.add(Partial[until tail])
+            Swag.require(bytes.count == rawSize)
+            discard expect File.writeAllBytes(fileName, bytes.toSlice())
+
+            let expected = String.join(content, tail ? "\uFFFD" : "")
+            let text     = expect File.readAllText(fileName, encoding: encoding)
+            Swag.require(text == expected)
+            Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+        }
+    }
+}
+
 // Whole-file decoding preserves text and recovery across a 256 KiB raw input boundary.
 #test
 {

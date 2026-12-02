@@ -227,31 +227,49 @@ func readAllText(fullName: string, encoding: Text.Encoding)->String fail
 private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, length: u64)->String fail
 {
     const WindowSize = 256 * 1024
-    let window = length ? Math.clamp(length, 4096_u64, WindowSize) : WindowSize
-    var result: String
-    var first:  u8
-    if not length and not (try stream.read(&first, 1))
+    const InlineRead = 64
+    let bomLength = Text.bomLength(encoding)
+    var probe: [InlineRead + 1] u8
+    var count: u64
+    if length <= InlineRead
     {
-        return result
+        if length
+        {
+            count = try stream.read(&probe[0], length)
+        }
+
+        let extra = try stream.read(&probe[count], 1)
+        if not extra
+        {
+            if not count
+            {
+                return {}
+            }
+
+            let source = probe[until count]
+            let start  = Text.hasBom(source, encoding) ? bomLength : 0_u64
+            return Text.decode(source[start until count], encoding)
+        }
+
+        count += extra
     }
 
+    let window = count ? WindowSize : Math.clamp(length, 256_u64, WindowSize)
     var buffer: Array!{u8}
     buffer.reserve(window)
     let storage = buffer.storage()
-    var count: u64
-    if not length
+    if count
     {
-        storage[0] = first
-        count      = 1
+        Memory.copy(storage, &probe[0], count)
     }
 
     count += try stream.read(storage + count, window - count)
+    var result: String
     if not count
     {
         return result
     }
 
-    let bomLength = Text.bomLength(encoding)
     while count < bomLength
     {
         let extra = try stream.read(storage + count, window - count)

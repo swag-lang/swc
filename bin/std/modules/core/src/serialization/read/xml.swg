@@ -163,42 +163,63 @@ public impl Xml
     // Reads a predefined entity or XML character reference after an '&'.
     internal mtd readEntity()->rune fail
     {
-        const Names = ["lt;", "gt;", "amp;", "quot;", "apos;"]
-        const Chars = "<>&\"'"
         let rest = .stream.remainingString()
-        for index in Names.count
-        {
-            if Utf8.startsWith(rest, Names[index])
-            {
-                .stream.advance(Names[index].count)
-                return cast(rune, Chars[index])
-            }
-        }
-
-        if .stream.peekU8() != '#'
+        if not rest.count
         {
             fail .getError("unknown XML entity")
         }
 
-        .stream.advance()
-
-        var radix = 10_u32
-        if .stream.peekU8() == 'x'
+        if rest[0] != '#'
         {
-            radix = 16
-            .stream.advance()
-        }
-
-        var value  = 0_u32
-        var digits = 0_u32
-        while true
-        {
-            let c = .stream.peekU8()
-            if c == ';'
+            var name:  string
+            var value: rune
+            switch rest[0]
             {
-                break
+            case 'l':
+                name  = "lt;"
+                value = '<'
+
+            case 'g':
+                name  = "gt;"
+                value = '>'
+
+            case 'q':
+                name  = "quot;"
+                value = '"'
+
+            case 'a':
+                if rest.count >= 2 and rest[1] == 'm'
+                {
+                    name  = "amp;"
+                    value = '&'
+                }
+                else
+                {
+                    name  = "apos;"
+                    value = '\''
+                }
+
+            default:
+                fail .getError("unknown XML entity")
             }
 
+            if not Utf8.startsWith(rest, name)
+            {
+                fail .getError("unknown XML entity")
+            }
+
+            .stream.advance(name.count)
+            return value
+        }
+
+        let hex   = rest.count >= 2 and rest[1] == 'x'
+        let radix = hex ? 16_u32 : 10_u32
+        let first = hex ? 2_u64 : 1_u64
+        var next  = first
+        var value = 0_u32
+        while next < rest.count and rest[next] != ';'
+        {
+            let c = rest[next]
             var digit: u32
             if '0' <= c and c <= '9'
             {
@@ -214,20 +235,27 @@ public impl Xml
             }
             else
             {
+                .stream.advance(next)
                 fail .getError("malformed XML character reference")
             }
 
             if digit >= radix or value > (0x10FFFF - digit) / radix
             {
+                .stream.advance(next)
                 fail .getError("XML character reference is outside the Unicode range")
             }
 
-            value  = value * radix + digit
-            digits += 1
-            .stream.advance()
+            value = value * radix + digit
+            next  += 1
         }
 
-        if not digits
+        .stream.advance(next)
+        if next == rest.count
+        {
+            fail .getError("malformed XML character reference")
+        }
+
+        if next == first
         {
             fail .getError("empty XML character reference")
         }
@@ -626,45 +654,61 @@ public impl Xml
 
         case Core.String:
             var result: #returntype
-            while true
+            let origin = .stream.position()
+            let bytes  = .stream.remainingBytes()
+            var next   = 0_u64
+            while next < bytes.count
             {
-                let bytes  = .stream.remainingBytes()
-                let length = Math.min(bytes.count, Utf8.indexOfAny(bytes, "<&\r]"))
-                result.append(Swag.makeString(bytes.buffer, length))
-                .stream.advance(length)
-                if length == bytes.count or bytes[length] == '<'
+                let special = Math.min(bytes.count, Utf8.indexOfAny(bytes, "<&\r]", next))
+                result.append(Swag.makeString(bytes.buffer + next, special - next))
+                next = special
+                if next == bytes.count or bytes[next] == '<'
                 {
-                    return result
+                    break
                 }
 
-                let c = bytes[length]
-                if c == ']' and bytes.count - length >= 3
+                let c = bytes[next]
+                if c == ']' and bytes.count - next >= 3
                 {
-                    if bytes[length + 1] == ']' and bytes[length + 2] == '>'
+                    if bytes[next + 1] == ']' and bytes[next + 2] == '>'
                     {
+                        .stream.setPosition(origin + next)
                         fail .getError("XML text contains the forbidden CDATA terminator")
                     }
                 }
 
-                .stream.advance()
+                next += 1
                 if c == '\r'
                 {
                     // XML normalizes CR and CRLF line endings to LF before parsing text.
                     result += '\n'
-                    if .stream.peekU8() == '\n'
+                    if next < bytes.count and bytes[next] == '\n'
                     {
-                        .stream.advance()
+                        next += 1
                     }
                 }
                 else if c == '&'
                 {
-                    result.append(try .readEntity())
+                    .stream.setPosition(origin + next)
+                    let decoded = try .readEntity()
+                    next = .stream.position() - origin
+                    if decoded < 0x80
+                    {
+                        result.append(cast(u8, decoded))
+                    }
+                    else
+                    {
+                        result.append(decoded)
+                    }
                 }
                 else
                 {
                     result += c
                 }
             }
+
+            .stream.setPosition(origin + next)
+            return result
 
         case f32, f64:
             return try .readFloatingValue!{NT}()

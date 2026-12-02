@@ -448,6 +448,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `sample1.pdf` saves in 1.48 instead of 50.34 ms and shrinks from 917 to 557 kB.
   A separate 4K case with a differently sized mask takes 0.68 instead of 171.38 ms.
   Four isolated image pages retain the same PDFium pixels at scales 1 and 0.44.
+- Large image and mask sample streams can compress independent Deflate fragments on the
+  runtime workers and write them in order. With two workers the large photo saves in
+  193 instead of 309 ms of elapsed time and uses 343 instead of 309 ms of CPU time.
+  Its file adds 357 bytes and peak save RSS rises by about 9 MiB. The progressive
+  RGB image saves in 61 instead of 106 ms. The decoded samples and PDFium rasters match.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

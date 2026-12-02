@@ -1060,6 +1060,42 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
+// A saved image stream can span several deferred chunks with a single PDF length.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 1001
+    const Height = 1451
+    var image = Image.create(Width, Height, .RGBA8)
+    var noise = 0x7AC4095F_u32
+    for i in image.pixels.count
+    {
+        noise = (noise * #wrap 1664525_u32) + #wrap 1013904223_u32
+        image.pixels[i] = cast(u8, noise >> 24)
+    }
+
+    var first = Page.create(100, 100)
+    first.addImage(image, 0, 0, 100, 100)
+    var last = Page.create(100, 100)
+    last.addText("Final page", 10, 10, 12)
+    var document = Document.create()
+    document.addPage(#move first)
+    document.addPage(#move last)
+    let encoded = expect document.encode()
+    let path    = Testing.tempFilePath("pdf-chunked-image-", ".pdf")
+    defer discard catch File.delete(path)
+    expect document.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(saved.toSlice(), encoded.toSlice()))
+
+    let reopened = expect Document.decode(saved.toSlice())
+    Swag.require(reopened.pages.count == 2)
+    Swag.require(onlyItem(reopened.pages[1], .Text).text == "Final page")
+    let output = unwrap onlyItem(reopened.pages[0], .Image).imageValue()
+    Swag.require(output.pixelFormat == .RGBA8)
+    Swag.require(Slice.equals(output.pixels.toSlice(), image.pixels.toSlice()))
+}
+
 // A Flate predictor keeps its parameters, image samples and interpolation request.
 #test
 {

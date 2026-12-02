@@ -12,7 +12,8 @@ using Core, Core.Errors, Pixel
 private const MaxAnnexSliceHeader = 16 * 1024_u64
 
 // Compares the fields that identify the primary coded picture, section 7.4.1.2.4.
-private func samePicture(a, b: SliceHeader, aIsReference, bIsReference: bool)->bool
+// Separate colour-plane slices of the picture share this identity.
+func samePicture(a, b: SliceHeader, aIsReference, bIsReference: bool)->bool
 {
     return a.frameNum == b.frameNum and
            a.ppsId == b.ppsId and

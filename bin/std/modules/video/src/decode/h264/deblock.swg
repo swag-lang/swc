@@ -376,6 +376,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         // A 4:4:4 colour plane carries the same edges as luma and is filtered as luma is, with
         // the strengths of the luma edge and the quantizer of the plane.
+        if sps.chromaArrayType == 0
+        {
+            continue
+        }
+
         if sps.is444()
         {
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
@@ -519,6 +524,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             {
                 filterLumaStrongHorizontal(pix, frame.strideLuma, &strengths, indexA, alpha, beta)
             }
+        }
+
+        if sps.chromaArrayType == 0
+        {
+            continue
         }
 
         if sps.is444()

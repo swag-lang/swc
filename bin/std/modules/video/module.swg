@@ -181,8 +181,9 @@ fractional apertures, and image encoding are outside its scope.
 
 H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
-streams with 4:2:0 sampling can use transform bypass at luma QP zero. Planar output
-preserves the decoded chroma layout.
+streams with 4:2:0 sampling can use transform bypass at luma QP zero. Separately coded
+colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
+Planar output preserves the decoded chroma layout.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

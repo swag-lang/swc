@@ -233,15 +233,22 @@ See std.pixel.image.054 for the matched-quality comparison.
   measured scheduling overhead improves on the same fixture, and the one-slice path does not regress.
 - Related: std.video.001, language.parallelism.001
 
-### std.video.014 — H.264 separate colour-plane pictures are not decoded
+### std.video.014 — Extend H.264 separate colour planes beyond CAVLC IDRs
 
-- Evidence: split from std.video.012. `decode/h264/sets.swg` reads `separate_colour_plane_flag`
-  only for `chroma_format_idc == 3` and explicitly rejects it. This is a 4:4:4 picture-coding
-  feature, distinct from the 4:2:2 chroma geometry that entry owns.
-- Next: establish a redistributable separate-plane fixture and define slice/plane identity,
-  reference state and picture completion before extending the decoder.
-- Done when: the chosen separate-plane stream matches reference planes, incomplete plane
-  sets fail safely, and ordinary 4:2:0/4:4:4 fixtures retain their output.
+- Landed: progressive High 4:4:4 Predictive 8-bit CAVLC IDR pictures can carry one
+  complete slice per plane. The three planes share picture identity. The decoder
+  reconstructs and filters each plane before publishing a frame and rejects a
+  missing plane without producing output.
+- Evidence: a procedural 48×32 Annex B fixture matches all 18,432 native samples
+  against JM 19.0 over four pictures and three out-of-order seeks. FFmpeg 9.1
+  rejects its SPS. On four ordinary clips, all 408 pictures match FFmpeg 9.1.
+  Thirteen paired single-worker runs give changes of −5.47% to −0.45% for Swag
+  CPU time, with an identical-executable control spanning −8.78% to +10.33%.
+  The FFmpeg comparison returns borrowed surfaces.
+- Next: build separate-plane inter, CABAC and multiple-slice fixtures. Model the
+  per-plane motion state of reference pictures before adding P and B pictures.
+- Done when: fixtures match reference planes across the newly supported slice
+  forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
 - Related: std.video.012
 
 ### std.video.010 — Decode VP9 pictures in Matroska and WebM

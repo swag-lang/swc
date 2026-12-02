@@ -39,6 +39,7 @@ struct Frame
     luma:         Array!{u8}     // Padded luma plane.
     cb:           Array!{u8}     // Padded blue-difference plane.
     cr:           Array!{u8}     // Padded red-difference plane.
+    lumaTarget:   [*] u8?        // Borrowed from one of the three owned planes.
     strideLuma:   u64
     strideChroma: u64
     mbWidth:      s32
@@ -104,6 +105,8 @@ impl Frame
             .cb.resize(chromaSize)
             .cr.resize(chromaSize)
         }
+
+        .lumaTarget = .luma.storage()
 
         let blocks = cast(u64, mbWidth) * cast(u64, mbHeight) * 16
         if .colRef.count != blocks
@@ -263,9 +266,15 @@ impl Frame
         return value
     }
 
-    // Returns the address of the luma sample at `x`, `y` of the coded picture.
+    // Selects a sample buffer for the luma decoder while preparing an unpublished picture.
+    mtd selectLumaPlane(plane: u8)
+    {
+        .lumaTarget = plane == 0 ? .luma.storage() : plane == 1 ? .cb.storage() : .cr.storage()
+    }
+
+    // Returns the address of the luma sample at `x`, `y` of the coded plane.
     #[Swag.Inline]
-    mtd pixLuma(x, y: s32)->[*] u8 => .luma.storage() + cast(u64, (y + FramePadding)) * .strideLuma + cast(u64, (x + FramePadding))
+    mtd pixLuma(x, y: s32)->[*] u8 => unwrap .lumaTarget + cast(u64, (y + FramePadding)) * .strideLuma + cast(u64, (x + FramePadding))
 
     // Returns the address of one chroma sample; `plane` selects Cb or Cr.
     #[Swag.Inline]

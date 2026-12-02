@@ -69,22 +69,6 @@ outcomes owned by `core` together.
   the existing fallback, and interleaved measurements show the cost of the second walk removed.
 - Related: std.core.020, std.core.030
 
-### std.core.032 — The recovered inflate rewrite fails a real-document golden
-
-- Evidence: the rewrite, with a refill of its own for the careful path's length/distance group,
-  is preserved in commit `643900899`; `bin/std` keeps master's inflate. The rewrite decoded the
-  native InDesign fixture `publicdomain.indd` (removed from Swag Scope with its viewer; still in the
-  history of `bin/apps/modules/swagscope/src/tests/datas/`) to an image the golden rejected, and the
-  mismatch has not been attributed to specific decoded bytes. No synthetic Deflate stream from the
-  repository's own compressor reaches the careful path with a drained bit buffer, so that file is
-  what exercises the real shape.
-- Next: decode the document's streams with both decoders and compare the output, rather than
-  rendered images, so the divergence is a byte offset instead of a pixel. Only then decide
-  whether the rewrite is repairable, and measure what it buys over master's inflate.
-- Done when: the rewrite decodes every stream byte-for-byte as master's inflate does, a `core`
-  test fails without the careful path's refill, and a measurement says what the rewrite buys;
-  or the rewrite is abandoned and this entry deleted.
-
 ### std.core.022 — No reusable ZIP reader and writer
 
 

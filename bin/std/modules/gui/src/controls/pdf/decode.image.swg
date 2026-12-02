@@ -1450,11 +1450,41 @@ private func validJpegIntent(parser: *PdfParser, intent: u32)->bool
     return false
 }
 
+// The codestream supplies its component precision. The PDF dimensions still define the XObject.
+private func readJpxImage(parser: *PdfParser, nodeId: u32)->Image fail
+{
+    let raw = #move try parser.decodeStream(nodeId, true)
+    var image = #move try Image.decode(".jp2", raw.toSlice(), {decodeMetadata: false})
+    if parser.integer(parser.dict(nodeId, "Width")) != image.width or
+       parser.integer(parser.dict(nodeId, "Height")) != image.height
+    {
+        fail InvalidFormatError{"PDF JPEG 2000 image and codestream dimensions disagree"}
+    }
+
+    return #move image
+}
+
 // Reads an image XObject as an 8-bit coverage plane, which is what a soft mask carries.
 private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, encoded: *EncodedJpegMask? = null)->SamplePlane fail
 {
     var result: #returntype
     let codec = parser.imageCodec(nodeId)
+    if codec == "JPXDecode"
+    {
+        var decoded = #move try readJpxImage(parser, nodeId)
+        if stencil or (decoded.pixelFormat != .Gray8 and decoded.pixelFormat != .Gray16)
+        {
+            fail UnsupportedFormatError{"PDF JPEG 2000 soft masks need grayscale samples"}
+        }
+
+        decoded.convertTo(.Gray8)
+        result.width         = decoded.width
+        result.height        = decoded.height
+        result.alphaBottomUp = true
+        result.alpha         = #move decoded.pixels
+        return result
+    }
+
     if codec == "DCTDecode" or codec == "DCT"
     {
         var owned: Array!{u8}
@@ -1675,7 +1705,7 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     return #move result
 }
 
-private func(const Format: PixelFormat) composeJpegRgba8(destination: [*] u8, colors, alpha: const [*] u8, count: u64)
+private func(const Format: PixelFormat) composePackedRgba8(destination: [*] u8, colors, alpha: const [*] u8, count: u64)
 {
     #static if Format == .Gray8
     {
@@ -1687,8 +1717,8 @@ private func(const Format: PixelFormat) composeJpegRgba8(destination: [*] u8, co
     }
 }
 
-// Composes a JPEG with its mask directly into bottom-up RGBA pixels.
-private func(const Format: PixelFormat) maskedJpegImage(decoded: const *Image, mask: const *SamplePlane)->Image
+// Composes a packed image with its mask directly into bottom-up RGBA pixels.
+private func(const Format: PixelFormat) maskedPackedImage(decoded: const *Image, mask: const *SamplePlane)->Image
 {
     var result     = #move Image.create(decoded.width, decoded.height, .RGBA8)
     let width      = cast(u64, decoded.width)
@@ -1698,7 +1728,7 @@ private func(const Format: PixelFormat) maskedJpegImage(decoded: const *Image, m
     let sameHeight = height == maskHeight
     if width == maskWidth and sameHeight and mask.alphaBottomUp
     {
-        composeJpegRgba8!{Format}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
+        composePackedRgba8!{Format}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
         return #move result
     }
 
@@ -1737,7 +1767,7 @@ private func(const Format: PixelFormat) maskedJpegImage(decoded: const *Image, m
 
         let colors = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
         let target = result.pixels.storage() + row * cast(u64, result.rowStride)
-        composeJpegRgba8!{Format}(target, colors, coverage, width)
+        composePackedRgba8!{Format}(target, colors, coverage, width)
     }
 
     return #move result
@@ -2015,6 +2045,53 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
     return #move result
 }
 
+private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, explicitMask: u32, stencil: bool)->Image fail
+{
+    let alpha = parser.integer(parser.dict(nodeId, "SMaskInData"))
+    if alpha < 0 or alpha > 1 or (alpha and (maskId != InvalidNode or explicitMask != InvalidNode))
+    {
+        fail UnsupportedFormatError{"PDF JPEG 2000 embedded alpha mode is unsupported"}
+    }
+
+    if explicitMask != InvalidNode and parser.nodes[explicitMask].kind == .Array
+    {
+        fail UnsupportedFormatError{"PDF JPEG 2000 color-key masks are unsupported"}
+    }
+
+    var image = #move try readJpxImage(parser, nodeId)
+    let embeddedAlpha = image.pixelFormat.hasAlpha()
+    let gray = image.pixelFormat.channels() <= 2
+    let colorSpace = parser.dict(nodeId, "ColorSpace")
+    if colorSpace != InvalidNode
+    {
+        let name = parser.name(colorSpace)
+        let device = name == "DeviceGray" or name == "DeviceRGB" ? name : resolveJpegDeviceName(parser, name, resourcesId)
+        if (gray and device != "DeviceGray") or (not gray and device != "DeviceRGB")
+        {
+            fail UnsupportedFormatError{"PDF JPEG 2000 color space needs matching device gray or RGB samples"}
+        }
+    }
+
+    if alpha and not embeddedAlpha
+    {
+        fail InvalidFormatError{"PDF JPEG 2000 image is missing its declared alpha channel"}
+    }
+
+    image.convertTo(alpha ? .RGBA8 : (gray ? .Gray8 : .RGB8))
+    if maskId == InvalidNode
+    {
+        return #move image
+    }
+
+    let mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
+    if gray
+    {
+        return maskedPackedImage!{PixelFormat.Gray8}(&image, &mask)
+    }
+
+    return maskedPackedImage!{PixelFormat.RGB8}(&image, &mask)
+}
+
 internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color)->ImageReference fail
 {
     if parser.boolean(parser.dict(nodeId, "ImageMask"))
@@ -2059,6 +2136,12 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     let unmasked       = maskId == InvalidNode and explicitMask == InvalidNode
     let deviceOnly     = unmasked and literalDevice
     let codec          = parser.imageCodec(nodeId)
+    if codec == "JPXDecode"
+    {
+        var image = #move try decodeJpxImage(parser, nodeId, resourcesId, maskId, explicitMask, stencil)
+        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move image)
+    }
+
     let deviceChannels = colorName == "DeviceGray" ? 1_u8 : (colorName == "DeviceCMYK" ? 4_u8 : 3_u8)
     var indexedSource: EncodedImageStream
     var plane, mask:   SamplePlane
@@ -2251,9 +2334,9 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             var composed: Image
             switch decoded.pixelFormat
             {
-            case .Gray8: composed = #move maskedJpegImage!{PixelFormat.Gray8}(&decoded, &mask)
-            case .BGR8:  composed = #move maskedJpegImage!{PixelFormat.BGR8}(&decoded, &mask)
-            case .RGB8:  composed = #move maskedJpegImage!{PixelFormat.RGB8}(&decoded, &mask)
+            case .Gray8: composed = #move maskedPackedImage!{PixelFormat.Gray8}(&decoded, &mask)
+            case .BGR8:  composed = #move maskedPackedImage!{PixelFormat.BGR8}(&decoded, &mask)
+            case .RGB8:  composed = #move maskedPackedImage!{PixelFormat.RGB8}(&decoded, &mask)
             default:     break
             }
 

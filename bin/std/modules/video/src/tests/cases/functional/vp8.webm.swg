@@ -100,10 +100,10 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
-    // The frame tag does not describe a displayed key picture after either change.
+    // A reserved version and an undisplayed key picture fail as unsupported.
     var mutated: Array!{u8}
     mutated.add(body)
-    for flag in [0x02_u8, 0x10]
+    for flag in [0x08_u8, 0x10]
     {
         mutated[0] = body[0] ^ flag
         discard catch decoder.decodeFrame(mutated.toSlice(), 79, 53) as outcome
@@ -227,5 +227,40 @@ const InterReference: [8] [3] u32 = [
     for rank in [0_u64, 1, 2, 0, 2]
     {
         checkPicture(&reader, &picture, rank, Crcs[rank])
+    }
+}
+
+// Check the bilinear interpolation profiles, including version 3's whole-sample chroma.
+#test
+{
+    const Fixtures = ["vp8-version-1.webm", "vp8-version-2.webm", "vp8-version-3.webm"]
+    const Crcs: [3] [10] [3] u32 = [
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0x46D54CD5, 0x69F1C8AC, 0x49206802],
+            [0xDDE863CE, 0x31B21640, 0xB6B8B287], [0xFB4930A7, 0x4A587666, 0xBC06A57F],
+            [0x8E58EC59, 0x70EF49F0, 0x34E32C75], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0xCAF6AF9D, 0x49D5E45B, 0x0E24565C], [0xBCB2EF81, 0x328A30FA, 0x24AE6002],
+            [0x9D6B694F, 0x0740576F, 0x9DCEA8CB], [0x99E2590F, 0xDBA5B9F8, 0x78BFF051]],
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0x73AAD2BE, 0x69F1C8AC, 0x49206802],
+            [0xEF7634CD, 0xE6D226BA, 0x02C1277E], [0x4FF94A33, 0x1432029B, 0x1994002B],
+            [0x850BDEFC, 0x6962D612, 0xACECEFBA], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0xE595E798, 0x49D5E45B, 0x0E24565C], [0x9777FD46, 0x328A30FA, 0x24AE6002],
+            [0x68A5343D, 0xAD238179, 0x0D9D2073], [0x0AB1B27F, 0x9FC506C8, 0x91DCB6D1]],
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0xC0841316, 0x2702B574, 0xB4E80616],
+            [0x475B538C, 0x0C48BBE8, 0x57CD195E], [0x0F7EA56B, 0xA225204D, 0x26E2255E],
+            [0xFC517D4D, 0x3EE6BDF9, 0x2CDBD9B1], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0x6B1DBE74, 0x50DF4AB3, 0x126A6399], [0x3AC0D4F9, 0x74401B7D, 0x2959E6B5],
+            [0x9D5CE2D5, 0x00E6A93E, 0x15DBA7D8], [0xEB888992, 0x1658D564, 0x33871B54]]]
+
+    var picture: PlanarFrame
+    for fixture, index in Fixtures
+    {
+        var reader = expect Reader.open(videoFixturePath(fixture), pictureOnly: true)
+        for rank in [9_u64, 2, 1, 4, 7, 0, 3, 5, 6, 8, 8]
+        {
+            checkPicture(&reader, &picture, rank, Crcs[index][rank])
+        }
     }
 }

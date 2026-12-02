@@ -89,6 +89,11 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   to 161.9 ms and the full preview from 373.6 to 353.6 ms on one core. Full and reduced
   RGB8 checksums and all source samples are identical across the lookup widths.
   [CC0 source capture](https://raw.pixls.us/getfile.php/4264)
+- A Nikon D6 and Z6 without stored previews develop half-resolution Bayer previews.
+  On one core the D6 12-bit and 14-bit rasters take 34.49 and 34.94 ms with Swag
+  against 161.08 and 155.19 ms with LibRaw 0.21.4. The Z6 takes 139.76 vs 558.60 ms.
+  The output geometry matches and each renderer uses its own color pipeline. Full and
+  reduced Swag outputs match DNGs made from the independently decoded mosaics.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

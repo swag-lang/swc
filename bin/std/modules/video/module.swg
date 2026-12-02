@@ -105,7 +105,9 @@ The built-in formats cover these streams.
   fixed packet size or file size.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
-- Matroska (`.mkv`) reads H.264, H.265, MPEG-4 Part 2, and RealVideo 4 pictures and exposes every AAC-LC, AC-3,
+- Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
+  displayed, unscaled VP8 version 0 key pictures with stable coded dimensions. VP8 inter
+  pictures are unsupported. The reader exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
   track remuxed from a legacy file is read as well: such a track names its codec through a Video

@@ -623,17 +623,16 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
 - Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
 
-### std.video.036 — Decode VP8 pictures in Matroska and WebM
+### std.video.036 — Decode VP8 inter pictures in Matroska and WebM
 
-- Evidence: the Matroska reader accepts WebM documents and already handles their timestamps and
-  Vorbis/Opus tracks, but it has no `V_VP8` picture decoder. Pixel's VP8 path decodes still WebP
-  pictures; video also needs inter-picture references and motion prediction. The base VP8 profile
-  is limited to 8-bit 4:2:0, making it a bounded first codec for WebM.
-- Next: define a bounded VP8 profile, reuse only the applicable WebP reconstruction primitives,
-  implement video entropy parsing, reference frames and filtering, and route `V_VP8` blocks through
-  the Matroska reader. Add redistributable FFmpeg reference fixtures for sequential decode and seek.
-- Done when: the selected VP8 profile decodes and seeks against reference planes, malformed input
-  stays bounded, audio timestamps remain aligned, and `.webm` is advertised by the reader.
+- Evidence: Matroska and WebM read displayed version 0 VP8 key pictures, verify their decoded
+  planes against FFmpeg, and keep Opus on its existing timeline. The decoder rejects predicted
+  pictures and does not retain reference pictures across packets.
+- Next: implement inter macroblock modes, motion interpolation, persistent entropy and
+  segmentation, and the last, golden and alternate reference slots. Seek from a verified key
+  picture and keep decoded reference-only pictures out of the presentation timeline.
+- Done when: inter pictures in the supported profile decode and seek against reference planes,
+  malformed input stays bounded, and audio timestamps remain aligned.
 - Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes

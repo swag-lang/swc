@@ -308,6 +308,10 @@ ships; history lives in Git, not here.
   For a 64-color VP8L input, specializing palette collection and packed rows brings
   Linux Release encoding from 5.23 to 3.74 ms with an identical 4,832-byte bitstream.
   Libwebp 1.6 preset 0 takes 22.72 ms and writes 4,282 bytes with the same pixels.
+  An alpha Huffman table selected from sampled predicted residuals reduces the alpha
+  photo from 2,802,412 to 2,669,036 bytes with the same decoded pixels. One-core medians
+  are 11.16 to 10.62 ms. Libwebp 1.6 preset 0 takes 83.84 ms and writes 2,318,262 bytes.
+  The alpha UI sample falls from 173,200 to 165,304 bytes with stable encode time.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement or adopt a VP8 still encoder independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,

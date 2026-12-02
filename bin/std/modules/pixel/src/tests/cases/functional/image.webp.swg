@@ -646,6 +646,37 @@ func assertEncodedWebpRoundtrip(source: Image)
     }
 }
 
+// The zero-biased alpha tree still carries rare opacity changes and wrapped residuals.
+#test
+{
+    const Width  = 521
+    const Height = 131
+    var image  = Image.create(Width, Height, .RGBA8)
+    let pixels = cast([*] u32, image.pixels.storage())
+    for y in Height
+    {
+        for x in Width
+        {
+            let red   = cast(u32, ((x + y) & 255))
+            let green = cast(u32, ((3 * x + 2 * y + (x % 5) * (y % 3)) & 255))
+            let blue  = cast(u32, (((x >> 2) + 5 * y + ((x ^ y) & 3)) & 255))
+            let alpha = cast(u32, ((37 * x + 23) & 255))
+            pixels[y * Width + x] = red | (green << 8) | (blue << 16) | (alpha << 24)
+        }
+    }
+
+    pixels[(Height - 2) * Width + Width - 3] ^= 0x94000000
+    pixels[2 * Width + 17] ^= 0x31000000
+
+    let encoded = expect image.encodeToBytes("predicted-alpha.webp")
+    Swag.require(encoded.count >= 26 and encoded.count < Width * Height * 2)
+    Swag.require((encoded[25] & 7) == 1)
+    let decoded = expect Image.decode("predicted-alpha.webp", encoded.toSlice())
+    Swag.require(decoded.width == Width and decoded.height == Height)
+    Swag.require(decoded.pixelFormat == .RGBA8)
+    Swag.require(Hash.Crc64.compute(decoded.pixels.toSlice()) == Hash.Crc64.compute(image.pixels.toSlice()))
+}
+
 // Repeated odd-width rows use the preceding row as an overlapping copy source.
 #test
 {

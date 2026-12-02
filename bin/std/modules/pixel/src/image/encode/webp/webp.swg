@@ -34,40 +34,41 @@ private func buildGreenCodes()->[LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES]
 
 private const WEBP_ENCODE_RESIDUAL_COLOR_CODES = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES}()
 private const WEBP_ENCODE_RESIDUAL_GREEN_CODES = #run buildResidualCodes!{true, LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES}()
+private const WEBP_ENCODE_RESIDUAL_ALPHA_CODES = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES, true}()
 
-private func(GREEN: bool, Count: u32) buildResidualCodes()->[Count] u32
+private func(GREEN: bool, Count: u32, ZeroBiased: bool = false) buildResidualCodes()->[Count] u32
 {
-    // Short codes cover small signed channel differences. Green also carries
-    // the run-length alphabet, whose first few symbols represent short runs.
-    const ColorWidths: [7] u32 = [2, 3, 4, 6, 8, 11, 12]
-    const ColorEnd:    [7] u32 = [1, 3, 7, 15, 31, 62, 256]
-    const GreenWidths: [9] u32 = [3, 4, 5, 6, 7, 8, 10, 14, 15]
-    const GreenEnd:    [9] u32 = [1, 3, 7, 15, 31, 63, 127, 238, 256]
+    // Short codes cover small signed residuals. Green also carries the run-length alphabet.
+    #static if GREEN
+    {
+        const CodeLengths = [3_u32, 4, 5, 6, 7, 8, 10, 14, 15]
+        const RankLimits  = [1_u32, 3, 7, 15, 31, 63, 127, 238, 256]
+    }
+    else
+    {
+        #static if ZeroBiased
+        {
+            // Many predicted literals leave opacity unchanged.
+            const CodeLengths = [1_u32, 3, 5, 7, 9, 11, 13, 14, 15]
+            const RankLimits  = [1_u32, 3, 7, 15, 31, 63, 127, 254, 256]
+        }
+        else
+        {
+            const CodeLengths = [2_u32, 3, 4, 6, 8, 11, 12]
+            const RankLimits  = [1_u32, 3, 7, 15, 31, 62, 256]
+        }
+    }
 
     var widths: [Count] u32
     for symbol in LOSSLESS_LITERAL_CODES
     {
         let rank = symbol < 128 ? 2 * symbol : 2 * (256 - symbol) - 1
-        #static if GREEN
+        for index in RankLimits.count
         {
-            for index in GreenEnd.count
+            if rank < RankLimits[index]
             {
-                if rank < GreenEnd[index]
-                {
-                    widths[symbol] = GreenWidths[index]
-                    break
-                }
-            }
-        }
-        else
-        {
-            for index in ColorEnd.count
-            {
-                if rank < ColorEnd[index]
-                {
-                    widths[symbol] = ColorWidths[index]
-                    break
-                }
+                widths[symbol] = CodeLengths[index]
+                break
             }
         }
     }
@@ -599,7 +600,7 @@ impl Encoder
         return length > candidate.length ? EncodePixelMatch{length, true} : candidate
     }
 
-    func(RESIDUAL: bool, ROWS: bool, ALPHA: bool = false) writePixels(writer: *EncodeBitWriter, pixels: Array!{u32}, channels: EncodeChannels, rowWidth: u32 = 0)
+    func(RESIDUAL: bool, ROWS: bool, ALPHA: bool = false) writePixels(writer: *EncodeBitWriter, pixels: Array!{u32}, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
     {
         #static if not RESIDUAL
         {
@@ -607,6 +608,15 @@ impl Encoder
             let blueShift  = prepareChannel(&redCodes, channels.red, 0)
             let alphaShift = prepareChannel(&blueCodes, channels.blue, blueShift)
             let colorWidth = prepareChannel(&alphaCodes, channels.alpha, alphaShift)
+        }
+
+        #static if ALPHA
+        {
+            let alphaTable = unwrap predictedAlphaCodes
+        }
+        else
+        {
+            discard predictedAlphaCodes
         }
 
         let data = cast(const [*] u32, pixels.storage())
@@ -655,12 +665,16 @@ impl Encoder
                 let greenCode = WEBP_ENCODE_RESIDUAL_GREEN_CODES[green]
                 let redCode   = WEBP_ENCODE_RESIDUAL_COLOR_CODES[red]
                 let blueCode  = WEBP_ENCODE_RESIDUAL_COLOR_CODES[blue]
-                #static if not ALPHA
+                #static if ALPHA
+                {
+                    let alphaCode = alphaTable[alpha]
+                }
+                else
                 {
                     discard alpha
+                    const alphaCode = 0_u32
                 }
 
-                let alphaCode  = ALPHA ? WEBP_ENCODE_RESIDUAL_COLOR_CODES[alpha] : 0
                 let redShift   = greenCode >> 16
                 let blueShift  = redShift + (redCode >> 16)
                 let alphaShift = blueShift + (blueCode >> 16)
@@ -1010,8 +1024,38 @@ impl Encoder
         }
     }
 
+    func preferAlphaResidualCodes(residuals: const [..] u32)->bool
+    {
+        const Windows    = 16_u64
+        const WindowSize = 64_u64
+        let step = (residuals.count - WindowSize - 1) / Windows
+
+        // Repeat tokens carry no alpha literal, so sample just the changed pixels.
+        var regularBits, zeroBiasedBits: u32
+        for window in Windows
+        {
+            let start    = 1 + window * step
+            var previous = residuals[start - 1]
+            for index in start until start + WindowSize
+            {
+                let residual = residuals[index]
+                if residual != previous
+                {
+                    let alpha = residual >> 24
+                    regularBits    += WEBP_ENCODE_RESIDUAL_COLOR_CODES[alpha] >> 16
+                    zeroBiasedBits += WEBP_ENCODE_RESIDUAL_ALPHA_CODES[alpha] >> 16
+                }
+
+                previous = residual
+            }
+        }
+
+        return zeroBiasedBits * 10 < regularBits * 9
+    }
+
     func writePredictedImage(writer: *EncodeBitWriter, pixels: *Array!{u32}, width, height: s32, hasAlpha: bool)
     {
+        applyVerticalPrediction(cast([*] u32, pixels.storage()), width, height)
         writer.writeBits(1, 1)
         writer.writeBits(LOSSLESS_TRANSFORM_PREDICTOR, 2)
         writer.writeBits(7, 3)     // All 512-pixel tiles use predictor 2, the pixel above.
@@ -1027,23 +1071,16 @@ impl Encoder
         var channels: EncodeChannels
         if hasAlpha
         {
-            writeResidualTree(writer, WEBP_ENCODE_RESIDUAL_COLOR_CODES)
+            let alphaCodes: const [..] u32 = preferAlphaResidualCodes(pixels.toSlice()) ? WEBP_ENCODE_RESIDUAL_ALPHA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
+            writeResidualTree(writer, alphaCodes)
+            writeDistanceTree(writer)
+            writePixels!{true, false, true}(writer, pixels[], channels, predictedAlphaCodes: alphaCodes.buffer)
         }
         else
         {
             channels.alpha.count = 1
             writeSimpleTree(writer, channels.alpha)
-        }
-
-        writeDistanceTree(writer)
-
-        applyVerticalPrediction(cast([*] u32, pixels.storage()), width, height)
-        if hasAlpha
-        {
-            writePixels!{true, false, true}(writer, pixels[], channels)
-        }
-        else
-        {
+            writeDistanceTree(writer)
             writePixels!{true, false}(writer, pixels[], channels)
         }
     }

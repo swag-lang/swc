@@ -99,7 +99,7 @@ private func writeIdentityMatrix(sink: *ByteSink) fail
 //
 // Frames are appended directly to one extended-size `mdat` box. The encoder retains only their
 // offsets and sizes, then writes the movie and sample tables after the last frame and patches the
-// media-data size. [[Mp4.EncodeOptions]] selects the JPEG quality.
+// media-data size. [[Mp4.EncodeOptions]] selects the JPEG quality and chroma sampling.
 struct Encoder
 {
     internal
@@ -135,6 +135,11 @@ impl IEncoder for Encoder
             fail BadParameterError{"MP4 pixel aspect ratio needs both numerator and denominator"}
         }
 
+        if .options.chroma != .Yuv444 and .options.chroma != .Yuv422 and .options.chroma != .Yuv420
+        {
+            fail BadParameterError{"MP4 Motion JPEG chroma sampling accepts 4:4:4, 4:2:2, and 4:2:0"}
+        }
+
         try .writeFileType(sink)
         .mediaData = sink.position()
         try writeU32(sink, 1)
@@ -150,8 +155,7 @@ impl IEncoder for Encoder
             fail UnsupportedFormatError{"MP4 stream exceeds the frame count its sample tables can describe"}
         }
 
-        var frameOptions: Jpg.EncodeOptions
-        frameOptions.quality = .options.quality
+        let frameOptions = Jpg.EncodeOptions{quality: .options.quality, chroma: .options.chroma}
         var encoded = try image.encode(JpegName, frameOptions)
         encoded.makeLinear()
         let payload = unwrap encoded.toSlice()

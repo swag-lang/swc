@@ -1076,7 +1076,10 @@ namespace
             }
             else if (!delayReturnMaterialization)
             {
-                emitIndirectReturnValuePayload(codeGen, outputStorageReg, exprPayload.reg, normalizedRet.indirectSize);
+                if (normalizedRet.indirectSize == 32 && exprPayload.reg.isAnyFloat())
+                    CodeGenMemoryHelpers::storePayloadToAddress(codeGen, outputStorageReg, exprPayload, normalizedRet.indirectSize);
+                else
+                    emitIndirectReturnValuePayload(codeGen, outputStorageReg, exprPayload.reg, normalizedRet.indirectSize);
                 SWC_RESULT(emitLifecycleAfterIndirectReturnCopy(codeGen, returnTypeRef, exprPayload, outputStorageReg, copyLifecycleKind));
                 if (movedPlaceRef.isValid())
                     SWC_RESULT(finishMovedPlaceReturn(codeGen, returnTypeRef, exprRef, movedPlaceRef, outputStorageReg));

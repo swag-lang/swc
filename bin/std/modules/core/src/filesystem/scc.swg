@@ -176,6 +176,14 @@ internal struct Header
     chunks:           Array!{ChunkInfo}
 }
 
+// Records the payload positions of one uncompressed field in a shaped section.
+internal struct HeaderFieldCapture
+{
+    plan:      const *Plan?
+    index:     u64
+    positions: Array!{ConcatBufferPosition}
+}
+
 internal struct PendingChunk
 {
     info:      ChunkInfo
@@ -189,9 +197,10 @@ struct Writer
 {
     private
     {
-        header: Header
-        chunks: Array!{PendingChunk}
-        codecs: Array!{ICodec}
+        header:       Header
+        chunks:       Array!{PendingChunk}
+        chunkIndices: HashTable!{Guid128, u64}
+        codecs:       Array!{ICodec}
     }
 }
 
@@ -201,10 +210,10 @@ struct Reader
 {
     private
     {
-        stream: File.FileStream
-        header: Header
-        limits: ReadLimits
-        codecs: Array!{ICodec}
+        stream:       File.FileStream
+        header:       Header
+        chunkIndices: HashTable!{Guid128, u64}
+        codecs:       Array!{ICodec}
     }
 }
 
@@ -268,18 +277,6 @@ func deflateCodecId()->Guid128
     return makeId("21bf86c9-55f7-4c90-a454-2f070a0f6e9b")
 }
 
-private func encodeHeader(header: const *Header)->Array!{u8} fail
-{
-    var output:  ConcatBuffer
-    var encoder: Encoder!{Write.TagBin}
-    try encoder.writeAll(&output, header[])
-    output.makeLinear()
-
-    var result: #returntype
-    result.add(unwrap output.toSlice())
-    return result
-}
-
 private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
 {
     for codec in codecs where codec.id() == id
@@ -290,24 +287,19 @@ private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
     return null
 }
 
-private func validateManifest(manifest: const *Manifest, chunks: const [..] ChunkInfo) fail
+private func validateManifest(manifest: const *Manifest, chunkIndices: const *HashTable!{Guid128, u64}) fail
 {
-    var chunkIds: HashSet!{Guid128}
-    for chunk in chunks
+    let count = manifest.entries.count
+    if not count
     {
-        if chunk.id.isNull() or chunkIds.contains(chunk.id)
-        {
-            fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
-        }
-
-        chunkIds.add(chunk.id)
+        return
     }
 
-    var entryKinds:  HashTable!{Guid128, EntryKind}
-    var entryParent: HashTable!{Guid128, Guid128}
-    for entry in manifest.entries
+    var entryIndices: HashTable!{Guid128, u64}
+    entryIndices.reserve(count * 2)
+    for &entry, index in manifest.entries
     {
-        if entry.id.isNull() or entryKinds.contains(entry.id)
+        if entry.id.isNull() or entryIndices.contains(entry.id)
         {
             fail InvalidFormatError{"SCC virtual entry identifiers must be non-null and unique"}
         }
@@ -317,64 +309,67 @@ private func validateManifest(manifest: const *Manifest, chunks: const [..] Chun
             fail InvalidFormatError{"SCC virtual entry cannot be its own parent"}
         }
 
-        entryKinds.add(entry.id, entry.kind)
-        entryParent.add(entry.id, entry.parentId)
-        if not entry.primaryChunk.isNull() and not chunkIds.contains(entry.primaryChunk)
+        entryIndices.add(entry.id, index)
+        if not entry.primaryChunk.isNull() and not chunkIndices.contains(entry.primaryChunk)
         {
             fail InvalidFormatError{"SCC virtual entry references an unknown primary chunk"}
         }
 
-        for chunkId in entry.variantChunks where not chunkIds.contains(chunkId)
+        for chunkId in entry.variantChunks where not chunkIndices.contains(chunkId)
         {
             fail InvalidFormatError{"SCC virtual entry references an unknown variant chunk"}
         }
     }
 
-    for entry in manifest.entries
+    const NoParent = Swag.U64.Max
+    var parents: Array!{u64}
+    parents.reserve(count)
+    for &entry in manifest.entries
     {
         if entry.parentId.isNull()
         {
+            parents.add(NoParent)
             continue
         }
 
-        let parent = entryKinds.tryFind(entry.parentId)
+        let parent = entryIndices.tryFind(entry.parentId)
         if not parent
         {
             fail InvalidFormatError{"SCC virtual entry references an unknown parent"}
         }
 
-        if parent.value != .Directory
+        if manifest.entries[parent.value].kind != .Directory
         {
             fail InvalidFormatError{"SCC virtual entry parent must be a directory"}
         }
+
+        parents.add(parent.value)
     }
 
-    var visitState: HashTable!{Guid128, u8}
-    for entry in manifest.entries
+    // Only the current chain is marked Visiting. Completed ancestors need no further checks.
+    const Visiting = 1_u8
+    const Complete = 2_u8
+    var state: Array!{u8}
+    state.resize(count)
+    for index in count
     {
-        var path: Array!{Guid128}
-        var current = entry.id
-        while not current.isNull()
+        var current = index
+        while current != NoParent and not state[current]
         {
-            let state = visitState.tryFind(current)
-            if state
-            {
-                if state.value == 1
-                {
-                    fail InvalidFormatError{"SCC virtual directory hierarchy contains a cycle"}
-                }
-
-                break
-            }
-
-            visitState.add(current, 1)
-            path.add(current)
-            current = entryParent.find(current).value
+            state[current] = Visiting
+            current        = parents[current]
         }
 
-        for id in path
+        if current != NoParent and state[current] == Visiting
         {
-            visitState.add(id, 2)
+            fail InvalidFormatError{"SCC virtual directory hierarchy contains a cycle"}
+        }
+
+        current = index
+        while current != NoParent and state[current] == Visiting
+        {
+            state[current] = Complete
+            current        = parents[current]
         }
     }
 }
@@ -387,6 +382,7 @@ impl Writer
         Swag.assert(not containerKind.isNull())
         .header = {}
         .chunks.clear()
+        .chunkIndices.clear()
         .header.containerKind = containerKind
         .header.containerId   = Guid128.random()
     }
@@ -450,7 +446,7 @@ impl Writer
             id = Guid128.random()
         }
 
-        for chunk in .chunks where chunk.info.id == id
+        if .chunkIndices.contains(id)
         {
             fail BadParameterError{"SCC chunk identifiers must be unique"}
         }
@@ -468,6 +464,7 @@ impl Writer
         pending.bytes                = try encodePayload(.codecs, options.codecId, source)
         pending.info.storedSize      = pending.bytes.count
         pending.info.storedChecksum  = options.codecId.isNull() ? pending.info.decodedChecksum : Hash.Crc32.compute(pending.bytes.toSlice())
+        .chunkIndices.add(id, .chunks.count)
         .chunks.add(#move pending)
         return id
     }
@@ -485,7 +482,7 @@ impl Writer
             fail BadParameterError{"SCC stored chunk needs an identifier"}
         }
 
-        for chunk in .chunks where chunk.info.id == info.id
+        if .chunkIndices.contains(info.id)
         {
             fail BadParameterError{"SCC chunk identifiers must be unique"}
         }
@@ -504,7 +501,22 @@ impl Writer
         pending.info      = info[]
         pending.alignment = 8
         pending.bytes.add(source)
+        .chunkIndices.add(info.id, .chunks.count)
         .chunks.add(#move pending)
+    }
+
+    private func prepareHeaderCapture(capture: *HeaderFieldCapture, type: typeinfo, key: string, count: u64) fail
+    {
+        let plan  = try Serialization.planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        let field = plan.keyToIndex.tryFind(key)
+        if field and
+           not plan.fields[field.value].compressed and
+           plan.fields[field.value].value.pointedType == u64
+        {
+            capture.plan  = plan
+            capture.index = field.value
+            capture.positions.reserve(count)
+        }
     }
 
     // Writes the complete container to a temporary peer and atomically replaces `fileName`.
@@ -526,20 +538,48 @@ impl Writer
         }
 
         .header.chunks.clear()
-        for chunk in .chunks
+        .header.chunks.reserve(.chunks.count)
+        for &chunk in .chunks
         {
             .header.chunks.add(chunk.info)
         }
 
-        try validateManifest(&.header.manifest, .header.chunks.toSlice())
+        try validateManifest(&.header.manifest, &.chunkIndices)
 
-        var headerBytes = try encodeHeader(&.header)
-        if headerBytes.count > Swag.U64.Max - PrefixSize
+        var headerBytes: ConcatBuffer
+        var patches:     [2] HeaderFieldCapture
+        var encoder:     Encoder!{Write.TagBin}
+        try prepareHeaderCapture(&patches[0], Header, "declaredFileSize", 1)
+        if .chunks.count
+        {
+            try prepareHeaderCapture(&patches[1], ChunkInfo, "offset", .chunks.count)
+        }
+
+        headerBytes.setBucketSize(16 * 1024)
+        scope
+        {
+            encoder.serializer.setU64FieldPositionCallback(func|&patches|(plan: const *Plan, field: u64, position: ConcatBufferPosition)
+            {
+                for &capture in patches
+                {
+                    if capture.plan == plan and capture.index == field
+                    {
+                        capture.positions.add(position)
+                        break
+                    }
+                }
+            })
+            defer encoder.serializer.setU64FieldPositionCallback(null)
+            try encoder.writeAll(&headerBytes, .header)
+        }
+
+        let firstHeaderSize = headerBytes.count()
+        if firstHeaderSize > Swag.U64.Max - PrefixSize
         {
             fail OverflowError{"SCC header exceeds the addressable file size"}
         }
 
-        let headerEnd  = PrefixSize + headerBytes.count
+        let headerEnd  = PrefixSize + firstHeaderSize
         var dataOffset = try alignUp(headerEnd, 8)
         for i in .chunks.count
         {
@@ -556,17 +596,43 @@ impl Writer
 
         .header.declaredFileSize = dataOffset
 
-        headerBytes = try encodeHeader(&.header)
-        if headerBytes.count > Swag.U64.Max - PrefixSize
+        // The size and offsets are fixed-width u64s, so replacing them keeps the encoded layout.
+        if patches[0].positions.count == 1 and patches[1].positions.count == .chunks.count
+        {
+            let end = headerBytes.position()
+            headerBytes.setPosition(patches[0].positions[0])
+            headerBytes.addNative(.header.declaredFileSize)
+            for position, index in patches[1].positions
+            {
+                headerBytes.setPosition(position)
+                headerBytes.addNative(.chunks[index].info.offset)
+            }
+
+            headerBytes.setPosition(end)
+        }
+        else
+        {
+            headerBytes.clear()
+            try encoder.writeAll(&headerBytes, .header)
+        }
+
+        let headerSize = headerBytes.count()
+        if headerSize > Swag.U64.Max - PrefixSize
         {
             fail OverflowError{"SCC header exceeds the addressable file size"}
         }
 
-        let finalHeaderEnd  = PrefixSize + headerBytes.count
+        let finalHeaderEnd  = PrefixSize + headerSize
         let firstDataOffset = .chunks.isEmpty() ? try alignUp(finalHeaderEnd, 8) : .chunks[0].info.offset
         if finalHeaderEnd > firstDataOffset
         {
             fail OverflowError{"SCC header grew after chunk offsets were assigned"}
+        }
+
+        var checksum: Hash.Crc32
+        for bucket in headerBytes where bucket.count
+        {
+            checksum.update(Swag.makeSlice(unwrap bucket.data, bucket.count))
         }
 
         var prefix: Array!{u8}
@@ -574,8 +640,8 @@ impl Writer
         writeU16(&prefix, FormatMajor)
         writeU16(&prefix, FormatMinor)
         writeU32(&prefix, 0)
-        writeU64(&prefix, headerBytes.count)
-        writeU32(&prefix, Hash.Crc32.compute(headerBytes.toSlice()))
+        writeU64(&prefix, headerSize)
+        writeU32(&prefix, checksum.value())
         writeU32(&prefix, 0)
         Swag.assert(prefix.count == PrefixSize)
 
@@ -592,32 +658,47 @@ impl Writer
         var output = try File.open(temporary, .CreateNew, .Write, .Delete)
         ownsTemporary = true
         try output.writeAll(prefix.toSlice())
-        try output.writeAll(headerBytes.toSlice())
+        try output.writeBuckets(&headerBytes)
 
-        var position = PrefixSize + headerBytes.count
-        var zero: [4096] u8
-        for chunk in .chunks
+        var spans: [File.WriteSpanBatchSize] File.WriteSpan
+        var spanCount = 0_u64
+        var position  = finalHeaderEnd
+        for &chunk in .chunks where chunk.bytes.count
         {
-            while position < chunk.info.offset
+            if position < chunk.info.offset
             {
-                let count = Math.min(chunk.info.offset - position, #sizeof(zero))
-                try output.writeAll(zero[until count])
-                position += count
+                if spanCount
+                {
+                    try output.writeSpans(spans[until spanCount])
+                    spanCount = 0
+                }
+
+                try output.padNewFile(position, chunk.info.offset, final: false)
             }
 
-            try output.writeAll(chunk.bytes.toSlice())
-            position += chunk.bytes.count
+            spans[spanCount] = chunk.bytes.toSlice()
+            spanCount        += 1
+            if spanCount == spans.count
+            {
+                try output.writeSpans(spans)
+                spanCount = 0
+            }
+
+            position = chunk.info.offset + chunk.bytes.count
         }
 
-        while position < .header.declaredFileSize
+        if spanCount
         {
-            let count = Math.min(.header.declaredFileSize - position, #sizeof(zero))
-            try output.writeAll(zero[until count])
-            position += count
+            try output.writeSpans(spans[until spanCount])
+        }
+
+        if position < .header.declaredFileSize
+        {
+            try output.padNewFile(position, .header.declaredFileSize, final: true)
         }
 
         try output.flush()
-        output.close()
+        try output.closeChecked()
         try File.move(fileName, temporary)
         ownsTemporary = false
     }
@@ -626,15 +707,10 @@ impl Writer
 impl Reader
 {
     // Initializes this reader and reads only the SCC prefix and header.
+    //
+    // A failed initialization leaves the previous file and metadata available.
     mtd initialize(fileName: string, limits: ReadLimits = {}) fail
     {
-        .close()
-        var initialized = false
-        defer if not initialized
-        {
-            .close()
-        }
-
         func readU16(buffer: const [..] u8, offset: u64)->u16 => Math.make16(buffer[offset + 1], buffer[offset])
 
         func readU64(buffer: const [..] u8, offset: u64)->u64
@@ -656,11 +732,10 @@ impl Reader
             return #move decoded[]
         }
 
-        .limits = limits
-        .stream = try File.openRead(fileName)
+        var stream = try File.openRead(fileName)
 
         var prefix: [PrefixSize] u8
-        if not (try .stream.readExact(prefix))
+        if not (try stream.readExact(prefix))
         {
             fail InvalidFormatError{"SCC prefix is truncated"}
         }
@@ -687,15 +762,15 @@ impl Reader
             fail OverflowError{"SCC header exceeds the configured size limit"}
         }
 
-        let fileSize = try .stream.size()
-        if headerSize > fileSize - PrefixSize
+        let fileSize = try stream.size()
+        if fileSize < PrefixSize or headerSize > fileSize - PrefixSize
         {
             fail InvalidFormatError{"SCC header runs past the end of the file"}
         }
 
         var headerBytes: Array!{u8}
         headerBytes.resize(headerSize)
-        if not (try .stream.readExact(headerBytes.toSlice()))
+        if not (try stream.readExact(headerBytes.toSlice()))
         {
             fail InvalidFormatError{"SCC header is truncated"}
         }
@@ -705,37 +780,38 @@ impl Reader
             fail InvalidFormatError{"SCC header checksum does not match its bytes"}
         }
 
-        .header = try decodeHeader(headerBytes.toSlice())
-        if .header.manifest.version > 1
+        var header = try decodeHeader(headerBytes.toSlice())
+        if header.manifest.version > 1
         {
-            fail InvalidVersion{wantedVersion: 1, foundVersion: .header.manifest.version}
+            fail InvalidVersion{wantedVersion: 1, foundVersion: header.manifest.version}
         }
 
-        if .header.containerKind.isNull() or .header.containerId.isNull() or not .header.generation
+        if header.containerKind.isNull() or header.containerId.isNull() or not header.generation
         {
             fail InvalidFormatError{"SCC header identities and generation must be non-null"}
         }
 
-        if .header.chunks.count > limits.maxChunkCount
+        if header.chunks.count > limits.maxChunkCount
         {
             fail OverflowError{"SCC chunk count exceeds the configured limit"}
         }
 
-        if .header.declaredFileSize != fileSize
+        if header.declaredFileSize != fileSize
         {
             fail InvalidFormatError{"SCC declared size does not match the file size"}
         }
 
-        var chunkIds: HashSet!{Guid128}
+        var chunkIndices: HashTable!{Guid128, u64}
+        chunkIndices.reserve(header.chunks.count * 2)
         var previousEnd = PrefixSize + headerSize
-        for chunk in .header.chunks
+        for &chunk, index in header.chunks
         {
-            if chunk.id.isNull() or chunkIds.contains(chunk.id)
+            if chunk.id.isNull() or chunkIndices.contains(chunk.id)
             {
                 fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
             }
 
-            chunkIds.add(chunk.id)
+            chunkIndices.add(chunk.id, index)
             if chunk.storedSize > limits.maxStoredChunk or chunk.decodedSize > limits.maxDecodedChunk
             {
                 fail OverflowError{"SCC chunk exceeds the configured size limit"}
@@ -775,8 +851,11 @@ impl Reader
             }
         }
 
-        try validateManifest(&.header.manifest, .header.chunks.toSlice())
-        initialized = true
+        try validateManifest(&header.manifest, &chunkIndices)
+        .stream.close()
+        .stream       = #move stream
+        .header       = #move header
+        .chunkIndices = #move chunkIndices
     }
 
     // Closes the underlying file while keeping the decoded header available.
@@ -813,21 +892,22 @@ impl Reader
     // Returns the container generation.
     mtd const generation()->u64 => .header.generation
 
-    // Returns borrowed metadata valid until this reader is destroyed.
+    // Returns borrowed metadata valid until the next successful initialization or destruction.
     mtd const manifest()->const *Manifest => &.header.manifest
 
-    // Returns borrowed chunk entries valid until this reader is destroyed.
+    // Returns borrowed chunk entries valid until the next successful initialization or destruction.
     mtd const chunks()->const [..] ChunkInfo => .header.chunks.toSlice()
 
     // Finds a chunk by identifier, or returns `null` when it is absent.
     mtd const findChunk(id: Guid128)->const *ChunkInfo?
     {
-        for chunk in .header.chunks where chunk.id == id
+        let found = .chunkIndices.tryFind(id)
+        if not found
         {
-            return chunk
+            return null
         }
 
-        return null
+        return .header.chunks.storage() + found.value
     }
 
     // Finds the first chunk carrying `roleId`, or returns `null` when it is absent.
@@ -855,6 +935,11 @@ impl Reader
 
     private mtd readStoredPayload(info: const *ChunkInfo)->Array!{u8} fail
     {
+        if not .stream.isOpen()
+        {
+            fail BadParameterError{"SCC reader has no open file"}
+        }
+
         // A successful positioned read fills the whole buffer.
         var result: #returntype
         result.reserve(info.storedSize)

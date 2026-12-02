@@ -237,6 +237,10 @@ public:
     void                                  setActiveNativeBuilder(NativeBackendBuilder* builder) { activeNativeBuilder_ = builder; }
     NativeBackendBuilder*                 activeNativeBuilder() const { return activeNativeBuilder_; }
 
+    // The API pass publishes these private lifecycle methods before native code generation.
+    void addExportedSupportingLifecycle(const SymbolFunction& function) { exportedSupportingLifecycle_.insert(&function); }
+    bool isExportedSupportingLifecycle(const SymbolFunction& function) const { return exportedSupportingLifecycle_.contains(&function); }
+
     void registerNativeCodeFunction(SymbolFunction* symbol);
     // Registers a '#test'/'#init'/'#premain'/'#drop'/'#main' body in the native artifact, in the
     // bucket its own token names.
@@ -748,6 +752,7 @@ private:
     bool                                                  processInfoRunArgsReady_         = false;
     std::vector<SymbolFunction*>                          nativeCodeSegment_;
     PointerSet<SymbolFunction>                            nativeCodeSegmentSet_;
+    PointerSet<const SymbolFunction>                      exportedSupportingLifecycle_;
     std::vector<SymbolFunction*>                          nativeTestFunctions_;
     PointerSet<SymbolFunction>                            nativeTestFunctionsSet_;
     std::vector<SymbolFunction*>                          nativeInitFunctions_;

@@ -1253,30 +1253,30 @@ impl Decoder
 
         if intra
         {
-            // The direct current is predicted from a neighbour scaled to this block's step, and
-            // the first row or column may be predicted too, clause 7.4.3.
-            levels[0] += divideRound(predictor, cast(s32, scaler))
+            // Intra texture codes already fit the coefficient range. Bound the sums from DC
+            // prediction and, when enabled, from the first row or column, clause 7.4.3.
+            let dc = levels[0] + divideRound(predictor, cast(s32, scaler))
+            levels[0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
             if acPred
             {
                 if fromAbove
                 {
                     for index in 7_u64
                     {
-                        levels[index + 1] += divideRound(cast(s32, above.row[index]) * cast(s32, above.quant), cast(s32, .quant))
+                        let at         = index + 1
+                        let prediction = divideRound(cast(s32, above.row[index]) * cast(s32, above.quant), cast(s32, .quant))
+                        levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
                     }
                 }
                 else
                 {
                     for index in 7_u64
                     {
-                        levels[(index + 1) * 8] += divideRound(cast(s32, left.col[index]) * cast(s32, left.quant), cast(s32, .quant))
+                        let at         = (index + 1) * 8
+                        let prediction = divideRound(cast(s32, left.col[index]) * cast(s32, left.quant), cast(s32, .quant))
+                        levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
                     }
                 }
-            }
-
-            for index in 64_u64
-            {
-                levels[index] = Math.clamp(levels[index], -2048_s32, 2047_s32)
             }
         }
 

@@ -21,16 +21,70 @@ using Swag, Core.Errors
     Swag.require(Slice.equals(writtenWindows.toSlice(), windowsExpected))
 }
 
+// UTF-8 output preserves the supplied bytes and counts only the requested preamble and payload.
 #test
 {
+    const Bom: [3] u8 = [0xEF, 0xBB, 0xBF]
+    const Pattern     = "aB9\r\nz?"
+    const Tail        = "\x00\U0001F642!"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_write_utf8_text.tmp")
+    defer discard catch File.delete(fileName)
+
+    var prefix: [64 * 1024 + 1] u8
+    for &byte, index in prefix
+    {
+        byte[] = Pattern[index % Pattern.count]
+    }
+
+    let text = String.join(Swag.makeString(prefix.buffer, prefix.count), Tail)
+    for includeBom in [false, true]
+    {
+        let bomCount   = includeBom ? Bom.count : 0_u64
+        let preamble   = Bom[until bomCount]
+        let emptyCount = expect File.writeAllText(fileName, "", encoding: .Utf8, includeBom: includeBom)
+        let empty      = expect File.readAllBytes(fileName)
+        Swag.require(emptyCount == bomCount and Slice.equals(empty.toSlice(), preamble))
+
+        let written = expect File.writeAllText(fileName, text, encoding: .Utf8, includeBom: includeBom)
+        let actual  = expect File.readAllBytes(fileName)
+        let bytes   = actual.toSlice()
+        Swag.require(written == bomCount + text.count and bytes.count == written)
+        Swag.require(Slice.equals(bytes[until bomCount], preamble))
+        Swag.require(Slice.equals(bytes[bomCount to], text.toSlice()))
+    }
+}
+
+#test
+{
+    const Existing = "keep this content"
     let fileName = CoreTests.makeFilesystemTestPath("core_file_encoding_failure.tmp")
     defer discard catch File.delete(fileName)
-    discard expect File.writeAllText(fileName, "keep this content")
+    discard expect File.writeAllText(fileName, Existing)
 
     var encodingFailure: Swag.Error
     discard catch File.writeAllText(fileName, "😀", encoding: .Windows1252) as encodingFailure
     Swag.require(encodingFailure.value() is InvalidFormatError)
-    Swag.require((expect File.readAllText(fileName)) == "keep this content")
+    Swag.require((expect File.readAllText(fileName)) == Existing)
+
+    // A truncated rune after complete ASCII blocks must fail before opening the destination.
+    const PrefixSize = 64 * 1024 + 1
+    var input: [PrefixSize + 2] u8
+    Memory.set(input.buffer, 'a'_u8, PrefixSize)
+
+    input[PrefixSize]     = 0xF0
+    input[PrefixSize + 1] = 0x9F
+    let malformed = Swag.makeString(input.buffer, input.count)
+    for encoding in [Text.Encoding.Utf8, .Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    {
+        for includeBom in [false, true] where includeBom or encoding == .Utf8
+        {
+            var failure: Swag.Error
+            discard catch File.writeAllText(fileName, malformed, encoding: encoding, includeBom: includeBom) as failure
+            Swag.require(failure.value() is InvalidFormatError)
+            let written = expect File.readAllBytes(fileName)
+            Swag.require(Slice.equals(written.toSlice(), cast(const [..] u8, Existing)))
+        }
+    }
 }
 
 #test
@@ -51,6 +105,107 @@ using Swag, Core.Errors
     var errorOutcome: Swag.Error
     discard catch File.readAllText(missing, encoding: .Utf16Be) as errorOutcome
     Swag.require(errorOutcome.value() is Errors.FileNotFoundError)
+}
+
+func requireWholeFileText(value: const *String, expected: string)
+{
+    Swag.require(Slice.equals(value[].toSlice(), expected))
+    let buffer = value.buffer
+    Swag.require(buffer and value.capacity > value.length)
+    Swag.require(buffer[value.length] == 0)
+}
+
+// Whole UTF-8 reads skip a leading mark and own terminated text across storage boundaries.
+#test
+{
+    func requireOwnedText(value: const *String, expected: string)
+    {
+        requireWholeFileText(value, expected)
+        var copied: String = value[]
+        requireWholeFileText(&copied, expected)
+        Swag.require(copied.buffer != value.buffer)
+
+        let copiedBuffer = copied.buffer
+        var moved: String
+        moved = #move copied
+        requireWholeFileText(&moved, expected)
+        if moved.capacity <= StringSmallSize
+        {
+            Swag.require(moved.buffer != copiedBuffer)
+        }
+    }
+
+    const Bom = "\uFEFF"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_whole_utf8_text.tmp")
+    defer discard catch File.delete(fileName)
+    for input in ["", Bom]
+    {
+        discard expect File.writeAllText(fileName, input)
+        let strict     = expect File.readAllText(fileName)
+        let permissive = expect File.readAllText(fileName, encoding: .Utf8)
+        Swag.require(strict.isEmpty() and permissive.isEmpty())
+    }
+
+    const LargeSize = 64 * 1024 + 2_u64
+    const Tail      = "\x00\U0001F642!"
+    let pattern = cast(const [..] u8, "aB9\r\nz?")
+    var prefix: Array!{u8}
+    prefix.resize(LargeSize - Tail.count)
+    for index in prefix.count
+    {
+        prefix[index] = pattern[index % pattern.count]
+    }
+
+    // Poison allocated buffers so a missing terminator cannot pass on fresh zeroed memory.
+    const ScratchSize = 2 * 1024 * 1024_u64
+    var scratch: Swag.ScratchAllocator
+    scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: IAllocator = &scratch
+    scope
+    {
+        let storage = Memory.alloc(ScratchSize, allocator)
+        Memory.set(storage, 0xA5, ScratchSize)
+    }
+
+    scratch.releaseAll()
+    for length in [Tail.count, StringSmallSize - 1, StringSmallSize, StringSmallSize + 1, LargeSize]
+    {
+        let expected = String.join(Swag.makeString(prefix.storage(), length - Tail.count), Tail)
+        for includeBom in [false, true]
+        {
+            let input = String.join(includeBom ? Bom : "", expected)
+            discard expect File.writeAllText(fileName, input)
+            Memory.withAllocator(allocator)
+            {
+                let strict     = expect File.readAllText(fileName)
+                let permissive = expect File.readAllText(fileName, encoding: .Utf8)
+                requireOwnedText(&strict, expected)
+                requireOwnedText(&permissive, expected)
+            }
+        }
+    }
+}
+
+// The implicit UTF-8 read rejects a truncated rune; explicit UTF-8 replaces each invalid byte.
+#test
+{
+    const Content = "left\x00\U0001F642"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_truncated_utf8_text.tmp")
+    defer discard catch File.delete(fileName)
+
+    var input: ConcatBuffer
+    input.addBytes("\uFEFF")
+    input.addBytes(Content)
+    input.addBytes([0xF0_u8, 0x9F, 0x99])
+    discard expect File.writeAllBytes(fileName, input)
+
+    var outcome: Swag.Error
+    discard catch File.readAllText(fileName) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let repaired = expect File.readAllText(fileName, encoding: .Utf8)
+    let expected = String.join(Content, "\uFFFD\uFFFD\uFFFD")
+    requireWholeFileText(&repaired, expected)
 }
 
 // Both backends reject empty and unknown access or sharing flags.
@@ -171,6 +326,48 @@ using Swag, Core.Errors
     Swag.require(not stream.isOpen())
 }
 
+// Positioned live reads follow the path while maintaining their absolute byte offset.
+#test
+{
+    let fileName    = CoreTests.makeFilesystemTestPath("core_file_live_exact_at.tmp")
+    let replacement = CoreTests.makeFilesystemTestPath("core_file_live_exact_at_replacement.tmp")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(replacement)
+    discard expect File.writeAllBytes(fileName, cast(const [..] u8, "0123456789"))
+    var stream = expect File.openReadLive(fileName)
+
+    var bytes: [3] u8
+    Swag.require(expect stream.readExactAt(6, bytes))
+    Swag.require(cast(string, bytes) == "678" and expect stream.position() == 9)
+    Swag.require(expect stream.readExactAt(1, bytes))
+    Swag.require(cast(string, bytes) == "123" and expect stream.position() == 4)
+
+    expect stream.seek(.Begin, 6)
+    Swag.require(expect stream.position() == 6)
+    expect stream.seek(.Current, cast #bit (u64, -2_s64))
+    Swag.require(expect stream.position() == 4)
+    expect stream.seek(.End, cast #bit (u64, -3_s64))
+    Swag.require(expect stream.position() == 7)
+
+    var failure: Swag.Error
+    catch stream.seek(.Current, cast #bit (u64, -8_s64)) as failure
+    Swag.require(failure.value() != null and expect stream.position() == 7)
+
+    bytes = [0xA5, 0xA5, 0xA5]
+    Swag.require(not (expect stream.readExactAt(8, bytes)))
+    Swag.require(Slice.equals(bytes, ['8'_u8, '9'_u8, 0xA5_u8]))
+    Swag.require(expect stream.position() == 10)
+    Swag.require(expect stream.readExactAt(2, bytes[until 0]))
+    Swag.require(expect stream.position() == 2)
+
+    discard expect File.writeAllBytes(replacement, cast(const [..] u8, "abcdefghijk"))
+    expect File.move(fileName, replacement)
+    Swag.require(expect stream.readExact(bytes))
+    Swag.require(cast(string, bytes) == "cde" and expect stream.position() == 5)
+    Swag.require(expect stream.readExactAt(0, bytes))
+    Swag.require(cast(string, bytes) == "abc" and expect stream.position() == 3)
+}
+
 #test
 {
     let fileName = CoreTests.makeFilesystemTestPath("core_file_append_existing.tmp")
@@ -265,6 +462,74 @@ using Swag, Core.Errors
     let err = errOutcome.value()
     Swag.require(err is Errors.InvalidFormatError)
     Swag.require(expect stream.position() == 1)
+}
+
+// UTF-8 chunks own their bytes after a boundary split, later reads, and close.
+#test
+{
+    const Limit = 16 * 1024_u64
+    const Runes = ["é", "◆", "😀"]
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_utf8_owned_chunks.tmp")
+    defer discard catch File.delete(fileName)
+
+    var ascii: Array!{u8}
+    ascii.resize(Limit)
+    var fixture:  ConcatBuffer
+    var expected: Array!{String}
+    var leading = ""
+    for nextRune, index in Runes
+    {
+        // The limit includes the first one, two, then three bytes of the next rune.
+        var chunk = String.from(leading)
+        ascii.fill(cast(u8, ('a'_u64 + index)))
+        let asciiCount = Limit - index - 1 - chunk.count
+        chunk.append(Swag.makeString(ascii.storage(), asciiCount))
+        fixture.addBytes(chunk.toSlice())
+        expected.add(#move chunk)
+        leading = nextRune
+    }
+
+    var expectedTail = String.from(leading)
+    expectedTail.append("end")
+    fixture.addBytes(expectedTail.toSlice())
+    const Malformed: [4] u8 = [0xF0, 0x9F, 'X', 0x80]
+    fixture.addBytes(Malformed)
+    discard expect File.writeAllBytes(fileName, fixture)
+
+    var stream   = expect File.openRead(fileName)
+    var kept: Array!{String}
+    var position = 0_u64
+    for chunk in expected
+    {
+        var actual = expect stream.readUtf8Chunk(Limit)
+        kept.add(#move actual)
+        position += chunk.count
+        Swag.require(expect stream.position() == position)
+    }
+
+    // The full read cannot trim four invalid bytes. A smaller limit can trim three.
+    var malformedSuffix: Swag.Error
+    discard catch stream.readUtf8Chunk(Limit) as malformedSuffix
+    Swag.require(malformedSuffix.value() is InvalidFormatError)
+    Swag.require(expect stream.position() == position)
+
+    let tail      = expect stream.readUtf8Chunk(expectedTail.count + Malformed.count - 1)
+    let lastValid = position + expectedTail.count
+    Swag.require(expect stream.position() == lastValid)
+    var outcome: Swag.Error
+    discard catch stream.readUtf8Chunk(Limit) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    Swag.require(expect stream.position() == lastValid)
+    stream.close()
+
+    for chunk, index in kept
+    {
+        Swag.require(chunk == expected[index])
+        Swag.require(chunk.capacity > chunk.count and chunk.storage()[chunk.count] == 0)
+    }
+
+    Swag.require(tail == expectedTail)
+    Swag.require(tail.capacity > tail.count and tail.storage()[tail.count] == 0)
 }
 
 // Text chunks reject a buffer too small for one complete UTF-8 rune before moving the cursor.
@@ -398,6 +663,53 @@ using Swag, Core.Errors
     Swag.require((expect File.readAllText(target.toString())) == "again")
 }
 
+// Whole-file reads accept an exact byte limit and reject a smaller one.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_read_limit.tmp")
+    defer discard catch File.delete(fileName)
+
+    const Bytes: [5] u8 = [0xA3, 0, 0x11, 0xFF, 0x62]
+    expect File.writeAllBytes(fileName, Bytes)
+    let bytes = expect File.readAllBytes(fileName, maxBytes: Bytes.count)
+    Swag.require(Slice.equals(bytes.toSlice(), Bytes))
+
+    var outcome: Swag.Error
+    discard catch File.readAllBytes(fileName, maxBytes: Bytes.count - 1) as outcome
+    Swag.require(outcome.value() is OverflowError)
+}
+
+// Whole-file writes preserve the order of more buckets than one Linux writev call accepts.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_write_many_buckets.tmp")
+    defer discard catch File.delete(fileName)
+
+    const BucketSize  = 8_u64
+    const BucketCount = 1027_u64
+    var expected: [BucketSize * BucketCount - 3] u8
+    for &value, index in expected
+    {
+        let bucket = index / BucketSize
+        value[] = Math.byteAt(bucket, index % 2) ^ cast(u8, index % BucketSize)
+    }
+
+    var buffer: ConcatBuffer
+    buffer.setBucketSize(BucketSize)
+    buffer.addBytes(expected, contiguous: false)
+    var bucketCount = 0_u64
+    for _ in buffer
+    {
+        bucketCount += 1
+    }
+
+    Swag.require(bucketCount == BucketCount)
+    let written = expect File.writeAllBytes(fileName, buffer)
+    Swag.require(written == expected.count)
+    let actual = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(actual.toSlice(), expected))
+}
+
 // Empty files and empty buffers need no absent pointer at the I/O boundary.
 #test
 {
@@ -406,7 +718,7 @@ using Swag, Core.Errors
     var empty: Array!{u8}
     let written = expect File.writeAllBytes(fileName, empty.toSlice())
     Swag.require(written == 0)
-    let bytes = expect File.readAllBytes(fileName)
+    let bytes = expect File.readAllBytes(fileName, maxBytes: 0)
     Swag.require(bytes.isEmpty())
 
     var stream   = expect File.open(fileName, .Open, .ReadWrite, .Read)

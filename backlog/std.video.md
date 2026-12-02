@@ -9,20 +9,120 @@ tracks expose AAC-LC, AC-3, and Layer III, and Matroska exposes AAC-LC, AC-3, E-
 Layer III, Vorbis, and Opus. Encoded payloads stay in their source; readers retain container indexes, codec
 reference pictures, and bounded picture and audio buffers.
 
+Uncompressed AVI memory input converts 4K bitmap row bands in parallel. In two passes
+with two verified Swag workers, elapsed time falls 14.1–28.9% for BGR24,
+12.0–23.2% for odd bottom-up BGRA32, and 13.2–17.0% for RGB555. All 18 camera
+pictures match FFmpeg 9.1 RGB24, with both readers opening the same memory input.
+Confirmation medians are 3.28/5.50 ms for Swag/FFmpeg on BGR24, 2.27/13.03 ms on
+BGRA32, and 3.85/17.39 ms on RGB555. The FFmpeg raw path uses about one CPU core
+within the two-worker budget. File-backed output also matches byte for byte.
+
+The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures at luma
+QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
+NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
+
+The H.264 reader also accepts progressive 8-bit monochrome with CAVLC and CABAC.
+The 51 × 35 fixtures cover weighted prediction, reordering and seeks in MP4 and
+Annex B. Planar output supplies neutral half-width, half-height chroma. The 48
+camera pictures in 1080p match all 149,299,200 output samples against FFmpeg 9.1.
+On seven one-worker pairs, Swag produces the packed output in 11.82 ms CPU per
+picture, against 8.65 for FFmpeg. Four ordinary colour clips remain sample-exact.
+
 The remaining work covers codec and container breadth, decoding cost, and the lifecycle of
 bounded sound windows.
 
 Motion JPEG decoding in AVI uses Pixel's JPEG decoder. Its generic minimum-coded-unit walker accepts
-the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output.
+4:2:0, 4:2:2, and 4:4:4. The AVI and MP4 writers select these layouts through their shared JPEG
+chroma option. The default 4:4:4 produced identical bytes on 384 controlled JPEG packets.
+The 4:2:0 and 4:2:2 paths replicate odd edges and preserve the original frame size.
+See std.pixel.image.054 for the matched-quality comparison.
+
+Writing Y4M frames directly into the caller's memory buffer avoids copying all three
+planes. Sixteen 1080p and camera 4K checks across 4:1:1, 4:2:0, 4:2:2, and 4:4:4
+produce identical Swag streams. Paired elapsed time improves by 25.0–34.7% in
+1080p and 23.0–43.1% in 4K at one worker. Camera 4K RGB 4:4:4 takes 15.12 ms CPU
+per picture, compared with 33.41 for FFmpeg 9.1 libswscale. The maximum difference
+is one sample level. Four 4K file-backed controls write identical bytes.
+
+At 4K, row bands also parallelize 4:4:4 conversion. With two available workers,
+two nine-pair passes reduce elapsed time by 43.8–50.0% on RGB and 27.2–46.7%
+on BGRA across the synthetic and camera inputs. The 4K outputs and serial 1080p
+controls match the previous writer byte for byte. Camera RGB 4:4:4 takes 7.90–9.05
+ms elapsed. The single-worker FFmpeg 9.1 libswscale reference takes 28.32–29.18
+ms with a maximum per-sample difference of one level.
+
+### std.video.044 — Reduce the remaining cost of VP8 inter prediction and reconstruction
+
+- Evidence: on the 720p rotation stream with packed output and one worker, version 0
+  takes 1.577 ms CPU per picture in Swag and 0.995 ms in FFmpeg 9.1. On version 3
+  the in-bounds integral copy confirmation takes 0.688 ms in Swag. FFmpeg measures
+  0.551 ms in the initial triplets. The four 180-picture controls match every plane.
+- Landed: packed signed tap pairs halve the multiply count in fractional prediction.
+  The 788 comparison pictures match FFmpeg 9.1 on all planes and timestamps, including
+  invisible key and alternate-reference controls. Across 34 paired runs the version 0
+  rotation uses 5.82–7.75% less CPU than two identical baseline legs. Its medians are
+  1.35–1.36 ms per picture for Swag and 0.96–1.02 ms for FFmpeg with equal packed output.
+  Version 1 improves 5.39–8.04% across 17 pairs. Camera and version 3 vary between passes.
+- Landed: the normal vertical filter skips the stores when no active lane can change
+  after rounding. All 788 planes and timestamps agree with FFmpeg 9.1. Across 34 paired runs
+  the 720p version 0 rotation uses 3.00–5.20% less CPU than two identical baseline legs.
+  The static clip improves 1.90–2.98%. Camera results depend on the comparison leg.
+  CPU medians in the first rotation are 1.34 ms CPU per picture
+  for Swag and 1.08 for FFmpeg with equal packed output.
+  Keeping the range state local between empty residual blocks reduces version 0 CPU time
+  on the static and camera clips. The first 17 rotations measure reductions of 5.36–6.60%
+  and 1.37–6.88% against the two stock legs. Across 13 balanced brackets, the reductions
+  after control correction are 13.87% and 15.86%. Rotation is within 1% in that pass.
+  All 788 planes and timestamps agree with FFmpeg 9.1. The native tests also check
+  exhausted coefficient refills and recovery at the next key picture.
+- Evidence: a packed-output replay with Release compiler `e5e32c3bae` matches
+  all 180 pictures of the 720p rotation stream. The medians of seven one-worker
+  pairs are 1.31 ms CPU per picture for Swag and 1.15 for FFmpeg 9.1.
+- Evidence: the `00c6722625` Release compiler and `fc9696fb86` library give
+  1.33 ms CPU per picture on the same rotation fixture, versus 0.95 for
+  FFmpeg 9.1. All 180 packed pictures remain exact.
+- Evidence: direct six-line source reads for strictly vertical interpolation preserve all
+  774 comparison pictures and timestamps, including the version 1 and 3 controls.
+  Restricting the path to version 0 and 16 × 16 luma blocks changes paired CPU
+  time by -2.65% on rotation, -0.21% on the static clip and +3.08% on camera
+  across nine pairs. The identical-baseline controls change by -1.42%, +0.84%
+  and -1.50%. The direct-read path stays outside the decoder.
+- Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
+- Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
+  the static and rotating controls byte-exact.
 
 ### std.video.041 — Reduce the remaining Y4M subsampled RGB conversion cost
 
+- Evidence: on two workers, row bands reduce paired decode time by 9.8% for
+  limited 1080p 4:2:0 and 12.3% for 4K. The medians are 1.17 and 5.68 ms per
+  picture for Swag versus 1.01 and 5.16 ms for FFmpeg 9.1. Odd 4:2:0 and 4:4:4
+  improve by 7.8% and 22.6%. All 104 RGB pictures match the prior reader.
+  A 720p 4:2:2 control stays on the serial path and also matches.
 - Evidence: adding signed remainders before rounding puts limited 1080p 4:2:0 at
   1.48–1.55 ms per picture and 720p 4:2:2 at 0.75–0.77 ms, against 1.20–1.28 and
   0.55–0.56 ms for libswscale. All 216 Swag pictures match the previous decoder.
   The odd full-range 4:2:0 fixture exposes a chroma placement difference.
-- Next: profile packed RGB stores and file input separately. Use a fixture with isolated chroma
-  transitions to compare siting conventions separately from matrix rounding.
+- Evidence: subtracting the limited-range black level in byte lanes before widening
+  preserves all 152 RGB pictures. Paired CPU time falls by 5.7–5.8% on the short
+  and long 4K clips. Confirmation also measures a 6.0% gain on odd 4:2:0 and
+  4.1% on 720p 4:2:2. The long 4K run has separate medians of 7.03 ms before,
+  7.10 ms after, and 5.06 ms for FFmpeg 9.1 on one core.
+- Landed: RGB reads from a memory source convert row bands directly from the frame bytes.
+  The 64 pictures match the previous RGB on memory and file sources. At one worker, the
+  camera 4K memory run uses 4.19 ms CPU per picture, 17.08% less across thirteen pairs
+  with a +0.07% identical baseline control. The synthetic 4K and odd 4:4:4 memory cases
+  improve 14.60% and 18.49%. With both readers opening the camera clip from a file, Swag
+  uses 7.39 ms per picture and FFmpeg 9.1 libswscale 5.40 ms, with a maximum RGB difference
+  of three levels. A two-worker memory decode also matches the previous RGB.
+  When both readers consume the same bytes from memory and produce reusable RGB24
+  at one worker, seven pairs give CPU medians of 4.67 versus 5.77 ms on the 4K camera
+  clip, 4.92 versus 5.01 ms on the 4K test pattern, and 1.02 versus 0.92 ms at 1080p
+  for Swag and FFmpeg 9.1 respectively. The maximum RGB difference is three levels.
+- Evidence: isolating Cb and Cr edges gives the same positions at 8 × 6 for 4:2:0 JPEG,
+  MPEG-2 and PAL-DV. At 9 × 7, Swag and FFmpeg agree on JPEG. FFmpeg moves the Cb edge one
+  pixel earlier on MPEG-2 and PAL-DV and the Cr edge one row earlier on PAL-DV.
+- Next: profile packed RGB stores and file input separately, and decide how to preserve
+  the explicit odd-sized chroma siting in RGB output.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures
   match byte for byte or an explicit chroma-siting decision explains every changed fixture.
 
@@ -41,6 +141,10 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   9.1. High takes 1.67×. The Baseline profile attributes about a fifth of samples to CAVLC
   residuals and VLC lookup. A coefficient mask cuts paired time by 19.0% on the textured Baseline fixture, which still takes 2.28× the
   FFmpeg time. High's CABAC residual loop remains the largest sampled kernel.
+- Evidence: a packed-output comparison with Release compiler `e5e32c3bae` keeps
+  all 240 displayed pictures exact. Across seven one-worker pairs, Swag and
+  FFmpeg 9.1 take 5.44 and 2.54 ms CPU per 1080p Baseline picture and 8.21 and
+  5.07 ms per 1080p High picture.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and
@@ -66,6 +170,28 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   Linux Release test pins one core and uses bilinear chroma interpolation in both decoders.
   Swag preserves the RGB8 checksum on all five tested stills at one and four participants.
   [iPhone 13 fixture](https://github.com/mmgreiner/heif-image)
+- Landed: signed SIMD angular prediction for 12-bit samples matches all
+  298,598,400 native samples across the all-intra and I/P/B camera clips.
+  In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.
+  The identical binary control varies by +4.24%. The matched packed 8-bit
+  comparison takes 18.28 ms CPU per picture for Swag and 20.62 ms for FFmpeg 9.1.
+  The 8-bit and 10-bit controls remain within their observed run dispersion.
+- Evidence: seven one-worker pairs with Release compiler `e5e32c3bae` and the
+  same packed 8-bit output give Swag and FFmpeg 9.1 medians of 60.93 and
+  32.55 ms CPU per Main10 4K picture, 22.02 and 22.47 ms on Main12 1080p
+  all-intra, and 11.32 and 14.60 ms on Main12 1080p monochrome. The 114
+  pictures match, including neutral chroma for the monochrome comparison.
+- Evidence: a one-worker replay without other benchmark load on the camera
+  clip upscaled to 4K and encoded as Main10 gives 41.10 ms CPU per picture
+  for Swag and 29.24 ms for FFmpeg 9.1. The packed 8-bit planes agree.
+  Comparing within a coding tree block by Morton order preserves the output
+  across 258 pictures including the WPP and all-intra controls. On the
+  camera clip its CPU delta is +0.73% across thirteen brackets, versus
+  +2.07% for the same-binary control. The experiment stays outside production.
+- Evidence: with Release compiler `00c6722625`, the packed-output replay
+  gives 40.96 and 28.43 ms CPU per picture on the upscaled Main10 camera
+  for Swag and FFmpeg 9.1, and 11.25 and 13.23 ms on Main12 monochrome
+  1080p. All 60 output pictures match, including neutral chroma.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -77,10 +203,24 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.039 — Reduce the measured serial cost of MPEG-4 Part 2 decoding
 
+- Evidence: the inverse transform accumulates two output rows in one pass through
+  the frequencies and preserves the accumulation order of each row. Five fixtures
+  keep all 456 Swag pictures sample-exact. Maximum differences from FFmpeg remain
+  one to four sample levels. The 1080p camera confirmation reduces paired time
+  by 4.6%, to 6.07 ms per picture versus 2.82 ms for FFmpeg 9.1 on one worker.
+  The textured intra clip improves by 1.4% to 7.1% over three runs.
 - Evidence: with complete coefficient lookahead, the confirmation run puts 720p Simple
   Profile at 2.28× single-threaded FFmpeg 9.1, weighted 720p at 2.09×, textured intra at
   3.16×, and MPEG matrix B pictures at 2.19×. The four clips keep their exact Swag planes;
   their maximum differences from FFmpeg are one to four sample levels.
+- Evidence: clamping the predicted DC and the seven AC coefficients that can change
+  preserves all 456 pictures. The 15-triplet textured intra confirmation reduces paired
+  CPU time by 7.4% with an A/A delta of 1.1%. Across the five clips Swag takes 1.59 to
+  2.64 times the median CPU time of FFmpeg 9.1 on one worker.
+- Evidence: a bounded big-endian word read for fields of one to 24 bits preserves
+  all 456 pictures and 7,920 bit-reader comparisons. Fifteen triplets confirm a 3.3%
+  paired CPU reduction on textured intra, with A/A at 0.3%. FFmpeg 9.1 remains
+  1.89 to 2.37 times faster across the five fixture medians.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.
@@ -89,6 +229,24 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Landed: packed B-picture prediction blends preserve separate weight truncations
+  and rounded averaging. All 5,795 pictures and timestamps match FFmpeg 9.1.
+  After 30 warmup pictures, 19 interleaved runs on the current Release compiler
+  reduce paired CPU time by 7.16% for the 2,880-picture I/P/B stream, with +0.21%
+  for the identical-binary control. A one-worker replay writes identical packed
+  planes in both readers. The I/P/B stream takes 0.0706 ms CPU per picture in
+  Swag and 0.0415 ms in FFmpeg 9.1. The weighted 2,860-picture stream takes
+  0.0807 and 0.0268 ms. The weighted stream reduces paired CPU time by 6.43%
+  against the preceding Swag implementation in 17 runs.
+- Evidence: transposing four rows lets vertical edges use the same packed filter.
+  On 2,880 pictures at one worker the two paired runs improve by 13.3% and 14.9%.
+  The confirmation medians are 0.0736 ms per picture for Swag and 0.0343 ms
+  for FFmpeg 9.1. All 2,922 pictures across the five fixtures remain sample-exact.
+- Evidence: packed strong horizontal filtering trims paired time by 3.7% and
+  7.2% on 2,880 pictures at one worker. The confirmation medians are 0.0852 ms
+  per picture for Swag and 0.0356 ms for FFmpeg 9.1. All 2,922 pictures across
+  the long sequence and four short clips remain sample-exact. The short-clip
+  timings vary in both directions.
 - Evidence: packed weak horizontal deblocking cuts paired time by another 10.1–15.2%
   on the 2,880-picture sequence. The confirmation medians are 0.0936 ms for Swag
   and 0.0341 ms for FFmpeg 9.1. All benchmark planes remain exact.
@@ -105,38 +263,88 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Evidence: VLC look-ahead
   reduces the long sequence by 6.7% in paired runs. The median remains 0.135 ms for
   Swag and 0.038 ms for FFmpeg 9.1 on the same 720 pictures.
+- Landed: a 108-byte table unpacks the coefficient and chroma-pattern VLC
+  symbols into their base-three digits. Across 25 balanced one-worker
+  triplets, paired CPU time drops by 3.84% on I/P/B and 1.61% on the weighted
+  clip. Same-binary controls vary by −0.43% and −0.09%. An earlier 17-round
+  comparison stays within control variation. All 5,795 displayed pictures
+  and timestamps match packed FFmpeg 9.1. The 18 native Release tests pass.
 - Next: measure packed deblocking across the independent samples of each edge.
   Use both the extended I/P/B stream and the original short clips.
 - Done when: the same benchmarks show a repeatable reduction and all reference planes
   remain exact, including motion vectors outside the visible picture.
 
-### std.video.009 — Extend H.265 beyond intra 4:2:2 still pictures
+### std.video.009 — Extend H.265 chroma coverage and range extension tools
 
+- Measurement: 72 camera pictures in 1080p 4:4:4 match FFmpeg 9.1 across
+  447,897,600 native luma and chroma samples. At one worker, CPU time is
+  29.62 versus 14.49 ms per picture at 8 bits and 25.78 versus 16.97 ms at
+  10 bits. Each clip has I, P, and B pictures. The camera source was 4:2:0.
+  The smaller conformance runs include independent 4:4:4 chroma detail.
 - Evidence: the HEIF path accepts independently coded 4:2:2 HEVC pictures. Swag Scope
   displays all 7008 × 4672 pixels of the Sony A7 IV HIF. The six tile planes match FFmpeg
   exactly at 10 bits. Median Linux Release RGB8 decode takes 1,211 ms CPU for Swag and
   1,995 ms for libheif 1.23.2 with libde265 1.1.3, using one pinned core and bilinear chroma
   interpolation. Writing directly into the grid reduces paired Swag CPU time from 1,246 to
   1,180 ms and four-core elapsed time from 539 to 527 ms, with identical RGB8. [Sony sample](https://github.com/drewnoakes/metadata-extractor-images/tree/7b56b649039c57903bcd5cbe9846ab81eb518ec4/heif)
-  Movie readers still select the 4:2:0 profile. The decoder rejects unequal depths, depths
-  above 10, 4:4:4, and additional range-extension tools such as explicit RDPCM, persistent
-  Rice adaptation, CABAC bypass alignment, cross-component prediction and per-unit chroma offsets.
-- Next: qualify separately coded and predicted 4:2:2 video, including motion compensation and
-  streaming output. Select a conformance profile before adding 4:4:4 and additional tools.
+  MP4, Matroska and Annex B share the 4:2:2 prediction path. Two I/P/B fixtures compare
+  full-height chroma at 8 and 10 bits against FFmpeg 9.1.
+  Progressive 4:4:4 YCbCr extends native chroma reconstruction and planar output to
+  full width and height in all three readers. Two I/P/B fixtures match FFmpeg 9.1
+  sample for sample at 8 and 10 bits and exercise seeking across IDR groups. They cover
+  odd visible dimensions and default scaling matrices.
+- Evidence: a 12-bit 4:2:0 I/P/B fixture matches all 110,592 native samples against
+  FFmpeg 9.1. MP4 and Annex B also agree after planar rounding and seeking. This
+  uses the base coefficient range, unscaled SAO offsets, and transform skip up to
+  4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
+  explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
+  prediction and per-unit chroma offsets remain outside the video decoder's coverage.
+- Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
+  12 bits. Widening its interpolation before shifting matches all 149,299,200 native
+  samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per
+  picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
+  report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
+  planes also match after rounding, including six nonmonotone seeks per reader.
+- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr use the same range extension
+  limits. Two nine-picture I/P/B fixtures match all 351,477 native samples against
+  FFmpeg. MP4, Matroska and Annex B preserve the decoded geometry, rounded planes
+  and seeks across IDR groups.
+- Measurement: two 24-picture camera runs in 1080p 12-bit 4:2:2 and 4:4:4 match FFmpeg
+  across 248,832,000 native samples. At the same packed eight-bit output and one worker,
+  median CPU time is 20.51 versus 23.43 ms per picture for 4:2:2 and 24.24 versus
+  29.40 ms for 4:4:4 on seven pairs per format.
+- Landed: progressive 8-bit and 10-bit monochrome I/P/B video in MP4, Matroska and
+  Annex B. The readers keep native luma for reconstruction and provide neutral
+  4:2:0 chroma for planar output. Two odd-sized fixtures match all 140,598 native
+  luma samples against FFmpeg 9.1 and exercise thirty seeks. A full-range camera clip
+  matches all 99,532,800 native luma samples across 48 pictures and verifies public
+  output and seeks in all three containers. With one worker and the same packed
+  eight-bit output, Swag takes 13.08 ms CPU per camera picture and FFmpeg 7.45 ms.
+- Landed: progressive 12-bit monochrome video follows the same range extension limits.
+  The 107 × 73 and 1080p I/P/B fixtures match 49,836,699 native luma samples against
+  FFmpeg 9.1. MP4 and Annex B agree in public output and seeks on both clips. The small
+  fixture also covers Matroska. At the same packed eight-bit output and one worker,
+  camera medians are 12.79 ms CPU per picture for Swag and 17.56 ms for FFmpeg, with
+  a 16.65% reduction across seven pairs. HEIF monochrome SPS acceptance ends at 10 bits.
+- Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.
 - Related: std.video.005
 
-### std.video.012 — 4:2:2 is the chroma format H.264 still refuses
+### std.video.012 — Decode progressive 8-bit H.264 4:2:2
 
-- Evidence: `decode/h264/sets.swg` fails a sequence set whose `chroma_format_idc` is neither 1
-  nor 3, and `Sps.chromaShift` states one halving or none, so it cannot express half width at
-  full height. 4:2:2 needs its own geometry: eight chroma blocks per plane, a 2x4 chroma DC
-  transform with its own scan, a chroma quantizer offset of `+3`, and its own CABAC categories.
-- Next: decide whether a real file needs it; if so, give `Sps` separate horizontal and
-  vertical chroma shifts, then implement the chroma DC transform.
-- Done when: a 4:2:2 fixture encoded by x264 decodes byte-exact against FFmpeg, beside the
-  4:2:0 and 4:4:4 ones in `video/src/tests/datas`.
+- Evidence: 4:2:2 stores half-width, full-height chroma, so its macroblock carries eight
+  chroma blocks per plane. It uses a 2x4 chroma DC transform with a different scan, DC
+  quantizer offset `+3`, and its own CAVLC tables and CABAC contexts.
+- Landed: the H.264 decoder keeps the 4:2:2 plane geometry through motion compensation,
+  intra prediction, residual reconstruction, and the loop filter. Planar frames use the
+  existing half-width, full-height texture layout. Two 50x35 x264 High 4:2:2 fixtures cover
+  CABAC with two slices and reordered B pictures, and CAVLC with one slice and I/P pictures.
+  All three planes across sixteen pictures, plus forward and backward seeks, match FFmpeg 9.1
+  byte for byte. The existing 4:2:0 and 4:4:4 reference fixtures also match.
+  A one-lane 1920x1080 High 4:2:2 clip matches FFmpeg 9.1 on all 199,065,600 visible samples.
+  Over seven trials of 40 timed pictures after eight warmup pictures, the median is 7.56 ms
+  per picture in Swag and 4.26 ms in FFmpeg.
 - Related: std.video.014
 
 ### std.video.013 — H.264 multi-slice scheduling needs its own cost and progress contract
@@ -153,21 +361,56 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   three tested streams stayed within 5.2% and all picture planes matched.
   The FFmpeg 9.1 comparison
   puts the first 48 4K pictures at 12.34 ms for Swag and 4.96 ms for FFmpeg at four lanes.
+- Evidence: seven one-worker pairs with the same packed 8-bit output give
+  Swag and FFmpeg 9.1 medians of 30.88 and 18.25 ms CPU on a 4K pattern,
+  69.88 and 24.39 ms on the camera clip upscaled to 4K, and 62.55 and 28.97 ms
+  on a native-size fractal. All three are six-slice High and their 132 pictures
+  match. A separate concurrent CABAC prototype built with `236d93b96d`
+  reuses slice buffers and remains exact across 582 pictures on four workers. Its
+  paired elapsed time drops 33.24% on the 4K pattern versus +3.16% for a
+  same-binary control. Deltas are −0.62% versus −5.19% on the camera and
+  −4.85% versus −1.88% on the fractal. The experiment stays outside production.
+- Landed: the mutually exclusive luma 4x4 and 8x8 modes share one coefficient
+  array per macroblock. The residual record shrinks from 1,328 to 816 bytes.
+  The 4K camera clip uses 10.76% less paired CPU time in thirteen one-worker
+  brackets and 15.56 MiB less peak resident memory. The fractal's resident
+  memory falls by 15.75 MiB. The isolated 1080p camera changes by −0.44% CPU
+  versus −0.49% in the same-binary control. At four physical workers, the
+  camera clip's wall medians are 28.16 ms before the change, 20.76 ms after
+  it, and 7.41 ms for packed-output FFmpeg 9.1. All 558 comparison pictures
+  and timestamps match at one and four workers. The 128 native H.264 Release
+  tests also cover the separate-colour-plane reference against JM.
+- Evidence: a one-worker replay of the compact residuals with compiler
+  `00c6722625` and library `fc9696fb86` matches FFmpeg on the 84 pictures
+  from the six-slice camera and fractal clips. Medians across seven pairs
+  are 48.86 and 32.06 ms CPU per camera picture for Swag and FFmpeg 9.1,
+  and 48.55 and 25.37 ms for the fractal, with the same packed planes.
+- Evidence: in three one-core samples of the same Swag binary, plane intra
+  prediction accounts for 8.59–9.67% of captured CPU samples on the camera.
+  CABAC residual decoding accounts for 12.94–14.08% on the fractal and
+  4.64–6.80% on the camera. Sampling includes startup and warm-up.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,
   measured scheduling overhead improves on the same fixture, and the one-slice path does not regress.
 - Related: std.video.001, language.parallelism.001
 
-### std.video.014 — H.264 separate colour-plane pictures are not decoded
+### std.video.014 — Extend H.264 separate colour planes beyond CAVLC IDRs
 
-- Evidence: split from std.video.012. `decode/h264/sets.swg` reads `separate_colour_plane_flag`
-  only for `chroma_format_idc == 3` and explicitly rejects it. This is a 4:4:4 picture-coding
-  feature, distinct from the 4:2:2 chroma geometry that entry owns.
-- Next: establish a redistributable separate-plane fixture and define slice/plane identity,
-  reference state and picture completion before extending the decoder.
-- Done when: the chosen separate-plane stream matches reference planes, incomplete plane
-  sets fail safely, and ordinary 4:2:0/4:4:4 fixtures retain their output.
+- Landed: progressive High 4:4:4 Predictive 8-bit CAVLC IDR pictures can carry one
+  complete slice per plane. The three planes share picture identity. The decoder
+  reconstructs and filters each plane before publishing a frame and rejects a
+  missing plane without producing output.
+- Evidence: a procedural 48×32 Annex B fixture matches all 18,432 native samples
+  against JM 19.0 over four pictures and three out-of-order seeks. FFmpeg 9.1
+  rejects its SPS. On four ordinary clips, all 408 pictures match FFmpeg 9.1.
+  Thirteen paired single-worker runs give changes of −5.47% to −0.45% for Swag
+  CPU time, with an identical-executable control spanning −8.78% to +10.33%.
+  The FFmpeg comparison returns borrowed surfaces.
+- Next: build separate-plane inter, CABAC and multiple-slice fixtures. Model the
+  per-plane motion state of reference pictures before adding P and B pictures.
+- Done when: fixtures match reference planes across the newly supported slice
+  forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
 - Related: std.video.012
 
 ### std.video.010 — Decode VP9 pictures in Matroska and WebM
@@ -379,6 +622,18 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   (503 vs 502 ms); on a changing full-screen 4K control it was 2.8% slower, within run
   variation. These results are workload-dependent and the encode-only benchmark does not
   establish a capture-cadence gain for a physical display.
+  Advancing the two row pointers directly through the bounded SAD loop lowers CPU time
+  by 5.23% on 1080p camera and 14.27% on the 4K test pattern across seven one-worker
+  A/B/A brackets at QP25. The identical-binary brackets give +3.98% and −6.24%.
+  The 4K camera and desktop controls vary by less than 3%. All 552 regression MP4
+  pictures and reconstructed planes remain identical. Sixty-six encoder and rate
+  control tests pass in native Release.
+  After a motion search step that fits the reference bounds, three hexagon vertices
+  have already been tested. Testing the other three reduces paired CPU time by 12.22%
+  on 1080p camera and 9.09% on the 4K pattern in nine one-worker QP25 brackets.
+  The identical-binary brackets give +13.90% and +3.04%. A first 4K camera pass
+  improves by 10.56%, while the confirmation varies within the control spread.
+  All 552 regression MP4 pictures and reconstructed planes remain identical.
   BGRA-to-NV12 conversion now reuses its two packed SIMD loads to calculate adjacent 2×2
   chroma blocks together. Two idle paired Release runs reduced conversion time per frame by
   a median 15.5% at 1080p (1,247/1,071 to 1,047/912 µs) and 23.6% at 4K
@@ -464,6 +719,59 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   Hadamard scores cut median paired encode wall time by 11-20% across the four 640x360
   clips, with bitstreams unchanged. The High profile also exposes
   compression headroom from coding tools unavailable in Baseline.
+- Evidence: the lossless slice writer scans long payloads for emulation-prevention triplets
+  and copies uninterrupted spans in one call. The lossless NV12 comparison against x264
+  veryfast High 4:4:4 Predictive preserves every decoded 4:2:0 sample. On one core, the
+  camera clip drops 32.7% in paired CPU time to 26.49 ms per picture versus 67.73 for x264.
+  The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
+  3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
+  pictures retain their Swag MP4 bytes and three plane hashes.
+- Landed: the QP-0 chroma exactness check uses the packed inverse 4x4 transform
+  when the coefficients bound both passes to signed 16-bit lanes. Larger
+  coefficients keep the wide check. Seven single-worker brackets reduce paired
+  CPU time by 11.55% on 1080p camera, 12.15% on the 4K pattern, and 5.29% on
+  the camera clip upscaled to 4K. Same-binary controls vary by +5.60%, −4.63%,
+  and +3.54% respectively. All 552 regression packets and reconstructed
+  pictures remain exact, and the 66 focused native Release tests pass.
+- Evidence: a follow-up lossless comparison with Release compiler `e5e32c3bae` uses
+  seven paired runs on one worker, four slices, and identical NV12 inputs. Swag
+  and x264 veryfast preserve every 4:2:0 sample. On twelve 1080p camera pictures,
+  Swag encodes in 23.63 ms CPU per picture and x264 in 71.52 ms, with 37.22 and
+  4.72 MB of packets. On eight pictures from the same camera clip upscaled to
+  4K, times are 115.42 and 239.61 ms and packet sizes total 97.43 and 8.11 MB.
+  The lossless speed advantage leaves a substantial lossless compression gap.
+- Evidence: on twelve 1080p camera pictures at a matched 44.92 dB luma PSNR,
+  Swag encodes in 43.63 ms CPU per picture, x264 veryfast Baseline in 27.29 ms,
+  and x264 veryfast High in 51.88 ms. The corresponding bitrates are 7.79, 7.03,
+  and 4.91 Mbit/s. At 47.42 dB on eight camera pictures upscaled to 4K, times are
+  169.51, 104.37, and 191.71 ms at 18.04, 17.28, and 13.85 Mbit/s. These are
+  interpolated from four fixed QPs and five one-worker runs per point with the
+  same NV12 source and four slices. At a shared 17.29 Mbit/s, the 4K luma PSNR
+  is 47.28, 47.62, and 49.47 dB in that order.
+- Evidence: a dedicated four-core replay uses four slices and the same NV12
+  input in both encoders. In seven lossless pairs, Swag and x264 veryfast
+  High 4:4:4 Predictive give wall medians of 10.80 and 22.66 ms per 1080p
+  camera picture and 50.08 and 79.52 ms when the camera clip is upscaled
+  to 4K. The decoded samples are exact and the packet sizes retain the
+  one-worker compression gap. Taking five runs at each of four fixed QPs,
+  the 44.92 dB luma 1080p point gives wall times of 18.77, 10.41 and 22.12 ms
+  for Swag, x264 veryfast Baseline and x264 veryfast High respectively.
+  At 47.42 dB on the 4K camera clip the times are 56.25, 34.97 and 92.67 ms
+  with bitrates of 18.04, 17.28 and 13.85 Mbit/s.
+- Evidence: the 24 long motion probes protect scrolling desktop detail. Removing
+  them lowers luma PSNR from 39.51 to 37.57 dB at a matched 0.633 Mbit/s. At
+  44.92 dB on the 1080p camera, CPU time drops from 49.81 to 43.82 ms per
+  picture, versus 30.75 ms for x264 veryfast Baseline. On the camera clip
+  upscaled to 4K, times remain near 200 ms at 47.42 dB. A separate prefilter
+  keeps long candidates with a similar center row in the previous source.
+  The desktop loss falls to 0.16 dB, with 4K camera CPU time rising from
+  159.18 to 166.04 ms at equal luma PSNR in that sweep. Both experiments
+  use four quantizers and three one-worker rotations on each of five clips.
+  FFmpeg decodes both Swag variants to the planes reconstructed by their encoders.
+- Evidence: pairing opposite halves in the bounded SAD of a full block
+  preserves bytes and reconstructed samples in 22 MP4 regression cases.
+  The 1080p camera's initial 12.99% CPU reduction falls to 1.59% in nine
+  isolated brackets. Three of the nine improve after control correction.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the
@@ -619,29 +927,34 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
 - Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
 
-### std.video.036 — Decode VP8 pictures in Matroska and WebM
-
-- Evidence: the Matroska reader accepts WebM documents and already handles their timestamps and
-  Vorbis/Opus tracks, but it has no `V_VP8` picture decoder. Pixel's VP8 path decodes still WebP
-  pictures; video also needs inter-picture references and motion prediction. The base VP8 profile
-  is limited to 8-bit 4:2:0, making it a bounded first codec for WebM.
-- Next: define a bounded VP8 profile, reuse only the applicable WebP reconstruction primitives,
-  implement video entropy parsing, reference frames and filtering, and route `V_VP8` blocks through
-  the Matroska reader. Add redistributable FFmpeg reference fixtures for sequential decode and seek.
-- Done when: the selected VP8 profile decodes and seeks against reference planes, malformed input
-  stays bounded, audio timestamps remain aligned, and `.webm` is advertised by the reader.
-- Related: std.video.010, std.video.011
-
-### std.video.038 — Extend Annex B video decoding to open groups and parameter changes
+### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
-  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS, SPS and PPS
-  in closed IDR groups. Both reorder by picture order, seek from IDRs, and use the
-  SPS VUI rate or 25 frames per second. The AVC and HEVC reference fixtures cover
-  reordered B pictures, multiple slices and streams without nominal timing. The
-  HEVC reader rejects a valid open-GOP CRA fixture before playback begins.
-- Next: support CRA and BLA in raw HEVC. Index the leading RADL and RASL pictures
-  consistently across playback and seeking. Extend indexing across parameter changes
-  and codec picture-order resets without losing seek setup.
-- Done when: open groups and configuration changes decode and seek against reference
-  planes, with stable display numbering and bounded handling of incomplete access units.
+  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
+  HEVC accepts replacement of the same PPS identifier before IDR and before CRA or BLA
+  following EOS.
+  Later access points can inherit that replacement on direct seek.
+  Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
+  IDR and CRA access points and preserves RADL and internal RASL in the display
+  index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
+  cover 72 pictures through a POC wrap, three CRA entry points and an IDR with RADL.
+- Landed: BLA opens a new POC range and clears preceding references. The index keeps
+  permitted RADL pictures and skips BLA-associated RASL. FFmpeg 9.1 comparisons
+  cover all three BLA variants and their seeks on stable parameter sets.
+- Evidence: a CRA after EOS starts a fresh picture order range. The decode index retains
+  pending pictures that earlier displayed pictures might reference, while display ranks
+  omit the pending output and the new CRA's RASL pictures. FFmpeg 9.1 produces the same
+  68 pictures with one boundary and 64 with two boundaries through a POC wrap.
+- Landed: explicit picture output suppression excludes the picture from display ranks
+  while preserving its references. The 96 × 64 fixture shows 8 of 9 pictures at the
+  same hashes and seek targets as FFmpeg 9.1. A separate EOS/CRA replay control shows
+  67 of 68 pictures and matches FFmpeg when seeking across the restart.
+- Landed: BLA after EOS preserves pending pictures with `no_output_of_prior_pics_flag`
+  clear and discards them with the flag set. FFmpeg 9.1 confirms 70/68 pictures for
+  BLA_W_LP, 14/12 for BLA_W_RADL and 12/10 for BLA_N_LP. Seeks and direct starts at each
+  BLA match the reference pictures. The tests derive these variants from the existing
+  elementary streams and keep their original picture digests.
+- Next: extend indexing across other parameter changes and AVC picture-order resets
+  while preserving seek setup.
+- Done when: these access points and configuration changes preserve stable
+  display numbering and decode and seek against bounded reference fixtures.

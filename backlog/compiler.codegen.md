@@ -40,6 +40,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 ### compiler.codegen.005 — Keep hot SIMD values out of the frame
 
 - Evidence: `Video.H264.mcChroma`, `Hevc.Decoder.filterLumaEdge`, and `Hevc.Decoder.interpolateLuma` have had frame traffic in their hot loops. Previous measurements predate the split allocator and are no longer a current baseline.
+- Landed: an aligned pair of 128-bit reads can consume a private 256-bit value
+  from registers after a single store. The rewrite checks straight-line order,
+  overlapping accesses and address escape. In the experimental AVX2 JPEG reducer,
+  three MCU functions lose 24 vector stack references. On the same reducer,
+  13 paired runs on the d0e931be35 compiler base reduce 4K CPU time by 3.2% for
+  4:2:0 and 8.8% for 4:2:2 at Q80. The 960 controlled packets are byte-identical.
 - Next: dump the current Release functions and measure per-segment time. Attribute each remaining spill to register pressure or a missed allocation/hoist opportunity before changing the backend.
 - Done when: current evidence identifies a profitable change with byte-exact decoder output, or shows the remaining frame traffic is necessary and the entry is removed.
 
@@ -150,21 +156,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.014 — Mixed scalar calls slow down with six independent argument lanes
-
-- Evidence: the Swag convention passes up to six integer and six floating arguments in
-  independent banks, the floats in transient XMM0-XMM5 (`CallConv.cpp`). A no-inline
-  microbenchmark measured on an earlier bank layout found alternating six-`u64`/six-`f64`
-  calls slower than under the former positional convention, while six-integer and
-  six-float calls got faster. Register count alone did not explain the floating-body cost.
-  Assigning floating arguments by signature position restored mixed-call speed but gave
-  up independent floating lanes. The move to transient XMM0-XMM5 has not been timed on
-  those signatures.
-- Next: compare the mixed signatures and representative scalar callers with the current
-  float bank. Isolate individual regressions with equivalent source and inputs.
-- Done when: repeated paired runs put the mixed calls at parity or better and the
-  six-integer and six-float gains remain.
-
 ### compiler.codegen.015 — Finish the AVX boundary cost and caller-state audit
 
 - Evidence: native, JIT, foreign-return and callback dirty-AVX-state probes match
@@ -249,7 +240,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   product (`pmaddubsw`) are the baseline forms and are already selected.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
   sequence still runs everywhere else, and both answer the same on the differential tests.
-- Related: platform.portability.103, compiler.codegen.023, std.core.052, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
+- Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
 
 ### compiler.codegen.023 — Packed code generation misses idiomatic hardware forms
 
@@ -276,3 +267,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: encoder tests and `PrintMicro` show each idiom on a representative standard-module
   kernel and end-to-end benchmarks show no regression on the fallback target.
 - Related: compiler.codegen.022.
+
+### compiler.codegen.024 — Six-integer calls leave avoidable caller copies
+
+- Evidence: 22 pinned Release round-robin runs with identical checksums for 10-million-call
+  examples put six integers 20.5% behind GCC and 18.9% behind Rust, with no change from the
+  previous Swag compiler. The caller microcode computes the first argument in RDI, copies it
+  to RCX for the Swag argument slot, then copies RDI back to RAX for the loop phi. Six floats
+  are within 0.4% of GCC and 5% faster than the previous Swag build; mixed f64 is 1.1% behind
+  GCC and 16% faster than Go/Rust; mixed u32 is 2.5% behind GCC and 15–19% faster than Go/Rust.
+  A direct argument-register ABI change crashed during compilation and was reverted; preserve
+  the current ABI while investigating.
+- Next: inspect pre- and post-allocation caller state for the integer loop and find a
+  representative existing caller with the same live-across-call value; only then design a
+  general coalescing or rematerialization rule and measure it against production compilers.
+- Done when: the integer gap closes on independent source shapes without regressing mixed or
+  float calls, and functional plus ABI tests pass.

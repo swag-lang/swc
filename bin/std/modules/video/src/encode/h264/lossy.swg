@@ -1154,22 +1154,27 @@ func lossySad16Below(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u6
         return bound
     }
 
-    let pairs = (rows - 1) / 2
-    for pair in pairs
+    let aStep = 2 * aStride
+    let bStep = 2 * bStride
+    var aRow  = a + aStride
+    var bRow  = b + bStride
+    for (rows - 1) / 2
     {
-        let row = pair * 2 + 1
-        let lo  = Swag.vecSumAbsDiff(Simd.load(a + row * aStride), Simd.load(b + row * bStride))
-        let hi  = Swag.vecSumAbsDiff(Simd.load(a + (row + 1) * aStride), Simd.load(b + (row + 1) * bStride))
-        sum += cast(u32, Swag.vecReduceAdd(lo + hi))
+        let diff0 = Swag.vecSumAbsDiff(Simd.load(aRow), Simd.load(bRow))
+        let diff1 = Swag.vecSumAbsDiff(Simd.load(aRow + aStride), Simd.load(bRow + bStride))
+        sum += cast(u32, Swag.vecReduceAdd(diff0 + diff1))
         if sum >= bound
         {
             return bound
         }
+
+        aRow += aStep
+        bRow += bStep
     }
 
     if rows % 2 == 0
     {
-        sum += Simd.sumAbsoluteDifferences(Simd.load(a + (rows - 1) * aStride), Simd.load(b + (rows - 1) * bStride))
+        sum += Simd.sumAbsoluteDifferences(Simd.load(aRow), Simd.load(bRow))
     }
 
     return Math.min(sum, bound)
@@ -2107,12 +2112,22 @@ impl LossyCoder
 
         // Hexagon steps while they improve, then the four closest whole samples.
         const Hexagon: [6, 2] s32 = [[-8, 0], [8, 0], [-4, -8], [4, -8], [-4, 8], [4, 8]]
+
+        // After an unclipped step, three of the next vertices have already been visited.
+        // The score bound only decreases, so they cannot improve it on the next step.
+        const UnvisitedAfter: [6] u32 = [0x15, 0x2A, 0xD, 0xE, 0x31, 0x32]
+        const AllVertices = 0x3F_u32
+        var vertices = AllVertices
         for 16
         {
-            var moved = best
-            for point in 6_u64
+            var moved        = best
+            var nextVertices = AllVertices
+            while vertices
             {
-                let vector = .clampVector(mbX, mbY, {best.x + Hexagon[point, 0], best.y + Hexagon[point, 1]})
+                let point = cast(u64, Swag.trailingZeros(vertices))
+                vertices &= vertices - 1
+                let target: LossyVector = {best.x + Hexagon[point, 0], best.y + Hexagon[point, 1]}
+                let vector = .clampVector(mbX, mbY, target)
                 if vector.x == best.x and vector.y == best.y
                 {
                     continue
@@ -2125,8 +2140,9 @@ impl LossyCoder
                     let trial    = distance + penalty
                     if trial < cost
                     {
-                        cost  = trial
-                        moved = vector
+                        cost         = trial
+                        moved        = vector
+                        nextVertices = vector.x == target.x and vector.y == target.y ? UnvisitedAfter[point] : AllVertices
                     }
                 }
             }
@@ -2136,7 +2152,8 @@ impl LossyCoder
                 break
             }
 
-            best = moved
+            best     = moved
+            vertices = nextVertices
         }
 
         // Each refinement halves its step: whole, half, then quarter samples. All eight neighbours

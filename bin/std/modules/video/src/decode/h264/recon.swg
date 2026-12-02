@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns prediction/residual combination and macroblock reconstruction.
 //
 #global namespace H264
@@ -128,6 +128,18 @@ impl Slice
             return
         }
 
+        if .usesTransformBypass(mb)
+        {
+            try .reconstructResidual!{true}(mb)
+        }
+        else
+        {
+            try .reconstructResidual!{false}(mb)
+        }
+    }
+
+    private func(const Bypass: bool) reconstructResidual(me, mb: *Mb) fail
+    {
         let dec     = unwrap .dec
         let pps     = unwrap .pps
         let frame   = unwrap dec.current
@@ -145,7 +157,7 @@ impl Slice
         {
             for plane in planes
             {
-                .predictIntraPlane(mb, frame, plane)
+                .predictIntraPlane!{Bypass}(mb, frame, plane)
             }
         }
         else
@@ -161,35 +173,50 @@ impl Slice
         // 16x16 macroblock always carries; the chroma planes have their own pattern.
         if (mb.class == MbClassInter and mb.cbpLuma != 0) or mb.class == MbClassIntra16x16
         {
-            for plane in planes
+            #static if Bypass
             {
-                var planeQp = qpCr
-                if plane == 0
+                .addBypassLumaResidual(mb, frame)
+            }
+            else
+            {
+                for plane in planes
                 {
-                    planeQp = mb.qp
-                }
-                else if plane == 1
-                {
-                    planeQp = qpCb
-                }
+                    var planeQp = qpCr
+                    if plane == 0
+                    {
+                        planeQp = mb.qp
+                    }
+                    else if plane == 1
+                    {
+                        planeQp = qpCb
+                    }
 
-                .addPlaneResidual(mb, frame, plane, planeQp)
+                    .addPlaneResidual(mb, frame, plane, planeQp)
+                }
             }
         }
 
-        if is444
+        if not dec.sps.hasSubsampledChroma()
         {
             return
         }
 
         // Chroma prediction and residual of a subsampled picture, which has a syntax of its own.
+        let is422 = dec.sps.is422()
         if isIntra
         {
             let hasLeft = .intraMbAvailable(mb.mbX - 1, mb.mbY)
             let hasTop  = .intraMbAvailable(mb.mbX, mb.mbY - 1)
             for plane in 2_u32
             {
-                intraPredictChroma(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma, hasLeft, hasTop)
+                if is422
+                {
+                    intraPredictChroma422(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 16), frame.strideChroma, hasLeft, hasTop)
+                }
+                else
+                {
+                    intraPredictChroma(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma, hasLeft, hasTop)
+                }
             }
         }
 
@@ -197,7 +224,22 @@ impl Slice
         {
             for plane in 2_u32
             {
-                .addChromaResidual(mb, frame, plane, plane == 0 ? qpCb : qpCr)
+                #static if Bypass
+                {
+                    .addBypassChromaResidual(mb, frame, plane)
+                }
+                else
+                {
+                    let qp = plane == 0 ? qpCb : qpCr
+                    if is422
+                    {
+                        .addChromaResidual422(mb, frame, plane, qp)
+                    }
+                    else
+                    {
+                        .addChromaResidual(mb, frame, plane, qp)
+                    }
+                }
             }
         }
     }
@@ -220,7 +262,7 @@ impl Slice
 
     // Runs the intra prediction of one colour plane, interleaved with the residual for the
     // 4x4 and 8x8 classes whose later blocks predict from earlier reconstructed ones.
-    mtd predictIntraPlane(mb: *Mb, frame: *Frame, plane: u32)
+    func(const Bypass: bool) predictIntraPlane(me, mb: *Mb, frame: *Frame, plane: u32)
     {
         let stride        = frame.planeStride(plane)
         let hasLeftMb     = .intraMbAvailable(mb.mbX - 1, mb.mbY)
@@ -279,7 +321,15 @@ impl Slice
                     storage.nz[anchor + 4] |
                     storage.nz[anchor + 5]) != 0
                 {
-                    addIdct8x8(dst, stride, storage.t8 + cast(u64, quad) * 64)
+                    let block = storage.t8 + cast(u64, quad) * 64
+                    #static if Bypass
+                    {
+                        addBypassResidual!{8, 8, false}(dst, stride, block, mode)
+                    }
+                    else
+                    {
+                        addIdct8x8(dst, stride, block)
+                    }
                 }
             }
 
@@ -326,11 +376,73 @@ impl Slice
 
             if storage.nz[cast(u64, raster)] != 0
             {
-                addPlane4x4Residual(storage, raster, dst, stride)
+                #static if Bypass
+                {
+                    addBypassResidual!{4, 4, false}(dst, stride, storage.ac + cast(u64, raster) * 16, mode)
+                }
+                else
+                {
+                    addPlane4x4Residual(storage, raster, dst, stride)
+                }
             }
 
             mb.decodedMask |= 1_u32 << cast(u32, raster)
         }
+    }
+
+    private mtd addBypassLumaResidual(mb: *Mb, frame: *Frame)
+    {
+        let luma     = frame.pixLuma(mb.mbX * 16, mb.mbY * 16)
+        let residual = unwrap mb.residual
+        if mb.class == MbClassIntra16x16
+        {
+            var dc: [16] s16
+            for scan in 16_u64
+            {
+                dc[cast(u64, Zigzag4[scan])] = residual.lumaDc[scan]
+            }
+
+            addBypassResidual!{16, 4, true}(luma, frame.strideLuma, residual.lumaCoeffs.buffer, mb.i16Mode, dc.buffer)
+            return
+        }
+
+        if mb.transform8x8
+        {
+            for quad in 4_u64 where mb.cbpLuma & (1_u32 << cast(u32, quad))
+            {
+                let offset = (quad >> 1) * 8 * frame.strideLuma + (quad & 1) * 8
+                addBypassResidual!{8, 8, false}(luma + offset, frame.strideLuma, residual.lumaCoeffs.buffer + quad * 64, IntraDc)
+            }
+
+            return
+        }
+
+        for block in 16_u64 where mb.nzLuma[block]
+        {
+            let offset = (block >> 2) * 4 * frame.strideLuma + (block & 3) * 4
+            addBypassResidual!{4, 4, false}(luma + offset, frame.strideLuma, residual.lumaCoeffs.buffer + block * 16, IntraDc)
+        }
+    }
+
+    private mtd addBypassChromaResidual(mb: *Mb, frame: *Frame, plane: u32)
+    {
+        var mode = IntraDc
+        if mb.class != MbClassInter
+        {
+            if mb.chromaMode == IntraChromaVertical
+            {
+                mode = IntraVertical
+            }
+            else if mb.chromaMode == IntraChromaHorizontal
+            {
+                mode = IntraHorizontal
+            }
+        }
+
+        let residual = unwrap mb.residual
+        let index    = cast(u64, plane)
+        addBypassResidual!{8, 4, true}(frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma,
+                                       residual.chromaAc.buffer + index * 64, mode, residual.chromaDc.buffer + index * 4)
     }
 
     // Adds the residual of one colour plane of a macroblock whose prediction is already in place.
@@ -356,7 +468,8 @@ impl Slice
             // no AC level is flat: its transform is the rounded DC on every sample, and a zero
             // DC leaves the prediction as it is, as FFmpeg's intra 16x16 residual loop skips.
             // An 8x8 quarter whose four blocks are all flat takes one pass.
-            let dcScale = cast(s32, pps.dequant4[cast(u64, plane), cast(u64, qp), 0])
+            let matrix  = cast(u64, plane + cast(u32, .header.colourPlaneId))
+            let dcScale = cast(s32, pps.dequant4[matrix, cast(u64, qp), 0])
             for quarter in 4_s32
             {
                 let first = (quarter >> 1) * 8 + (quarter & 1) * 2
@@ -500,6 +613,66 @@ impl Slice
         }
     }
 
+    // Adds one 4:2:2 colour plane's DC and AC residuals, section 8.5.10.
+    mtd addChromaResidual422(mb: *Mb, frame: *Frame, plane: u32, qpc: s32)
+    {
+        const DcScan = [0, 2, 1, 4, 6, 3, 5, 7]
+        let residual = cast(*MbResidual422, unwrap mb.extraResidual)
+        let dcLevels = residual.dc.buffer + cast(u64, plane) * 8
+        let acLevels = residual.ac.buffer + cast(u64, plane) * 128
+        let counts   = plane == 0 ? mb.nzCb.buffer : mb.nzCr.buffer
+        var dc: [8] s32
+        for index in 8_u64
+        {
+            dc[DcScan[index]] = cast(s32, dcLevels[index])
+        }
+
+        // Two-point horizontal and four-point vertical inverse Hadamard in raster order.
+        for row in 4_u64
+        {
+            let a = dc[row * 2]
+            let b = dc[row * 2 + 1]
+            dc[row * 2]     = a + b
+            dc[row * 2 + 1] = a - b
+        }
+
+        for column in 2_u64
+        {
+            let a = dc[column] + dc[column + 4]
+            let b = dc[column] - dc[column + 4]
+            let c = dc[column + 2] - dc[column + 6]
+            let d = dc[column + 2] + dc[column + 6]
+            dc[column]     = a + d
+            dc[column + 2] = b + c
+            dc[column + 4] = b - c
+            dc[column + 6] = a - d
+        }
+
+        let list  = (mb.class == MbClassInter ? 4_u64 : 1_u64) + cast(u64, plane)
+        let scale = cast(s64, .pps!.dequant4[list, cast(u64, qpc + 3), 0])
+        for block in 8_s32
+        {
+            let index = cast(u64, block)
+            let value = cast(s32, Math.clamp((cast(s64, dc[index]) * scale + 32) >> 6, -32768_s64, 32767_s64))
+            if value == 0 and counts[index] == 0
+            {
+                continue
+            }
+
+            let destination = frame.pixChroma(plane, mb.mbX * 8 + (block & 1) * 4, mb.mbY * 16 + (block >> 1) * 4)
+            if counts[index] == 0
+            {
+                addDc4x4(destination, frame.strideChroma, value)
+            }
+            else
+            {
+                let coeffs = acLevels + index * 16
+                coeffs[0] = cast(s16, value)
+                addIdct4x4(destination, frame.strideChroma, coeffs)
+            }
+        }
+    }
+
     // Runs every motion-compensation job of an inter macroblock.
     mtd compensate(mb: *Mb, frame: *Frame) fail
     {
@@ -612,52 +785,67 @@ impl Slice
                 }
             }
 
-            if planeCount > 1
+            if planeCount > 1 or frame.monochrome
             {
                 continue
             }
 
-            // Chroma, both planes at half resolution.
-            for plane in 2_u32
+            if frame.chromaShiftY == 1
             {
-                let chromaX   = mb.mbX * 8 + job.x / 2
-                let chromaY   = mb.mbY * 8 + job.y / 2
-                let chromaDst = frame.pixChroma(plane, chromaX, chromaY)
-                if ref0 and ref1
-                {
-                    var tempA: [8 * 16] u8
-                    var tempB: [8 * 16] u8
-                    .mcChromaList(mb, job, 0, ref0, plane, tempA.buffer, 16)
-                    .mcChromaList(mb, job, 1, ref1, plane, tempB.buffer, 16)
-                    .combineBi(mb, job, tempA.buffer, tempB.buffer, chromaDst, frame.strideChroma, job.width / 2, job.height / 2, luma: false, plane: plane)
-                }
-                else
-                {
-                    let list      = ref0 ? 0_u32 : 1_u32
-                    let reference = ref0 ? ref0 : unwrap ref1
-                    if not .useWeights
-                    {
-                        // Both planes share the vector, the phase and the window, and a plain
-                        // prediction writes straight into the picture: one pass predicts them.
-                        let mvX = cast(s32, job.mv[list, 0])
-                        let mvY = cast(s32, job.mv[list, 1])
-                        mcChromaPair(chromaDst, frame.pixChroma(1, chromaX, chromaY), frame.strideChroma, reference, chromaX + (mvX >> 3), chromaY + (mvY >> 3), mvX & 7, mvY & 7, job.width / 2, job.height / 2)
-                        break
-                    }
-                    else
-                    {
-                        var tempA: [8 * 16] u8
-                        .mcChromaList(mb, job, list, reference, plane, tempA.buffer, 16)
-                        let entry  = &.refs[list, cast(u64, job.refIdx[list])]
-                        let weight = plane == 0 ? entry.cbWeight : entry.crWeight
-                        let offset = plane == 0 ? entry.cbOffset : entry.crOffset
-                        weightUni(chromaDst, frame.strideChroma, tempA.buffer, 16, job.width / 2, job.height / 2, cast(s32, .chromaLog2Denom), weight, offset)
-                    }
-                }
+                .compensateChroma!{1}(mb, job, frame, ref0, ref1)
+            }
+            else
+            {
+                .compensateChroma!{0}(mb, job, frame, ref0, ref1)
             }
         }
 
         .prefetchMotion(mb, 1)
+    }
+
+    // Compensates the two colour planes of one subsampled prediction region.
+    func(const ShiftY: s32) compensateChroma(me, mb: *Mb, job: *McJob, frame: *Frame, ref0, ref1: *Frame?)
+    {
+        // Subsampled chroma. An eighth of a sample in 4:2:0 is a quarter in 4:2:2 on Y.
+        let chromaWidth  = job.width / 2
+        let chromaHeight = job.height >> ShiftY
+        let chromaX      = mb.mbX * 8 + job.x / 2
+        let chromaY      = (mb.mbY * 16 + job.y) >> ShiftY
+        for plane in 2_u32
+        {
+            let chromaDst = frame.pixChroma(plane, chromaX, chromaY)
+            if ref0 and ref1
+            {
+                var tempA: [(16 >> ShiftY) * 16] u8
+                var tempB: [(16 >> ShiftY) * 16] u8
+                .mcChromaList!{ShiftY}(mb, job, 0, ref0, plane, tempA.buffer, 16)
+                .mcChromaList!{ShiftY}(mb, job, 1, ref1, plane, tempB.buffer, 16)
+                .combineBi(mb, job, tempA.buffer, tempB.buffer, chromaDst, frame.strideChroma, chromaWidth, chromaHeight, luma: false, plane: plane)
+            }
+            else
+            {
+                let list      = ref0 ? 0_u32 : 1_u32
+                let reference = ref0 ? ref0 : unwrap ref1
+                if not .useWeights
+                {
+                    // Both planes share the vector, the phase and the window, and a plain
+                    // prediction writes straight into the picture: one pass predicts them.
+                    let mvX = cast(s32, job.mv[list, 0])
+                    let mvY = cast(s32, job.mv[list, 1])
+                    mcChromaPair(chromaDst, frame.pixChroma(1, chromaX, chromaY), frame.strideChroma, reference, chromaX + (mvX >> 3), chromaY + (mvY >> (2 + ShiftY)), mvX & 7, (mvY << (1 - ShiftY)) & 7, chromaWidth, chromaHeight)
+                    break
+                }
+                else
+                {
+                    var tempA: [(16 >> ShiftY) * 16] u8
+                    .mcChromaList!{ShiftY}(mb, job, list, reference, plane, tempA.buffer, 16)
+                    let entry  = &.refs[list, cast(u64, job.refIdx[list])]
+                    let weight = plane == 0 ? entry.cbWeight : entry.crWeight
+                    let offset = plane == 0 ? entry.cbOffset : entry.crOffset
+                    weightUni(chromaDst, frame.strideChroma, tempA.buffer, 16, chromaWidth, chromaHeight, cast(s32, .chromaLog2Denom), weight, offset)
+                }
+            }
+        }
     }
 
     // Asks the cache for the reference rows the next macroblocks will likely read, as FFmpeg's
@@ -695,6 +883,11 @@ impl Slice
             Swag.prefetch(luma + line * cast(u64, stride))
         }
 
+        if reference.monochrome
+        {
+            return
+        }
+
         // A 4:4:4 colour plane has the luma geometry and is read exactly as luma is.
         if reference.chromaShift == 0
         {
@@ -708,7 +901,7 @@ impl Slice
         }
 
         let chromaStride = cast(s64, reference.strideChroma)
-        let chromaRow    = y / 2 + FramePadding + (mb.mbX & 3) * 2
+        let chromaRow    = (y >> reference.chromaShiftY) + FramePadding + (mb.mbX & 3) * 2
         let chromaOffset = cast(u64, (chromaRow * chromaStride + x / 2 + 64 + FramePadding))
         for line in 2_u64
         {
@@ -719,19 +912,13 @@ impl Slice
 
     // Waits until a reference picture holds every row one job reads from it.
     //
-    // The luma interpolator reads three rows past the block and the chroma one reads one row
-    // past its half-resolution block; a window reaching past the picture is clamped onto the
-    // last row, and the padding that carries it only exists once the picture is complete.
+    // Luma's six-tap interpolator reaches at least as far as the chroma interpolator. A
+    // window reaching past the picture needs the padding published with the last row.
     mtd awaitJobReference(mb: *Mb, job: *McJob, list: u32, reference: *Frame) fail
     {
         let mvY      = cast(s32, job.mv[list, 1])
         let lumaLast = mb.mbY * 16 + job.y + (mvY >> 2) + job.height + 3
-
-        // A 4:4:4 colour plane is read through the luma interpolator over the same block, so it
-        // never reaches further than luma does.
-        let chromaLast = reference.chromaShift == 0 ? lumaLast : 2 * (mb.mbY * 8 + job.y / 2 + (mvY >> 3) + job.height / 2) + 1
-        let last       = Math.max(lumaLast, chromaLast)
-        let rows       = last >= reference.mbHeight * 16 ? reference.progressComplete() : (Math.max(last, 0) >> 4) + 1
+        let rows     = lumaLast >= reference.mbHeight * 16 ? reference.progressComplete() : (Math.max(lumaLast, 0) >> 4) + 1
 
         let entry = &.refs[list, cast(u64, job.refIdx[list])]
         if rows <= entry.readyRows
@@ -759,13 +946,13 @@ impl Slice
     }
 
     // Interpolates one chroma plane of one job for one list.
-    mtd mcChromaList(mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] u8, dstStride: u64)
+    func(const ShiftY: s32) mcChromaList(me, mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] u8, dstStride: u64)
     {
         let mvX = cast(s32, job.mv[list, 0])
         let mvY = cast(s32, job.mv[list, 1])
         let x   = mb.mbX * 8 + job.x / 2 + (mvX >> 3)
-        let y   = mb.mbY * 8 + job.y / 2 + (mvY >> 3)
-        mcChroma(dst, dstStride, reference, plane, x, y, mvX & 7, mvY & 7, job.width / 2, job.height / 2)
+        let y   = ((mb.mbY * 16 + job.y) >> ShiftY) + (mvY >> (2 + ShiftY))
+        mcChroma(dst, dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
     }
 
     // Combines the two list predictions of one bidirectional job.
@@ -831,6 +1018,46 @@ private func reconstructBand(decoder: *Decoder, first, end: u32) fail
         if mb.class == MbClassInter
         {
             try decoder.pictureSlices[mb.sliceIndex].reconstructMb(mb)
+        }
+    }
+}
+
+// Adds spatial residuals in sample order, section 8.5.15. A vertical or horizontal intra
+// mode first restores its differences across the full prediction block. Coefficients stay
+// in the entropy decoder's transposed blocks, with separate first samples for DC syntax.
+private func(const Size: u64, const Block: u64, const SeparateDc: bool) addBypassResidual(destination: [*] u8, stride: u64, residual: const [*] s16, mode: u32, dc: const [*] s16? = null)
+{
+    const BlocksPerRow = Size / Block
+    var columns: [Size] s32
+    for y in Size
+    {
+        let row        = destination + y * stride
+        var horizontal = 0_s32
+        for x in Size
+        {
+            let block = y / Block * BlocksPerRow + x / Block
+            let index = x % Block * Block + y % Block
+            var delta = cast(s32, residual[block * Block * Block + index])
+            #static if SeparateDc
+            {
+                if index == 0
+                {
+                    delta = cast(s32, dc![block])
+                }
+            }
+
+            if mode == IntraVertical
+            {
+                columns[x] += delta
+                delta      = columns[x]
+            }
+            else if mode == IntraHorizontal
+            {
+                horizontal += delta
+                delta      = horizontal
+            }
+
+            row[x] = clampPixel(cast(s32, row[x]) + delta)
         }
     }
 }

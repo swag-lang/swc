@@ -2,6 +2,32 @@
 
 using Core
 
+// Stroke sample rows can overflow inline storage and then reuse it for the next band.
+#test
+{
+    var scratch: ScanScratch
+    let transform = Math.Transform2.Identity
+    let rows      = scratch.startIntervalRows(1)
+    for x in [9.0_f32, 1, 7, 3, 5]
+    {
+        let quad: [4] Math.Vector2 = [{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}]
+        Swag.require(addStrokeIntervals(rows, quad, &transform, {}, true, 0, 0, 12))
+    }
+
+    let first = scratch.resolveIntervals(rows, 0, 12)
+    Swag.require(first.first == 1 and first.end == 10)
+    for x in first.first until first.end
+    {
+        Swag.require(first.values[x] == (x & 1 ? VerticalSamples : 0))
+    }
+
+    let reused = scratch.startIntervalRows(1)
+    let quad: [4] Math.Vector2 = [{4, 0}, {5, 0}, {5, 1}, {4, 1}]
+    Swag.require(addStrokeIntervals(reused, quad, &transform, {}, true, 0, 0, 12))
+    let second = scratch.resolveIntervals(reused, 0, 12)
+    Swag.require(second.first == 4 and second.end == 5 and second.values[4] == VerticalSamples)
+}
+
 // Pending fills own their contours, and their stencil coverage cuts subsequent commands.
 #test
 {
@@ -370,5 +396,42 @@ using Core
     for byte, index in images[0].pixels
     {
         Swag.require(byte == images[1].pixels[index])
+    }
+}
+
+// Equal crossings cancel, touching spans join, and stencil rows clear the full width.
+#test
+{
+    const Width = 8
+    var scratch: ScanScratch
+    let solid = scratch.startRows(1)
+    for &line in solid
+    {
+        line.crossings.add(Crossing{0, 1})
+        line.crossings.add(Crossing{Width, -1})
+    }
+
+    let full = scratch.resolveRow(solid, 0, Width, true, true)
+    Swag.require(full.first == 0 and full.end == Width and full.values[0] == VerticalSamples and full.values[Width - 1] == VerticalSamples)
+
+    let rows = scratch.startRows(1)
+    rows[0].crossings.add([Crossing{6, -1}, Crossing{4, 1}, Crossing{1, 1}, Crossing{4, -1}])
+    rows[1].crossings.add([Crossing{2, -1}, Crossing{5.5, -1}, Crossing{1.5, 1}, Crossing{4.5, 1}])
+    rows[2].crossings.add([Crossing{4, 1}, Crossing{4, -1}])
+    rows[3].crossings.add([Crossing{2, 1}, Crossing{3, -1}])
+    const Expected: [Width] f32 = [0, 1.5, 2, 1, 1.5, 1.5, 0, 0]
+
+    let stencil = scratch.resolveRow(rows, 0, Width, true, true)
+    Swag.require(stencil.first == 0 and stencil.end == Width)
+    for value, x in Expected
+    {
+        Swag.require(stencil.values[x] == value)
+    }
+
+    let clipped = scratch.resolveRow(rows, 0, Width, true, false, sortedRows: true)
+    Swag.require(clipped.first == 1 and clipped.end == 6)
+    for x in clipped.first until clipped.end
+    {
+        Swag.require(clipped.values[x] == Expected[x])
     }
 }

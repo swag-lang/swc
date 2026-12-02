@@ -3,6 +3,8 @@
 
 using Core.Errors
 
+private alias WideMatchFinder = LzWindowMatchFinder!{22_u32, u32}
+
 // Compresses `buffer` into an owned Snappy raw block with a decoded-size preamble.
 //
 // The block has no stream framing or checksum. Inputs above `Swag.U32.Max` bytes fail with
@@ -14,13 +16,100 @@ using Core.Errors
 // ```
 func compress(buffer: const [..] u8)->Array!{u8} fail
 {
+    if buffer.count <= 64 * 1024
+    {
+        return try encode!{LzBlockMatchFinder!{16}}(buffer)
+    }
+
+    return try encode!{LzMatchFinder}(buffer)
+}
+
+// Compresses `buffer` into a Snappy raw block using a wider match window.
+//
+// Searches up to 4 MiB back for repeated data and can spend more CPU time than
+// [[Core.Compress.Snappy.compress]]. Inputs up to 64 KiB use the default search.
+// The same input limit applies. The result uses the raw block format and decodes with
+// [[Core.Compress.Snappy.decompress]].
+func compressCompact(buffer: const [..] u8)->Array!{u8} fail
+{
+    if buffer.count <= 64 * 1024
+    {
+        return try compress(buffer)
+    }
+
+    return try encode!{WideMatchFinder}(buffer)
+}
+
+private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+{
     if buffer.count > Swag.U32.Max
     {
         fail UnsupportedFormatError{"Snappy input exceeds the block size limit"}
     }
 
     var result: Array!{u8}
-    var size = buffer.count
+    writeSize(&result, buffer.count)
+    encodeTags!{Finder}(&result, buffer)
+    return result
+}
+
+// Compresses `buffer` into one Snappy raw block using the runtime worker pool.
+//
+// Large inputs can encode separate 1 MiB regions concurrently. The size preamble covers the
+// entire block. Small inputs, serial runtimes and custom allocators use
+// [[Core.Compress.Snappy.compress]], including its input size limit.
+func compressParallel(buffer: const [..] u8)->Array!{u8} fail
+{
+    const ChunkBytes = 1024_u64 * 1024
+    const BatchSize  = 16_u64
+    let allocator = Swag.getContext().allocator
+    let allocatorType: typeinfo = Swag.Allocator
+    if buffer.count < 4 * ChunkBytes or buffer.count > Swag.U32.Max or
+       not allocator or Swag.kindOf(allocator) != allocatorType or Swag.workerCount() <= 1
+    {
+        return try compress(buffer)
+    }
+
+    var result: #returntype
+    writeSize(&result, buffer.count)
+    let chunkCount = (buffer.count - 1) / ChunkBytes + 1
+    var first = 0_u64
+    while first < chunkCount
+    {
+        var packed: [BatchSize] Array!{u8}
+        let count = Math.min(BatchSize, chunkCount - first)
+        parallel for |&packed, buffer, first, allocator| index in count
+        {
+            let start = (first + index) * ChunkBytes
+            let size  = Math.min(ChunkBytes, buffer.count - start)
+            Memory.withAllocator(allocator)
+            {
+                encodeTags!{LzMatchFinder}(&packed[index], buffer[start until start + size])
+            }
+        }
+
+        var total = result.count
+        for index in count
+        {
+            total += packed[index].count
+        }
+
+        result.grow(total)
+        for index in count
+        {
+            result.add(packed[index].toSlice())
+            packed[index].free()
+        }
+
+        first += count
+    }
+
+    return result
+}
+
+private func writeSize(result: *Array!{u8}, sizeInBytes: u64)
+{
+    var size = sizeInBytes
     while size >= 128
     {
         result.add(cast(u8, (size & 127) | 128))
@@ -28,11 +117,14 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     }
 
     result.add(cast(u8, size))
+}
 
+private func(Finder) encodeTags(result: *Array!{u8}, buffer: const [..] u8)
+{
     var literalStart = 0_u64
     if buffer.count >= 5
     {
-        var finder: LzMatchFinder
+        var finder: Finder
         finder.init(buffer.count)
         let lastStart = buffer.count - 4
         while literalStart <= lastStart
@@ -43,14 +135,20 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
                 break
             }
 
-            writeLiterals(&result, buffer[literalStart until match.at])
-            writeCopies(&result, match.distance, match.length)
+            writeLiterals(result, buffer[literalStart until match.at])
+            if Finder == WideMatchFinder and match.distance > Swag.U16.Max
+            {
+                writeFarCopies(result, match.distance, match.length)
+            }
+            else
+            {
+                writeCopies(result, match.distance, match.length)
+            }
             literalStart = match.at + match.length
         }
     }
 
-    writeLiterals(&result, buffer[literalStart to])
-    return result
+    writeLiterals(result, buffer[literalStart to])
 }
 
 // Decodes one Snappy raw block into an owned array.
@@ -90,7 +188,7 @@ func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
     return header.size
 }
 
-private func readHeader(buffer: const [..] u8, maxOutputSize: u64)->{ size: u64, end: u64 } fail
+internal func readHeader(buffer: const [..] u8, maxOutputSize: u64)->{ size: u64, end: u64 } fail
 {
     var size = 0_u64
     for offset in Math.min(buffer.count, 5_u64)
@@ -122,7 +220,29 @@ private func readHeader(buffer: const [..] u8, maxOutputSize: u64)->{ size: u64,
     fail InvalidFormatError{"Snappy block is missing a complete size preamble"}
 }
 
-private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
+// Masks, supplemental distance bits, lengths and input widths for the three copy forms.
+private const CopyTags = #run
+{
+    var result: [256] u64
+    for tag in result.count
+    {
+        let kind = tag & 3
+        if not kind
+        {
+            continue
+        }
+
+        let mask   = kind == 1 ? 0xFF_u64 : kind == 2 ? 0xFFFF_u64 : 0xFFFF_FFFF_u64
+        let top    = kind == 1 ? ((tag & 0xE0) << 3) : 0
+        let length = kind == 1 ? ((tag >> 2) & 7) + 4 : (tag >> 2) + 1
+        let width  = 1_u64 << (kind - 1)
+        result[tag] = (mask << 32) | (top << 16) | (length << 8) | width
+    }
+
+    return result
+}
+
+internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
 {
     var offset  = start
     var written = 0_u64
@@ -174,32 +294,30 @@ private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
             continue
         }
 
-        var length, distance: u64
-        if kind == 1
+        let entry = CopyTags[tag]
+        let width = entry & 255
+        if width > buffer.count - offset
         {
-            if offset == buffer.count
-            {
-                fail InvalidFormatError{"Snappy block ends inside a copy offset"}
-            }
+            fail InvalidFormatError{"Snappy block ends inside a copy offset"}
+        }
 
-            length   = cast(u64, (tag >> 2) & 7) + 4
-            distance = (cast(u64, tag & 0xE0) << 3) | cast(u64, buffer[offset])
-            offset   += 1
+        let encoded = buffer.buffer + offset
+        let length  = (entry >> 8) & 255
+        var word: u64
+        if buffer.count - offset >= 4
+        {
+            word = Math.littleEndianToNative(cast(const [*] u32, encoded)[0])
+        }
+        else if width == 1
+        {
+            word = encoded[0]
         }
         else
         {
-            let width = kind == 2 ? 2_u64 : 4_u64
-            if width > buffer.count - offset
-            {
-                fail InvalidFormatError{"Snappy block ends inside a copy offset"}
-            }
-
-            length = cast(u64, tag >> 2) + 1
-            let encoded = buffer.buffer + offset
-            distance = kind == 2 ? cast(u64, Math.littleEndianToNative(cast(const [*] u16, encoded)[0])) :
-                       cast(u64, Math.littleEndianToNative(cast(const [*] u32, encoded)[0]))
-            offset += width
+            word = Math.littleEndianToNative(cast(const [*] u16, encoded)[0])
         }
+        let distance = (word & (entry >> 32)) | ((entry >> 16) & 0xFFFF)
+        offset += width
 
         let remaining = output.count - written
         if not distance or distance > written or length > remaining
@@ -215,7 +333,7 @@ private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
         }
         else
         {
-            copyLzMatch(destination, distance, length)
+            copyLzMatch(destination, distance, length, written)
         }
 
         written += length
@@ -227,6 +345,7 @@ private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
     }
 }
 
+#[Swag.Inline]
 private func writeLiterals(result: *Array!{u8}, literals: const [..] u8)
 {
     if not literals.count
@@ -252,6 +371,7 @@ private func writeLiterals(result: *Array!{u8}, literals: const [..] u8)
     result.add(literals)
 }
 
+#[Swag.Inline]
 private func writeCopies(result: *Array!{u8}, distance, length: u64)
 {
     // Each group of up to 64 bytes uses at most three bytes on the wire.
@@ -281,5 +401,24 @@ private func writeCopies(result: *Array!{u8}, distance, length: u64)
         remaining -= amount
     }
 
+    result.count += cast(u64, output - start)
+}
+
+private func writeFarCopies(result: *Array!{u8}, distance, length: u64)
+{
+    // The full-width offset form takes five bytes for each group of up to 64 decoded bytes.
+    result.grow(result.count + ((length + 63) / 64) * 5)
+    var output = result.storage() + result.count
+    let start  = output
+    let offset = Math.nativeToLittleEndian(cast(u32, distance))
+    var remaining = length
+    while remaining
+    {
+        let amount = Math.min(remaining, 64_u64)
+        output[0] = cast(u8, ((amount - 1) << 2) | 3)
+        cast([*] u32, output + 1)[0] = offset
+        output    += 5
+        remaining -= amount
+    }
     result.count += cast(u64, output - start)
 }

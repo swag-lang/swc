@@ -2,8 +2,9 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Separate colour planes: CAVLC IDR pictures with one complete slice per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
 
@@ -75,8 +76,7 @@ struct BlockMotion
 // container knows each sample's composition time and reorders decoded frames itself, so the
 // decoder only keeps the reference frames prediction needs.
 //
-// Only progressive 8-bit 4:2:0 streams are read. Baseline, Constrained Baseline, Main, and
-// High profile features are supported: CAVLC and CABAC entropy coding, I, P, and B slices,
+// Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 streams are supported. The decoder handles CAVLC and CABAC entropy coding, I, P, and B slices,
 // multiple slices per picture, multiple and long-term reference frames, explicit and implicit
 // weighted prediction, spatial and temporal direct modes, 8x8 transforms, and scaling lists.
 struct Decoder
@@ -104,8 +104,8 @@ struct Decoder
     intraModes:  Array!{u8}     // Intra 4x4 prediction mode, DC for non-intra blocks.
     nonZeroLuma: Array!{u8}     // Nonzero AC coefficient count, for entropy contexts.
 
-    // Chroma nonzero counts, one per chroma 4x4 block: four per macroblock in 4:2:0, and the
-    // sixteen of the luma grid in 4:4:4, where a colour plane carries as many blocks as luma.
+    // Chroma nonzero counts, one per chroma 4x4 block: four per macroblock in 4:2:0, eight
+    // in 4:2:2, and the sixteen of the luma grid in 4:4:4.
     nonZeroCb: Array!{u8}
     nonZeroCr: Array!{u8}
     codedLuma: Array!{u8}     // Any coefficient coded in the block, for deblocking.
@@ -132,6 +132,7 @@ struct Decoder
     // slice contexts remain here until inter reconstruction fans out through the runtime scheduler.
     parsedMbs:          Array!{Mb}
     parsedResiduals:    Array!{MbResidual}
+    parsedResiduals422: Array!{MbResidual422}     // The colour planes of a 4:2:2 picture, if any.
     parsedResiduals444: Array!{MbResidual444}     // The colour planes of a 4:4:4 picture, if any.
     parsedExtraJobs:    Array!{MbExtraJobs}
     pictureSlices:      Array!{Slice}
@@ -328,6 +329,11 @@ impl Decoder
             return null
         }
 
+        if .preparedData
+        {
+            return try .decodePreparedAccessUnit()
+        }
+
         return try .finishAccessUnit()
     }
 
@@ -381,6 +387,12 @@ impl Decoder
             return false
         }
 
+        if .sps!.separateColourPlanes
+        {
+            try .prepareSeparatePlanes()
+            return true
+        }
+
         try .applyMarking(.current)
         .holdPictureReferences()
         .preparedData = true
@@ -392,6 +404,11 @@ impl Decoder
     {
         if .preparedData
         {
+            if .sps!.separateColourPlanes
+            {
+                return try .decodeSeparatePlanes()
+            }
+
             if .inlineRecon
             {
                 let slice = &.pictureSlices[0]
@@ -490,6 +507,12 @@ impl Decoder
             return false
         }
 
+        if .sps!.separateColourPlanes
+        {
+            try .prepareSeparatePlanes()
+            return true
+        }
+
         try .validatePicture()
         try .applyMarking(.current)
         .holdPictureReferences()
@@ -520,6 +543,68 @@ impl Decoder
 
         try .reconstructPicture()
         deblockPicture(me)
+        return .completeAccessUnit()
+    }
+
+    // This subset expects one full slice for each plane of a single IDR picture.
+    private mtd prepareSeparatePlanes() fail
+    {
+        if .pictureSlices.count != 3
+        {
+            fail InvalidFormatError{"H.264 separate colour picture needs one slice per plane"}
+        }
+
+        let first = .pictureSlices[0].header
+        var seen  = 0_u32
+        for &slice in .pictureSlices
+        {
+            let plane = 1_u32 << slice.header.colourPlaneId
+            if (seen & plane) != 0 or
+               slice.header.firstMb != 0 or
+               slice.header.noPriorOutput != first.noPriorOutput or
+               not samePicture(first, slice.header, true, true)
+            {
+                fail InvalidFormatError{"H.264 separate colour slices do not form one complete picture"}
+            }
+
+            seen |= plane
+        }
+
+        .preparedData = true
+    }
+
+    // Each plane uses the ordinary luma prediction, residual and filtering state in turn.
+    // The picture has no inter slices and has not entered the reference pool used by readers.
+    private mtd decodeSeparatePlanes()->*Frame fail
+    {
+        let frame = unwrap .current
+        for &slice in .pictureSlices
+        {
+            frame.selectLumaPlane(slice.header.colourPlaneId)
+            defer frame.selectLumaPlane(0)
+
+            .clearPictureMacroblocks()
+            try slice.decodeData()
+            try .validatePicture()
+            for &mb in .parsedMbs
+            {
+                try slice.reconstructMb(mb)
+            }
+
+            for row in .sps!.mbHeight
+            {
+                deblockRow(me, row)
+            }
+        }
+
+        try .applyMarking(frame)
+        frame.publishParse(1)
+        .preparedData = false
+        return .completeAccessUnit()
+    }
+
+    private mtd completeAccessUnit()->*Frame
+    {
         let result = unwrap .current
         result.extendEdges()
 
@@ -736,6 +821,11 @@ impl Decoder
             try .decodeSliceNal(refIdc, nalType == 5, not prepareOnly)
 
         case 7, 8:
+            if .current and .sps!.separateColourPlanes
+            {
+                fail InvalidFormatError{"H.264 parameter set interrupts a separate colour picture"}
+            }
+
             try .readParameterSet(nal)
 
         case 2, 3, 4:
@@ -766,12 +856,23 @@ impl Decoder
             .pipelineSingleSlice = false
         }
 
+        let separatePlanes = .sps!.separateColourPlanes
         if not .current
         {
+            if separatePlanes
+            {
+                .inlineRecon = false
+            }
+
             .isRefPicture = refIdc != 0
             .isIdrPicture = isIdr
             let poc = .computePoc(&slice.header)
             try .startPicture(slice.header.frameNum, poc)
+        }
+
+        if separatePlanes and .pictureSlices.count >= 3
+        {
+            fail UnsupportedFormatError{"video decoder supports one H.264 slice per separate colour plane"}
         }
 
         .sliceCount   += 1
@@ -783,7 +884,7 @@ impl Decoder
 
         .pictureSlices.add(#move slice)
         let index = .pictureSlices.count - 1
-        if decodeData
+        if decodeData and not separatePlanes
         {
             try .pictureSlices[index].decodeData()
         }
@@ -827,6 +928,17 @@ impl Decoder
 
         var parsed: Sps
         try parsed.parse(.rbsp.toSlice(), readVuiTiming)
+        let first = .firstSps()
+        if first and first.separateColourPlanes != parsed.separateColourPlanes
+        {
+            fail UnsupportedFormatError{"H.264 stream changes whether its colour planes are coded separately"}
+        }
+
+        if first and first.isMonochrome() != parsed.isMonochrome()
+        {
+            fail UnsupportedFormatError{"H.264 stream changes between monochrome and colour"}
+        }
+
         if .spsSet.count <= id
         {
             .spsSet.resize(id + 1)
@@ -888,7 +1000,7 @@ impl Decoder
 
         let sps   = unwrap .sps
         let frame = found
-        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift())
+        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
         frame.setColorSignal(sps)
         frame.frameNum = frameNum
         frame.poc      = poc
@@ -896,7 +1008,7 @@ impl Decoder
 
         let mbCount     = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight)
         let blocks      = mbCount * 16
-        let chromaCells = sps.is444() ? blocks : mbCount * 4
+        let chromaCells = sps.isMonochrome() ? 0_u64 : blocks >> (sps.chromaShift() + sps.chromaShiftY())
         if .mbInfo.count != mbCount or .nonZeroCb.count != chromaCells
         {
             .mbInfo.resize(mbCount)
@@ -927,9 +1039,24 @@ impl Decoder
             {
                 .parsedResiduals444.reserve(mbCount)
             }
+            else if sps.is422()
+            {
+                .parsedResiduals422.reserve(mbCount)
+            }
         }
 
+        .clearPictureMacroblocks()
+        .sliceCount       = 0
+        .refIdentityCount = 0
+        .pictureSlices.clear()
+        .pipelineBandCount = .pipelineSingleSlice ? Math.min(Swag.workerCount(), ReconstructionBands, cast(u32, sps.mbHeight)) : 0
+        .pipelineScheduled = 0
+    }
+
+    private mtd clearPictureMacroblocks()
+    {
         .parsedResiduals.clear()
+        .parsedResiduals422.clear()
         .parsedResiduals444.clear()
         .parsedExtraJobs.clear()
 
@@ -939,12 +1066,7 @@ impl Decoder
             info.sliceId = 0
         }
 
-        .decodedMbs       = 0
-        .sliceCount       = 0
-        .refIdentityCount = 0
-        .pictureSlices.clear()
-        .pipelineBandCount = .pipelineSingleSlice ? Math.min(Swag.workerCount(), ReconstructionBands, cast(u32, sps.mbHeight)) : 0
-        .pipelineScheduled = 0
+        .decodedMbs = 0
     }
 
     // Returns the compact identity of the referenced picture whose order count is `poc`.

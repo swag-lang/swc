@@ -17,7 +17,7 @@ enum ImageSpaceKind
     Cmyk
     Lab
     Indexed
-    Subtractive     // Separation and DeviceN, approximated by their darkest tint.
+    Subtractive     // Separation and DeviceN tint spaces.
 }
 
 struct ImageSpace
@@ -30,6 +30,7 @@ struct ImageSpace
     hival:             u32
     indexedDeviceBase: bool
     range:             [4] f32        = [-100, 100, -100, 100]
+    tintFunction:      u32            = InvalidNode
 
     // The space could not be reduced to a color — a pattern, or an unresolvable name. A mark
     // painted with it is dropped rather than painted in a color the stream never asked for:
@@ -72,9 +73,9 @@ private func expandGray8(destination: [*] u8, source: const [*] u8, count: u64)
     }
 }
 
-// RGB samples are big endian. Quantization rounds each 16-bit word to the
+// PDF sixteen-bit samples are big endian. Quantization rounds each 16-bit word to the
 // nearest multiple of 257, then keeps its eight-bit quotient.
-private func quantizeRgb16(destination: [*] u8, source: const [*] u8, count: u64)
+private func quantizeSamples16(destination: [*] u8, source: const [*] u8, count: u64)
 {
     #[Swag.Inline]
     func quantize8(src: const [*] u8)->Math.Simd.S16x8
@@ -109,6 +110,60 @@ private func quantizeRgb16(destination: [*] u8, source: const [*] u8, count: u64
         src   += 2
         dst   += 1
         left  -= 1
+    }
+}
+
+private func(const Bits: u64) buildGrayExpansionTable()->[256] u32
+{
+    const Samples = 8 / Bits
+    const Maximum = (1_u64 << Bits) - 1
+    var result: #returntype
+    for value in 256
+    {
+        for channel in Samples
+        {
+            let sample = (value >> (8 - Bits * (channel + 1))) & Maximum
+            result[value] |= cast(u32, sample * 255 / Maximum) << (channel * 8)
+        }
+    }
+
+    return result
+}
+
+private const GrayExpansion2 = #run buildGrayExpansionTable!{2}()
+private const GrayExpansion4 = #run buildGrayExpansionTable!{4}()
+
+// Expand each packed byte to gray samples, leaving row padding out of the result.
+private func(const Bits: u64) expandPackedGray(destination: [*] u8, packed: const [*] u8, width, height, rowBytes: u64, inverted: bool)
+{
+    const Samples = 8 / Bits
+    let mask = inverted ? 255_u8 : 0_u8
+    let full = width / Samples
+    let tail = width % Samples
+    for y in height
+    {
+        let source = packed + y * rowBytes
+        let target = destination + y * width
+        for x in full
+        {
+            #static if Bits == 2
+            {
+                cast([*] u32, target)[x] = Math.nativeToLittleEndian(GrayExpansion2[source[x] ^ mask])
+            }
+            else
+            {
+                cast([*] u16, target)[x] = Math.nativeToLittleEndian(cast(u16, GrayExpansion4[source[x] ^ mask]))
+            }
+        }
+
+        if tail
+        {
+            let colors = Bits == 2 ? GrayExpansion2[source[full] ^ mask] : GrayExpansion4[source[full] ^ mask]
+            for i in tail
+            {
+                target[full * Samples + i] = cast(u8, (colors >> (i * 8)) & 255)
+            }
+        }
     }
 }
 
@@ -214,17 +269,6 @@ private func(const Inverted: bool) expandMask1(destination: [*] u8, source: cons
     }
 }
 
-private func(const Inverted: bool) expandGray1(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64)
-{
-    var row: Array!{u8}
-    row.resize(width)
-    for y in height
-    {
-        expandMask1!{Inverted}(row.storage(), source + y * rowBytes, width, 1, rowBytes)
-        expandGray8(destination + y * width * 3, row.storage(), width)
-    }
-}
-
 private func colorKey8(destination: [*] u8, source: const [*] u8, count: u64, lower, upper: s64)
 {
     if lower > 255 or upper < 0 or lower > upper
@@ -261,6 +305,266 @@ private func colorKey8(destination: [*] u8, source: const [*] u8, count: u64, lo
     }
 }
 
+private func colorKey1(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, lower, upper: s64)
+{
+    let zero = lower <= 0 and upper >= 0
+    let one  = lower <= 1 and upper >= 1
+    if zero == one
+    {
+        Memory.set(destination, zero ? 0_u8 : 255_u8, width * height)
+    }
+    else if zero
+    {
+        expandMask1!{false}(destination, source, width, height, rowBytes)
+    }
+    else
+    {
+        expandMask1!{true}(destination, source, width, height, rowBytes)
+    }
+}
+
+private func(const Bits: u64) colorKeyPackedGray(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, lower, upper: s64)
+{
+    const Samples = 8 / Bits
+    const Maximum = cast(s64, (1_u64 << Bits) - 1)
+    if lower > Maximum or upper < 0 or lower > upper
+    {
+        Memory.set(destination, 255, width * height)
+        return
+    }
+
+    if lower <= 0 and upper >= Maximum
+    {
+        Memory.set(destination, 0, width * height)
+        return
+    }
+
+    var table: [256] u32
+    for value in table.count
+    {
+        for lane in Samples
+        {
+            let sample = cast(s64, (value >> (8 - Bits * (lane + 1))) & cast(u64, Maximum))
+            if sample < lower or sample > upper
+            {
+                table[value] |= 255_u32 << (lane * 8)
+            }
+        }
+    }
+
+    let full = width / Samples
+    let tail = width % Samples
+    for y in height
+    {
+        let src = source + y * rowBytes
+        let dst = destination + y * width
+        for x in full
+        {
+            let opacity = table[src[x]]
+            #static if Bits == 2
+            {
+                cast([*] u32, dst)[x] = Math.nativeToLittleEndian(opacity)
+            }
+            else
+            {
+                cast([*] u16, dst)[x] = Math.nativeToLittleEndian(cast(u16, opacity))
+            }
+        }
+
+        if tail
+        {
+            let opacity = table[src[full]]
+            for i in tail
+            {
+                dst[full * Samples + i] = cast(u8, (opacity >> (i * 8)) & 255)
+            }
+        }
+    }
+}
+
+private func colorKey16(destination: [*] u8, source: const [*] u8, count: u64, lower, upper: s64)
+{
+    using Math.Simd
+    if lower > 65535 or upper < 0 or lower > upper
+    {
+        Memory.set(destination, 255, count)
+        return
+    }
+
+    if lower <= 0 and upper >= 65535
+    {
+        Memory.set(destination, 0, count)
+        return
+    }
+
+    let low        = cast(u16, Math.max(lower, 0))
+    let high       = cast(u16, Math.min(upper, 65535))
+    let lowVector  = splat(low)
+    let highVector = splat(high)
+    var src        = cast(const [*] u16, source)
+    var dst        = destination
+    var left       = count
+    while left >= 8
+    {
+        let samples = Math.bigEndianToNative(load(src))
+        let outside = subSaturating(lowVector, samples) | subSaturating(samples, highVector)
+        let opaque  = cast #bit(S16x8, (outside != splat(0_u16)) >> 8)
+        storeLow8(dst, packUnsigned(opaque, opaque))
+        src  += 8
+        dst  += 8
+        left -= 8
+    }
+
+    while left
+    {
+        let sample = Math.bigEndianToNative(src[])
+        dst[] = sample >= low and sample <= high ? 0 : 255
+        src   += 1
+        dst   += 1
+        left  -= 1
+    }
+}
+
+private struct RgbColorKey8
+{
+    minimum: u32
+    maximum: u32
+}
+
+private impl RgbColorKey8
+{
+    mtd const opacity(r, g, b: u8)->u8
+    {
+        let lower   = cast(const [*] u8, &.minimum)
+        let upper   = cast(const [*] u8, &.maximum)
+        let matches = lower[3] == 0 and
+                      r >= lower[0] and
+                      r <= upper[0] and
+                      g >= lower[1] and
+                      g <= upper[1] and
+                      b >= lower[2] and
+                      b <= upper[2]
+        return matches ? 0 : 255
+    }
+}
+
+private func packedRgbColorKey8(bounds: const [..] s64)->RgbColorKey8
+{
+    var result: #returntype
+    for channel in 3
+    {
+        let low  = bounds[channel * 2]
+        let high = bounds[channel * 2 + 1]
+        if low > 255 or high < 0 or low > high
+        {
+            // Every packed source lane has a zero fourth byte. Set its lower bound above zero
+            // when no possible pixel can match the key.
+            result.minimum |= 0xFF00_0000_u32
+            break
+        }
+
+        result.minimum |= cast(u32, Math.max(low, 0)) << (channel * 8)
+        result.maximum |= cast(u32, Math.min(high, 255)) << (channel * 8)
+    }
+
+    return result
+}
+
+private func opaqueRgbKey8(samples, low, high: Math.Simd.U8x16)->Math.Simd.U32x4
+{
+    using Math.Simd
+    let outside = subSaturating(low, samples) | subSaturating(samples, high)
+    return cast #bit(U32x4, outside) != splat(0_u32)
+}
+
+private func colorKeyRgb8(destination: [*] u8, source: const [*] u8, count: u64, key: const *RgbColorKey8)
+{
+    using Math.Simd
+    const Colors = cast(U8x16, [0_u8, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    let low  = cast #bit(U8x16, splat(key.minimum))
+    let high = cast #bit(U8x16, splat(key.maximum))
+    var src  = source
+    var dst  = destination
+    var left = count
+    while left >= 6
+    {
+        let pixels = shuffle(load(src), RgbToRgba)
+        let opaque = cast #bit(U8x16, opaqueRgbKey8(pixels, low, high))
+        storeLow4(dst, shuffle(opaque, Colors))
+        src  += 12
+        dst  += 4
+        left -= 4
+    }
+
+    while left
+    {
+        dst[] = key.opacity(src[0], src[1], src[2])
+        src   += 3
+        dst   += 1
+        left  -= 1
+    }
+}
+
+private func colorKeyRgb16(destination: [*] u8, source: const [*] u8, count: u64, bounds: const [..] s64)
+{
+    using Math.Simd
+
+    const Samples = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 0x80, 0x80, 7, 6, 9, 8, 11, 10, 0x80, 0x80])
+    const Opacity = cast(U8x16, [0_u8, 8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    var lowerBounds, upperBounds: [8] u16
+    for channel in 3
+    {
+        let low  = bounds[channel * 2]
+        let high = bounds[channel * 2 + 1]
+        if low > 65535 or high < 0 or low > high
+        {
+            Memory.set(destination, 255, count)
+            return
+        }
+
+        lowerBounds[channel], lowerBounds[channel + 4] = cast(u16, Math.max(low, 0))
+        upperBounds[channel], upperBounds[channel + 4] = cast(u16, Math.min(high, 65535))
+    }
+
+    let low  = cast(U16x8, lowerBounds)
+    let high = cast(U16x8, upperBounds)
+    var src  = source
+    var dst  = destination
+    var left = count
+    // Each load contains twelve bytes for two pixels and four bytes from the next pixel.
+    while left >= 3
+    {
+        let pixels  = cast #bit(U16x8, shuffle(load(src), Samples))
+        let outside = subSaturating(low, pixels) | subSaturating(pixels, high)
+        let opaque  = cast #bit(U64x2, outside) != splat(0_u64)
+        let bytes   = shuffle(cast #bit(U8x16, opaque), Opacity)
+        cast([*] u16, dst)[0] = cast #bit(U16x8, bytes)[0]
+        src  += 12
+        dst  += 2
+        left -= 2
+    }
+
+    while left
+    {
+        let words = cast(const [*] u16, src)
+        var matches = true
+        for channel in 3
+        {
+            let value = Math.bigEndianToNative(words[channel])
+            if value < lowerBounds[channel] or value > upperBounds[channel]
+            {
+                matches = false
+                break
+            }
+        }
+
+        dst[] = matches ? 0 : 255
+        src  += 6
+        dst  += 1
+        left -= 1
+    }
+}
+
 private func(const SwapRedBlue: bool) composeRgba8(destination: [*] u8, colors, alpha: const [*] u8, count: u64)
 {
     const Channels = SwapRedBlue ? BgrToRgba : RgbToRgba
@@ -294,6 +598,36 @@ private func(const SwapRedBlue: bool) composeRgba8(destination: [*] u8, colors, 
     }
 }
 
+private func composeGrayRgba8(destination: [*] u8, gray, alpha: const [*] u8, count: u64)
+{
+    using Math.Simd
+    const Gray = cast(U8x16, [0_u8, 0, 0, 0x80, 1, 1, 1, 0x80, 2, 2, 2, 0x80, 3, 3, 3, 0x80])
+    var dst    = destination
+    var colors = gray
+    var mask   = alpha
+    var left   = count
+    while left >= 4
+    {
+        let values   = cast #bit(U8x16, splat(cast(const [*] u32, colors)[0]))
+        let coverage = cast #bit(U8x16, splat(cast(const [*] u32, mask)[0]))
+        store(dst, shuffle(values, Gray) | shuffle(coverage, RgbaAlpha))
+        colors += 4
+        mask   += 4
+        dst    += 16
+        left   -= 4
+    }
+
+    while left
+    {
+        let rgb = cast(u32, colors[]) * 0x0001_0101_u32
+        cast([*] u32, dst)[0] = rgb | (cast(u32, mask[]) << 24)
+        colors += 1
+        mask   += 1
+        dst    += 4
+        left   -= 1
+    }
+}
+
 private func composeStencil8(destination: [*] u8, alpha: const [*] u8, count: u64, color: u32)
 {
     var dst  = destination
@@ -318,16 +652,140 @@ private func composeStencil8(destination: [*] u8, alpha: const [*] u8, count: u6
     }
 }
 
-// One decoded raster, in top-left-first row order, before it becomes a Pixel image.
-private struct SamplePlane
+// One decoded raster before it becomes a Pixel image.
+internal struct SamplePlane
 {
-    rgb:    Array!{u8}     // Three bytes per pixel.
-    alpha:  Array!{u8}     // Empty when the image is fully opaque, one byte per pixel otherwise.
-    width:  s32
-    height: s32
+    colors:        Array!{u8}     // Gray or packed RGB bytes, top row first.
+    alpha:         Array!{u8}     // Empty when fully opaque, one byte per pixel otherwise.
+    grayscale:     bool
+    alphaBottomUp: bool
+    width:         s32
+    height:        s32
+}
+
+private impl SamplePlane
+{
+    mtd const alphaRow(y: u64)->const [*] u8
+    {
+        let row = .alphaBottomUp ? cast(u64, .height) - y - 1 : y
+        return .alpha.storage() + row * cast(u64, .width)
+    }
 }
 
 func componentByte(value: f32)->u8 => cast(u8, Math.clamp(Math.round(value * 255.0), 0, 255))
+
+// Normalize each possible sample once for an image with a custom Decode range.
+private func(const Entries: u64) buildSampleDecodeTable(low, high: f32)->[Entries] u8
+{
+    var result: #returntype
+    let range   = high - low
+    let maximum = cast(f32, Entries - 1)
+    for i in Entries
+    {
+        result[i] = componentByte(low + cast(f32, i) * range / maximum)
+    }
+
+    return result
+}
+
+// Map the samples of each possible input byte, then copy full or partial groups.
+private func(const Bits: u64) expandMappedGray(destination: [*] u8, packed: const [*] u8, width, height, rowBytes: u64, low, high: f32)
+{
+    const Samples = 8 / Bits
+    const Levels  = 1_u64 << Bits
+    let levels    = buildSampleDecodeTable!{Levels}(low, high)
+    var groups: [256] u64
+    for value in 256
+    {
+        for lane in Samples
+        {
+            let sample = (value >> (8 - Bits * (lane + 1))) & (Levels - 1)
+            groups[value] |= cast(u64, levels[sample]) << (8 * lane)
+        }
+    }
+
+    let full = width / Samples
+    let tail = width % Samples
+    for y in height
+    {
+        let source = packed + y * rowBytes
+        let target = destination + y * width
+        for x in full
+        {
+            let samples = groups[source[x]]
+            #static switch Bits
+            {
+            case 1: cast([*] u64, target)[x] = Math.nativeToLittleEndian(samples)
+            case 2: cast([*] u32, target)[x] = Math.nativeToLittleEndian(cast(u32, samples))
+            case 4: cast([*] u16, target)[x] = Math.nativeToLittleEndian(cast(u16, samples))
+            }
+        }
+
+        if tail
+        {
+            let samples = groups[source[full]]
+            for lane in tail
+            {
+                target[full * Samples + lane] = cast(u8, (samples >> (8 * lane)) & 255)
+            }
+        }
+    }
+}
+
+private func(const Channels: u64) remapDeviceSamples8(target: [..] u8, source: const [..] u8, low, high: const [..] f32)
+{
+    #static if Channels == 1
+    {
+        let level = buildSampleDecodeTable!{256}(low[0], high[0])
+        for i in source.count
+        {
+            target[i] = level[source[i]]
+        }
+    }
+    else
+    {
+        let red    = buildSampleDecodeTable!{256}(low[0], high[0])
+        let green  = buildSampleDecodeTable!{256}(low[1], high[1])
+        let blue   = buildSampleDecodeTable!{256}(low[2], high[2])
+        var input  = source.buffer
+        var output = target.buffer
+        for source.count / 3
+        {
+            output[0] = red[input[0]]
+            output[1] = green[input[1]]
+            output[2] = blue[input[2]]
+            input     += 3
+            output    += 3
+        }
+    }
+}
+
+private func remapGray16(target: [*] u8, source: const [*] u8, count: u64, low, high: f32)
+{
+    let level = buildSampleDecodeTable!{65536}(low, high)
+    let words = cast(const [*] u16, source)
+    for i in count
+    {
+        target[i] = level[Math.bigEndianToNative(words[i])]
+    }
+}
+
+private func remapRgb16(target: [*] u8, source: const [*] u8, count: u64, low, high: const [..] f32)
+{
+    let red    = buildSampleDecodeTable!{65536}(low[0], high[0])
+    let green  = buildSampleDecodeTable!{65536}(low[1], high[1])
+    let blue   = buildSampleDecodeTable!{65536}(low[2], high[2])
+    var input  = cast(const [*] u16, source)
+    var output = target
+    for count
+    {
+        output[0] = red[Math.bigEndianToNative(input[0])]
+        output[1] = green[Math.bigEndianToNative(input[1])]
+        output[2] = blue[Math.bigEndianToNative(input[2])]
+        input     += 3
+        output    += 3
+    }
+}
 
 func grayColor(value: f64)->Color
 {
@@ -586,6 +1044,22 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     case "Separation":
         result.kind       = .Subtractive
         result.components = 1
+        if values.count >= 4
+        {
+            let alternate = parser.name(values[2])
+            if alternate == "DeviceRGB" or alternate == "DeviceGray"
+            {
+                let spaces = parser.dict(resourcesId, "ColorSpace")
+                let gray   = alternate == "DeviceGray"
+                if parser.dictRaw(spaces, gray ? "DefaultGray" : "DefaultRGB") == InvalidNode
+                {
+                    result.tintFunction   = parser.resolve(values[3])
+                    result.baseKind       = gray ? .Gray : .Rgb
+                    result.baseComponents = gray ? 1 : 3
+                }
+            }
+        }
+
         return result
 
     case "DeviceN":
@@ -605,6 +1079,68 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     fail UnsupportedFormatError{"PDF image color space is not supported"}
 }
 
+private const LabGammaBins = 4096
+
+private func labGammaByte(value: f32)->u8
+{
+    let gamma = value <= 0.0031308 ? 12.92 * value : 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
+    return componentByte(gamma)
+}
+
+// A bin is narrow enough for the eight-bit sRGB transfer to change by at most one.
+// Locate that boundary in f32 order, using the same rounding as the sample converter.
+private func buildLabGammaTable()->{values: [LabGammaBins] u8, thresholds: [LabGammaBins] f32}
+{
+    var result: #returntype
+    for bin in LabGammaBins
+    {
+        let start = cast(f32, bin) / LabGammaBins
+        let end   = cast(f32, bin + 1) / LabGammaBins
+        let value = labGammaByte(start)
+        let next  = labGammaByte(end)
+        result.values[bin]     = value
+        result.thresholds[bin] = 2.0
+        if next == value
+        {
+            continue
+        }
+
+        Swag.require(next == value + 1)
+        var low  = cast #bit(u32, start)
+        var high = cast #bit(u32, end)
+        while high - low > 1
+        {
+            let middle = low + (high - low) / 2
+            if labGammaByte(cast #bit(f32, middle)) == value
+            {
+                low = middle
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        result.thresholds[bin] = cast #bit(f32, high)
+    }
+
+    return result
+}
+
+private const LabGamma = #run buildLabGammaTable()
+
+private func linearSrgbByte(value: f32)->u8
+{
+    let clamped = Math.clamp(value, 0.0, 1.0)
+    let bin     = cast(u64, clamped * LabGammaBins)
+    if bin == LabGammaBins
+    {
+        return 255
+    }
+
+    return LabGamma.values[bin] + cast(u8, clamped >= LabGamma.thresholds[bin])
+}
+
 // Converts a CIE L*a*b* triple to sRGB, through the D50 white point PDF uses by default.
 private func labToRgb(lightness, a, b: f32, target: [..] u8)
 {
@@ -622,15 +1158,37 @@ private func labToRgb(lightness, a, b: f32, target: [..] u8)
     let y = 1.0 * expand(fy)
     let z = 0.8249 * expand(fz)
 
-    func gamma(value: f32)->f32
+    target[0] = linearSrgbByte(3.1339 * x - 1.6170 * y - 0.4906 * z)
+    target[1] = linearSrgbByte(-0.9785 * x + 1.9160 * y + 0.0333 * z)
+    target[2] = linearSrgbByte(0.0720 * x - 0.2290 * y + 1.4057 * z)
+}
+
+private func labSampleLevels(low, high: f32)->[256] f32
+{
+    var result: #returntype
+    let range = high - low
+    for sample in result.count
     {
-        let clamped = Math.clamp(value, 0.0, 1.0)
-        return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1.0 / 2.4) - 0.055
+        result[sample] = low + cast(f32, sample) * range / 255.0
     }
 
-    target[0] = componentByte(gamma(3.1339 * x - 1.6170 * y - 0.4906 * z))
-    target[1] = componentByte(gamma(-0.9785 * x + 1.9160 * y + 0.0333 * z))
-    target[2] = componentByte(gamma(0.0720 * x - 0.2290 * y + 1.4057 * z))
+    return result
+}
+
+// A decoded eight-bit triplet selects one value from each Lab sample range.
+private func expandLab8(destination: [*] u8, source: const [*] u8, count: u64, low, high: const [..] f32)
+{
+    let light = labSampleLevels(low[0], high[0])
+    let a     = labSampleLevels(low[1], high[1])
+    let b     = labSampleLevels(low[2], high[2])
+    var src   = source
+    var dst   = destination
+    for count
+    {
+        labToRgb(light[src[0]], a[src[1]], b[src[2]], Swag.makeSlice(dst, 3))
+        src += 3
+        dst += 3
+    }
 }
 
 private func cmykToRgb(c, m, y, k: f32, target: [..] u8)
@@ -683,6 +1241,568 @@ private func writeColor(kind: ImageSpaceKind, count: u32, components: const [8] 
     }
 }
 
+private func readTintNumbers(parser: *PdfParser, id: u32, target: [..] f64)->bool
+{
+    if id == InvalidNode or
+       parser.nodes[id].kind != .Array or
+       parser.nodes[id].values.count != target.count
+    {
+        return false
+    }
+
+    for raw, i in parser.nodes[id].values
+    {
+        let value = parser.number(raw, Swag.F64.NaN)
+        if not Math.isFinite(value)
+        {
+            return false
+        }
+
+        target[i] = value
+    }
+
+    return true
+}
+
+private func exponentialTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    let exponent = parser.number(parser.dict(id, "N"), Swag.F64.NaN)
+    let rangeId  = parser.dict(id, "Range")
+    let firstId  = parser.dict(id, "C0")
+    let lastId   = parser.dict(id, "C1")
+    var domain: [2] f64
+    var first: [3] f64
+    var last:  [3] f64 = [1, 1, 1]
+    var range: [6] f64 = [0, 1, 0, 1, 0, 1]
+    if not Math.isFinite(exponent) or
+       exponent <= 0 or
+       not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       ((channels != 1 or firstId != InvalidNode) and not readTintNumbers(parser, firstId, first[until channels])) or
+       ((channels != 1 or lastId != InvalidNode) and not readTintNumbers(parser, lastId, last[until channels])) or
+       (rangeId != InvalidNode and not readTintNumbers(parser, rangeId, range[until channels * 2])) or
+       domain[0] < 0 or domain[1] > 1 or domain[0] > domain[1]
+    {
+        return false
+    }
+
+    for channel in channels
+    {
+        if first[channel] < 0 or first[channel] > 1 or
+           last[channel] < 0 or last[channel] > 1 or
+           range[channel * 2] > range[channel * 2 + 1]
+        {
+            return false
+        }
+    }
+
+    let maximum = cast(f32, colors.count - 1)
+    for sample in colors.count
+    {
+        let decoded   = low + cast(f32, sample) * (high - low) / maximum
+        let tint      = Math.clamp(cast(f64, decoded), domain[0], domain[1])
+        let fraction  = Math.pow(tint, exponent)
+        for channel in channels
+        {
+            let value = first[channel] + fraction * (last[channel] - first[channel])
+            let color = Math.clamp(value, range[channel * 2], range[channel * 2 + 1])
+            colors[sample][channel] = componentByte(cast(f32, color))
+        }
+    }
+
+    return true
+}
+
+private func tintTableSample(data: const [..] u8, index: u64, bits: u32)->u32
+{
+    let start  = index * bits
+    let prefix = start % 8
+    let count  = (prefix + bits + 7) / 8
+    var value: u64
+    for byte in start / 8 until start / 8 + count
+    {
+        value = (value << 8) | data[byte]
+    }
+
+    return cast(u32, (value >> (count * 8 - prefix - bits)) & ((1_u64 << bits) - 1))
+}
+
+private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    let tableSize = parser.dict(id, "Size")
+    if tableSize == InvalidNode or
+       parser.nodes[tableSize].kind != .Array or parser.nodes[tableSize].values.count != 1 or
+       parser.integer(parser.dict(id, "Order"), 1) != 1 or
+       not Math.isFinite(low) or not Math.isFinite(high)
+    {
+        return false
+    }
+
+    let size = parser.integer(parser.nodes[tableSize].values[0])
+    let bits = parser.integer(parser.dict(id, "BitsPerSample"))
+    if size < 1 or size > 4096 or
+       (bits != 1 and bits != 2 and bits != 4 and bits != 8 and
+        bits != 12 and bits != 16 and bits != 24 and bits != 32)
+    {
+        return false
+    }
+
+    var domain: [2] f64
+    var range:  [6] f64
+    let encodeId = parser.dict(id, "Encode")
+    let decodeId = parser.dict(id, "Decode")
+    let end      = cast(f64, size - 1)
+    var encoded: [2] f64 = [0, end]
+    if not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "Range"), range[until channels * 2]) or
+       (encodeId != InvalidNode and not readTintNumbers(parser, encodeId, encoded)) or
+       domain[0] >= domain[1] or not Math.isFinite(domain[1] - domain[0]) or
+       not Math.isFinite(encoded[1] - encoded[0])
+    {
+        return false
+    }
+
+    var decoded = range
+    if decodeId != InvalidNode and not readTintNumbers(parser, decodeId, decoded[until channels * 2])
+    {
+        return false
+    }
+
+    for component in channels
+    {
+        let first = component * 2
+        if range[first] > range[first + 1] or not Math.isFinite(decoded[first + 1] - decoded[first])
+        {
+            return false
+        }
+    }
+
+    let selection = parser.dict(id, "Filter")
+    let filter    = parser.name(selection)
+    let required  = (cast(u64, size) * channels * cast(u64, bits) + 7) / 8
+    var input     = parser.nodes[id].stream
+    var owned: Array!{u8}
+    if selection != InvalidNode
+    {
+        if (filter != "FlateDecode" and filter != "Fl") or parser.dict(id, "DecodeParms") != InvalidNode
+        {
+            return false
+        }
+
+        // This is a one-dimensional table. Its declaration bounds the inflated stream.
+        var zlib: Compress.ZLib
+        owned = #move catch zlib.decompress(input, hintSize: required, maxOutputSize: required) { return false }
+        input = owned.toSlice()
+    }
+
+    if input.count != required
+    {
+        return false
+    }
+
+    let denominator = cast(f64, colors.count - 1)
+    let maximum     = cast(f64, (1_u64 << cast(u32, bits)) - 1)
+    let sampleWidth = cast(u32, bits)
+    for sample in colors.count
+    {
+        let t       = cast(f64, low) + (cast(f64, high) - cast(f64, low)) * (cast(f64, sample) / denominator)
+        let tint    = Math.clamp(t, domain[0], domain[1])
+        let weight  = (tint - domain[0]) / (domain[1] - domain[0])
+        let indexed = Math.clamp(encoded[0] + weight * (encoded[1] - encoded[0]), 0.0, end)
+        let left    = cast(u64, indexed)
+        let right   = Math.min(left + 1, cast(u64, size - 1))
+        let portion = indexed - cast(f64, left)
+        for channel in channels
+        {
+            let lower  = cast(f64, tintTableSample(input, left * channels + channel, sampleWidth))
+            let upper  = cast(f64, tintTableSample(input, right * channels + channel, sampleWidth))
+            let normalized = (lower + portion * (upper - lower)) / maximum
+            let i          = channel * 2
+            let value      = decoded[i] + normalized * (decoded[i + 1] - decoded[i])
+            colors[sample][channel] = componentByte(cast(f32, Math.clamp(value, range[i], range[i + 1])))
+        }
+    }
+
+    return true
+}
+
+private enum TintInstructionKind
+{
+    Literal
+    Duplicate
+    Exchange
+    Drop
+    Add
+    Subtract
+    Multiply
+}
+
+private struct TintInstruction
+{
+    kind: TintInstructionKind
+    literal: f32
+}
+
+private const MaxTintCalculatorBytes = 1024_u64
+private const MaxTintCalculatorStack = 16_u64
+
+// Validate a straight-line arithmetic calculator and its complete stack layout.
+private func tintCalculatorProgram(bytes: const [..] u8, instructions: [..] TintInstruction, count: *u64, outputs: u32)->bool
+{
+    var scanner = PdfParser{bytes: bytes}
+    scanner.skip()
+    if scanner.pos == bytes.count or bytes[scanner.pos] != '{'
+    {
+        return false
+    }
+
+    scanner.pos += 1
+    var height = 1_u64
+    while true
+    {
+        scanner.skip()
+        if scanner.pos == bytes.count
+        {
+            return false
+        }
+
+        if bytes[scanner.pos] == '}'
+        {
+            scanner.pos += 1
+            break
+        }
+
+        if count[] == instructions.count
+        {
+            return false
+        }
+
+        let start = scanner.pos
+        while scanner.pos < bytes.count and not isDelimiter(bytes[scanner.pos])
+        {
+            scanner.pos += 1
+        }
+
+        if scanner.pos == start
+        {
+            return false
+        }
+
+        let word = Swag.makeString(bytes.buffer + start, scanner.pos - start)
+        var instruction: TintInstruction
+        switch word
+        {
+        case "dup": instruction.kind = .Duplicate
+        case "exch": instruction.kind = .Exchange
+        case "pop": instruction.kind = .Drop
+        case "add": instruction.kind = .Add
+        case "sub": instruction.kind = .Subtract
+        case "mul": instruction.kind = .Multiply
+        default:
+            let first = bytes[start]
+            if not (isDigit(first) or first == '.' or first == '+' or first == '-')
+            {
+                return false
+            }
+
+            instruction.kind = .Literal
+            instruction.literal = cast(f32, catch StrConv.toF64(word) { return false })
+            if not Math.isFinite(instruction.literal)
+            {
+                return false
+            }
+        }
+
+        switch instruction.kind
+        {
+        case .Literal, .Duplicate:
+            if height == MaxTintCalculatorStack or (instruction.kind == .Duplicate and not height)
+            {
+                return false
+            }
+
+            height += 1
+        case .Drop:
+            if not height
+            {
+                return false
+            }
+
+            height -= 1
+        case .Exchange, .Add, .Subtract, .Multiply:
+            if height < 2
+            {
+                return false
+            }
+
+            if instruction.kind != .Exchange
+            {
+                height -= 1
+            }
+        }
+
+        instructions[count[]] = instruction
+        count[] += 1
+    }
+
+    scanner.skip()
+    return scanner.pos == bytes.count and height == outputs
+}
+
+private func calculatorTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    var domain: [2] f64
+    var range: [6] f64
+    if not Math.isFinite(high - low) or
+       not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "Range"), range[until channels * 2]) or
+       domain[0] > domain[1] or domain[0] < 0 or domain[1] > 1
+    {
+        return false
+    }
+
+    for channel in channels
+    {
+        if range[channel * 2] > range[channel * 2 + 1]
+        {
+            return false
+        }
+    }
+
+    let filterId = parser.dict(id, "Filter")
+    var input    = parser.nodes[id].stream
+    if input.count > MaxTintCalculatorBytes + 128
+    {
+        return false
+    }
+
+    var owned: Array!{u8}
+    if filterId != InvalidNode
+    {
+        let filter = parser.name(filterId)
+        if (filter != "FlateDecode" and filter != "Fl") or parser.dict(id, "DecodeParms") != InvalidNode
+        {
+            return false
+        }
+
+        var zlib: Compress.ZLib
+        owned = #move catch zlib.decompress(input, maxOutputSize: MaxTintCalculatorBytes) { return false }
+        input = owned.toSlice()
+    }
+
+    var instructions: [64] TintInstruction
+    var count: u64
+    if input.count > MaxTintCalculatorBytes or not tintCalculatorProgram(input, instructions, &count, channels)
+    {
+        return false
+    }
+
+    let maximum = cast(f32, colors.count - 1)
+    for sample in colors.count
+    {
+        let tint = low + cast(f32, sample) * (high - low) / maximum
+        var stack: [MaxTintCalculatorStack] f32
+        var height = 1_u64
+        stack[0] = Math.clamp(tint, cast(f32, domain[0]), cast(f32, domain[1]))
+        for instruction in instructions[until count]
+        {
+            switch instruction.kind
+            {
+            case .Literal:
+                stack[height] = instruction.literal
+                height += 1
+            case .Duplicate:
+                stack[height] = stack[height - 1]
+                height += 1
+            case .Exchange:
+                let top = stack[height - 1]
+                stack[height - 1] = stack[height - 2]
+                stack[height - 2] = top
+            case .Drop:
+                height -= 1
+            case .Add, .Subtract, .Multiply:
+                height -= 1
+                let a = stack[height - 1]
+                let b = stack[height]
+                var value: f32
+                switch instruction.kind
+                {
+                case .Add: value = a + b
+                case .Subtract: value = a - b
+                case .Multiply: value = a * b
+                default: unreachable
+                }
+
+                if not Math.isFinite(value)
+                {
+                    return false
+                }
+
+                stack[height - 1] = value
+            }
+        }
+
+        for channel in channels
+        {
+            let bound = channel * 2
+            let color = Math.clamp(cast(f64, stack[channel]), range[bound], range[bound + 1])
+            colors[sample][channel] = componentByte(cast(f32, color))
+        }
+    }
+
+    return true
+}
+
+// Prepare the alternate DeviceRGB color of each packed tint before expanding the image.
+private func expandTintPlane(parser: *PdfParser, id, channels: u32, plane: *SamplePlane, data: const [..] u8, depth: u32, rowBytes: u64, low, high: f32)->bool
+{
+    let function = parser.integer(parser.dict(id, "FunctionType"), -1)
+    var table: [256][3] u8
+    let colors = table[until 1_u32 << depth]
+    switch function
+    {
+    case 0:
+        if not sampledTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    case 2:
+        if not exponentialTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    case 4:
+        if not calculatorTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    default:
+        return false
+    }
+
+    let width  = cast(u64, plane.width)
+    let height = cast(u64, plane.height)
+    plane.colors.resize(width * height * channels)
+    if channels == 1
+    {
+        plane.grayscale = true
+        let target = plane.colors.storage()
+        if depth == 8
+        {
+            for pixel in width * height
+            {
+                target[pixel] = colors[data[pixel]][0]
+            }
+
+            return true
+        }
+
+        for y in height
+        {
+            for x in width
+            {
+                target[y * width + x] = colors[sampleAt(data, y * rowBytes, x, depth)][0]
+            }
+        }
+
+        return true
+    }
+
+    let target = cast([*] [3] u8, plane.colors.storage())
+    if depth == 8
+    {
+        for pixel in width * height
+        {
+            target[pixel] = colors[data[pixel]]
+        }
+
+        return true
+    }
+
+    for y in height
+    {
+        for x in width
+        {
+            target[y * width + x] = colors[sampleAt(data, y * rowBytes, x, depth)]
+        }
+    }
+
+    return true
+}
+
+// Looks up natural RGB samples from a complete eight-bit index table.
+private func expandIndexedRgb8(destination: [*] u8, source: const [*] u8, count: u64, colors: const [*] s32)
+{
+    var src  = source
+    var dst  = destination
+    var left = count
+    #static if not Core.BIG_ENDIAN
+    {
+        while left >= 5
+        {
+            let first = cast(u64, colors[src[0]]) | (cast(u64, colors[src[1]]) << 24)
+            let last  = cast(u64, colors[src[2]]) | (cast(u64, colors[src[3]]) << 24)
+
+            // With a fifth pixel left, both overlapping stores stay within the output.
+            cast([*] u64, dst)[0]     = first
+            cast([*] u64, dst + 6)[0] = last
+            src                      += 4
+            dst                      += 12
+            left                     -= 4
+        }
+    }
+
+    for i in left
+    {
+        let color = cast(u32, colors[src[i]])
+        dst[0] = cast(u8, color & 255)
+        dst[1] = cast(u8, (color >> 8) & 255)
+        dst[2] = cast(u8, color >> 16)
+        dst += 3
+    }
+}
+
+// Expands two high-first nibbles per pair, skipping each row's unused low nibble.
+#static if not Core.BIG_ENDIAN
+{
+    #[Swag.NoInline]
+    private func expandIndexedRgb4(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, packedColors: const [..] u64)
+    {
+        var pairs: [256] u64
+        for index in pairs.count
+        {
+            pairs[index] = packedColors[index >> 4] | (packedColors[index & 15] << 24)
+        }
+
+        let fullPairs = (width - 1) / 2
+        let odd       = width & 1 != 0
+        var nextColor = destination
+        for y in height
+        {
+            let row = source + y * rowBytes
+            for i in fullPairs
+            {
+                // The next pixel leaves room for both extra bytes of the store.
+                cast([*] u64, nextColor)[0] = pairs[row[i]]
+                nextColor                  += 6
+            }
+
+            let tail = pairs[row[fullPairs]]
+            cast([*] u16, nextColor)[0] = cast(u16, tail & 0xFFFF)
+            nextColor[2]               = cast(u8, (tail >> 16) & 255)
+            nextColor                  += 3
+            if not odd
+            {
+                cast([*] u16, nextColor)[0] = cast(u16, (tail >> 24) & 0xFFFF)
+                nextColor[2]               = cast(u8, tail >> 40)
+                nextColor                  += 3
+            }
+        }
+    }
+}
+
 // Resolves the palette and Decode mapping before expanding the packed raster.
 private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, bytes: const [..] u8, depth: u32, rowBytes: u64, low, high, maxValue: f32)
 {
@@ -713,28 +1833,46 @@ private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, b
     let span  = high - low
     let limit = cast(s32, space.hival)
     let width = cast(u64, plane.width)
-    var dst   = plane.rgb.storage()
-    if depth <= 8
+    var dst   = plane.colors.storage()
+    if depth == 8
+    {
+        var colors: [256] s32
+        for raw in colors.count
+        {
+            let value = low + cast(f32, raw) * span / maxValue
+            let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+            colors[raw] = cast(s32, color.r) | (cast(s32, color.g) << 8) | (cast(s32, color.b) << 16)
+        }
+
+        expandIndexedRgb8(dst, bytes.buffer, width * cast(u64, plane.height), &colors[0])
+        return
+    }
+
+    #static if not Core.BIG_ENDIAN
+    {
+        let height = cast(u64, plane.height)
+        if depth == 4 and width * height >= 256
+        {
+            var colors: [16] u64
+            for raw in colors.count
+            {
+                let value = low + cast(f32, raw) * span / maxValue
+                let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+                colors[raw] = cast(u64, color.r) | (cast(u64, color.g) << 8) | (cast(u64, color.b) << 16)
+            }
+
+            expandIndexedRgb4(dst, bytes.buffer, width, height, rowBytes, colors)
+            return
+        }
+    }
+
+    if depth < 8
     {
         var colors: [256] Color
         for raw in 1_u32 << depth
         {
             let value = low + cast(f32, raw) * span / maxValue
             colors[raw] = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
-        }
-
-        if depth == 8
-        {
-            for raw in bytes[0 until width * cast(u64, plane.height)]
-            {
-                let color = colors[raw]
-                dst[0] = color.r
-                dst[1] = color.g
-                dst[2] = color.b
-                dst    += 3
-            }
-
-            return
         }
 
         for y in cast(u64, plane.height)
@@ -767,14 +1905,72 @@ private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, b
     }
 }
 
+private func(Invert: bool) reverseDeviceRows8(buffer: [*] u8, stride, height: u64)
+{
+    using Math.Simd
+    const Inversion = Invert ? 255_u8 : 0_u8
+    let mask = splat(Inversion)
+    for y in height / 2
+    {
+        let upper = buffer + y * stride
+        let lower = buffer + (height - y - 1) * stride
+        var x: u64
+        while stride - x >= 16
+        {
+            let first  = load(upper + x) ^ mask
+            let second = load(lower + x) ^ mask
+            store(upper + x, second)
+            store(lower + x, first)
+            x += 16
+        }
+
+        for byte in x until stride
+        {
+            let first   = upper[byte] ^ Inversion
+            upper[byte] = lower[byte] ^ Inversion
+            lower[byte] = first
+        }
+    }
+
+    #static if Invert
+    {
+        if height & 1
+        {
+            let center = buffer + (height / 2) * stride
+            invertSamples8(center, center, stride)
+        }
+    }
+}
+
 // Reads the samples of an image XObject into a top-down RGB plane.
 // Opaque device images can expand directly into the renderer's bottom-up pixels.
-private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, rowBytes: u64, plane: const *SamplePlane, space: ImageSpaceKind, bits: u32, invert: bool)
+private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, owned: *Array!{u8}, rowBytes: u64, plane: const *SamplePlane, space: ImageSpaceKind, bits: u32, invert: bool)
 {
     let pixelFormat = space == .Gray ? PixelFormat.Gray8 : PixelFormat.RGB8
-    image[] = #move Image.create(plane.width, plane.height, pixelFormat)
     let height = cast(u64, plane.height)
     let width  = cast(u64, plane.width)
+    let count  = height * rowBytes
+    // Retain small decoded planes with modest spare capacity through the image lifetime.
+    const MaxRetainedBytes = 16_777_216_u64
+    if bits == 8 and space != .Cmyk and count <= MaxRetainedBytes and
+       owned.count >= count and owned.capacity - count <= count / 2
+    {
+        if invert
+        {
+            reverseDeviceRows8!{true}(owned.storage(), rowBytes, height)
+        }
+        else
+        {
+            reverseDeviceRows8!{false}(owned.storage(), rowBytes, height)
+        }
+
+        owned.count = count
+        image[] = #move Image.describe(plane.width, plane.height, pixelFormat)
+        image.pixels = #move owned[]
+        return
+    }
+
+    image[] = #move Image.create(plane.width, plane.height, pixelFormat)
     let stride = cast(u64, image.rowStride)
     for y in height
     {
@@ -797,7 +1993,7 @@ private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, rowBytes: 
         }
         else if bits == 16
         {
-            quantizeRgb16(target, source, stride)
+            quantizeSamples16(target, source, stride)
         }
         else if invert
         {
@@ -810,7 +2006,35 @@ private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, rowBytes: 
     }
 }
 
-private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direct: *Image?, indexedSource: *EncodedImageStream?)->SamplePlane fail
+// Transfers decoded samples when possible and copies borrowed samples only when retained.
+private func takeImageSamples(owned: *Array!{u8}, samples: const [..] u8, count: u64, invert: bool)->Array!{u8}
+{
+    if owned.count
+    {
+        owned.resize(count)
+    }
+    else
+    {
+        owned.add(samples[until count])
+    }
+
+    if invert
+    {
+        invertSamples8(owned.storage(), owned.storage(), count)
+    }
+
+    return #move owned[]
+}
+
+// Writes a remapped plane into the owned storage, or allocates its final buffer.
+private func(const Channels: u64) takeMappedImageSamples8(owned: *Array!{u8}, samples: const [..] u8, count: u64, low, high: const [..] f32)->Array!{u8}
+{
+    owned.resize(count)
+    remapDeviceSamples8!{Channels}(owned.toSlice(), samples[until count], low, high)
+    return #move owned[]
+}
+
+private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direct: *Image?, encodedSource: *EncodedImageStream?)->SamplePlane fail
 {
     var result: #returntype
     let width  = parser.integer(parser.dict(nodeId, "Width"))
@@ -835,7 +2059,8 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     let pixelCount = cast(u64, width) * cast(u64, height)
     let rowBytes   = (cast(u64, space.components) * cast(u64, depth) * cast(u64, width) + 7) / 8
     let byteCount  = rowBytes * cast(u64, height)
-    let bytes      = #move try parser.decodeStream(nodeId, outputHint: byteCount)
+    var owned: Array!{u8}
+    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount, outputRows: cast(u64, height))
     if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image stream is truncated"}
@@ -878,39 +2103,144 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         }
     }
 
-    let invertRgb8 = decodeId != InvalidNode and
-                     depth == 8 and
-                     space.kind == .Rgb and
-                     space.components == 3 and
-                     Slice.equals(lowest[0 until 3], [1.0_f32, 1.0, 1.0]) and
-                     Slice.equals(highest[0 until 3], [0.0_f32, 0.0, 0.0])
+    let gray          = space.kind == .Gray and space.components == 1
+    let invertGray    = lowest[0] == 1 and highest[0] == 0
+    let canonicalGray = gray and (invertGray or (lowest[0] == 0 and highest[0] == 1))
+    let invertRgb8    = decodeId != InvalidNode and
+                        depth == 8 and
+                        space.kind == .Rgb and
+                        space.components == 3 and
+                        Slice.equals(lowest[0 until 3], [1.0_f32, 1.0, 1.0]) and
+                        Slice.equals(highest[0 until 3], [0.0_f32, 0.0, 0.0])
     if direct and
-       ((space.kind == .Gray and space.components == 1 and depth == 1 and ((lowest[0] == 0 and highest[0] == 1) or (lowest[0] == 1 and highest[0] == 0))) or
+       ((canonicalGray and depth == 1) or
         invertRgb8 or
         (decodeId == InvalidNode and
-         ((space.kind == .Gray and depth == 8 and space.components == 1) or
+         ((gray and depth == 8) or
           (space.kind == .Rgb and space.components == 3 and (depth == 8 or depth == 16)) or
           (space.kind == .Cmyk and depth == 8 and space.components == 4))))
     {
-        decodeOpaqueSamples(direct, bytes.toSlice(), rowBytes, &result, space.kind, depth, lowest[0] == 1)
+        decodeOpaqueSamples(direct, bytes, &owned, rowBytes, &result, space.kind, depth, lowest[0] == 1)
         return result
     }
 
-    result.rgb.resize(pixelCount * 3)
+    if depth == 8 and
+       space.kind == .Rgb and
+       space.components == 3 and
+       (decodeId == InvalidNode or invertRgb8 or pixelCount >= 256)
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        if decodeId == InvalidNode or invertRgb8
+        {
+            result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertRgb8)
+        }
+        else
+        {
+            result.colors = #move takeMappedImageSamples8!{3}(&owned, bytes, byteCount, lowest, highest)
+        }
+
+        return result
+    }
+
+    if canonicalGray or (gray and ((depth == 8 and pixelCount >= 256) or (depth == 16 and pixelCount >= 65536)))
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        result.grayscale = true
+        if depth == 8
+        {
+            if canonicalGray
+            {
+                result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertGray)
+            }
+            else
+            {
+                result.colors = #move takeMappedImageSamples8!{1}(&owned, bytes, byteCount, lowest, highest)
+            }
+
+            return result
+        }
+
+        result.colors.resize(pixelCount)
+        let source = bytes.buffer
+        let target = result.colors.storage()
+        switch depth
+        {
+        case 1:
+            if invertGray
+            {
+                expandMask1!{true}(target, source, cast(u64, width), cast(u64, height), rowBytes)
+            }
+            else
+            {
+                expandMask1!{false}(target, source, cast(u64, width), cast(u64, height), rowBytes)
+            }
+
+        case 2:
+            expandPackedGray!{2}(target, source, cast(u64, width), cast(u64, height), rowBytes, invertGray)
+
+        case 4:
+            expandPackedGray!{4}(target, source, cast(u64, width), cast(u64, height), rowBytes, invertGray)
+
+        case 16:
+            if canonicalGray
+            {
+                quantizeSamples16(target, source, pixelCount)
+                if invertGray
+                {
+                    invertSamples8(target, target, pixelCount)
+                }
+            }
+            else
+            {
+                remapGray16(target, source, pixelCount, lowest[0], highest[0])
+            }
+        }
+
+        return result
+    }
+
+    if gray and depth < 8
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        result.grayscale = true
+        result.colors.resize(pixelCount)
+        let source = bytes.buffer
+        let target = result.colors.storage()
+        switch depth
+        {
+        case 1:
+            expandMappedGray!{1}(target, source, cast(u64, width), cast(u64, height), rowBytes, lowest[0], highest[0])
+        case 2:
+            expandMappedGray!{2}(target, source, cast(u64, width), cast(u64, height), rowBytes, lowest[0], highest[0])
+        case 4:
+            expandMappedGray!{4}(target, source, cast(u64, width), cast(u64, height), rowBytes, lowest[0], highest[0])
+        }
+
+        return result
+    }
+
+    if space.tintFunction != InvalidNode and depth <= 8 and
+       expandTintPlane(parser, space.tintFunction, space.baseComponents, &result, bytes, depth, rowBytes, lowest[0], highest[0])
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        return result
+    }
+
+    result.colors.resize(pixelCount * 3)
     if space.kind == .Indexed
     {
-        expandIndexedPlane(&result, &space, bytes.toSlice(), depth, rowBytes, lowest[0], highest[0], maxValue)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
-        if indexedSource and space.indexedDeviceBase and depth <= 8 and decodeId == InvalidNode
+        expandIndexedPlane(&result, &space, bytes, depth, rowBytes, lowest[0], highest[0], maxValue)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        if encodedSource and space.indexedDeviceBase and depth <= 8 and decodeId == InvalidNode
         {
             let paletteBytes = cast(u64, space.hival + 1) * space.baseComponents
-            if paletteBytes < result.rgb.count
+            if paletteBytes < result.colors.count
             {
-                indexedSource[] = #move retainLosslessImage(parser, nodeId, result.width, result.rgb.count - paletteBytes, 1, indexed: true)
-                if indexedSource.bytes.count
+                encodedSource[] = #move retainLosslessImage(parser, nodeId, result.width, result.colors.count - paletteBytes, 1, indexed: true)
+                if encodedSource.bytes.count
                 {
-                    indexedSource.palette.add(space.palette.toSlice()[0 until paletteBytes])
-                    indexedSource.paletteChannels = cast(u8, space.baseComponents)
+                    encodedSource.palette.add(space.palette.toSlice()[0 until paletteBytes])
+                    encodedSource.paletteChannels = cast(u8, space.baseComponents)
                 }
             }
         }
@@ -918,57 +2248,34 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
-    if depth == 1 and
-       space.kind == .Gray and
-       space.components == 1 and
-       ((lowest[0] == 0 and highest[0] == 1) or (lowest[0] == 1 and highest[0] == 0))
+    if depth == 16 and space.kind == .Rgb and space.components == 3 and
+       (decodeId == InvalidNode or
+        (Slice.equals(lowest[0 until 3], [0.0_f32, 0.0, 0.0]) and
+         Slice.equals(highest[0 until 3], [1.0_f32, 1.0, 1.0])))
     {
-        if lowest[0] == 1
-        {
-            expandGray1!{true}(result.rgb.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
-        }
-        else
-        {
-            expandGray1!{false}(result.rgb.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
-        }
-
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        quantizeSamples16(result.colors.storage(), bytes.buffer, result.colors.count)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
-    if depth == 8 and decodeId == InvalidNode and space.kind == .Gray and space.components == 1
+    if depth == 8 and space.kind == .Lab and space.components == 3 and pixelCount >= 256
     {
-        expandGray8(result.rgb.storage(), bytes.storage(), pixelCount)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        expandLab8(result.colors.storage(), bytes.buffer, pixelCount, lowest, highest)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
-    if (decodeId == InvalidNode or invertRgb8) and
-       space.kind == .Rgb and
-       space.components == 3 and
-       (depth == 8 or depth == 16)
+    if depth == 16 and space.kind == .Rgb and space.components == 3 and pixelCount >= 65536
     {
-        if depth == 16
-        {
-            quantizeRgb16(result.rgb.storage(), bytes.storage(), result.rgb.count)
-        }
-        else if invertRgb8
-        {
-            invertSamples8(result.rgb.storage(), bytes.storage(), result.rgb.count)
-        }
-        else
-        {
-            Memory.copy(result.rgb.storage(), bytes.storage(), result.rgb.count)
-        }
-
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        remapRgb16(result.colors.storage(), bytes.buffer, pixelCount, lowest, highest)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
     if depth == 8 and decodeId == InvalidNode and space.kind == .Cmyk and space.components == 4
     {
-        expandCmyk8(result.rgb.storage(), bytes.storage(), pixelCount)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        expandCmyk8(result.colors.storage(), bytes.buffer, pixelCount)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
@@ -981,19 +2288,19 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         {
             for i in count
             {
-                let raw = sampleAt(bytes.toSlice(), rowBase, x * cast(u64, space.components) + i, depth)
+                let raw = sampleAt(bytes, rowBase, x * cast(u64, space.components) + i, depth)
                 components[i] = lowest[i] + cast(f32, raw) * (highest[i] - lowest[i]) / maxValue
             }
 
             let pixel = (y * cast(u64, width) + x) * 3
             writeColor(space.kind, space.components, components, target)
-            result.rgb[pixel + 0] = target[0]
-            result.rgb[pixel + 1] = target[1]
-            result.rgb[pixel + 2] = target[2]
+            result.colors[pixel + 0] = target[0]
+            result.colors[pixel + 1] = target[1]
+            result.colors[pixel + 2] = target[2]
         }
     }
 
-    try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+    try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
     return result
 }
 
@@ -1019,12 +2326,43 @@ private func applyColorKeyMask(parser: *PdfParser, nodeId: u32, plane: *SamplePl
         return
     }
 
+    if space.components == 1
+    {
+        let destination = plane.alpha.storage()
+        let width       = cast(u64, plane.width)
+        let height      = cast(u64, plane.height)
+        let lower       = parser.integer(ranges[0])
+        let upper       = parser.integer(ranges[1])
+        switch depth
+        {
+        case 1:  colorKey1(destination, bytes.buffer, width, height, rowBytes, lower, upper)
+        case 2:  colorKeyPackedGray!{2}(destination, bytes.buffer, width, height, rowBytes, lower, upper)
+        case 4:  colorKeyPackedGray!{4}(destination, bytes.buffer, width, height, rowBytes, lower, upper)
+        case 16: colorKey16(destination, bytes.buffer, plane.alpha.count, lower, upper)
+        }
+
+        return
+    }
+
     // Resolve indirect ranges once before walking the samples.
     var bounds: Array!{s64}
     bounds.resize(cast(u64, space.components) * 2)
     for i in bounds.count
     {
         bounds[i] = parser.integer(ranges[i])
+    }
+
+    if depth == 8 and space.kind == .Rgb and space.components == 3
+    {
+        let key = packedRgbColorKey8(bounds.toSlice())
+        colorKeyRgb8(plane.alpha.storage(), bytes.buffer, plane.alpha.count, &key)
+        return
+    }
+
+    if depth == 16 and space.kind == .Rgb and space.components == 3
+    {
+        colorKeyRgb16(plane.alpha.storage(), bytes.buffer, plane.alpha.count, bounds.toSlice())
+        return
     }
 
     for y in cast(u64, plane.height)
@@ -1048,7 +2386,7 @@ private func applyColorKeyMask(parser: *PdfParser, nodeId: u32, plane: *SamplePl
     }
 }
 
-private struct JpegDecodeRanges
+private struct DeviceDecodeRanges
 {
     minimum:   [3] f64
     maximum:   [3] f64 = [1.0, 1.0, 1.0]
@@ -1057,7 +2395,7 @@ private struct JpegDecodeRanges
     canonical: bool
 }
 
-private func readJpegDecodeRanges(parser: *PdfParser, decodeId: u32, components: u8)->JpegDecodeRanges
+private func readDeviceDecodeRanges(parser: *PdfParser, decodeId: u32, components: u8)->DeviceDecodeRanges
 {
     let count = cast(u64, components) * 2
     var result: #returntype
@@ -1101,7 +2439,7 @@ private func readJpegDecodeRanges(parser: *PdfParser, decodeId: u32, components:
     return result
 }
 
-private func jpegMappedSample(ranges: JpegDecodeRanges, channel, sample: u64)->u8
+private func jpegMappedSample(ranges: DeviceDecodeRanges, channel, sample: u64)->u8
 {
     let ratio = cast(f64, sample) / 255.0
     let value = ranges.minimum[channel] * (1.0 - ratio) + ranges.maximum[channel] * ratio
@@ -1110,7 +2448,7 @@ private func jpegMappedSample(ranges: JpegDecodeRanges, channel, sample: u64)->u
 
 // Remap JPEG device samples before compositing. Returns their inversion bits when
 // the original stream and its identity or reversed ranges can be written unchanged.
-private func applyJpegDecode(parser: *PdfParser, nodeId, decodeId: u32, raw: const [..] u8, image: *Image, components: u8)->s32
+private func applyJpegDecode(parser: *PdfParser, decodeId: u32, raw: const [..] u8, image: *Image, components: u8)->s32
 {
     // Pixel already knows that Gray8 came from a single-component frame. A BGR8 result
     // alone cannot distinguish a three-component frame from a converted grayscale or CMYK one.
@@ -1119,12 +2457,7 @@ private func applyJpegDecode(parser: *PdfParser, nodeId, decodeId: u32, raw: con
         return -1
     }
 
-    if components == 3 and parser.dict(nodeId, "DecodeParms") != InvalidNode
-    {
-        return -1
-    }
-
-    let ranges   = readJpegDecodeRanges(parser, decodeId, components)
+    let ranges   = readDeviceDecodeRanges(parser, decodeId, components)
     let retained = ranges.canonical ? cast(s32, ranges.inverted) : -1
     if ranges.identity
     {
@@ -1201,10 +2534,60 @@ private func readJpegColorKey(parser: *PdfParser, keyId: u32, components: u8)->J
     return result
 }
 
+// Canonical ranges change channel bytes by XOR after the key compares the original samples.
+private func keyedRgbJpegImage(decoded: const *Image, inverted: u8, key: const *RgbColorKey8)->Image
+{
+    using Math.Simd
+    var result = #move Image.create(decoded.width, decoded.height, .RGBA8)
+    var channelMask: u32
+    for channel in 3
+    {
+        if inverted & (1_u8 << channel)
+        {
+            channelMask |= 255_u32 << (channel * 8)
+        }
+    }
+
+    let channels = splat(channelMask)
+    let alpha    = splat(0xFF00_0000_u32)
+    let low      = cast #bit(U8x16, splat(key.minimum))
+    let high     = cast #bit(U8x16, splat(key.maximum))
+    var src      = decoded.pixels.storage()
+    var dst      = cast([*] u32, result.pixels.storage())
+    var left     = cast(u64, decoded.width) * cast(u64, decoded.height)
+    while left >= 6
+    {
+        let pixels = shuffle(load(src), BgrToRgba)
+        let opaque = opaqueRgbKey8(pixels, low, high) & alpha
+        store(dst, (cast #bit(U32x4, pixels) ^ channels) | opaque)
+        src  += 12
+        dst  += 4
+        left -= 4
+    }
+
+    while left
+    {
+        let color   = cast(u32, src[2]) | (cast(u32, src[1]) << 8) | (cast(u32, src[0]) << 16)
+        let opacity = cast(u32, key.opacity(src[2], src[1], src[0])) << 24
+        dst[] = (color ^ channelMask) | opacity
+        src   += 3
+        dst   += 1
+        left  -= 1
+    }
+
+    return #move result
+}
+
 // Each entry holds the mapped color and that sample's contribution to opacity.
 // OR-ing the component entries writes a pixel whose alpha sees the original samples.
-private func keyedJpegImage(decoded: const *Image, components: u8, ranges: JpegDecodeRanges, colorKey: JpegColorKey)->Image
+private func keyedJpegImage(decoded: const *Image, components: u8, ranges: DeviceDecodeRanges, colorKey: JpegColorKey)->Image
 {
+    if components == 3 and (ranges.canonical or ranges.identity)
+    {
+        let key = packedRgbColorKey8(colorKey.bounds)
+        return keyedRgbJpegImage(decoded, ranges.inverted, &key)
+    }
+
     var maps: [3][256] u32
     for channel in components
     {
@@ -1242,45 +2625,211 @@ private func keyedJpegImage(decoded: const *Image, components: u8, ranges: JpegD
     return #move result
 }
 
+private func simpleJpegFilter(parser: *PdfParser, nodeId: u32)->bool
+{
+    let filter = parser.name(parser.dict(nodeId, "Filter"))
+    return filter == "DCTDecode" or filter == "DCT"
+}
+
+// A page read for display decodes its JPEG from parser storage. Editable documents
+// can transfer the owned stream to the image descriptor.
+private func jpegStreamBytes(parser: *PdfParser, nodeId: u32, owned: *Array!{u8})->const [..] u8 fail
+{
+    if not parser.retainEncodedStreams
+    {
+        if simpleJpegFilter(parser, nodeId)
+        {
+            let id = parser.resolve(nodeId)
+            return parser.nodes[id].stream
+        }
+
+        return try parser.decodeStreamView(nodeId, owned, true)
+    }
+
+    owned[] = #move try parser.decodeStream(nodeId, true)
+    return owned.toSlice()
+}
+
+private func validImageIntent(parser: *PdfParser, intent: u32)->bool
+{
+    if intent == InvalidNode
+    {
+        return true
+    }
+
+    switch parser.name(intent)
+    {
+    case "AbsoluteColorimetric", "RelativeColorimetric", "Perceptual", "Saturation": return true
+    }
+
+    return false
+}
+
+// The codestream supplies its component precision. The PDF dimensions still define the XObject.
+private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false, sampledChannels = 0_u32,
+                          sampled: *bool? = null)->Image fail
+{
+    var owned: Array!{u8}
+    let raw    = try parser.decodeStreamView(nodeId, &owned, true)
+    let width  = parser.integer(parser.dict(nodeId, "Width"))
+    let height = parser.integer(parser.dict(nodeId, "Height"))
+    if cmyk
+    {
+        if width <= 0 or width > Swag.S32.Max or height <= 0 or height > Swag.S32.Max
+        {
+            fail InvalidFormatError{"PDF JPEG 2000 CMYK image dimensions are invalid"}
+        }
+
+        let samples = #move try Jp2.decodeCmykSamples(raw, cast(s32, width), cast(s32, height))
+        var image   = Image.create(cast(s32, width), cast(s32, height), .RGB8)
+        expandCmyk8(image.pixels.storage(), samples.toSlice().buffer, samples.count / 4)
+        return #move image
+    }
+
+    if sampledChannels and width > 0 and width <= Swag.S32.Max and height > 0 and height <= Swag.S32.Max
+    {
+        let w = cast(s32, width)
+        let h = cast(s32, height)
+        var samples = #move try Jp2.decodeSubsampledComponents(raw, w, h, sampledChannels)
+        if samples.count
+        {
+            if sampled
+            {
+                sampled[] = true
+            }
+            if sampledChannels == 2
+            {
+                // The verified tint function leaves both inputs in order and pushes zero.
+                var rgb = Image.create(w, h, .RGB8)
+                let input  = samples.toSlice().buffer
+                let output = rgb.pixels.storage()
+                for i in samples.count / 2
+                {
+                    output[i * 3]     = input[i * 2]
+                    output[i * 3 + 1] = input[i * 2 + 1]
+                    output[i * 3 + 2] = 0
+                }
+                return #move rgb
+            }
+
+            var raster = Image.describe(w, h, sampledChannels == 1 ? .Gray8 : .RGB8)
+            raster.pixels = #move samples
+            return #move raster
+        }
+    }
+
+    var image = #move try Image.decode(".jp2", raw, {decodeMetadata: false})
+    if width != image.width or height != image.height
+    {
+        fail InvalidFormatError{"PDF JPEG 2000 image and codestream dimensions disagree"}
+    }
+
+    return #move image
+}
+
+private func retainedFlatePredictor(parser: *PdfParser, parameters: u32, width, bits: s64, channels: u8)->u8
+{
+    if parameters != InvalidNode and parser.nodes[parameters].kind != .Dictionary
+    {
+        return 0
+    }
+
+    let predictor = parser.integer(parser.dict(parameters, "Predictor"), 1)
+    if predictor == 1
+    {
+        return 1
+    }
+
+    if (predictor != 2 and (predictor < 10 or predictor > 15)) or
+       parser.integer(parser.dict(parameters, "Columns"), 1) != width or
+       parser.integer(parser.dict(parameters, "Colors"), 1) != channels or
+       parser.integer(parser.dict(parameters, "BitsPerComponent"), 8) != bits
+    {
+        return 0
+    }
+
+    return cast(u8, predictor)
+}
+
+private func canRetainSoftMask(parser: *PdfParser, nodeId: u32)->bool
+{
+    return parser.name(parser.dict(nodeId, "ColorSpace")) == "DeviceGray" and
+           parser.dict(nodeId, "Mask") == InvalidNode and
+           parser.dict(nodeId, "SMask") == InvalidNode and
+           not parser.boolean(parser.dict(nodeId, "ImageMask")) and
+           validImageIntent(parser, parser.dict(nodeId, "Intent"))
+}
+
+private func retainedSoftMaskDescriptor(parser: *PdfParser, nodeId, decodeId: u32, width, height: s32, inverted: bool)->EncodedSoftMask
+{
+    let intent      = parser.dict(nodeId, "Intent")
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    return {width: width, height: height, inverted: inverted, decodePresent: decodeId != InvalidNode,
+            interpolate: parser.boolean(interpolate), interpolatePresent: interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean,
+            intent: String.from(parser.name(intent))}
+}
+
 // Reads an image XObject as an 8-bit coverage plane, which is what a soft mask carries.
-private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->SamplePlane fail
+private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, encoded: *EncodedSoftMask? = null)->SamplePlane fail
 {
     var result: #returntype
-    let codec = #move parser.imageCodec(nodeId)
+    let codec = parser.imageCodec(nodeId)
+    if codec == "JPXDecode"
+    {
+        var decoded = #move try readJpxImage(parser, nodeId)
+        if stencil or (decoded.pixelFormat != .Gray8 and decoded.pixelFormat != .Gray16)
+        {
+            fail UnsupportedFormatError{"PDF JPEG 2000 soft masks need grayscale samples"}
+        }
+
+        decoded.convertTo(.Gray8)
+        result.width         = decoded.width
+        result.height        = decoded.height
+        result.alphaBottomUp = true
+        result.alpha         = #move decoded.pixels
+        return result
+    }
+
     if codec == "DCTDecode" or codec == "DCT"
     {
-        let raw     = #move try parser.decodeStream(nodeId, true)
-        var decoded = #move try Image.decode(".jpg", raw.toSlice(), {keepJpegGrayscale: true})
+        var owned: Array!{u8}
+        let raw     = try jpegStreamBytes(parser, nodeId, &owned)
+        var decoded = #move try Image.decode(".jpg", raw, {keepJpegGrayscale: true})
         result.width  = decoded.width
         result.height = decoded.height
+        if decoded.pixelFormat == .Gray8
+        {
+            let decodeId  = stencil ? InvalidNode : parser.dict(nodeId, "Decode")
+            let inversion = decodeId != InvalidNode ? applyJpegDecode(parser, decodeId, raw, &decoded, 1) : 0
+            if encoded and
+               not stencil and
+               inversion >= 0 and
+               raw.count < decoded.byteCount and
+               parser.dict(nodeId, "DecodeParms") == InvalidNode and
+               simpleJpegFilter(parser, nodeId) and
+               sameJpegDeclaration(parser, nodeId, &decoded) and
+               matchesJpegFrame(raw, decoded.width, decoded.height, 1) and
+               canRetainSoftMask(parser, nodeId)
+            {
+                encoded[]     = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, decoded.width, decoded.height, inversion != 0)
+                encoded.bytes = #move owned
+            }
+
+            result.alphaBottomUp = true
+            result.alpha         = #move decoded.pixels
+            return result
+        }
+
         let width  = cast(u64, decoded.width)
         let height = cast(u64, decoded.height)
         result.alpha.resize(width * height)
-
-        let grayscale = decoded.pixelFormat == .Gray8
-        if grayscale and not stencil
-        {
-            let decodeId = parser.dict(nodeId, "Decode")
-            if decodeId != InvalidNode
-            {
-                discard applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 1)
-            }
-        }
-
         for y in height
         {
             let source = decoded.pixels.storage() + (height - y - 1) * cast(u64, decoded.rowStride)
             let target = result.alpha.storage() + y * width
-            if grayscale
+            for x in width
             {
-                Memory.copy(target, source, width)
-            }
-            else
-            {
-                for x in width
-                {
-                    target[x] = source[x * decoded.bytesPerPixel]
-                }
+                target[x] = source[x * decoded.bytesPerPixel]
             }
         }
 
@@ -1300,10 +2849,12 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
         fail UnsupportedFormatError{"PDF image mask bit depth is not supported"}
     }
 
-    let depth    = cast(u32, bits)
-    let bytes    = #move try parser.decodeStream(nodeId)
-    let rowBytes = (cast(u64, depth) * cast(u64, width) + 7) / 8
-    if bytes.count < rowBytes * cast(u64, height)
+    let depth     = cast(u32, bits)
+    let rowBytes  = (cast(u64, depth) * cast(u64, width) + 7) / 8
+    let byteCount = rowBytes * cast(u64, height)
+    var owned: Array!{u8}
+    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount, outputRows: cast(u64, height))
+    if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image mask stream is truncated"}
     }
@@ -1326,28 +2877,82 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
     let maxValue = cast(f32, ((1_u64 << depth) - 1))
     result.width  = cast(s32, width)
     result.height = cast(s32, height)
-    result.alpha.resize(cast(u64, width) * cast(u64, height))
-    if depth == 1 and width >= 8 and lowest == 1.0 and highest == 0.0
+    let normal   = lowest == 0.0 and highest == 1.0
+    let inverted = lowest == 1.0 and highest == 0.0
+    if encoded and not stencil and (normal or inverted) and canRetainSoftMask(parser, nodeId)
     {
-        expandMask1!{true}(result.alpha.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+        let filter = parser.name(parser.dict(nodeId, "Filter"))
+        if filter == "FlateDecode" or filter == "Fl"
+        {
+            let raw       = parser.nodes[nodeId].stream
+            let predictor = retainedFlatePredictor(parser, parser.dict(nodeId, "DecodeParms"), width, bits, 1)
+            if predictor and
+               raw.count and
+               raw.count < byteCount and
+               (decodeId == InvalidNode or readDeviceDecodeRanges(parser, decodeId, 1).canonical)
+            {
+                encoded[]         = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
+                encoded.filter    = .Flate
+                encoded.bits      = cast(u8, depth)
+                encoded.predictor = predictor
+                encoded.bytes.add(raw)
+            }
+        }
+    }
+
+    if depth == 8 and (normal or inverted)
+    {
+        result.alpha = #move takeImageSamples(&owned, bytes, byteCount, inverted)
         return result
     }
 
-    if depth == 1 and width >= 8 and lowest == 0.0 and highest == 1.0
+    let columns = cast(u64, width)
+    let rows    = cast(u64, height)
+    let pixels  = columns * rows
+    if depth == 8 and pixels >= 256
     {
-        expandMask1!{false}(result.alpha.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+        result.alpha = #move takeMappedImageSamples8!{1}(&owned, bytes, pixels, [lowest], [highest])
         return result
     }
 
-    if depth == 8 and lowest == 0.0 and highest == 1.0
+    result.alpha.reserve(pixels)
+    result.alpha.count = pixels
+    if normal or inverted
     {
-        Memory.copy(result.alpha.storage(), bytes.storage(), result.alpha.count)
+        switch depth
+        {
+        case 2:
+            expandPackedGray!{2}(result.alpha.storage(), bytes.buffer, columns, rows, rowBytes, inverted)
+            return result
+
+        case 4:
+            expandPackedGray!{4}(result.alpha.storage(), bytes.buffer, columns, rows, rowBytes, inverted)
+            return result
+
+        case 16:
+            quantizeSamples16(result.alpha.storage(), bytes.buffer, pixels)
+            if inverted
+            {
+                invertSamples8(result.alpha.storage(), result.alpha.storage(), pixels)
+            }
+
+            return result
+        }
+    }
+    else if depth == 16 and pixels >= 65536
+    {
+        remapGray16(result.alpha.storage(), bytes.buffer, pixels, lowest, highest)
+        return result
+    }
+    if depth == 1 and width >= 8 and inverted
+    {
+        expandMask1!{true}(result.alpha.storage(), bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
         return result
     }
 
-    if depth == 8 and lowest == 1.0 and highest == 0.0
+    if depth == 1 and width >= 8 and normal
     {
-        invertSamples8(result.alpha.storage(), bytes.storage(), result.alpha.count)
+        expandMask1!{false}(result.alpha.storage(), bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
         return result
     }
 
@@ -1356,12 +2961,178 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
         let rowBase = y * rowBytes
         for x in cast(u64, width)
         {
-            let raw = sampleAt(bytes.toSlice(), rowBase, x, depth)
+            let raw = sampleAt(bytes, rowBase, x, depth)
             result.alpha[y * cast(u64, width) + x] = componentByte(lowest + cast(f32, raw) * (highest - lowest) / maxValue)
         }
     }
 
     return result
+}
+
+private func buildMatteDivisionTable()->[65536] u8
+{
+    var result: #returntype
+    for level in 256
+    {
+        result[level] = cast(u8, level)
+    }
+
+    for alpha in 1 until 256
+    {
+        for level in 256
+        {
+            result[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
+        }
+    }
+
+    return result
+}
+
+private const MatteDivision = #run buildMatteDivisionTable()
+
+private func(const Black, WhiteTransparent: bool) removeMattePixels(image: *Image, colors: [3] u8)
+{
+    var pixel = image.pixels.storage()
+    for cast(u64, image.width) * cast(u64, image.height)
+    {
+        #static if WhiteTransparent
+        {
+            if not pixel[3]
+            {
+                pixel[0] = 255
+                pixel[1] = 255
+                pixel[2] = 255
+                pixel += 4
+                continue
+            }
+        }
+
+        // The zero-coverage row leaves hidden RGB unchanged. Once the quotient
+        // reaches 255 the final color saturates, even after adding the matte.
+        let values = MatteDivision.buffer + (cast(u32, pixel[3]) << 8)
+        #static if Black
+        {
+            pixel[0] = values[pixel[0]]
+            pixel[1] = values[pixel[1]]
+            pixel[2] = values[pixel[2]]
+        }
+        else
+        {
+            for i in 3
+            {
+                let m = cast(s32, colors[i])
+                let c = cast(s32, pixel[i]) - m
+                let d = cast(s32, values[Math.abs(c)])
+                pixel[i] = cast(u8, Math.clamp(c < 0 ? m - d : m + d, 0, 255))
+            }
+        }
+
+        pixel += 4
+    }
+}
+
+// Restore straight colors in RGBA8 while leaving the alpha samples alone.
+private func(const WhiteTransparent: bool) removeMatteRgba8(image: *Image, colors: [3] u8)
+{
+    if colors[0] or colors[1] or colors[2]
+    {
+        removeMattePixels!{false, WhiteTransparent}(image, colors)
+    }
+    else
+    {
+        removeMattePixels!{true, WhiteTransparent}(image, colors)
+    }
+}
+
+private func readSoftMaskMatte(parser: *PdfParser, id: u32, channels: u8)->SoftMaskMatte
+{
+    var result: #returntype
+    if id == InvalidNode or
+       parser.nodes[id].kind != .Array or
+       parser.nodes[id].values.count != channels
+    {
+        return result
+    }
+
+    for channel in channels
+    {
+        let component = parser.number(parser.nodes[id].values[channel], Swag.F64.NaN)
+        if not Math.isFinite(component)
+        {
+            return {}
+        }
+
+        result.values[channel] = component == 0 ? 0.0 : component
+    }
+
+    result.channels = channels
+    return result
+}
+
+private func matteByteColors(matte: SoftMaskMatte)->[3] u8
+{
+    var result: #returntype
+    for channel in matte.channels
+    {
+        result[channel] = componentByte(cast(f32, Math.clamp(matte.values[channel], 0.0, 1.0)))
+    }
+
+    if matte.channels == 1
+    {
+        result[1] = result[0]
+        result[2] = result[0]
+    }
+
+    return result
+}
+
+// A source mask can carry a matte only when it matches the dimensions of the image.
+private func retainSoftMaskMatte(parser: *PdfParser, maskId: u32, channels: u8, width, height: s32, mask: *EncodedSoftMask)->bool
+{
+    let id = parser.dict(maskId, "Matte")
+    if id == InvalidNode
+    {
+        return true
+    }
+
+    if (channels != 1 and channels != 3) or mask.width != width or mask.height != height
+    {
+        return false
+    }
+
+    let matte = readSoftMaskMatte(parser, id, channels)
+    if not matte.channels
+    {
+        return false
+    }
+
+    for i in channels where matte.values[i] < 0.0 or matte.values[i] > 1.0
+    {
+        return false
+    }
+
+    mask.matte = matte
+    return true
+}
+
+// Remove the matte from the straight color samples before rendering applies coverage.
+private func removeSoftMaskMatte(parser: *PdfParser, maskId: u32, mask: const *SamplePlane, image: *Image, colorName: string)
+{
+    if mask.width != image.width or
+       mask.height != image.height or
+       (colorName != "DeviceRGB" and colorName != "DeviceGray")
+    {
+        return
+    }
+
+    let channels = colorName == "DeviceGray" ? 1_u8 : 3_u8
+    let matte    = readSoftMaskMatte(parser, parser.dict(maskId, "Matte"), channels)
+    if not matte.channels
+    {
+        return
+    }
+
+    removeMatteRgba8!{false}(image, matteByteColors(matte))
 }
 
 // Turns a top-down plane into a Pixel image, whose rows run bottom-up.
@@ -1377,11 +3148,21 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     {
         var result = #move Image.create(plane.width, plane.height, .RGB8)
         let target = result.pixels.storage()
-        let source = plane.rgb.storage()
-        let stride = width * 3
-        for row in height
+        let source = plane.colors.storage()
+        if plane.grayscale
         {
-            Memory.copy(target + row * cast(u64, result.rowStride), source + (height - row - 1) * stride, stride)
+            for row in height
+            {
+                expandGray8(target + row * cast(u64, result.rowStride), source + (height - row - 1) * width, width)
+            }
+        }
+        else
+        {
+            let stride = width * 3
+            for row in height
+            {
+                Memory.copy(target + row * cast(u64, result.rowStride), source + (height - row - 1) * stride, stride)
+            }
         }
 
         return #move result
@@ -1389,52 +3170,46 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
 
     var result = #move Image.create(plane.width, plane.height, .RGBA8)
     let pixels = result.pixels.storage()
-    let alpha  = plane.alpha.storage()
 
     // A stencil carries coverage and nothing else: its colour is the fill in force, so there
     // are no samples to read.
     if fill
     {
-        if width >= 4
+        let color = cast(u32, fill.r) | (cast(u32, fill.g) << 8) | (cast(u32, fill.b) << 16)
+        if plane.alphaBottomUp
         {
-            let color = cast(u32, fill.r) | (cast(u32, fill.g) << 8) | (cast(u32, fill.b) << 16)
-            for y in height
-            {
-                let out      = pixels + (height - y - 1) * cast(u64, result.rowStride)
-                let coverage = alpha + y * width
-                composeStencil8(out, coverage, width, color)
-            }
-
+            composeStencil8(pixels, plane.alpha.storage(), width * height, color)
             return #move result
         }
 
         for y in height
         {
-            var out      = pixels + (height - y - 1) * cast(u64, result.rowStride)
-            var coverage = alpha + y * width
-            for width
-            {
-                out[0]   = fill.r
-                out[1]   = fill.g
-                out[2]   = fill.b
-                out[3]   = coverage[0]
-                out      += 4
-                coverage += 1
-            }
+            let out = pixels + (height - y - 1) * cast(u64, result.rowStride)
+            composeStencil8(out, plane.alphaRow(y), width, color)
         }
 
         return #move result
     }
 
-    let source = plane.rgb.storage()
+    let source = plane.colors.storage()
+    if plane.grayscale
+    {
+        for y in height
+        {
+            let out = pixels + (height - y - 1) * cast(u64, result.rowStride)
+            composeGrayRgba8(out, source + y * width, plane.alphaRow(y), width)
+        }
+
+        return #move result
+    }
+
     if width >= 6
     {
         for y in height
         {
-            let out      = pixels + (height - y - 1) * cast(u64, result.rowStride)
-            let colors   = source + y * width * 3
-            let coverage = alpha + y * width
-            composeRgba8!{false}(out, colors, coverage, width)
+            let out    = pixels + (height - y - 1) * cast(u64, result.rowStride)
+            let colors = source + y * width * 3
+            composeRgba8!{false}(out, colors, plane.alphaRow(y), width)
         }
 
         return #move result
@@ -1444,7 +3219,7 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     {
         var out       = pixels + (height - y - 1) * cast(u64, result.rowStride)
         var component = source + y * width * 3
-        var coverage  = alpha + y * width
+        var coverage  = plane.alphaRow(y)
         for width
         {
             out[0]    = component[0]
@@ -1460,18 +3235,69 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     return #move result
 }
 
-// Composes a JPEG and its same-size mask directly into bottom-up RGBA pixels.
-private func(const SwapRedBlue: bool) maskedJpegImage(decoded: const *Image, mask: const *SamplePlane)->Image
+private func(const Format: PixelFormat) composePackedRgba8(destination: [*] u8, colors, alpha: const [*] u8, count: u64)
 {
-    var result = #move Image.create(decoded.width, decoded.height, .RGBA8)
-    let width  = cast(u64, decoded.width)
-    let height = cast(u64, decoded.height)
+    #static if Format == .Gray8
+    {
+        composeGrayRgba8(destination, colors, alpha, count)
+    }
+    else
+    {
+        composeRgba8!{Format == .BGR8}(destination, colors, alpha, count)
+    }
+}
+
+// Composes a packed image with its mask directly into bottom-up RGBA pixels.
+private func(const Format: PixelFormat) maskedPackedImage(decoded: const *Image, mask: const *SamplePlane)->Image
+{
+    var result     = #move Image.create(decoded.width, decoded.height, .RGBA8)
+    let width      = cast(u64, decoded.width)
+    let height     = cast(u64, decoded.height)
+    let maskWidth  = cast(u64, mask.width)
+    let maskHeight = cast(u64, mask.height)
+    let sameHeight = height == maskHeight
+    if width == maskWidth and sameHeight and mask.alphaBottomUp
+    {
+        composePackedRgba8!{Format}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
+        return #move result
+    }
+
+    var columns: Array!{u32}
+    var maskRow: Array!{u8}
+    if width != maskWidth
+    {
+        columns.resize(width)
+        maskRow.resize(width)
+        for x in width
+        {
+            columns[x] = cast(u32, x * maskWidth / width)
+        }
+    }
+
+    var previousMaskRow = Swag.U64.Max
     for row in height
     {
-        let colors   = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
-        let coverage = mask.alpha.storage() + (height - row - 1) * width
-        let target   = result.pixels.storage() + row * cast(u64, result.rowStride)
-        composeRgba8!{SwapRedBlue}(target, colors, coverage, width)
+        let y        = height - row - 1
+        let maskY    = sameHeight ? y : y * maskHeight / height
+        var coverage = mask.alphaRow(maskY)
+        if columns.count
+        {
+            if maskY != previousMaskRow
+            {
+                for x in width
+                {
+                    maskRow[x] = coverage[columns[x]]
+                }
+
+                previousMaskRow = maskY
+            }
+
+            coverage = maskRow.storage()
+        }
+
+        let colors = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
+        let target = result.pixels.storage() + row * cast(u64, result.rowStride)
+        composePackedRgba8!{Format}(target, colors, coverage, width)
     }
 
     return #move result
@@ -1536,21 +3362,105 @@ private func matchesJpegFrame(bytes: const [..] u8, width, height: s32, channels
     return false
 }
 
-private func retainedJpegChannels(parser: *PdfParser, nodeId: u32, raw: const [..] u8, image: const *Image, canKeepSamples: bool)->u8
+// Resolve only name chains that end in a direct JPEG device space.
+private func resolveJpegDeviceName(parser: *PdfParser, name: string, resourcesId: u32)->string
+{
+    if name == ""
+    {
+        return ""
+    }
+
+    let spaces = parser.dict(resourcesId, "ColorSpace")
+    if spaces == InvalidNode
+    {
+        return ""
+    }
+
+    var current = name
+    for 8
+    {
+        switch current
+        {
+        case "DeviceGray": return parser.dictRaw(spaces, "DefaultGray") == InvalidNode ? "DeviceGray" : ""
+        case "DeviceRGB":  return parser.dictRaw(spaces, "DefaultRGB") == InvalidNode ? "DeviceRGB" : ""
+        case "DeviceCMYK", "G", "RGB", "CMYK", "CalGray", "CalRGB", "Pattern": return ""
+        }
+
+        let target = parser.dict(spaces, current)
+        if target == InvalidNode or parser.nodes[target].kind != .Name
+        {
+            break
+        }
+
+        current = parser.nodes[target].text.toString()
+    }
+
+    return ""
+}
+
+// The DCT filter can be wrapped by other stream filters with their own parameters.
+private func jpegColorTransform(parser: *PdfParser, nodeId, parameters: u32)->s64
+{
+    var codecParameters = parameters
+    if parser.nodes[parameters].kind == .Array
+    {
+        let filter = parser.dict(nodeId, "Filter")
+        let index  = parser.nodes[filter].kind == .Array ? parser.nodes[filter].values.count - 1 : 0
+        codecParameters = parser.filterParameters(nodeId, index)
+    }
+
+    return parser.integer(parser.dict(codecParameters, "ColorTransform"), -1)
+}
+
+// An explicit transform can be written back when the DCT filter owns its complete dictionary.
+private func reusableJpegColorTransform(parser: *PdfParser, nodeId, parameters: u32)->s8
+{
+    if parser.nodes[parameters].kind != .Dictionary or parser.nodes[parameters].entries.count != 1
+    {
+        return -1
+    }
+
+    if not simpleJpegFilter(parser, nodeId)
+    {
+        return -1
+    }
+
+    let transform = parser.integer(parser.dict(parameters, "ColorTransform"), -1)
+    return transform == 0 or transform == 1 ? cast(s8, transform) : -1
+}
+
+private func sameJpegDeclaration(parser: *PdfParser, nodeId: u32, image: const *Image)->bool
+{
+    return parser.integer(parser.dict(nodeId, "Width")) == image.width and
+           parser.integer(parser.dict(nodeId, "Height")) == image.height and
+           parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8
+}
+
+private func retainedJpegDescriptor(parser: *PdfParser, nodeId, decodeId: u32, channels, inverted: u8, transform: s8, preserveOptional = false)->EncodedImageStream
+{
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    var result      = EncodedImageStream{channels: channels, invertedSamples: inverted, interpolate: parser.boolean(interpolate), jpegColorTransform: transform}
+    if transform >= 0 or preserveOptional
+    {
+        result.decodePresent      = decodeId != InvalidNode
+        result.interpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
+    }
+
+    return result
+}
+
+private func retainedJpegChannels(parser: *PdfParser, colorName: string, raw: const [..] u8, image: const *Image, canKeepSamples: bool)->u8
 {
     let colorBytes = image.pixelFormat == .Gray8 ? image.byteCount * 3 : image.byteCount
     if not parser.retainEncodedStreams or
        raw.count >= colorBytes or
-       not canKeepSamples or
-       parser.dict(nodeId, "DecodeParms") != InvalidNode or
-       parser.dict(nodeId, "Mask") != InvalidNode or
-       parser.dict(nodeId, "SMask") != InvalidNode
+       not canKeepSamples
     {
         return 0
     }
 
     var channels: u8
-    switch parser.name(parser.dict(nodeId, "ColorSpace"))
+    switch colorName
     {
     case "DeviceGray": channels = 1
     case "DeviceRGB":  channels = 3
@@ -1561,42 +3471,110 @@ private func retainedJpegChannels(parser: *PdfParser, nodeId: u32, raw: const [.
     return matchesJpegFrame(raw, image.width, image.height, channels) ? channels : 0
 }
 
-// Keep a single supported lossless filter whose dictionary can be reconstructed.
-private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, indexed = false)->EncodedImageStream
+// A fractional device decode is applied to the original JPEG samples on reopening.
+private func retainRangedJpeg(parser: *PdfParser, nodeId, resourcesId, decodeId: u32, colorName: string, raw: const [..] u8, image: const *Image)->EncodedImageStream
 {
     var result: #returntype
-    if not parser.retainEncodedStreams or
-       parser.dict(nodeId, "Decode") != InvalidNode or
-       parser.boolean(parser.dict(nodeId, "ImageMask"), false)
+    if not simpleJpegFilter(parser, nodeId) or
+       not sameJpegDeclaration(parser, nodeId, image) or
+       parser.dict(nodeId, "Intent") != InvalidNode
     {
         return result
     }
 
-    let filter     = parser.name(parser.dict(nodeId, "Filter"))
-    let bits       = parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8)
+    let spaces    = parser.dict(resourcesId, "ColorSpace")
+    let alternate = colorName == "DeviceGray" ? "DefaultGray" : "DefaultRGB"
+    if parser.dictRaw(spaces, alternate) != InvalidNode
+    {
+        return result
+    }
+
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    if interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean
+    {
+        return result
+    }
+
+    let channels = retainedJpegChannels(parser, colorName, raw, image, true)
+    if not channels
+    {
+        return result
+    }
+
+    let ranges = readDeviceDecodeRanges(parser, decodeId, channels)
+    if ranges.identity or ranges.canonical or parser.nodes[decodeId].values.count != cast(u64, channels) * 2
+    {
+        return result
+    }
+
+    result = #move retainedJpegDescriptor(parser, nodeId, decodeId, channels, 0, -1, preserveOptional: true)
+    for channel in channels
+    {
+        let start = ranges.minimum[channel]
+        let end   = ranges.maximum[channel]
+        result.decodeBounds.add(start == 0 ? 0.0 : start)
+        result.decodeBounds.add(end == 0 ? 0.0 : end)
+    }
+
+    return result
+}
+
+// Keep a single supported lossless filter whose dictionary can be reconstructed.
+private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, resourcesId = InvalidNode, indexed = false)->EncodedImageStream
+{
+    var result: #returntype
+    if not parser.retainEncodedStreams or parser.boolean(parser.dict(nodeId, "ImageMask"), false)
+    {
+        return result
+    }
+
+    let bits     = parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8)
+    let decodeId = parser.dict(nodeId, "Decode")
+    var ranges: DeviceDecodeRanges
+    if decodeId != InvalidNode
+    {
+        // The fallback writer can quantize 16-bit samples to a substantially smaller stream.
+        if bits == 16 or indexed or (channels != 1 and channels != 3)
+        {
+            return result
+        }
+
+        let space = parser.name(parser.dict(nodeId, "ColorSpace"))
+        if space != (channels == 1 ? "DeviceGray" : "DeviceRGB")
+        {
+            return result
+        }
+
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if parser.dictRaw(spaces, channels == 1 ? "DefaultGray" : "DefaultRGB") != InvalidNode
+        {
+            return result
+        }
+
+        ranges = readDeviceDecodeRanges(parser, decodeId, channels)
+        if not ranges.canonical
+        {
+            return result
+        }
+    }
+
     let parameters = parser.dict(nodeId, "DecodeParms")
     if parameters != InvalidNode and parser.nodes[parameters].kind != .Dictionary
     {
         return result
     }
 
-    var predictor = 1_s64
+    var predictor = 1_u8
     var codec: EncodedImageFilter
     var fax:   EncodedFaxParameters
-    switch filter
+    switch parser.name(parser.dict(nodeId, "Filter"))
     {
     case "FlateDecode", "Fl":
         codec     = .Flate
-        predictor = parser.integer(parser.dict(parameters, "Predictor"), 1)
-        if predictor != 1
+        predictor = retainedFlatePredictor(parser, parameters, width, bits, channels)
+        if not predictor
         {
-            if (predictor != 2 and (predictor < 10 or predictor > 15)) or
-               parser.integer(parser.dict(parameters, "Columns"), 1) != width or
-               parser.integer(parser.dict(parameters, "Colors"), 1) != channels or
-               parser.integer(parser.dict(parameters, "BitsPerComponent"), 8) != bits
-            {
-                return result
-            }
+            return result
         }
 
     case "CCITTFaxDecode", "CCF":
@@ -1617,25 +3595,78 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
         fax.endOfLine   = parser.boolean(parser.dict(parameters, "EndOfLine"), false)
         fax.endOfBlock  = parser.boolean(parser.dict(parameters, "EndOfBlock"), true)
 
+    case "JBIG2Decode":
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if indexed or
+           channels != 1 or
+           bits != 1 or
+           parameters != InvalidNode or
+           parser.name(parser.dict(nodeId, "ColorSpace")) != "DeviceGray" or
+           parser.dictRaw(spaces, "DefaultGray") != InvalidNode or
+           parser.dict(nodeId, "Intent") != InvalidNode
+        {
+            return result
+        }
+
+        codec = .Jbig2
+
     default:
         return result
     }
 
-    let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
-    let data        = parser.nodes[nodeId].stream.toSlice()
-    if not data.count or data.count >= colorBytes
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    let data        = parser.nodes[nodeId].stream
+    if not data.count or
+       data.count >= colorBytes or
+       (codec == .Jbig2 and interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean)
     {
         return result
     }
 
     result.bytes.add(data)
-    result.filter      = codec
-    result.channels    = channels
-    result.bits        = cast(u8, bits)
-    result.predictor   = cast(u8, predictor)
-    result.interpolate = interpolate
-    result.fax         = fax
+    result.filter             = codec
+    result.channels           = channels
+    result.bits               = cast(u8, bits)
+    result.predictor          = predictor
+    result.interpolate        = parser.boolean(interpolate)
+    result.decodePresent      = decodeId != InvalidNode
+    result.invertedSamples    = ranges.inverted
+    result.interpolatePresent = (result.decodePresent or codec == .Jbig2) and
+                                interpolate != InvalidNode and
+                                parser.nodes[interpolate].kind == .Boolean
+    result.fax = fax
     return result
+}
+
+private func readLosslessImageMask(parser: *PdfParser, nodeId, maskId, resourcesId: u32, colorName: string, plane: const *SamplePlane, encoded: *EncodedImageStream)->SamplePlane fail
+{
+    let channels = colorName == "DeviceGray" ? 1_u8 : 3_u8
+    let intent   = parser.dict(nodeId, "Intent")
+    let spaces   = parser.dict(resourcesId, "ColorSpace")
+    let filter   = parser.name(parser.dict(nodeId, "Filter"))
+    if not validImageIntent(parser, intent) or
+       parser.dictRaw(spaces, "DefaultGray") != InvalidNode or
+       (channels == 3 and parser.dictRaw(spaces, "DefaultRGB") != InvalidNode) or
+       parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) != 8 or
+       (filter != "FlateDecode" and filter != "Fl")
+    {
+        return try readMaskPlane(parser, maskId, resourcesId, false)
+    }
+
+    let colorBytes = cast(u64, plane.width) * cast(u64, plane.height) * channels
+    var source     = #move retainLosslessImage(parser, nodeId, plane.width, colorBytes, channels, resourcesId)
+    var retained: EncodedSoftMask
+    var result     = #move try readMaskPlane(parser, maskId, resourcesId, false, source.bytes.count ? &retained : null)
+    if retained.bytes.count and retainSoftMaskMatte(parser, maskId, channels, plane.width, plane.height, &retained)
+    {
+        let interpolate = parser.dict(nodeId, "Interpolate")
+        source.interpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
+        retained.imageIntent      = String.from(parser.name(intent))
+        source.retainMask(#move retained)
+        encoded[] = #move source
+    }
+
+    return #move result
 }
 
 // Keeps one reference in the cache while each page owns its own reference.
@@ -1647,8 +3678,20 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 
 private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, deviceOnly: bool, image: #move Image, encoded: #move EncodedImageStream)->ImageReference
 {
-    let size   = image.byteCount + encoded.byteCount()
-    var result = #move ImageReference.create(#move image, #move encoded)
+    let opaque = image.byteCount <= 256 * 1024 and
+                 (image.pixelFormat == .RGB8 or image.pixelFormat == .BGR8 or image.pixelFormat == .Gray8)
+    var source = #move encoded
+    let record = parser.retainEncodedStreams and not source.interpolatePresent
+    let hint = opaque or record ? parser.dict(nodeId, "Interpolate") : InvalidNode
+    let interpolate = parser.boolean(hint)
+    if record and hint != InvalidNode and parser.nodes[hint].kind == .Boolean
+    {
+        source.interpolate        = interpolate
+        source.interpolatePresent = true
+    }
+
+    let size   = image.byteCount + source.byteCount()
+    var result = #move ImageReference.create(#move image, #move source, opaque and not interpolate)
     if parser.imageCacheBytes + size <= ImageCacheBudget
     {
         parser.imageCacheBytes += size
@@ -1665,15 +3708,422 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
     return #move result
 }
 
-internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color)->ImageReference fail
+// Supports the exact two-input DeviceN tint mapping { 0 }.
+private func jpxDeviceNToRgb(parser: *PdfParser, colorSpace: u32)->bool
+{
+    let values = parser.nodes[colorSpace].values
+    if values.count != 4 or parser.name(values[0]) != "DeviceN" or parser.name(values[2]) != "DeviceRGB"
+    {
+        return false
+    }
+
+    let names = parser.resolve(values[1])
+    if names == InvalidNode or parser.nodes[names].kind != .Array or parser.nodes[names].values.count != 2
+    {
+        return false
+    }
+
+    let first  = parser.name(parser.nodes[names].values[0])
+    let second = parser.name(parser.nodes[names].values[1])
+    let tint   = parser.resolve(values[3])
+    if not first.count or not second.count or first == second or
+       first == "None" or second == "None" or first == "All" or second == "All" or
+       tint == InvalidNode or parser.nodes[tint].kind != .Dictionary or
+       parser.integer(parser.dict(tint, "FunctionType")) != 4 or parser.hasStreamFilters(tint)
+    {
+        return false
+    }
+
+    var domain: [4] f64
+    var range: [6] f64
+    if not readTintNumbers(parser, parser.dict(tint, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(tint, "Range"), range)
+    {
+        return false
+    }
+
+    for number, i in range
+    {
+        let expected = cast(f64, i % 2)
+        if number != expected or (i < domain.count and domain[i] != expected)
+        {
+            return false
+        }
+    }
+
+    let bytes = parser.nodes[tint].stream
+    if not bytes.count or bytes.count > 64
+    {
+        return false
+    }
+
+    var function = PdfParser{bytes: bytes}
+    function.skip()
+    if not function.startsWith("{")
+    {
+        return false
+    }
+
+    function.pos += 1
+    let literal = catch function.parseValue() { return false }
+    if function.number(literal, Swag.F64.NaN) != 0
+    {
+        return false
+    }
+
+    function.skip()
+    if not function.startsWith("}")
+    {
+        return false
+    }
+
+    function.pos += 1
+    function.skip()
+    return function.pos == bytes.count
+}
+
+private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, explicitMask: u32, stencil: bool,
+                            sampled: *bool)->Image fail
+{
+    let alpha = parser.integer(parser.dict(nodeId, "SMaskInData"))
+    if alpha < 0 or alpha > 2 or (alpha and (maskId != InvalidNode or explicitMask != InvalidNode))
+    {
+        fail UnsupportedFormatError{"PDF JPEG 2000 embedded alpha mode is unsupported"}
+    }
+
+    if explicitMask != InvalidNode and parser.nodes[explicitMask].kind == .Array
+    {
+        fail UnsupportedFormatError{"PDF JPEG 2000 color-key masks are unsupported"}
+    }
+
+    let colorSpace = parser.dict(nodeId, "ColorSpace")
+    let name       = parser.name(colorSpace)
+    let cmyk       = name == "DeviceCMYK"
+    if cmyk and parser.dictRaw(parser.dict(resourcesId, "ColorSpace"), "DefaultCMYK") != InvalidNode
+    {
+        fail UnsupportedFormatError{"PDF JPEG 2000 custom default CMYK space is unsupported"}
+    }
+
+    var sampledChannels: u32
+    var deviceN = false
+    if not alpha and maskId == InvalidNode and explicitMask == InvalidNode and
+       parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8 and
+       parser.dictRaw(nodeId, "Decode") == InvalidNode and
+       parser.dictRaw(nodeId, "DecodeParms") == InvalidNode
+    {
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if name == "DeviceGray" and parser.dictRaw(spaces, "DefaultGray") == InvalidNode
+        {
+            sampledChannels = 1
+        }
+        else if parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
+        {
+            if name == "DeviceRGB"
+            {
+                sampledChannels = 3
+            }
+            else if colorSpace != InvalidNode and parser.nodes[colorSpace].kind == .Array and jpxDeviceNToRgb(parser, colorSpace)
+            {
+                sampledChannels = 2
+                deviceN = true
+            }
+        }
+    }
+
+    var image         = #move try readJpxImage(parser, nodeId, cmyk, sampledChannels, sampled)
+    let embeddedAlpha = image.pixelFormat.hasAlpha()
+    let gray          = image.pixelFormat.channels() <= 2
+    if colorSpace != InvalidNode and not cmyk and not (deviceN and sampled[])
+    {
+        let device = name == "DeviceGray" or name == "DeviceRGB" ? name : resolveJpegDeviceName(parser, name, resourcesId)
+        if (gray and device != "DeviceGray") or (not gray and device != "DeviceRGB")
+        {
+            fail UnsupportedFormatError{"PDF JPEG 2000 color space needs matching device gray or RGB samples"}
+        }
+    }
+
+    if alpha and not embeddedAlpha
+    {
+        fail InvalidFormatError{"PDF JPEG 2000 image is missing its declared alpha channel"}
+    }
+
+    image.convertTo(alpha ? .RGBA8 : (gray ? .Gray8 : .RGB8))
+    if alpha == 2
+    {
+        // SMaskInData describes the PDF samples even when the JP2 header marks straight alpha.
+        let matteId = parser.dict(nodeId, "Matte")
+        let matte   = readSoftMaskMatte(parser, matteId, gray ? 1_u8 : 3_u8)
+        if matteId != InvalidNode and not matte.channels
+        {
+            fail InvalidFormatError{"PDF JPEG 2000 matte needs one value per color channel"}
+        }
+
+        removeMatteRgba8!{true}(&image, matteByteColors(matte))
+    }
+
+    if maskId == InvalidNode
+    {
+        return #move image
+    }
+
+    let mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
+    if gray
+    {
+        return maskedPackedImage!{PixelFormat.Gray8}(&image, &mask)
+    }
+
+    return maskedPackedImage!{PixelFormat.RGB8}(&image, &mask)
+}
+
+// Keep the compressed samples when the writer can reproduce their image declaration.
+private func retainOpaqueJpxImage(parser: *PdfParser, nodeId, resourcesId: u32, gray: bool, image: const *Image)->EncodedImageStream
+{
+    var result: #returntype
+    let bytes = parser.nodes[nodeId].stream
+    if not bytes.count or
+       bytes.count >= image.byteCount or
+       parser.name(parser.dict(nodeId, "Filter")) != "JPXDecode" or
+       parser.integer(parser.dict(nodeId, "BitsPerComponent")) != 8 or
+       parser.dict(nodeId, "Decode") != InvalidNode or
+       parser.dict(nodeId, "DecodeParms") != InvalidNode or
+       parser.dict(nodeId, "SMaskInData") != InvalidNode or
+       parser.dict(nodeId, "Matte") != InvalidNode or
+       parser.dict(nodeId, "Intent") != InvalidNode
+    {
+        return result
+    }
+
+    let spaces    = parser.dict(resourcesId, "ColorSpace")
+    let alternate = gray ? "DefaultGray" : "DefaultRGB"
+    if parser.dictRaw(spaces, alternate) != InvalidNode
+    {
+        return result
+    }
+
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    if interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean
+    {
+        return result
+    }
+
+    result.filter             = .Jpx
+    result.channels           = gray ? 1 : 3
+    result.interpolate        = parser.boolean(interpolate)
+    result.interpolatePresent = interpolate != InvalidNode
+    result.bytes.add(bytes)
+    return result
+}
+
+// Separate byte and entry limits bound both decoded pixels and hash-table storage.
+private const MaxJpxPreviewBytes = 16 * 1024 * 1024_u64
+private const MaxJpxPreviews     = 256_u64
+
+// A reduced image is shared by placements that select the same dimensions.
+internal func decodeJpxRasterPreview(parser: *PdfParser, nodeId, resourcesId: u32, transform: Transform2)->ImageReference
+{
+    if parser.name(parser.dict(nodeId, "Filter")) != "JPXDecode" or
+       parser.dictRaw(nodeId, "ImageMask") != InvalidNode or
+       parser.dictRaw(nodeId, "SMask") != InvalidNode or
+       parser.dictRaw(nodeId, "Mask") != InvalidNode or
+       parser.dictRaw(nodeId, "SMaskInData") != InvalidNode or
+       parser.dictRaw(nodeId, "Matte") != InvalidNode or
+       parser.dictRaw(nodeId, "Decode") != InvalidNode or
+       parser.dictRaw(nodeId, "DecodeParms") != InvalidNode
+    {
+        return {}
+    }
+
+    let diagonal = transform.m12 == 0 and transform.m21 == 0
+    if not diagonal and (transform.m11 != 0 or transform.m22 != 0)
+    {
+        return {}
+    }
+
+    let sourceWidth  = parser.integer(parser.dict(nodeId, "Width"))
+    let sourceHeight = parser.integer(parser.dict(nodeId, "Height"))
+    let targetWidth  = Math.ceil(Math.abs(diagonal ? transform.m11 : transform.m12) * parser.jpxPreviewScale)
+    let targetHeight = Math.ceil(Math.abs(diagonal ? transform.m22 : transform.m21) * parser.jpxPreviewScale)
+    if sourceWidth <= 0 or sourceWidth > Swag.S32.Max or
+       sourceHeight <= 0 or sourceHeight > Swag.S32.Max or
+       targetWidth <= 0 or targetHeight <= 0 or
+       not Math.isFinite(targetWidth) or not Math.isFinite(targetHeight) or
+       targetWidth > cast(f32, sourceWidth / 2) or targetHeight > cast(f32, sourceHeight / 2)
+    {
+        return {}
+    }
+
+    let colorId = parser.dictRaw(nodeId, "ColorSpace")
+    let color   = parser.name(colorId)
+    if colorId != InvalidNode and color != "DeviceGray" and color != "DeviceRGB"
+    {
+        return {}
+    }
+
+    let spaces = parser.dict(resourcesId, "ColorSpace")
+    if parser.dictRaw(spaces, "DefaultGray") != InvalidNode or
+       parser.dictRaw(spaces, "DefaultRGB") != InvalidNode
+    {
+        return {}
+    }
+
+    let bytes  = parser.nodes[nodeId].stream
+    let width  = cast(s32, sourceWidth)
+    let height = cast(s32, sourceHeight)
+    let minimumWidth  = cast(u32, targetWidth)
+    let minimumHeight = cast(u32, targetHeight)
+    var preview = #move catch Jp2.loadPreview(bytes, width, height, minimumWidth, minimumHeight,
+                                             {decodePixels: false, decodeMetadata: false}) orelse Image{}
+    if not preview.width or preview.byteCount > MaxJpxPreviewBytes or
+       (color == "DeviceGray" and preview.pixelFormat != .Gray8) or
+       (color == "DeviceRGB" and preview.pixelFormat != .RGB8)
+    {
+        return {}
+    }
+
+    let key = JpxPreviewKey{imageCacheKey(nodeId, resourcesId), preview.width, preview.height}
+    if let cached = parser.jpxPreviewCache.tryFind(key)
+    {
+        var result: #returntype = cached.value
+        return result
+    }
+
+    preview = #move catch Jp2.loadPreview(bytes, width, height, minimumWidth, minimumHeight,
+                                         {decodeMetadata: false}) orelse Image{}
+    if not preview.width
+    {
+        return {}
+    }
+
+    let size = preview.byteCount
+    if parser.jpxPreviewCacheBytes + size > MaxJpxPreviewBytes or parser.jpxPreviewCache.count >= MaxJpxPreviews
+    {
+        parser.jpxPreviewCache.clear()
+        parser.jpxPreviewCacheBytes = 0
+    }
+
+    var result = #move ImageReference.create(#move preview)
+    parser.jpxPreviewCache[key] = result
+    parser.jpxPreviewCacheBytes += size
+    return #move result
+}
+
+// A stencil can reuse its packed coverage independently of the color of each paint operation.
+private func retainStencilStream(parser: *PdfParser, imageId: u32, width, height: s32, fill: Color)->EncodedImageStream
+{
+    var result: #returntype
+    let filter = parser.name(parser.dict(imageId, "Filter"))
+    if (filter != "FlateDecode" and filter != "Fl") or
+       parser.integer(parser.dict(imageId, "BitsPerComponent"), 1) != 1 or
+       parser.dictRaw(imageId, "ColorSpace") != InvalidNode or
+       parser.dictRaw(imageId, "Mask") != InvalidNode or
+       parser.dictRaw(imageId, "SMask") != InvalidNode or
+       parser.dictRaw(imageId, "Intent") != InvalidNode or
+       fill.a != 255
+    {
+        return result
+    }
+
+    let raw = parser.nodes[imageId].stream
+    let predictor = retainedFlatePredictor(parser, parser.dict(imageId, "DecodeParms"), width, 1, 1)
+    if not raw.count or raw.count >= cast(u64, width) * cast(u64, height) * 4 or not predictor
+    {
+        return result
+    }
+
+    let decode = parser.dict(imageId, "Decode")
+    let ranges = readDeviceDecodeRanges(parser, decode, 1)
+    if decode != InvalidNode and not ranges.canonical
+    {
+        return result
+    }
+
+    let interpolate = parser.dict(imageId, "Interpolate")
+    if interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean
+    {
+        return result
+    }
+
+    result.bytes.add(raw)
+    result.channels           = 1
+    result.bits               = 1
+    result.filter             = .Flate
+    result.predictor          = predictor
+    result.invertedSamples    = ranges.inverted
+    result.stencilTint        = fill.argb
+    result.decodePresent      = decode != InvalidNode
+    result.interpolate        = parser.boolean(interpolate)
+    result.interpolatePresent = interpolate != InvalidNode
+    return result
+}
+
+internal struct StencilImageKey
+{
+    nodeId, tint, retain: u32
+}
+
+private func readStencilPlane(parser: *PdfParser, nodeId, resourcesId: u32, cache: bool, scratch: *SamplePlane)->const *SamplePlane fail
+{
+    if cache
+    {
+        if let stored = parser.stencilPlanes.tryFind(nodeId)
+        {
+            return &stored.value
+        }
+    }
+
+    scratch[] = #move try readMaskPlane(parser, nodeId, resourcesId, true)
+    if cache and scratch.alpha.count <= 64 * 1024 and parser.stencilPlanes.count < 64
+    {
+        let size = scratch.alpha.capacity + 4 * #sizeof(HashTableEntry!{u32, SamplePlane})
+        if size <= ImageCacheBudget - parser.imageCacheBytes
+        {
+            let stored = parser.stencilPlanes.add(nodeId, #move scratch[])
+            parser.imageCacheBytes += size
+            return &stored.value
+        }
+    }
+
+    return scratch
+}
+
+private func decodeStencil(parser: *PdfParser, nodeId, resourcesId: u32, fill: Color, retain, cache: bool)->ImageReference fail
+{
+    // Share tinted XObjects with matching uses. Different colors share only the coverage.
+    let key = StencilImageKey{nodeId, fill.argb, cast(u32, retain)}
+    if cache
+    {
+        if let stored = parser.tintedStencils.tryFind(key)
+        {
+            var shared: #returntype = stored.value
+            return shared
+        }
+    }
+
+    var scratch: SamplePlane
+    let plane = try readStencilPlane(parser, nodeId, resourcesId, cache, &scratch)
+    var image = #move planeToImage(plane, &fill)
+    var encoded: EncodedImageStream
+    if retain
+    {
+        encoded = #move retainStencilStream(parser, nodeId, image.width, image.height, fill)
+    }
+
+    let size = image.pixels.capacity + encoded.bytes.capacity + 4 * #sizeof(HashTableEntry!{StencilImageKey, ImageReference})
+    var result = #move ImageReference.create(#move image, #move encoded)
+    if cache and parser.tintedStencils.count < 128 and size <= ImageCacheBudget - parser.imageCacheBytes
+    {
+        discard parser.tintedStencils.add(key, result)
+        parser.imageCacheBytes += size
+    }
+
+    return #move result
+}
+
+internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color, keepStencil = false, cacheStencil = false)->ImageReference fail
 {
     if parser.boolean(parser.dict(nodeId, "ImageMask"))
     {
-        // A stencil is painted in the fill color in force, so two pages that share the object
-        // do not share the result; it is also the cheapest kind to read back.
-        let stencil = #move try readMaskPlane(parser, nodeId, resourcesId, true)
-        var painted = #move planeToImage(&stencil, &fillColor)
-        return ImageReference.create(#move painted)
+        return try decodeStencil(parser, nodeId, resourcesId, fillColor, keepStencil and parser.retainEncodedStreams, cacheStencil)
     }
 
     let resourceIndependent = parser.deviceImageCache.tryFind(nodeId)
@@ -1703,20 +4153,52 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         }
     }
 
-    // Direct device samples have no named color space to resolve in page resources.
-    let colorName  = parser.name(parser.dict(nodeId, "ColorSpace"))
-    let deviceOnly = maskId == InvalidNode and
-                     explicitMask == InvalidNode and
-                     (colorName == "DeviceRGB" or colorName == "DeviceGray" or colorName == "DeviceCMYK")
-    let codec = #move parser.imageCodec(nodeId)
+    // Named spaces share cached pixels only under the resource dictionary that resolved them.
+    let colorName      = parser.name(parser.dict(nodeId, "ColorSpace"))
+    let literalDevice  = colorName == "DeviceRGB" or colorName == "DeviceGray" or colorName == "DeviceCMYK"
+    let unmasked       = maskId == InvalidNode and explicitMask == InvalidNode
+    let deviceOnly     = unmasked and literalDevice
+    let codec          = parser.imageCodec(nodeId)
+    if codec == "JPXDecode"
+    {
+        var sampled = false
+        var image = #move try decodeJpxImage(parser, nodeId, resourcesId, maskId, explicitMask, stencil, &sampled)
+        if parser.retainEncodedStreams and unmasked and (colorName == "DeviceGray" or colorName == "DeviceRGB")
+        {
+            // Resource defaults can change whether the source dictionary can be reproduced.
+            var encoded = #move retainOpaqueJpxImage(parser, nodeId, resourcesId, colorName == "DeviceGray", &image)
+            return cacheDecodedImage(parser, nodeId, resourcesId, false, #move image, #move encoded)
+        }
+
+        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly and not sampled and colorName != "DeviceCMYK", #move image)
+    }
+
+    // A default gray space affects whether a JBIG2 stream can be kept for saving.
+    let shareDeviceRaster = deviceOnly and
+                            (not parser.retainEncodedStreams or
+                             codec != "" or
+                             colorName != "DeviceGray" or
+                             parser.name(parser.dict(nodeId, "Filter")) != "JBIG2Decode")
     let deviceChannels = colorName == "DeviceGray" ? 1_u8 : (colorName == "DeviceCMYK" ? 4_u8 : 3_u8)
-    var indexedSource: EncodedImageStream
+    var encodedSource: EncodedImageStream
     var plane, mask:   SamplePlane
-    if not codec.isEmpty()
+    if codec != ""
     {
         if codec != "DCTDecode" and codec != "DCT"
         {
             fail UnsupportedFormatError{"PDF image codec is not supported"}
+        }
+
+        let jpegColor          = literalDevice ? colorName : resolveJpegDeviceName(parser, colorName, resourcesId)
+        let parameters         = parser.dict(nodeId, "DecodeParms")
+        let colorTransform     = jpegColor == "DeviceRGB" and parameters != InvalidNode ? jpegColorTransform(parser, nodeId, parameters) : -1
+        let supportedRgbDecode = parameters == InvalidNode or colorTransform == 0 or colorTransform == 1
+        var retainedTransform  = -1_s8
+        if parser.retainEncodedStreams and
+           parameters != InvalidNode and
+           (jpegColor == "DeviceGray" or jpegColor == "DeviceRGB")
+        {
+            retainedTransform = reusableJpegColorTransform(parser, nodeId, parameters)
         }
 
         let hasKey = maskId == InvalidNode and
@@ -1725,22 +4207,24 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         var keyComponents: u8
         if hasKey
         {
-            switch colorName
+            switch jpegColor
             {
             case "DeviceGray": keyComponents = 1
-            case "DeviceRGB" where parser.dict(nodeId, "DecodeParms") == InvalidNode: keyComponents = 3
+            case "DeviceRGB" where supportedRgbDecode: keyComponents = 3
             }
         }
 
-        var raw            = #move try parser.decodeStream(nodeId, true)
-        let options        = DecodeOptions{keepJpegGrayscale: keyComponents == 1 or (deviceOnly and colorName == "DeviceGray")}
+        var owned: Array!{u8}
+        let raw     = try jpegStreamBytes(parser, nodeId, &owned)
+        let options = DecodeOptions{keepJpegGrayscale: jpegColor == "DeviceGray",
+                                    keepJpegRgbSamples: colorTransform == 0}
         var decoded:         Image
         var canReuseDecode = false
         var invertedSamples: u8
         let decodeId       = parser.dict(nodeId, "Decode")
-        if deviceOnly and
-           colorName == "DeviceCMYK" and
-           parser.dict(nodeId, "DecodeParms") == InvalidNode
+        if colorName == "DeviceCMYK" and
+           parameters == InvalidNode and
+           (deviceOnly or maskId != InvalidNode)
         {
             var ranges: [4] Vector2 = [{0, 1}, {0, 1}, {0, 1}, {0, 1}]
             if decodeId != InvalidNode and
@@ -1783,30 +4267,27 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 }
             }
 
-            decoded = #move try Jpg.decodeCmyk(raw.toSlice(), ranges)
+            decoded = #move try Jpg.decodeCmyk(raw, ranges)
         }
         else
         {
-            decoded = #move try Image.decode(".jpg", raw.toSlice(), options)
+            decoded = #move try Image.decode(".jpg", raw, options)
             if (keyComponents == 1 and decoded.pixelFormat == .Gray8) or
-               (keyComponents == 3 and matchesJpegFrame(raw.toSlice(), decoded.width, decoded.height, 3))
+               (keyComponents == 3 and matchesJpegFrame(raw, decoded.width, decoded.height, 3))
             {
-                let ranges   = readJpegDecodeRanges(parser, decodeId, keyComponents)
+                let ranges   = readDeviceDecodeRanges(parser, decodeId, keyComponents)
                 let colorKey = try readJpegColorKey(parser, explicitMask, keyComponents)
                 var keyed    = #move keyedJpegImage(&decoded, keyComponents, ranges, colorKey)
                 if parser.retainEncodedStreams and
                    raw.count < keyed.byteCount and
                    colorKey.exact and
                    (decodeId == InvalidNode or ranges.canonical) and
-                   parser.dict(nodeId, "DecodeParms") == InvalidNode and
-                   parser.integer(parser.dict(nodeId, "Width")) == keyed.width and
-                   parser.integer(parser.dict(nodeId, "Height")) == keyed.height and
-                   parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8
+                   (parameters == InvalidNode or retainedTransform >= 0) and
+                   sameJpegDeclaration(parser, nodeId, &keyed)
                 {
-                    let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
-                    var encoded     = EncodedImageStream{channels: keyComponents, invertedSamples: ranges.inverted, interpolate: interpolate}
+                    var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, keyComponents, ranges.inverted, retainedTransform)
                     encoded.colorKey.add(colorKey.bounds[0 until cast(u64, keyComponents) * 2])
-                    encoded.bytes = #move raw
+                    encoded.bytes = #move owned
                     return cacheDecodedImage(parser, nodeId, resourcesId, false, #move keyed, #move encoded)
                 }
 
@@ -1816,10 +4297,10 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             if decodeId != InvalidNode and (maskId != InvalidNode or explicitMask == InvalidNode)
             {
                 var directions = -1_s32
-                switch colorName
+                switch jpegColor
                 {
-                case "DeviceGray": directions = applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 1)
-                case "DeviceRGB":  directions = applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 3)
+                case "DeviceGray": directions = applyJpegDecode(parser, decodeId, raw, &decoded, 1)
+                case "DeviceRGB" where supportedRgbDecode: directions = applyJpegDecode(parser, decodeId, raw, &decoded, 3)
                 }
 
                 if directions >= 0
@@ -1848,38 +4329,108 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 result = decoded.convertedTo(.RGB8)
             }
 
-            let channels = retainedJpegChannels(parser, nodeId, raw.toSlice(), &result, decodeId == InvalidNode or canReuseDecode)
+            if parser.retainEncodedStreams and
+               unmasked and
+               decodeId != InvalidNode and not canReuseDecode and
+               parameters == InvalidNode and
+               (colorName == "DeviceGray" or colorName == "DeviceRGB")
+            {
+                var encoded = #move retainRangedJpeg(parser, nodeId, resourcesId, decodeId, colorName, raw, &result)
+                if encoded.decodeBounds.count
+                {
+                    encoded.bytes = #move owned
+                }
+
+                // Eligibility depends on the default color space of the active resources.
+                return cacheDecodedImage(parser, nodeId, resourcesId, false, #move result, #move encoded)
+            }
+
+            let canKeepSamples = unmasked and
+                                 (decodeId == InvalidNode or canReuseDecode) and
+                                 (parameters == InvalidNode or (retainedTransform >= 0 and sameJpegDeclaration(parser, nodeId, &result)))
+            let channels = retainedJpegChannels(parser, jpegColor, raw, &result, canKeepSamples)
             if channels
             {
-                let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
-                var encoded     = EncodedImageStream{channels: channels, invertedSamples: invertedSamples, interpolate: interpolate}
-                encoded.bytes = #move raw
+                var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, channels, invertedSamples, retainedTransform)
+                encoded.bytes = #move owned
                 return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
             }
 
             return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result)
         }
 
-        mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
-        let sameSizeMask = mask.width == decoded.width and mask.height == decoded.height and mask.alpha.count
-        if sameSizeMask and (decoded.pixelFormat == .BGR8 or decoded.pixelFormat == .RGB8)
+        var retainedMask: EncodedSoftMask
+        var pairChannels: u8
+        var primaryIntent = InvalidNode
+        if parser.retainEncodedStreams and
+           not stencil and
+           explicitMask == InvalidNode and
+           (jpegColor == "DeviceRGB" or jpegColor == "DeviceGray" or colorName == "DeviceCMYK") and
+           (decodeId == InvalidNode or canReuseDecode) and
+           (parameters == InvalidNode or retainedTransform >= 0) and
+           simpleJpegFilter(parser, nodeId) and
+           sameJpegDeclaration(parser, nodeId, &decoded)
         {
-            // JPEG pixels already have the destination row order.
-            var result = decoded.pixelFormat == .BGR8 ? maskedJpegImage!{true}(&decoded, &mask) : maskedJpegImage!{false}(&decoded, &mask)
-            return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result)
+            primaryIntent = parser.dict(nodeId, "Intent")
+            let spaces       = parser.dict(resourcesId, "ColorSpace")
+            let defaultSpace = jpegColor == "DeviceCMYK" ? "DefaultCMYK" : "DefaultRGB"
+            if validImageIntent(parser, primaryIntent) and
+               parser.dictRaw(spaces, "DefaultGray") == InvalidNode and
+               (jpegColor == "DeviceGray" or parser.dictRaw(spaces, defaultSpace) == InvalidNode)
+            {
+                pairChannels = retainedJpegChannels(parser, jpegColor, raw, &decoded, true)
+            }
+        }
+
+        mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil, pairChannels ? &retainedMask : null)
+        if mask.alpha.count
+        {
+            var composed: Image
+            switch decoded.pixelFormat
+            {
+            case .Gray8: composed = #move maskedPackedImage!{PixelFormat.Gray8}(&decoded, &mask)
+            case .BGR8:  composed = #move maskedPackedImage!{PixelFormat.BGR8}(&decoded, &mask)
+            case .RGB8:  composed = #move maskedPackedImage!{PixelFormat.RGB8}(&decoded, &mask)
+            default:     break
+            }
+
+            if composed.isValid()
+            {
+                if not stencil
+                {
+                    removeSoftMaskMatte(parser, maskId, &mask, &composed, jpegColor)
+                }
+
+                if retainedMask.bytes.count and retainSoftMaskMatte(parser, maskId, pairChannels, composed.width, composed.height, &retainedMask)
+                {
+                    var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, invertedSamples, retainedTransform, preserveOptional: true)
+                    retainedMask.imageIntent = String.from(parser.name(primaryIntent))
+                    encoded.retainMask(#move retainedMask)
+                    encoded.bytes = #move owned
+                    return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move composed, #move encoded)
+                }
+
+                return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move composed)
+            }
         }
 
         plane.width  = decoded.width
         plane.height = decoded.height
-        plane.rgb.resize(cast(u64, decoded.width) * cast(u64, decoded.height) * 3)
+        plane.colors.resize(cast(u64, decoded.width) * cast(u64, decoded.height) * 3)
 
         // Pixel hands back a bottom-up image; the plane is top-down until it is flipped back.
         let swapRedBlue = decoded.pixelFormat == .BGR8 or decoded.pixelFormat == .BGRA8
         let step        = cast(u64, decoded.bytesPerPixel)
         for y in cast(u64, decoded.height)
         {
-            var out    = plane.rgb.storage() + y * cast(u64, decoded.width) * 3
+            var out    = plane.colors.storage() + y * cast(u64, decoded.width) * 3
             var sample = decoded.pixels.storage() + (cast(u64, decoded.height) - y - 1) * cast(u64, decoded.width) * step
+            if decoded.pixelFormat == .Gray8
+            {
+                expandGray8(out, sample, cast(u64, decoded.width))
+                continue
+            }
+
             for cast(u64, decoded.width)
             {
                 out[0] = sample[swapRedBlue ? 2 : 0]
@@ -1897,16 +4448,25 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                             not deviceOnly and
                             maskId == InvalidNode and
                             explicitMask == InvalidNode
-        plane = #move try readSamplePlane(parser, nodeId, resourcesId, deviceOnly ? &direct : null, retainIndexed ? &indexedSource : null)
+        plane = #move try readSamplePlane(parser, nodeId, resourcesId, deviceOnly ? &direct : null, retainIndexed ? &encodedSource : null)
         if direct.isValid()
         {
-            var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels)
-            return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move direct, #move encoded)
+            var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels, resourcesId)
+            return cacheDecodedImage(parser, nodeId, resourcesId, shareDeviceRaster, #move direct, #move encoded)
         }
 
         if maskId != InvalidNode
         {
-            mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
+            if parser.retainEncodedStreams and
+               explicitMask == InvalidNode and
+               (colorName == "DeviceGray" or colorName == "DeviceRGB")
+            {
+                mask = #move try readLosslessImageMask(parser, nodeId, maskId, resourcesId, colorName, &plane, &encodedSource)
+            }
+            else
+            {
+                mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
+            }
         }
     }
 
@@ -1916,7 +4476,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         let height = cast(u64, plane.height)
         if mask.width == plane.width and mask.height == plane.height
         {
-            plane.alpha = #move mask.alpha
+            plane.alphaBottomUp = mask.alphaBottomUp
+            plane.alpha         = #move mask.alpha
         }
         else
         {
@@ -1934,7 +4495,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             // coordinate scaled by the corresponding source and destination dimensions.
             for y in height
             {
-                let source      = mask.alpha.storage() + sourceY * sourceWidth
+                let source      = mask.alphaRow(sourceY)
                 let destination = plane.alpha.storage() + y * width
                 var sourceX     = 0_u64
                 var remainder   = 0_u64
@@ -1962,11 +4523,16 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     }
 
     var result = #move planeToImage(&plane, null)
-    if deviceOnly
+    if maskId != InvalidNode and not stencil
     {
-        var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels)
-        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
+        removeSoftMaskMatte(parser, maskId, &mask, &result, colorName)
     }
 
-    return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move indexedSource)
+    if deviceOnly
+    {
+        var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels, resourcesId)
+        return cacheDecodedImage(parser, nodeId, resourcesId, shareDeviceRaster, #move result, #move encoded)
+    }
+
+    return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encodedSource)
 }

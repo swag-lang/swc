@@ -58,7 +58,10 @@ struct Page
         width:  f32     // Page width in PDF points.
         height: f32     // Page height in PDF points.
 
-        readonly items: Array!{Item}     // Page content in paint order.
+        label: PageLabel     // Label authored for this page or retained by Document loading.
+
+        readonly items: Array!{Item}         // Page content in paint order.
+        readonly links: Array!{PageLink}     // Passive link annotations in page order.
     }
 
     internal
@@ -71,7 +74,19 @@ struct Page
         // it, a `q`/`Q` pair copies a number rather than a path, and a frame writes each shape
         // into the painter's clipping region once.
         clipPaths: ArrayPtr!{ClipPath}
+
+        type3Paths:     ArrayPtr!{LinePathList}
+        type3PathIds:   HashTable!{Type3PathKey, u32}
+        type3PathBytes: u64
+        axialShadings: Array!{AxialShading}
+        hasVerticalFonts: bool
     }
+}
+
+internal struct Type3PathKey
+{
+    stream: u32
+    scaleAndOrientation: [4] u32
 }
 
 // One clip shape a content stream established, beyond the rectangle every item carries.
@@ -169,6 +184,25 @@ impl Page
         .items.add(#move item)
     }
 
+    // Appends a link for the given URI reference inside `bounds`.
+    //
+    // Use a nonempty URI reference. The document may supply a base for relative references.
+    mtd addUriLink(bounds: Math.Rectangle, uri: string)
+    {
+        Swag.assert(validLinkBounds(bounds) and uri.count, "invalid URI link")
+        .links.add(PageLink{bounds: bounds, kind: .Uri, uri: String.from(uri)})
+    }
+
+    // Appends a link from `bounds` to a position on a page of the same document.
+    //
+    // `pageIndex` starts at zero and `position` is measured from that page's top-left.
+    // The destination index must be valid when the document is saved.
+    mtd addPageLink(bounds: Math.Rectangle, pageIndex: u64, position: Math.Point = {})
+    {
+        Swag.assert(validLinkBounds(bounds) and Math.isFinite(position.x) and Math.isFinite(position.y), "invalid PDF page link")
+        .links.add(PageLink{bounds: bounds, kind: .Page, pageIndex: pageIndex, position: position})
+    }
+
     // Removes the item at `index` and preserves the paint order of the rest.
     mtd removeItem(index: u64)
     {
@@ -183,6 +217,7 @@ impl Page
         .items[index].text = text
         .items[index].textCodes.clear()
         .items[index].textAdvances.clear()
+        .items[index].verticalOffsets = {}
     }
 
     // Replaces the point size of a text item.
@@ -193,6 +228,7 @@ impl Page
         .items[index].fontSize = size
         .items[index].textCodes.clear()
         .items[index].textAdvances.clear()
+        .items[index].verticalOffsets = {}
     }
 
     // Replaces the standard face a text item is written with.
@@ -202,6 +238,7 @@ impl Page
         .items[index].standardFont = font
         .items[index].textCodes.clear()
         .items[index].textAdvances.clear()
+        .items[index].verticalOffsets = {}
     }
 
     // Replaces the transform applied to an item during rendering and writing.
@@ -217,6 +254,7 @@ impl Page
             discard .prepareImageClip(item)
         }
 
+        item.materializeType3Path()
         item.transform = transform
         item.refreshPaintBounds()
     }
@@ -226,12 +264,18 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind != .Image, "item has no fill color")
         .items[index].fillColor = color
+        if .items[index].hasAxialShading
+        {
+            .items[index].hasAxialShading = false
+            .items[index].paintResourceIndex = Swag.U32.Max
+        }
     }
 
     // Replaces the stroke color of a path item and enables its stroke.
     mtd setPathStrokeColor(index: u64, color: Color)
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
+        .items[index].materializeType3Path()
         .items[index].strokeColor = color
         .items[index].hasStroke   = true
         .items[index].refreshPaintBounds()
@@ -244,6 +288,7 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(width >= 0 and Math.isFinite(width), "invalid stroke width")
+        .items[index].materializeType3Path()
         .items[index].strokeWidth = width
         .items[index].hasStroke   = true
         .items[index].refreshPaintBounds()
@@ -256,6 +301,7 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(isValidStrokeStyle(&style), "invalid path stroke style")
+        .items[index].materializeType3Path()
         .items[index].strokeStyle = normalizedStrokeStyle(style)
         .items[index].hasStroke   = true
         .items[index].refreshPaintBounds()
@@ -267,6 +313,10 @@ impl Page
         .items.clear()
         .fonts.clear()
         .clipPaths.clear()
+        .type3Paths.clear()
+        .type3PathIds.clear()
+        .type3PathBytes = 0
+        .axialShadings.clear()
     }
 
     // Renders the complete page to an owned Pixel image.
@@ -322,10 +372,28 @@ internal impl Page
     // page of scans costs a hundred times a page of text, and a page count says nothing about it.
     mtd const memoryUsage()->u64
     {
-        var result = cast(u64, #sizeof(Page))
+        var result = cast(u64, #sizeof(Page)) + .links.capacity * #sizeof(PageLink)
+        for &link in .links where link.uri.capacity > StringSmallSize
+        {
+            result += link.uri.capacity
+        }
+
         for item in .items
         {
             result += item.memoryUsage()
+        }
+
+        result += .axialShadings.capacity * #sizeof(AxialShading)
+        for &shading in .axialShadings
+        {
+            result += shading.brush.gradientStops.capacity * #sizeof(GradientStop)
+        }
+
+        // The authored glyph paths may still be shared by placed items beside the painter's copies.
+        result += .type3PathBytes
+        for value in .type3Paths
+        {
+            result += (unwrap value).memoryUsage()
         }
 
         for value in .clipPaths
@@ -337,6 +405,32 @@ internal impl Page
         return result
     }
 
+    mtd setLinks(links: #move Array!{PageLink})
+    {
+        .links = #move links
+    }
+
+    mtd removeLinkDestination(index: u64)
+    {
+        var remaining = .links.count
+        while remaining
+        {
+            remaining -= 1
+            let link = &.links[remaining]
+            if link.kind == .Page
+            {
+                if link.pageIndex == index
+                {
+                    .links.removeAtOrdered(remaining)
+                }
+                else if link.pageIndex > index
+                {
+                    link.pageIndex -= 1
+                }
+            }
+        }
+    }
+
     // Records one item in paint order, dropping a clip that cannot cut it.
     //
     // A writer that draws every glyph through a form of its own gives each one that form's
@@ -346,12 +440,43 @@ internal impl Page
     mtd appendItem(item: #move Item)
     {
         item.refreshPaintBounds()
-        if item.hasClip and item.clip.contains(item.paintBounds())
+        // The shading program is still expressed under its original clip on save.
+        if item.hasClip and not item.hasAxialShading and item.clip.contains(item.paintBounds())
         {
             item.hasClip = false
         }
 
         .items.add(#move item)
+    }
+
+    // Normalizes the outline to page units once for each scale and orientation in use.
+    // Its paint transform then only translates it to the glyph origin, so the painter
+    // prepares all its placements at the same tolerance.
+    mtd cacheType3Path(stencil: const *Type3Stencil, transform: Transform2)->u32
+    {
+        const Budget = 1024 * 1024_u64
+        let key = Type3PathKey{stencil.stream, [cast #bit(u32, transform.m11), cast #bit(u32, transform.m12),
+                                              cast #bit(u32, transform.m21), cast #bit(u32, transform.m22)]}
+        if let cached = .type3PathIds.tryFind(key)
+        {
+            return cached.value
+        }
+
+        if stencil.bytes > Budget - .type3PathBytes
+        {
+            return InvalidNode
+        }
+
+        var linear = transform
+        linear.tx = 0
+        linear.ty = 0
+        let index = cast(u32, .type3Paths.count)
+        let path  = .type3Paths.addNew()
+        path[] = (unwrap stencil.outline.path())[]
+        path.transform(linear)
+        .type3PathIds[key] = index
+        .type3PathBytes += stencil.bytes
+        return index
     }
 
     // Records one clip shape and returns the index items name it by.
@@ -455,6 +580,7 @@ internal impl Page
         case .Path:
             if item.hasFill
             {
+                item.materializeType3Path()
                 preparer.prepare(&item.path, scale, item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero)
             }
             else if item.hasStroke

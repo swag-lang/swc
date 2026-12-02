@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -60,11 +60,26 @@ struct MbExtraJobs
 // inverse transform reads it in place.
 struct MbResidual
 {
-    lumaDc:   [16] s16
-    lumaAc:   [256] s16     // Sixteen coefficients per raster 4x4 block.
-    luma8:    [256] s16     // Sixty-four coefficients per 8x8 quadrant.
-    chromaDc: [8] s16       // Four per plane.
-    chromaAc: [128] s16     // Sixteen per chroma block; the DC joins at reconstruction.
+    lumaDc:     [16] s16
+    lumaCoeffs: [256] s16     // Sixteen per 4x4 block or sixty-four per 8x8 quadrant.
+    chromaDc:   [8] s16       // Four per plane.
+    chromaAc:   [128] s16     // Sixteen per chroma block; the DC joins at reconstruction.
+}
+
+// An identity multiplier for the shift used by each entropy coefficient store.
+private const BypassScale4: [16] u32 = [
+    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+private const BypassScale8: [64] u32 = [
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+    64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64]
+
+// The coefficients of the two colour planes of a 4:2:2 macroblock.
+struct MbResidual422
+{
+    dc: [16] s16      // Eight DC coefficients per plane.
+    ac: [256] s16     // Eight 4x4 blocks per plane.
 }
 
 // The coefficients of the two colour planes of a 4:4:4 macroblock.
@@ -87,6 +102,7 @@ struct MbResidual444
 // downstream of this takes the plane's storage and runs the same code.
 struct PlaneResidual
 {
+    // Luma borrows the same coefficients for the two mutually exclusive transform sizes.
     dc: [*] s16     // Sixteen Intra_16x16 DC coefficients.
     ac: [*] s16     // Sixteen coefficients per raster 4x4 block.
     t8: [*] s16     // Sixty-four coefficients per 8x8 quadrant.
@@ -121,8 +137,8 @@ struct Mb
     cbpChroma:    u32
     qp:           s32
 
-    residual:    *MbResidual?
-    residual444: *MbResidual444?     // The two colour planes of a 4:4:4 macroblock, if any.
+    residual:      *MbResidual?
+    extraResidual: *void?     // The colour plane storage of a 4:2:2 or 4:4:4 macroblock.
 
     // Nonzero bookkeeping, CAVLC count semantics.
     nzLuma: [16] u8     // Per raster 4x4 block.
@@ -185,15 +201,16 @@ impl Slice
         let sliceId = .sliceId
         let index   = cast(u64, (mbY * mbWidth + mbX))
         let block   = cast(u64, (mbY * 4 * (mbWidth * 4) + mbX * 4))
-        let chroma  = cast(u64, (mbY * 2 * (mbWidth * 2) + mbX * 2))
-        let row     = cast(u64, mbWidth)
+        let row       = cast(u64, mbWidth)
+        let chromaRow = cast(u64, dec.sps.chromaBlockRows()) * row * 2
+        let chroma    = cast(u64, mbY) * chromaRow + cast(u64, mbX * 2)
         .neighbors.blockBase = block
 
         // An unavailable neighbor's indexes wrap below zero and are never read.
         fillNeighbor(&.neighbors.a, mbX > 0, mbInfo, sliceId, index - #wrap 1, block - #wrap 4, chroma - #wrap 2)
-        fillNeighbor(&.neighbors.b, mbY > 0, mbInfo, sliceId, index - #wrap row, block - #wrap row * 16, chroma - #wrap row * 4)
-        fillNeighbor(&.neighbors.c, mbY > 0 and mbX + 1 < mbWidth, mbInfo, sliceId, index - #wrap row + #wrap 1, block - #wrap row * 16 + #wrap 4, chroma - #wrap row * 4 + #wrap 2)
-        fillNeighbor(&.neighbors.d, mbX > 0 and mbY > 0, mbInfo, sliceId, index - #wrap row - #wrap 1, block - #wrap row * 16 - #wrap 4, chroma - #wrap row * 4 - #wrap 2)
+        fillNeighbor(&.neighbors.b, mbY > 0, mbInfo, sliceId, index - #wrap row, block - #wrap row * 16, chroma - #wrap chromaRow)
+        fillNeighbor(&.neighbors.c, mbY > 0 and mbX + 1 < mbWidth, mbInfo, sliceId, index - #wrap row + #wrap 1, block - #wrap row * 16 + #wrap 4, chroma - #wrap chromaRow + #wrap 2)
+        fillNeighbor(&.neighbors.d, mbX > 0 and mbY > 0, mbInfo, sliceId, index - #wrap row - #wrap 1, block - #wrap row * 16 - #wrap 4, chroma - #wrap chromaRow - #wrap 2)
     }
 
     // Fills one neighbor macroblock, available when it lies in the picture and this slice
@@ -1105,10 +1122,10 @@ impl Slice
 
     // Zeroes the coefficients a reconstructed macroblock may have left in the scratch record: its
     // DC blocks, and the blocks of every quadrant and chroma plane its coded block pattern let it
-    // parse. A 4:4:4 macroblock keeps clearing the whole record when it starts.
+    // parse. Other chroma layouts clear their scratch when they start.
     mtd releaseScratchResidual(mb: *Mb)
     {
-        if mb.residual != &.scratchResidual or mb.residual444 != null
+        if mb.residual != &.scratchResidual or mb.extraResidual != null
         {
             return
         }
@@ -1128,14 +1145,14 @@ impl Slice
 
             if mb.transform8x8
             {
-                Memory.clear(&residual.luma8[quad * 64], 64 * #sizeof(s16))
+                Memory.clear(&residual.lumaCoeffs[quad * 64], 64 * #sizeof(s16))
             }
             else
             {
                 // The quadrant's two block rows are two pairs of adjacent 4x4 blocks.
                 let first = (quad >> 1) * 8 + (quad & 1) * 2
-                Memory.clear(&residual.lumaAc[first * 16], 32 * #sizeof(s16))
-                Memory.clear(&residual.lumaAc[(first + 4) * 16], 32 * #sizeof(s16))
+                Memory.clear(&residual.lumaCoeffs[first * 16], 32 * #sizeof(s16))
+                Memory.clear(&residual.lumaCoeffs[(first + 4) * 16], 32 * #sizeof(s16))
             }
         }
 
@@ -1175,7 +1192,7 @@ impl Slice
         Memory.clear(&mb.nzLuma, #sizeof(mb.nzLuma))
         Memory.clear(&mb.nzCb, #sizeof(mb.nzCb))
         Memory.clear(&mb.nzCr, #sizeof(mb.nzCr))
-        mb.residual444 = null
+        mb.extraResidual = null
         Memory.clear(&mb.dcFlags, #sizeof(mb.dcFlags))
         Memory.clear(&mb.codedBlocks, #sizeof(mb.codedBlocks))
         Memory.set(&mb.refIdx, 0xFF, #sizeof(mb.refIdx))
@@ -1212,16 +1229,31 @@ impl Slice
             {
                 if dec.inlineRecon
                 {
-                    mb.residual444 = &.scratchResidual444
+                    mb.extraResidual = &.scratchResidual444
                 }
                 else
                 {
                     let entry = dec.parsedResiduals444.count
                     dec.parsedResiduals444.resize(entry + 1)
-                    mb.residual444 = &dec.parsedResiduals444[entry]
+                    mb.extraResidual = &dec.parsedResiduals444[entry]
                 }
 
-                Memory.clear(mb.residual444, #sizeof(MbResidual444))
+                Memory.clear(mb.extraResidual, #sizeof(MbResidual444))
+            }
+            else if dec.sps.is422()
+            {
+                if dec.inlineRecon
+                {
+                    mb.extraResidual = &.scratchResidual422
+                }
+                else
+                {
+                    let entry = dec.parsedResiduals422.count
+                    dec.parsedResiduals422.resize(entry + 1)
+                    mb.extraResidual = &dec.parsedResiduals422[entry]
+                }
+
+                Memory.clear(mb.extraResidual, #sizeof(MbResidual422))
             }
         }
     }
@@ -1346,7 +1378,7 @@ impl Slice
 
             // A pattern that names no chroma block is a shorter code with a mapping of its own,
             // Table 9-4 stating one column per chroma format.
-            if dec.sps!.is444()
+            if not dec.sps!.hasSubsampledChroma()
             {
                 if code >= 16
                 {
@@ -1430,6 +1462,7 @@ impl Slice
     {
         let dec = unwrap .dec
         let pps = unwrap dec.pps
+        let sps = unwrap dec.sps
         if mbType > 25
         {
             fail InvalidFormatError{"H.264 intra macroblock type is out of range"}
@@ -1488,16 +1521,20 @@ impl Slice
             mb.class   = MbClassIntra16x16
             mb.i16Mode = (mbType - 1) % 4
             let helper = (mbType - 1) / 4
+            if sps.isMonochrome() and helper % 3 != 0
+            {
+                fail InvalidFormatError{"monochrome H.264 macroblock declares coded chroma"}
+            }
 
             // The chroma part of the type says nothing in 4:4:4: the colour planes take the
             // luma pattern, and the residual syntax never reads a chroma pattern again.
-            mb.cbpChroma = dec.sps!.is444() ? 0 : helper % 3
+            mb.cbpChroma = sps.hasSubsampledChroma() ? helper % 3 : 0
             mb.cbpLuma   = helper >= 3 ? 15 : 0
         }
 
         // A 4:4:4 colour plane is predicted with the luma modes of the macroblock, so no chroma
         // prediction mode is coded at all.
-        if dec.sps!.is444()
+        if not sps.hasSubsampledChroma()
         {
             return
         }
@@ -1613,14 +1650,18 @@ impl Slice
             }
         }
 
-        let chromaMb = 16 >> dec.sps!.chromaShift()
-        for plane in 2_u32
+        if dec.sps!.chromaArrayType != 0
         {
-            for row in chromaMb
+            let chromaMbWidth  = 16 >> dec.sps.chromaShift()
+            let chromaMbHeight = 16 >> dec.sps.chromaShiftY()
+            for plane in 2_u32
             {
-                for column in chromaMb
+                for row in chromaMbHeight
                 {
-                    frame.pixChroma(plane, mb.mbX * chromaMb + column, mb.mbY * chromaMb + row)[0] = cast(u8, .bits.read(8))
+                    for column in chromaMbWidth
+                    {
+                        frame.pixChroma(plane, mb.mbX * chromaMbWidth + column, mb.mbY * chromaMbHeight + row)[0] = cast(u8, .bits.read(8))
+                    }
                 }
             }
         }
@@ -2194,11 +2235,12 @@ impl Slice
                 dec.nonZeroCr[index] = mb.nzCr[cast(u64, block)]
             }
         }
-        else
+        else if dec.sps.chromaArrayType != 0
         {
             // Two chroma blocks of a row are adjacent in both grids: one 16-bit word each.
             let cw       = cast(u64, (dec.sps.mbWidth * 2))
-            let index    = cast(u64, (mb.mbY * 2)) * cw + cast(u64, (mb.mbX * 2))
+            let rows     = cast(u64, dec.sps.chromaBlockRows())
+            let index    = cast(u64, mb.mbY) * rows * cw + cast(u64, (mb.mbX * 2))
             let countsCb = cast([*] u16, &mb.nzCb[0])
             let countsCr = cast([*] u16, &mb.nzCr[0])
             let targetCb = dec.nonZeroCb.storage()
@@ -2207,6 +2249,13 @@ impl Slice
             cast([*] u16, (targetCb + index + cw))[0] = countsCb[1]
             cast([*] u16, (targetCr + index))[0]      = countsCr[0]
             cast([*] u16, (targetCr + index + cw))[0] = countsCr[1]
+            if rows == 4
+            {
+                cast([*] u16, (targetCb + index + cw * 2))[0] = countsCb[2]
+                cast([*] u16, (targetCb + index + cw * 3))[0] = countsCb[3]
+                cast([*] u16, (targetCr + index + cw * 2))[0] = countsCr[2]
+                cast([*] u16, (targetCr + index + cw * 3))[0] = countsCr[3]
+            }
         }
 
         dec.dcFlags[mbIdx * 3]     = mb.dcFlags[0]
@@ -2395,19 +2444,30 @@ impl Slice
             try .parsePlaneResidualCavlc(mb, plane)
         }
 
-        if planes > 1
+        if planes > 1 or mb.cbpChroma == 0
         {
             return
         }
 
-        // Chroma DC, both planes.
-        if mb.cbpChroma != 0
+        if .dec.sps!.is422()
         {
-            for plane in 2_u64
-            {
-                let count = try residualCavlc!{4}(&.bits, -1, (mb.residual!.chromaDc).buffer + plane * 4)
-                mb.dcFlags[1 + plane] = count > 0 ? 1 : 0
-            }
+            let residual = cast(*MbResidual422, unwrap mb.extraResidual)
+            try .parseChromaResidualCavlc!{8}(mb, residual.dc.buffer, residual.ac.buffer)
+        }
+        else
+        {
+            let residual = unwrap mb.residual
+            try .parseChromaResidualCavlc!{4}(mb, residual.chromaDc.buffer, residual.chromaAc.buffer)
+        }
+    }
+
+    func(const Blocks: u32) parseChromaResidualCavlc(me, mb: *Mb, dc, ac: [*] s16) fail
+    {
+        // Chroma DC, both planes.
+        for plane in 2_u64
+        {
+            let count = try residualCavlc!{Blocks}(&.bits, Blocks == 8 ? -2 : -1, dc + plane * Blocks)
+            mb.dcFlags[1 + plane] = count > 0 ? 1 : 0
         }
 
         // Chroma AC, both planes.
@@ -2416,14 +2476,14 @@ impl Slice
             for plane in 2_u64
             {
                 let scale = .dequantRow4(mb, cast(u32, plane) + 1)
-                for block in 4_s32
+                for block in cast(s32, Blocks)
                 {
                     let nC    = .chromaNc(mb, cast(u32, plane), block & 1, block >> 1)
                     var levels: [16] s16
                     let count = try residualCavlc!{15}(&.bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(&levels, (mb.residual!.chromaAc).buffer + plane * 64 + cast(u64, block) * 16, ResidualOrderAc, scale, 4)
+                        storeLevels!{15}(&levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc, scale, 4)
                     }
 
                     if plane == 0
@@ -2554,18 +2614,32 @@ impl Slice
         return cast(s32, ChromaQp[cast(u64, Math.clamp(mb.qp + .pps!.chromaQpOffset[cast(u64, plane) - 1], 0, 51))])
     }
 
+    // TransformBypassModeFlag is selected by the luma QP, including for chroma residuals.
+    #[Swag.Inline]
+    mtd const usesTransformBypass(mb: const *Mb)->bool => mb.qp == 0 and .dec!.sps!.transformBypass
+
     // Returns the 4x4 dequantization factors of one colour plane of `mb`, in raster order.
-    mtd dequantRow4(mb: *Mb, plane: u32)->[*] u32
+    mtd dequantRow4(mb: *Mb, plane: u32)->const [*] u32
     {
-        let list = cast(u64, plane) + (mb.class == MbClassInter ? 3_u64 : 0_u64)
+        if .usesTransformBypass(mb)
+        {
+            return BypassScale4.buffer
+        }
+
+        let list = cast(u64, plane + cast(u32, .header.colourPlaneId)) + (mb.class == MbClassInter ? 3_u64 : 0_u64)
         return cast([*] u32, &.pps!.dequant4[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 
     // Returns the 8x8 dequantization factors of one colour plane of `mb`, in raster order;
     // the list is the plane's intra one of Table 7-2, or the inter one beside it.
-    mtd dequantRow8(mb: *Mb, plane: u32)->[*] u32
+    mtd dequantRow8(mb: *Mb, plane: u32)->const [*] u32
     {
-        let list = cast(u64, plane) * 2 + (mb.class == MbClassInter ? 1_u64 : 0_u64)
+        if .usesTransformBypass(mb)
+        {
+            return BypassScale8.buffer
+        }
+
+        let list = cast(u64, plane + cast(u32, .header.colourPlaneId)) * 2 + (mb.class == MbClassInter ? 1_u64 : 0_u64)
         return cast([*] u32, &.pps!.dequant8[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 
@@ -2574,10 +2648,11 @@ impl Slice
     {
         if plane == 0
         {
-            return PlaneResidual{(mb.residual!.lumaDc).buffer, (mb.residual!.lumaAc).buffer, (mb.residual!.luma8).buffer, (mb.nzLuma).buffer}
+            let residual = unwrap mb.residual
+            return PlaneResidual{residual.lumaDc.buffer, residual.lumaCoeffs.buffer, residual.lumaCoeffs.buffer, mb.nzLuma.buffer}
         }
 
-        let side  = unwrap mb.residual444
+        let side  = cast(*MbResidual444, unwrap mb.extraResidual)
         let index = cast(u64, plane) - 1
         return PlaneResidual{
             (side.dc).buffer + index * 16,
@@ -2710,7 +2785,7 @@ impl Slice
         }
 
         let dec   = unwrap .dec
-        let index = neighbor.chromaBase + cast(u64, ((ry & 1) * (dec.sps!.mbWidth * 2) + (rx & 1)))
+        let index = neighbor.chromaBase + cast(u64, ((ry & (dec.sps!.chromaBlockRows() - 1)) * (dec.sps.mbWidth * 2) + (rx & 1)))
         return cast(s32, (plane == 0 ? dec.nonZeroCb[index] : dec.nonZeroCr[index]))
     }
 }

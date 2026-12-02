@@ -1,5 +1,13 @@
 using Swag, Core, Core.Errors
 
+#[Swag.Inline]
+internal func normalizedByteLanes(samples: Math.Simd.U32x4)->Math.Simd.F32x4
+{
+    using Math.Simd
+    let integer = cast #bit(F32x4, (samples | splat(0x4B00_0000_u32))) - splat(8388608_f32)
+    return integer / splat(255_f32)
+}
+
 // Meaning of an image within its container.
 public enum ImageFrameKind
 {
@@ -216,14 +224,6 @@ impl ImageReader
     }
 
     #[Swag.Inline]
-    func normalizedByteLanes(samples: Math.Simd.U32x4)->Math.Simd.F32x4
-    {
-        using Math.Simd
-        let integer = cast #bit(F32x4, (samples | splat(0x4B00_0000_u32))) - splat(8388608_f32)
-        return integer / splat(255_f32)
-    }
-
-    #[Swag.Inline]
     func normalizedLaneBytes(values: Math.Simd.F32x4, nearTie: *Math.Simd.U32x4)->Math.Simd.U32x4
     {
         using Math.Simd
@@ -324,7 +324,28 @@ impl ImageReader
         }
     }
 
-    mtd composite(frame: ImageFrameInfo, image: Image) fail
+    // Source-over on clear pixels only needs to discard RGB for fully transparent source pixels.
+    func copyOverTransparentRgba8(source: const [*] u8, target: [*] u8, width: s32)
+    {
+        using Math.Simd
+        let input  = cast(const [*] u32, source)
+        let output = cast([*] u32, target)
+        let zero   = splat(0_u32)
+        var x = 0
+        while width - x >= 4
+        {
+            let colors = load(input + x)
+            store(output + x, colors & ((colors >> 24) != zero))
+            x += 4
+        }
+        for pixel in x until width
+        {
+            let color = input[pixel]
+            output[pixel] = color >> 24 ? color : 0
+        }
+    }
+
+    mtd composite(frame: ImageFrameInfo, image: Image, transparentBackground = false) fail
     {
         try .validateDecodedFrame(frame, image)
         let bottom       = .canvas.height - frame.y - frame.height
@@ -341,6 +362,10 @@ impl ImageReader
                 if frame.blend == .Replace
                 {
                     Memory.copy(target, source, cast(u64, image.rowStride))
+                }
+                else if transparentBackground
+                {
+                    copyOverTransparentRgba8(source, target, frame.width)
                 }
                 else
                 {
@@ -577,13 +602,17 @@ public impl ImageReader
 
         while .lastIndex < cast(s32, index)
         {
+            var transparentBackground = .lastIndex < 0 and not .info.background.a
             if .lastIndex >= 0
             {
                 let prior = &.info.frames[cast(u32, .lastIndex)]
                 switch prior.disposal
                 {
                 case .Keep:       break
-                case .Background: .clearRectangle(prior[])
+                case .Background:
+                    .clearRectangle(prior[])
+                    transparentBackground = not .info.background.a and prior.x == 0 and prior.y == 0 and
+                                            prior.width == .canvas.width and prior.height == .canvas.height
                 case .Previous:   .copyPreviousRectangle!{false}(prior[])
                 }
             }
@@ -603,7 +632,7 @@ public impl ImageReader
             else
             {
                 let image = try multiple.readFrame(current, .options)
-                try .composite(descriptor[], image)
+                try .composite(descriptor[], image, transparentBackground)
                 .canvas.metadata = image.metadata
             }
 

@@ -32,8 +32,8 @@ internal func xmlCanWrite(type: typeinfo?)->bool
     var resolved = Reflection.resolveAliases(type)
     if Reflection.isEnum(resolved)
     {
-        resolved = Reflection.enumUnderlyingType(resolved)
-        return xmlCanWrite(resolved)
+        let underlying = Reflection.enumUnderlyingType(resolved)
+        return Reflection.isString(underlying) or xmlCanWrite(underlying)
     }
 
     if Reflection.isNative(resolved)
@@ -108,7 +108,8 @@ internal func xmlCanWrite(type: typeinfo?)->bool
 // Writes XML whose element order matches the serialized Swag type.
 //
 // The document root is named `root`, each struct field becomes an element named after its
-// source field, and Boolean or numeric sequences store values separated by spaces. [[Core.String]]
+// source field, and Boolean or numeric sequences store values separated by spaces. Integer
+// signs are ASCII. Non-finite floats use `+Inf`, `-Inf` and `NaN`. [[Core.String]]
 // values escape the five predefined XML entities, and carriage returns use a character
 // reference so XML line-ending normalization preserves them. Unsupported value shapes fail
 // with [[Core.Errors.UnsupportedFormatError]]; XML 1.0 forbidden characters fail with
@@ -122,8 +123,8 @@ struct Xml
         sequenceStructDepths: Array!{u64}
         structDepth:          u64
         invalidCharacters:    bool
+        invalidElementName:   bool
         unsupportedValues:    bool
-        fmtInt:               StrConv.ConvertFormatInt
         fmtFloat:             StrConv.ConvertFormatFloat = {fmt: 'g'_u8}
     }
 }
@@ -155,6 +156,20 @@ impl Xml
         }
     }
 
+    private func escapeEntity(byte: u8)->string?
+    {
+        switch byte
+        {
+        case '&':  return "&amp;"
+        case '<':  return "&lt;"
+        case '>':  return "&gt;"
+        case '"':  return "&quot;"
+        case '\'': return "&apos;"
+        case '\r': return "&#13;"
+        default:   return null
+        }
+    }
+
     internal mtd writeString(value: string?)
     {
         if not value
@@ -162,46 +177,51 @@ impl Xml
             return
         }
 
-        let bytes  = cast(const [..] u8, value)
-        let output = .getOutput()
-        var start  = 0_u64
-        for c, index in bytes
+        let bytes = cast(const [..] u8, value)
+        if not Utf8.isValid(bytes) or xmlForbiddenByteOffset(bytes) != bytes.count
         {
-            var entity: string
-            switch c
+            .invalidCharacters = true
+        }
+
+        const VectorSize = #sizeof(Simd.U8x16)
+        let output = .getOutput()
+        var start, offset: u64
+        while bytes.count - offset >= VectorSize
+        {
+            let block   = Simd.load(bytes.buffer + offset)
+            var special = Simd.bitmask((block == Simd.splat('&'_u8)) | (block == Simd.splat('<'_u8)) |
+                                       (block == Simd.splat('>'_u8)) | (block == Simd.splat('"'_u8)) |
+                                       (block == Simd.splat('\''_u8)) | (block == Simd.splat('\r'_u8)))
+            while special
             {
-            case '&':  entity = "&amp;"
-            case '<':  entity = "&lt;"
-            case '>':  entity = "&gt;"
-            case '"':  entity = "&quot;"
-            case '\'': entity = "&apos;"
-            case '\r': entity = "&#13;"
-            default:   continue
+                let index = offset + Math.trailingZeros(special)
+                if start < index
+                {
+                    output.addBytes(bytes[start until index], contiguous: false)
+                }
+
+                output.addBytes(escapeEntity(bytes[index]))
+                start   = index + 1
+                special &= special - 1
             }
 
-            output.addBytes(bytes[start until index], contiguous: false)
-            output.addBytes(entity)
-            start = index + 1
+            offset += VectorSize
+        }
+
+        while offset < bytes.count
+        {
+            let entity = escapeEntity(bytes[offset])
+            if entity
+            {
+                output.addBytes(bytes[start until offset], contiguous: false)
+                output.addBytes(entity)
+                start = offset + 1
+            }
+
+            offset += 1
         }
 
         output.addBytes(bytes[start until bytes.count], contiguous: false)
-        if not Utf8.isValid(bytes)
-        {
-            .invalidCharacters = true
-            return
-        }
-
-        var offset = 0_u64
-        while offset < bytes.count
-        {
-            let {c, eat} = Utf8.decodeRune(bytes[offset to])
-            if (c < 0x20 and c != '\t' and c != '\n' and c != '\r') or c == 0xFFFE or c == 0xFFFF
-            {
-                .invalidCharacters = true
-            }
-
-            offset += eat
-        }
     }
 
     // Starts writing a document to `buf`.
@@ -210,9 +230,10 @@ impl Xml
         .output = buf
         .sequenceCounts.clear()
         .sequenceStructDepths.clear()
-        .structDepth       = 0
-        .invalidCharacters = false
-        .unsupportedValues = false
+        .structDepth        = 0
+        .invalidCharacters  = false
+        .invalidElementName = false
+        .unsupportedValues  = false
     }
 
     #[Swag.NoDoc]
@@ -237,10 +258,45 @@ impl Xml
             fail UnsupportedFormatError{"XML does not support the serialized value shape"}
         }
 
+        if .invalidElementName
+        {
+            fail SerializationError{"XML output contains an invalid element name"}
+        }
+
         if .invalidCharacters
         {
             fail SerializationError{"XML output contains a character forbidden by XML 1.0"}
         }
+    }
+
+    private mtd writeTag(name: string, closing: bool)
+    {
+        const TagSize = 64
+        let output = .getOutput()
+        let prefix = closing ? 2_u64 : 1_u64
+        if name.count > TagSize - prefix - 1
+        {
+            output.addBytes(closing ? "</" : "<")
+            output.addBytes(name)
+            output.addNative('>'_u8)
+            return
+        }
+
+        var tag: [TagSize] u8
+        tag[0] = '<'
+        if closing
+        {
+            tag[1] = '/'
+        }
+
+        if name.count
+        {
+            Memory.copy(&tag[prefix], name.buffer, name.count)
+        }
+
+        let end = prefix + name.count
+        tag[end] = '>'
+        output.addBytes(tag[until end + 1], contiguous: false)
     }
 
     // Opens the element named by the serialized field.
@@ -251,17 +307,19 @@ impl Xml
             .unsupportedValues = true
         }
 
-        .getOutput().addNative('<'_u8)
-        .getOutput().addBytes(val.name orelse "")
-        .getOutput().addNative('>'_u8)
+        let name = val.name orelse ""
+        if not xmlIsName(name)
+        {
+            .invalidElementName = true
+        }
+
+        .writeTag(name, closing: false)
     }
 
     // Closes the element named by the serialized field.
     mtd endElement(val: TypeValue)
     {
-        .getOutput().addBytes("</")
-        .getOutput().addBytes(val.name orelse "")
-        .getOutput().addNative('>'_u8)
+        .writeTag(val.name orelse "", closing: true)
     }
 
     // Returns false, so the encoder writes the struct fields in declaration order.
@@ -282,8 +340,30 @@ impl Xml
         .structDepth -= 1
     }
 
-    // Returns false, so the encoder writes sequence values in order.
-    mtd beginSequence(type: typeinfo?, _: const *void?, count: u64)->bool
+    private mtd(NT) writeNativeSequence(data: const [*] NT, count: u64)
+    {
+        #static if Reflection.isInteger(NT) or NT == bool
+        {
+            let written = .sequenceCounts.backPtr()
+            if written[]
+            {
+                .getOutput().addNative(' '_u8)
+            }
+
+            appendPrimitiveSequence(.getOutput(), data, count, ' '_u8)
+            written[] += count
+        }
+        else
+        {
+            for index in count
+            {
+                .writeNative(data[index])
+            }
+        }
+    }
+
+    // Begins a sequence and returns whether it wrote all native values.
+    mtd beginSequence(type: typeinfo?, data: const *void?, count: u64)->bool
     {
         let dynamicElementType = Reflection.dynamicArrayElementType(type)
         let elementType        = dynamicElementType orelse type
@@ -295,16 +375,51 @@ impl Xml
             .unsupportedValues = true
         }
 
-        .sequenceCounts.add(0)
+        // Nested arrays at the same struct depth share one flat sequence of values.
+        let nested = not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == .structDepth
+        .sequenceCounts.add(nested ? .sequenceCounts.back() : 0)
         .sequenceStructDepths.add(.structDepth)
-        return false
+        if not data or not count or not elementType
+        {
+            return false
+        }
+
+        let resolved = Reflection.resolveAliases(elementType)
+        if not Reflection.isNative(resolved)
+        {
+            return false
+        }
+
+        let nativeType = assume cast(const *TypeInfoNative, resolved)
+        let source     = dynamicElementType ? (cast(const *Array!{u8}, data)).storage() : cast(const [*] u8, data)
+        switch nativeType.nativeKind
+        {
+        case .Bool:       .writeNativeSequence(cast(const [*] bool, source), count)
+        case .S8:         .writeNativeSequence(cast(const [*] s8, source), count)
+        case .S16:        .writeNativeSequence(cast(const [*] s16, source), count)
+        case .S32:        .writeNativeSequence(cast(const [*] s32, source), count)
+        case .S64:        .writeNativeSequence(cast(const [*] s64, source), count)
+        case .U8:         .writeNativeSequence(source, count)
+        case .U16:        .writeNativeSequence(cast(const [*] u16, source), count)
+        case .U32, .Rune: .writeNativeSequence(cast(const [*] u32, source), count)
+        case .U64:        .writeNativeSequence(cast(const [*] u64, source), count)
+        case .F32:        .writeNativeSequence(cast(const [*] f32, source), count)
+        case .F64:        .writeNativeSequence(cast(const [*] f64, source), count)
+        default:          return false
+        }
+
+        return true
     }
 
     // Closes the current sequence.
     mtd endSequence()
     {
-        discard .sequenceCounts.popBack()
-        discard .sequenceStructDepths.popBack()
+        let written = .sequenceCounts.popBack()
+        let depth   = .sequenceStructDepths.popBack()
+        if not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == depth
+        {
+            .sequenceCounts.backPtr()[] = written
+        }
     }
 
     // Does nothing: XML values need no opening mark.
@@ -318,6 +433,10 @@ impl Xml
 
     // Does nothing: XML sections use their containing field element.
     mtd endSection() {}
+
+    private mtd writeInteger(value: s64) => appendDecimal(.getOutput(), value)
+
+    private mtd writeInteger(value: u64) => appendDecimal(.getOutput(), value)
 
     // Writes a Boolean, number, or string as XML text.
     mtd(NT) writeNative(value: NT)
@@ -343,7 +462,14 @@ impl Xml
         }
         else if Reflection.isInteger(NT)
         {
-            StrConv.convertInt(.getOutput(), value, .fmtInt)
+            #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
+            {
+                .writeInteger(cast(s64, value))
+            }
+            else
+            {
+                .writeInteger(cast(u64, value))
+            }
         }
         else if Reflection.isString(NT)
         {

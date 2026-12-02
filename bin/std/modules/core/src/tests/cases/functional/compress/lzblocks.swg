@@ -80,9 +80,44 @@ func checkRoundTrip(input: const [..] u8)
     let lz4Decoded = expect Lz4.decompress(lz4Packed.toSlice(), input.count)
     Swag.require(Slice.equals(lz4Decoded.toSlice(), input))
 
+    let compact = expect Lz4.compressCompact(input)
+    let compactDecoded = expect Lz4.decompress(compact.toSlice(), input.count)
+    Swag.require(Slice.equals(compactDecoded.toSlice(), input))
+
     let snappyPacked  = expect Snappy.compress(input)
     let snappyDecoded = expect Snappy.decompress(snappyPacked.toSlice(), input.count)
     Swag.require(Slice.equals(snappyDecoded.toSlice(), input))
+}
+
+#test
+{
+    const HistorySize = 32768
+    const ChunkSize   = 16
+    const ChunkCount  = 1024
+    var data: Array!{u8}
+    data.resize(HistorySize + ChunkSize * ChunkCount)
+
+    // Start with a literal-heavy prefix, then reuse short chunks at scattered offsets.
+    var random = 117_u32
+    for index in HistorySize
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    for index in ChunkCount
+    {
+        let start = ((index * 197) & 2047) * ChunkSize
+        Memory.copy(data.storage() + HistorySize + index * ChunkSize, data.storage() + start, ChunkSize)
+    }
+
+    let fast    = expect Lz4.compress(data.toSlice())
+    let compact = expect Lz4.compressCompact(data.toSlice())
+    let decoded = expect Lz4.decompress(compact.toSlice(), data.count)
+    Swag.require(compact.count < fast.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
 
 #test
@@ -123,6 +158,19 @@ func checkRoundTrip(input: const [..] u8)
     const ShortCopy: [?] u8 = [5, 0, 'x', 1, 1]
     let shortDecoded = expect Snappy.decompress(ShortCopy)
     Swag.require(Slice.equals(shortDecoded.toSlice(), cast(const [..] u8, "xxxxx")))
+
+    // A one-byte offset can carry high bits in the tag before another sequence.
+    const PrefixHeader: [?] u8 = [0x88, 2, 0xF4, 0, 1]
+    const PrefixBytes = 257
+    var extended: Array!{u8}
+    extended.add(PrefixHeader)
+    extended.add("WXYZ")
+    extended.resize(PrefixHeader.count + PrefixBytes)
+    const ExtendedCopy: [?] u8 = [0x21, 1, 8, 'e', 'n', 'd']
+    extended.add(ExtendedCopy)
+    let decoded = expect Snappy.decompress(extended.toSlice())
+    Swag.require(decoded.count == 264)
+    Swag.require(Slice.equals(decoded.toSlice()[PrefixBytes to], "WXYZend"))
 
     var large: Array!{u8}
     const Header: [?] u8 = [0x82, 0x80, 4, 0xF8, 0, 0, 1]
@@ -180,4 +228,96 @@ func checkRoundTrip(input: const [..] u8)
     discard catch Snappy.decompressInto(output[until Sample.count], output[1 to]) as snappyError
     Swag.require(lz4Error.value() is Errors.BadParameterError)
     Swag.require(snappyError.value() is Errors.BadParameterError)
+}
+
+#test
+{
+    const ChunkBytes = 1024_u64 * 1024
+    var data: Array!{u8}
+    data.resize(4 * ChunkBytes + 17)
+    for index in data.count
+    {
+        data[index] = cast(u8, (index >> 6) % 97)
+    }
+
+    let serial = expect Snappy.compress(data.toSlice())
+    let packed = expect Snappy.compressParallel(data.toSlice())
+    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Swag.workerCount() <= 1))
+
+    var output: Array!{u8}
+    output.resize(data.count + 2)
+    output[0] = 13
+    output[output.count - 1] = 31
+    let bytes = output.toSlice()[1 until output.count - 1]
+    let written = expect Snappy.decompressInto(bytes, packed.toSlice())
+    Swag.require(written == data.count and Slice.equals(bytes, data.toSlice()))
+    Swag.require(output[0] == 13 and output[output.count - 1] == 31)
+
+    let small = data.toSlice()[until 65553]
+    let direct = expect Snappy.compress(small)
+    let fallback = expect Snappy.compressParallel(small)
+    Swag.require(Slice.equals(direct.toSlice(), fallback.toSlice()))
+}
+
+// A Snappy match can use a four-byte offset to reach an earlier record.
+#test
+{
+    const Period = 96_u64 * 1024
+    var data: Array!{u8}
+    data.resize(4 * Period)
+    var random = 17_u32
+    for index in Period
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    for index in 1 to 3
+    {
+        Memory.copy(data.storage() + index * Period, data.storage(), Period)
+    }
+
+    let fast   = expect Snappy.compress(data.toSlice())
+    let packed = expect Snappy.compressCompact(data.toSlice())
+    Swag.require(packed.count < fast.count / 2)
+    let decoded = expect Snappy.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+
+    let small       = data.toSlice()[until 64 * 1024]
+    let fastSmall   = expect Snappy.compress(small)
+    let packedSmall = expect Snappy.compressCompact(small)
+    Swag.require(Slice.equals(fastSmall.toSlice(), packedSmall.toSlice()))
+}
+
+#test
+{
+    const Prefix = "ABCDEFGH"
+    for distance in 2_u64 to 7
+    {
+        for length in [15_u64, 16, 17, 31, 32, 63, 64]
+        {
+            let size = Prefix.count + length
+            var packed: Array!{u8}
+            packed.add(cast(u8, size))
+            packed.add(cast(u8, (Prefix.count - 1) << 2))
+            packed.add(Prefix)
+            packed.add(cast(u8, ((length - 1) << 2) | 2))
+            packed.add(cast(u8, distance))
+            packed.add(0)
+
+            var output: [Prefix.count + 64 + 2] u8
+            output[0] = 0x7B
+            output[size + 1] = 0xDA
+            let bytes = output[1 until size + 1]
+            Swag.require(expect Snappy.decompressInto(bytes, packed.toSlice()) == size)
+            Swag.require(Slice.equals(bytes[until Prefix.count], Prefix))
+            for index in length
+            {
+                Swag.require(bytes[Prefix.count + index] == Prefix[Prefix.count - distance + index % distance])
+            }
+            Swag.require(output[0] == 0x7B and output[size + 1] == 0xDA)
+        }
+    }
 }

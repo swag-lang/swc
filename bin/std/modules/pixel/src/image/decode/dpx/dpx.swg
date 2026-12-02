@@ -1,0 +1,556 @@
+//! Format: SMPTE Digital Picture Exchange (DPX).
+//! Supported: Uncompressed unsigned grayscale, RGB, RGBA and ABGR at 8, 10, 12 and 16 bits, 1-bit masks, and IEEE float samples at 32 bits.
+//! Role: Validates the image element and converts its sample packing, byte order and orientation.
+//
+#global namespace Dpx
+#global private
+
+using Swag, Core, Core.Errors
+
+const ElementOffset = 780_u64
+const ElementSize   = 72_u64
+const Undefined     = 0xFFFF_FFFF_u32
+
+struct Layout
+{
+    columns, rows: u64
+    width, height: s32
+    format:        PixelFormat
+    byteOffset:    u64
+    pitch:         u64
+    rowSamples:    u64
+    channels:      u64
+    depth:         u8
+    packing:       u16
+    orientation:   u16
+    bigEndian:     bool
+    abgr:          bool
+}
+
+internal struct Decoder {}
+
+#[Swag.Inline]
+func read16(source: const [*] u8, bigEndian: bool)->u16
+{
+    let value = cast(const [*] u16, source)[0]
+    return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
+}
+
+#[Swag.Inline]
+func read32(source: const [*] u8, bigEndian: bool)->u32
+{
+    let value = cast(const [*] u32, source)[0]
+    return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
+}
+
+func outputFormat(channels: u64, depth: u8)->PixelFormat
+{
+    if depth == 1 or depth == 8
+    {
+        return channels == 1 ? .Gray8 : (channels == 3 ? .RGB8 : .RGBA8)
+    }
+    if depth == 32
+    {
+        return channels == 1 ? .GrayF32 : (channels == 3 ? .RGBF32 : .RGBAF32)
+    }
+    return channels == 1 ? .Gray16 : (channels == 3 ? .RGB16 : .RGBA16)
+}
+
+func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
+{
+    if bytes.count < ElementOffset + ElementSize
+    {
+        fail InvalidFormatError{"DPX image header is truncated"}
+    }
+
+    let header = bytes.buffer
+    let magic = read32(header, true)
+    let bigEndian = magic == 0x5344_5058
+    if not bigEndian and magic != 0x5850_4453
+    {
+        fail InvalidFormatError{"DPX signature is invalid"}
+    }
+
+    let version = read32(header + 8, true)
+    if version != 0x5631_2E30 and version != 0x5632_2E30
+    {
+        fail UnsupportedFormatError{"unsupported DPX version"}
+    }
+
+    let elements = read16(header + 770, bigEndian)
+    if not elements or elements > 8
+    {
+        fail InvalidFormatError{"DPX element count is invalid"}
+    }
+    if elements != 1
+    {
+        fail UnsupportedFormatError{"multiple DPX image elements are unsupported"}
+    }
+
+    var orientation = read16(header + 768, bigEndian)
+    if orientation == Swag.U16.Max
+    {
+        orientation = 0
+    }
+    if orientation > 7
+    {
+        fail InvalidFormatError{"DPX orientation is invalid"}
+    }
+    let columns = cast(u64, read32(header + 772, bigEndian))
+    let rows = cast(u64, read32(header + 776, bigEndian))
+    if not columns or not rows or columns > Swag.S32.Max or rows > Swag.S32.Max
+    {
+        fail InvalidFormatError{"DPX image dimensions are invalid"}
+    }
+
+    let element = header + ElementOffset
+    let depth = element[23]
+    let packing = read16(element + 24, bigEndian)
+    let encoding = read16(element + 26, bigEndian)
+    let sign = read32(element, bigEndian)
+    if encoding or packing > 2 or (sign != 0 and sign != Undefined and depth != 32)
+    {
+        fail UnsupportedFormatError{"unsupported DPX encoding, packing or sample sign"}
+    }
+
+    let descriptor = element[20]
+    var channels = 1_u64
+    switch descriptor
+    {
+    case 1, 2, 3, 4, 6, 8:
+        break
+    case 50:
+        channels = 3
+    case 51, 52:
+        channels = 4
+    default:
+        fail UnsupportedFormatError{"unsupported DPX image element descriptor"}
+    }
+    if (depth == 1 and (channels != 1 or packing != 0)) or
+       (depth != 1 and depth != 8 and depth != 10 and depth != 12 and depth != 16 and depth != 32)
+    {
+        fail UnsupportedFormatError{"unsupported DPX sample depth"}
+    }
+
+    let width  = cast(s32, orientation & 4 ? rows : columns)
+    let height = cast(s32, orientation & 4 ? columns : rows)
+    let format = outputFormat(channels, depth)
+    try options.checkImage(width, height, format)
+    if columns * rows > cast(u64, Swag.S32.Max) / cast(u64, format.bitsPerPixel() / 8)
+    {
+        fail UnsupportedFormatError{"DPX image needs more than 2 GiB of decoded pixel memory"}
+    }
+
+    // Element bounds come from the supplied bytes. Some DPX writers leave a stale file-size field.
+    let limit = bytes.count
+    var byteOffset = cast(u64, read32(element + 28, bigEndian))
+    if not byteOffset or byteOffset == Undefined
+    {
+        byteOffset = read32(header + 4, bigEndian)
+    }
+    if byteOffset < ElementOffset + ElementSize or byteOffset > limit
+    {
+        fail InvalidFormatError{"DPX image element points outside the file"}
+    }
+
+    let rowSamples = columns * channels
+    var rowBytes: u64
+    switch depth
+    {
+    case 1:
+        rowBytes = (rowSamples + 31) / 32 * 4
+    case 10:
+        rowBytes = packing ? (rowSamples + 2) / 3 * 4 : (rowSamples * 10 + 31) / 32 * 4
+    case 12:
+        rowBytes = packing ? rowSamples * 2 : (rowSamples * 12 + 31) / 32 * 4
+    default:
+        rowBytes = rowSamples * (depth / 8)
+    }
+
+    let linePadding = read32(element + 32, bigEndian)
+    let endPadding = read32(element + 36, bigEndian)
+    let trailer = endPadding == Undefined ? 0_u64 : cast(u64, endPadding)
+    if trailer > limit - byteOffset
+    {
+        fail InvalidFormatError{"DPX end padding is truncated"}
+    }
+    let available = limit - byteOffset - trailer
+    var pitch = rowBytes + (linePadding == Undefined ? 0_u64 : cast(u64, linePadding))
+    // Some writers align byte or word rows without recording the extra padding.
+    let aligned = (pitch + 3) & ~3_u64
+    let availablePerRow = available / rows
+    if (linePadding == 0 or linePadding == Undefined) and availablePerRow == aligned and aligned * rows == available
+    {
+        pitch = aligned
+    }
+    if pitch > availablePerRow
+    {
+        fail InvalidFormatError{"DPX image data or row padding is truncated"}
+    }
+
+    return {columns, rows, width, height, format, byteOffset, pitch, rowSamples, channels,
+            depth, packing, orientation, bigEndian, descriptor == 52}
+}
+
+#[Swag.Inline]
+func(Bits: u32) normalize(value: u32)->u16
+{
+    const Shift   = 16 - Bits
+    const Maximum = (1_u32 << Bits) - 1
+    let whole     = value << Shift
+    let fraction  = whole - value + Maximum / 2
+    // Divide the fractional contribution by (2^Bits - 1) with a carry fold.
+    return cast(u16, whole + ((fraction + (fraction >> Bits) + 1) >> Bits))
+}
+
+#[Swag.Inline]
+func(Bits: u32) normalizeWords(samples: Math.Simd.U16x8)->Math.Simd.U16x8
+{
+    using Math.Simd
+    #static if Bits == 10
+    {
+        // Find the rounded fractional part of 65535 / 1023 = 64 + 63 / 1023.
+        // Over 0..1023, rounding after the 8072 / 65536 high product is exact.
+        let twiceFraction = mulHigh(samples, splat(8072_u16))
+        return (samples << 6) + average(twiceFraction, splat(0_u16))
+    }
+    else
+    {
+        // For each 12-bit code, floor((code + 137) * 240 / 65536) equals
+        // the rounded fractional part of code * 15 / 4095.
+        return (samples << 4) + mulHigh(samples + splat(137_u16), splat(240_u16))
+    }
+}
+
+func(Big: bool, Pad: u32, Gray: bool) decodeFilled10(source: const [*] u8, target: [*] u16, count: u64)
+{
+    const FirstShift = Gray ? Pad : Pad + 20
+    const LastShift = Gray ? Pad + 20 : Pad
+    using Math.Simd
+    // Each field fits in two adjacent bytes. Shuffle those bytes into native
+    // 16-bit lanes, shift each field to the top, then take the ten high bits.
+    const Byte0 = Big ? 3_u8 : 0_u8
+    const Byte1 = Big ? 2_u8 : 1_u8
+    const Byte2 = Big ? 1_u8 : 2_u8
+    const Byte3 = Big ? 0_u8 : 3_u8
+    const FirstLow  = Gray ? Byte0 : Byte2
+    const FirstHigh = Gray ? Byte1 : Byte3
+    const LastLow   = Gray ? Byte2 : Byte0
+    const LastHigh  = Gray ? Byte3 : Byte1
+    const FirstEight = cast(U8x16, [FirstLow, FirstHigh, Byte1, Byte2, LastLow, LastHigh,
+                                    FirstLow + 4, FirstHigh + 4, Byte1 + 4, Byte2 + 4, LastLow + 4, LastHigh + 4,
+                                    FirstLow + 8, FirstHigh + 8, Byte1 + 8, Byte2 + 8])
+    const LastFour = cast(U8x16, [LastLow + 8, LastHigh + 8,
+                                  FirstLow + 12, FirstHigh + 12, Byte1 + 12, Byte2 + 12, LastLow + 12, LastHigh + 12,
+                                  0x80_u8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    const AlignFirst = 1_u16 << (6 - (FirstShift % 8))
+    const AlignMid   = 1_u16 << (6 - (Pad + 10) % 8)
+    const AlignLast  = 1_u16 << (6 - (LastShift % 8))
+    const AlignEight = cast(U16x8, [AlignFirst, AlignMid, AlignLast, AlignFirst, AlignMid, AlignLast, AlignFirst, AlignMid])
+    const AlignFour  = cast(U16x8, [AlignLast, AlignFirst, AlignMid, AlignLast, 0_u16, 0, 0, 0])
+    let groups = count / 3
+    var x: u64
+    while groups - x >= 4
+    {
+        let bytes = load(source + x * 4)
+        let first = cast #bit(U16x8, shuffle(bytes, FirstEight))
+        let last  = cast #bit(U16x8, shuffle(bytes, LastFour))
+        store(target + x * 3, normalizeWords!{10}((first * AlignEight) >> 6))
+        let tail = normalizeWords!{10}((last * AlignFour) >> 6)
+        storeLow8(cast([*] u8, target + x * 3 + 8), cast #bit(U8x16, tail))
+        x += 4
+    }
+    for i in x until groups
+    {
+        let word = read32(source + i * 4, Big)
+        target[i * 3]     = normalize!{10}((word >> FirstShift) & 1023)
+        target[i * 3 + 1] = normalize!{10}((word >> (Pad + 10)) & 1023)
+        target[i * 3 + 2] = normalize!{10}((word >> LastShift) & 1023)
+    }
+    let tail = count % 3
+    if tail
+    {
+        let word = read32(source + groups * 4, Big)
+        target[groups * 3] = normalize!{10}((word >> FirstShift) & 1023)
+        if tail == 2
+        {
+            target[groups * 3 + 1] = normalize!{10}((word >> (Pad + 10)) & 1023)
+        }
+    }
+}
+
+func(Big: bool, Bits: u32) decodePacked(source: const [*] u8, target: [*] u16, count: u64)
+{
+    const Mask = (1_u64 << Bits) - 1
+    var word: u64
+    var bits: u32
+    var offset = 0_u64
+    for i in count
+    {
+        if bits < Bits
+        {
+            word |= cast(u64, read32(source + offset, Big)) << bits
+            bits += 32
+            offset += 4
+        }
+        target[i] = normalize!{Bits}(cast(u32, word & Mask))
+        word >>= Bits
+        bits -= Bits
+    }
+}
+
+func(Big: bool, Shift: u32) decodeFilled12(source: const [*] u8, target: [*] u16, count: u64)
+{
+    using Math.Simd
+    const Swap = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
+    var x: u64
+    while count - x >= 8
+    {
+        var bytes = load(source + x * 2)
+        #static if Big != (Math.bigEndianToNative(1_u16) == 1)
+        {
+            bytes = shuffle(bytes, Swap)
+        }
+        let value = (cast #bit(U16x8, bytes) >> Shift) & splat(4095_u16)
+        store(target + x, normalizeWords!{12}(value))
+        x += 8
+    }
+    for i in x until count
+    {
+        let value = (cast(u32, read16(source + i * 2, Big)) >> Shift) & 4095
+        target[i] = normalize!{12}(value)
+    }
+}
+
+func(Depth: u8) swapSampleBytes(source: const [*] u8, target: [*] u8, count: u64)
+{
+    using Math.Simd
+    const Bytes = Depth / 8
+    const Lanes = 16 / Bytes
+    #static if Depth == 16
+    {
+        const Order = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
+    }
+    else
+    {
+        const Order = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    }
+    var i = 0_u64
+    while count - i >= Lanes * 4
+    {
+        let input  = source + i * Bytes
+        let output = target + i * Bytes
+        store(output, shuffle(load(input), Order))
+        store(output + 16, shuffle(load(input + 16), Order))
+        store(output + 32, shuffle(load(input + 32), Order))
+        store(output + 48, shuffle(load(input + 48), Order))
+        i += Lanes * 4
+    }
+    while count - i >= Lanes
+    {
+        store(target + i * Bytes, shuffle(load(source + i * Bytes), Order))
+        i += Lanes
+    }
+    for index in i until count
+    {
+        #static if Depth == 16
+        {
+            cast([*] u16, target)[index] = Swag.byteSwap(cast(const [*] u16, source)[index])
+        }
+        else
+        {
+            cast([*] u32, target)[index] = Swag.byteSwap(cast(const [*] u32, source)[index])
+        }
+    }
+}
+
+func(T) reorderAbgr(row: [*] u8, pixels: u64)
+{
+    using Math.Simd
+    const PixelBytes = 4 * #sizeof(T)
+    const PixelsPerVector = 16 / PixelBytes
+    #static if #sizeof(T) == 1
+    {
+        const Order = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    }
+    else if #sizeof(T) == 2
+    {
+        const Order = cast(U8x16, [6_u8, 7, 4, 5, 2, 3, 0, 1, 14, 15, 12, 13, 10, 11, 8, 9])
+    }
+    else
+    {
+        const Order = cast(U8x16, [12_u8, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3])
+    }
+    var i = 0_u64
+    while pixels - i >= PixelsPerVector
+    {
+        let at = row + i * PixelBytes
+        store(at, shuffle(load(at), Order))
+        i += PixelsPerVector
+    }
+    let output = cast([*] T, row)
+    for x in i until pixels
+    {
+        let pixel = output + 4 * x
+        swap(&pixel[0], &pixel[3])
+        swap(&pixel[1], &pixel[2])
+    }
+}
+
+func decodeBilevel(source: const [*] u8, target: [*] u8, count: u64)
+{
+    let words = cast([*] u64, target)
+    let groups = count / 8
+    for i in groups
+    {
+        // Binary DPX stores the leftmost sample in the most significant bit of the byte.
+        let spread = cast(u64, source[i]) * #wrap 0x8040_2010_0804_0201_u64
+        let lanes = (spread & 0x8080_8080_8080_8080_u64) >> 7
+        words[i] = Math.littleEndianToNative(lanes * 255)
+    }
+    for i in groups * 8 until count
+    {
+        target[i] = ((source[groups] >> (7 - (i & 7))) & 1) * 255
+    }
+}
+
+func(Big: bool) decodeRow(layout: const *Layout, source: const [*] u8, target: [*] u8)
+{
+    let count = layout.rowSamples
+    let words = cast([*] u16, target)
+    switch layout.depth
+    {
+    case 1:
+        decodeBilevel(source, target, count)
+    case 8:
+        Memory.copy(target, source, count)
+    case 10:
+        if layout.packing == 0
+        {
+            decodePacked!{Big, 10}(source, words, count)
+        }
+        else if layout.packing == 1
+        {
+            if layout.channels == 1
+            {
+                // The common grayscale convention stores the first datum in the low slot.
+                decodeFilled10!{Big, 2, true}(source, words, count)
+            }
+            else
+            {
+                decodeFilled10!{Big, 2, false}(source, words, count)
+            }
+        }
+        else if layout.channels == 1
+        {
+            decodeFilled10!{Big, 0, true}(source, words, count)
+        }
+        else
+        {
+            decodeFilled10!{Big, 0, false}(source, words, count)
+        }
+    case 12:
+        if layout.packing == 0
+        {
+            decodePacked!{Big, 12}(source, words, count)
+        }
+        else if layout.packing == 1
+        {
+            decodeFilled12!{Big, 4}(source, words, count)
+        }
+        else
+        {
+            decodeFilled12!{Big, 0}(source, words, count)
+        }
+    case 16:
+        if Big != (Math.bigEndianToNative(1_u16) == 1)
+        {
+            swapSampleBytes!{16}(source, target, count)
+        }
+        else
+        {
+            Memory.copy(target, source, count * 2)
+        }
+    case 32:
+        if Big != (Math.bigEndianToNative(1_u16) == 1)
+        {
+            swapSampleBytes!{32}(source, target, count)
+        }
+        else
+        {
+            Memory.copy(target, source, count * 4)
+        }
+    }
+    if layout.abgr
+    {
+        switch layout.depth
+        {
+        case 8:  reorderAbgr!{u8}(target, layout.columns)
+        case 32: reorderAbgr!{u32}(target, layout.columns)
+        default: reorderAbgr!{u16}(target, layout.columns)
+        }
+    }
+}
+
+func(Big: bool) decodePixels(layout: const *Layout, bytes: const [..] u8, image: *Image)
+{
+    let target = image.pixels.storage()
+    let stride = cast(u64, image.rowStride)
+    let bytesPerPixel = cast(u64, image.bytesPerPixel)
+    let input = bytes.buffer + layout.byteOffset
+    if not (layout.orientation & 5)
+    {
+        // Pixel stores bottom-up rows. The DPX orientation determines the traversal.
+        for y in layout.rows
+        {
+            let destY = layout.orientation & 2 ? y : layout.rows - 1 - y
+            decodeRow!{Big}(layout, input + y * layout.pitch, target + destY * stride)
+        }
+        return
+    }
+
+    let width  = cast(u64, layout.width)
+    let height = cast(u64, layout.height)
+    var buffered: Array!{u8}
+    buffered.resize(layout.columns * bytesPerPixel)
+    let row = buffered.storage()
+    for y in layout.rows
+    {
+        decodeRow!{Big}(layout, input + y * layout.pitch, row)
+        for x in layout.columns
+        {
+            let axisX = layout.orientation & 4 ? y : x
+            let axisY = layout.orientation & 4 ? x : y
+            let destX = layout.orientation & 1 ? width - 1 - axisX : axisX
+            let destY = layout.orientation & 2 ? axisY : height - 1 - axisY
+            let dest  = target + destY * stride + destX * bytesPerPixel
+            let pixel = row + x * bytesPerPixel
+            Memory.copy(dest, pixel, bytesPerPixel)
+        }
+    }
+}
+
+internal impl IImageDecoder for Decoder
+{
+    mtd impl format()->ImageFormat => {"DPX - Digital Picture Exchange", ".dpx"}
+
+    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    {
+        let layout = try readLayout(buffer, options)
+        if not options.decodePixels
+        {
+            return Image.describe(layout.width, layout.height, layout.format)
+        }
+
+        var image = Image.create(layout.width, layout.height, layout.format)
+        if layout.bigEndian
+        {
+            decodePixels!{true}(&layout, buffer, &image)
+        }
+        else
+        {
+            decodePixels!{false}(&layout, buffer, &image)
+        }
+        return #move image
+    }
+}

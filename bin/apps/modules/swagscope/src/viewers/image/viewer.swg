@@ -6,6 +6,7 @@ using Core, Core.Errors, Pixel, Gui
 #init
 {
     Video.Heif.registerImageDecoder()
+    Video.Avif.registerImageDecoder()
 }
 
 // Describes the picture viewer to the host.
@@ -172,6 +173,16 @@ func loadViewerImage(fileName: string)->Image fail
     return drawing.rasterize(width, height, 1)
 }
 
+private func loadHeifPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+{
+    var preview: Image
+    catch { preview = try Video.Heif.loadThumbnail(fileName, options, preferredSide) }
+    {
+        preview = try Video.Heif.loadReducedPreview(fileName, preferredSide, options)
+    }
+    return #move preview
+}
+
 // Produces a thumbnail whose longest side is at most `maxSide`.
 //
 // A drawing is rasterized straight at that size: filling its pixels is the whole cost, and
@@ -193,7 +204,14 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         }
         else if Video.Heif.matchesFileName(fileName)
         {
-            catch { image = try Video.Heif.loadThumbnail(fileName, preferredSide: side) }
+            catch { image = try loadHeifPreview(fileName, side) }
+            {
+                image = try loadViewerImage(fileName)
+            }
+        }
+        else if Jp2.matchesFileName(fileName)
+        {
+            catch { image = try Jp2.loadPreview(fileName, Math.min(side, Swag.U32.Max / 2) * 2) }
             {
                 image = try loadViewerImage(fileName)
             }
@@ -286,10 +304,10 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     {
         let raw   = Raw.matchesFileName(fileName)
         let heif  = Video.Heif.matchesFileName(fileName)
-        let still = heif or Jpg.matchesFileName(fileName)
+        let still = heif or Jpg.matchesFileName(fileName) or Jp2.matchesFileName(fileName)
         var originalMetadata: Array!{ImageMetadata}
 
-        // RAW previews, JPEG and HEIF stills decode straight into the picture the view will own.
+        // RAW previews and still images decode straight into the picture the view will own.
         if raw
         {
             var preview = try Raw.loadPreviewWithProgress(fileName, progress)
@@ -1433,7 +1451,8 @@ private impl Panel
     mtd startContentLoad(fileName: string)
     {
         let raw = Raw.matchesFileName(fileName)
-        if not raw and not Video.Heif.matchesFileName(fileName)
+        let jp2 = Jp2.matchesFileName(fileName)
+        if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
         {
             .load.start(fileName, &loadViewerContent, me)
             return
@@ -1458,7 +1477,7 @@ private impl Panel
         }
 
         .load.fileName = fileName
-        .load.start(func|view, app, raw|()->ViewerContent fail
+        .load.start(func|view, app, raw, jp2|()->ViewerContent fail
         {
             let publish = func|view, app|(image: *Image, orientation: u32)
             {
@@ -1482,9 +1501,13 @@ private impl Panel
                 {
                     image = try loadEarlyRawPreview(name)
                 }
+                else if jp2
+                {
+                    image = try Jp2.loadPreview(name, 640, {decodeMetadata: false})
+                }
                 else
                 {
-                    image = try Video.Heif.loadThumbnail(name, {decodeMetadata: false}, preferredSide: 640)
+                    image = try loadHeifPreview(name, 640, {decodeMetadata: false})
                 }
             }
             {

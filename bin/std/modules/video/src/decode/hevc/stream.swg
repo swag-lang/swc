@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
 //
 #global namespace Hevc
@@ -57,6 +57,7 @@ func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameter
             offset += length
         }
     }
+
     return cast(u32, (config[21] & 3)) + 1
 }
 
@@ -67,6 +68,8 @@ func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameter
 private const MaxReorderDepth       = 17_u64
 private const HevcMaxFrameThreads   = 8_u32
 private const HevcNoLane            = Swag.U32.Max
+private const HevcNoDisplayRank     = Swag.U32.Max
+private const HevcCraRestart        = 2_u8
 private const HevcBytesPerLanePixel = 6_u64
 private const HevcLaneMemoryBudget  = 640 * 1024 * 1024_u64
 
@@ -99,6 +102,14 @@ private struct ThreadedHevcSample
 {
     lane: u32
     rank: u64
+}
+
+// A PPS that becomes effective at a new Annex B sequence, in decode order.
+struct AnnexBPictureSet
+{
+    offset: u64
+    sample: u32
+    size:   u16
 }
 
 private struct DecodedHevcSample
@@ -143,6 +154,9 @@ struct HevcStream
     decodeLimit:         u64 = Swag.U64.Max
     skippedNonReference: u64
     readsAnnexB:         bool
+    annexPpsChanges:     Array!{AnnexBPictureSet}
+    annexPpsId:          u32 = Swag.U32.Max
+    lanePpsEpoch:        [HevcMaxFrameThreads] u64
     width:               s32
     height:              s32
     sampleAspectWidth:   u32 = 1
@@ -152,7 +166,8 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false) fail
+    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false,
+             craRestarts: const [..] u32 = [], annexUsesWavefront = false) fail
     {
         if not config.count
         {
@@ -164,25 +179,39 @@ impl HevcStream
         .readsAnnexB = readsAnnexB
         for lane in HevcMaxFrameThreads
         {
+            .decoders[lane].renewablePpsId = .annexPpsId
             try .configure(&.decoders[lane])
+            .lanePpsEpoch[lane] = 0
         }
 
         .laneCount = Math.max(1_u32, Math.min(Swag.workerCount(), HevcMaxFrameThreads))
         let pixels = cast(u64, .width) * cast(u64, .height)
         let wanted = cast(u32, Math.min((pixels + HevcPixelsPerLane - 1) / HevcPixelsPerLane, cast(u64, HevcMaxFrameThreads)))
         .laneCount = Math.min(.laneCount, Math.max(wanted, HevcMinFrameThreads))
-        let laneBytes = pixels * HevcBytesPerLanePixel
+        var laneBytes = pixels * HevcBytesPerLanePixel
+        for &sequence in .decoders[0].sps where sequence.valid and sequence.chromaArrayType and sequence.subHeightC == 1
+        {
+            // Compared with 4:2:0, the padded 16-bit surfaces have one additional
+            // byte per luma sample in 4:2:2 and three in 4:4:4.
+            laneBytes += pixels * (sequence.subWidthC == 1 ? 3 : 1)
+            break
+        }
+
         if laneBytes
         {
             .laneCount = Math.max(1_u32, Math.min(.laneCount, cast(u32, Math.max(HevcLaneMemoryBudget / laneBytes, 1_u64))))
         }
 
-        if .hasWavefrontConfiguration()
+        if annexUsesWavefront or .hasWavefrontConfiguration()
         {
             .laneCount = Math.min(.laneCount, 4_u32)
         }
 
         try .installFrames(#move frames)
+        for sample in craRestarts
+        {
+            .syncFlags[sample] = HevcCraRestart
+        }
     }
 
     // Wavefront pictures already spend the global workers across their independently coded rows.
@@ -267,11 +296,17 @@ impl HevcStream
         order.reserve(count)
         for index in count
         {
+            if .frames[index].presentationTime == NoDisplaySampleTime or
+               (.readsAnnexB and .frames[index].presentationTime == AnnexBNoDisplayPoc)
+            {
+                continue
+            }
+
             var position = order.count
             while position > 0 and .frames[cast(u64, order[position - 1])].presentationTime > .frames[index].presentationTime
             {
                 position -= 1
-                if .readsAnnexB and index - position > MaxReorderDepth
+                if .readsAnnexB and order.count - position > MaxReorderDepth
                 {
                     fail InvalidFormatError{"H.265 Annex B stream exceeds the picture reorder limit"}
                 }
@@ -290,7 +325,14 @@ impl HevcStream
         .rankOfSample.clear()
         .sampleAtRank.clear()
         .rankOfSample.resize(count)
-        .sampleAtRank.resize(count)
+        if order.count < count
+        {
+            for index in count
+            {
+                .rankOfSample[index] = HevcNoDisplayRank
+            }
+        }
+        .sampleAtRank.resize(order.count)
         for rank in order.count
         {
             .sampleAtRank[rank] = order[rank]
@@ -341,13 +383,15 @@ impl HevcStream
         .shutdownFrameThreads()
     }
 
+    mtd const isSyncRank(rank: u64)->bool => .syncFlags[cast(u64, .sampleAtRank[rank])] != 0
+
     // Returns the first display rank at or after `rank` whose sample starts a clean decode.
     mtd const syncRankAt(rank: u64)->u64
     {
         var scan = rank
-        while scan < .frames.count
+        while scan < .sampleAtRank.count
         {
-            if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
+            if .isSyncRank(scan)
             {
                 return scan
             }
@@ -355,7 +399,7 @@ impl HevcStream
             scan += 1
         }
 
-        return .frames.count
+        return .sampleAtRank.count
     }
 
     // Returns the container presentation timestamp of one display-order picture.
@@ -376,7 +420,10 @@ impl HevcStream
         .stopFrameThreads()
         let sample = cast(u64, .sampleAtRank[rank])
         var sync   = sample
-        while sync > 0 and .syncFlags[sync] == 0
+
+        // A raw leading picture sorts before its own access point. Start at an
+        // earlier point so a seek preserves every intervening display rank.
+        while sync > 0 and (.syncFlags[sync] == 0 or (.readsAnnexB and .rankOfSample[sync] > rank))
         {
             sync -= 1
         }
@@ -399,6 +446,7 @@ impl HevcStream
             {
                 .decoders[lane].reset()
                 discard catch .configure(&.decoders[lane])
+                .lanePpsEpoch[lane] = 0
             }
 
             .nextDecode = sync
@@ -439,6 +487,12 @@ impl HevcStream
         }
 
         .pending.clear()
+    }
+
+    // A caller asking for one picture needs its references but has no later pictures to prefetch.
+    mtd limitDecodeToNextPicture()
+    {
+        .decodeLimit = cast(u64, .sampleAtRank[.nextRank]) + 1
     }
 
     // Reports one picture as shown, so the decoded picture buffer can take its storage back.
@@ -499,6 +553,11 @@ impl HevcStream
             }
 
             let decoded = try .decodeStoredSample(source)
+            if decoded.rank == HevcNoDisplayRank
+            {
+                .release(decoded.frame)
+                continue
+            }
             if not decoded.frame.outputNeeded
             {
                 // A picture the standard says not to show still takes a place in the numbering the
@@ -615,8 +674,59 @@ impl HevcStream
         return HevcNoLane
     }
 
+    // Installs the most recent indexed PPS in a free lane. Seeking may start at
+    // an IDR that inherits a PPS from a sequence it never has to decode.
+    private mtd installAnnexPictureSet(source: *ByteSource, sample: u64, lane: u32) fail
+    {
+        var first = 0_u64
+        var end   = .annexPpsChanges.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if .annexPpsChanges[middle].sample <= sample
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        if first == .lanePpsEpoch[lane]
+        {
+            return
+        }
+
+        // The stream configuration reinstalls epoch zero whenever decoding restarts.
+        Swag.assert(first != 0)
+        let entry = .annexPpsChanges[first - 1]
+        try source.seek(entry.offset)
+        let bytes = try source.peek(entry.size)
+        try .decoders[lane].readParameterSet(NalPps, bytes[2 until entry.size])
+        .lanePpsEpoch[lane] = first
+    }
+
     private mtd startFrame(source: *ByteSource)->bool fail
     {
+        let sample = .nextDecode
+        let entry  = .frames[sample]
+        if entry.needsBeforeSync and
+           .lastSetupLane != HevcNoLane and
+           .decoders[.lastSetupLane].raslSuppressed
+        {
+            // The indexed stream retains internal RASL ranks for continuous decode.
+            // Starting the decoder at the CRA lacks their references, and those
+            // pictures precede the requested display rank.
+            if .rankOfSample[sample] >= .skipBefore
+            {
+                fail InvalidFormatError{"H.265 seek cannot reach the requested leading picture"}
+            }
+
+            .nextDecode += 1
+            return true
+        }
+
         let lane = .reserveLane()
         if lane == HevcNoLane
         {
@@ -631,11 +741,18 @@ impl HevcStream
             decoder.inheritPredictionState(&.decoders[.lastSetupLane])
         }
 
-        let sample  = .nextDecode
-        let entry   = .frames[sample]
+        if .syncFlags[sample] == HevcCraRestart
+        {
+            decoder.firstPicture = true
+        }
+
         let payload = &.payloads[lane]
         if .readsAnnexB
         {
+            if .annexPpsChanges.count
+            {
+                try .installAnnexPictureSet(source, sample, lane)
+            }
             try source.seek(entry.offset)
             let bytes = try source.peek(entry.size)
             try packAnnexAccessUnit(bytes[until entry.size], payload)

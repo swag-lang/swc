@@ -428,7 +428,8 @@ Result Cast::castToSimd(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
 
     const TypeRef  laneTypeRef = dstType.payloadSimdLaneTypeRef();
     const uint32_t laneCount   = dstType.payloadSimdLaneCount();
-    const uint64_t laneBytes   = 16 / laneCount;
+    const uint64_t vectorBytes = dstType.sizeOf(sema.ctx());
+    const uint64_t laneBytes   = vectorBytes / laneCount;
 
     // Only a qualifier change converts between simd types here; a different
     // shape needs an explicit '#bit' reinterpretation.
@@ -467,7 +468,7 @@ Result Cast::castToSimd(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
         if (!castRequest.materializeConstantResult())
             return Result::Continue;
 
-        ByteArray                  buffer(16);
+        ByteArray                  buffer(vectorBytes);
         const std::span<std::byte> bytes = buffer.span();
 
         for (size_t i = 0; i < srcValues->size(); ++i)

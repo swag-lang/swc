@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns inverse transforms and coefficient scaling.
 //
 #global namespace Hevc
@@ -85,6 +85,21 @@ private func skippedResidual(coefficients: const [*] s16, residual: [*] s32, cou
     }
 }
 
+// Higher quantizer offsets can push the scaled level past 32 bits before the 16-bit clamp.
+#[Swag.Inline]
+private func(Wide: bool) scaleCoefficient(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
+{
+    #static if Wide
+    {
+        let scaled = (((cast(s64, level) * factor) << shift) + rounding) >> bdShift
+        return cast(s16, Math.clamp(scaled, cast(s64, CoeffMin), cast(s64, CoeffMax)))
+    }
+    else
+    {
+        return cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+    }
+}
+
 impl Decoder
 {
     // Starts a quantization group and predicts its quantization parameter, clause 8.6.1.
@@ -129,7 +144,12 @@ impl Decoder
         let offset = component == 1 ? pps.cbQpOffset + header.cbQpOffset : pps.crQpOffset + header.crQpOffset
 
         let index = Math.clamp(.currentQp + offset, -sps.qpBdOffsetC, 57)
-        if sps.chromaFormatIdc == 2 or index < 30
+        if sps.chromaFormatIdc >= 2
+        {
+            return Math.min(index, 51)
+        }
+
+        if index < 30
         {
             return index
         }
@@ -228,7 +248,14 @@ impl Decoder
             return
         }
 
-        .scaleCoefficients(block, bitDepth)
+        if bitDepth == 12
+        {
+            .scaleCoefficients!{true}(block, bitDepth)
+        }
+        else
+        {
+            .scaleCoefficients!{false}(block, bitDepth)
+        }
 
         let bdShift = Math.max(20 - cast(s32, bitDepth), 0)
         if block.transformSkip
@@ -250,7 +277,7 @@ impl Decoder
     }
 
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
-    private mtd scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
+    private mtd(Wide: bool) scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
     {
         let sps      = unwrap .activeSps
         let pps      = unwrap .activePps
@@ -277,7 +304,7 @@ impl Decoder
                     rowMask &= rowMask - 1
                     let index = y * size + x
                     let level = cast(s32, .coefficients[index])
-                    .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+                    .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
                 }
             }
 
@@ -285,7 +312,7 @@ impl Decoder
         }
 
         let sizeId     = block.log2Size - 2
-        let matrixId   = .scalingMatrixId(block, sizeId)
+        let matrixId   = (block.isIntra ? 0_u32 : 3_u32) + block.component
         var columnMask = .coefficientColumns
         while columnMask
         {
@@ -299,23 +326,9 @@ impl Decoder
                 let index  = y * size + x
                 let level  = cast(s32, .coefficients[index])
                 let factor = scale * cast(s32, .scalingFactor(&pps.scalingLists, sizeId, matrixId, x, y, size))
-                .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+                .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
             }
         }
-    }
-
-    // Returns the quantization matrix a block uses, Table 7-4.
-    private mtd const scalingMatrixId(block: const *TransformBlock, sizeId: u32)->u32
-    {
-        var matrixId = (block.isIntra ? 0_u32 : 3_u32) + block.component
-
-        // The 32x32 size carries the two luma matrices only, so chroma reuses the 16x16 one.
-        if sizeId == 3 and block.component != 0
-        {
-            matrixId = block.isIntra ? 0 : 3
-        }
-
-        return matrixId
     }
 
     // Expands one entry of a quantization matrix to the sample grid, equations 7-44 to 7-49.

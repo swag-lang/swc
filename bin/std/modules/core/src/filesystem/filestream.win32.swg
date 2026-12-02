@@ -6,6 +6,31 @@ using Win32
 
 internal impl FileStream
 {
+    mtd writePrefixed(prefix, body: const [..] u8) fail
+    {
+        try .writeAll(prefix)
+        try .writeAll(body)
+    }
+
+    // Writes each borrowed bucket completely using the ordinary file handle.
+    mtd writeBuckets(buffer: const *ConcatBuffer) fail
+    {
+        for chunk in buffer where chunk.count
+        {
+            try .writeAll(Swag.makeSlice(unwrap chunk.data, chunk.count))
+        }
+    }
+
+    // Writes a bounded batch of borrowed byte spans in order.
+    mtd writeSpans(spans: const [..] WriteSpan) fail
+    {
+        Swag.assert(.isOpen() and .canWrite and spans.count <= WriteSpanBatchSize)
+        for span in spans where span.count
+        {
+            try .writeAll(unwrap span)
+        }
+    }
+
     // Reads up to `length` bytes into caller-owned writable storage and returns the number read.
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {
@@ -29,6 +54,19 @@ internal impl FileStream
     // Reads a range on an ordinary open handle. The caller does not use the stream's cursor.
     mtd readFileRange(offset: u64, buffer: [..] u8)->bool fail => try .readExactAt(offset, buffer)
 
+    // Preserve the sequential path for an ordinary handle without overlapped I/O.
+    mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+    {
+        return try .readExactFromTrackedPosition(offset, buffer, position)
+    }
+
+    // Materializes padding on an ordinary file handle with explicit zero bytes.
+    mtd padNewFile(start, end: u64, final: bool) fail
+    {
+        discard final
+        try .writeZeroBytes(end - start)
+    }
+
     // Rewrites a file range and returns to the caller's known append position.
     mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, resume: u64) fail
     {
@@ -40,9 +78,14 @@ internal impl FileStream
     }
 
     // Closes the underlying Windows handle; the caller must not reuse that handle.
-    mtd closeNative()
+    mtd closeNative(handle: FileHandle)->bool => CloseHandle(handle) != 0
+
+    mtd closeCheckedNative(handle: FileHandle) fail
     {
-        CloseHandle(.handle)
+        if not .closeNative(handle)
+        {
+            try failWinError(GetLastError())
+        }
     }
 
     // Returns the current file size in bytes.
@@ -74,7 +117,7 @@ internal impl FileStream
     }
 
     // Moves the position by the signed 64-bit interpretation of `offset` relative to `origin`.
-    mtd seekNative(origin: SeekOrigin, offset: u64) fail
+    mtd seekNative(origin: SeekOrigin, offset: u64)->u64 fail
     {
         var seekMode: DWORD
         switch origin
@@ -87,6 +130,8 @@ internal impl FileStream
         // `SetFilePointerEx` takes the whole distance as one signed 64-bit value; the split
         // `SetFilePointer` form truncates every offset with bit 31 set, so a file of 2 GB or more
         // cannot be addressed through it at all.
-        catch SetFilePointerEx(cast(HANDLE, .handle), cast #bit (LARGE_INTEGER, offset), null, seekMode) { try Errors.transformWinErrors(Swag.err, .name) }
+        var position: LARGE_INTEGER
+        catch SetFilePointerEx(cast(HANDLE, .handle), cast #bit (LARGE_INTEGER, offset), &position, seekMode) { try Errors.transformWinErrors(Swag.err, .name) }
+        return cast(u64, position)
     }
 }

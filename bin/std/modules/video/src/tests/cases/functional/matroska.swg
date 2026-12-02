@@ -62,6 +62,46 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(not (expect layout.hasTopLevelClusterAt(bytes, layout.cues[0].clusterOffset)))
 }
 
+// A file key preview verifies cue boundaries through the requested cluster.
+#test
+{
+    const Times        = [449.4, 179.8]
+    const PictureTimes = [449_280_000_000_s64, 179_680_000_000]
+    var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv").toString())
+    var decoder: Matroska.Decoder
+    let pictures: IPictureOnlyDecoder = &decoder
+    let video: IDecoder = &decoder
+    let key: IKeyPictureDecoder = &decoder
+    let planes: IPlanarDecoder = &decoder
+    pictures.skipOtherTracks()
+    discard expect video.open(&source)
+
+    var result: PlanarFrame
+    let layout = unwrap decoder.fileIndex!.progressive
+    var verifiedEnd = 0_u64
+    for index in Times.count
+    {
+        Swag.require(expect key.seekKeyPicture(&source, Times[index]))
+        Swag.require(decoder.keyWindow and not decoder.info.frameCount)
+        let samples = &layout.tracks[layout.selectedVideo].videoSamples
+        Swag.require(samples.back().presentationTime == PictureTimes[index])
+        expect planes.decodeFramePlanes(&source, &result)
+        Swag.require(result.width == 64 and result.height == 48)
+        Swag.require(Hash.Crc32.compute(result.luma.toSlice()) == 0xE0C7B625)
+        Swag.require(Hash.Crc32.compute(result.chromaB.toSlice()) == 0x758F5E39)
+        Swag.require(Hash.Crc32.compute(result.chromaR.toSlice()) == 0xA2CD73DF)
+        if index == 0
+        {
+            verifiedEnd = layout.clusterScanPosition
+            Swag.require(verifiedEnd > layout.segment.data and verifiedEnd < layout.segment.end)
+        }
+        else
+        {
+            Swag.require(layout.clusterScanPosition == verifiedEnd)
+        }
+    }
+}
+
 // Opus timestamps advance at its 48 kHz decoded rate even when the track declares another rate.
 #test
 {
@@ -205,7 +245,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var mp4      = expect Reader.open(videoFixturePath("ffmpeg-h264-baseline.mp4"))
     var indexed: Image
     expect matroska.decodeFrameInto(&indexed, 0)
-    Swag.require(matroska.streamFormat().extensions == ".mkv")
+    Swag.require(matroska.streamFormat().matches("clip.mkv"))
+    Swag.require(matroska.streamFormat().matches("clip.webm"))
     Swag.require(matroska.width() == 64 and matroska.height() == 48)
     Swag.require(matroska.frameCount() == 0 and matroska.frameRate() == expect FrameRate.create(25, 1))
     Swag.require(matroska.hasPlanarFrames())
@@ -434,18 +475,19 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(memory.subtitleTrackCount() == 0 and memory.decoder != null)
 }
 
-// The registry claims Matroska alone, and malformed or unrelated EBML input remains a format
-// error rather than being decoded from a coincidental extension.
+// Both container extensions select the EBML reader, which still checks the file format.
 #test
 {
     Swag.require(Reader.canOpen("clip.mkv"))
-    Swag.require(not Reader.canOpen("clip.webm"))
+    Swag.require(Reader.canOpen("clip.webm"))
 
     const Truncated: [5] u8 = [0x1A, 0x45, 0xDF, 0xA3, 0x80]
-    var truncatedOutcome: Swag.Error
-    discard catch Reader.openMemory("broken.mkv", Truncated) as truncatedOutcome
-    let truncated = truncatedOutcome.value()
-    Swag.require((truncated is InvalidFormatError))
+    for path in ["broken.mkv", "broken.webm"]
+    {
+        var outcome: Swag.Error
+        discard catch Reader.openMemory(path, Truncated) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
 }
 
 // An unsupported picture codec is rejected as soon as the track metadata names it. The damaged

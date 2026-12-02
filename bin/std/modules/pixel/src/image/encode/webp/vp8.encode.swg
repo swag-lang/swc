@@ -1,0 +1,757 @@
+//! Format: Intra-only VP8 WebP encoder component.
+//! Supported: RGB, BGR and grayscale input with optional exact alpha, and one 4:2:0 VP8 frame.
+//! Not supported: Metadata or interframe encoding.
+//! Role: This file owns VP8 coefficients, entropy coding, and optional ALPH emission.
+//
+// References: RFC 6386 for VP8 coding, RFC 9649 for RIFF, and ITU-R BT.601-7 for color.
+#global namespace Webp
+
+using Core, Core.Errors
+
+// Accumulates the lower endpoint of the interval defined by RFC 6386 section 7.2.
+private struct Vp8BoolWriter
+{
+    bytes: Array!{u8}
+    width      = 255_u32
+    lower: u32
+    outputBits = -8_s32
+}
+
+impl Vp8BoolWriter
+{
+    mtd writePrefixByte()
+    {
+        let remaining = 8 + .outputBits
+        let next      = .lower >> remaining
+        .lower      -= next << remaining
+        .outputBits -= 8
+
+        // The extra bit increments the prefix previously written to the buffer.
+        if next > 255
+        {
+            var position = .bytes.count
+            while position
+            {
+                position         -= 1
+                .bytes[position] += #wrap 1
+                if .bytes[position]
+                {
+                    break
+                }
+            }
+        }
+
+        .bytes.add(cast(u8, (next & 255)))
+    }
+
+    #[Swag.Inline]
+    mtd put(bit: bool, probability: u8 = 128)
+    {
+        let lowerWidth = 1 + (((.width - 1) * probability) >> 8)
+        if bit
+        {
+            .lower += lowerWidth
+            .width -= lowerWidth
+        }
+        else
+        {
+            .width = lowerWidth
+        }
+
+        // A width already in [128, 255] gives a zero shift.
+        let shift = Math.leadingZeros(.width) - 24
+        .width      <<= shift
+        .lower      <<= shift
+        .outputBits += cast(s32, shift)
+        if .outputBits >= 0
+        {
+            .writePrefixByte()
+        }
+    }
+
+    mtd putUint(value, count: u32)
+    {
+        for bit in count
+        {
+            .put((value & (1_u32 << (count - 1 - bit))) != 0)
+        }
+    }
+
+    mtd finish()
+    {
+        // The lower endpoint belongs to the final interval. Append the two
+        // bytes containing it to leave enough lookahead at the partition end.
+        .lower      <<= cast(u32, -.outputBits)
+        .outputBits = 0
+        .writePrefixByte()
+        .bytes.add(cast(u8, .lower))
+    }
+
+    mtd putMagnitude(magnitude: u32, p: const [*] u8)
+    {
+        .put(magnitude != 1, p[2])
+        if magnitude == 1
+        {
+            return
+        }
+
+        .put(magnitude > 4, p[3])
+        if magnitude <= 4
+        {
+            .put(magnitude > 2, p[4])
+            if magnitude > 2
+            {
+                .put(magnitude == 4, p[5])
+            }
+
+            return
+        }
+
+        .put(magnitude >= 11, p[6])
+        if magnitude < 11
+        {
+            .put(magnitude >= 7, p[7])
+            if magnitude < 7
+            {
+                .put(magnitude == 6, 159)
+            }
+            else
+            {
+                let offset = magnitude - 7
+                .put((offset & 2) != 0, 165)
+                .put((offset & 1) != 0, 145)
+            }
+
+            return
+        }
+
+        let category = magnitude < 19 ? 0_u32 : magnitude < 35 ? 1_u32 : magnitude < 67 ? 2_u32 : 3_u32
+        let residual = magnitude - 3 - (8_u32 << category)
+        let high     = category >> 1
+        .put(high != 0, p[8])
+        .put((category & 1) != 0, p[9 + high])
+        let count = category == 3 ? 11_u32 : 3 + category
+        for i in count
+        {
+            .put((residual & (1_u32 << (count - i - 1))) != 0, VP8_CATEGORY_PROB[category * 12 + i])
+        }
+    }
+
+    mtd putBlock(levels: const *[16] s16, plane: s32, initialContext: u8)->u8
+    {
+        let band     = cast(const [*] u8, &VP8_DEFAULT_TOKEN_PROB[plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
+        var end: s32 = 16
+        while end and not levels[][VP8_ZIGZAG[end - 1]]
+        {
+            end -= 1
+        }
+
+        var p = band + initialContext * VP8_TOKEN_PROBS
+        .put(end != 0, p[0])
+        if not end
+        {
+            return 0
+        }
+
+        var position: s32
+        while position < end
+        {
+            var value = cast(s32, levels[][VP8_ZIGZAG[position]])
+            while not value
+            {
+                .put(false, p[1])
+                position += 1
+                p        = band + VP8_BAND_OFFSETS[position]
+                value    = cast(s32, levels[][VP8_ZIGZAG[position]])
+            }
+
+            let magnitude = cast(u32, (value < 0 ? -value : value))
+            .put(true, p[1])
+            .putMagnitude(magnitude, p)
+            .put(value < 0)
+            position += 1
+            if position < 16
+            {
+                p = band + VP8_BAND_OFFSETS[position] + (magnitude == 1 ? VP8_TOKEN_PROBS : 2 * VP8_TOKEN_PROBS)
+                .put(position < end, p[0])
+            }
+        }
+
+        return cast(u8, end)
+    }
+}
+
+private func forwardVp8Dct(source, prediction: const [*] u8, stride: s32)->[16] s32
+{
+    using Math.Simd
+
+    // Q14 orthonormal basis for the first and third cosine rows.
+    const CosLow  = 10703
+    const CosHigh = 4433
+
+    // Each load reads exactly four pixels, including at a padded macroblock edge.
+    #[Swag.Inline]
+    func readRows(bytes: const [*] u8, pitch: s32)->U32x4
+    {
+        return cast(U32x4, [cast(const [*] u32, bytes)[0],
+                            cast(const [*] u32, bytes + pitch)[0],
+                            cast(const [*] u32, bytes + pitch * 2)[0],
+                            cast(const [*] u32, bytes + pitch * 3)[0]])
+    }
+
+    let original           = readRows(source, stride)
+    let reference          = readRows(prediction, 32)
+    let byte               = splat(255_u32)
+    let d0                 = cast #bit(S32x4, (original & byte)) - cast #bit(S32x4, (reference & byte))
+    let d1                 = cast #bit(S32x4, ((original >> 8) & byte)) - cast #bit(S32x4, ((reference >> 8) & byte))
+    let d2                 = cast #bit(S32x4, ((original >> 16) & byte)) - cast #bit(S32x4, ((reference >> 16) & byte))
+    let d3                 = cast #bit(S32x4, (original >> 24)) - cast #bit(S32x4, (reference >> 24))
+    let horizontalOuter    = d0 + d3
+    let horizontalInner    = d1 + d2
+    let horizontalDifOuter = d0 - d3
+    let horizontalDifInner = d1 - d2
+    let lo                 = splat(cast(s32, CosLow))
+    let hi                 = splat(cast(s32, CosHigh))
+    let col0               = (horizontalOuter + horizontalInner) << 2
+    let col1               = (horizontalDifOuter * lo + horizontalDifInner * hi + splat(1024_s32)) >> 11
+    let col2               = (horizontalOuter - horizontalInner) << 2
+    let col3               = (horizontalDifOuter * hi - horizontalDifInner * lo + splat(1024_s32)) >> 11
+
+    // Transpose the horizontal outputs so each lane holds a vertical column.
+    let low01  = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, col0), cast #bit(U32x4, col1)))
+    let high01 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, col0), cast #bit(U32x4, col1)))
+    let low23  = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, col2), cast #bit(U32x4, col3)))
+    let high23 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, col2), cast #bit(U32x4, col3)))
+    let row0   = cast #bit(S32x4, interleaveLow(low01, low23))
+    let row1   = cast #bit(S32x4, interleaveHigh(low01, low23))
+    let row2   = cast #bit(S32x4, interleaveLow(high01, high23))
+    let row3   = cast #bit(S32x4, interleaveHigh(high01, high23))
+
+    // VP8's inverse transform expects twice the orthonormal coefficients.
+    let sumOuter = row0 + row3
+    let sumInner = row1 + row2
+    let difOuter = row0 - row3
+    let difInner = row1 - row2
+    var result: #returntype
+    store(&result[0], (sumOuter + sumInner + splat(4_s32)) >> 3)
+    store(&result[4], (difOuter * lo + difInner * hi + splat(32768_s32)) >> 16)
+    store(&result[8], (sumOuter - sumInner + splat(4_s32)) >> 3)
+    store(&result[12], (difOuter * hi - difInner * lo + splat(32768_s32)) >> 16)
+
+    return result
+}
+
+// BT.601 studio-range 4:2:0 divisors for luma and the sum of four chroma samples.
+private const Vp8LumaDenominator = 255_u32 * 1000
+private const Vp8CbDenominator   = 4_u32 * 255 * 886
+private const Vp8CrDenominator   = 4_u32 * 255 * 701
+
+// Exact with the shift chosen for each bounded BT.601 numerator.
+#[Swag.Inline]
+private func(Denominator: u32, Shift: u8) divideColorLanes(numerator: Math.Simd.U32x4)->Math.Simd.U32x4
+{
+    const Reciprocal = cast(u32, (((1_u64 << Shift) + Denominator - 1) / Denominator))
+    return Math.Simd.mulHigh(numerator, Math.Simd.splat(Reciprocal)) >> (Shift - 32)
+}
+
+private struct Vp8SourceMacroblock
+{
+    y:  [16][16] u8
+    cb: [8][8] u8
+    cr: [8][8] u8
+}
+
+impl Vp8SourceMacroblock
+{
+    mtd load(image: const *Image, mbX, mbY: s32)
+    {
+        let source = cast(const [*] u8, image.pixels.storage())
+        let width  = image.width
+        let height = image.height
+        let stride = image.rowStride
+        switch image.pixelFormat
+        {
+        case .RGB8:       .loadPixels!{3, false}(source, width, height, stride, mbX, mbY)
+        case .BGR8:       .loadPixels!{3, true}(source, width, height, stride, mbX, mbY)
+        case .RGBA8:      .loadPixels!{4, false}(source, width, height, stride, mbX, mbY)
+        case .BGRA8:      .loadPixels!{4, true}(source, width, height, stride, mbX, mbY)
+        case .Gray8:      .loadPixels!{1, false}(source, width, height, stride, mbX, mbY)
+        case .GrayAlpha8: .loadPixels!{2, false}(source, width, height, stride, mbX, mbY)
+        default:          unreachable
+        }
+    }
+
+    // Eight RGB pixels cover four 4:2:0 samples. The last RGB3 load ends
+    // exactly at the eighth pixel so complete edge macroblocks are safe.
+    #[Swag.Inline]
+    mtd(Channels: s32, Bgr: bool) loadColorPair(row0, row1: const [*] u8, x, cy: s32)
+    {
+        using Math.Simd
+
+        #[Swag.Inline]
+        func loadColorPairLanes(at: const [*] u8)->[2] U32x4
+        {
+            #static if Channels == 3
+            {
+                const Start = cast(U8x16, [0_u8, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80])
+                const End   = cast(U8x16, [4_u8, 5, 6, 0x80, 7, 8, 9, 0x80, 10, 11, 12, 0x80, 13, 14, 15, 0x80])
+                return [cast #bit(U32x4, shuffle(load(at), Start)), cast #bit(U32x4, shuffle(load(at + 8), End))]
+            }
+            else
+            {
+                return [load(cast(const [*] u32, at)), load(cast(const [*] u32, at + 16))]
+            }
+        }
+
+        #[Swag.Inline]
+        func unpackColor(pixels: U32x4)->[3] U32x4
+        {
+            let channel = splat(255_u32)
+            let red     = (pixels >> (Bgr ? 16 : 0)) & channel
+            let green   = (pixels >> 8) & channel
+            let blue    = (pixels >> (Bgr ? 0 : 16)) & channel
+            return [red, blue, splat(299_u32) * red + splat(587_u32) * green + splat(114_u32) * blue]
+        }
+
+        #[Swag.Inline]
+        func lumaLane(weighted: U32x4)->U32x4
+        {
+            // The ceiling reciprocal gives exact division throughout the
+            // bounded BT.601 luma numerator range 127500 through 55972500.
+            let num = splat(219_u32) * weighted + splat(Vp8LumaDenominator / 2)
+            return splat(16_u32) + divideColorLanes!{Vp8LumaDenominator, 43}(num)
+        }
+
+        #[Swag.Inline]
+        func storeLuma(target: [*] u8, low, high: U32x4)
+        {
+            let words       = packUnsigned(cast #bit(S32x4, lumaLane(low)), cast #bit(S32x4, lumaLane(high)))
+            let signedWords = cast #bit(S16x8, words)
+            storeLow8(target, packUnsigned(signedWords, signedWords))
+        }
+
+        #[Swag.Inline]
+        func pairSum(low, high: U32x4)->U32x4
+        {
+            let even = cast(U32x4, [0_u32, 2, 4, 6])
+            let odd  = cast(U32x4, [1_u32, 3, 5, 7])
+            return permute2(low, high, even) + permute2(low, high, odd)
+        }
+
+        let top     = loadColorPairLanes(row0)
+        let bottom  = loadColorPairLanes(row1)
+        let topLow  = unpackColor(top[0])
+        let topHigh = unpackColor(top[1])
+        let botLow  = unpackColor(bottom[0])
+        let botHigh = unpackColor(bottom[1])
+        storeLuma(&.y[2 * cy][x], topLow[2], topHigh[2])
+        storeLuma(&.y[2 * cy + 1][x], botLow[2], botHigh[2])
+
+        let weighted = pairSum(topLow[2] + botLow[2], topHigh[2] + botHigh[2])
+        let red      = pairSum(topLow[0] + botLow[0], topHigh[0] + botHigh[0])
+        let blue     = pairSum(topLow[1] + botLow[1], topHigh[1] + botHigh[1])
+        let cb       = splat(112_000_u32) * blue + splat(128 * Vp8CbDenominator + Vp8CbDenominator / 2) - splat(112_u32) * weighted
+        let cr       = splat(112_000_u32) * red + splat(128 * Vp8CrDenominator + Vp8CrDenominator / 2) - splat(112_u32) * weighted
+
+        // Cb and Cr cover studio values 16 through 240. All possible rounded
+        // numerators in those ranges divide exactly by these ceiling reciprocals.
+        let cbValues = cast #bit(S32x4, divideColorLanes!{Vp8CbDenominator, 46}(cb))
+        let crValues = cast #bit(S32x4, divideColorLanes!{Vp8CrDenominator, 47}(cr))
+        let chroma   = cast #bit(S16x8, packUnsigned(cbValues, crValues))
+        let bytes    = packUnsigned(chroma, chroma)
+        storeLow4(&.cb[cy][x >> 1], bytes)
+        cast([*] u32, &.cr[cy][x >> 1])[0] = cast #bit(U32x4, bytes)[1]
+    }
+
+    mtd(Channels: s32, Bgr: bool) loadPixels(rgb: const [*] u8, width, height, rowStride, mbX, mbY: s32)
+    {
+        // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
+        // Map RGB to studio ranges Y 16–235 and Cb/Cr 16–240.
+        #[Swag.Inline]
+        func readSample(rgb: const [*] u8)->{ red, blue, weighted: s32 }
+        {
+            #static if Channels < 3
+            {
+                let gray = cast(s32, rgb[0])
+                return {gray, gray, 1000 * gray}
+            }
+            else
+            {
+                let red  = cast(s32, rgb[Bgr ? 2 : 0])
+                let blue = cast(s32, rgb[Bgr ? 0 : 2])
+                return {red, blue, 299 * red + 587 * cast(s32, rgb[1]) + 114 * blue}
+            }
+        }
+
+        #[Swag.Inline]
+        func luma(weighted: s32)->u8
+            => cast(u8, (16 + (219 * cast(u32, weighted) + Vp8LumaDenominator / 2) / Vp8LumaDenominator))
+
+        let firstX = 16 * mbX
+        let firstY = 16 * mbY
+        for cy in 8
+        {
+            let y        = 2 * cy
+            let sourceY0 = Math.min(firstY + y, height - 1)
+            let sourceY1 = Math.min(firstY + y + 1, height - 1)
+            let row0     = rgb + (height - 1 - sourceY0) * rowStride
+            let row1     = rgb + (height - 1 - sourceY1) * rowStride
+            #static if Channels >= 3
+            {
+                if firstX <= width - 16
+                {
+                    .loadColorPair!{Channels, Bgr}(row0 + Channels * firstX, row1 + Channels * firstX, 0, cy)
+                    .loadColorPair!{Channels, Bgr}(row0 + Channels * (firstX + 8), row1 + Channels * (firstX + 8), 8, cy)
+                    continue
+                }
+            }
+
+            for cx in 8
+            {
+                let x          = 2 * cx
+                let offset0    = Channels * Math.min(firstX + x, width - 1)
+                let offset1    = Channels * Math.min(firstX + x + 1, width - 1)
+                let upperLeft  = readSample(row0 + offset0)
+                let upperRight = readSample(row0 + offset1)
+                let lowerLeft  = readSample(row1 + offset0)
+                let lowerRight = readSample(row1 + offset1)
+                .y[y][x]         = luma(upperLeft.weighted)
+                .y[y][x + 1]     = luma(upperRight.weighted)
+                .y[y + 1][x]     = luma(lowerLeft.weighted)
+                .y[y + 1][x + 1] = luma(lowerRight.weighted)
+
+                #static if Channels < 3
+                {
+                    continue
+                }
+
+                // Four source samples share one centered chroma value.
+                let weighted = upperLeft.weighted + upperRight.weighted + lowerLeft.weighted + lowerRight.weighted
+                let red      = upperLeft.red + upperRight.red + lowerLeft.red + lowerRight.red
+                let blue     = upperLeft.blue + upperRight.blue + lowerLeft.blue + lowerRight.blue
+                let cb       = 112 * (1000 * blue - weighted) + 128 * cast(s32, Vp8CbDenominator)
+                let cr       = 112 * (1000 * red - weighted) + 128 * cast(s32, Vp8CrDenominator)
+                .cb[cy][cx] = cast(u8, (cast(u32, (cb + cast(s32, Vp8CbDenominator / 2))) / Vp8CbDenominator))
+                .cr[cy][cx] = cast(u8, (cast(u32, (cr + cast(s32, Vp8CrDenominator / 2))) / Vp8CrDenominator))
+            }
+        }
+    }
+}
+
+// A Q22 ceiling reciprocal gives exact rounded division for the transform range.
+private struct Vp8EncodeQuantizer
+{
+    step:       s32
+    reciprocal: s32
+}
+
+private func vp8EncodeQuantizer(step: s32)->Vp8EncodeQuantizer
+{
+    return {step, reciprocal: ((1 << 22) + step - 1) / step}
+}
+
+private func encodeVp8Plane(writer: *Vp8BoolWriter, decoder: *Vp8Decoder, source: const [*] u8, dc, ac: Vp8EncodeQuantizer, mbX, startY, startX, blocks, maskOffset: s32, luma: bool)
+{
+    using Math.Simd
+
+    #[Swag.Inline]
+    func quantize(values: S32x4, bias, reciprocal: U32x4)->S32x4
+    {
+        let mask      = values >> 31
+        let magnitude = cast #bit(U32x4, ((values ^ mask) - mask))
+        let level     = cast #bit(S32x4, (((magnitude + bias) * reciprocal) >> 22))
+        return (level ^ mask) - mask
+    }
+
+    let stride     = blocks * 4
+    let stepVector = splat(ac.step)
+    let bias       = splat(cast(u32, (ac.step >> 1)))
+    let reciprocal = splat(cast(u32, ac.reciprocal))
+    var left       = decoder.leftMb.nzMask
+    var upper      = decoder.upMb[mbX].nzMask
+    for row in blocks
+    {
+        let leftBit  = cast(u8, (1 << (maskOffset + row)))
+        var fromLeft = cast(u8, (left & leftBit) != 0)
+        for column in blocks
+        {
+            let upperBit = cast(u8, (1 << (maskOffset + column)))
+            let y        = startY + row * 4
+            let x        = startX + column * 4
+            if luma
+            {
+                vp8Predict4(decoder, y, x, VP8_PRED_DC)
+            }
+
+            let original    = source + row * 4 * stride + column * 4
+            let predictor   = cast(const [*] u8, &decoder.ybr[y][x])
+            let frequency   = forwardVp8Dct(original, predictor, stride)
+            var levels: [16] s16
+            let frequencies = cast(const [*] s32, &frequency[0])
+            for group in 2
+            {
+                let offset = 8 * group
+                let low    = quantize(load(frequencies + offset), bias, reciprocal)
+                let high   = quantize(load(frequencies + offset + 4), bias, reciprocal)
+                store(&levels[offset], packSigned(low, high))
+                store(&decoder.coeff[offset], packSigned(low * stepVector, high * stepVector))
+            }
+
+            // The DC coefficient uses the separate DC quantization step.
+            let first       = frequency[0]
+            let magnitude   = first < 0 ? -first : first
+            let level       = cast(s32, ((cast(u32, (magnitude + (dc.step >> 1))) * cast(u32, dc.reciprocal)) >> 22))
+            let signedLevel = first < 0 ? -level : level
+            levels[0]        = cast(s16, signedLevel)
+            decoder.coeff[0] = cast(s16, (signedLevel * dc.step))
+
+            let context = fromLeft + cast(u8, (upper & upperBit) != 0)
+            let extent  = writer.putBlock(&levels, luma ? VP8_PLANE_Y1 : VP8_PLANE_UV, context)
+            fromLeft = cast(u8, extent != 0)
+            upper    = (upper & ~upperBit) | (extent ? upperBit : 0_u8)
+            if extent > 1
+            {
+                vp8InverseDct4(decoder, y, x, 0)
+            }
+            else if extent
+            {
+                vp8InverseDct4Dc(decoder, y, x, 0)
+            }
+        }
+
+        left = (left & ~leftBit) | (fromLeft ? leftBit : 0_u8)
+    }
+
+    decoder.leftMb.nzMask    = left
+    decoder.upMb[mbX].nzMask = upper
+}
+
+private func copyVp8Alpha(input: const [*] u8, output: [*] u8, count, channels: u64)->bool
+{
+    using Math.Simd
+
+    let allOpaque = splat(255_u8)
+    var opaque    = allOpaque
+    var i: u64
+    if channels == 4
+    {
+        const AlphaLanes = cast(U8x16, [3_u8, 7, 11, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+        while count - i >= 16
+        {
+            let at    = input + 4 * i
+            let a     = cast #bit(U32x4, shuffle(load(at), AlphaLanes))
+            let b     = cast #bit(U32x4, shuffle(load(at + 16), AlphaLanes))
+            let c     = cast #bit(U32x4, shuffle(load(at + 32), AlphaLanes))
+            let d     = cast #bit(U32x4, shuffle(load(at + 48), AlphaLanes))
+            let ab    = cast #bit(U64x2, interleaveLow(a, b))
+            let cd    = cast #bit(U64x2, interleaveLow(c, d))
+            let alpha = cast #bit(U8x16, interleaveLow(ab, cd))
+            store(output + i, alpha)
+            opaque &= alpha
+            i      += 16
+        }
+    }
+    else
+    {
+        const AlphaLanes = cast(U8x16, [1_u8, 3, 5, 7, 9, 11, 13, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+        while count - i >= 16
+        {
+            let at    = input + 2 * i
+            let a     = cast #bit(U64x2, shuffle(load(at), AlphaLanes))
+            let b     = cast #bit(U64x2, shuffle(load(at + 16), AlphaLanes))
+            let alpha = cast #bit(U8x16, interleaveLow(a, b))
+            store(output + i, alpha)
+            opaque &= alpha
+            i      += 16
+        }
+    }
+
+    var tail = 255_u8
+    for at in i until count
+    {
+        let alpha = input[at * channels + channels - 1]
+        output[at] = alpha
+        tail       &= alpha
+    }
+
+    return tail == 255 and allTrue(opaque == allOpaque)
+}
+
+private func reserveVp8WithAlpha(result: *ConcatBuffer, image: const *Image, vp8Bytes: u64)->[*] u8 fail
+{
+    if not image.pixelFormat.hasAlpha()
+    {
+        return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
+    }
+
+    let source     = cast(const [*] u8, image.pixels.storage())
+    let width      = cast(u64, image.width)
+    let height     = cast(u64, image.height)
+    let pixelCount = width * height
+    let channels   = cast(u64, image.bytesPerPixel)
+    var alpha      = Image.create(image.width, image.height, .Gray8)
+    let samples    = alpha.pixels.storage()
+    if copyVp8Alpha(source, samples, pixelCount, channels)
+    {
+        return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
+    }
+
+    // RFC 9649 section 2.7.1.2 stores compressed alpha in the green plane of a
+    // VP8L bitstream whose five-byte signature and image header are omitted.
+    const LosslessHeader = 5
+    let lossless        = Encoder.encodeLossless(alpha, alphaPlane: true)
+    let compressedBytes = lossless.count - LosslessHeader
+    let compressed      = compressedBytes < pixelCount
+    let alphaBytes      = 1 + (compressed ? compressedBytes : pixelCount)
+    const ExtendedBytes = 10
+    let chunks   = Encoder.riffChunkSize(ExtendedBytes) + Encoder.riffChunkSize(alphaBytes) + Encoder.riffChunkSize(vp8Bytes)
+    let start    = try Encoder.reserveRiff(result, chunks)
+    let extended = Encoder.writeRiffChunkHeader(start, WEBP_FOURCC_VP8X, ExtendedBytes)
+    Encoder.writeU32(extended, WEBP_FEATURE_ALPHA)
+    let widthMinusOne  = cast(u32, width - 1)
+    let heightMinusOne = cast(u32, height - 1)
+    extended[4] = cast(u8, (widthMinusOne & 255))
+    extended[5] = cast(u8, ((widthMinusOne >> 8) & 255))
+    extended[6] = 0
+    extended[7] = cast(u8, (heightMinusOne & 255))
+    extended[8] = cast(u8, ((heightMinusOne >> 8) & 255))
+    extended[9] = 0
+
+    let alphaChunk = start + Encoder.riffChunkSize(ExtendedBytes)
+    let packed     = Encoder.writeRiffChunkHeader(alphaChunk, WEBP_FOURCC_ALPH, alphaBytes)
+    packed[0] = cast(u8, compressed)
+    if compressed
+    {
+        Memory.copy(packed + 1, lossless.storage() + LosslessHeader, compressedBytes)
+    }
+    else
+    {
+        for row in height
+        {
+            Memory.copy(packed + 1 + row * width, samples + (height - 1 - row) * width, width)
+        }
+    }
+
+    return Encoder.writeRiffChunkHeader(alphaChunk + Encoder.riffChunkSize(alphaBytes), WEBP_FOURCC_VP8, vp8Bytes)
+}
+
+func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fail
+{
+    if image.pixelFormat != .RGB8 and
+       image.pixelFormat != .BGR8 and
+       image.pixelFormat != .RGBA8 and
+       image.pixelFormat != .BGRA8 and
+       image.pixelFormat != .Gray8 and
+       image.pixelFormat != .GrayAlpha8
+    {
+        fail UnsupportedFormatError{"lossy WebP encoding requires 8-bit RGB, BGR or grayscale pixels"}
+    }
+
+    let width  = image.width
+    let height = image.height
+    if width > 16383 or height > 16383
+    {
+        fail UnsupportedFormatError{"WebP lossy dimensions cannot exceed 16383 pixels"}
+    }
+
+    if quality > 100
+    {
+        fail BadParameterError{"WebP lossy quality must be between 0 and 100"}
+    }
+
+    let q    = ((100 - cast(u32, quality)) * 127 + 50) / 100
+    let yDc  = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[q]))
+    let uvDc = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[Math.min(q, 117_u32)]))
+    let ac   = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_AC[q]))
+    var control, tokens: Vp8BoolWriter
+    control.putUint(0, 16)     // Color, clamp, segmentation, filter, and token partition count.
+    control.putUint(q, 7)
+    control.putUint(0, 6)     // Five unchanged quantizer deltas and unrefreshed probabilities.
+    for probability in VP8_TOKEN_UPDATE_PROB
+    {
+        control.put(false, probability)
+    }
+
+    control.put(false)     // Every macroblock carries residual tokens.
+    var decoder: Vp8Decoder
+    decoder.mbWidth  = (width + 15) >> 4
+    decoder.mbHeight = (height + 15) >> 4
+    vp8AllocatePlanes(&decoder, Math.min(2, decoder.mbHeight))
+    var tile: Vp8SourceMacroblock
+    let gray    = image.bytesPerPixel <= 2
+    let yStride = cast(u64, decoder.yStride)
+    let cStride = cast(u64, decoder.cStride)
+    for mbY in decoder.mbHeight
+    {
+        // Prediction reads only the bottom row of the previous macroblock row.
+        if mbY > 1
+        {
+            let y  = decoder.y.storage()
+            let cb = decoder.cb.storage()
+            let cr = decoder.cr.storage()
+            Memory.copy(y + 15 * yStride, y + 31 * yStride, yStride)
+            Memory.copy(cb + 7 * cStride, cb + 15 * cStride, cStride)
+            Memory.copy(cr + 7 * cStride, cr + 15 * cStride, cStride)
+        }
+
+        let storageRow = Math.min(mbY, 1)
+        decoder.leftMb = {}
+        for mbX in decoder.mbWidth
+        {
+            control.put(false, 145)     // Four-by-four luma blocks.
+            for 16
+            {
+                control.put(false, VP8_PRED_PROB[0])     // DC luma. Both neighboring modes are DC.
+            }
+
+            control.put(false, 142)     // DC chroma.
+            tile.load(image, mbX, mbY)
+            vp8PrepareYbr(&decoder, mbX, storageRow)
+            let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
+            vp8PredictLarge(&decoder, 18, 8, 8, chroma)
+            vp8PredictLarge(&decoder, 18, 24, 8, chroma)
+            encodeVp8Plane(&tokens, &decoder, &tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
+            if gray
+            {
+                // DC prediction reproduces the constant chroma value 128.
+                // Both neighboring chroma masks stay clear, so each block
+                // writes its end marker with the zero-context probability.
+                const EndChroma = VP8_DEFAULT_TOKEN_PROB[VP8_PLANE_UV * VP8_TOKEN_BANDS * VP8_BAND_STRIDE]
+                for 8
+                {
+                    tokens.put(false, EndChroma)
+                }
+            }
+            else
+            {
+                encodeVp8Plane(&tokens, &decoder, &tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
+                encodeVp8Plane(&tokens, &decoder, &tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
+            }
+
+            vp8StoreMacroblock(&decoder, mbX, storageRow)
+        }
+    }
+
+    control.finish()
+    tokens.finish()
+    if control.bytes.count >= 1_u64 << 19
+    {
+        fail UnsupportedFormatError{"WebP VP8 control partition exceeds the frame tag limit"}
+    }
+
+    let payloadSize = 10 + control.bytes.count + tokens.bytes.count
+    let start       = try reserveVp8WithAlpha(result, image, payloadSize)
+    let tag         = cast(u32, (control.bytes.count << 5)) | 16
+    start[0] = cast(u8, (tag & 255))
+    start[1] = cast(u8, ((tag >> 8) & 255))
+    start[2] = cast(u8, (tag >> 16))
+    start[3] = 0x9D
+    start[4] = 0x01
+    start[5] = 0x2A
+    start[6] = cast(u8, (width & 255))
+    start[7] = cast(u8, (width >> 8))
+    start[8] = cast(u8, (height & 255))
+    start[9] = cast(u8, (height >> 8))
+    Memory.copy(start + 10, control.bytes.storage(), control.bytes.count)
+    Memory.copy(start + 10 + control.bytes.count, tokens.bytes.storage(), tokens.bytes.count)
+}

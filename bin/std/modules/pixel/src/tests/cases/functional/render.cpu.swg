@@ -2,16 +2,6 @@
 
 using Swag, Core
 
-func renderCpu(width, height: s32, painter: *Painter)->Image
-{
-    var renderer: RenderCpu
-    renderer.begin(width, height)
-    let render: IRenderer = &renderer
-    expect render.draw(painter)
-    render.end()
-    return renderer.surfaceImage()
-}
-
 private struct FontGammaThreadRun
 {
     gate:     *Sync.Event
@@ -79,6 +69,48 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 2, 3, Color.fromArgb(255_u8, 230_u8, 40_u8, 20_u8))
     assertPixel(image, 9, 8, Color.fromArgb(255_u8, 230_u8, 40_u8, 20_u8))
     assertPixel(image, 10, 8, Argb.Zero)
+}
+
+// Beginning with a background fills both fresh and reused pixel storage.
+#test
+{
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    let first = Color.fromArgb(255, 17, 35, 91)
+    let next  = Color.fromArgb(90, 29, 11, 144)
+    cpu.begin(7, 5, first)
+    assertPixel(cpu.surfaceImage(), 0, 0, first)
+    assertPixel(cpu.surfaceImage(), 6, 4, first)
+    renderer.end()
+
+    cpu.begin(7, 5, next)
+    assertPixel(cpu.surfaceImage(), 0, 0, next)
+    assertPixel(cpu.surfaceImage(), 6, 4, next)
+    renderer.end()
+}
+
+// A transferred surface retains its pixels after the renderer starts a fresh frame.
+#test
+{
+    var cpu: RenderCpu
+    cpu.begin(8, 8)
+    let renderer: IRenderer = &cpu
+    var painter:  Painter
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Color.fromArgb(Argb.Red))
+    painter.end()
+    expect renderer.draw(&painter)
+    renderer.end()
+
+    let image = cpu.takeSurfaceImage()
+    assertImage(image, 8, 8, .BGRA8)
+    Swag.require(renderer.targetSize().width == 0)
+
+    cpu.begin(8, 8)
+    assertPixel(cpu.surfaceImage(), 0, 0, Argb.Zero)
+    assertPixel(image, 0, 0, Argb.Red)
+    renderer.end()
 }
 
 // Alpha is an exact byte-weighted average, including integral results at float rounding boundaries.
@@ -394,6 +426,62 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 6, 6, Color.fromArgb(255_u8, 0_u8, 255_u8, 0_u8))
 }
 
+// Integer translation keeps a one-to-one textured Alpha blend identical to its direct placement.
+#test
+{
+    var source = Image.create(4, 4, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, y * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 13 + x * 19)
+            pixel[1] = cast(u8, 29 + y * 23)
+            pixel[2] = cast(u8, 47 + x * 11 + y * 7)
+            pixel[3] = x == 0 and y == 0 ? 0_u8 : cast(u8, 17 + x * 31 + y * 13)
+        }
+    }
+
+    var renderer: RenderCpu
+    renderer.begin(12, 12)
+    let render: IRenderer = &renderer
+    var texture = render.addImage(source)
+    defer render.removeTexture(&texture)
+    defer render.end()
+
+    var images: [2] Image
+    for index in images.count
+    {
+        var painter = Painter.create(render)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.clear(Color.fromArgb(255_u8, 41_u8, 53_u8, 67_u8))
+        painter.setColorMaskColor()
+        painter.setInterpolationMode(.Pixel)
+        if index == 0
+        {
+            painter.translateTransform(3, 2)
+            painter.drawTexture({0, 0, 4, 4}, texture)
+        }
+        else
+        {
+            painter.drawTexture({3, 2, 4, 4}, texture)
+        }
+
+        painter.end()
+        expect render.draw(&painter)
+        images[index] = renderer.surfaceImage()
+    }
+
+    for y in 12
+    {
+        for x in 12
+        {
+            Swag.require(images[0].pixelColor(x, y) == images[1].pixelColor(x, y))
+        }
+    }
+}
+
 // Linear sampling quantizes each interpolation and clamps to the edge texels in each packed color format.
 #test
 {
@@ -473,6 +561,231 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     assertPixel(image, 1, 2, Argb.Zero)
     assertPixel(image, 6, 4, Argb.Zero)
+}
+
+// Copy blits preserve clipping and source offsets when the direct path clips their rectangle.
+#test
+{
+    var source = Image.create(6, 6, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 11 + x * 23)
+            pixel[1] = cast(u8, 17 + y * 29)
+            pixel[2] = cast(u8, 31 + x * 7 + y * 13)
+            pixel[3] = 255
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(10, 8)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    for scenario in 2
+    {
+        var images: [2] Image
+        for path in images.count
+        {
+            var painter = Painter.create(renderer)
+            painter.begin()
+            painter.setColorMaskFull()
+            painter.clear(Color.fromRgb(73, 21, 131))
+            painter.setBlendingMode(.Copy)
+            painter.setInterpolationMode(.Pixel)
+            if scenario == 0
+            {
+                if path == 0
+                {
+                    painter.setClippingRect({3, 2, 2, 3})
+                    painter.drawTexture({1, 1, 6, 6}, {0, 0, 6, 6}, texture)
+                }
+                else
+                {
+                    painter.drawTexture({3, 2, 2, 3}, {2, 1, 2, 3}, texture)
+                }
+            }
+            else if path == 0
+            {
+                painter.drawTexture({-2, 0, 6, 6}, {0, 0, 6, 6}, texture)
+            }
+            else
+            {
+                painter.drawTexture({0, 0, 4, 6}, {2, 0, 4, 6}, texture)
+            }
+
+            painter.end()
+            expect renderer.draw(&painter)
+            images[path] = cpu.surfaceImage()
+        }
+
+        for byte, index in images[0].pixels
+        {
+            Swag.require(byte == images[1].pixels[index])
+        }
+    }
+}
+
+// RGBA copy blits reorder packed channels and retain alpha through a clipped span.
+#test
+{
+    var source = Image.create(5, 3, .RGBA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 19 + x * 37)
+            pixel[1] = cast(u8, 23 + y * 61)
+            pixel[2] = cast(u8, 29 + x * 11 + y * 17)
+            pixel[3] = cast(u8, 41 + x * 13 + y * 31)
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.setBlendingMode(.Copy)
+    painter.setInterpolationMode(.Pixel)
+    painter.setClippingRect({2, 1, 2, 2})
+    painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
+    painter.end()
+    expect renderer.draw(&painter)
+
+    let image = cpu.surfaceImage()
+    for y in image.height
+    {
+        for x in image.width
+        {
+            if x >= 2 and x < 4 and y >= 1 and y < 3
+            {
+                let sourceColor = source.pixelColor(x - 1, y - 1)
+                Swag.require(image.pixelColor(x, y) == sourceColor)
+            }
+            else
+            {
+                assertPixel(image, x, y, Argb.Zero)
+            }
+        }
+    }
+}
+
+// RGB, BGR and gray copy blits expand directly into the BGRA8 render target.
+#test
+{
+    const formats = [PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.Gray8]
+    for format in formats
+    {
+        var bgra = Image.create(5, 3, .BGRA8)
+        for y in bgra.height
+        {
+            for x in bgra.width
+            {
+                let pixel = bgra.pixels.storage() + cast(u64, (bgra.height - y - 1) * bgra.rowStride + x * 4)
+                pixel[0] = cast(u8, 11 + x * 19)
+                pixel[1] = cast(u8, 37 + y * 31)
+                pixel[2] = cast(u8, 53 + x * 7 + y * 13)
+                pixel[3] = 255
+            }
+        }
+
+        let source = bgra.convertedTo(format)
+        var cpu: RenderCpu
+        cpu.begin(7, 5)
+        let renderer: IRenderer = &cpu
+        defer renderer.end()
+        var texture = renderer.addImage(source)
+        defer renderer.removeTexture(&texture)
+
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.setBlendingMode(.Copy)
+        painter.setInterpolationMode(.Pixel)
+        painter.setClippingRect({2, 1, 2, 2})
+        painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
+        painter.end()
+        expect renderer.draw(&painter)
+
+        let image = cpu.surfaceImage()
+        for y in image.height
+        {
+            for x in image.width
+            {
+                if x >= 2 and x < 4 and y >= 1 and y < 3
+                {
+                    Swag.require(image.pixelColor(x, y) == source.pixelColor(x - 1, y - 1))
+                }
+                else
+                {
+                    assertPixel(image, x, y, Argb.Zero)
+                }
+            }
+        }
+    }
+}
+
+// Nearest-neighbor copy blits preserve pixel-center mapping when scaling under a scissor.
+#test
+{
+    var source = Image.create(3, 2, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 17 + x * 51)
+            pixel[1] = cast(u8, 23 + y * 83)
+            pixel[2] = cast(u8, 31 + x * 29 + y * 13)
+            pixel[3] = cast(u8, 41 + x * 37 + y * 19)
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.setBlendingMode(.Copy)
+    painter.setInterpolationMode(.Pixel)
+    painter.setClippingRect({1, 1, 5, 3})
+    painter.drawTexture({0, 0, 7, 5}, {0, 0, 3, 2}, texture)
+    painter.end()
+    expect renderer.draw(&painter)
+
+    let image = cpu.surfaceImage()
+    for y in image.height
+    {
+        for x in image.width
+        {
+            if x >= 1 and x < 6 and y >= 1 and y < 4
+            {
+                let sourceX = cast(s32, Math.floor(Math.round((cast(f32, x) + 0.5) * 3.0 / 7.0 * 256.0) / 256.0))
+                let sourceY = cast(s32, Math.floor(Math.round((cast(f32, y) + 0.5) * 2.0 / 5.0 * 256.0) / 256.0))
+                Swag.require(image.pixelColor(x, y) == source.pixelColor(sourceX, sourceY))
+            }
+            else
+            {
+                assertPixel(image, x, y, Argb.Zero)
+            }
+        }
+    }
 }
 
 // An aligned RGBA texture must blend the same bytes under a scissor as the full-mask path.
@@ -574,6 +887,28 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     Swag.require(source.pixelColor(0, 0) == Color.fromRgb(34, 79, 212))
 }
 
+// Removing a texture can move the last entry. Each surviving handle keeps its pixels.
+#test
+{
+    let red   = Image.create(1, 1, .RGBA8, [255_u8, 0, 0, 255])
+    let green = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
+    let blue  = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
+    var cpu: RenderCpu
+    let renderer: IRenderer = &cpu
+    var first  = cpu.addBorrowedImage(&red)
+    let second = cpu.addBorrowedImage(&green)
+    let third  = cpu.addBorrowedImage(&blue)
+    renderer.removeTexture(&first)
+    let fourth = cpu.addBorrowedImage(&red)
+
+    let secondPixels = renderer.readTexturePixels(second, .RGBA8)
+    let thirdPixels  = renderer.readTexturePixels(third, .RGBA8)
+    let fourthPixels = renderer.readTexturePixels(fourth, .RGBA8)
+    Swag.require(Slice.equals(secondPixels.toSlice(), green.pixels.toSlice()))
+    Swag.require(Slice.equals(thirdPixels.toSlice(), blue.pixels.toSlice()))
+    Swag.require(Slice.equals(fourthPixels.toSlice(), red.pixels.toSlice()))
+}
+
 // The grayscale downscaler keeps the same quantized RGB interpolation.
 #test
 {
@@ -621,9 +956,62 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let image    = Image.create(3, 2, .BGRA8, Samples)
     let x        = cast(Math.Simd.F32x4, [-0.5_f32, 0.375, 1.5, 2.5])
     let y        = cast(Math.Simd.F32x4, [0.25_f32, 0.875, 0.0, 1.5])
-    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.stenciledTextureGroup(&image, x, y))
+    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(&image, x, y))
     let expected = cast(Math.Simd.U32x4, [0x2E201008, 0x2E311F26, 0xB63A4985, 0xCD6D4EDC])
     Swag.require(Math.Simd.allTrue(actual == expected))
+}
+
+// Wide RGB-only blend spans keep the same texel and compositing rounding as narrow spans.
+#test
+{
+    const Pixels = [255_u8, 131, 43, 0, 79, 45, 205, 127, 198, 158, 36, 255,
+                     31, 206, 210, 0, 90, 43, 89, 46, 156, 71, 240, 218]
+    let source = Image.create(3, 2, .RGBA8, Pixels)
+    let background = Color.fromArgb(231_u8, 140, 70, 193)
+    var cpu: RenderCpu
+    cpu.begin(47, 29)
+    let renderer: IRenderer = &cpu
+    var texture = cpu.addBorrowedImage(&source)
+    defer renderer.removeTexture(&texture)
+    defer renderer.end()
+
+    for mode in [BlendingMode.Multiply, .Screen, .Hue, .Saturation, .Color, .Luminosity]
+    {
+        var images: [2] Image
+        for index in images.count
+        {
+            var painter = Painter.createScanline(&cpu)
+            painter.begin()
+            painter.setColorMaskFull()
+            painter.clear(background)
+            painter.setColorMaskColor()
+            painter.setAntialiased(false)
+            painter.setInterpolationMode(.Linear)
+            painter.setBlendingMode(mode)
+            let placement = Math.Rectangle{0.375, 0.25, 45.75, 27.125}
+            if index == 0
+            {
+                painter.drawTexture(placement, texture)
+            }
+            else
+            {
+                for x in 47
+                {
+                    painter.pushClippingRect({cast(f32, x), 0, 1, 29})
+                    painter.drawTexture(placement, texture)
+                    painter.popClippingRect()
+                }
+            }
+
+            painter.end()
+            expect renderer.draw(&painter)
+            images[index] = cpu.surfaceImage()
+        }
+
+        Swag.require(Slice.equals(images[0].pixels.toSlice(), images[1].pixels.toSlice()))
+        Swag.require(images[0].pixelColor(1, 10) == background)
+        Swag.require(images[0].pixelColor(31, 10).a == background.a)
+    }
 }
 
 // A linearly sampled texture multiplies its source alpha by stencil coverage.

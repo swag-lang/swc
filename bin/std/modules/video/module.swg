@@ -45,8 +45,10 @@ The built-in formats cover these streams.
 
 - YUV4MPEG2 (`.y4m`) reads progressive 8-bit monochrome, 4:1:1, 4:2:0, 4:2:2 and 4:4:4
   YCbCr frames, reports display geometry from valid sample aspect tags, and writes 4:1:1, 4:2:0,
-  4:2:2, or 4:4:4 frames. It does not compress, so it favors a small
-  implementation over the size of what it produces.
+  4:2:2, or 4:4:4 frames. [[Video.Reader.decodeFramePlanesInto]] preserves the stored
+  samples of 4:2:0, 4:2:2 and 4:4:4 frames with their range and the BT.601 matrix.
+  The planar layout does not carry chroma siting. Monochrome frames use neutral 4:2:0
+  chroma planes. Use RGB output for 4:1:1. The format stores each frame uncompressed.
 - AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
   frames and exposes integer PCM and MPEG Layer III sound tracks. The reader follows OpenDML
   frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI
@@ -105,7 +107,11 @@ The built-in formats cover these streams.
   fixed packet size or file size.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
-- Matroska (`.mkv`) reads H.264, H.265, MPEG-4 Part 2, and RealVideo 4 pictures and exposes every AAC-LC, AC-3,
+- Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
+  unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
+  samples. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
+  from the preceding key picture, including the undisplayed references on the way. The reader
+  exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
   track remuxed from a legacy file is read as well: such a track names its codec through a Video
@@ -139,21 +145,100 @@ The built-in formats cover these streams.
   up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
-- H.265 Annex B (`.hevc` and `.h265`) reads progressive Main and Main 10 streams
-  in a file or memory. It indexes up to 1,048,576 pictures at open, with access units
-  up to 64 MiB. It uses picture order for display and seeks from the preceding IDR.
-  The stream requires closed IDR groups, a stable VPS, SPS and PPS, and output for
-  every picture. The nominal SPS VUI rate, or 25 frames per second when timing is
-  absent, gives the display timeline.
+- H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
+  memory. It indexes up to 1,048,576 pictures at open, with access units
+  up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses a stable VPS and SPS.
+  An IDR may be preceded by one PPS replacement that retains the PPS identifier.
+  A CRA or BLA may do the same after an end-of-sequence marker.
+  Later pictures inherit the most recent PPS until the next replacement, including when seeking directly.
+  An end-of-sequence marker permits a new IDR, BLA or CRA. A CRA after that marker starts
+  a fresh picture order range and omits the pictures of the preceding sequence still waiting
+  for display. A BLA after that marker omits pending pictures when it signals
+  `no_output_of_prior_pics_flag`. The reader keeps permitted RADL pictures and the RASL
+  pictures of an internal CRA within one sequence. It omits RASL pictures associated with
+  a BLA, an initial CRA or
+  a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
+  at that access point. Seeking to a preceding leading picture reuses an earlier access
+  point when available. Within one sequence, IDR and BLA pictures must preserve earlier decoded output.
+  A picture with an explicit no-output flag remains available as a reference and has no display rank.
+  The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
+  display timeline.
 
-[[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
-to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2
-subset used by Sony HIF, as single pictures, tiled grids, or identity-derived images. It applies
-whole-pixel clean apertures, rotation, and mirroring and returns RGB8. Grid tiles support
+H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
+with 4:2:0, 4:2:2, or 4:4:4 sampling and matching luma and chroma depths from 8 to 10 bits.
+This covers Main and Main 10 and the subsets of Main 4:2:2 10, Main 4:4:4, and
+Main 4:4:4 10 that use the prediction and transform tools of Main 10.
+The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
+and transform tools, unscaled sample-adaptive offset and transform skip up to 4×4.
+[[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
+for 4:4:4. It rounds samples wider than eight bits to eight bits.
+The readers also accept progressive 8-bit, 10-bit, and 12-bit monochrome H.265.
+The same prediction and transform restrictions apply at 12 bits.
+Their planar output retains the decoded luma and supplies neutral 4:2:0
+chroma planes.
+
+[[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)
+to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
+with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 12 bits. It handles single
+pictures, tiled grids, overlays, and identity-derived images.
+It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
+declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
+The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
+It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
+profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
+The explicit layouts also preserve unsigned Gray8, Gray16, RGB16, and RGBA16 samples.
+Monochrome items with an embedded opacity channel preserve both channels in RGBA8 or RGBA16.
+The same explicit layouts support 8- and 16-bit YCbCr 4:4:4. The compact `v308` profile
+stores 8-bit 4:4:4. The explicit layouts support 8- and 16-bit YCbCr 4:4:4 with straight alpha.
+The compact `v408` profile stores 8-bit YCbCr and alpha.
+One tile can use 8-bit 4:2:0 or 4:2:2 with planar or interleaved chroma, including the compact
+`i420`, `yv20`, `yu22`, `yv22`, `nv12`, and `nv21` profiles. Packed 8-bit 4:2:2 also supports
+`2vuy`, `yuv2`, `yvyu`, and `vyuy`. Explicit 16-bit 4:2:0 and 4:2:2 items with planar or
+interleaved chroma preserve precision in RGB16 for even subsampled dimensions. Packed `y210`,
+`v210`, and `v410` ten-bit items also decode to RGB16.
+Deflate and zlib can wrap the complete item, individual contiguous tiles, or rows of a single image tile.
+It reads JPEG still items, including those whose header is stored separately.
+JPEG 2000 Part 1 items preserve 8- and 16-bit grayscale, RGB, or straight RGBA.
+They support full-range BT.601 YCbCr and the component roles in the item configuration.
+[[Video.Heif.loadReducedPreview]] reads a smaller native JPEG 2000 level of a whole primary picture
+and preserves its rotations and mirrors.
+The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching auxiliary image
+can use HEVC, a grid of HEVC tiles, or an uncompressed grayscale item. Color and opacity
+retain their highest 8- or 16-bit precision in RGBA, including straight and premultiplied alpha.
+Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
-preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
-without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
-alpha auxiliaries, fractional apertures, and image encoding are outside its scope.
+preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC, JPEG, JPEG 2000, or uncompressed thumbnail
+without decoding the primary picture. The decoder handles SDR pictures with whole-pixel apertures.
+If an HEIF file contains a picture track without a primary item, the image reader displays its first
+HEVC picture. [[Video.Reader]] opens `.heics` and `.heifs` and reads the HEVC track in display order.
+Samples marked as reference-only remain available for decoding. The picture-track reader applies
+normal-rate edit-list segments, including repeated segments and empty intervals.
+[[Video.Heif.registerImageEncoder]] enables saving one still in a `.heif` container. It writes opaque JPEG by default. Use
+[[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
+[[Video.Heif.UncompressedEncodeOptions]] to store packed Gray8, Gray16, RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
+[[Video.Heif.encodeUncompressedYuv]] writes planar 8-bit YCbCr 4:2:0, 4:2:2, and
+4:4:4, preserving the planes, range, and color matrix. The planes can be stored
+raw or as one Deflate or zlib stream.
+
+[[Video.Avif.registerImageEncoder]] enables native AVIF output for untagged Gray8,
+Gray16 and RGB8 still pictures with up to 4096 pixels per side and 8,912,896 pixels
+in total. Gray8 and Gray16 use AV1 Main monochrome key images at 8 and 10 bits.
+RGB8 uses AV1 High 4:4:4 with an identity matrix and full-range SDR sRGB samples.
+Blocks with up to eight distinct coded values are preserved exactly. Other blocks
+are quantized to local palettes. In RGB8, the optional compact mode in
+[[Video.Avif.EncodeOptions]] reduces palette sizes using a shared quality budget.
+
+[[Video.Avif.registerImageDecoder]] reads the corresponding single-tile still
+images and compatible external streams with square palette blocks and zero
+transform coefficients. It supports fixed or adaptive entropy models and retains
+full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
+
+H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
+and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
+streams with 4:2:0 sampling can use transform bypass at luma QP zero. Separately coded
+colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
+Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
+chroma planes and retains the source luma range.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

@@ -1,0 +1,739 @@
+//! Format: JPEG XL modular still images (ISO/IEC 18181-1).
+//! Supported: 8- and 16-bit grayscale and RGB, with optional alpha.
+//! Role: Writes a lossless modular frame, its table of contents, and entropy-coded groups.
+
+#global namespace Jxl
+#global private
+
+using Swag, Core, Core.Errors
+
+const GroupSide = 256_u32
+const DcGroupSide = 2048_u32
+
+struct Tier
+{
+    width, offset: u32
+}
+
+const SizeTiers: [4] Tier = [{9, 0}, {13, 0}, {18, 0}, {30, 0}]
+const LengthTiers: [4] Tier = [{10, 0}, {14, 1024}, {22, 17408}, {30, 4211712}]
+
+struct BitOutput
+{
+    bytes: Array!{u8}
+    word: u64
+    pending: u32
+}
+
+impl BitOutput
+{
+    #[Swag.Inline]
+    internal mtd put(width: u32, value: u64)
+    {
+        .word |= value << .pending
+        .pending += width
+        if .pending >= 32
+        {
+            let at = .bytes.count
+            if at + 4 > .bytes.capacity
+            {
+                .bytes.grow(at + 4)
+            }
+            cast([*] u32, .bytes.storage() + at)[0] = Math.nativeToLittleEndian(cast(u32, .word))
+            .bytes.count += 4
+            .word >>= 32
+            .pending -= 32
+        }
+    }
+
+    mtd align()
+    {
+        let count = (.pending + 7) >> 3
+        let at = .bytes.count
+        if at + count > .bytes.capacity
+        {
+            .bytes.grow(at + count)
+        }
+        let destination = .bytes.storage() + at
+        for i in count
+        {
+            destination[i] = cast(u8, .word >> (8 * i))
+        }
+        .bytes.count += count
+        .word = 0
+        .pending = 0
+    }
+
+    internal mtd tier(value: u32, tiers: const [..] Tier) fail
+    {
+        for &option, selector in tiers where value >= option.offset and value - option.offset < 1_u32 << option.width
+        {
+            .put(2, selector)
+            .put(option.width, value - option.offset)
+            return
+        }
+        fail UnsupportedFormatError{"JPEG XL header value exceeds its field"}
+    }
+
+    internal mtd variable(value: u32)
+    {
+        if not value
+        {
+            .put(1, 0)
+            return
+        }
+        let bits = 31 - Math.leadingZeros(value)
+        .put(1, 1)
+        .put(4, bits)
+        .put(bits, value - (1_u32 << bits))
+    }
+}
+
+func writeDepth(output: *BitOutput, wide: bool)
+{
+    output.put(3, wide ? 6_u32 : 0_u32)
+    if wide
+    {
+        output.put(6, 15)  // Sixteen-bit integer samples.
+    }
+}
+
+func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orientation: u32, alpha, wide, associated: bool, profile: const [..] u8) fail
+{
+    output.put(16, 0x0AFF)
+    output.put(1, 0)  // Full-range dimensions.
+    try output.tier(height - 1, SizeTiers)
+    output.put(3, 0)  // Explicit aspect ratio.
+    try output.tier(width - 1, SizeTiers)
+
+    output.put(1, 0)  // Explicit image metadata.
+    let oriented = orientation != 1
+    output.put(1, cast(u32, oriented))
+    if oriented
+    {
+        output.put(3, orientation - 1)
+        output.put(3, 0)  // No intrinsic size, preview, or animation.
+    }
+    writeDepth(output, wide)
+    output.put(1, cast(u32, not wide))
+    output.put(2, cast(u32, alpha))
+    if alpha
+    {
+        let defaults = not (wide or associated)
+        output.put(1, cast(u32, defaults))
+        if not defaults
+        {
+            output.put(2, 0)  // Single alpha plane.
+            writeDepth(output, wide)
+            output.put(2, 0)  // Full-resolution alpha.
+            output.put(2, 0)  // Empty name.
+            output.put(1, cast(u32, associated))
+        }
+    }
+    output.put(1, 0)  // Samples use their declared RGB color space.
+    let rgb = channels >= 3
+    let hasIcc = profile.count != 0
+    let defaultColor = rgb and not gamma and not hasIcc
+    output.put(1, cast(u32, defaultColor))
+    if not defaultColor
+    {
+        output.put(1, cast(u32, hasIcc))
+        output.put(2, cast(u32, not rgb))
+        if not hasIcc
+        {
+            output.put(2, 1)  // D65.
+            if rgb
+            {
+                output.put(2, 1)  // sRGB primaries.
+            }
+            output.put(1, cast(u32, gamma != 0))
+            if gamma
+            {
+                output.put(24, gamma)
+            }
+            else
+            {
+                output.put(2, 2)
+                output.put(4, 11) // sRGB transfer.
+            }
+            output.put(2, 1)  // Relative rendering intent.
+        }
+    }
+    if oriented
+    {
+        output.put(1, 1)  // Default SDR tone mapping.
+    }
+    output.put(2, 0)
+    output.put(1, 1) // Default transform data.
+    if hasIcc
+    {
+        try writeIcc(output, profile)
+    }
+    output.align()
+}
+
+func writeFrameHeader(output: *BitOutput, alpha: bool)
+{
+    output.put(1, 0)  // Explicit frame parameters.
+    output.put(2, 0)  // Regular frame.
+    output.put(1, 1)  // Modular encoding.
+    output.put(2, 0)  // Default flags.
+    output.put(1, 0)  // RGB channel values.
+    output.put(2, 0)  // No color upsampling.
+    if alpha
+    {
+        output.put(2, 0)
+    }
+    output.put(2, 1)  // 256-square groups.
+    output.put(2, 0)  // Single pass.
+    output.put(1, 0)  // Canvas size and origin.
+    output.put(2, 0)  // Replace blending.
+    if alpha
+    {
+        output.put(2, 0)
+    }
+    output.put(1, 1)  // Last frame.
+    output.put(2, 0)  // Empty frame name.
+    output.put(1, 0)  // Explicit loop filter options.
+    output.put(1, 0)  // Gaborish disabled.
+    output.put(2, 0)  // No edge-preserving filter iterations.
+    output.put(2, 0)  // Loop filter extensions.
+    output.put(2, 0)  // Frame extensions.
+    output.put(1, 0)  // Canonical table-of-contents order.
+    output.align()
+}
+
+func writeTreeInteger(output: *BitOutput, value: u32)
+{
+    let token = residualToken(value)
+    output.put(2, cast(u32, Math.reverse(cast(u16, token))) >> 14)
+    if token
+    {
+        let length = token - 1
+        output.put(length, value - (1_u32 << length))
+    }
+}
+
+func writeLengths(output: *BitOutput, model: const *EncodeModel)
+{
+    output.put(2, 0)  // Full code-length alphabet.
+    // The sixteen code-length symbols have equal-length canonical codes.
+    for symbol in LengthOrder
+    {
+        output.put(2, cast(u32, symbol < 16))
+    }
+    for at in model.alphabet
+    {
+        let length = model.lengths[at]
+        output.put(4, cast(u32, Math.reverse(cast(u16, length))) >> 12)
+    }
+}
+
+func writeTree(output: *BitOutput, models: const *EncodeModels)
+{
+    output.put(1, 1)  // Default DC quantization.
+    output.put(1, 1)  // Shared meta-adaptive tree.
+    output.put(1, 0)  // Tree tokens are independent.
+    output.put(1, 1)  // A simple context map.
+    output.put(2, 0)  // All tree contexts use one histogram.
+    output.put(1, 1)  // Prefix-coded tree integers.
+    output.put(4, 0)  // Hybrid unsigned integer configuration.
+    output.variable(3)  // Four possible tokens.
+    output.put(2, 1)  // Simple prefix code.
+    if models.count == 1
+    {
+        output.put(2, 1)  // Two symbols, zero and three.
+        output.put(2, 0)
+        output.put(2, 3)
+        output.put(1, 0)  // A leaf.
+        output.put(1, 1)
+        output.put(2, 1)  // Hybrid integer five selects the clamped gradient.
+        output.put(3, 0)  // Zero offset and unit multiplier.
+    }
+    else
+    {
+        output.put(2, 3)
+        for i in 4
+        {
+            output.put(2, i)
+        }
+        output.put(1, 0)  // Balanced code for tree integers.
+        // Breadth-first channel splits at 1, 2, and 0, with right-side leaves first.
+        for split in [2_u32, 4, 0]
+        {
+            writeTreeInteger(output, 1)
+            writeTreeInteger(output, split)
+        }
+        for 4
+        {
+            for value in [0_u32, 5, 0, 0, 0]
+            {
+                writeTreeInteger(output, value)
+            }
+        }
+    }
+
+    output.put(1, cast(u32, models.runs))
+    if models.runs
+    {
+        output.put(2, 3)  // LZ start symbol 8 + u(15).
+        output.put(15, models.tables[0].runBase - 8)
+        output.put(2, 0)  // Minimum run length three.
+        output.put(4, 0)  // Hybrid length configuration.
+    }
+    if models.count > 1
+    {
+        let width = residualToken(models.count - 1 + cast(u32, models.runs))
+        output.put(1, 1)
+        output.put(2, width)
+        for i in 4_u32
+        {
+            output.put(width, Math.min(3 - i, models.count - 1))
+        }
+        if models.runs
+        {
+            output.put(width, models.count)
+        }
+    }
+    else if models.runs
+    {
+        output.put(1, 1)  // Literal table zero and distance table one.
+        output.put(2, 1)
+        output.put(2, 2)
+    }
+    output.put(1, 1)  // Prefix-coded residuals.
+    for models.count + cast(u32, models.runs)
+    {
+        output.put(4, 0)  // Hybrid integer configuration.
+    }
+    for i in models.count
+    {
+        output.variable(models.tables[i].alphabet - 1)
+    }
+    if models.runs
+    {
+        output.variable(1)  // Distance alphabet contains zero and one.
+    }
+    for i in models.count
+    {
+        writeLengths(output, &models.tables[i])
+    }
+    if models.runs
+    {
+        // The only distance is the immediately preceding residual.
+        output.put(2, 1)
+        output.put(2, 0)
+        output.put(1, 1)
+    }
+}
+
+struct OutputRun
+{
+    literal: u64
+    count: u32
+}
+
+impl OutputRun
+{
+    internal mtd finish(output: *BitOutput, model: const *EncodeModel)
+    {
+        let width = cast(u32, .literal & 63)
+        if .count >= 4
+        {
+            let payload = .count - 4
+            let token = residualToken(payload)
+            let symbol = model.runBase + token
+            let prefixWidth = cast(u32, model.lengths[symbol])
+            let extra = token ? token - 1 : 0_u32
+            if (.count - 1) * width > prefixWidth + extra
+            {
+                let suffix = token ? payload - (1_u32 << extra) : 0_u32
+                output.put(width, .literal >> 6)
+                output.put(prefixWidth + extra, (suffix << prefixWidth) | model.prefixes[symbol])
+                return
+            }
+        }
+        for .count
+        {
+            output.put(width, .literal >> 6)
+        }
+    }
+
+    #[Swag.Inline]
+    mtd(Runs: bool) write(output: *BitOutput, model: const *EncodeModel, literal: u64)
+    {
+        if Runs
+        {
+            if .literal == literal
+            {
+                .count += 1
+            }
+            else
+            {
+                if .count == 1
+                {
+                    output.put(cast(u32, .literal & 63), .literal >> 6)
+                }
+                else if .count
+                {
+                    .finish(output, model)
+                }
+                .literal = literal
+                .count = 1
+            }
+        }
+        else
+        {
+            output.put(cast(u32, literal & 63), literal >> 6)
+        }
+    }
+}
+
+func writeGroupHeader(output: *BitOutput, transformColor: bool)
+{
+    output.put(2, 3)  // Shared tree and default weighted predictor settings.
+    output.put(2, cast(u32, transformColor))
+    if transformColor
+    {
+        output.put(2, 0) // Reversible color transform.
+        output.put(5, 0) // Start with the first color channel.
+        output.put(2, 0) // YCoCg.
+    }
+}
+
+func(T, Sample, Runs: bool, Top: bool) writeRow(output: *BitOutput, model: const *EncodeModel, run: *OutputRun,
+                                 row, preceding: const [*] T, width, stride: u32)
+{
+    var diagonal = Top ? 0_s32 : cast(s32, preceding[0])
+    var left = cast(s32, row[0])
+    run.write!{Runs}(output, model, writeWord!{Sample}(model, left - diagonal))
+    var position = stride
+    var begin = 1_u32
+    #static if T == s32 and Sample == u8 and not Top
+    {
+        using Math.Simd
+        var deltas: [4] s32
+        while begin + 4 <= width
+        {
+            let current = load(row + begin)
+            let west = load(row + begin - 1)
+            let north = load(preceding + begin)
+            let northWest = load(preceding + begin - 1)
+            let minimum = Math.min(west, north)
+            let maximum = Math.max(west, north)
+            let prediction = Math.clamp(west + north - northWest, minimum, maximum)
+            store(deltas.buffer, current - prediction)
+            for i in 4
+            {
+                run.write!{Runs}(output, model, writeWord!{Sample}(model, deltas[i]))
+            }
+            begin += 4
+        }
+        position = begin
+        left = row[begin - 1]
+        diagonal = preceding[begin - 1]
+    }
+    for begin until width
+    {
+        let current = cast(s32, row[position])
+        var delta = current - left
+        if not Top
+        {
+            let top = cast(s32, preceding[position])
+            delta = residual(current, left, top, diagonal)
+            diagonal = top
+        }
+        run.write!{Runs}(output, model, writeWord!{Sample}(model, delta))
+        left = current
+        position += stride
+    }
+}
+
+func(T, Runs: bool) writeGroupSamples(output: *BitOutput, models: const *EncodeModels, image: const *Image,
+                                  left, top, width, height, channels: u32, swapped: bool)
+{
+    let color = channels >= 3
+    var run: OutputRun
+    let pixels = cast(const [*] T, image.pixels.storage())
+    let stride = cast(u64, image.rowStride) / #sizeof(T)
+    let first = pixels + cast(u64, cast(u32, image.height) - 1 - top) * stride + cast(u64, left) * channels
+    if color
+    {
+        let area = width * height
+        let red = swapped ? 2_u32 : 0_u32
+        let blue = 2 - red
+        var plane0, plane1, plane2: Array!{s32}
+        plane0.reserve(area)
+        plane1.reserve(area)
+        plane2.reserve(area)
+        let luma = plane0.storage()
+        let orange = plane1.storage()
+        let green = plane2.storage()
+        for y in height
+        {
+            let row = first - y * stride
+            for x in width
+            {
+                let position = y * width + x
+                let values = colorComponents!{T}(row + x * channels, red, blue)
+                luma[position] = values[0]
+                orange[position] = values[1]
+                green[position] = values[2]
+            }
+        }
+        for plane, channel in [luma, orange, green]
+        {
+            let model = &models.tables[models.count == 1 ? 0 : channel]
+            writeRow!{s32, T, Runs, true}(output, model, &run, plane, plane, width, 1)
+            for y in 1 until height
+            {
+                let row = plane + y * width
+                writeRow!{s32, T, Runs, false}(output, model, &run, row, row - width, width, 1)
+            }
+            if Runs and models.count > 1
+            {
+                run.finish(output, model)
+                run = {}
+            }
+        }
+    }
+    for channel in (color ? 3_u32 : 0_u32) until channels
+    {
+        let plane = first + channel
+        let model = &models.tables[models.count == 1 ? 0 : channel]
+        writeRow!{T, T, Runs, true}(output, model, &run, plane, plane, width, channels)
+        for y in 1 until height
+        {
+            let row = plane - y * stride
+            writeRow!{T, T, Runs, false}(output, model, &run, row, row + stride, width, channels)
+        }
+        if Runs and models.count > 1
+        {
+            run.finish(output, model)
+            run = {}
+        }
+    }
+    if Runs and models.count == 1
+    {
+        run.finish(output, &models.tables[0])
+    }
+}
+
+func(T) writeGroup(output: *BitOutput, models: const *EncodeModels, image: const *Image,
+                left, top, width, height, channels: u32, swapped, globalGroup: bool)
+{
+    writeGroupHeader(output, globalGroup and channels >= 3)
+    if models.runs
+    {
+        writeGroupSamples!{T, true}(output, models, image, left, top, width, height, channels, swapped)
+    }
+    else
+    {
+        writeGroupSamples!{T, false}(output, models, image, left, top, width, height, channels, swapped)
+    }
+    output.align()
+}
+
+struct GroupWriteWork
+{
+    image: const *Image
+    models: const *EncodeModels
+    groups: [..] Array!{u8}
+    width, height, columns, channels: u32
+    swapped: bool
+}
+
+func(T) writeGroupLane(work: const *GroupWriteWork, lane, lanes: u32)
+{
+    var index = lane
+    while index < work.groups.count
+    {
+        let x = (index % work.columns) * GroupSide
+        let y = (index / work.columns) * GroupSide
+        var group: BitOutput
+        writeGroup!{T}(&group, work.models, work.image, x, y, Math.min(work.width - x, GroupSide),
+                       Math.min(work.height - y, GroupSide), work.channels, work.swapped, false)
+        work.groups[index] = #move group.bytes
+        index += lanes
+    }
+}
+
+func(T) writeGroups(work: const *GroupWriteWork)
+{
+    let lanes = groupLanes(cast(u64, work.width) * work.height, work.groups.count)
+    var jobs: Swag.TaskGroup
+    for lane in 1 until lanes
+    {
+        jobs.spawn(func|work, lane, lanes|()
+        {
+            writeGroupLane!{T}(work, lane, lanes)
+        })
+    }
+    writeGroupLane!{T}(work, 0, lanes)
+}
+
+func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *Image,
+                     palette: const *PaletteImage, channels: u32, swapped: bool,
+                     width, height, columns: u32, groupCount, dcCount: u64) fail
+{
+    let indexed = palette.count != 0
+    let sampleChannels = indexed ? 1_u32 : channels
+    var globalGroup: BitOutput
+    let models = makeModels!{T}(source, sampleChannels)
+    writeTree(&globalGroup, &models)
+    if indexed
+    {
+        try writePalette!{T}(&globalGroup, &models.tables[0], palette, channels)
+    }
+
+    if groupCount == 1
+    {
+        if indexed
+        {
+            if models.runs
+            {
+                writeGroupSamples!{T, true}(&globalGroup, &models, source, 0, 0, width, height, 1, false)
+            }
+            else
+            {
+                writeGroupSamples!{T, false}(&globalGroup, &models, source, 0, 0, width, height, 1, false)
+            }
+            globalGroup.align()
+        }
+        else
+        {
+            writeGroup!{T}(&globalGroup, &models, source, 0, 0, width, height, channels, swapped, true)
+        }
+        try header.tier(cast(u32, globalGroup.bytes.count), LengthTiers)
+        header.align()
+        output.addBytes(header.bytes.toSlice())
+        output.addBytes(globalGroup.bytes.toSlice())
+        return
+    }
+
+    if not indexed
+    {
+        writeGroupHeader(&globalGroup, channels >= 3)
+    }
+    globalGroup.align()
+    try header.tier(cast(u32, globalGroup.bytes.count), LengthTiers)
+    for dcCount + 1
+    {
+        try header.tier(0, LengthTiers)
+    }
+
+    var groups: Array!{Array!{u8}}
+    groups.resize(groupCount)
+    let work = GroupWriteWork{source, &models, groups.toSlice(), width, height, columns, sampleChannels, swapped}
+    writeGroups!{T}(&work)
+    for &group in groups
+    {
+        try header.tier(cast(u32, group.count), LengthTiers)
+    }
+    header.align()
+    output.addBytes(header.bytes.toSlice())
+    output.addBytes(globalGroup.bytes.toSlice())
+    for &group in groups
+    {
+        output.addBytes(group.toSlice())
+        group.free()
+    }
+}
+
+func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma, orientation: u32, profile: const [..] u8) fail
+{
+    let width = cast(u32, image.width)
+    let height = cast(u32, image.height)
+    let channels = cast(u32, image.pixelFormat.bitsPerPixel() / (8 * #sizeof(T)))
+    let alpha = channels == 2 or channels == 4
+    let swapped = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
+    var palette: PaletteImage
+    #static if T == u8
+    {
+        palette = makePalette(image, width, height, channels, swapped)
+    }
+    let indexed = palette.count != 0
+    let columns = (width + GroupSide - 1) / GroupSide
+    let rows = (height + GroupSide - 1) / GroupSide
+    let groupCount = cast(u64, columns) * rows
+    let dcCount = cast(u64, (width + DcGroupSide - 1) / DcGroupSide) * ((height + DcGroupSide - 1) / DcGroupSide)
+    if groupCount + dcCount + 2 > 65536
+    {
+        fail UnsupportedFormatError{"JPEG XL frame exceeds the group count limit"}
+    }
+
+    var header: BitOutput
+    try writeImageHeader(&header, width, height, channels, gamma, orientation, alpha, T == u16, image.alphaMode == .Premultiplied, profile)
+    writeFrameHeader(&header, alpha)
+    if indexed and palette.count > 256
+    {
+        try writePayload!{u16}(output, &header, &palette.indices, &palette, channels, false,
+                               width, height, columns, groupCount, dcCount)
+    }
+    else
+    {
+        let source = indexed ? &palette.indices : image
+        try writePayload!{T}(output, &header, source, &palette, channels, swapped,
+                             width, height, columns, groupCount, dcCount)
+    }
+}
+
+func writeCodestream(output: *ConcatBuffer, image: const *Image, gamma, orientation: u32, profile: const [..] u8) fail
+{
+    switch image.pixelFormat
+    {
+    case .Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8:
+        try writeImage!{u8}(output, image, gamma, orientation, profile)
+    case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
+        try writeImage!{u16}(output, image, gamma, orientation, profile)
+    default:
+        fail UnsupportedFormatError{"JPEG XL output requires unsigned 8- or 16-bit grayscale or RGB"}
+    }
+}
+
+internal struct Encoder {}
+
+internal impl IImageEncoder for Encoder
+{
+    mtd impl format()->ImageFormat => Format
+
+    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: any?) fail
+    {
+        if options != null
+        {
+            fail BadParameterError{"JPEG XL modular encoding does not take options"}
+        }
+        var exif: const [..] u8 = []
+        var profile: const [..] u8 = []
+        var gamma: u32
+        for &record in image.metadata
+        {
+            if (record.isTag("EXIF") or record.isTag("Exif")) and record.value.count
+            {
+                exif = record.value.toSlice()
+            }
+            else if record.isTag("ICC") and record.value.count
+            {
+                profile = record.value.toSlice()
+            }
+            else if record.isTag("gAMA") and record.value.count == 4
+            {
+                let value = boxWord(record.value.storage())
+                if value <= 100_000
+                {
+                    gamma = value * 100
+                }
+            }
+        }
+        let orientation = Exif.orientationOf(image.metadata.toSlice())
+        if not exif.count
+        {
+            try writeCodestream(buffer, &image, gamma, orientation, profile)
+            return
+        }
+
+        var codestream: ConcatBuffer
+        try writeCodestream(&codestream, &image, gamma, orientation, profile)
+        writeContainer(buffer, exif, &codestream)
+    }
+}

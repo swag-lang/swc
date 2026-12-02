@@ -72,46 +72,68 @@ public impl ByteStream
         wb.count = Math.max(wb.count, .seek)
     }
 
-    // Writes the bytes of `slice` and advances past them.
-    //
-    // `slice` may borrow from the destination.
-    mtd writeBytes(slice: const [..] u8)
+    private mtd writeSegment(bytes: const [..] u8, sized: bool)
     {
         Swag.assert(.writeBuffer != null)
-
-        let count = slice.count
-        if not count
+        let count  = bytes.count
+        let prefix = sized ? 4_u64 : 0_u64
+        if not count and not prefix
         {
             return
         }
 
-        let wb = .writeBuffer
-        if wb.buffer
+        if prefix > Swag.U64.Max - .seek or count > Swag.U64.Max - .seek - prefix
         {
-            let sourceData = slice.buffer
-            if sourceData >= wb.buffer and sourceData < wb.buffer + wb.count
+            Swag.panic("byte stream write exceeds the maximum length", #curlocation)
+        }
+
+        let wb           = .writeBuffer
+        let source       = bytes.buffer
+        let borrowed     = count and wb.buffer and source >= wb.buffer and source < wb.buffer + wb.count
+        let sourceOffset = borrowed ? cast(u64, source - wb.buffer) : 0
+        let end          = .seek + prefix + count
+        wb.grow(end)
+        let buffer      = wb.storage()
+        let destination = buffer + .seek
+        if count
+        {
+            if borrowed
             {
-                var copy: Array!{u8}
-                copy.add(slice)
-                return .writeBytes(copy.toSlice())
+                Memory.copyOverlapping(destination + prefix, buffer + sourceOffset, count)
+            }
+            else
+            {
+                Memory.copy(destination + prefix, source, count)
             }
         }
 
-        if .seek + count > wb.count
+        // The source may overlap the prefix, so write it after moving the payload.
+        if sized
         {
-            wb.grow(.seek + count)
+            let length = Math.nativeToLittleEndian(cast(u32, count))
+            Memory.copy(destination, &length, prefix)
         }
 
-        let buffer = wb.storage()
-        let ptr    = buffer + .seek
-        Memory.copy(ptr, slice.buffer, count)
-        .seek    += count
-        wb.count = Math.max(wb.count, .seek)
+        .seek    = end
+        wb.count = Math.max(wb.count, end)
     }
 
-    // Reads a value of type `T` laid out as the host stores it, and advances past it.
+    // Writes the bytes of `slice` and advances past them.
+    //
+    // `slice` may borrow from the destination.
+    mtd writeBytes(slice: const [..] u8) => .writeSegment(slice, sized: false)
+
+    // Reads a plain-data value of type `T` laid out as the host stores it, and advances past it.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] for types that need ownership or relocation
+    // hooks. Such values cannot be reconstructed by copying their bytes.
     mtd(T) readNative()->T fail
     {
+        #static if not Reflection.isPod(T)
+        {
+            fail BadParameterError{"byte stream native reads require a POD type"}
+        }
+
         if #sizeof(T) > .length() - .seek
         {
             fail OverflowError{"byte stream overflow"}
@@ -169,14 +191,14 @@ public impl ByteStream
     // continuation. Values below 128 take a single byte.
     mtd writeVarint(value: u64)
     {
-        var v = value
-        while v >= 0x80
-        {
-            .writeNative(cast(u8, ((v & 0x7F) | 0x80)))
-            v >>= 7
-        }
-
-        .writeNative(cast(u8, v))
+        let width = Serialization.leb128Length(value)
+        let end   = .seek + width
+        let bytes = unwrap .writeBuffer
+        bytes.grow(end)
+        let destination = bytes.storage() + .seek
+        Serialization.writeLeb128(destination, value, width)
+        .seek       = end
+        bytes.count = Math.max(bytes.count, end)
     }
 
     // Reads an unsigned LEB128 varint written by [[Core.ByteStream.writeVarint]].
@@ -184,32 +206,49 @@ public impl ByteStream
     // Fails when the stream ends inside the value or the encoding exceeds 64 bits.
     mtd readVarint()->u64 fail
     {
-        var result: u64
-        var shift = 0_u32
-        while true
+        let bytes = .length() - .seek
+        if not bytes
         {
-            let b       = try .readNative!{u8}()
-            let payload = cast(u64, (b & 0x7F))
+            fail OverflowError{"byte stream overflow"}
+        }
 
-            // The tenth byte can only carry the top bit of a 64-bit value; anything
-            // wider is an over-long encoding.
-            if shift == 63 and payload > 1
-            {
-                fail OverflowError{"varint is too long"}
-            }
+        let source = .data() + .seek
+        let first  = source[0]
+        if first < 0x80
+        {
+            .seek += 1
+            return first
+        }
 
-            result |= payload << shift
-            if b < 0x80
+        let ordinary = Math.min(bytes, 9_u64)
+        var result   = cast(u64, first & 0x7F)
+        for index in 1 until ordinary
+        {
+            let byte = source[index]
+            result |= cast(u64, byte & 0x7F) << (index * 7)
+            if byte < 0x80
             {
+                .seek += index + 1
                 return result
             }
-
-            shift += 7
-            if shift >= 64
-            {
-                fail OverflowError{"varint is too long"}
-            }
         }
+
+        .seek += ordinary
+        if bytes <= ordinary
+        {
+            fail OverflowError{"byte stream overflow"}
+        }
+
+        let last = source[9]
+        .seek += 1
+
+        // At byte ten only bit 63 can carry a payload, and continuation is invalid.
+        if last > 1
+        {
+            fail OverflowError{"varint is too long"}
+        }
+
+        return result | (cast(u64, last) << 63)
     }
 
     // Writes a string as a little-endian `u32` byte count followed by its bytes.
@@ -224,22 +263,7 @@ public impl ByteStream
             Swag.panic("sized string exceeds the 32-bit byte-count limit", #curlocation)
         }
 
-        if .writeBuffer and value.count
-        {
-            let wb = .writeBuffer
-            if wb.buffer
-            {
-                let sourceData = value.buffer
-                if sourceData >= wb.buffer and sourceData < wb.buffer + wb.count
-                {
-                    let copy = String.from(value)
-                    return .writeSizedString(copy.toString())
-                }
-            }
-        }
-
-        .writeLittleEndian(cast(u32, value.count))
-        .writeBytes(cast(const [..] u8, value))
+        .writeSegment(cast(const [..] u8, value), sized: true)
     }
 
     // Reads a string written by [[Core.ByteStream.writeSizedString]].
@@ -248,23 +272,39 @@ public impl ByteStream
     // bytes, so a corrupted or hostile input cannot request a huge allocation.
     mtd readSizedString(maxLength: u64 = Swag.U32.Max)->String fail
     {
-        var result: #returntype
-        let count = cast(u64, (try .readLittleEndian!{u32}()))
+        const PrefixSize = #sizeof(u32)
+        let remaining = .length() - .seek
+        if remaining < PrefixSize
+        {
+            fail OverflowError{"byte stream overflow"}
+        }
+
+        let source = .data() + .seek
+        var length: u32
+        Memory.copy(&length, source, PrefixSize)
+        let count = cast(u64, Math.littleEndianToNative(length))
+        .seek += PrefixSize
         if count > maxLength
         {
             fail OverflowError{"sized string is too long"}
         }
 
-        if count > .remainingBytes().count
+        if count > remaining - PrefixSize
         {
             fail OverflowError{"sized string is longer than the remaining input"}
         }
 
+        var result: #returntype
         result.reserve(count + 1)
         let buffer = unwrap result.buffer
-        try .readBytes(buffer, count)
+        if count
+        {
+            Memory.copy(buffer, source + PrefixSize, count)
+        }
+
         buffer[count] = 0
         result.length = count
+        .seek        += count
         return result
     }
 

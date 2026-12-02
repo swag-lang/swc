@@ -40,6 +40,53 @@ struct PathStrokeStyle
     }
 }
 
+private struct VerticalOffsetStorage
+{
+    allocator:  Swag.IAllocator?
+    references: s32 = 1
+    points:     Array!{Math.Point}
+}
+
+// Owns immutable baseline positions only for vertical text items.
+internal struct VerticalOffsets
+{
+    private storage: *VerticalOffsetStorage?
+}
+
+internal impl VerticalOffsets
+{
+    func create(points: #move Array!{Math.Point})->VerticalOffsets
+    {
+        let allocator = Swag.getContext().allocator
+        let storage   = Memory.new!{VerticalOffsetStorage}(allocator)
+        storage.allocator = allocator
+        storage.points    = #move points
+        return {storage: storage}
+    }
+
+    mtd opPostCopy()
+    {
+        if let storage = .storage
+        {
+            Atomic.add(&storage.references, 1)
+        }
+    }
+
+    mtd opDrop()
+    {
+        let storage = .storage
+        .storage = null
+        if let storage = storage where Atomic.add(&storage.references, -1) == 1
+        {
+            Memory.delete(storage, storage.allocator)
+        }
+    }
+
+    mtd const hasValues()->bool => .storage != null
+    mtd const memoryUsage()->u64 => .storage ? #sizeof(VerticalOffsetStorage) + .storage.points.capacity * #sizeof(Math.Point) : 0
+    mtd const toSlice()->const [..] Math.Point => .storage ? .storage.points.toSlice() : []
+}
+
 // Describes one page item in Pixel's top-left coordinate system.
 //
 // Use the matching [[Gui.Pdf.Page.addText]], [[Gui.Pdf.Page.addPath]], or
@@ -60,6 +107,12 @@ struct Item
         image:         ImageReference
         transform:     Transform2 = Transform2.Identity
 
+        // An unclipped Type3 stencil shares immutable glyph geometry. The page separately
+        // owns the mutable outline caches used by its painter.
+        type3Outline:   Type3Outline
+        paintResourceIndex: u32 = Swag.U32.Max // The page-owned outline or axial shading.
+        type3Placement: Transform2 = Transform2.Identity
+
         fillColor:    Color        = Color.fromArgb(Argb.Black)
         strokeColor:  Color        = Color.fromArgb(Argb.Black)
         fontSize:     f32
@@ -68,6 +121,7 @@ struct Item
         hasFill:      bool
         hasStroke:    bool
         evenOddFill:  bool
+        hasAxialShading: bool
         fontIndex:    u32          = Swag.U32.Max
         standardFont: StandardFont = StandardFont.Helvetica
 
@@ -102,13 +156,15 @@ struct Item
         maskImage: Image
         maskRect:  Math.Rectangle
         hasMask:   bool
+        paintBoxKnown: bool     // Whether paintBox bounds this item.
 
         // Page-space box this item's marks cannot leave, and whether it is known at all. It is
         // computed when the item joins a page and refreshed by every operation that moves or
         // widens its marks, because a frame asks for it once per item and a path answers it in
         // one pass over its segments.
         paintBox:      Math.Rectangle
-        paintBoxKnown: bool
+
+        verticalOffsets: VerticalOffsets
     }
 }
 
@@ -125,6 +181,7 @@ internal impl Item
         result += .text.capacity
         result += .textCodes.capacity * #sizeof(u32)
         result += .textAdvances.capacity * #sizeof(f32)
+        result += .verticalOffsets.memoryUsage()
         result += .path.memoryUsage()
         result += .imageClip.memoryUsage()
         if let pixels = .image.value()
@@ -154,6 +211,26 @@ internal impl Item
         return .paintBox
     }
 
+    // Encloses one em at each placed baseline origin in the run.
+    mtd const verticalTextBounds()->Math.Rectangle
+    {
+        let offsets = .verticalOffsets.toSlice()
+        let first = offsets[0]
+        var left = first.x
+        var right = first.x
+        var top = first.y
+        var bottom = first.y
+        for offset in offsets
+        {
+            left   = Math.min(left, offset.x)
+            right  = Math.max(right, offset.x)
+            top    = Math.min(top, offset.y)
+            bottom = Math.max(bottom, offset.y)
+        }
+
+        return {left, top, right - left + .fontSize, bottom - top + .fontSize}
+    }
+
     // Returns the page-space box a soft mask has to cover for this item's marks.
     //
     // A path and an image both answer from their own geometry. A text run cannot: its extent
@@ -177,7 +254,7 @@ internal impl Item
         }
 
         const EmMargin = 0.35_f32
-        var local = Math.Rectangle{0, 0, width, .fontSize}
+        var local = .verticalOffsets.hasValues() ? .verticalTextBounds() : Math.Rectangle{0, 0, width, .fontSize}
         local.applyPadding(Math.Vector4{-.fontSize * EmMargin, -.fontSize * EmMargin, -.fontSize * EmMargin, -.fontSize * EmMargin})
 
         let corners: [4] Vector2 = [
@@ -234,13 +311,28 @@ internal impl Item
         }
     }
 
+    // Restores page-space geometry for edits, masks, and painters that need the placed path.
+    mtd materializeType3Path()
+    {
+        let outline = .type3Outline.path()
+        if not outline
+        {
+            return
+        }
+
+        .path = outline[]
+        .path.transform(.type3Placement)
+        .type3Outline = {}
+        .refreshPaintBounds()
+    }
+
     // Recomputes the box, after the item is built or after something moved or widened its marks.
     mtd refreshPaintBounds()
     {
         var local: Math.Rectangle
         switch .kind
         {
-        case .Path:  local = .path.controlBounds()
+        case .Path:  local = .type3Outline.path() ? .type3Outline.controlBounds() : .path.controlBounds()
         case .Image: local = {0, 0, 1, 1}
 
         case .Text: .paintBox = {}
@@ -256,11 +348,12 @@ internal impl Item
             local.applyPadding(Math.Vector4{-reach, -reach, -reach, -reach})
         }
 
+        let transform = .itemTransform()
         let corners: [4] Vector2 = [
-            .transform.transformPoint(Math.Vector2{local.x, local.y}),
-            .transform.transformPoint(Math.Vector2{local.right(), local.y}),
-            .transform.transformPoint(Math.Vector2{local.right(), local.bottom()}),
-            .transform.transformPoint(Math.Vector2{local.x, local.bottom()})]
+            transform.transformPoint(Math.Vector2{local.x, local.y}),
+            transform.transformPoint(Math.Vector2{local.right(), local.y}),
+            transform.transformPoint(Math.Vector2{local.right(), local.bottom()}),
+            transform.transformPoint(Math.Vector2{local.x, local.bottom()})]
 
         var min = corners[0]
         var max = corners[0]
@@ -283,7 +376,7 @@ impl Item
     mtd const textValue()->string => .kind == .Text ? .text.toString() : ""
 
     // Returns the transform applied when this item is rendered.
-    mtd const itemTransform()->Transform2 => .transform
+    mtd const itemTransform()->Transform2 => .type3Outline.path() ? .type3Placement : .transform
 
     // Returns the page-space region this item is confined to; `clipped` is false, and `rect` the whole page, without a clip.
     mtd const itemClip()->{ rect: Math.Rectangle, clipped: bool } => {rect: .clip, clipped: .hasClip}
@@ -315,7 +408,20 @@ impl Item
     // Returns a borrowed path list for a path item, or null for another kind.
     //
     // The pointer remains valid until the owning page or its item array is mutated.
-    mtd const pathValue()->const *LinePathList? => .kind == .Path ? &.path : null
+    mtd const pathValue()->const *LinePathList?
+    {
+        if .kind != .Path
+        {
+            return null
+        }
+
+        if let outline = .type3Outline.path()
+        {
+            return outline
+        }
+
+        return &.path
+    }
 
     // Returns a borrowed image for an image item, or null for another kind.
     //

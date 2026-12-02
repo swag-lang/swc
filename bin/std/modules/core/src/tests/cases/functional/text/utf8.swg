@@ -440,6 +440,141 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
     }
 }
 
+// Vector edges keep complete runes together and report the first byte of an invalid rune.
+#test
+{
+    func check(bytes: const [..] u8, prefix: u64)
+    {
+        Swag.require(Utf8.validPrefixLength(bytes) == prefix)
+        Swag.require(Utf8.isValid(bytes) == (prefix == bytes.count))
+    }
+
+    const VectorSize = 16_u64
+    const AsciiEdges = [30_u64, 31, 32, 33, 34, 62, 63, 64, 65, 66,
+                        126, 127, 128, 129, 130, 255, 256, 257]
+    const Dense    = "\u07FF\u0800\uD7FF\uE000\U00010000\U0010FFFF"
+    const Mixed    = "\u00E9A\u20ACB\U0001F642C"
+    const Padding  = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    const Complete = ["\u00A2", "\u0800", "\U0010FFFF"]
+    const Invalid: [6][4] u8 = [
+        [0xE0, 0x9F, 0x80, 'a'],
+        [0xED, 0xA0, 0x80, 'a'],
+        [0xF0, 0x8F, 0xBF, 0xBF],
+        [0xF4, 0x90, 0x80, 0x80],
+        [0x80, ' ', 'b', 'c'],
+        [0xF0, 0x9F, 0x99, 'X']]
+
+    func checkSequences(prefix: string, offset: u64)
+    {
+        for value in Complete
+        {
+            let text = String.join(prefix, value, " ", Dense, Mixed, Dense)
+
+            // Drop the sentinel so validation starts at an unaligned address.
+            let bytes = text.toSlice()[1 until text.count]
+            check(bytes, bytes.count)
+            check(bytes[until offset + value.count], offset + value.count)
+            for partial in value.count - 1
+            {
+                check(bytes[until offset + partial + 1], offset)
+            }
+        }
+
+        for value in Invalid
+        {
+            let text = String.join(prefix, Swag.makeString(value.buffer, value.count), Dense)
+            check(text.toSlice()[1 until text.count], offset)
+        }
+    }
+
+    let dense = String.join(Dense, Dense, Dense)
+    check(dense.toSlice(), dense.count)
+
+    for alignment in VectorSize + 3
+    {
+        let offset = VectorSize - 1 + alignment
+        checkSequences(String.join("!", Mixed, Padding[until offset - Mixed.count]), offset)
+    }
+
+    // A pure ASCII prefix isolates the first high byte near vector and block boundaries.
+    let storage = String.join("!", Padding, Padding, Padding, Padding)
+    let ascii   = storage.toString()
+    for offset in AsciiEdges
+    {
+        let prefix = ascii[until offset + 1]
+        check(cast(const [..] u8, prefix[1 until prefix.count]), offset)
+        checkSequences(prefix, offset)
+    }
+}
+
+// Dense runs report the first invalid rune across complete 30- and 32-byte blocks.
+#test
+{
+    struct Run
+    {
+        lower:     string
+        upper:     string
+        blockSize: u64
+    }
+
+    struct Boundary
+    {
+        width:   u64
+        valid:   [4] u8
+        invalid: [4] u8
+    }
+
+    const Runs = [Run{"\u0080", "\u07FF", 32},
+                  Run{"\u1000", "\uCFFF", 30},
+                  Run{"\U00010000", "\U000FFFFF", 32}]
+    const Boundaries = [
+        Boundary{2, [0xC2, 0x80, 0, 0], [0xC2, 0xC0, 0, 0]},
+        Boundary{3, [0xE0, 0xA0, 0x80, 0], [0xE0, 0x9F, 0x80, 0]},
+        Boundary{3, [0xED, 0x9F, 0xBF, 0], [0xED, 0xA0, 0xBF, 0]},
+        Boundary{3, [0xE1, 0x80, 0x80, 0], [0xE1, 0x80, 0xC2, 0]},
+        Boundary{4, [0xF0, 0x90, 0x80, 0x80], [0xF0, 0x8F, 0x80, 0x80]},
+        Boundary{4, [0xF4, 0x8F, 0xBF, 0xBF], [0xF4, 0x90, 0xBF, 0xBF]},
+        Boundary{4, [0xF1, 0x90, 0x80, 0x80], [0xF1, 0x90, 0x80, 0xC2]}]
+
+    var mixed: Array!{u8}
+    for run in Runs
+    {
+        let width = run.lower.count
+        let edge  = 4 * run.blockSize
+        var source: Array!{u8}
+        for index in (edge + run.blockSize) / width
+        {
+            let unit = index & 1 ? run.upper : run.lower
+            source.add(cast(const [..] u8, unit))
+        }
+
+        Swag.require(Utf8.isValid(source.toSlice()))
+        let truncated = source.toSlice()[until edge + width - 1]
+        Swag.require(Utf8.validPrefixLength(truncated) == edge)
+
+        for sample in Boundaries where sample.width == width
+        {
+            for lane in 3
+            {
+                let offset = edge - width + lane * width
+                var input  = source
+                Memory.copy(input.storage() + offset, sample.valid.buffer, width)
+                Swag.require(Utf8.isValid(input.toSlice()))
+                Memory.copy(input.storage() + offset, sample.invalid.buffer, width)
+                Swag.require(Utf8.validPrefixLength(input.toSlice()) == offset)
+                Swag.require(not Utf8.isValid(input.toSlice()))
+            }
+        }
+
+        mixed.add(source.toSlice())
+    }
+
+    Swag.require(Utf8.isValid(mixed.toSlice()))
+    let end = mixed.count
+    mixed.add(0x80)
+    Swag.require(Utf8.validPrefixLength(mixed.toSlice()) == end)
+}
+
 #test
 {
     let text = "A\u00E9\u20AC\U0001F642"

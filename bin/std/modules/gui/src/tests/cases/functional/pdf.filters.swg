@@ -33,6 +33,44 @@ using Core, Pdf
     Swag.require(undefinedError != null)
 }
 
+// A long sequence of growing dictionary entries keeps its prefix on partial input.
+#test
+{
+    const LastCode = 480_u32
+    var encoded: Array!{u8}
+    var pending, bits: u32
+    for i in LastCode - 254
+    {
+        let code = i == 0 ? 256_u32 : (i == 1 ? 65 : (i == LastCode - 255 ? 257 : i + 256))
+        pending = (pending << 9) | code
+        bits   += 9
+        while bits >= 8
+        {
+            bits -= 8
+            encoded.add(cast(u8, (pending >> bits) & 255))
+        }
+    }
+
+    if bits
+    {
+        encoded.add(cast(u8, (pending << (8 - bits)) & 255))
+    }
+
+    let complete = expect decodeLzw(encoded.toSlice())
+    let length   = (LastCode - 256) * (LastCode - 255) / 2
+    Swag.require(complete.count == length)
+    for value in complete
+    {
+        Swag.require(value == 'A')
+    }
+
+    let part     = encoded.count - 16
+    let partial  = expect decodeLzw(encoded.toSlice()[until part])
+    let prefixes = part * 8 / 9 - 1
+    Swag.require(partial.count == prefixes * (prefixes + 1) / 2)
+    Swag.require(Slice.equals(partial.toSlice(), complete.toSlice()[until partial.count]))
+}
+
 #test
 {
     let ascii85 = expect decodeAscii85("z!!~>")
@@ -181,4 +219,18 @@ using Core, Pdf
     discard catch decodeCcittFax(encoded.toSlice(), params) as widthErrorOutcome
     let widthError = widthErrorOutcome.value()
     Swag.require(widthError != null)
+}
+
+// Three complete groups include the maximum 32-bit value and match the spaced stream.
+#test
+{
+    const Packed: [12] u8 = [255, 255, 255, 255, 77, 97, 110, 32, 105, 115, 32, 100]
+    let dense  = expect decodeAscii85("<~s8W-!9jqo^BlbD-~>")
+    let spaced = expect decodeAscii85("<~s8W-!\n9jqo^\tBlbD-~>")
+    Swag.require(Slice.equals(dense.toSlice(), Packed))
+    Swag.require(Slice.equals(dense.toSlice(), spaced.toSlice()))
+
+    var outcome: Swag.Error
+    discard catch decodeAscii85("<~s8W-\"9jqo^BlbD-~>") as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
 }

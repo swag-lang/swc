@@ -3,12 +3,6 @@
 
 using Core.Errors
 
-#[Swag.Inline]
-func readLe32(source: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, source)[0])
-
-#[Swag.Inline]
-func readLe64(source: const [*] u8)->u64 => Math.littleEndianToNative(cast(const [*] u64, source)[0])
-
 func readLittle(source: const [*] u8, count: u32)->u64
 {
     var value = 0_u64
@@ -97,13 +91,25 @@ impl ReverseBits
         return .word >> (position - .start)
     }
 
+    // The caller has already checked that a full prefix remains.
+    #[Swag.Inline]
+    mtd peekFull(width, mask: u32)->u32
+    {
+        return cast #wrap (u32, .window(.remaining - width)) & mask
+    }
+
     // Huffman lookup may pad the low end of its final index with zeros.
     #[Swag.Inline]
-    mtd peek(width: u32)->u32
+    mtd peekPadded(width, mask: u32)->u32
     {
-        let count = Math.min(width, .remaining)
-        let value = cast(u32, .window(.remaining - count) & ((1_u64 << count) - 1))
-        return value << (width - count)
+        let remaining = .remaining
+        if remaining >= width
+        {
+            return .peekFull(width, mask)
+        }
+
+        let value = cast #wrap (u32, .window(0)) & ((1_u32 << remaining) - 1)
+        return value << (width - remaining)
     }
 
     #[Swag.Inline]
@@ -122,7 +128,9 @@ impl ReverseBits
         }
 
         let position = .remaining - width
-        let word     = .window(position)
+        // Earlier positions have eight source bytes available. The final word is cached.
+        let word     = position < .start ? readLe64((unwrap .source) + (position >> 3)) >> (position & 7) :
+                       .word >> (position - .start)
         .remaining = position
         return word & ((1_u64 << width) - 1)
     }

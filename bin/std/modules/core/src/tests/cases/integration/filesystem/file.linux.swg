@@ -2,6 +2,37 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
+// Procfs reports zero size even when a file can be read to EOF.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const StatusPath = "/proc/self/status"
+    const Prefix     = "Name:\t"
+    let info = expect File.info(StatusPath)
+    Swag.require(info.size == 0)
+
+    let status = expect File.readAllBytes(StatusPath, maxBytes: 64 * 1024)
+    Swag.require(status.count > Prefix.count)
+    Swag.require(Slice.equals(status.toSlice()[until Prefix.count], Prefix))
+
+    let strict     = expect File.readAllText(StatusPath)
+    let permissive = expect File.readAllText(StatusPath, encoding: .Utf8)
+    for text in [strict, permissive]
+    {
+        Swag.require(text.count > Prefix.count)
+        Swag.require(Slice.equals(text.toSlice()[until Prefix.count], Prefix))
+        Swag.require(text.endsWith("\n"))
+        Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+    }
+
+    for limit in [0_u64, Prefix.count]
+    {
+        var outcome: Swag.Error
+        discard catch File.readAllBytes(StatusPath, maxBytes: limit) as outcome
+        Swag.require(outcome.value() is Errors.OverflowError)
+    }
+}
+
 #[Swag.TestTag("integration.filesystem")]
 #test
 {

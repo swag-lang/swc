@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns access units, picture lifetime, slice segment data, and entropy synchronization.
 //
 #global namespace Hevc
@@ -125,15 +125,20 @@ impl Decoder
             fail InvalidFormatError{"HEVC picture parameter set names a sequence that was not received"}
         }
 
+        if (.lumaOnly or (.monochromeStillOnly and not sps.chromaArrayType)) and (deferPicture or not isIrapNal(nalType))
+        {
+            fail UnsupportedFormatError{"HEVC luma-only decoding requires an independently coded still"}
+        }
+
         reader.init(.rbsp.toSlice())
         var header: SliceHeader
         try header.read(&reader, sps, pps, nalType, &.previousHeader)
         header.nalType    = nalType
         header.temporalId = temporalId
 
-        if sps.chromaFormatIdc == 2 and (deferPicture or not isIrapNal(nalType) or header.sliceType != SliceTypeI)
+        if isIrapNal(nalType) and header.sliceType != SliceTypeI
         {
-            fail UnsupportedFormatError{"HEVC 4:2:2 is available for independently coded still pictures only"}
+            fail InvalidFormatError{"HEVC random access picture contains an inter slice"}
         }
 
         var started = false
@@ -255,21 +260,6 @@ impl Decoder
         .finishedFrame = try .finishPicture()
         try .activate(sps, pps)
 
-        // A random access point after a break in the stream drops the pictures that would have
-        // predicted from what came before it, clause 8.1.3.
-        .noRaslOutput = isIdrNal(nalType) or nalType == NalCraNut or .firstPicture
-
-        // A random access point that begins a stream, one reached after a break, and one that
-        // states the link is broken all leave nothing for their skipped leading pictures to
-        // predict from: those are decoded from references that were never there and are not shown,
-        // clause 8.1.3. They precede the point in output order, so keeping them would put wrong
-        // pictures before the first real one. A clean random access point met in the middle of a
-        // stream is not in that position: what its leading pictures predict from is right there.
-        if isIrapNal(nalType)
-        {
-            .raslSuppressed = isIdrNal(nalType) or isBlaNal(nalType) or .firstPicture
-        }
-
         .updatePictureOrder(nalType, header.temporalId, header.pocLsb, sps)
 
         let frame = .acquireFrame()
@@ -278,7 +268,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC decoded picture buffer has no free picture"}
         }
 
-        frame.prepare(sps)
+        frame.prepare(sps, monochrome: sps.chromaArrayType == 0 or .lumaOnly)
         frame.poc          = .pocValue
         frame.marking      = .ShortTerm
         frame.outputNeeded = header.picOutputFlag and not (isRaslNal(nalType) and .raslSuppressed)

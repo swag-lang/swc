@@ -431,7 +431,10 @@ impl Decoder
             .convertCmykGeneric!{Rgb}(first)
 
         case YGeneric:
-            .convertGeneric!{Rgb}(first)
+            .convertGeneric!{Rgb, false}(first)
+
+        case RgbGeneric:
+            .convertGeneric!{Rgb, true}(first)
 
         case GrayScale:
             .convertGrayscale(first)
@@ -440,6 +443,24 @@ impl Decoder
         .mcuLinesLeft   -= 1
         .totalLinesLeft -= 1
         return output
+    }
+
+    mtd initThreeComponentGrid() fail
+    {
+        let maxSamplingH = Math.max(.compSampH[0], .compSampH[1], .compSampH[2])
+        let maxSamplingV = Math.max(.compSampV[0], .compSampV[1], .compSampV[2])
+        for component in 3
+        {
+            if maxSamplingH % .compSampH[component] or maxSamplingV % .compSampV[component]
+            {
+                fail UnsupportedFormatError{"JPEG component sampling ratios must divide the MCU sampling grid"}
+            }
+
+            .maxBlocksPerMcu += .compSampH[component] * .compSampV[component]
+        }
+
+        .maxMcuSizeX = maxSamplingH * 8
+        .maxMcuSizeY = maxSamplingV * 8
     }
 
     mtd initFrame() fail
@@ -455,7 +476,12 @@ impl Decoder
         {
             let directRgb = (.hasAdobeMarker and .adobeTransform == 0) or
                             (not .hasAdobeMarker and not .hasJfifMarker and .compIdent[0] == 'R' and .compIdent[1] == 'G' and .compIdent[2] == 'B')
-            if directRgb
+            if .decOptions.keepJpegRgbSamples and not .hasAdobeMarker
+            {
+                try .initThreeComponentGrid()
+                .scanType = .maxMcuSizeX == 8 and .maxMcuSizeY == 8 ? RGBH1V1 : RgbGeneric
+            }
+            else if directRgb
             {
                 for i in 3
                 {
@@ -521,21 +547,8 @@ impl Decoder
                 }
                 else
                 {
-                    let maxSamplingH = Math.max(.compSampH[0], .compSampH[1], .compSampH[2])
-                    let maxSamplingV = Math.max(.compSampV[0], .compSampV[1], .compSampV[2])
-                    for component in 3
-                    {
-                        if maxSamplingH % .compSampH[component] or maxSamplingV % .compSampV[component]
-                        {
-                            fail UnsupportedFormatError{"JPEG component sampling ratios must divide the MCU sampling grid"}
-                        }
-
-                        .maxBlocksPerMcu += .compSampH[component] * .compSampV[component]
-                    }
-
-                    .scanType    = YGeneric
-                    .maxMcuSizeX = maxSamplingH * 8
-                    .maxMcuSizeY = maxSamplingV * 8
+                    try .initThreeComponentGrid()
+                    .scanType = YGeneric
                 }
             }
         }
@@ -553,7 +566,7 @@ impl Decoder
                 .maxBlocksPerMcu += .compSampH[component] * .compSampV[component]
             }
 
-            let fastColorMap = not .mapCmyk or (.simpleCmyk and .adobeTransform != 2)
+            let fastColorMap = not .mapCmyk or .adobeTransform != 2
             .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap ? CmykH1V1 : CmykGeneric
             .maxMcuSizeX = maxSamplingH * 8
             .maxMcuSizeY = maxSamplingV * 8
@@ -608,8 +621,11 @@ impl Decoder
 
     mtd initScan()->bool fail
     {
-        let res = try .locateSosMarker()
-        if not res
+        if .scanHeaderReady
+        {
+            .scanHeaderReady = false
+        }
+        else if not try .locateSosMarker()
         {
             return false
         }

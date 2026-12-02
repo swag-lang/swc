@@ -3,6 +3,8 @@
 
 using Core.Errors
 
+private const GzipHeader: [10] u8 = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255]
+
 // Compresses and decompresses gzip members (RFC 1952).
 //
 // A member frames [[Core.Compress.Deflate]] data with a header, CRC-32, and decoded size.
@@ -30,16 +32,58 @@ impl Gzip
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
     mtd compress(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
-        const Header: [10] u8 = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255]
-        var result: #returntype
-        result.add(Header)
+        return try .compress(buffer, level, .Default)
+    }
 
-        .encoder.init(level, flags: .Zero)
+    // Compresses one gzip member with the specified [[Core.Compress.Deflate.CompressionStrategy]].
+    //
+    // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
+    mtd compress(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
+    {
+        var result: #returntype
+        result.add(GzipHeader)
+
+        .encoder.init(level, strategy, flags: .Zero)
         try .encoder.compress(&result, buffer)
 
-        let trailer = cast([*] u32, result.emplaceAddress(8))
-        trailer[0] = Math.nativeToLittleEndian(Hash.Crc32.compute(buffer))
-        trailer[1] = Math.nativeToLittleEndian(cast(u32, buffer.count))
+        appendGzipTrailer(&result, buffer)
+        return result
+    }
+
+    // Compresses `buffer` into one gzip member using the runtime worker pool.
+    //
+    // Large inputs use independent Deflate fragments inside the member. Small inputs,
+    // the stored level, serial runtimes and custom allocators use [[Core.Compress.Gzip.compress]].
+    // The compressed member can differ from the serial form. Both forms decode to `buffer`.
+    // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
+    mtd compressParallel(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
+    {
+        let allocator = Swag.getContext().allocator
+        let count     = deflateFragmentCount(buffer.count, level, allocator)
+        if count == 1
+        {
+            return try .compress(buffer, level)
+        }
+
+        var parts: [MaxDeflateFragments] Array!{u8}
+        try encodeDeflateFragments(&parts, buffer, level, .Default, count, unwrap allocator)
+
+        var total: u64 = GzipHeader.count + 8
+        for index in count
+        {
+            total += parts[index].count
+        }
+
+        var result: #returntype
+        result.reserve(total)
+        result.add(GzipHeader)
+        for index in count
+        {
+            result.add(parts[index].toSlice())
+            parts[index].free()
+        }
+
+        appendGzipTrailer(&result, buffer)
         return result
     }
 
@@ -130,6 +174,13 @@ impl Gzip
             offset += trailer + 8
         }
     }
+}
+
+private func appendGzipTrailer(result: *Array!{u8}, buffer: const [..] u8)
+{
+    let trailer = cast([*] u32, result.emplaceAddress(8))
+    trailer[0] = Math.nativeToLittleEndian(Hash.Crc32.compute(buffer))
+    trailer[1] = Math.nativeToLittleEndian(cast(u32, buffer.count))
 }
 
 private func readGzipHeader(buffer: const [..] u8)->u64 fail

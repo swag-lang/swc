@@ -6,14 +6,14 @@ using Swag
 # Simd Vectors
 
 The '#simd' modifier turns a one-dimensional fixed-size array shape into a
-packed vector: one 16-byte value whose lanes compute element-wise, in a
-single machine register. The shape must total exactly 16 bytes, and the lanes
-must be a sized native numeric type: 'u8', 's8', '_u16', 's16', '_u32', 's32',
-'u64', 's64', 'f32' or 'f64'.
+packed vector whose lanes compute element-wise. A 16-byte vector can use any
+of the sized native integer types or 'f32' and 'f64'. The '[32] u8',
+'[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64' shapes use
+32 bytes and run on the x86-64-v3 baseline.
 
-A vector has value semantics like a scalar: it copies in one move, passes and
-returns through one register in the Swag calling convention, and its size and
-alignment are both 16 bytes.
+Vectors have value semantics and align to 16 bytes. The Swag calling
+convention passes and returns a 16-byte vector in a register. A 32-byte
+vector uses indirect storage at function boundaries.
 */
 #test
 {
@@ -23,6 +23,11 @@ alignment are both 16 bytes.
     Swag.require(#sizeof(bytes) == 16)
     Swag.require(#alignof(words) == 16)
     Swag.require(#sizeof(quads) == 16)
+
+    var lanes: #simd [8] u32
+    Swag.require(#sizeof(lanes) == 32)
+    Swag.require(#alignof(lanes) == 16)
+    Swag.require(lanes[7] == 0)
 }
 
 /**
@@ -30,8 +35,9 @@ alignment are both 16 bytes.
 
 A vector builds from an array literal with one value per lane, or reinterprets
 the matching fixed-size array bit for bit; both fold at compile time when their
-operands are constant, and '#bit' reshapes any 16-byte vector or array into
-another.
+operands are constant. '#bit' reinterprets a vector as another vector or a
+typed fixed-size array of the same size, and can reinterpret that array as a
+vector.
 
 Filling every lane with the same value is a broadcast, not a conversion, so it
 has its own operation: 'Swag.vecSplat' takes a scalar and the lane type it carries
@@ -55,6 +61,11 @@ like the other forms, which is what lets a vector be declared 'const'.
     let bytesView    = cast #bit(#simd [16] u8, packed)
     let back         = cast([16] u8, bytesView)
     Swag.require(back[0] == 1 and back[2] == 2)
+
+    let words: [8] u32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let vector = cast #bit (#simd [8] u32, words)
+    let pairs  = cast #bit (#simd [4] u64, vector)
+    Swag.require(pairs[3] == 0x0000_0008_0000_0007)
 }
 
 /**
@@ -153,7 +164,7 @@ input halves,
 'Swag.vecWidenLo' and 'Swag.vecWidenHi' extend half the lanes to double width,
 'Swag.vecAvgRound' is the rounding average, 'Swag.vecMulAddPairs' multiplies 16-bit pairs into
 32-bit sums and 'Swag.vecMulAddPairsSat' does the same for unsigned and signed bytes with
-a saturating sum, 'Swag.vecSumAbsDiff' sums the absolute byte differences of each half,
+a saturating sum, 'Swag.vecSumAbsDiff' sums groups of eight absolute byte differences,
 'Swag.vecTruncToS32' converts four 'f32' lanes to 's32' by truncating
 toward zero, 'Swag.vecGather' loads four 's32' values through four '_u32' indices,
 and 'Swag.vecPermute' permutes bytes through a dynamic table. NaN and
@@ -164,6 +175,10 @@ to itself, like unary minus, while a float lane clears its sign bit, so a NaN
 stays that NaN and a negative zero becomes a positive one.
 A gather uses 'vpgatherdd' on the supported x86-64-v3 baseline; every index must
 designate a readable table element and be at most 's32.Max'.
+
+The 256-bit forms of 'Swag.vecMulAddPairsSat', 'Swag.vecMulAddPairs' and
+'Swag.vecSumAbsDiff' process both halves. 'Swag.vecReduceAdd' also accepts eight
+signed 32-bit lanes or four unsigned 64-bit lanes.
 */
 #test
 {
@@ -233,10 +248,14 @@ up the four partial products of their halves.
 /**
 # Carry-less Products Across Lanes
 
-The two-lane unsigned multiply-add instructions multiply the low 52 bits of each
+The two- and four-lane unsigned multiply-add instructions multiply the low 52 bits of each
 factor. 'Swag.vecMultiplyAdd52Low' adds the low 52 product bits to each 64-bit
 accumulator lane. 'Swag.vecMultiplyAdd52High' adds the next 52 product bits.
 Guard both with 'Swag.hasCpuFeature(.MultiplyAdd52)'.
+
+'Swag.vecCarrylessMul' on two '[4] u64' vectors computes one 128-bit product in
+each 16-byte half, with the same constant selector in both halves. Guard this
+overload with '.WideCarrylessMultiply'.
 
 'Swag.vecCarrylessMul2XorPair' selects halves of two 32-byte inputs and computes
 two carry-less products per 128-bit lane. Each lane is updated with both products
@@ -272,6 +291,95 @@ saving the 512-bit register state.
         {
             Swag.require(value[lane * 2] == (10_u64 << lane) and value[lane * 2 + 1] == 0)
         }
+    }
+}
+
+/**
+The resident overload of 'Swag.vecCarrylessMul2XorQuad' with a six-row state folds 256-byte
+input groups into four 64-byte states. Rows 0 through 3 contain the states,
+row 4 supplies two carry-less multiplication factors per lane, and row 5
+supplies the byte shuffle. The four state rows are stored after all input is
+read. A zero group count leaves the state untouched. Guard this overload with
+'.CarrylessMultiplyShuffle512', which also checks for 512-bit byte shuffles.
+*/
+#test
+{
+    if Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
+    {
+        var state: [6, 8] u64
+        var input: [256] u8
+        for lane in 4
+        {
+            state[4, lane * 2]     = 2
+            state[5, lane * 2]     = 0x0809_0A0B_0C0D_0E0F
+            state[5, lane * 2 + 1] = 0x0001_0203_0405_0607
+        }
+
+        state[0, 0] = 5
+        state[3, 6] = 3
+        input[15]   = 17
+        input[255]  = 19
+        Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
+        Swag.require(state[0, 0] == (10 ^ 17))
+        Swag.require(state[3, 6] == (6 ^ 19))
+    }
+}
+
+/**
+The resident overload with a five-row state reads input bytes in their original
+order. The four state rows and shared factors follow the same layout. Guard
+this overload with '.CarrylessMultiply512'.
+*/
+#test
+{
+    if Swag.hasCpuFeature(.CarrylessMultiply512)
+    {
+        var state: [5, 8] u64
+        var input: [256] u8
+        state[0, 0] = 5
+        state[4, 0] = 2
+        input[0]    = 17
+        Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
+        Swag.require(state[0, 0] == (10 ^ 17))
+    }
+}
+
+/**
+'Swag.vecWeightedByteSums' reads 64-byte groups and writes the byte sums and
+weighted prefixes for sixteen four-byte lanes. Each group advances the weighted
+prefix by 64 times the previous lane's byte sum. Both output rows wrap modulo
+2^32. Guard it with '.WideByteDot'.
+*/
+#test
+{
+    if Swag.hasCpuFeature(.WideByteDot)
+    {
+        var result: [2, 16] u32
+        var input: [128] u8
+        var weights: [64] s8
+        input[0]   = 3
+        input[64]  = 5
+        weights[0] = 2
+        Swag.vecWeightedByteSums(&result, input.buffer, &weights, 2)
+        Swag.require(result[0, 0] == 8)
+        Swag.require(result[1, 0] == 208)
+    }
+}
+
+/**
+'Swag.vecRotateRight' rotates every lane by the same constant count, reduced
+modulo 32 or 64 for the lane type. It supports both 16-byte and 32-byte
+unsigned vectors. Guard the call with '.PackedRotate'. 'Swag.ror' also accepts
+runtime counts on systems without that feature.
+*/
+#test
+{
+    let input: #simd [8] u32 = [1_u32, 2, 4, 8, 3, 5, 7, 9]
+    if Swag.hasCpuFeature(.PackedRotate)
+    {
+        let rotated = Swag.vecRotateRight(input, 33)
+        Swag.require(rotated[0] == 0x80000000_u32)
+        Swag.require(rotated[7] == 0x80000004_u32)
     }
 }
 
@@ -318,7 +426,11 @@ low half comes from one vector and whose high half comes from the other is one
 'shufps', and a constant byte offset is one 'palignr'. Everything else becomes
 a permute against a constant byte table. A pattern that only exists at run time
 keeps the same meaning through the dynamic byte permute, which is what
-'Swag.vecPermute' exposes on its own.
+'Swag.vecPermute' exposes on its own. The 32-byte '[8] u32' overloads use
+whole-vector dword permutations and can select across both halves.
+The 32-byte 'Swag.vecPermute' overload selects within each sixteen-byte
+half independently. It preserves the rule that a control byte with the
+high bit set writes zero.
 */
 #test
 {
@@ -343,6 +455,24 @@ keeps the same meaning through the dynamic byte permute, which is what
     // Past the concatenation there is nothing to read.
     let empty = cast([16] u8, Swag.vecAlign(bytes, next, 32))
     Swag.require(empty[0] == 0 and empty[15] == 0)
+}
+
+#test
+{
+    alias Bytes = #simd [32] u8
+    let values: Bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                        32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
+    let table: Bytes = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0x80,
+                        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+                        0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0xFF]
+    let permuted = cast([32] u8, Swag.vecPermute(values, table))
+    for index in 15
+    {
+        Swag.require(permuted[index] == 15 - index)
+        Swag.require(permuted[index + 16] == 32 + index)
+    }
+
+    Swag.require(permuted[15] == 0 and permuted[31] == 0)
 }
 
 /**
@@ -444,6 +574,11 @@ The AES intrinsics operate on sixteen bytes in AES column order. Check
 'Swag.vecAesInverseMixColumns' to transform the intermediate round keys.
 'Swag.vecAesEncryptLastRound' and 'Swag.vecAesDecryptLastRound' omit MixColumns
 and take the corresponding untransformed round key.
+
+The four round intrinsics also accept '#simd [8] u32' when
+'Swag.hasCpuFeature(.WideAes)' succeeds. Each round handles the two
+16-byte states independently and takes a separate round key per state.
+'Swag.vecAesInverseMixColumns' prepares one intermediate round key at a time.
 */
 #test
 {
@@ -459,6 +594,40 @@ and take the corresponding untransformed round key.
     for index in expected.count
     {
         Swag.require(round[index] == expected[index])
+    }
+}
+
+#test
+{
+    if not Swag.hasCpuFeature(.WideAes) or not Swag.hasCpuFeature(.Aes)
+    {
+        return
+    }
+
+    alias Block = #simd [16] u8
+    alias Pair = #simd [8] u32
+    let state: Pair = [0x0302_0100, 0x0804_4113, 0x0182_4019, 0x1770_B36F, 0x7654_3210, 0xFEDC_BA98, 0x091C_DB1E, 0x90A6_2835]
+    let key: Pair   = [0xDDE0_A523, 0x3394_95C6, 0xAC29_BBDE, 0x3821_F1C2, 0x99FE_A41B, 0x2A8D_E67F, 0xF114_F09D, 0x82A2_BD63]
+    let states      = cast #bit ([2] Block, state)
+    let keys        = cast #bit ([2] Block, key)
+    let encrypted   = cast #bit ([2] Block, Swag.vecAesEncryptRound(state, key))
+    let final       = cast #bit ([2] Block, Swag.vecAesEncryptLastRound(state, key))
+    let decrypted   = cast #bit ([2] Block, Swag.vecAesDecryptRound(state, key))
+    let inverse     = cast #bit ([2] Block, Swag.vecAesDecryptLastRound(state, key))
+    for lane in 2
+    {
+        let expected = [Swag.vecAesEncryptRound(states[lane], keys[lane]),
+                        Swag.vecAesEncryptLastRound(states[lane], keys[lane]),
+                        Swag.vecAesDecryptRound(states[lane], keys[lane]),
+                        Swag.vecAesDecryptLastRound(states[lane], keys[lane])]
+        let actual = [encrypted[lane], final[lane], decrypted[lane], inverse[lane]]
+        for op in 4
+        {
+            for byte in 16
+            {
+                Swag.require(actual[op][byte] == expected[op][byte])
+            }
+        }
     }
 }
 

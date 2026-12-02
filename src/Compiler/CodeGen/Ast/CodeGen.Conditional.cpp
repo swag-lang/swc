@@ -29,6 +29,15 @@ namespace
         return !typeInfo.isSimd() && typeInfo.sizeOf(codeGen.ctx()) > 8;
     }
 
+    MicroOpBits selectedValueBits(CodeGen& codeGen, const TypeInfo& type)
+    {
+        const TypeInfo& resolved = type.unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        if (resolved.isSimd())
+            return CodeGenTypeHelpers::scalarStoreBits(resolved, codeGen.ctx());
+
+        return CodeGenTypeHelpers::compareBits(type, codeGen.ctx());
+    }
+
     void emitSelectedOperand(CodeGen& codeGen, const CodeGenNodePayload& resultPayload, const CodeGenNodePayload& operandPayload, MicroOpBits resultBits)
     {
         if (operandPayload.isAddress())
@@ -94,13 +103,23 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
         CodeGenMemoryHelpers::storePayloadToAddress(codeGen, resultPayload.reg, branch, CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, codeGen.typeMgr().get(resultTypeRef)));
         SWC_RESULT(CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, resultTypeRef, resultPayload.reg));
 
-        const bool copiesBranch = !branch.ownsValue && SemaHelpers::expressionBorrowsStorage(codeGen.sema(), resolvedChildRef);
-        const auto postKind     = copiesBranch ? CodeGen::LifecycleKind::PostCopy : CodeGen::LifecycleKind::PostMove;
+        const auto& conditional     = codeGen.curNode().cast<AstConditionalExpr>();
+        const bool  borrowedBranch  = !branch.ownsValue && SemaHelpers::expressionBorrowsStorage(codeGen.sema(), resolvedChildRef);
+        const bool  temporaryBranch = !borrowedBranch && !branch.ownsValue && branch.isAddress() && branch.runtimeStorageSym &&
+                                      branch.runtimeStorageSym->hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage);
+        // Keep the conditional's copy hook for ordinary operands. An explicit move or
+        // an owning conversion already requests transfer instead.
+        const bool copiesTemporary = temporaryBranch && codeGen.hasLifecycle(resultTypeRef, CodeGen::LifecycleKind::PostCopy) &&
+                                     !SemaHelpers::ownsExpressionValue(codeGen.sema(), conditional.nodeTrueRef) &&
+                                     !SemaHelpers::ownsExpressionValue(codeGen.sema(), conditional.nodeFalseRef);
+        const auto postKind = borrowedBranch || copiesTemporary ? CodeGen::LifecycleKind::PostCopy : CodeGen::LifecycleKind::PostMove;
         if (codeGen.hasLifecycle(resultTypeRef, postKind))
             SWC_RESULT(codeGen.emitLifecycle(resultTypeRef, postKind, resultPayload.reg));
 
-        if (branch.ownsValue && branch.runtimeStorageSym)
+        if ((branch.ownsValue || temporaryBranch) && branch.runtimeStorageSym)
             codeGen.cancelTemporaryDrop(*branch.runtimeStorageSym);
+        if (copiesTemporary)
+            SWC_RESULT(codeGen.emitLifecycle(resultTypeRef, CodeGen::LifecycleKind::Drop, branch.reg));
 
         SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
 
@@ -133,7 +152,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
         }
         else
         {
-            const MicroOpBits   resultBits    = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits   resultBits    = selectedValueBits(codeGen, resultType);
             CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
 
             // Match the result register class: integer-register moves would
@@ -158,7 +177,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
         }
         else
         {
-            const MicroOpBits resultBits = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits resultBits = selectedValueBits(codeGen, resultType);
             emitSelectedOperand(codeGen, resultPayload, falsePayload, resultBits);
         }
 
@@ -197,7 +216,7 @@ namespace
         }
         else
         {
-            const MicroOpBits   resultBits    = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits   resultBits    = selectedValueBits(codeGen, resultType);
             CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
 
             // Match the result register class: integer-register moves would
@@ -277,7 +296,7 @@ Result AstNullCoalescingExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNo
         }
         else
         {
-            const MicroOpBits resultBits = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits resultBits = selectedValueBits(codeGen, resultType);
             emitSelectedOperand(codeGen, resultPayload, rightPayload, resultBits);
         }
 

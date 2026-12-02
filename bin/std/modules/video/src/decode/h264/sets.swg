@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -53,7 +53,7 @@ func dequantLevel(level: s32, scale: u32, shift: u32)->s16 => cast(s16, Math.cla
 
 // Stores the levels of one block, decoded in scan order, at their raster positions, dequantized
 // with one row of the scaling table.
-func(COUNT: u32) storeLevels(levels: const *[16] s16, coeffs: [*] s16, order: u64, scale: [*] u32, shift: u32)
+func(COUNT: u32) storeLevels(levels: const *[16] s16, coeffs: [*] s16, order: u64, scale: const [*] u32, shift: u32)
 {
     using Core.Math.Simd
     let input   = cast(const [*] u16, levels)
@@ -77,10 +77,12 @@ struct Sps
     valid:   bool
     profile: u8
 
-    // `chroma_format_idc`: 1 for 4:2:0, 3 for 4:4:4. It is the one number the rest of the
-    // decoder reads to know whether a chroma plane is half the picture or all of it, and in
-    // 4:4:4 whether a colour plane is coded like luma rather than with the chroma syntax.
-    chromaFormat: u8
+    // `chroma_format_idc`: 1 for 4:2:0, 2 for 4:2:2, and 3 for 4:4:4. It determines the
+    // plane dimensions and whether the chroma planes follow luma syntax.
+    chromaFormat:         u8
+    chromaArrayType:      u8
+    separateColourPlanes: bool
+    transformBypass:      bool     // A zero luma QP stores spatial residuals without quantization.
 
     pocType:              u8
     log2MaxFrameNum:      u32
@@ -277,6 +279,8 @@ impl Sps
             value[] = 16
         }
 
+        .transformBypass      = false
+        .separateColourPlanes = false
         var chromaFormat = 1_u32
         if .profile == 100 or
            .profile == 110 or
@@ -293,25 +297,22 @@ impl Sps
            .profile == 135
         {
             chromaFormat = bits.ue()
-            var separateColourPlanes = false
             if chromaFormat == 3
             {
-                separateColourPlanes = bits.bit() != 0
+                .separateColourPlanes = bits.bit() != 0
             }
 
             let bitDepthLuma    = bits.ue() + 8
             let bitDepthChroma  = bits.ue() + 8
             let transformBypass = bits.bit()
-            if chromaFormat != 1 and chromaFormat != 3
+            if chromaFormat > 3
             {
-                fail UnsupportedFormatError{"video decoder only supports 4:2:0 and 4:4:4 H.264 streams"}
+                fail UnsupportedFormatError{"video decoder only supports monochrome, 4:2:0, 4:2:2, and 4:4:4 H.264 streams"}
             }
 
-            // Separate colour planes code each plane as its own monochrome picture with its own
-            // slice headers, which is a different picture structure and not merely a sampling.
-            if separateColourPlanes
+            if .separateColourPlanes and .profile != 244
             {
-                fail UnsupportedFormatError{"video decoder does not support H.264 streams coding their colour planes separately"}
+                fail UnsupportedFormatError{"H.264 separate colour planes require the High 4:4:4 Predictive profile"}
             }
 
             if bitDepthLuma != 8 or bitDepthChroma != 8
@@ -319,10 +320,12 @@ impl Sps
                 fail UnsupportedFormatError{"video decoder only supports 8-bit H.264 streams"}
             }
 
-            if transformBypass
+            if transformBypass and (.profile != 244 or chromaFormat != 1)
             {
-                fail UnsupportedFormatError{"video decoder does not support lossless H.264 transform bypass"}
+                fail UnsupportedFormatError{"lossless H.264 transform bypass needs High 4:4:4 Predictive with 4:2:0 sampling"}
             }
+
+            .transformBypass = transformBypass != 0
 
             .hasScaling = bits.bit() != 0
             if .hasScaling
@@ -331,7 +334,8 @@ impl Sps
             }
         }
 
-        .chromaFormat = cast(u8, chromaFormat)
+        .chromaFormat    = cast(u8, chromaFormat)
+        .chromaArrayType = .separateColourPlanes ? 0_u8 : .chromaFormat
 
         let log2MaxFrameNumMinus4 = bits.ue()
         if log2MaxFrameNumMinus4 > 12
@@ -400,14 +404,13 @@ impl Sps
         .direct8x8Inference = bits.bit() != 0
         if bits.bit()
         {
-            // Cropping is expressed in chroma samples, section 7.4.2.1.1, so a unit is two luma
-            // samples on both axes in 4:2:0 and one in 4:4:4, whose chroma planes are the size
-            // of luma. Keep luma pixels.
-            let unit        = 1_s32 << .chromaShift()
-            let cropLeft    = cast(u64, bits.ue()) * cast(u64, unit)
-            let cropRight   = cast(u64, bits.ue()) * cast(u64, unit)
-            let cropTop     = cast(u64, bits.ue()) * cast(u64, unit)
-            let cropBottom  = cast(u64, bits.ue()) * cast(u64, unit)
+            // Monochrome and separate colour planes use luma units for a progressive crop.
+            let unitX       = .chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShift()
+            let unitY       = .chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShiftY()
+            let cropLeft    = cast(u64, bits.ue()) * unitX
+            let cropRight   = cast(u64, bits.ue()) * unitX
+            let cropTop     = cast(u64, bits.ue()) * unitY
+            let cropBottom  = cast(u64, bits.ue()) * unitY
             let codedWidth  = cast(u64, .mbWidth) * 16
             let codedHeight = cast(u64, .mbHeight) * 16
             if cropLeft + cropRight >= codedWidth or cropTop + cropBottom >= codedHeight
@@ -498,18 +501,35 @@ impl Sps
         .frameRate = try FrameRate.create(cast(u32, (scale / divisor)), cast(u32, (ticks / divisor)))
     }
 
-    // Reports whether the sequence codes its two colour planes at the resolution of luma.
+    // Reports whether the sequence codes all three planes in one 4:4:4 macroblock.
     //
     // In 4:4:4 a colour plane is not merely larger: it is predicted, transformed, entropy coded
     // and filtered exactly as luma is, so almost every place that asks this question then takes
     // the luma path with a plane index rather than the chroma one.
     #[Swag.Inline]
-    mtd const is444()->bool => .chromaFormat == 3
+    mtd const is444()->bool => .chromaArrayType == 3
 
-    // Returns how far a luma coordinate shifts right to address the chroma planes: one in
-    // 4:2:0, none in 4:4:4.
+    #[Swag.Inline]
+    mtd const hasSubsampledChroma()->bool => .chromaArrayType == 1 or .chromaArrayType == 2
+
+    #[Swag.Inline]
+    mtd const isMonochrome()->bool => .chromaFormat == 0
+
+    // Reports whether chroma has half luma's width and its full height.
+    #[Swag.Inline]
+    mtd const is422()->bool => .chromaFormat == 2
+
+    // Returns the shift from horizontal luma coordinates to chroma coordinates.
     #[Swag.Inline]
     mtd const chromaShift()->s32 => .chromaFormat == 3 ? 0 : 1
+
+    // Returns the vertical shift for planar output, including synthesized monochrome chroma.
+    #[Swag.Inline]
+    mtd const chromaShiftY()->s32 => .chromaFormat <= 1 ? 1 : 0
+
+    // Returns the number of chroma transform block rows in a macroblock.
+    #[Swag.Inline]
+    mtd const chromaBlockRows()->s32 => 4 >> .chromaShiftY()
 
     // Returns the visible frame width, in pixels.
     mtd const width()->s32 => .mbWidth * 16 - .cropLeft - .cropRight
@@ -649,7 +669,7 @@ impl Pps
                 var listCount = 6_u64
                 if .transform8x8
                 {
-                    listCount += sps.is444() ? 6 : 2
+                    listCount += sps.chromaFormat == 3 ? 6 : 2
                 }
 
                 parseScalingMatrices(&bits, sps, scaling4, scaling8, fromSps: false, listCount: listCount)

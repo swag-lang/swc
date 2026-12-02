@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Swag, Core, Core.Errors
+using Swag, Core
 
 #test
 {
@@ -9,15 +9,16 @@ using Swag, Core, Core.Errors
     let encoded = expect File.readAllBytes(videoFixturePath(Fixture))
     let bytes   = encoded.toSlice()
 
-    // Movie readers use the 4:2:0 video layout. Only the still-picture decoder opts in.
-    var rejected: Swag.Error
-    discard catch Reader.openMemory(Fixture, bytes) as rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    var reader = expect Reader.openMemory(Fixture, bytes)
+    var planes: PlanarFrame
+    expect reader.decodeFramePlanesInto(&planes, 0)
+    Swag.require(planes.width == 128 and planes.height == 80)
+    Swag.require(planes.chromaShift == 1 and planes.fullHeightChroma and planes.chromaHeight() == 80)
 
     var source = ByteSource.openMemory(bytes)
     var scanner: AnnexBScanner
     expect scanner.open(&source)
-    var decoder = Hevc.Decoder{allowIntra422: true}
+    var decoder: Hevc.Decoder
     var unit: AnnexBNal
     while expect scanner.next(&source, &unit)
     {

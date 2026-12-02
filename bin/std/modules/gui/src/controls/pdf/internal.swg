@@ -27,7 +27,7 @@ struct Node
     values:    Array!{u32}
     entries:   HashTable!{String, u32}
     reference: u32
-    stream:    Array!{u8}
+    stream:    const [..] u8 = []     // Borrows the document input or active inline image data.
 
     // Generation of an indirect reference. Two objects may carry the same number with
     // different generations, and only the pair names one of them.
@@ -61,6 +61,41 @@ struct ObjectStream
     numbers: Array!{u32}
     offsets: Array!{u64}
     first:   u64
+}
+
+struct Type3Stencil
+{
+    outline: Type3Outline
+    bytes:   u64
+    stream:  u32
+    evenOdd: bool
+}
+
+struct JpxPreviewKey
+{
+    imageKey:     u64
+    width, height: s32
+}
+
+impl JpxPreviewKey
+{
+    mtd const opEquals(other: JpxPreviewKey)->bool
+    {
+        return .imageKey == other.imageKey and .width == other.width and .height == other.height
+    }
+}
+
+struct FormCommand
+{
+    offset, size: u32
+    first, count: u32
+}
+
+struct FormSyntax
+{
+    commands: Array!{FormCommand}
+    operands: Array!{ContentOperand}
+    checked: bool
 }
 
 struct PdfParser
@@ -98,7 +133,15 @@ struct PdfParser
     retainEncodedStreams: bool
     imageCache:           HashTable!{u64, ImageReference}
     deviceImageCache:     HashTable!{u32, ImageReference}
+    stencilPlanes:        HashTable!{u32, SamplePlane}
+    tintedStencils:       HashTable!{StencilImageKey, ImageReference}
     imageCacheBytes:      u64
+
+    // Reduced resolutions belong to the dimensioned raster call. The native cache remains
+    // available to readers and editors of full-size pages.
+    jpxPreviewScale:      f32
+    jpxPreviewCache:      HashTable!{JpxPreviewKey, ImageReference}
+    jpxPreviewCacheBytes: u64
 
     // Fonts keep per-object encoding and widths, and share the immutable program streams.
     fontCache:    HashTable!{u32, FontResource}
@@ -111,6 +154,19 @@ struct PdfParser
     // element can reuse the decoded group. The key includes the transform that remains after
     // extracting any integral translation, along with the coverage mode and backdrop.
     softMaskCache: HashTable!{SoftMaskKey, SoftMaskGroup}
+
+    // A form's decoded content is independent of the resources and transform at each use.
+    formContentCache: HashTable!{u32, Array!{u8}}
+    formContentBytes: u64
+    formSyntaxCache:  HashTable!{u32, FormSyntax}
+
+    // Type3 glyphs retain one path per stencil in the current page. Indices keep the objects
+    // stable while the hash table grows, and the budgets bound copying and program replay.
+    type3StencilIndex: HashTable!{u32, u32}
+    type3Stencils:     ArrayPtr!{Type3Stencil}
+    type3StencilBytes: u64
+    type3PlacedBytes:  u64
+    type3Bytes:        u64
 }
 
 // How much decoded image data one document keeps.
@@ -119,6 +175,9 @@ struct PdfParser
 // document's rasters: past this, a document with many distinct large images would trade an
 // unbounded amount of memory for pages it has already left behind.
 const ImageCacheBudget = 64 * 1024 * 1024_u64
+
+// Limit the retained buffers and hash slots for decoded form contents.
+const FormContentCacheBudget = 4 * 1024 * 1024_u64
 
 // Returns the cache key of one decoded image.
 func imageCacheKey(imageId, resourcesId: u32)->u64 => (cast(u64, imageId) << 32) | cast(u64, resourcesId)

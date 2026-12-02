@@ -16,6 +16,21 @@ using Core.Errors
 // ```
 func compress(buffer: const [..] u8)->Array!{u8} fail
 {
+    return try encode!{LzMatchFinder}(buffer)
+}
+
+// Compresses `buffer` into an owned LZ4 block using a deeper match search.
+//
+// Uses more CPU time and up to 384 KiB for the match index to look for longer matches.
+// The block and its size limit follow [[Core.Compress.Lz4.compress]] and the result
+// decodes with [[Core.Compress.Lz4.decompress]].
+func compressCompact(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try encode!{ChainMatchFinder}(buffer)
+}
+
+internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+{
     if buffer.count > 0x7E000000
     {
         fail UnsupportedFormatError{"LZ4 input exceeds the block size limit"}
@@ -27,7 +42,7 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     // A match must start at least twelve bytes before the end and leave five final literals.
     if buffer.count >= 13
     {
-        var finder: LzMatchFinder
+        var finder: Finder
         finder.init(buffer.count)
         let lastStart = buffer.count - 12
         let matchEnd  = buffer.count - 5
@@ -86,7 +101,7 @@ func decompressInto(output: [..] u8, buffer: const [..] u8) fail
 }
 
 // The prefix of 'output' holds history from preceding blocks in a linked frame.
-internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u8, history: u64, limited = false)->u64 fail
+internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [..] u8, buffer: const [..] u8, history: u64, limited = false)->u64 fail
 {
     var offset      = 0_u64
     var written     = history
@@ -99,10 +114,12 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
         var matchLength   = cast(u64, token & 15)
 
         // The usual short sequence fits within these loads and stores. Future sequences
-        // overwrite any extra bytes written within the destination slice.
+        // overwrite any extra bytes written within the destination slice. For a caller
+        // buffer with an unknown size, require 20 packed bytes after the match offset.
+        // A suffix decoding to at most 17 bytes can encode to at most 19 bytes.
         if literalLength < 15 and
            matchLength < 15 and
-           buffer.count - offset >= 16 and
+           buffer.count - offset >= (PreserveTail ? 36 : 16) and
            output.count - written >= 32
         {
             let matchOffset = offset + literalLength
@@ -198,10 +215,12 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
     fail InvalidFormatError{"LZ4 block is missing its final literal sequence"}
 }
 
+#[Swag.Inline]
 private func writeSequence(result: *Array!{u8}, literals: const [..] u8, distance, matchLength: u64)
 {
-    let literalExtra = literals.count >= 15 ? (literals.count - 15) / 255 + 1 : 0
-    let matchExtra   = matchLength >= 15 ? (matchLength - 15) / 255 + 1 : 0
+    // The first extension byte covers lengths 15 through 269.
+    let literalExtra = (literals.count + 240) / 255
+    let matchExtra   = (matchLength + 240) / 255
     let size         = 1 + literalExtra + literals.count + (distance ? 2 + matchExtra : 0)
     result.grow(result.count + size)
 
@@ -240,6 +259,7 @@ private func writeLengthExtension(output: [*] u8, length, size: u64)
     output[full] = cast(u8, length - 15 - full * 255)
 }
 
+#[Swag.Inline]
 private func readExtendedLength(buffer: const [..] u8, offset: *u64)->u64 fail
 {
     var length = 15_u64

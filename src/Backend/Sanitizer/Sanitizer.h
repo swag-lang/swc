@@ -126,7 +126,7 @@ private:
 
     // Lifecycle facts (released pointers and proven slot copies) invalidated by one
     // store, and by anything that can reach the objects whose address escaped.
-    void        forgetWrittenLifecycleFacts(SanitizerState& state, int64_t slot) const;
+    void        forgetWrittenLifecycleFacts(SanitizerState& state, int64_t slot, uint64_t bytes) const;
     void        forgetReachableLifecycleFacts(SanitizerState& state) const;
     bool        writeMayReachFrame(const SanitizerState& state, const MicroInstr& inst, const MicroInstrDef& def, const MicroInstrOperand* ops) const;
     void        recordSlotCopy(SanitizerState& state, int64_t slot, MicroReg valueReg, MicroOpBits opBits) const;

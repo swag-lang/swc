@@ -900,7 +900,7 @@ namespace
     {
         if (!supportsExportedFunctions)
             return false;
-        if (isExportedOpaqueLifecycleFunction(builder, symbol))
+        if (isExportedOpaqueLifecycleFunction(builder, symbol) || builder.compiler().isExportedSupportingLifecycle(symbol))
             return true;
         return symbol.isPublic() && !isCompilerFunction(symbol) && symbol.supportsPublicApiForeignExport() &&
                !isGeneratedEqualityOperator(builder, symbol) && isExportedFunctionDecl(builder, symbol);

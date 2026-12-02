@@ -191,6 +191,72 @@ using Core, Core.Errors, Pixel
     videoAssertReferenceStream("ffmpeg-h264-c444-cavlc", 96, 64, 20, chromaShift: 0)
 }
 
+// High 4:2:2 with CABAC, two slices per picture, B frames, and the 8x8 luma transform.
+#test
+{
+    assertReference422("ffmpeg-h264-c422-cabac", 4)
+}
+
+// High 4:2:2 with CAVLC, I and P frames, and 4x4 transforms.
+#test
+{
+    assertReference422("ffmpeg-h264-c422-cavlc", 1)
+}
+
+func assertReference422(name: string, workers: u32)
+{
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
+    Swag.setWorkerCount(workers)
+
+    var reader = expect Reader.open(videoFixturePath(Format.toString("%.mp4", name).toString()))
+    Swag.require(reader.hasPlanarFrames())
+    Swag.require(reader.width() == 50 and reader.height() == 35 and reader.frameCount() == 8)
+    let rate = reader.frameRate()
+    Swag.require(rate.numerator() == 25 * rate.denominator())
+    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Format.toString("%.yuv", name).toString())
+    let bytes = expect File.readAllBytes(referencePath.toString())
+    const LumaSize = 50_u64 * 35
+    const ChromaSize = 25_u64 * 35
+    const FrameSize = LumaSize + ChromaSize * 2
+    Swag.require(bytes.count == 8 * FrameSize)
+
+    var picture: PlanarFrame
+    for index in [0_u64, 1, 2, 3, 4, 5, 6, 7, 5, 2, 7]
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) <= 0.000000001)
+        expect reader.decodeFramePlanesInto(&picture, index)
+        Swag.require(picture.isValid() and picture.chromaShift == 1 and picture.fullHeightChroma)
+        Swag.require(picture.strideLuma == 50 and picture.strideChroma == 25 and picture.chromaHeight() == 35)
+        let reference = bytes.storage() + index * FrameSize
+        let planes    = [picture.luma.toSlice(), picture.chromaB.toSlice(), picture.chromaR.toSlice()]
+        let offsets   = [0_u64, LumaSize, LumaSize + ChromaSize]
+        let counts    = [LumaSize, ChromaSize, ChromaSize]
+        for samples, plane in planes
+        {
+            Swag.require(samples.count == counts[plane])
+            if Memory.compare(samples.buffer, reference + offsets[plane], samples.count) != 0
+            {
+                for value, offset in samples where value != reference[offsets[plane] + offset]
+                {
+                    Swag.print(name, " frame ", index, " plane ", plane, " sample ", offset,
+                               " decoded ", value, " expected ", reference[offsets[plane] + offset], "\n")
+                    break
+                }
+
+                Swag.require(false, "H.264 4:2:2 reference plane differs")
+            }
+        }
+    }
+
+    var image: Image
+    expect reader.decodeFrameInto(&image, 3)
+    let expected = videoReferenceFrame(bytes.toSlice(), 3, 50, 35, 1, chromaFullHeight: true)
+    Swag.require(image.width == 50 and image.height == 35 and image.pixelFormat == .RGB8)
+    Swag.require(image.byteCount == expected.byteCount)
+    Swag.require(Memory.compare(image.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+}
+
 // A low quantizer with a positive chroma offset leaves luma below the level where the loop
 // filter starts and the colour planes above it. Every plane reads its own thresholds: luma
 // declining an edge says nothing about the planes beside it.

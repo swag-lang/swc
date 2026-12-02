@@ -574,6 +574,29 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: const [*] u8?, result: *Image,
     }
 }
 
+#static if #os == Swag.TargetOs.Linux
+{
+    private func vp8PreferOutputHugePages(image: const *Image)
+    {
+        const LargeOutput     = 16_u64 * 1024 * 1024
+        const PreferHugePages = 14_s32     // Linux MADV_HUGEPAGE.
+        let allocator = image.pixels.allocator
+        let runtimeType: typeinfo = Swag.Allocator
+        if image.byteCount < LargeOutput or not allocator or Swag.kindOf(allocator) != runtimeType
+        {
+            return
+        }
+
+        // Only advise complete pages owned by this output. The kernel can
+        // still supply ordinary pages when it cannot honor the preference.
+        let mask    = cast(u64, Linux.getpagesize() - 1)
+        let address = cast(u64, image.pixels.storage())
+        let first   = (address + mask) & ~mask
+        let end     = (address + image.byteCount) & ~mask
+        discard Linux.madvise(cast(*void, first), end - first, PreferHugePages)
+    }
+}
+
 func decodeLossy(container: Container, options: DecodeOptions)->Image fail
 {
     let imageData = Swag.makeSlice(cast(const [*] u8, unwrap container.image.data), container.image.size)
@@ -599,6 +622,11 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
     let alpha = try vp8DecodeAlpha(container, decoder.header.width, decoder.header.height, &alphaPixels)
     result.allocPixels()
 
+    #static if #os == Swag.TargetOs.Linux
+    {
+        vp8PreferOutputHugePages(&result)
+    }
+
     // Reconstruct before filtering the row above, which still supplies unfiltered prediction
     // samples. Once that filter runs, the preceding row cannot change and can be written out.
     const WindowRows = 8
@@ -619,14 +647,7 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
             storageY = 2
         }
 
-        decoder.leftMb = {}
-        for mbX in decoder.mbWidth
-        {
-            let skip      = vp8Reconstruct(&decoder, mbX, mbY, storageY)
-            var parameter = decoder.filterParams[decoder.segment][decoder.usePredY16 ? 0 : 1]
-            parameter.inner = parameter.inner or not skip
-            decoder.perMbFilterParams[decoder.mbWidth * storageY + mbX] = parameter
-        }
+        vp8DecodeMacroblockRow!{false}(&decoder, mbY, storageY)
 
         if mbY >= 1
         {
@@ -641,18 +662,7 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
         storageY += 1
     }
 
-    if decoder.firstPart.unexpectedEnd
-    {
-        fail InvalidFormatError{"WebP data ends inside the VP8 control partition"}
-    }
-
-    for i in decoder.otherPartCount
-    {
-        if decoder.otherParts[i].unexpectedEnd
-        {
-            fail InvalidFormatError{"WebP data ends inside a VP8 coefficient partition"}
-        }
-    }
+    try vp8CheckPartitions(&decoder)
 
     vp8ApplyFilter(&decoder, storageY - 1)
     let remaining = Math.min(decoder.mbHeight, 2)

@@ -264,25 +264,101 @@ ships; history lives in Git, not here.
   renderer's verified output behavior is preserved.
 - Related: std.pixel.image.039, app.scope.image.010
 
-### std.pixel.image.026 — No AVIF codec
+### std.pixel.image.026 — Expand native AVIF beyond monochrome still writing
 
-- Evidence: AVIF 1.2 covers SDR, HDR/WCG, alpha, image sequences, progressive layers, auxiliary
-  depth, and tone-map derived images. Treating it as an 8-bit still codec would immediately create
-  debt across color and animation.
-- Next: choose an AV1/HEIF dependency and first supported profile, then land still decode/encode
-  with explicit bit-depth, YUV, alpha, color, metadata, and limit behavior.
+- Evidence: the Swag writer reuses the ISO BMFF item builder and emits an AV1 Main monochrome
+  key image for 1 to 1024 pixels per dimension. Untagged Gray8 blocks with up to eight shades are
+  exact. Blocks with more shades use a local palette. Libdav1d, libaom and Pillow/libavif reproduce
+  the expected pixels in all 23 cases. The three photos measure 37.03, 39.41 and 42.14 dB PSNR.
+  The corresponding reader accepts the constrained palette key frame, including blocks with
+  all-zero 4×4 transform coefficients. Twenty-three Swag files and four independent libaom
+  files reproduce the expected raster. Scope registers the reader with its raster formats.
+  Compile-time palette ranks and a buffered arithmetic reader reduce CPU time by 66.7–82.2%.
+  The same 64×64 libaom file reads in 84 versus 87 µs with libavif and dav1d. The 1024-square
+  Swag stream takes 32.79 versus 34.88 ms, while two photos take 3.30 versus 3.04 ms and
+  6.21 versus 5.71 ms. At exact Gray8 output, writing the 1024-square palette takes 37.28
+  versus 265.63 ms in libavif with libaom speed 10. Libavif's synthetic files are 12–23%
+  smaller than Swag's. On the photo with identical quantized pixels Swag writes 74,553
+  bytes in 8.75 ms, versus 99,045 bytes in 54.94 ms.
+  Vector palette decisions take the same 1024-square stream to 20.92–21.58 ms CPU
+  versus 32.61–32.74 ms with libavif and dav1d on two affinities. A paired photo
+  comparison takes 5.42 versus 5.76 ms. The writer's sparse histograms and vector
+  index selection preserve all 23 tested files and reduce the 1024-square encode
+  from 40.39 to 33.64 ms, versus 282.94 ms in general AV1 lossless mode.
+  The 511 × 369 photo takes 6.72 versus 53.24 ms on equally quantized pixels.
+  Native RGB8 uses AV1 High 4:4:4 identity color and a local palette. Swag, libaom
+  and dav1d reproduce the same quantized raster on 14 cases. Eight independently
+  muxed libaom files verify the reader. Twenty-three Gray8 packets remain identical.
+  On three RGB photos at matched PSNR, Swag takes 1.17, 8.96 and 16.37 ms CPU versus
+  2.39, 8.94 and 18.37 ms with libaom. Their file sizes are 11.7, 82.8 and 164.5 kB
+  versus 9.3, 25.3 and 48.2 kB. For the 64 × 64 screen case, exact output takes
+  0.174 versus 4.585 ms with libaom's palette setting and 4572 versus 4619 bytes.
+  Swag reads the same RGB screen stream in 0.175 versus 0.224 ms with
+  libavif and dav1d. Adaptation of the palette entropy models reduces the two
+  large photo payloads by 6.65% and 8.24% on identical pixels. At 35.33 and
+  39.00 dB, optional compact mode writes 59,261 and 120,979 bytes versus
+  25,300 and 48,200 in libaom. Its encodes take 11.76 and 23.91 ms CPU,
+  versus 9.62 and 18.25 ms in libaom. The default takes 8.42 and 17.56 ms.
+  The single-tile writer reaches 4096 pixels per side and 8,912,896 pixels.
+  UHD RGB8 and the exact Gray8 area limit round-trip through the public writer
+  and decoder, dav1d, and libaom without changing the source samples.
+  Gray10 and Gray12 read independent libaom palette files and reproduce
+  dav1d's normalized samples. Gray16 input writes 10-bit monochrome. The
+  exact 1024 × 768 Gray10 case takes 16.68 ms CPU and 99,597 bytes against
+  137.23 ms and 186,063 bytes with libaom speed 10. Normalizing output with
+  table entries reduces Gray10 decode from 18.58 to 17.46 ms versus 16.49 ms
+  with dav1d on the same packet in a separate series. The compact photo
+  refit reaches 56,264 and 115,720 bytes at 35.332 and 38.999 dB. The matched
+  libaom controls still yield smaller files.
+- Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
+  sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
   codec tolerance, malformed containers obey shared limits, and unsupported sequence/HDR features
   are reported rather than silently flattened.
 - Related: std.pixel.001, std.pixel.003, std.pixel.image.036
 
-### std.pixel.image.027 — No JPEG XL codec
+### std.pixel.image.027 — Expand and accelerate native JPEG XL
 
-- Evidence: JPEG XL combines lossy and lossless coding with alpha, animation, layers, thumbnails,
-  progressive decode, metadata, and lossless JPEG reconstruction. Its contract is independent of
-  AVIF even when both use the same color and animation abstractions.
-- Next: choose a dependency and a still-image v1 profile, including whether legacy-JPEG
-  reconstruction bytes are preserved.
+- Evidence: the Swag modular reader and lossless writer handle unsigned grayscale and RGB with
+  optional alpha. Independent libjxl 0.11.1 cases verify ten sample/layout combinations,
+  including 10-, 12-, and 16-bit samples and shared palettes across groups. The FileSamples PNG
+  derivative matches exactly when decoded from libjxl lossless efforts 1–5 and 7.
+  The 640 × 426 photo takes 8.26 ms CPU to encode in the initial serial Swag prototype versus
+  1.52 ms in libjxl effort 1, with 419,607 versus 428,451 bytes. Decoding the same libjxl packet
+  takes 15.41 versus 13.38 ms. Group scheduling and simpler residual emission reduce the Swag
+  wall time and preserve packet bytes. Indexing repeated colors reduces the 267 × 261
+  alpha case from 141,729 to 21,989 bytes, against 30,999 in libjxl. It encodes in
+  0.63 ms versus 0.87 ms and both read the same packet exactly. The 257-color case
+  takes 95,857 versus 126,164 bytes and 3.14 versus 1.30 ms. The writer now also
+  preserves EXIF and explicit transfer gamma. Using the modular stream ID
+  for group-specific prediction contexts also reproduces the libjxl effort-9
+  FileSamples packet exactly. All eight independent orientation cases match
+  FFmpeg's pixel output, including the 12-bit alpha fixture. Three independent
+  high-effort RGB inputs with an explicit palette and a subsequent reversible
+  color transform reproduce all source samples. Embedded ICC is read and written in
+  Swag. Three procedural 37 × 23 cases with RGB ICC v2 and v4 profiles round-trip
+  with exact pixels and original profile bytes in both Swag and libjxl 0.11.1.
+  A sparse codebook reduces encoding from 0.22 to 0.09 ms CPU, versus 2.80–2.84 ms
+  for libjxl effort 1 on those inputs. The same source packets decode in 0.11–0.12
+  versus 0.13–0.15 ms. The Swag packets are 2008–2011 versus 2641–2654 bytes.
+  A shared lookup combines short gradient residual tokens with their suffix bits.
+  In 15 paired runs, the same libjxl effort-1 FileSamples packet reads in
+  7.64 ms CPU versus 12.05 ms before and 11.67 ms with libjxl. The RGBA
+  control reads in 1.42 versus 1.91 and 2.36 ms. Both produce identical pixels.
+  A cached single-property gradient tree reduces the effort-2 FileSamples
+  stream from 48.54 to 21.27 ms on one core, versus 12.25 ms for libjxl.
+  Packed rANS slots further reduce the same effort-2 packet from 22.78 to
+  17.72 ms in a separate series. The weighted-only tree takes 56.18 ms on the
+  effort-3 packet versus 85.91 ms before and 39.76 ms in libjxl.
+  Single-group modular squeeze decodes four procedural layouts and six libjxl
+  effort profiles with the same pixels as FFmpeg. On the 181 × 113 photo,
+  native decode takes 2.98 and 9.00 ms at efforts 2 and 9, versus 1.45 and 2.87 ms.
+  Local prediction trees, implicit entries and predictive delta palettes read four
+  additional libjxl files with exact pixels. The procedural 23 × 13 delta case
+  takes 0.090 versus 0.173 ms CPU. Three 181 × 113 photo derivatives take
+  2.94–3.20 ms CPU versus 2.28–2.36 ms with libjxl.
+- Next: profile the remaining modular output cost, add further color and prediction modes,
+  and implement VarDCT, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
   encode, color metadata reaches std.pixel.001, and unsupported animation/layer features fail
   explicitly.
@@ -300,16 +376,50 @@ ships; history lives in Git, not here.
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066
 
-### std.pixel.image.047 — WebP encoding is lossless-only
+### std.pixel.image.047 — Extend lossy WebP encoding and measure compression tradeoffs
 
-- Evidence: WebP decode covers VP8 and VP8L, but the encoder writes only VP8L. A caller cannot make
-  the ordinary quality/size tradeoff for photographic WebP output despite the module already
-  understanding the lossy bitstream on input.
+- Evidence: the opaque RGB8 VP8 path exposes a quality setting and keeps VP8L
+  as the default. Both Swag and libwebp decode its test images. On the 4275 × 2451
+  FileSamples photo at 37.66 versus 37.64 dB RGB PSNR, Swag spends 140.22 ms CPU
+  versus 156.63 ms for libwebp 1.6 method 0 and writes 804,094 versus 757,430 bytes.
+  Lossy output with exact alpha is available for packed RGB, BGR and gray.
+  At 36.27 and 36.26 dB RGB PSNR on a grayscale alpha case, Swag spends
+  36% of libwebp's CPU time and writes 49,344 versus 50,488 bytes. An alpha
+  photo at 31.00 versus 30.97 dB uses 45% of the CPU and 107,706 versus
+  98,596 bytes. The procedural UI fixture is 107,502 versus 50,192 bytes at
+  28.83 dB and takes 60% of libwebp's CPU time.
+  SIMD alpha extraction and the gray-only transform save 8.19% CPU on
+  the full GrayAlpha8 photo, 5.40% in Gray8, and 3.04% in RGBA8 across
+  31 paired runs with identical encoded bytes.
   For a 64-color VP8L input, specializing palette collection and packed rows brings
   Linux Release encoding from 5.23 to 3.74 ms with an identical 4,832-byte bitstream.
   Libwebp 1.6 preset 0 takes 22.72 ms and writes 4,282 bytes with the same pixels.
-- Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
-  implement or adopt a VP8 still encoder independently of animation.
+  An alpha Huffman table selected from sampled predicted residuals reduces the alpha
+  photo from 2,802,412 to 2,669,036 bytes with the same decoded pixels. One-core medians
+  are 11.16 to 10.62 ms. Libwebp 1.6 preset 0 takes 83.84 ms and writes 2,318,262 bytes.
+  The alpha UI sample falls from 173,200 to 165,304 bytes with stable encode time.
+  Choosing horizontal prediction for the 640 × 426 FileSamples photograph reduces the VP8L
+  output from 458,084 to 430,276 bytes. Paired one-core encode time falls by 7.8% and decode
+  time falls from 4.95 to 4.66 ms, with identical pixels. Libwebp 1.6 preset 0 writes 392,988
+  bytes in about 10 ms in the same benchmark harness. Native Gray8 and
+  GrayAlpha8 inputs avoid caller expansion to RGB or RGBA. A large Gray8
+  photo drops from 61.32 to 48.29 ms and from 5,424,318 to 3,252,404 bytes,
+  with exact pixels. Libwebp takes 402.39 ms and writes 3,992,824 bytes.
+  A large GrayAlpha8 photo writes 32.7% fewer bytes at comparable encode time.
+  Fusing grayscale preparation with prediction lowers the large Gray8 encode
+  from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
+  34.46 ms process CPU. The output bytes match before and after the fusion.
+  A shorter writer path for grayscale runs saves another 7.7% CPU time on
+  the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
+  encoded bytes. A chroma profile preserving compact decoder lookup pairs
+  reduces encode CPU by 11–21% and output size by 8–15% on three additional
+  camera photos. Their decoded pixels match and paired load times vary from
+  −1.69% to +1.00% depending on the photo. Compact Gray8 residuals save
+  22–46 MiB on the 10.5–16.1 MP images. Swag encodes the 10.5 MP Gray8 photo
+  in 30.16 ms versus 438.58 ms for libwebp preset 0, with 18.5% fewer bytes.
+  The 16.1 MP GrayAlpha8 case goes from 50.10 to 34.20 ms wall time on
+  three workers. Process CPU rises by 11.8% and peak RSS by 972 KiB.
+- Next: reduce VP8 file size for UI pictures and expose metadata controls.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001
@@ -352,8 +462,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.019 — Embedded ICC profiles are preserved but not interpreted
 
-- Evidence: PNG `iCCP` and JPEG application records can survive as opaque metadata, but Pixel
-  cannot validate a profile, derive a color space from it, or convert pixels through it.
+- Evidence: PNG `iCCP` and JPEG application records can survive as opaque metadata.
+  Nikon TIFF RAW previews now interpret bounded RGB-to-XYZ matrix profiles with simple
+  v2 or v4 gamma curves and convert them to sRGB. The FileSamples D3 conversion
+  takes 0.41 ms for the 212 × 320 preview. Its RGB channels differ by at most
+  one code from LittleCMS, with a mean absolute difference of 0.027 out of 255.
 - Next: choose the supported matrix/TRC and LUT profile classes, define invalid-profile behavior,
   and integrate conversion with the std.pixel.001 color-space object.
 - Done when: embedded sRGB, Display P3, grayscale, and one LUT-profile fixture convert to a
@@ -361,15 +474,29 @@ ships; history lives in Git, not here.
   discarding their bytes.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
-### std.pixel.image.048 — JPEG encoding cannot produce progressive output
+### std.pixel.image.048 — Tune progressive JPEG file size
 
-- Evidence: JPEG decode handles baseline and progressive scans, but encoding is baseline-only.
-  Progressive delivery remains a common web/export requirement and exercises a different scan and
-  Huffman contract rather than a flag on the current writer.
-- Next: define a scan script and coefficient lifetime for progressive Huffman encoding, reusing the
-  existing DCT and metadata writer.
-- Done when: grayscale and RGB fixtures encode with multiple valid scans, decode identically to
-  their baseline equivalents within JPEG tolerance, and malformed scan plans are rejected.
+- Evidence: the progressive option emits a DC scan and one AC scan per
+  component. The 182 verified JPEG results match their sequential counterparts
+  coefficient for coefficient and pixel for pixel in libjpeg-turbo and Pillow.
+  They include Gray8 and all RGB subsampling modes. With four scans and
+  matching quantization tables on FileSamples, Swag takes 1.39 ms CPU versus
+  2.94 ms in libjpeg-turbo 3.2.1 and writes 143,419 versus 123,494 bytes.
+  A 10 MP photo measures 44.35 versus 89.13 ms and 2,480,024 versus 2,470,917
+  bytes. The paired comparisons are within 0.14 dB RGB PSNR.
+  A direct path for large uniform blocks reduces progressive desktop CPU
+  time from 5.69 to 1.21 ms in 4:2:0 and from 7.15 to 1.33 ms in 4:2:2.
+  All 182 regression streams remain byte-identical.
+  The encoder now combines AC end-of-band runs and adapts Huffman codes to each
+  image. At matched RGB PSNR against libjpeg-turbo 3.2.1, the FileSamples JPG
+  encodes 2.03× faster in 4:2:0 and 2.08× faster in 4:2:2, with files 0.74% and
+  1.31% larger. The FileSamples JFIF and a textured 10 MP photo encode 1.82×
+  and 1.84× faster, with files 0.13% and 0.11% smaller. All 182 regression
+  cases reproduce the same coefficients and decoded pixels. The 10 MP case
+  uses about 22 MiB more peak memory. Larger images above 262,144 coded
+  blocks use streaming entropy output.
+- Next: measure higher-quality progressive scan arrangements on photographs and
+  graphics at matching distortion.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 
@@ -403,18 +530,148 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.054 — Reduce the remaining JPEG encode cost on textured photographs
 
+- Evidence: using equality masks before the zigzag shift cuts paired CPU time
+  by 10.2% on 1080p BGRA camera input at quality 95, across 21 runs with one
+  worker. Wall time falls by 6.8%. Other RGB and BGRA inputs range from a 0.9%
+  gain to a 1.8% CPU increase. All 640 controlled JPEG packets remain identical.
+  The shared path also writes Motion JPEG in AVI and MP4.
 - Evidence: the forward transform and quantization use packed lanes. Packed channel
   differences reduce the camera clip's CPU time by 1.3–7.8% in the confirmation run.
   At 45.60 dB RGB PSNR, Swag spends 1.46× libjpeg-turbo 3.2.1's process CPU time
   and emits within 1.1% of its bytes.
-- Next: profile the packed forward transform and matrix-order quantization separately
-  on the camera clip using the current encoder.
+- Evidence: specializing the luma and chroma tables and sharing AC code emission
+  reduces 1080p camera Q95 RGB CPU time by 3.1–10.1% in three paired passes.
+  The 11-pair run measures 2.2% lower Q80 RGB and 4.4% lower Q80 BGRA CPU time.
+  Q95 BGRA is within 0.8% in that run. The focused desktop pass measures 0.0%
+  change at Q80 and 0.7% higher time at Q95. All 768 checked packets remain
+  identical, including the eight DCT basis fixture frames in four packed layouts.
+  At 44.56 dB RGB PSNR on the 1080p camera, Swag takes 7.85 ms CPU per picture,
+  FFmpeg 9.1 takes 12.94 ms, and libjpeg-turbo 3.2.1 takes 6.64 ms at interpolated
+  reference settings. Swag emits 7.1% more bytes than FFmpeg and 3.4% fewer than
+  turbo. At 49.06 dB, Swag takes 9.04 ms and turbo takes 7.43 ms, with 2.6% fewer
+  Swag bytes. FFmpeg reaches 45.37 dB in the setup used for the comparison.
+- Evidence: opt-in 4:2:0 and 4:2:2 use a box filter over converted chroma.
+  On twelve 1080p camera pictures at 42.80 dB RGB PSNR in 4:2:0, Swag takes
+  6.05 ms CPU per picture, FFmpeg 9.1 takes 16.94 ms, and libjpeg-turbo 3.2.1
+  takes 6.04 ms. The two references interpolate settings at that quality and
+  write 70,148 and 75,355 bytes per picture versus 74,343 for Swag. Five
+  one-core runs include RGB conversion and packet output. The 4:2:2 run at
+  43.18 dB measured 9.07, 17.36, and 6.00 ms respectively, with 13.2% more bytes
+  than FFmpeg and 1.3% fewer than turbo.
+- Evidence: the 4:2:0 camera sweep on the same twelve 1080p pictures gives
+  43.65 dB RGB PSNR and 165,332 bytes per picture with FFmpeg 9.1 Q1 and an
+  explicit minimum quantizer of 1. Its default minimum gives the same packets
+  at Q1 and Q2, at 43.32 dB and 99,978 bytes per picture. Five one-worker runs
+  reproduce the prior Q2, Q3, and Q5 packets. The explicit Q1 point leaves
+  gaps of 2.56 and 3.72 dB to Swag Q80 and Q95 with these conversion settings.
+- Evidence: a planar input replay reproduces the inline FFmpeg 9.1 Q1/Q2
+  packet hashes. With the same JPEG encoder and Swag's precomputed YCbCr
+  samples, Q1 rises from 43.65 to 45.98 dB RGB PSNR on those twelve pictures.
+  The remaining gap to Swag Q80 is 0.23 dB. Changing just Cb and Cr to Swag's
+  samples gives 45.94 dB. Adding one, with saturation, to both FFmpeg chroma
+  planes gives 45.75 dB. With accurate rounding enabled, area and bicubic
+  conversion differ by 0.013 dB. These controls identify the conversion's
+  chroma values as the main source of the original gap. Libjpeg-turbo 3.2.1
+  with those same Swag samples and Q80 quantization tables gives 46.14 dB
+  compared with Swag's 46.21 dB.
+- Landed: folding the luma offset into the fixed-point rounding term removes
+  one packed subtraction per eight samples. The 1080p 4:2:0 Q20 case uses 3.62%
+  and 8.09% less paired CPU time in two runs. The identical-binary brackets
+  vary by −0.39% and −2.41%. The 960 JPEG packets and 32 AVI and MP4 cases
+  remain byte-identical. All 54 native JPEG tests pass in Release.
+- Evidence: a dedicated loader for complete 4:2:2 coding units reduces CPU and wall
+  time by 6.8% and 6.9% on 1080p Q80 BGRA and by 6.6% and 6.7% on a 640×360
+  Q80 desktop clip in a 21-pair confirmation. The matched 650×370 partial-block and
+  4:4:4 controls fall within the variation of runs of the same baseline. The 960
+  regression packets remain identical, including all 4:4:4 controls and the odd-edge
+  samples in all four packed layouts.
+  At 46.63 dB RGB PSNR on one core, the new 4:2:2 path measures 8.55 ms CPU per
+  picture versus 8.42 ms for libjpeg-turbo 3.2.1, with 7.4% fewer bytes.
+- Evidence: complete interior coding units now use the same direct loaders
+  in odd and even images. In 17 paired CPU runs, FileSamples and camera
+  4:2:0 improve by 9–10% and 4:2:2 by 5–6%. All 360 tested packets in four
+  layouts, three sampling modes and three qualities match the prior encoder.
+  Pixel and both Motion JPEG container test suites pass.
+- Evidence: sampling activity once on large subsampled images enables skipping
+  the transform on flat coding units. A BGRA desktop image takes 1.27 ms in
+  4:2:0 and 1.46 ms in 4:2:2, against 5.38 and 6.43 ms for libjpeg-turbo at the
+  same PSNR. Paired CPU time falls by 77–81%. Photo and noise controls range
+  from a 3.24% gain to 0.31% higher time. All 396 test packets remain identical.
+- Evidence: sharing pairs in the RGB conversion saves another 3.42% CPU on
+  the 10.48 MP photo in 4:2:0 and 6.44% on the smaller 4:4:4 photo. At
+  50.549 dB, Swag takes 35.23 ms CPU versus 27.62 ms for libjpeg-turbo 3.2.1
+  on the 10.48 MP photo. Encoded sizes differ by 0.16%.
+  Direct packed transposition reduces 4:2:2 CPU by 2.74% on that photo
+  and 3.48% on a 12.6 MP photo mosaic in 31 paired runs. The 4:2:0
+  controls vary within 1.05%. Across 182 sequential and progressive
+  cases the encoded bytes match the previous Swag encoder.
+  Bounded 4:2:2 fragments preserve the sequential bytes and reduce 10.5 MP
+  photo wall time from 43.33 to 23.47 ms with four workers at the same
+  quantization. Libjpeg-turbo takes 34.56 ms. At 50.847 dB RGB PSNR,
+  Swag takes 21.75 ms versus 36.17 ms with 3.53% more bytes.
+  Parallel CPU is 11.42% higher than the single-worker Swag baseline
+  in that comparison. Peak RSS adds under 0.8 MiB on the photographs
+  and 8.3 MiB on the noisy quality-100 control.
+  Pairing 4:2:0 chroma reduces CPU 2.00% on the 10.5 MP photo and 1.24%
+  on the 12.6 MP mosaic, with identical output across 52 interleaved
+  pairs. At the same PSNR these still take 36.27 and 50.28 ms versus
+  28.35 and 40.81 ms in libjpeg-turbo on one core.
+- Evidence: sharing rounded chroma intermediates in complete 4:2:0 units
+  reduces CPU by 3.66% on the 10.5 MP photo, 3.27% on the 12.6 MP mosaic,
+  and 4.86% on the 17.7 MP RGBA control. At matched RGB PSNR the first
+  two take 36.68 and 51.39 ms versus 29.94 and 41.35 ms in libjpeg-turbo,
+  with 0.16% and 0.21% more bytes. The paired output stays identical in
+  all 182 sequential and 182 progressive cases. Reusing the 4:2:0 chroma
+  terms on both output rows saves 1.21%, 2.25%, and 3.19% CPU on the photo,
+  mosaic, and UI inputs with identical decoded bytes.
+- Next: the packed transform and quantization accounted for 42 of 130 sampled
+  CPU locations. Measure the remaining temporary storage and coefficient output
+  costs on camera and desktop workloads.
 - Done when: at comparable RGB PSNR and packet size, camera encode time falls in
   an interleaved A/B and uniform, saturated and odd-sized inputs retain their output.
 - Related: std.core.042, compiler.codegen.022.
 
 ### std.pixel.image.055 — Remaining WebP decode stages need performance decisions
 
+- Evidence: grouping each eight-pixel BT.601 conversion and simplifying the VP8
+  interval normalization reduce one-core FileSamples lossy encode time from
+  137.58 to 105.55 ms CPU. The paired reduction is 24.61%. At 37.66 dB
+  versus 37.65 dB, libwebp 1.6 method 0 takes 157.71 ms and writes 757,430
+  bytes versus 804,094 bytes in Swag. Eleven images across Q0, Q55, Q90,
+  and Q100 and 168 layout and boundary checks preserve the Swag file bytes.
+  Palette expansion fused into single-group VP8L decoding reduces the
+  brushed-metal 1024-square texture from 6.53 to 3.26 ms CPU on the same
+  packet. Libwebp takes 7.30 ms with fresh allocation and 6.11 ms with a
+  reused output buffer. The crop improves 48.52%. Twenty texture and
+  alpha outputs are pixel-exact, with the existing uniform-index shortcuts
+  retained for their specialized streams. On libwebp's multi-group packet
+  of the same texture, Swag takes 4.66 ms after direct palette expansion
+  versus 7.96 ms before and 8.28/7.95 ms in libwebp with fresh/reused output.
+  The second Swag run measures 7.76 to 4.57 ms and a 40.50% gain on the odd crop.
+  On the same group-coded noise raster, the native path takes 1.08 ms after
+  sharing equivalent byte codebooks, versus 2.70 ms before and 2.04 ms in libwebp
+  with reusable output. SIMD writing of direct literals keeps the same packets.
+  In the integrated comparison, it reduces grass-texture encoding from 7.39 to
+  4.63 ms and RGBA noise from 0.63 to 0.53 ms, versus 4.50 ms for libwebp on
+  noise with a 0.26% smaller file. The native grass packet holds 4.29 MB versus
+  3.28 MB in libwebp. The same group-coded RGBA noise from libwebp reads in
+  6.69 versus 15.16 ms before mixed-table dispatch and 10.50 ms with libwebp
+  reusing its output buffer. On the native RGB grass stream, batched short
+  green codes take 3.88 versus 13.49 ms, against 19.00 ms in reusable libwebp.
+  Sixteen rasters match exactly. The synthetic all-long-green control is 2.65%
+  slower in a paired comparison.
+  The optional compact VP8L packet writes the grass raster in 3,252,002 bytes,
+  down from 4,287,682, compared with 3,278,400 in libwebp preset 0. The optional
+  path takes 14.15 ms versus 4.65 ms in the standard native encoder and
+  52.67 ms in libwebp. Native decode takes 20.61 versus 4.17 ms on the Swag
+  packets. On brick, the optional mode reduces 2,131,718 to 1,656,960 bytes
+  in 11.05 ms versus 40.42 ms and 1,634,102 bytes in libwebp. Native decode
+  takes 14.03 versus 17.95 ms on the Swag packets. The Olympus, small grass
+  and metal controls keep their standard packets. All decoded pixels agree.
+  The FileSamples VP8 stream decodes to the same RGBA in 69.26 ms CPU,
+  versus 70.95 ms in libwebp with output allocation and 59.36 ms with a
+  reused buffer. Residual token parsing accounts for 46% of Swag's sampled
+  CPU locations on this file and 69% on the detailed photo control.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed
@@ -438,12 +695,32 @@ ships; history lives in Git, not here.
   66.76 ms in a 21-pair comparison, with libwebp at 56.15 ms and unchanged RGBA output.
   An instrumented Release build attributes 33.6 ms of FileSamples and 50.4 ms of the
   detailed VP8 photo to residual parsing.
+  Branching on the last code in the lower arithmetic interval keeps the branch decision
+  through normalization. A 21-pair run shows 6.26 percent lower FileSamples CPU time,
+  8.01 percent lower detailed-photo time, and unchanged RGBA output.
   Bounded secondary Huffman tables and direct LZ77 extra-bit reads reduce lossless
   Image.load medians from 34.47 to 33.58 ms on the alpha photo, 25.38 to 24.39 ms on
   the square photo, and 2.63 to 2.46 ms on odd-width RGBA noise. Libwebp takes 29.63,
   21.80 and 2.36 ms respectively. Fifteen decoded fixtures match libwebp and the
   previous decoder. The 2,600-group fixture adds 516 KiB of median peak RSS. The
-  two large photos and RGBA noise also improve through ImageReader.
+  two large photos and RGBA noise also improve through ImageReader. The green
+  secondary table can consume the primary prefix and matched suffix together.
+  Five photos and alpha images improve by 3.1–4.8% with exact pixels and the
+  2,600-group fixture uses the same median resident memory. Building canonical
+  Huffman trees by code length lowers the 64, 1,024 and 2,600-group fixtures
+  from 3.03, 49.19 and 117.53 ms to 1.73, 26.47 and 61.92 ms with exact
+  output. Libwebp 1.6 takes 53.00 ms at 2,600 groups. Tracking the last coded
+  residual position reduces the FileSamples lossy Image.load time by 1.62%
+  across 46 paired runs, with exact pixels. Swag and libwebp take 69.62 and
+  69.11 ms with newly allocated RGBA output. Libwebp takes 58.33 ms with a
+  reused buffer. The alpha photo takes 20.56 ms with Swag and 27.98 or
+  26.00 ms with libwebp under the respective allocation policy.
+  Linux advises the kernel on full pages inside lossy default-allocator output
+  allocations of at least 16 MiB. On the 10.47 MP FileSamples image this lowers
+  cold RGBA thread CPU from 72.26 to 64.81 ms and minor page faults from
+  10,471 to 763 in a 21-pair run. Warm CPU is 61.17 versus 60.74 ms and
+  resident memory is about 46 MiB in both cases. Nine decoded fixtures match
+  libwebp 1.6.0 with nearest chroma.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback
@@ -477,3 +754,32 @@ ships; history lives in Git, not here.
   verify the decoded pixel checksums against the baseline.
 - Done when: both revised decoders preserve the baseline pixels and meet the original Windows
   reference timings on these fixtures.
+
+### std.pixel.image.059 — Reduce JPEG 2000 encoding time at matched fidelity
+
+- Evidence: the native 9/7 forward transform processes four columns at a time
+  and lifts contiguous rows with SIMD. In a one-core paired Release comparison,
+  both FileSamples-derived photos at quality 25 encode 41–44% faster. A 16-bit
+  gray fixture improves 7.3% at quality 50. The two photos at quality 75 improve
+  1.2% and 3.9%. Each encoded file and decoded raster is identical to the
+  previous Swag output. The lossless encoder uses the existing 5/3 transform.
+  With lossy color and reversible alpha, sixteen 8- and 16-bit variants
+  round-trip every alpha sample in Swag and OpenJPEG 2.5.4. The two
+  decoders differ by at most one 8-bit or five 16-bit color codes.
+- Next: profile high-quality Tier-1 coding against OpenJPEG at matched RGB PSNR
+  and compare peak memory and output size alongside CPU and wall time.
+- Done when: high-quality and lossless cases meet the current reference times
+  with independently verified reconstruction and bounded memory.
+
+### std.pixel.image.060 — Measure animated WebP encoding across frame changes
+
+- Evidence: animated VP8 and VP8L output supports frame delays and loops.
+  Encoding only changed rectangles lowers the VP8 desktop test from 10.34
+  to 2.23 ms CPU and its file from 97,440 to 17,720 bytes. The paired
+  libwebp 1.6 result takes 3.62 ms and 12,562 bytes at matching RGB PSNR
+  within 0.03 dB. Lossless output on the same sequence takes 0.35 versus
+  3.04 ms and writes 16,044 versus 18,444 bytes with identical RGBA.
+- Next: compare rectangle choice and size on partially changing photos,
+  transparent artwork, and long-duration captures.
+- Done when: measured rectangle choices account for CPU, file size, alpha,
+  and pixel distortion across the frame corpus.

@@ -163,7 +163,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     {
         let pos       = SensorMatrix + index * 8
         let numerator = colorMatrixOnly ? Inverse[index] : Forward[index]
-        writeSensorValue(header, pos, 4, cast(u32, numerator), littleEndian)
+        writeSensorValue(header, pos, 4, cast #bit(u32, numerator), littleEndian)
         writeSensorValue(header, pos + 4, 4, 10_000_000, littleEndian)
     }
 
@@ -568,7 +568,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     let bytes   = fixture.toSlice()
     writeSensorValue(bytes, 8, 2, 17, true)
     writeSensorField(bytes, 16, [50723, 10, 9, Calibration], true)
-    let denominator = cast(u32, -7_s32)
+    let denominator = cast #bit(u32, -7_s32)
     for index in 9
     {
         let at = Calibration + index * 8
@@ -857,10 +857,14 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             {
                 layout.width    = width
                 reference.width = width
-                let actual   = expect Raw.decodeDngSensorPreview(packed, &layout, {})
-                let expected = expect Raw.decodeDngSensorPreview(words, &reference, {})
-                Swag.require(actual.byteCount == expected.byteCount)
-                Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+                // Half-rate previews at side four use complete pairs and one trailing partial cell.
+                for side in [0_u32, 4]
+                {
+                    let actual   = expect Raw.decodeDngSensorPreview(packed, &layout, {}, rasterSide: side)
+                    let expected = expect Raw.decodeDngSensorPreview(words, &reference, {}, rasterSide: side)
+                    Swag.require(actual.byteCount == expected.byteCount)
+                    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+                }
             }
         }
     }

@@ -54,7 +54,7 @@ internal impl DngSensorField
 
         if .kind == 10
         {
-            return cast(f32, cast(s32, numerator)) / cast(f32, cast(s32, denominator))
+            return cast(f32, cast #bit(s32, numerator)) / cast(f32, cast #bit(s32, denominator))
         }
 
         return cast(f32, numerator) / cast(f32, denominator)
@@ -133,7 +133,7 @@ internal impl DngSensorIfd
             switch kind
             {
             case 1, 7:  size = 1
-            case 3:     size = 2
+            case 3, 8:  size = 2
             case 4, 11: size = 4
             case 5, 10: size = 8
             default:    fail InvalidFormatError{"DNG field has an unsupported TIFF value type"}

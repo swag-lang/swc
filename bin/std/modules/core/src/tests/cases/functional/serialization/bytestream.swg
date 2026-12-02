@@ -15,6 +15,19 @@ using Swag
     Swag.require((expect reader.readNative!{u32}()) == 0x1234_5678)
 }
 
+// Even a zeroed layout that would describe an empty String is not a native value.
+#test
+{
+    var input: [#sizeof(String) + 1] u8
+    var reader = ByteStream.openRead(input)
+    reader.setPosition(1)
+
+    var outcome: Swag.Error
+    discard catch reader.readNative!{String}() as outcome
+    Swag.require(outcome.value() is Errors.BadParameterError)
+    Swag.require(reader.position() == 1 and not reader.isEof())
+}
+
 #test
 {
     let input = [0x10_u8, 0x20, 0x30, 0x40]
@@ -95,8 +108,25 @@ using Swag
     Swag.require(Slice.equals(buffer.toSlice(), expected))
 }
 
-// LEB128 varints round-trip across the byte widths, and a truncated or over-long
-// encoding is refused.
+// The length prefix must not overwrite a borrowed string before its payload is copied.
+#test
+{
+    var buffer: Array!{u8}
+    buffer.add([0xA5_u8, 0x11, 0x41, 0x42, 0x43, 0x55, 0x66, 0x77, 0xB8])
+    let storage = buffer.storage()
+    let value   = Swag.makeString(storage + 2, 3)
+
+    var writer = ByteStream.openWrite(&buffer)
+    writer.setPosition(1)
+    writer.writeSizedString(value)
+
+    let expected: [9] u8 = [0xA5, 3, 0, 0, 0, 0x41, 0x42, 0x43, 0xB8]
+    Swag.require(buffer.storage() == storage)
+    Swag.require(Slice.equals(buffer.toSlice(), expected))
+    Swag.require(writer.position() == 8)
+}
+
+// Varints preserve mixed payload bits and report a truncated continuation at the end.
 #test
 {
     var buffer: Array!{u8}
@@ -113,58 +143,113 @@ using Swag
         Swag.require((expect reader.readVarint()) == v)
     }
 
-    Swag.require(reader.position() == buffer.count)
+    // Like readNative, readVarint advances the cursor without setting the EOF flag.
+    Swag.require(reader.position() == buffer.count and not reader.isEof())
 
-    // A single-byte value encodes as itself.
+    // The one- and three-byte fixtures have fixed wire bytes.
     var small: Array!{u8}
     var sw = ByteStream.openWrite(&small)
     sw.writeVarint(0x45)
-    Swag.require(Slice.equals(small.toSlice(), [0x45]))
+    sw.writeVarint(624485)
+    Swag.require(Slice.equals(small.toSlice(), [0x45, 0xE5, 0x8E, 0x26]))
+    var single = ByteStream.openRead(small[until 1])
+    Swag.require(expect single.readVarint() == 0x45)
+    Swag.require(single.position() == 1 and not single.isEof())
 
-    // Truncated in the middle of a continuation.
-    let cut: [1] u8 = [0x80]
-    var truncated   = ByteStream.openRead(cut)
-    var errcutOutcome: Swag.Error
-    discard catch truncated.readVarint() as errcutOutcome
-    let errcut = errcutOutcome.value()
-    Swag.require(errcut != null)
-
-    // More than 64 bits of payload is refused.
-    let long: [11] u8 = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]
-    var overlong      = ByteStream.openRead(long)
-    var errlongOutcome: Swag.Error
-    discard catch overlong.readVarint() as errlongOutcome
-    let errlong = errlongOutcome.value()
-    Swag.require(errlong != null)
+    const Truncated: [3] u8 = [0x45, 0x80, 0x80]
+    var truncated = ByteStream.openRead(Truncated)
+    truncated.setPosition(1)
+    var failure: Swag.Error
+    discard catch truncated.readVarint() as failure
+    Swag.require(failure.value() is Errors.OverflowError)
+    Swag.require(truncated.position() == Truncated.count)
 }
 
+// Check the smallest and largest encodable values at every width, including all 64 bits.
 #test
 {
-    var legalEncoding: [10] u8
-    for index in 9
+    var buffer: Array!{u8}
+    var writer = ByteStream.openWrite(&buffer)
+    var tagBin: Serialization.Write.TagBin
+    var encoded: ConcatBuffer
+    encoded.setBucketSize(4)
+    for widthIndex in 10
     {
-        legalEncoding[index] = 0xFF
+        let width   = widthIndex + 1
+        let minimum = widthIndex ? 1_u64 << (widthIndex * 7) : 0_u64
+        let maximum = width == 10 ? Swag.U64.Max : (1_u64 << (width * 7)) - 1
+        let first   = writer.position()
+        writer.writeVarint(minimum)
+        let second = writer.position()
+        writer.writeVarint(maximum)
+        let end = writer.position()
+        tagBin.writeVarintTo(&encoded, minimum)
+        tagBin.writeVarintTo(&encoded, maximum)
+        Swag.require(second - first == width and end - second == width)
+
+        for index in widthIndex
+        {
+            Swag.require(buffer[first + index] == 0x80 and buffer[second + index] == 0xFF)
+        }
+
+        let minimumLast = widthIndex ? 0x01_u8 : 0
+        let maximumLast = width == 10 ? 0x01_u8 : 0x7F
+        Swag.require(buffer[second - 1] == minimumLast and buffer[end - 1] == maximumLast)
+
+        var reader = ByteStream.openRead(buffer.toSlice())
+        reader.setPosition(first)
+        let decodedMinimum = expect reader.readVarint()
+        Swag.require(decodedMinimum == minimum and reader.position() == second)
+        let decodedMaximum = expect reader.readVarint()
+        Swag.require(decodedMaximum == maximum and reader.position() == end)
     }
 
-    legalEncoding[9] = 0x01
+    Swag.require(writer.position() == buffer.count)
+    let tagBinBytes = encoded.toArray()
+    Swag.require(Slice.equals(tagBinBytes.toSlice(), buffer.toSlice()))
+}
 
-    var legalReader = ByteStream.openRead(legalEncoding)
-    Swag.require(expect legalReader.readVarint() == Swag.U64.Max)
+// Writing a varint across existing buckets preserves their other bytes and saved positions.
+#test
+{
+    var tagBin: Serialization.Write.TagBin
+    var output: ConcatBuffer
+    output.setBucketSize(4)
+    output.addBytes("ABCDEFGH", contiguous: false)
+    let ending = output.position()
 
-    for invalidLastByte in [0x02_u8, 0x81]
+    output.setPosition(ConcatBufferPosition{})
+    output.advance(3)
+    tagBin.writeVarintTo(&output, 624485)
+    Swag.require(ConcatBuffer.offsetOf(output.position()) == 6)
+
+    let bytes = output.toArray()
+    Swag.require(Slice.equals(bytes.toSlice(), [65, 66, 67, 0xE5, 0x8E, 0x26, 71, 72]))
+    output.setPosition(ending)
+    Swag.require(ConcatBuffer.offsetOf(output.position()) == 8)
+}
+
+// An invalid tenth byte must leave the following value unread.
+#test
+{
+    for invalidLastByte in [0x02_u8, 0x80, 0x81, 0xFF]
     {
-        var invalidEncoding: [10] u8
+        var invalidEncoding: [11] u8
         for index in 9
         {
             invalidEncoding[index] = 0xFF
         }
 
-        invalidEncoding[9] = invalidLastByte
+        invalidEncoding[9]  = invalidLastByte
+        invalidEncoding[10] = 0x45
 
         var invalidReader = ByteStream.openRead(invalidEncoding)
         var overflowOutcome: Swag.Error
         discard catch invalidReader.readVarint() as overflowOutcome
         Swag.require(overflowOutcome.value() is Errors.OverflowError)
+        Swag.require(invalidReader.position() == 10)
+        let following = expect invalidReader.readVarint()
+        Swag.require(following == 0x45 and invalidReader.position() == invalidEncoding.count)
     }
 }
 
@@ -249,6 +334,26 @@ using Swag
     Swag.require(reader.isEof() or reader.position() == buffer.count)
 }
 
+// Read the unaligned prefix and binary payload through a repositioned write stream.
+#test
+{
+    let input: [StringSmallSize + 1] u8 = [0x41, 0, 0xFF, 0x80, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    for count in StringSmallSize - 1 to StringSmallSize + 1
+    {
+        var buffer: Array!{u8}
+        var stream = ByteStream.openWrite(&buffer)
+        stream.writeNative!{u8}(0xA5)
+        stream.writeSizedString(Swag.makeString(input.buffer, count))
+        Swag.require(Slice.equals(buffer[1 until 5], [cast(u8, count), 0, 0, 0]))
+
+        stream.setPosition(1)
+        let decoded = expect stream.readSizedString(count)
+        Swag.require(Slice.equals(cast(const [..] u8, decoded), input[0 until count]))
+        Swag.require(decoded.capacity > decoded.count and decoded.buffer![decoded.count] == 0)
+        Swag.require(stream.position() == buffer.count and not stream.isEof())
+    }
+}
+
 #test
 {
     let source    = [0_u8]
@@ -261,6 +366,24 @@ using Swag
     Swag.require(buffer.isEmpty())
 }
 
+// A partial length prefix fails without consuming any of it.
+#test
+{
+    let input: [4] u8 = [0xA5, 6, 0, 0]
+    for available in #sizeof(u32)
+    {
+        var reader = ByteStream.openRead(input[0 until 1 + available])
+        reader.setPosition(1)
+
+        var outcome: Swag.Error
+        discard catch reader.readSizedString() as outcome
+        let error = outcome.value()
+        Swag.require(error is Errors.OverflowError)
+        Swag.require(Errors.message(error) == "byte stream overflow")
+        Swag.require(reader.position() == 1)
+    }
+}
+
 // A stored count beyond the cap must fail instead of reserving it.
 #test
 {
@@ -271,8 +394,10 @@ using Swag
     var reader = ByteStream.openRead(buffer.toSlice())
     var errOutcome: Swag.Error
     discard catch reader.readSizedString(4) as errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    let error = errOutcome.value()
+    Swag.require(error is Errors.OverflowError)
+    Swag.require(Errors.message(error) == "sized string is too long")
+    Swag.require(reader.position() == #sizeof(u32) and reader.peekU8() == 't')
 }
 
 // A truncated payload must fail rather than read past the end.
@@ -286,8 +411,10 @@ using Swag
     var reader = ByteStream.openRead(buffer.toSlice())
     var errOutcome: Swag.Error
     discard catch reader.readSizedString() as errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    let error = errOutcome.value()
+    Swag.require(error is Errors.OverflowError)
+    Swag.require(Errors.message(error) == "sized string is longer than the remaining input")
+    Swag.require(reader.position() == #sizeof(u32) and reader.peekU8() == 's')
 }
 
 // A zero-byte read from an empty stream does not ask for backing storage.

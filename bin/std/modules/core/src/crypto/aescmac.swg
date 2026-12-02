@@ -10,20 +10,6 @@ public const AesCmacTagSize = 16
 // Stores an AES-CMAC result as a full 128-bit tag.
 alias AesCmacTag = [AesCmacTagSize] u8
 
-private func aesCmacDouble(value: *[AesBlockSize] u8)
-{
-    var carry = 0_u8
-    for index in AesBlockSize
-    {
-        let byteIndex = AesBlockSize - 1 - index
-        let next      = value[][byteIndex] >> 7
-        value[][byteIndex] = cast(u8, (value[][byteIndex] << 1) | carry)
-        carry = next
-    }
-
-    value[][AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
-}
-
 // Computes AES-CMAC incrementally using an opaque key schedule and chaining state.
 #[Swag.NoCopy, Swag.Opaque]
 struct AesCmac
@@ -53,15 +39,34 @@ impl AesCmac
         .clear()
         try .aes.reset(key)
 
+        #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+        {
+            if .aes.usesHardwareRounds()
+            {
+                .seedSubKeyHardware()
+                aesDoubleBigEndianBlock(&.subKey1)
+                .subKey2 = .subKey1
+                aesDoubleBigEndianBlock(&.subKey2)
+                .initialized = true
+                return
+            }
+        }
+
         var zero:  [AesBlockSize] u8
         var value: [AesBlockSize] u8
         try .aes.encryptBlock(zero, value)
-        aesCmacDouble(&value)
+        aesDoubleBigEndianBlock(&value)
         .subKey1 = value
-        aesCmacDouble(&value)
+        aesDoubleBigEndianBlock(&value)
         .subKey2     = value
         .initialized = true
         Crypto.secureClear(value)
+    }
+
+    #[Swag.NoInline]
+    private mtd seedSubKeyHardware()
+    {
+        store(&.subKey1[0], .aes.encryptBlockHardware(Swag.vecSplat(0_u8)))
     }
 
     // Includes `data` in the running message authentication code.
@@ -109,6 +114,32 @@ impl AesCmac
     private mtd finishTag()->AesCmacTag fail
     {
         Swag.assert(.initialized, "AES-CMAC needs an initialized sequence")
+        #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+        {
+            if .aes.usesHardwareRounds()
+            {
+                var tag: AesCmacTag
+                if .bufferCount == AesBlockSize
+                {
+                    .finishTagHardware(&.buffer, &.subKey1, &tag)
+                }
+                else
+                {
+                    var padded: [AesBlockSize] u8
+                    if .bufferCount
+                    {
+                        Swag.memcpy(&padded[0], &.buffer[0], .bufferCount)
+                    }
+
+                    padded[.bufferCount] = 0x80
+                    .finishTagHardware(&padded, &.subKey2, &tag)
+                    Crypto.secureClear(padded)
+                }
+
+                return tag
+            }
+        }
+
         var finalBlock: [AesBlockSize] u8
         if .bufferCount == AesBlockSize
         {
@@ -140,6 +171,13 @@ impl AesCmac
         try .aes.encryptBlock(finalBlock, result)
         Crypto.secureClear(finalBlock)
         return result
+    }
+
+    #[Swag.NoInline]
+    private mtd finishTagHardware(block, subKey: const *[AesBlockSize] u8, tag: *AesCmacTag)
+    {
+        let input = load(&block[][0]) ^ load(&subKey[][0]) ^ load(&.state[0])
+        store(&tag[][0], .aes.encryptBlockHardware(input))
     }
 
     // Clears the expanded key, subkeys, and buffered message state.
@@ -175,32 +213,61 @@ impl AesCmac
 
     private mtd updateHardware(data: const [..] u8)
     {
-        var offset = 0_u64
-        var chained: [1] U8x16 = [load(&.state[0])]
-        if .bufferCount
+        #static if #safety(Swag.SafetyWhat.ValueBorrow)
         {
-            offset = AesBlockSize - .bufferCount
-            if offset
+            var offset = 0_u64
+            var chained: [1] U8x16 = [load(&.state[0])]
+            if .bufferCount
             {
-                Swag.memcpy(&.buffer[.bufferCount], data.buffer, offset)
+                offset = AesBlockSize - .bufferCount
+                if offset
+                {
+                    Swag.memcpy(&.buffer[.bufferCount], data.buffer, offset)
+                }
+
+                chained[0] = .aes.encryptBlockHardware(chained[0] ^ load(&.buffer[0]))
+                Crypto.secureClear(.buffer)
             }
 
-            chained[0] = .aes.encryptBlockHardware(chained[0] ^ load(&.buffer[0]))
-            Crypto.secureClear(.buffer)
-        }
+            // CMAC needs the last block for its final complete-or-padded distinction.
+            let fullBlockBytes = (data.count - offset - 1) & ~15_u64
+            for block in fullBlockBytes / AesBlockSize
+            {
+                chained[0] = .aes.encryptBlockHardware(chained[0] ^ load(data.buffer + offset + block * AesBlockSize))
+            }
 
-        // CMAC needs the last block for its final complete-or-padded distinction.
-        let fullBlockBytes = (data.count - offset - 1) & ~15_u64
-        for block in fullBlockBytes / AesBlockSize
+            offset += fullBlockBytes
+            store(&.state[0], chained[0])
+            Crypto.secureClear(chained)
+            .bufferCount = data.count - offset
+            Swag.memcpy(&.buffer[0], data.buffer + offset, .bufferCount)
+        }
+        else
         {
-            chained[0] = .aes.encryptBlockHardware(chained[0] ^ load(data.buffer + offset + block * AesBlockSize))
-        }
+            var offset = 0_u64
+            if .bufferCount
+            {
+                offset = AesBlockSize - .bufferCount
+                if offset
+                {
+                    Swag.memcpy(&.buffer[.bufferCount], data.buffer, offset)
+                }
 
-        offset += fullBlockBytes
-        store(&.state[0], chained[0])
-        Crypto.secureClear(chained)
-        .bufferCount = data.count - offset
-        Swag.memcpy(&.buffer[0], data.buffer + offset, .bufferCount)
+                .aes.encryptCbcMacBlocksHardware(&.state, &.buffer[0], 1)
+                Crypto.secureClear(.buffer)
+            }
+
+            // Preserve the last block so finalization can choose complete or padded processing.
+            let fullBlockBytes = (data.count - offset - 1) & ~15_u64
+            if fullBlockBytes
+            {
+                .aes.encryptCbcMacBlocksHardware(&.state, data.buffer + offset, fullBlockBytes / AesBlockSize)
+            }
+
+            offset += fullBlockBytes
+            .bufferCount = data.count - offset
+            Swag.memcpy(&.buffer[0], data.buffer + offset, .bufferCount)
+        }
     }
 
     private mtd processBufferedBlock() fail

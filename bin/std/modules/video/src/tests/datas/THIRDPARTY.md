@@ -101,7 +101,178 @@ in display order, recorded as `ffmpeg-h264-annexb.yuv`.
 | `ffmpeg-h264-annexb-no-vui.h264` | 3,614 | `afc266478de75e0a101533bb33a1043dfc52c0f354fd753010c8faa4ba54b61e` |
 | `ffmpeg-h264-annexb.yuv` | 72,000 | `07c10342ee781be3aca4b55630dfcb228b56a0f3008cc629f70af3e35f045a19` |
 
+### H.264 transform bypass
+
+The transform-bypass streams are generated from `h264-transform-bypass.nv12`, a synthetic
+50×34, eight-bit 4:2:0 sequence with ten pictures. For picture `index`, the horizontal shift
+`phase` is `[0, 0, 1, 2, 4, 5, 5, 7, 9, 8][index]`. Generate each component on its own
+sample grid with `column = x + phase` and `shift = component * 11` for Y, Cb, and Cr in that
+order. The cases of `(column // 16 + y // 16) % 3` choose `value` as follows.
+
+- 0 uses `2 * column + 40 + shift`.
+- 1 uses `3 * y + 34 + shift`.
+- 2 uses `12 * (column // 3) + 17 * (y // 5) + phase + shift`.
+
+The stored sample is `16 + value % 220`. Write the luma of each frame first, then its interleaved
+Cb and Cr. FFmpeg 7.1.5 with libx264 makes two IDR groups and eight P pictures. For the CAVLC
+version, set `cabac=0` and name the output `ffmpeg-h264-bypass-cavlc.h264`.
+
+```sh
+ffmpeg -v error -f rawvideo -pix_fmt nv12 -s 50x34 -r 25 -i h264-transform-bypass.nv12 \
+  -c:v libx264 -profile:v high444 -preset medium -qp 0 -pix_fmt yuv420p -threads:v 1 \
+  -x264-params cabac=1:keyint=5:min-keyint=5:scenecut=0:bframes=0:8x8dct=1 \
+  -fflags +bitexact -f h264 ffmpeg-h264-bypass-cabac.h264
+ffmpeg -v error -f h264 -framerate 25 -i ffmpeg-h264-bypass-cabac.h264 \
+  -c:v copy -movflags +faststart ffmpeg-h264-bypass-cabac.mp4
+```
+
+The source and all coded variants use the repository license. The decoded YUV420p matches
+all 25,500 input samples, with SHA-256
+`98b961bbe27e78b56fb4c9bc13bcdc3371e02f93c4663d7bf620a63aa10dca78` using FFmpeg 9.1
+on MP4 or FFmpeg 7.1.5 on raw Annex B.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `h264-transform-bypass.nv12` | 25,500 | `f03f71ac969a1a9a1705c1285b514012a66fbd165a2075fcde563525a65bb92d` |
+| `ffmpeg-h264-bypass-cabac.h264` | 6,091 | `a700ccd7d28bd13f899f7336d2545f0e2090945bad3baf85841ad1ab6ab880c7` |
+| `ffmpeg-h264-bypass-cabac.mp4` | 6,977 | `92b56f4d378208eabcccdd794cb59adfee1db51a0d0194ba505c07be5ae6f261` |
+| `ffmpeg-h264-bypass-cavlc.h264` | 7,104 | `322a8e876f0fb273e6fd8bbb4d3c62e380b8aaaa077895cc682c5e04fcd30d5f` |
+
+
 The fixture and reference use the same license as this repository.
+
+## H.264 separate colour planes
+
+The fixture `jm19-separate-planes-idr-cavlc.h264` and its `goldens/jm19-separate-planes-idr-cavlc.yuv`
+reference use only procedurally generated samples. No third-party footage is used. JM 19.0
+encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4 Predictive,
+`SeparateColourPlane=1`, CAVLC, luma QP 28, one IDR per picture and one slice per plane.
+JM 19.0 reconstructs all 18,432 samples identically in its encoder and decoder.
+
+For each frame `f`, plane `p` and sample `(x,y)`, form a byte from `22 + 15*p + t + 34*b + s`.
+`t = (x*(p+1) + y*(4-p) + 13*f) % 70`. `b` is the low bit of `((x+2*f)//8) XOR ((y-f)//6)`
+with floor division. `s` is 36 for `6+3*f <= x < 20+3*f` and `7 <= y < 22`, otherwise zero.
+Write the samples in frame, plane, row and column order. Use the resulting planar 8-bit YUV as
+JM input, with `ProfileIDC=244`, `LevelIDC=30`, `YUVFormat=3`, `SymbolMode=0`, `SliceMode=0`,
+`NumberBFrames=0`, `HierarchicalCoding=0`, `NumberReferenceFrames=1`, `IntraPeriod=1`,
+`IDRPeriod=1`, `AdaptiveIntraPeriod=0`, `AdaptiveIDRPeriod=0`, `GenerateMultiplePPS=0`, `QPISlice=28` and `OutFileMode=0`.
+Decode with JM `ldecod`, with `FileFormat=0` and `ConcealMode=0`.
+
+The H.264 SHA-256 is `c7137dfda42338959642784e04fdfc32cc96905cbe1e823813775f30206d5263`.
+The planar SHA-256 is `a00b6806e75b18d773dc8db477a929d4a11e09ebd2767fabed48cf7f15275bf1`.
+[JM reference software](https://iphome.hhi.de/suehring/tml/)
+
+## H.264 High monochrome
+
+`x264-high-gray-cabac` and `x264-high-gray-cavlc` use a procedural monochrome
+51×35 source of eight progressive 8-bit pictures at 25 frames per second. The
+CABAC stream has full-range luma, weighted P prediction and four B pictures.
+The CAVLC stream has studio-range luma. Both contain two IDR pictures and two
+slices per picture. MP4 and Annex B are remuxes of the same access units.
+
+For frame `f` and pixel `(x,y)`, let `m = x + 2*f`. In row order, write a byte
+`16 + texture + square + 9*f` where `texture = ((3*m XOR 5*y) + 31*((m//9) XOR (y//7))) % 75`.
+`square` is 64 when `7 <= m%35 < 21` and `7 <= y < 25`, and zero otherwise.
+FFmpeg 7.1.5 with libx264 consumes the bytes as `gray` at 51×35 and 25 fps.
+Encode as High at CRF 20, preset medium, `threads=1:slices=2:ref=2:keyint=4:min-keyint=4:scenecut=0:aud=1`.
+Append `cabac=1:bframes=2:b-adapt=0:weightp=2:weightb=1` for CABAC or
+`cabac=0:bframes=0:weightp=0` for CAVLC. Encode with `-color_range pc` in both
+cases. Change the CAVLC range flag to zero using
+`-c copy -bsf:v h264_metadata=video_full_range_flag=0`. Remux each MP4 using
+`-c copy -bsf:v h264_mp4toannexb -f h264` to produce the Annex B version.
+
+FFmpeg 9.1 decodes both containers into the same planar bytes. Each reference
+in `goldens/` stores 51×35 luma samples and two neutral 26×18 chroma planes
+per displayed picture. The fixtures and references use the same license as
+this repository.
+
+| Local file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `x264-high-gray-cabac.h264` | 2,863 | `5d3b4fd7375b3513934942e48faeef51b9147e182cb7b9b5e8d5c8e6afad2212` |
+| `x264-high-gray-cabac.mp4` | 3,744 | `7d359c0ad3a3602bbbc60f66ecc16a32e85fd4033a88413ed7a00a5f626df007` |
+| `x264-high-gray-cavlc.h264` | 3,294 | `e6eb644c531b42a71d89aab9a703da4e84e0231c0876a03a57102d5ee49fb63a` |
+| `x264-high-gray-cavlc.mp4` | 4,112 | `17dcc16b4870262e3ce8f895f8e1c949cff84c124c9a015e6260ca5279654a88` |
+| `goldens/x264-high-gray-cabac.yuv` | 21,768 | `fe21f39b91411ca49342f530f7f44f3c7419149ca16974aef71d1780b7461163` |
+| `goldens/x264-high-gray-cavlc.yuv` | 21,768 | `2f18ddec469b306f415e484845fb08ef8f7589626b3f3e71f1ef3b9f52b4f41a` |
+
+### AV1 monochrome still in AVIF
+
+`generated-avif-libaom-monochrome-palette.avif` is a synthetic 64x64 image.
+The source is generated by Python using `random.Random(420261202)` and
+one `randrange(colors)` per sample. For each of these `(width, height,
+colors)` cases, consume `width * height` values from the same generator:
+`(1,1,1), (1,17,2), (7,65,3), (8,8,2), (8,9,4), (9,8,5), (15,23,6),
+(17,15,7), (63,64,8), (64,63,3), (64,64,8)`. Save only the last case,
+mapping each value to `value * 255 // 7` and storing rows top-down.
+
+FFmpeg 7.1.5 with libaom 3.12.1 encoded the raw samples with:
+
+```sh
+ffmpeg -v error -threads 1 -f rawvideo -video_size 64x64 -pixel_format gray \
+    -i source.gray -frames:v 1 -threads 1 -c:v libaom-av1 -cpu-used 6 \
+    -still-picture 1 \
+    -aom-params 'lossless=1:tune-content=screen:min-partition-size=8:max-partition-size=8:enable-filter-intra=0:enable-intra-edge-filter=0:cdf-update-mode=0:enable-intrabc=0' \
+    -color_range pc -color_trc iec61966-2-1 -colorspace bt709 -color_primaries bt709 \
+    generated-avif-libaom-monochrome-palette.avif
+```
+
+The fixture is 2,231 bytes with SHA-256
+`29d3d7f148c236c4248a7c61dcf8051a925a449d40eaa9382f8cb382a2a19826`.
+The luma bytes decode exactly to the source with dav1d and libaom. Their
+CRC32 in Pixel's bottom-up storage order is `1c0bc27d`.
+The fixture uses the same license as this repository.
+
+### AV1 RGB still in AVIF
+
+`generated-avif-libaom-rgb-identity-palette.avif` is a synthetic 64×64 RGB
+image. For each pixel, consume `i = rng.randrange(8)` and `j = rng.randrange(8)`
+from Python `random.Random((64 << 24) + (64 << 8) + 8)`. Its red, green, and
+blue values are `43 + i * 165 // 7`, `13 + j * 218 // 7`, and
+`13 + i * 221 // 7`. Write the planes in G, B, R order with rows top-down.
+
+FFmpeg 7.1.5 with libaom 3.12.1 encoded the raw channels with:
+
+```sh
+ffmpeg -v error -threads 1 -f rawvideo -video_size 64x64 -pixel_format gbrp \
+    -i source.gbr -frames:v 1 -threads 1 -c:v libaom-av1 -profile:v high \
+    -cpu-used 6 -still-picture 1 \
+    -aom-params 'lossless=1:tune-content=screen:min-partition-size=8:max-partition-size=8:enable-filter-intra=0:enable-intra-edge-filter=0:cdf-update-mode=0:enable-intrabc=0:sb-size=64' \
+    -color_range pc -color_trc iec61966-2-1 -colorspace rgb -color_primaries bt709 \
+    generated-avif-libaom-rgb-identity-palette.avif
+```
+
+The fixture is 4,631 bytes with SHA-256
+`e3e317fcbb4095f87b3077c4563cf2ad10c5d12613e3d95c778559093d14d232`.
+The RGB bytes decode exactly to the source with dav1d and libaom. Their
+CRC32 in Pixel's packed bottom-up order is `167a8657`. The fixture uses
+this repository's license.
+
+`generated-avif-libaom-rgb-adaptive-palette.avif` uses the same source and
+command with `cdf-update-mode=1`. It has 4,043 bytes and SHA-256
+`cbf702dff8d447c31e16185f91187830a1b75f32d6490be1c7031df6711a6e50`.
+The decoded RGB pixels and the fixture license are the same.
+
+`generated-avif-libaom-gray10-adaptive.avif` is a synthetic 64×64
+monochrome image. Index the code values `[0, 5, 129, 251, 1023]` with
+`numpy.random.default_rng(42).integers(5, size=(64, 64))` and write the
+selected words in little-endian, top-down row order. FFmpeg 7.1.5 with
+libaom 3.12.1 encoded it with the lossless screen command above, using
+`-pixel_format gray10le -color_range pc` for the raw input,
+`-profile:v main`, `-colorspace bt709` and `cdf-update-mode=1`.
+
+The AVIF is 1,585 bytes with SHA-256
+`8255ff02c7703a31e5a797a6b601718dc37ff37e5567d893c30c70f72b76334b`.
+Its 10-bit luma is exact in dav1d and libaom. Its normalized 16-bit
+little-endian Pixel buffer has CRC32 `ef878343`. The fixture
+uses the same license as this repository.
+
+`generated-avif-libaom-gray12-adaptive.avif` uses the same dimensions, generator,
+and encoding settings as the 10-bit fixture. Its input code values are
+`[0, 13, 257, 1027, 4095]`, with `-pixel_format gray12le` and
+`-profile:v professional`. The AVIF contains 1,582 bytes and has SHA-256
+`c9606d56824b339a6351acdf544a47b58a071e347b0f14d65f4ced6ff7456018`. It decodes to the original 12-bit
+luma in dav1d and libaom. Its normalized 16-bit little-endian Pixel buffer
+has CRC32 `7a1706f1`. The fixture uses this repository's license.
 
 ## Written by ffmpeg, then edited
 
@@ -360,6 +531,63 @@ can hold:
 Their `.yuv` files are the same streams decoded by FFmpeg into `yuv444p`, one plane after another
 at the full picture size.
 
+`ffmpeg-h264-c422-cabac.mp4` and `ffmpeg-h264-c422-cavlc.mp4` are original synthetic,
+progressive 8-bit High 4:2:2 streams of eight 50x35 pictures at 25 fps. They carry independently
+varying chroma rows, motion in both axes with fractional positions, and two closed GOPs. The
+CABAC clip has two slices per picture and I, P, and B pictures. The CAVLC clip has one slice per
+picture and I and P pictures. On the first picture, deblocking changes 620 Y, 132 Cb, and 33 Cr
+samples in CABAC and 589 Y, 131 Cb, and 38 Cr samples in CAVLC.
+
+Generate the source using this Python 3 code. The planes are written top-down in Y, Cb, Cr order.
+
+```python
+width, height, frames = 50, 35, 8
+
+def level(x, y, channel):
+    base = x * (3 + channel) + y * (2 + channel) + ((x // 7 + y // 5) % 3) * 24
+    return 48 + (base + channel * 33) % 144
+
+with open("source.yuv", "wb") as raw:
+    for frame in range(frames):
+        for channel, columns in enumerate((width, width // 2, width // 2)):
+            for y in range(height):
+                for x in range(columns):
+                    sx, fx = divmod(x * 8 - frame * (13 if channel == 0 else 7), 8)
+                    sy, fy = divmod(y * 4 + frame * 5, 4)
+                    a, b = level(sx, sy, channel), level(sx + 1, sy, channel)
+                    c, d = level(sx, sy + 1, channel), level(sx + 1, sy + 1, channel)
+                    top, bottom = a * (8 - fx) + b * fx, c * (8 - fx) + d * fx
+                    sample = (top * (4 - fy) + bottom * fy + 16) // 32
+                    raw.write(bytes((sample + frame * (channel - 1),)))
+```
+
+Use FFmpeg 9.1 with libx264 core 164 for both encoding and reference decode.
+
+```sh
+for mode in cabac cavlc; do
+    if [ "$mode" = cabac ]; then
+        options='cabac=1:slices=2:bframes=2:8x8dct=1:ref=3'
+    else
+        options='cabac=0:slices=1:bframes=0:8x8dct=0:ref=2'
+    fi
+    name="ffmpeg-h264-c422-$mode"
+    ffmpeg -threads 1 -filter_threads 1 -f rawvideo -video_size 50x35 \
+        -pixel_format yuv422p -framerate 25 -i source.yuv -an -c:v libx264 \
+        -threads 1 -profile:v high422 -preset medium -qp 25 -pix_fmt yuv422p \
+        -x264-params "$options:keyint=4:min-keyint=4:scenecut=0:deblock=2,2" \
+        -fflags +bitexact "$name.mp4"
+    ffmpeg -threads 1 -filter_threads 1 -i "$name.mp4" -an -c:v rawvideo \
+        -threads 1 -pix_fmt yuv422p -f rawvideo "../goldens/$name.yuv"
+done
+```
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-c422-cabac.mp4` | 7371 | `c7078dd37c7c2a627ec5c8b38dcf94a24e257bb5fea47073441c49a909fba860` |
+| `ffmpeg-h264-c422-cavlc.mp4` | 7980 | `f5011295fd8116951d90ca5bba142bf0adf6a7268dac09a62a21e33c9d434022` |
+| `../goldens/ffmpeg-h264-c422-cabac.yuv` | 28000 | `5ba5279b406fdc8871e246d0e5db6fbc92c9429c14d33f0fb7a9824b8628a65b` |
+| `../goldens/ffmpeg-h264-c422-cavlc.yuv` | 28000 | `8ec0597136727fcb70bbad54625894ce559afa2948910d4836ae2790c7d71c21` |
+
 `ffmpeg-h264-c444-lowqp.mp4` is a 160x128, 12-frame clip generated for this repository and
 encoded with libx264 through PyAV 17.1 in the same profile, at a quality that keeps the
 quantizer low, with the largest chroma quantizer offset the syntax allows. That pair straddles
@@ -383,6 +611,114 @@ difference shows in the samples:
 - Its `.yuv` file is the same stream decoded by FFmpeg into `yuv444p`.
 
 - License: same as this repository, as for every generated file above.
+
+`vp8-keyframes.webm` is a synthetic WebM with eight 79×53 VP8 key pictures at 25 fps,
+multiple clusters and a 733 Hz mono Opus tone at 48 kHz. The odd picture size exercises
+partial macroblocks and the final chroma row and column. For each YUV420p plane `p`
+with rank `r` and coordinate `x,y`, its input sample is
+`16 + (x*(3+2*p) + y*(2+p) + (((x+2*r)//5) XOR (y//7))*31 + 7*r + 33*p) % 220`.
+The packaged FFmpeg 7.1.5 built it with libvpx (`-c:v libvpx -deadline good -cpu-used 0
+-threads:v 1 -g 1 -keyint_min 1 -b:v 180k -crf 25 -lag-in-frames 0 -auto-alt-ref 0`),
+libopus (`-c:a libopus -b:a 24k -threads:a 1`), and `-cluster_time_limit 80
+-write_crc32 0 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact`.
+The sample source and encoded file use the repository's licence. The file is 17,777
+bytes, SHA-256 `71c7118cc7bffc465360df4f7f4c5068bc723e623dcc868c4d596e6913266e0a`.
+Native FFmpeg 9.1 decodes 50,776 bytes of visible YUV420p planes with SHA-256
+`6092666cc704a943bb0bcc1990b4c98409da76c40a67009eef94b1d8880c475c`.
+
+`vp8-inter.webm` uses the same procedural source and encoder as `vp8-keyframes.webm`
+with `-g 4 -keyint_min 4`. Two GOPs each hold one key picture and three visible
+predicted pictures. The inter blocks select LAST and include fractional motion and
+three split geometries. Its 12,113 bytes have SHA-256
+`5cbefd964907560de8a80e45f8031d9aac0e32ed37e6f1f0367c12c04eac946e`.
+FFmpeg 9.1 decodes 50,776 visible YUV420p bytes with SHA-256
+`86e5fb5b53bc18b9cf4aca5b18bd1f033603774c0d377d436d9a21e0a77f46fb`.
+
+`vp8-references.webm` uses the same sample formula for two five-picture GOPs.
+The last picture of each GOP repeats the first two macroblocks of the previous
+picture and replaces the upper-right blocks with a constant. A libvpx 1.15.0
+encoder with one worker, no lookahead, and a 180 kbps target writes IVF, then
+FFmpeg 7.1.5 stream-copies it to WebM using `-fflags +bitexact
+-cluster_time_limit 80 -write_crc32 0`. The encoder assigns region
+`(x + 2*y) % 3` per macroblock, with quantizer deltas `[0,-3,4]` and
+loop filter deltas `[0,4,-2]`. Per GOP it forces a key, refreshes GOLDEN
+while holding LAST and ALT, predicts from GOLDEN while refreshing ALT and
+holding LAST, predicts from ALT with transient probabilities, and then
+uses the previous probability state. The stream covers all four motion
+split geometries, intra and zero-motion blocks inside P pictures, and all
+three reference slots. Its 11,787 bytes have SHA-256
+`b754aa2409e9cf87890c6c02d9a9bc3f9b315ab6e04b9275f06d5c2d0885f0ce`.
+FFmpeg 9.1 decodes 63,470 visible YUV420p bytes with SHA-256
+`ce971973c19c585f7ccd14e26eb8f4d16271cadbb06bbdfaa26b37f7236d069c`.
+
+`vp8-intra-neighbor.webm` holds the first three packets of a single-threaded
+libvpx 1.15.0 encode of FFmpeg 7.1.5 `testsrc2=size=1280x720:rate=30`.
+Encode 180 frames with `-c:v libvpx -threads 1 -deadline good -cpu-used 4
+-lag-in-frames 0 -auto-alt-ref 0 -g 16 -keyint_min 16 -crf 30 -b:v 800k`,
+then stream-copy the first three with `-map 0:v:0 -c copy -frames:v 3
+-fflags +bitexact -write_crc32 0`. The first P picture uses intra 4×4 after
+an inter block at column 50, row 1. The next picture uses chroma true motion
+after an inter block. Its 28,893 bytes have SHA-256
+`453f0b7991c5f7aed920e0b03d168089f794d1f668134d35d09c76f47481955f`.
+FFmpeg 9.1 decodes 4,147,200 visible YUV420p bytes with SHA-256
+`dc6369e5c9a4ac90f48bebb640ae10490623bb70ecd55a86836fed5694fc8d95`.
+
+`vp8-filter-deltas.webm` reuses the first keyframe of `vp8-inter.webm`.
+The two generated P pictures copy LAST with zero motion and skip all residuals.
+The first P picture uses loop-filter level 17, a LAST reference delta of +16,
+and a zero-motion mode delta of +14. The second uses level 1 and updates only
+the GOLDEN reference delta to +4. The previous LAST and zero-motion deltas
+remain active when filtering the second P picture. The three packets were
+written to IVF at 25 fps and stream-copied to WebM by FFmpeg 7.1.5 using
+`-fflags +bitexact -write_crc32 0`. Its 3,297 bytes have SHA-256
+`0f1f5fe53e6a3291bdb4abb8a0c4d1a983757f28ab759520e9b3afff46d54498`.
+FFmpeg 9.1 decodes 19,041 visible YUV420p bytes with SHA-256
+`0a736664980e931d096786a261bc3fb06060d635aa23dbf8a35049edd0ece14f`.
+
+`vp8-version-1.webm`, `vp8-version-2.webm`, and `vp8-version-3.webm` use
+`vp8-references.webm`'s sample formula, ROI map, and two-GOP reference
+schedule with libvpx 1.15.0's `g_profile` set to 1, 2, and 3. FFmpeg 7.1.5
+stream-copies the ten IVF packets per version to WebM using `-fflags
++bitexact -cluster_time_limit 80 -write_crc32 0`. Versions 1 and 2 have
+fractional luma and chroma motion. Version 1 exercises the simple loop
+filter. Versions 2 and 3 have a loop-filter level of zero, as emitted by
+libvpx. Version 3 has 61 inter macroblocks with a chroma phase that the
+decoder must discard before sampling.
+
+- Version 1, 11,700 WebM bytes with SHA-256
+  `26ce94f5aad0d40b6472ad533d55168ff0c84ddd818289f9bca8573d1cf0be53`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `62333aca42ac312efe7434d39bfc6f461eeb5032c9ac5323a8f0988d9309e69c`.
+- Version 2, 11,783 WebM bytes with SHA-256
+  `505de740f05a20754363d26b37f941ad363dd7fcfae32344321352fc2f27a1a3`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `cb9b424205bd5c6f0227a3f80f6890856a1050a54063b09e0904f6827472c708`.
+- Version 3, 11,765 WebM bytes with SHA-256
+  `8ccc2ccdde75e0b41859920eacfbc9f96b29092f12e1508533691b1636c7eb53`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `265da2223913b6e203d2cf3353b6728e78585ff4ebea0194ac4560f48820d563`.
+
+`vp8-hidden.webm` uses the ten VP8 packets from `vp8-references.webm` with the
+show bit cleared in coded packets 2 and 7, counted from zero. Both packets refresh
+ALTREF, and later displayed pictures depend on those references. FFmpeg 7.1.5
+stream-copies the packets from IVF and encodes a 0.4-second 733 Hz mono tone at
+48 kHz using `-c:a libopus -b:a 24k -threads:a 1 -fflags +bitexact -flags:a
++bitexact -cluster_time_limit 80 -write_crc32 0`. Its 13,218 bytes have SHA-256
+`2fbc4cc92766d2a6bcae68db7295e93b6b84afe2764dfdcd17b108a150e5c31b`.
+FFmpeg 9.1 decodes eight visible pictures at 0, 40, 120, 160, 200, 240, 320,
+and 360 milliseconds. The 50,776 packed YUV420p bytes have SHA-256
+`365e9c51348d4cbca9d24f393e15cdde3842da778eaf23c5086e04743c66777f`.
+
+`vp8-hidden-keys.webm` uses the same VP8 and Opus source and muxing settings as
+`vp8-hidden.webm`. The display bit is also cleared on the two key pictures in
+coded packets 0 and 5, counted from zero. The first displayed picture of each
+group requires that undisplayed key. The 13,218-byte fixture has SHA-256
+`a8a321434ef5db938b44e1db341adf7cfeb6713e47e7e473ca46c5840d277e22`.
+FFmpeg 9.1 decodes six visible pictures at 40, 120, 160, 240, 320, and 360
+milliseconds. The 38,082 packed YUV420p bytes have SHA-256
+`c99701e66b2608413b15e016fa64a48e5ab8d9dacfa22e74a0ee52a92face035`.
+
+These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
 `ffmpeg-h264-eac3-5.1.mkv` combine the repository's synthetic H.264 fixture with the corresponding
@@ -410,14 +746,22 @@ in `-x265-params`. For each stream, use `-an -f hevc` and the following settings
 | --- | --- | --- |
 | `main10` | `testsrc2=size=96x64:rate=30000/1001,format=yuv420p10le`, Main 10, 12 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0` |
 | `main` | `testsrc2=size=96x64:rate=24`, Main, 5 pictures | `pools=1:ctu=32:wpp=1:slices=2:open-gop=0:bframes=0:aud=1:vui-timing-info=0:sao=0` |
-| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 9 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0` |
+| `open-gop` | `testsrc2=size=96x64:rate=24`, Main, 72 pictures | `pools=none:open-gop=1:bframes=2:b-adapt=0:aud=0:log2-max-poc-lsb=4` |
+| `radl` | `testsrc2=size=96x64:rate=24`, Main, 14 pictures | `pools=none:open-gop=0:bframes=2:b-adapt=0:aud=0:radl=2` |
 
 The Main 10 stream contains two IDR groups and reordered B pictures. The Main stream uses
-two slices per picture, disables SAO, and carries no VUI timing. The open-GOP stream contains a CRA and
-leading RASL pictures. FFmpeg 9.1's HEVC parser and decoder read the closed streams to the
-reference 4:2:0 YUV planes in display order. The Main 10 reference keeps the original
-ten-bit samples in little-endian words. Reader tests compare after rounding those samples
-to the eight bits the planar API returns.
+two slices per picture, disables SAO, and carries no VUI timing. FFmpeg 9.1's HEVC parser
+and decoder read each stream to the reference 4:2:0 YUV planes in display order. The Main 10
+reference keeps the original ten-bit samples in little-endian words. Reader tests compare
+after rounding those samples to the eight bits the planar API returns.
+
+The open-GOP stream has internal CRAs and leading RASL pictures and wraps the POC at 64.
+The RADL stream has two IDR_W_RADL pictures. The `.sha256` references contain one 32-byte
+SHA-256 per displayed picture, hashing Y, Cb and Cr in that order. FFmpeg's standalone
+decodes starting at byte 1,636, 15,894, and 25,311 of `open-gop` match the full
+stream's output from display ranks 6, 42, and 66. Starting at byte 1,633 of `radl`
+matches its full
+output from rank 4, including the two RADL pictures displayed before the IDR.
 
 | Local file | Size in bytes | SHA-256 |
 | --- | ---: | --- |
@@ -425,7 +769,169 @@ to the eight bits the planar API returns.
 | `ffmpeg-hevc-annexb-main10.yuv` | 221,184 | `9b2fd1324b1a59aa2c2e3bd7529e5fbf2b7ed7763a29e7b59599f351a1b578ce` |
 | `ffmpeg-hevc-annexb-main.hevc` | 1,993 | `e949cc955e856578df36bf3d46b9cd27d36362189499a1dc128c8e7ae9455e81` |
 | `ffmpeg-hevc-annexb-main.yuv` | 46,080 | `f65b6b8692e2f82b2d58def341d582674d7609fb7256beb1c8238a18ca8aa749` |
-| `ffmpeg-hevc-annexb-open-gop.hevc` | 3,363 | `4aefd375be1f1431059fa4eae632fcc3e344aa22f24ad092ce1568aea3061e79` |
+| `ffmpeg-hevc-annexb-open-gop.hevc` | 27,828 | `febc22cdfc36aa4a9e91514eb6d50e36893326fa8b92870877834c724fa4a759` |
+| `ffmpeg-hevc-annexb-open-gop.sha256` | 2,304 | `e3419031c82036d018102bf76c4b6c6674f94dacfc22c4d8d7e8039626abf16c` |
+| `ffmpeg-hevc-annexb-radl.hevc` | 5,409 | `9f143d69426c538d2e5beeadb7fc1005d20e13e0e412356a3de416c7e9eb73fe` |
+| `ffmpeg-hevc-annexb-radl.sha256` | 448 | `d6437763c131c2a999be22b84159191e573b3b7b5fb105105db542611cda43bb` |
+
+
+`ffmpeg-hevc-annexb-renewed-pps.hevc` combines three closed GOPs of six I/P/B pictures
+with byte-identical VPS and SPS. Use `nullsrc=size=96x64:rate=24,format=yuv420p` and apply
+`geq` with `lum=16+mod(5*X+7*Y+11*N+phase,220)`,
+`cb=16+mod(3*X+9*Y+19*N+phase,224)` and `cr=16+mod(11*X+5*Y+17*N+phase,224)`.
+Use phase 0 for six pictures and phase 66 for twelve pictures. Encode with the common
+Main options above and `pools=none:wpp=0:open-gop=0:bframes=2:b-adapt=0:aud=1:qp=23`.
+Set `weightp=0` for the first six pictures and `weightp=1` for the following twelve.
+Concatenate the streams, normalizing each start code to four bytes. Remove the PPS before
+the third IDR so it inherits the second GOP's PPS. Only `weighted_pred_flag` changes in PPS
+ID zero. The first GOP ends at byte 7,089. FFmpeg 9.1's standalone start at the third IDR
+with the active PPS gives the same six pictures as in the full stream. It also reproduces
+the original hashes for a fourth GOP that restores the first PPS and for the first GOP
+with the second PPS directly before its last B slice.
+These fixtures use the same license as this repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-renewed-pps.hevc` | 20,787 | `873049b580c53c68b9675ab920daddd2526fbc7ab3e00069d90bf4ab7c845116` |
+| `ffmpeg-hevc-annexb-renewed-pps.sha256` | 576 | `b93fb7434c620dcedc8cb0c09f450839f50672b206154c1b257917977c6b2a6d` |
+
+`ffmpeg-hevc-annexb-cra-pps-tail.hevc` starts at byte 15,894 of the synthetic open-GOP
+stream above. In each following PPS, the output-flag presence bit changes to one.
+FFmpeg's `trace_headers` identifies the end of `slice_type` and the byte-alignment
+marker in each slice. The new `pic_output_flag` equals one. Slice data stays intact
+and the new headers are byte-aligned before applying emulation prevention. The PPS
+before the last CRA (original byte 25,311) is omitted so that CRA inherits the new PPS.
+The VPS and SPS are unchanged. The tail alone decodes to the original ranks 42–71.
+Preceding the tail by the original bytes 0–15,893 and an EOS gives the same 68 FFmpeg
+9.1 picture hashes as the unchanged PPS with EOS. The retained ranks are 0–37 and
+42–71. Opening at the last CRA with the effective PPS gives the same final six hashes.
+The tail uses the same license as the source fixture and reuses its SHA-256 reference.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-cra-pps-tail.hevc` | 11,934 | `f25c9eb43ef2ba879e5b2456ecbdc9d7393e73feb18ee645d7303dff87ea465d` |
+
+A BLA with PPS renewal is derived from the same tail by changing the first CRA NAL
+header byte (offset 88) from `0x2a` to `0x20`, giving BLA_W_LP. With the original prefix
+and EOS, FFmpeg 9.1 preserves ranks 0–39 when `no_output_of_prior_pics_flag` is clear and
+ranks 0–37 when it is set. Both cases retain ranks 42–71 and match a cut at the BLA.
+
+The BLA tests reuse the FFmpeg 9.1 reference hashes above. Changing byte 25,398 of
+`ffmpeg-hevc-annexb-open-gop.hevc` from `0x2a` to `0x20` makes the CRA at displayed
+rank 66 a BLA_W_LP. The reference keeps control ranks 0–63 and 66–71. Opening
+from byte 25,311 yields the same final six pictures. The original slice's
+`no_output_of_prior_pics_flag` is zero.
+
+The `bla-w-radl` and `bla-n-lp` streams derive from `ffmpeg-hevc-annexb-radl.hevc`.
+The IDR_W_RADL header at byte 1,719 is changed to BLA. It adds POC LSB 16, an
+explicit short-term set with one unused delta −4, and disabled temporal MVP.
+The following five slices up to the next IDR shift their POC LSB by 16, respecting
+byte alignment and emulation prevention. Their CABAC data stays the same.
+`bla-n-lp` also removes the two RADL units of that group. FFmpeg 9.1 decodes the
+14 original planes for `bla-w-radl`, and skips the original ranks 4 and 5 for
+`bla-n-lp`. Seeking to byte 1,633 yields respectively 10 and eight exact pictures.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-bla-w-radl.hevc` | 5,411 | `2b52b1b4dd02e59c172bb5f13d2657ed9250d8f1aa64eaeae29eb5ddb1adf32d` |
+| `ffmpeg-hevc-annexb-bla-n-lp.hevc` | 5,178 | `7a8b588e57ca5bdd4f1c704865ad21c3abe1d6719c0e79730d38c86955fea880` |
+
+These fixtures use the same license as this repository.
+
+The `ffmpeg-hevc-main444-*` fixtures contain nine synthetic Main 4:4:4 or Main 4:4:4 10
+pictures with two closed IDR groups and interleaved I, P, and B pictures. The 8-bit
+stream crops to 107x73 and independently varies Y, Cb, and Cr over space and time.
+The 10-bit stream uses the default quantization matrices. FFmpeg 7.1.5 encoded both
+clips with libx265 and remuxed each from MP4 to Annex B without re-encoding. It also
+remuxed the 10-bit stream to Matroska, which FFmpeg 9.1 decodes to the same planes.
+
+```sh
+params='pools=none:frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1:tu-intra-depth=3:tu-inter-depth=3:rect=1'
+source8="nullsrc=size=107x73:rate=24,format=yuv444p,geq=lum='16+mod(5*X+7*Y+11*N,220)':cb='16+mod(3*X+9*Y+19*N,224)':cr='16+mod(11*X+5*Y+17*N,224)'"
+source10='testsrc2=size=96x64:rate=30000/1001,format=yuv444p10le'
+for depth in 8 10; do
+  if [ "$depth" = 8 ]; then
+    source="$source8"
+    format=yuv444p
+    options="$params"
+  else
+    source="$source10"
+    format=yuv444p10le
+    options="$params:scaling-list=default"
+  fi
+  name="ffmpeg-hevc-main444-$depth"
+  ffmpeg -filter_threads 1 -f lavfi -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v "main444-$depth" \
+    -pix_fmt "$format" -x265-params "$options" -tag:v hvc1 "$name.mp4"
+  ffmpeg -i "$name.mp4" -map 0:v:0 -c copy \
+    -bsf:v hevc_mp4toannexb -f hevc "$name.hevc"
+  ffmpeg-9.1 -threads 1 -i "$name.mp4" -map 0:v:0 \
+    -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$name.yuv"
+done
+ffmpeg -i ffmpeg-hevc-main444-10.mp4 -map 0:v:0 -c copy ffmpeg-hevc-main444-10.mkv
+```
+
+The reference files store full-size Y, Cb, and Cr planes in display order. Samples
+use one byte at 8 bits and little-endian words at 10 bits. FFmpeg 7.1.5 gives identical
+planes when decoding each raw stream directly.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main444-10.hevc` | 3,202 | `90c316b1f9f5dd0bce1825fcae21831b40868a01a57190345d8192290cb036e8` |
+| `ffmpeg-hevc-main444-10.mkv` | 3,952 | `13f282d08ad0ca2ee526c3afb2205b069a34da39401516c96c832ae908318e59` |
+| `ffmpeg-hevc-main444-10.mp4` | 4,112 | `0fd5992d286faf5510005881b3eeda37f984eb3eed9c162bac51f3d4cc1b8012` |
+| `ffmpeg-hevc-main444-10.yuv` | 331,776 | `a29d020d126c8f9cd43309f253921491e25d9d5c3968f1f1d4657d58e9d0ba98` |
+| `ffmpeg-hevc-main444-8.hevc` | 10,227 | `d0c23e6655de1426587129531becb83e24780de8f3d715eb9a283e0690b2ad18` |
+| `ffmpeg-hevc-main444-8.mp4` | 11,134 | `aff5773367cdecfa74b0366f4534e4ad9e9f3348e957402835ac43c5e201b4ae` |
+| `ffmpeg-hevc-main444-8.yuv` | 210,897 | `aeb7f24a9bff12f8f3a187422e8b82f546b372a4609a75e6f0623580b5ac59ed` |
+
+These fixtures use the same license as this repository.
+
+The `ffmpeg-hevc-main422-*` fixtures contain nine synthetic Main 4:2:2 10 pictures each.
+They use two closed IDR groups and interleaved I, P, and B pictures, with weighted
+prediction enabled. The 10-bit fixture uses independent chroma values on every row and
+the conformance window crops its decoded height to 71. FFmpeg 7.1.5 encoded both clips
+with libx265 and remuxed each from MP4 to Annex B without re-encoding. It also
+remuxed the 10-bit stream to Matroska, which FFmpeg 9.1 decodes to the same planes.
+
+```sh
+params='pools=none:frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1'
+source8='testsrc2=size=96x64:rate=24,format=yuv422p'
+source10="nullsrc=size=110x71:rate=30000/1001,format=yuv422p10le,geq=lum='64+mod(7*X+11*Y+19*N,832)':cb='64+mod(21*X+13*Y+17*N,896)':cr='64+mod(5*X+27*Y+31*N,896)'"
+for depth in 8 10; do
+  if [ "$depth" = 8 ]; then
+    source="$source8"
+    format=yuv422p
+  else
+    source="$source10"
+    format=yuv422p10le
+  fi
+  name="ffmpeg-hevc-main422-$depth"
+  ffmpeg -filter_threads 1 -f lavfi -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v main422-10 \
+    -pix_fmt "$format" -x265-params "$params" -tag:v hvc1 "$name.mp4"
+  ffmpeg -i "$name.mp4" -map 0:v:0 -c copy \
+    -bsf:v hevc_mp4toannexb -f hevc "$name.hevc"
+  ffmpeg-9.1 -threads 1 -i "$name.mp4" -map 0:v:0 \
+    -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$name.yuv"
+done
+ffmpeg -i ffmpeg-hevc-main422-10.mp4 -map 0:v:0 -c copy ffmpeg-hevc-main422-10.mkv
+```
+
+The reference files store Y, Cb and Cr in display order, using one byte per sample for
+the 8-bit clip and a little-endian word for the 10-bit clip. FFmpeg 7.1.5 gives identical
+planes when decoding each raw stream directly.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main422-10.hevc` | 6,022 | `da2277c82eae17b2318d8665b77c048b4c2a56f707b5430a22469c0f676cd17f` |
+| `ffmpeg-hevc-main422-10.mkv` | 6,778 | `43c78dca9749bf504810750e6f7d53426c9110e96e4af3c18f8d9c97ff0b1bc9` |
+| `ffmpeg-hevc-main422-10.mp4` | 6,933 | `e0e5f501e1caa64bd6a4748a12cf3d82bdc206461eb311c6ae06d0ba3d5eff96` |
+| `ffmpeg-hevc-main422-10.yuv` | 281,160 | `37dc08bfa4d3ca587f1ec9b80b69565cc7764ec13634aacba8173a8f96dac6fe` |
+| `ffmpeg-hevc-main422-8.hevc` | 4,280 | `e127f17b714de1afe8d1ccdc34ae624ffe60d02f8d5128167d82661dc901d4c4` |
+| `ffmpeg-hevc-main422-8.mp4` | 5,192 | `a26ee41c829206f234ea4510aea69dbd1c8084ea259a69347b8ce9289dc28764` |
+| `ffmpeg-hevc-main422-8.yuv` | 110,592 | `0f4e5661698e40d32989f57eaffb1ee275baf3349c3b54421e0e969d47cd3bfc` |
+| `ffmpeg-hevc-main422-intra.hevc` | 2,298 | `802fb7ef43c92a50442d4f6dc99ea5e8a2ace6c8a773f54a8a7fa5417ad60f17` |
 
 These fixtures use the same license as this repository.
 
@@ -743,3 +1249,626 @@ data extent to its identity items.
 - `edited-hevc-identity.heic`: 3,560 bytes, SHA-256 `ef0e2ff2a605f7898253b05d3918e65b430fe5c0d21ccea4b838f5bebafbf65d`.
 - `edited-hevc-identity-grid.heic`: 4,954 bytes, SHA-256 `9e143f7dfe24321dd46e5227bfd3e2ac872c0ccbd6b6c65ab07eef38d188bb43`.
 - License: same as this repository.
+
+## HEIF stills with auxiliary alpha
+
+The color item is a synthetic 40x32 `testsrc2` picture. Its auxiliary image holds
+the opacity ramp `3*X+4*Y` in the reconstructed luma plane. The fixtures cover legacy
+HEVC and MIAF alpha type URNs, eight- and ten-bit monochrome HEVC, a YCbCr 4:2:0
+auxiliary item, and alpha inherited through a rotated identity. The premultiplied
+example contains a `prem` reference and applies the same rotation to both items.
+The ten-bit source ramp `12*X+16*Y+2` has the same eight-bit result after removing
+its two low bits.
+
+The source clips were generated with FFmpeg 7.1.5 and libx265 from one frame of
+`testsrc2=s=40x32:r=1` or `nullsrc=s=40x32:r=1` with FFmpeg's `format` and `geq`
+filters. The ramp uses neutral chroma for the 4:2:0 variant. All clips use
+`-frames:v 1 -filter_threads 1 -tag:v hvc1 -c:v libx265` with
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The pixel formats and profile options are `yuv420p` / `main`, `gray` / `main444-8`,
+and `gray10le` / `main444-10`. The HEIF files store the first MP4 sample and its
+`hvcC` parameters.
+
+- `edited-hevc-alpha-monochrome.heic`: 2,593 bytes, SHA-256 `b5872621e9babf4fcc631ae728df6ae3e7e84830b123055f0346d2fa10aef589`.
+- `edited-hevc-alpha-premultiplied.heic`: 3,030 bytes, SHA-256 `c980c1720bbccc614537e510015bc130e3b9569f0e580be2534f6fdf785ca124`.
+- `edited-hevc-alpha-identity.heic`: 2,693 bytes, SHA-256 `b0092a55820ef195c037a385b40b9dea383346221b57f92c21a1a0a6728cb83c`.
+- `edited-hevc-alpha-grid.heic`: 5,187 bytes, SHA-256 `799d37a479871ef7918b631902a859025f687d66ae501e1374715dfbf5a484f3`. Two grids of 40x32 tiles produce a 77x29 raster. The second alpha tile uses the inverted ramp `255-3*X-4*Y`.
+- License: same as this repository.
+
+## HEIF 4:4:4 stills and grids
+
+These files remux the first 4:4:4 frames of the synthetic 8- and 10-bit HEVC videos documented above.
+The still stores the 107x73 eight-bit frame as its primary picture and the 96x64 ten-bit frame as a thumbnail.
+The grid stores two copies of the eight-bit frame with centered, 105x71 clean apertures.
+The odd crop offset and tile width exercise full-resolution chroma. The grid cuts the second tile
+and both bottom edges to give a 207x69 picture.
+
+- `edited-hevc-444-still.heic`: 3,883 bytes, SHA-256 `88701b479fc41aff27a891361d0df3cfc157a6595a344ac6610cce7071d7da34`.
+- `edited-hevc-444-grid.heic`: 5,213 bytes, SHA-256 `380bd6bcb40c9b7cd254bd4002917d549f26013cd1ca740dc77d61f75368de49`.
+- License: same as this repository.
+
+## Monochrome HEIF stills and grids
+
+These files remux the same synthetic monochrome HEVC sources as the alpha fixtures above.
+The still stores the full-range eight-bit ramp as its primary picture and the studio-range
+ten-bit ramp as its thumbnail. The grid stores the ramp and its inverse in two full-range
+tiles. Each tile has a clean aperture at (1,1) with an odd width of 37 samples. The right
+and bottom grid edges clip the output to 73x29.
+
+- `edited-hevc-monochrome-still.heic`: 2,215 bytes, SHA-256 `931c3d16f25e7a6d273eefda7d5cf780656c14d1bcf0283b3a7d003be36415ba`.
+- `edited-hevc-monochrome-grid.heic`: 1,978 bytes, SHA-256 `ae029e42a912ea6ba153e09a1b15b7e8f8438c80ceffbec5ed5951ce85e28788`.
+- License: same as this repository.
+
+## JPEG items in HEIF
+
+Both HEIF containers store the same JPEG frame generated by FFmpeg 7.1.5 from
+`testsrc2=s=40x32:r=1` with `-frames:v 1 -filter_threads 1 -c:v mjpeg -threads 1 -pix_fmt yuvj420p`.
+The first stores the complete JPEG as its primary item. The second keeps the first 272 bytes,
+up to the start-of-scan marker, in a `jpgC` property. It stores the remainder in the item and
+rotates the output a quarter-turn counterclockwise.
+
+- `edited-heif-jpeg-still.heif`: 1,305 bytes, SHA-256 `3bb05c634927c40873b382014c6d495322403ed8416a44a2ce57ac3018a40e3d`.
+- `edited-heif-jpeg-split.heif`: 1,324 bytes, SHA-256 `6db72219575b0b99ef96afec43c525918a82e35a58e05db4a193da5461168585`.
+- License: same as this repository.
+
+
+### HEVC Main12 4:2:0 inter video
+
+`ffmpeg-hevc-main12.hevc` and `ffmpeg-hevc-main12.mp4` share one twelve-picture
+96×64 I/P/B sequence generated from synthetic 12-bit YCbCr. The `.yuv` file
+contains the native little-endian 12-bit planes decoded by FFmpeg 9.1, in
+presentation order. The source generator uses integer arithmetic.
+
+```python
+import struct
+
+with open("main12-source.yuv", "wb") as output:
+    for frame in range(12):
+        for component in range(3):
+            width, height = (96, 64) if component == 0 else (48, 32)
+            for y in range(height):
+                for x in range(width):
+                    shift = 3 * frame // (1 if component == 0 else 2)
+                    moving = (x + shift) % width
+                    fine = (x * 13 + y * 7 + frame * 11 + component * 17) % 47
+                    if component == 0:
+                        inside = 14 <= moving < 54 and 13 <= y < 43
+                        shade = (41 * moving + 73 * y if inside else 11 * moving + 17 * y) + fine
+                        sample = 1810 + shade % 2100 if inside else 384 + shade % 1000
+                    else:
+                        phase = ((moving // 7 + y // 5 + component) & 1) * 490
+                        sample = 1200 + (51 * moving + 31 * y + component * 321 + phase + fine) % 1800
+                    output.write(struct.pack("<H", sample))
+```
+
+The encoder was libx265 from FFmpeg 7.1.5. `ffmpeg9` denotes the FFmpeg 9.1
+reference executable.
+
+```sh
+ffmpeg -f rawvideo -pix_fmt yuv420p12le -video_size 96x64 -framerate 24 \
+  -i main12-source.yuv -map 0:v:0 -frames:v 12 -an -c:v libx265 \
+  -profile:v main12 -pix_fmt yuv420p12le -color_range pc -colorspace bt709 \
+  -color_primaries bt709 -color_trc bt709 -tag:v hvc1 -preset medium \
+  -x265-params 'pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=12:min-keyint=12:bframes=2:b-adapt=0:qp=23:aud=1:log-level=error' \
+  ffmpeg-hevc-main12.mp4
+ffmpeg -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -c copy \
+  -bsf:v hevc_mp4toannexb -f hevc ffmpeg-hevc-main12.hevc
+ffmpeg9 -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -fps_mode passthrough \
+  -c:v rawvideo -threads 1 -pix_fmt yuv420p12le -f rawvideo ffmpeg-hevc-main12.yuv
+```
+
+| Fixture | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main12.hevc` | 11,371 | `ca56bc7ba69f4e395efdd7eedb2c13da763976ac1f3e11e3e89a3c70dbcaaedc` |
+| `ffmpeg-hevc-main12.mp4` | 12,384 | `6cff4644ec42b7a5ff3d6aa74c54b6f7b3d2bd91fe6f33a355f89d602e838bd2` |
+| `ffmpeg-hevc-main12.yuv` | 221,184 | `430763964b9c2febe61f0e2a91623711363c01a4e1aa8911bfc4a53cc00262cc` |
+
+## Identity-matrix HEIF color planes
+
+The source clips have one 40x32 frame. FFmpeg 7.1.5 and libx265 encoded
+`testsrc=s=40x32:r=1` with `-frames:v 1 -filter_threads 1 -colorspace rgb -color_range pc -tag:v hvc1`
+and `-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`. The two
+pixel formats and profiles are `gbrp` / `main444-8` and `gbrp10le` / `main444-10`.
+The still's eight-bit primary carries an NCLX identity matrix. Its ten-bit thumbnail
+signals the matrix in the HEVC SPS. Both tests compare to the RGB samples of the FFmpeg
+decoded planes, with the ten-bit samples rounded to eight bits. The bottom-up RGB8 MD5
+is `600595e651a5c538b967caf23fe5b154`.
+
+The grid uses two 37x30 clean apertures from the eight-bit frame. It declares its identity
+matrix on the grid item and clips the right and bottom edges to give a 73x29 raster.
+
+- `edited-hevc-gbr-still.heic`: 3,877 bytes, SHA-256 `44969dfcabad57b3d862297176e9ac67f9e90a08c6695621832ec57c4dcd94e7`.
+- `edited-hevc-gbr-grid.heic`: 4,183 bytes, SHA-256 `3eb0e054bcd8b4c33d786ffb83e2c25e618c4fc3ed681fb94989333695bba24b`.
+- License: same as this repository.
+
+### HEVC 12-bit 4:2:2 and 4:4:4 inter video
+
+The `ffmpeg-hevc-main422-12` and `ffmpeg-hevc-main444-12` fixtures
+exercise progressive YCbCr video at a shared 12-bit depth with base
+transform precision and unscaled SAO. The flats, gradients, and wrap
+points in Y, Cb, and Cr vary independently. Each clip has nine displayed
+pictures (IBBPBPIBP) in two closed IDR groups. The conformance windows
+crop to 110×71 in 4:2:2 and 107×73 in 4:4:4.
+
+FFmpeg 7.1.5 encoded the clips with libx265 and remuxed each from MP4 to
+Matroska and Annex B. FFmpeg 9.1 decodes the MP4 and Matroska files into
+the same planes. FFmpeg 7.1.5 also gives identical planes when decoding
+each Annex B stream directly. The oracle files store Y, Cb, and Cr in
+display order with little-endian 16-bit words.
+
+```sh
+params='pools=none:frame-threads=1:wpp=0:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1:tu-intra-depth=3:tu-inter-depth=3:rect=1'
+for sampling in 422 444; do
+    if [ "$sampling" = 422 ]; then
+        size=110x71
+    else
+        size=107x73
+    fi
+    format="yuv${sampling}p12le"
+    stem="ffmpeg-hevc-main${sampling}-12"
+    source="nullsrc=size=$size:rate=24,format=$format,geq=lum='mod(109*X+233*Y+119*N,4096)':cb='mod(357*X+61*Y+211*N,4096)':cr='mod(57*X+325*Y+137*N,4096)'"
+    ffmpeg -f lavfi -filter_threads 1 -i "$source" -frames:v 9 -map 0:v:0 -an \
+        -c:v libx265 -threads 1 -preset fast -qp 25 -profile:v "main${sampling}-12" \
+        -pix_fmt "$format" -color_range pc -colorspace bt470bg -x265-params "$params" -tag:v hvc1 "$stem.mp4"
+    ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc "$stem.hevc"
+    ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy "$stem.mkv"
+    ffmpeg-9.1 -threads 1 -i "$stem.mp4" -map 0:v:0 -fps_mode passthrough \
+        -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$stem.yuv"
+done
+```
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main422-12.hevc` | 23966 | `56c052c220bb4b66dc4d1451665ba9d1b4570e6c03646cc03a761085e9e05d96` |
+| `ffmpeg-hevc-main444-12.hevc` | 33575 | `6be25f1fe92cb268d9208fb4283a7ae5d19888d093a73135094184534aeb7790` |
+| `ffmpeg-hevc-main422-12.mkv` | 24735 | `9b6ea9e42ac8aa255d6e6180e08d1514ab2b9cec637cb1899358f4a1ae8ffa30` |
+| `ffmpeg-hevc-main444-12.mkv` | 34342 | `8d3b0558ff4e89aa28139576025f233180f728f1bae198095d44511f9821408f` |
+| `ffmpeg-hevc-main422-12.mp4` | 24872 | `3ec28aa0bb4b70894bb71cf8ccfbecb39ac495b5034cbabcbf26eaf1e58a65f3` |
+| `ffmpeg-hevc-main444-12.mp4` | 34478 | `adebfa022edb4da60a97d2a46846e3d4eb0318d1e788db4a2a22ab0be667fadd` |
+| `ffmpeg-hevc-main422-12.yuv` | 281160 | `e2f80740f235b2e692d562b42280b12d2ff02f623aa953a111fb27f9006f88bc` |
+| `ffmpeg-hevc-main444-12.yuv` | 421794 | `e10343fae6e77e0ace6e7cbf42d53c18970676e28ffe60f6276e96e094e783f1` |
+
+These fixtures use the same license as this repository.
+
+## HEVC Main12 stills in HEIF
+
+The primary, thumbnail and grid use the first access unit of the
+`ffmpeg-hevc-main12.mp4` fixture above, with full-range BT.709 color. The thumbnail
+crops it to 48x32. The grid assembles four copies with separate item identifiers and
+clips the outer edges to 190x126. The RGB tests use the independently reconstructed
+12-bit samples in `ffmpeg-hevc-main12.yuv`, with rounding and 4:2:0 chroma interpolation.
+
+The alpha fixture attaches a 96x64 full-range opacity ramp encoded by FFmpeg 7.1.5
+and libx265 from `nullsrc=s=96x64:r=1,format=yuv420p12le`. The `geq` expression
+`min(4095,32*X+19*Y+7)` supplies luma. The two chroma planes vary as
+`mod(73*X+297*Y+101,4096)` and `mod(321*X+59*Y+2301,4096)`, respectively,
+so an opacity-only decoder must traverse their coded residuals.
+The encoder uses `-profile:v main12 -pix_fmt yuv420p12le -tag:v hvc1` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+
+The HLG fixture encodes one frame of `testsrc2=s=32x32:r=1,format=yuv420p12le`
+with the same Main12 format and lossy defaults. FFmpeg's `hevc_metadata` filter
+sets SPS color primaries and matrix coefficients to BT.2020 and the transfer
+characteristics to 18. The container leaves the transfer signal in the SPS.
+
+- `edited-hevc-main12-still.heic`: 9,456 bytes, SHA-256 `62eacafb9bcf9ca77f48a5be7c48a6f86b905cda24648671f64777f59194303a`.
+- `edited-hevc-main12-grid.heic`: 18,767 bytes, SHA-256 `8d1b19876d1490571a27e0a614b26fc1e57ef21b1f88ef3834949b7772d4a488`.
+- `edited-hevc-main12-alpha.heic`: 16,181 bytes, SHA-256 `30d70eba8a7778451f77ea1f17363d3b6ad98755bac5f3c61e3347a4b23d808b`.
+- `edited-hevc-main12-hlg.heic`: 797 bytes, SHA-256 `a7a878afd81b53c84c353c56fb83d96ae3e5ae1ce40715a64e896231c7ef0364`.
+- License: same as this repository.
+
+### HEVC 12-bit 4:2:2 and 4:4:4 stills in HEIF
+
+The 4:2:2 still and its thumbnail use the first access unit of
+`ffmpeg-hevc-main422-12.mp4` above. The thumbnail has a 56×35 centered
+clean aperture. The 4:4:4 grid uses the first access unit of
+`ffmpeg-hevc-main444-12.mp4` four times with distinct item identifiers,
+cropping the last row and column of tiles from 214×146 to 213×145.
+Both containers signal full-range BT.601. The expected pixels come from
+the corresponding FFmpeg raw video fixtures.
+
+The 4:4:4 identity-matrix still uses FFmpeg 7.1.5 and libx265 with a
+40×32 `nullsrc` at 1 frame per second, formatted as `gbrp12le`. The
+`geq` filter sets R to `mod(67*X+293*Y+1020,4096)`, G to
+`mod(173*X+19*Y+12,4096)`, and B to `mod(219*X+53*Y+105,4096)`.
+The encoder uses `-profile:v main444-12 -pix_fmt gbrp12le -tag:v hvc1
+-color_range pc -colorspace rgb` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The range and matrix come from the SPS. FFmpeg decoded the reference,
+which was rounded to 8 bits and packed in bottom-up RGB order.
+
+- `edited-hevc-main422-12-still.heic`: 10,256 bytes, SHA-256 `6229ad30a9088dc5510be24a7bd2564f2272acd4156f4547968f4fd891a54bc6`.
+- `edited-hevc-main444-12-grid.heic`: 25,615 bytes, SHA-256 `00ce8dd547113d768482bcdb9a158321e690b4ca1e7870a3cd6257d333ff4d55`.
+- `edited-hevc-main444-12-gbr.heic`: 6,951 bytes, SHA-256 `084f3ec1543a07d8e9823ec56a9932689a9ffdea02453ec0e9f7a7da62001254`.
+- License: same as this repository.
+
+### HEIF image overlays
+
+The two fixtures compose 32×32 lossless HEVC tiles. FFmpeg 7.1.5 and libx265
+encode constant `gbrp` planes from a `nullsrc` at 1 frame per second with
+`geq=r=60:g=40:b=30` and `geq=r=200:g=100:b=50`. The opacity item has
+`format=yuv420p,geq=lum=128:cb=128:cr=128,setrange=full`. The encoder uses
+`-tag:v hvc1 -color_range pc` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The RGB items use profile `main444-8` and `-colorspace rgb`. The opacity
+item uses profile `main`.
+
+An `iovl` item places the first tile at (−10, 5) and the second tile with
+the auxiliary opacity at (16, −7), on a 36×27 translucent canvas. The
+nested fixture places that same image at (1, 1) on an opaque 38×29 canvas.
+The inner item uses signed 16-bit offsets and the outer item uses 32-bit
+fields.
+
+- `edited-hevc-overlay-alpha.heic`: 1,146 bytes, SHA-256 `8accebeca34cda7eb6f8e3b8e218795181f2c66880c225a9fab42df505eb0b2b`.
+- `edited-hevc-overlay-nested.heic`: 1,247 bytes, SHA-256 `071d12353dc0814ac777ab75be3b10df77a13db6a3919abc6dbd45ff9fc1e86f`.
+- License: same as this repository.
+
+### Packed uncompressed HEIF
+
+Each fixture stores a 9×7 image under the `unci` item type. At coordinates
+`x,y`, the low eight bits of `29*x+17*y`, `13*x+39*y`,
+`7*x+41*y`, and `91+19*x+23*y` give R, G, B, and A.
+
+The `rgb3`, `rgba`, and `abgr` profiles use version 1 `uncC`. The
+aligned `unci` fixture uses version 0 `uncC`, a `cmpd` table,
+G-B-R byte order, 16-byte row alignment, and 64-byte tile alignment.
+The padding is 0x51 for rows and 0x49 at the end of the tile.
+
+- `edited-unci-rgb3.heif`: 445 bytes, SHA-256 `89871eb2f24b22891235d2302361bc2f8f0aa310001e036764c949a8c4f089b0`.
+- `edited-unci-rgba.heif`: 509 bytes, SHA-256 `95c2967e2879d68c865deb615692cf9d9813016159fd7980c068b24066ab872b`.
+- `edited-unci-abgr.heif`: 509 bytes, SHA-256 `8e182373c585dffc0394d54aa158a44ee441fe0a278cc85d9cbd7c1f7c867c0c`.
+- `edited-unci-aligned.heif`: 574 bytes, SHA-256 `4d9cf260b1f70a0f7c332ec0363ba767445e7625fdce6fcc4b827988d0f21e64`.
+- License: same as this repository.
+
+### HEVC progressive monochrome video
+
+The `ffmpeg-hevc-main400-8` and `ffmpeg-hevc-main400-10` fixtures
+exercise progressive monochrome HEVC video in MP4, Matroska and Annex B.
+Each clip uses nine procedural 107×73 luma pictures with two closed IDR
+groups and I/P/B playback. The eight-bit clip signals studio range and
+the ten-bit clip signals full range.
+
+The reproducer uses FFmpeg 7.1.5 with libx265 at QP 21 and preset fast.
+It selects `main444-8` for `gray` and `main444-10` for `gray10le`.
+The actual SPS signals `chroma_format_idc = 0` for both formats.
+The input is `nullsrc=size=107x73:rate=24` with luma
+`16+mod(13*X+17*Y+11*N,220)` for the eight-bit sequence and
+`mod(13*X+17*Y+11*N,1024)` for the ten-bit sequence. This is the x265
+parameter set, with `range=limited` and `range=full` appended respectively.
+
+```text
+pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:qp=21:aud=1:weightp=1:weightb=1:info=0:log-level=error
+```
+
+FFmpeg copies the coded MP4 data to the Matroska container and
+uses `hevc_mp4toannexb` for the elementary stream. FFmpeg 9.1
+reconstructs identical luma in all three containers. The `.gray`
+references store the visible luma in display order, using bytes
+for 8-bit and little-endian words for 10-bit samples.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main400-10.hevc` | 2988 | `d05c5b6dfb525c2d5cf5992acebd266b70d49c4c9ed7ebab59bbbe99f3b7d9e1` |
+| `ffmpeg-hevc-main400-8.hevc` | 11024 | `2c636f648ac1081c7c09d8b62538a0a282fe8f9d869443d8af93c0eddde6edbe` |
+| `ffmpeg-hevc-main400-10.mkv` | 3739 | `3e684d0590a3941b9d9e4d7f70e904260f153e69302b73c1428030751bffd686` |
+| `ffmpeg-hevc-main400-8.mkv` | 11792 | `45d200598f5bc01d371991859b04ee447bf566a6d0399e1b9e24b8e534688cde` |
+| `ffmpeg-hevc-main400-10.mp4` | 3899 | `135fe4bd98ecc902c458203d32fca94f3dd9f4d546852defab7f754a8f1915c6` |
+| `ffmpeg-hevc-main400-8.mp4` | 11934 | `3899390ab56c6d2a48b3aa57fb70b31957bcfcd21998fb93b9743b2ab86eac51` |
+| `ffmpeg-hevc-main400-10.gray` | 140598 | `2a09ec0fe36e2def115a331c58e8fd92eb2868ea5fc1eb30c035535350d2b0f9` |
+| `ffmpeg-hevc-main400-8.gray` | 70299 | `126ce77861a1951cddc1295bdf26e845b1cdfe2ee458923f081cdaa13351af58` |
+
+These fixtures use the same license as this repository.
+
+### Tiled uncompressed HEIF
+
+These fixtures use the same coordinate formula as the packed uncompressed
+fixtures above. Each 34×10 image comprises four 17×5 tiles. Explicit
+version 0 `uncC` signals 19-byte row alignment and 29-byte tile alignment.
+The pixel- and row-interleaved fixtures store B-R-G. The component- and
+tile-component-interleaved fixtures store A-B-G-R. Unused padding
+contains 0xF0 after component or pixel rows and 0xD0 at tile boundaries.
+
+- `edited-unci-packed-tiles.heif`: 1,478 bytes, SHA-256 `5cef4811b47f5e4876e26ba41eede11454a0330dc948b2c8ab39225cd7bde87e`.
+- `edited-unci-planar-tiles.heif`: 1,950 bytes, SHA-256 `1077d71c1b131bc1e98b0141430c02962b08bbb8526543b6b52018216880981d`.
+- `edited-unci-row-tiles.heif`: 1,478 bytes, SHA-256 `30a8dc894a9c92fd47e73f03bffad90ef184241e5bce9490edd37c9ac6de61f3`.
+- `edited-unci-component-tiles.heif`: 2,182 bytes, SHA-256 `d6d3702b225cf34406ba229fb5fb7a9aa3c8c78227ceaf29cd695001b4b52f0c`.
+- License: same as this repository.
+
+### 16-bit uncompressed HEIF
+
+The two 18×6 fixtures use a 2×2 tile grid, 32-byte row alignment, and
+37-byte tile alignment. At coordinate `x,y`, the low 16 bits of
+`19013*x+577*y+73`, `911*x+13979*y+11`, `3359*x+3311*y+523`, and
+`1187*x+997*y+137` give R, G, B, and A.
+
+The RGB16 item stores big-endian R-G-B pixel-interleaved samples. Its
+thumbnail overlays the item at (−2, −1) on an opaque 10×4 canvas. The
+RGBA16 item stores little-endian A-B-G-R component-interleaved samples.
+Padding is 0xF5 after rows and 0xD5 at tile boundaries.
+
+- `edited-unci-rgb16.heif`: 1,313 bytes, SHA-256 `8de62504c297d9b585151b6c8897a2d229ffb870bba8d8ae78f08ec343179f31`.
+- `edited-unci-rgba16.heif`: 1,954 bytes, SHA-256 `fc104fc2d2d16e6fb56b63d879ad2f459f0e6bd286f2a1dd85e8ca792868694b`.
+- License: same as this repository.
+
+### HEVC 12-bit progressive monochrome video
+
+The `ffmpeg-hevc-main400-12` fixtures exercise progressive 12-bit
+monochrome video in MP4, Matroska and Annex B. The nine 107×73
+procedural luma pictures use I/P/B prediction in two closed IDR
+groups and signal full range. FFmpeg 7.1.5 with libx265 encoded them
+with this recipe.
+
+```sh
+params='pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:bframes=2:b-adapt=0:qp=21:aud=1:weightp=1:weightb=1:range=full:info=0:log-level=error:keyint=6:min-keyint=6'
+stem=ffmpeg-hevc-main400-12
+ffmpeg -filter_threads 1 -f lavfi \
+    -i "nullsrc=size=107x73:rate=24,format=gray12le,geq=lum='mod(109*X+233*Y+119*N,4096)'" \
+    -frames:v 9 -map 0:v:0 -an -c:v libx265 -threads 1 -preset fast -profile:v main444-12 \
+    -pix_fmt gray12le -color_range pc -colorspace bt470bg -x265-params "$params" -tag:v hvc1 "$stem.mp4"
+ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy "$stem.mkv"
+ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc "$stem.hevc"
+ffmpeg-9.1 -threads 1 -i "$stem.mp4" -map 0:v:0 -fps_mode passthrough \
+    -c:v rawvideo -threads 1 -pix_fmt gray12le -f rawvideo "$stem.gray"
+```
+
+FFmpeg 9.1 reconstructs identical visible luma from the three
+containers. The oracle stores the values in display order as
+little-endian 16-bit words.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main400-12.hevc` | 7331 | `09c044043a5c5a4c47650389d90aa6887fb943e692e9005aafe6900c4e9a9f77` |
+| `ffmpeg-hevc-main400-12.mkv` | 8084 | `81d92156f2fb81856ad5250c8d3be1c8f2554ce18aaca1e66d518b1ef1fbab77` |
+| `ffmpeg-hevc-main400-12.mp4` | 8240 | `b3f56743730d6fe13162204e90e16d4e50683d6af5dcff0de99004182cfc532e` |
+| `ffmpeg-hevc-main400-12.gray` | 140598 | `77f54e490573711c3b6b6f2bf3c644ea54c4dd54bd8d2dd277966878cdd4e338` |
+
+These fixtures use the same license as this repository.
+
+### Compressed uncompressed HEIF items
+
+The two fixtures preserve the 9×7 coordinate pattern described above.
+Python's zlib module encodes the RGB `rgb3` data as raw Deflate at
+level 6 with `wbits=-15`, and the ABGR data as a level-6 zlib stream.
+The Deflate item has a legacy zero-entry `icbr` property. The zlib
+item has one `icef` range starting five bytes into the item data.
+
+- `edited-unci-deflate.heif`: 485 bytes, SHA-256 `55086263cbfdce02db2e00cfaacadf7d11747ec25138667af58719141c6b3791`.
+- `edited-unci-zlib.heif`: 565 bytes, SHA-256 `a5bd4c5d556a0e749fc05456466628eb16c6c1a97f0ad23ea9c7f29c700ef719`.
+- License: same as this repository.
+
+The `ffmpeg-hevc-annexb-hidden-reference` fixture exercises an explicit
+`pic_output_flag` on a reference picture. The elementary stream contains
+nine 96×64 progressive YUV420 pictures in two closed IDR groups. The
+first group's P picture at POC 3 is decoded and retained, and the
+next visible P picture announces it in the active reference set.
+
+The source is synthesized with FFmpeg 7.1.5 and libx265.
+
+```sh
+source="nullsrc=size=96x64:rate=24,format=yuv420p,geq=lum='16+mod(5*X+7*Y+11*N,220)':cb='16+mod(3*X+9*Y+19*N,224)':cr='16+mod(11*X+5*Y+17*N,224)'"
+params='pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:repeat-headers=1:aud=1:info=0:qp=23:log-level=error'
+ffmpeg -f lavfi -filter_threads 1 -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v main -pix_fmt yuv420p \
+    -x265-params "$params" -f hevc explicit-output-source.hevc
+ffmpeg -i explicit-output-source.hevc -map 0:v:0 -c copy \
+    -bsf:v trace_headers -f null -
+```
+
+Using the unescaped RBSP positions reported by `trace_headers`, the
+edit sets PPS `output_flag_present_flag` to 1 and inserts
+`pic_output_flag` after `slice_type` in each independent slice. The
+inserted flag is 0 for decoding sample 1 and 1 for the other samples.
+The slice byte alignment and NAL emulation prevention are regenerated.
+The encoded residual and motion data retain their bytes.
+
+FFmpeg 9.1 decodes the original and the explicit all-output control to
+the same nine frames. The masked stream returns the original display
+ranks 0, 1, 2, 4, 5, 6, 7 and 8 exactly. Its second IDR can also start
+a standalone decode of the last three displayed frames. The oracle
+contains one binary SHA-256 per frame over its tightly packed Y, Cb and
+Cr planes in display order.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-hidden-reference.hevc` | 11,855 | `e9fd85bc25be3462c7017c47b35847fdde3f52b3d1eccf3f208400fa56de208e` |
+| `ffmpeg-hevc-annexb-hidden-reference.sha256` | 256 | `e829ddf33eab01be5a7de35efb2b0a15fb90a849a49153fbf07c59bc80fcb296` |
+
+These fixtures use the same license as this repository.
+
+### Separately compressed HEIF tiles and rows
+
+The 34×10 tile fixtures use the same coordinate formula and 2×2 tile order
+as `edited-unci-packed-tiles.heif`. Python's zlib module compresses each tile
+at level 6 with `wbits=-15`. The modern `icef` index stores adjacent lengths.
+The draft `icbr` index stores absolute file offsets and lengths.
+The 9×7 row fixture uses the same RGB formula and one level-6 zlib stream
+per row. Its `icef` index points to the streams in display order while the
+file stores them in reverse order.
+
+- `edited-unci-deflate-tiles.heif`: 1,498 bytes, SHA-256 `20ece4706b79573b859a8e0e31a26969052ed14a765b5975c180aa83842fa70d`.
+- `edited-unci-deflate-legacy-tiles.heif`: 1,521 bytes, SHA-256 `354f4130b3dc347cea82a4a0e81a38740faf89a57af038cc769f98c08986da67`.
+- `edited-unci-zlib-rows.heif`: 576 bytes, SHA-256 `475438a4032983500bd9eb8fcba47441e0bf678e0b48b9a986ab548b5e3ffe23`.
+- License: same as this repository.
+
+### JPEG 2000 still images in HEIF
+
+The three HEIF fixtures have a `j2ki` brand and contain one lossless JPEG
+2000 Part 1 codestream per `j2k1` item. FFmpeg 7.1.5 with OpenJPEG 2.5.3
+encodes the test pixels using `-c:v libopenjpeg -format j2k -numresolution 3`.
+The following samples are procedure-generated.
+
+- `edited-heif-j2k-rgba16.heif`: The 17×13 RGBA16 samples follow the
+  coordinate formulas in the 16-bit uncompressed HEIF fixtures. The primary
+  rotates the picture 90° counterclockwise. Its unrotated thumbnail reuses
+  the same codestream. The `cdef` box identifies straight alpha.
+  1,695 bytes, SHA-256 `7810658bfc3e9942415f381f44f446f156c69b2d7e302dc08002255c61cd5550`.
+- `edited-heif-j2k-gray8.hej2k`: The 17×13 luma sample at `x,y` is
+  `(13*x+23*y+1) mod 256`. 533 bytes, SHA-256
+  `017b801ff7aa07385953666bd8eee6b52232f717572f5ad6b4fb4d956b838311`.
+- `edited-heif-j2k-sycc420.hej2k`: The 16×14 full-range BT.601 image
+  uses luma `16+(15*x+7*y) mod 224`. The half-resolution planes are
+  `85+(9*x+14*y) mod 80` for Cr and `90+(11*x+17*y) mod 75` for Cb.
+  The codestream puts Cr before Cb and `cdef` restores the displayed order.
+  704 bytes, SHA-256 `c0a4222f62d45c5289be77a9bb177d4ddf635907c62015e10ca44bbf58b67b73`.
+- License: same as this repository.
+
+### HEVC 12-bit monochrome HEIF still
+
+The primary and thumbnail of `edited-hevc-main400-12-still.heic`
+contain the first IDR picture and `hvcC` from the procedural
+`ffmpeg-hevc-main400-12.mp4` fixture above. The whole-pixel aperture
+on the thumbnail selects the central 49×37 pixels of the 107×73 picture.
+The first frame in `ffmpeg-hevc-main400-12.gray` is the canonical luma.
+
+- `edited-hevc-main400-12-still.heic`: 5,560 bytes, SHA-256 `dcc5f03a42317fae40242188c369d90473c63261366bf93f057a87840d8ba0e6`.
+- License: same as this repository.
+
+### Uncompressed monochrome HEIF items
+
+The 18×10 Gray8 item stores `(17*x+23*y+11) mod 256` in six tiles in
+row order. Each tile has 16-byte rows padded with 0xA7 and a 128-byte
+extent padded with 0xB9. The 17×13 Gray16 item stores
+`(19013*x+577*y+73) mod 65536` as little-endian words in one tile. It identifies its only channel as Y.
+
+- `edited-unci-gray8-tiles.heif`, 1,070 bytes, SHA-256 `273d89bf0a9284233d148eca435121a2292955f71bab506190886603b39f2b92`.
+- `edited-unci-gray16.heif`, 744 bytes, SHA-256 `7952ff5b05146bbf0fa5fabd9a7a180d639dabce83bececfd187d2ed115802f1`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF YCbCr 4:4:4
+
+Both 22×14 images store unsigned, full-range BT.601 samples.
+Y uses `(17*x+23*y+11) mod 256`, Cb uses `90+(13*x+7*y) mod 75`,
+and Cr uses `85+(7*x+11*y) mod 80`. Both place Cr before Y and Cb.
+The explicit item puts each component's 2×2 tiles together, with
+16-byte rows padded by 0xA7 and 128-byte tile extents padded by 0xB9.
+The `v308` item stores the same samples in Cr–Y–Cb pixel order.
+
+- `edited-unci-yuv444-tiles.heif`, 1,854 bytes, SHA-256 `148c0bcc00d039fb5af35618a761081a396c2e7ccad74b8ac296822db7f5d0a5`.
+- `edited-unci-v308.heif`, 1,180 bytes, SHA-256 `bdc560deed40f894a9f513fce53fa83f92f88ec9a37996b0d802b6955ba1674f`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with subsampled chroma
+
+The 34×22 images reuse the unsigned BT.601 coordinate formulas from the
+4:4:4 fixtures. Here each Cb and Cr coordinate is in the chroma grid.
+The 4:2:0 `nv21` item follows luma with interleaved Cr–Cb bytes.
+The 4:2:2 item stores Cr, Y, and Cb planes with 16-byte row alignment
+and a 128-byte tile alignment. Padding uses 0xA7 and 0xB9 respectively.
+
+- `edited-unci-nv21.heif`, 1,378 bytes, SHA-256 `5376097264a8d65a9e7d226ad321d133bc6a774457ce1e6ec0afbf06d89b241e`.
+- `edited-unci-yuv422-aligned.heif`, 2,878 bytes, SHA-256 `fe44997d1ff21a92b44d93e4b28b46d97a1f8096e41f75300a42721f5216c7fb`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with packed 4:2:2
+
+The 34×22 `2vuy` item uses the subsampled chroma fixture's unsigned BT.601
+coordinate formulas. Each group stores Cb, Y0, Cr, and Y1 in that order.
+
+- `edited-unci-2vuy.heif`, 1,752 bytes, SHA-256 `a9a1beb52a069001057c87fab8440082356219133186036389bfacb60e04c550`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with subsampled chroma
+
+The 34×22 unsigned YCbCr samples use `Y = (777 + 909X + 1131Y) mod 65536`,
+`Cb = 8192 + (3867X + 509Y) mod 49152`, and `Cr = 9000 + (293X + 1331Y) mod 48128`.
+Here X and Y are coordinates in each component plane. The 4:2:0 image has
+three big-endian planes. The 4:2:2 image stores interleaved Cr–Cb followed
+by Y as little-endian words. Both use full-range BT.601.
+
+- `edited-unci-yuv16-420.heif`, 2,562 bytes, SHA-256 `b60c33edea83a878c28e360c3b0ac7d49e344cd18467b51fe62ed83336bc05fc`.
+- `edited-unci-yuv16-422.heif`, 3,310 bytes, SHA-256 `057fafcda352236cabfebf289b2d4d2e7c58cfff48e715b4b38e841c9e9d9b0f`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with 4:4:4 chroma
+
+The 34×22 image uses the same component coordinate formulas as the 16-bit
+subsampled fixtures, with a value at every coordinate of each component.
+It stores little-endian Cr, Y, Cb words per pixel and signals studio BT.709.
+
+- `edited-unci-yuv16-444.heif`, 4,826 bytes, SHA-256 `6449ba8d3aeaa88632e270244d2ab5b909d039246344ff257348a2b2b9d33ee9`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with YCbCr 4:4:4 and opacity
+
+The 34×22 images reuse the unsigned BT.601 coordinate formulas from the
+4:4:4 fixtures. Alpha is `(43X + 21Y) mod 256`. The `v408` image stores
+Cb, Y, Cr, A per pixel and the other image stores individual components
+across each of four tiles in A, Cr, Y, Cb order.
+
+- `edited-unci-v408.heif`, 3,249 bytes, SHA-256 `ee6a73bf618b6cb2684c6e999b8d7d2bca0e16de9363caef536f17cd922e7614`.
+- `edited-unci-yuva444-tiles.heif`, 3,318 bytes, SHA-256 `f417d5d480240f11e01e0ecf83bea9c51e4099495fbbe6c54f8120c033b9571c`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with an auxiliary opacity item
+
+Each 34×22 primary image pairs with a grayscale auxiliary image through
+`auxl` and the MIAF alpha type in `auxC`. The RGB8 samples use
+`(11 + 17X + 23Y) mod 256`, `(89 + 13X + 7Y) mod 256`, and
+`(137 + 7X + 11Y) mod 256`. The Gray16 samples use
+`(777 + 909X + 1131Y) mod 65536`. The opacity uses
+`(43X + 21Y) mod 256` for 8 bits or `(388X + 2099Y) mod 65536`
+for 16 bits. The RGB8 image with 16-bit opacity rotates both items by a quarter turn.
+
+- `edited-unci-rgb8-alpha8.heif`, 3,522 bytes, SHA-256 `8a917de179a2651d1cb7f022c1e1efce7e0e317822fdf33d226a7f815275e473`.
+- `edited-unci-rgb8-alpha16.heif`, 4,290 bytes, SHA-256 `1e5162ccc8be0625afae4833db2c1aef0a2395c9d5e6283f05063b740cdea9a6`.
+- `edited-unci-gray16-alpha8.heif`, 2,758 bytes, SHA-256 `150ca9b52f7288790ab4e49f6b4449e6fc4ac22bcfa43f800e7680b43f9f0a1f`.
+- Licensed under the same terms as the repository.
+
+### Ten-bit uncompressed HEIF with compact YCbCr packing
+
+The 34×22 sample coordinates in each plane use `Y = (53 + 59X + 37Y) mod 1024`,
+`Cb = (177 + 31X + 43Y) mod 1024`, and `Cr = (327 + 41X + 29Y) mod 1024`.
+FFmpeg packs the data as raw `y210le`, `v210`, and `v410` respectively.
+The v210 item stores the occupied 32-bit words of each row and has samples
+clamped to 4–1019. The 4:2:2 items signal studio BT.709 and the 4:4:4 item
+signals full-range BT.709.
+
+- `edited-unci-y210.heif`, 3,268 bytes, SHA-256 `f08a564e7f4d9ce390f6f19cc7fc6f81fb7da8aaf24dfb613bc725b2d130ed29`.
+- `edited-unci-v210.heif`, 2,300 bytes, SHA-256 `1a86044db9d41e40a274c269492e48e9a702ce11416daa84eff7f915156e568b`.
+- `edited-unci-v410.heif`, 3,268 bytes, SHA-256 `8baae25bd7ad8447353698ff30e5387f3607d17279d09fdcf5a9254cc3eea0c4`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with monochrome and embedded opacity
+
+The 34×22 images reuse the grayscale and opacity formulas from the auxiliary
+opacity fixtures. The 8-bit image stores opacity then Y per pixel, with rows
+aligned to 16 bytes and padded with 0xAE. The 16-bit image stores little-endian
+monochrome and opacity words in four tiles grouped by component.
+
+- `edited-unci-gray-alpha8.heif`, 2,070 bytes, SHA-256 `bb775949d097cae438fd0e1c4c8bb97ab96364c38299d901c88a46650718b8fc`.
+- `edited-unci-gray-alpha16.heif`, 3,302 bytes, SHA-256 `113765914a9db5609443cea008aba9f1b579183ec108d4e9ee76ffdab4df7ba3`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with YCbCr and embedded opacity
+
+The 34×22 images reuse the 16-bit 4:4:4 sample formulas, with opacity
+`(388X + 2099Y) mod 65536`. Both store components in A, Cr, Y, Cb order.
+The packed image uses little-endian words and studio BT.2020. The image
+with four component-grouped tiles uses big-endian words and full-range BT.2020.
+
+- `edited-unci-yuva16-packed.heif`, 6,330 bytes, SHA-256 `bbe47e30a3892ed4055c00eeea036d1c10747ad0b60586749e9d53f56033f3a4`.
+- `edited-unci-yuva16-tiled.heif`, 6,330 bytes, SHA-256 `9a45bfe18af4bb5b42ddde264d1a5d953ccc92c0fd1d615260c27556a7207e38`.
+- Licensed under the same terms as the repository.
+
+### HEIF sequence with a reference-only first picture
+
+FFmpeg generates four 96×64 frames with `testsrc2=size=96x64:rate=3` and
+encodes them as lossless `yuv420p` HEVC using `libx265`, four-frame GOPs,
+no B frames, one frame thread, and the `hvc1` sample entry. The HEIF
+wrapper signals `msf1`, `hevc`, and `iso8` brands with a `pict` handler.
+A version 1 `ctts` box gives the first picture offset −2147483648 and
+the remaining three offset zero. The first picture supplies a reference
+to the decoder and the next three appear in the display sequence.
+
+- `edited-heif-sequence.heics`, 13,876 bytes, SHA-256 `93ed878ad29565f91d735777a4019e03214f5f8a6fe18e067a22d121f832c709`.
+- Licensed under the same terms as the repository.
+
+### HEIF sequence with repeated pictures and an initial delay
+
+This version uses the same samples as `edited-heif-sequence.heics`. Its
+`elst` has a 200 ms empty segment, a 500 ms segment starting at media tick
+4096, and a 1000 ms segment at the same tick. The media clock is 12,288 Hz.
+The two nonempty segments show two and three pictures, respectively.
+
+- `edited-heif-sequence-edits.heics`, 13,900 bytes, SHA-256 `253581bbc3dfedb747eb251aa884ca2d6cc711b976f7cc215801315f902fc1a3`.
+- Licensed under the same terms as the repository.

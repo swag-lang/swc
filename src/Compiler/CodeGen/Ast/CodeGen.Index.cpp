@@ -256,7 +256,7 @@ namespace
             }
 
             const MicroReg spillAddrReg = codeGen.runtimeStorageAddressReg(spillOwnerRef);
-            builder.emitStoreVecMemReg(spillAddrReg, 0, indexedPayload.reg, MicroOpBits::B128);
+            builder.emitStoreVecMemReg(spillAddrReg, 0, indexedPayload.reg, microOpBitsFromChunkSize(static_cast<uint32_t>(indexedType.sizeOf(codeGen.ctx()))));
             return spillAddrReg;
         }
 
@@ -598,7 +598,7 @@ namespace
     // Dynamic indices keep the spill-and-load path.
     bool tryEmitSimdLaneRead(CodeGen& codeGen, AstNodeRef indexRef, const TypeInfo& indexedType, const CodeGenNodePayload& indexedPayload)
     {
-        if (!indexedType.isSimd() || indexedPayload.isAddress())
+        if (!indexedType.isSimd() || indexedPayload.isAddress() || indexedType.sizeOf(codeGen.ctx()) > 16)
             return false;
 
         const SemaNodeView indexView = codeGen.viewConstant(indexRef);

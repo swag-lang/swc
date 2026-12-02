@@ -187,7 +187,7 @@ impl Decoder
                                 out[2] = sample
                             }
                         }
-                        else if .scanType == RGBH1V1
+                        else if .scanType == RGBH1V1 or .scanType == RgbGeneric
                         {
                             out[0] = mcu[base2 + columnOffsets[column][2]]
                             out[1] = mcu[base1 + columnOffsets[column][1]]
@@ -245,8 +245,7 @@ internal func decodeReduced(target: *Image, bytes: const [..] u8, factor: u32, o
     let width  = (decoder.imageSizeX + scale - 1) / scale
     let height = (decoder.imageSizeY + scale - 1) / scale
     try options.checkImage(width, height, format)
-    try decoder.initFrame()
-    try decoder.initFirstScan()
+    try decoder.start()
     if decoder.compsInScan != decoder.compsInFrame
     {
         return false

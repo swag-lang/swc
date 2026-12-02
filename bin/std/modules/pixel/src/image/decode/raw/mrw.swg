@@ -69,7 +69,7 @@ private impl MrwTiff
 
         // Early DiMAGE previews store a zero in place of the first SOI byte.
         let repair = jpeg[0] == 0 and jpeg[1] == 0xD8
-        let header = catch inspectJpeg(jpeg, repair)
+        let header = catch inspectJpeg(jpeg, repair ? 0_u8 : 0xFF_u8)
         {
             .malformed = true
             return

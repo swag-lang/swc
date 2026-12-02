@@ -1,0 +1,30 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag, Core, Core.Errors
+
+#test
+{
+    // Nikon Capture edits can turn the developed frame while EXIF orientation remains upright.
+    var capture: [69] u8 = [
+        0x40, 0xA9, 0x86, 0x7A, 0x1B, 0xE9, 0xD2, 0x11, 0xA9, 0x0A, 0x00, 0xAA,
+        0x00, 0xB1, 0xC1, 0xB7, 0x02, 0x00, 0x2F, 0x00, 0x00, 0x00, 0x06, 0x32,
+        0xA4, 0x76, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x07, 0x32, 0xA4,
+        0x76, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x0E, 0x01,
+    ]
+    Swag.require((expect Raw.nikonCaptureOrientation(capture, 1)) == 8)
+    var error: Swag.Error
+    discard catch Raw.nikonCaptureOrientation(capture[until capture.count - 1], 1) as error
+    Swag.require(error.value() is InvalidFormatError)
+    discard catch Raw.nikonCaptureOrientation(capture, 6) as error
+    Swag.require(error.value() is UnsupportedFormatError)
+    capture[44] = 1
+    discard catch Raw.nikonCaptureOrientation(capture, 1) as error
+    Swag.require(error.value() is UnsupportedFormatError)
+    capture[44] = 0
+    capture[67] = 0
+    capture[68] = 0
+    Swag.require((expect Raw.nikonCaptureOrientation(capture, 6)) == 6)
+}

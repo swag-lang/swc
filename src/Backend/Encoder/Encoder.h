@@ -124,8 +124,10 @@ protected:
     virtual void encodeBreakpoint()                                                                                     = 0;
     virtual void encodeCpuId()                                                                                          = 0;
     virtual void encodeXGetBv()                                                                                         = 0;
-    virtual void encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second) = 0;
-    virtual void encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second) = 0;
+    virtual void encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun) = 0;
+    virtual void encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun) = 0;
+    virtual void encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups, bool shuffle) = 0;
+    virtual void encodeVecWeightedByteSums(MicroReg result, MicroReg input, MicroReg groups) = 0;
     virtual void encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun)      = 0;
     virtual void encodePrefetch(MicroReg memReg)                                                                        = 0;
     virtual void encodeRet()                                                                                            = 0;

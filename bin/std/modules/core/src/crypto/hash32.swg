@@ -30,19 +30,24 @@ public func hashBytes32(buffer: const [..] u8?)->u32
         let data = cast(const [*] u8, unwrap buffer.buffer)
         if length >= 8
         {
-            var offset = 0_u64
-            while length - offset >= 8
+            let end = data + (length & ~7_u64)
+            var cursor = data
+            while true
             {
                 var chunk: u64
-                Memory.copy(cast([*] void, &chunk), cast(const [*] void, data + offset), #sizeof(chunk))
+                Memory.copy(cast([*] void, &chunk), cast(const [*] void, cursor), #sizeof(chunk))
                 result ^= Math.littleEndianToNative(chunk)
                 result *= Mix2
                 result ^= result >> 29
-                offset += 8
+                cursor += 8
+                if cursor == end
+                {
+                    break
+                }
             }
 
             // Re-reading the last 8 bytes is cheaper than a byte loop and stays in bounds
-            if offset != length
+            if length & 7
             {
                 var chunk: u64
                 Memory.copy(cast([*] void, &chunk), cast(const [*] void, data + length - 8), #sizeof(chunk))
@@ -75,6 +80,26 @@ public func hashBytes32(buffer: const [..] u8?)->u32
     result *= Final
     result ^= result >> 29
     return cast(u32, result)
+}
+
+#[ConstExpr, Inline, Safety(.All, false)]
+internal func(T) hashInteger32(value: T)->u32
+    where Reflection.isInteger(T)
+{
+    #static if #sizeof(T) == 8
+    {
+        let hashed = cast #bit (u64, value)
+        let folded = cast(u32, hashed) ^ cast(u32, (hashed >> 32))
+        return folded * 0x9E3779B1_u32
+    }
+    else if #sizeof(T) == 4
+    {
+        return cast #bit (u32, value) * 0x9E3779B1_u32
+    }
+    else
+    {
+        return cast(u32, value) * 0x9E3779B1_u32
+    }
 }
 
 // Returns a 32-bit hash of `value`.
@@ -131,19 +156,9 @@ public func(T) hash32(value: T)->u32
             return murmur3(cast #bit (u32, value))
         }
     }
-    else if Reflection.isInteger(T) and #sizeof(T) == 8
-    {
-        let hashed = cast #bit (u64, value)
-        let folded = cast(u32, hashed) ^ cast(u32, (hashed >> 32))
-        return folded * 0x9E3779B1_u32
-    }
-    else if Reflection.isInteger(T) and #sizeof(T) == 4
-    {
-        return cast #bit (u32, value) * 0x9E3779B1_u32
-    }
     else if Reflection.isInteger(T)
     {
-        return cast(u32, value) * 0x9E3779B1_u32
+        return hashInteger32(value)
     }
     else if #sizeof(T) == 8
     {

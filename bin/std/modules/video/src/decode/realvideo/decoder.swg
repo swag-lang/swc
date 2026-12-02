@@ -20,6 +20,25 @@ const Pred8x16      = 9_s32
 const Bidirectional = 10_s32
 const Mixed16       = 11_s32
 
+// Residual and chroma-pattern VLCs store four base-three digits. The leading residual
+// digit also permits 3 for the escape, so a packed byte covers all 108 symbols.
+private const SubblockDigits: [108] u8 = #run buildSubblockDigits()
+
+private func buildSubblockDigits()->[108] u8
+{
+    var result: #returntype
+    for code in 108
+    {
+        let first  = code / 27
+        let second = code / 9 % 3
+        let third  = code / 3 % 3
+        let fourth = code % 3
+        result[code] = cast(u8, (first | (second << 2) | (third << 4) | (fourth << 6)))
+    }
+
+    return result
+}
+
 #[Swag.NoCopy]
 struct Decoder
 {
@@ -113,10 +132,11 @@ impl Decoder
 
     mtd subblock(block: *[16] s32, offset, code: s32, transpose: bool, dc, ac1, ac2: s32)
     {
-        block[][offset]                       = .coefficient(code / 27, 3, dc)
-        block[][offset + (transpose ? 4 : 1)] = .coefficient(code / 9 % 3, 2, ac1)
-        block[][offset + (transpose ? 1 : 4)] = .coefficient(code / 3 % 3, 2, ac1)
-        block[][offset + 5]                   = .coefficient(code % 3, 2, ac2)
+        let digits = cast(s32, SubblockDigits[code])
+        block[][offset]                       = .coefficient(digits & 3, 3, dc)
+        block[][offset + (transpose ? 4 : 1)] = .coefficient((digits >> 2) & 3, 2, ac1)
+        block[][offset + (transpose ? 1 : 4)] = .coefficient((digits >> 4) & 3, 2, ac1)
+        block[][offset + 5]                   = .coefficient(digits >> 6, 2, ac2)
     }
 
     mtd coefficients(first, second, dc, ac1, ac2: s32)->[16] s32
@@ -147,9 +167,9 @@ impl Decoder
     mtd codedPattern(is16: bool)->u32
     {
         let selector = cast(s32, is16)
-        var code     = .bits.code(.interTable ? InterCbpPattern[.table] : IntraCbpPattern[.table * 2 + selector])
+        let code     = .bits.code(.interTable ? InterCbpPattern[.table] : IntraCbpPattern[.table * 2 + selector])
         let pattern  = code & 15
-        code >>= 4
+        let digits   = cast(s32, SubblockDigits[code >> 4])
         const Ones = [0, 0, 0, 1, 0, 1, 1, 2, 0, 1, 1, 2, 1, 2, 2, 3]
         const Shifts: [4] u32 = [0, 2, 8, 10]
         let count  = Ones[pattern]
@@ -163,10 +183,9 @@ impl Decoder
             }
         }
 
-        const Divisors = [27, 9, 3, 1]
         for i in 4_u32
         {
-            let part = code / Divisors[i] % 3
+            let part = (digits >> (i * 2)) & 3
             if part == 1
             {
                 result |= (.bits.read(1) != 0 ? 0x010000_u32 : 0x100000_u32) << i
@@ -548,15 +567,14 @@ impl Decoder
                     var next: [64] u8
                     predictMotion(&next[0], size, &.future.planes[channel], x, y, size, vectors[][1][part], chroma)
                     let average = kind == Bidirectional or w1 == 8192
-                    for row in size
+                    // Two-reference modes only occur in B pictures, with weights bounded by the interval check.
+                    if chroma
                     {
-                        for column in size
-                        {
-                            let a     = cast(s32, dst[row * plane.stride + column])
-                            let b     = cast(s32, next[row * size + column])
-                            let value = average ? (a + b + 1) >> 1 : (((w2 * a) >> 9) + ((w1 * b) >> 9) + 16) >> 5
-                            dst[row * plane.stride + column] = clipped(value)
-                        }
+                        blendMotion!{4}(dst, &next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
+                    }
+                    else
+                    {
+                        blendMotion!{8}(dst, &next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
                     }
                 }
             }

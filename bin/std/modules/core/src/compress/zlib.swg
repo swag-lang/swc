@@ -24,19 +24,80 @@ struct ZLib
     }
 }
 
+// Owns consecutive byte ranges of one complete zlib stream.
+#[Swag.Opaque, Swag.NoCopy]
+struct ZLibChunks
+{
+    private
+    {
+        parts:     [MaxDeflateFragments] Array!{u8}
+        partCount: u64
+    }
+}
+
+impl ZLibChunks
+{
+    // Returns the number of ordered parts. A moved part keeps its position.
+    mtd const count()->u64 => .partCount
+
+    // Returns the total bytes in the parts still owned by this stream.
+    mtd const byteCount()->u64
+    {
+        var result: #returntype
+        for index in .partCount
+        {
+            result += .parts[index].count
+        }
+
+        return result
+    }
+
+    // Moves the bytes at `index` into the result and leaves an empty part at that position.
+    mtd movePart(index: u64)->Array!{u8}
+    {
+        Swag.assert(index < .partCount)
+        return #move .parts[index]
+    }
+
+    // Moves the remaining parts into one byte array in stream order.
+    mtd moveToArray()->Array!{u8}
+    {
+        if .partCount == 1
+        {
+            return #move .parts[0]
+        }
+
+        var result: #returntype
+        result.reserve(.byteCount())
+        for index in .partCount
+        {
+            result.add(.parts[index].toSlice())
+            .parts[index].free()
+        }
+
+        return result
+    }
+}
+
 impl ZLib
 {
-    // Compresses `buffer` into a new zlib stream.
-    //
-    // The header always announces the default level, whatever `level` is; decoders ignore it.
+    // Compresses `buffer` with the default Deflate strategy into a new zlib stream.
     mtd compress(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
+    {
+        return try .compress(buffer, level, .Default)
+    }
+
+    // Compresses `buffer` using the given Deflate strategy.
+    //
+    // The header announces the default level. Decoders treat that field as informational.
+    mtd compress(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
     {
         var result: #returntype
 
         result.add(0x78)
         result.add(0x9C)
 
-        .encoder.init(level)
+        .encoder.init(level, strategy)
         try .encoder.compress(&result, buffer)
 
         let checksum = .encoder.adler.value()
@@ -46,6 +107,43 @@ impl ZLib
         result.add(Math.byteAt(checksum, 0))
 
         return result
+    }
+
+    // Compresses a buffer into ordered parts of one zlib stream using the default Deflate strategy.
+    mtd compressParallelChunks(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->ZLibChunks fail
+    {
+        var result = try .compressParallelChunks(buffer, level, .Default)
+        return #move result
+    }
+
+    // Compresses a buffer into ordered parts of one zlib stream using the runtime worker pool.
+    //
+    // Large inputs use up to eight independent Deflate fragments. Small inputs, the stored
+    // level, serial runtimes and custom allocators use one part as in [[Core.Compress.ZLib.compress]].
+    // The compressed bytes can differ from the serial form. Both streams decode to `buffer`.
+    // All fragments use the same compression `level` and `strategy`.
+    mtd compressParallelChunks(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->ZLibChunks fail
+    {
+        var result: #returntype
+        let allocator = Swag.getContext().allocator
+        let count = deflateFragmentCount(buffer.count, level, allocator)
+        result.partCount = count
+        if count == 1
+        {
+            result.parts[0] = #move try .compress(buffer, level, strategy)
+            return #move result
+        }
+
+        result.parts[0].add([0x78_u8, 0x9C])
+        try encodeDeflateFragments(&result.parts, buffer, level, strategy, count, unwrap allocator)
+
+        let last     = &result.parts[count - 1]
+        let checksum = Hash.Adler32.compute(buffer)
+        last.add(Math.byteAt(checksum, 3))
+        last.add(Math.byteAt(checksum, 2))
+        last.add(Math.byteAt(checksum, 1))
+        last.add(Math.byteAt(checksum, 0))
+        return #move result
     }
 
     // Decompresses the zlib stream in `buffer` and returns its content.
@@ -148,7 +246,7 @@ impl ZLib
             result.grow(start + hintSize)
         }
 
-        try .decoder.decompress(result, bs.remainingBytes(), winSize, maxOutputSize)
+        try .decoder.decompressBlocks(result, bs.remainingBytes(), winSize, maxOutputSize, computeAdler: true)
 
         // The Adler-32 trailer follows the Deflate data at the next byte boundary.
         .decoder.stream.discardToNextByte()

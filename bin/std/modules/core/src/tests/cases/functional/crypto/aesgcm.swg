@@ -286,3 +286,173 @@ func aesGcmHexBytes(text: string)->Array!{u8}
         Swag.require(payload[index] == cast(u8, (index * 73 + 11) & 0xFF))
     }
 }
+
+#test
+{
+    // OpenSSL 4.1.0, with grouped GHASH for both AAD and in-place ciphertext.
+    const Key   = "0123456789abcdefghijklmnopqrstuv"
+    const Nonce = "0123456789ab"
+    var aad, buffer: Array!{u8}
+    aad.resize(16385)
+    buffer.resize(33043)
+    let payload = buffer.toSlice()[1 until buffer.count - 1]
+    buffer[0] = 0xA5
+    buffer[buffer.count - 1] = 0x5A
+    for index in aad.count
+    {
+        aad[index] = cast(u8, (index * 29 + 7) & 0xFF)
+    }
+
+    for index in payload.count
+    {
+        payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
+    }
+
+    let expectedTag = aesGcmHexBytes("09d520dfdb5b40ebe637248970d70393")
+    var tag: [Crypto.AesGcmTagSize] u8
+    expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
+    Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+
+    var ciphertext: Array!{u8}
+    ciphertext.resize(payload.count)
+    Swag.memcpy(ciphertext.toSlice().buffer, payload.buffer, payload.count)
+    tag[0] ^= 1
+    var error: Swag.Error
+    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload) as error
+    Swag.require(error.value() is Errors.BadParameterError)
+    Swag.require(Crypto.constantTimeEqual(payload, ciphertext.toSlice()))
+
+    tag[0] ^= 1
+    expect Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload)
+    for index in payload.count
+    {
+        Swag.require(payload[index] == cast(u8, (index * 73 + 11) & 0xFF))
+    }
+
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    // OpenSSL 4.1.0, with in-place AES-GCM sealing across the parallel tile threshold.
+    Swag.setWorkerCount(4)
+    const Key   = "0123456789abcdefghijklmnopqrstuv"
+    const Nonce = "0123456789ab"
+    var aad, buffer: Array!{u8}
+    aad.resize(3089)
+    buffer.resize(4 * 1024 * 1024 + 19)
+    let payload = buffer.toSlice()[1 until buffer.count - 1]
+    buffer[0] = 0xA5
+    buffer[buffer.count - 1] = 0x5A
+    for index in aad.count
+    {
+        aad[index] = cast(u8, (index * 29 + 7) & 0xFF)
+    }
+
+    for index in payload.count
+    {
+        payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
+    }
+
+    let expectedTag = aesGcmHexBytes("f7834902e9d20b2a9fe851f3e65338eb")
+    var tag: [Crypto.AesGcmTagSize] u8
+    expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
+    Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+
+    expect Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload)
+    for index in payload.count
+    {
+        Swag.require(payload[index] == cast(u8, (index * 73 + 11) & 0xFF))
+    }
+
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    // OpenSSL 4.1.0, with in-place authentication above the parallel open threshold.
+    Swag.setWorkerCount(4)
+    const Key   = "0123456789abcdefghijklmnopqrstuv"
+    const Nonce = "0123456789ab"
+    var aad, buffer: Array!{u8}
+    aad.resize(3089)
+    buffer.resize(16 * 1024 * 1024 + 19)
+    let payload = buffer.toSlice()[1 until buffer.count - 1]
+    buffer[0] = 0xA5
+    buffer[buffer.count - 1] = 0x5A
+    for index in aad.count
+    {
+        aad[index] = cast(u8, (index * 29 + 7) & 0xFF)
+    }
+
+    for index in payload.count
+    {
+        payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
+    }
+
+    let expectedTag = aesGcmHexBytes("831cfe49ecf831c96c2593414f65b39e")
+    var tag: [Crypto.AesGcmTagSize] u8
+    expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
+    Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+
+    var ciphertext: Array!{u8}
+    ciphertext.resize(payload.count)
+    Swag.memcpy(ciphertext.toSlice().buffer, payload.buffer, payload.count)
+    tag[0] ^= 1
+    var error: Swag.Error
+    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload) as error
+    Swag.require(error.value() is Errors.BadParameterError)
+    Swag.require(Crypto.constantTimeEqual(payload, ciphertext.toSlice()))
+
+    tag[0] ^= 1
+    expect Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload)
+    for index in payload.count
+    {
+        Swag.require(payload[index] == cast(u8, (index * 73 + 11) & 0xFF))
+    }
+
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+}
+
+#test
+{
+    // OpenSSL AES-192-GCM with 96-bit nonce bytes and a partial counter group.
+    let key      = aesGcmHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
+    let nonce    = aesGcmHexBytes("c0c1c2c3c4c5c6c7d8d9dadb")
+    let aad      = "wide counter test"
+    let expectedTag = aesGcmHexBytes("6d2371f51a205275fdc664d26a44e42d")
+    let expected: Hash.Sha256.Digest = [0xd1bd120b, 0xbf217991, 0x93b94a12, 0x63b551fa, 0x0627bf40, 0x9181af45, 0xba5589bd, 0x11b68e21]
+    var storage: [8211] u8
+    storage[0]    = 0xA5
+    storage[8210] = 0x5A
+    let data = storage[1 until 8210]
+    for index in data.count
+    {
+        data[index] = cast(u8, (index * 73 + 11) & 0xFF)
+    }
+
+    var tag: [Crypto.AesGcmTagSize] u8
+    expect Crypto.aesGcmEncrypt(key.toSlice(), nonce.toSlice(), aad, data, data, tag)
+    Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
+    Swag.require(Slice.equals(Hash.Sha256.compute(data), expected))
+
+    tag[0] ^= 1_u8
+    var error: Swag.Error
+    discard catch Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad, data, tag, data) as error
+    Swag.require(error.value() is Errors.BadParameterError)
+    Swag.require(Slice.equals(Hash.Sha256.compute(data), expected))
+
+    tag[0] ^= 1_u8
+    expect Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad, data, tag, data)
+    for index in data.count
+    {
+        Swag.require(data[index] == cast(u8, (index * 73 + 11) & 0xFF))
+    }
+
+    Swag.require(storage[0] == 0xA5 and storage[8210] == 0x5A)
+}

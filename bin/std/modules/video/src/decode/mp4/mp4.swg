@@ -30,6 +30,7 @@ const SampleToChunkId       = fourCc('s'_u32, 't'_u32, 's'_u32, 'c'_u32)
 const SampleSizeId          = fourCc('s'_u32, 't'_u32, 's'_u32, 'z'_u32)
 const ChunkOffsetId         = fourCc('s'_u32, 't'_u32, 'c'_u32, 'o'_u32)
 const ChunkOffset64Id       = fourCc('c'_u32, 'o'_u32, '6'_u32, '4'_u32)
+const PictureHandlerId      = fourCc('p'_u32, 'i'_u32, 'c'_u32, 't'_u32)
 const VideoHandlerId        = fourCc('v'_u32, 'i'_u32, 'd'_u32, 'e'_u32)
 const AudioHandlerId        = fourCc('s'_u32, 'o'_u32, 'u'_u32, 'n'_u32)
 const ElementaryStreamId    = fourCc('e'_u32, 's'_u32, 'd'_u32, 's'_u32)
@@ -234,6 +235,7 @@ struct Track
     editDuration:      u64
     hasSingleEdit:     bool
     editBoxOffset:     u64
+    editList:          Box
 }
 
 private impl Track
@@ -621,7 +623,7 @@ impl Layout
             {
                 var candidate: Track
                 try candidate.parse(source, box.end)
-                if candidate.handler == VideoHandlerId
+                if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
                 {
                     .hasVideo = true
                     if candidate.hasDescription and
@@ -893,6 +895,7 @@ impl Track
             let box = try readBox(source, end)
             if box.kind == ParsedEditListId
             {
+                .editList = box
                 if box.end - source.position() < 8
                 {
                     fail InvalidFormatError{"MP4 edit list is truncated"}
@@ -967,7 +970,7 @@ impl Track
                 try .parseHandler(source, box.end)
 
             case MediaInfoId:
-                if .handler == VideoHandlerId or .handler == AudioHandlerId
+                if .handler == VideoHandlerId or .handler == PictureHandlerId or .handler == AudioHandlerId
                 {
                     try .parseMediaInfo(source, box.end)
                 }
@@ -1706,10 +1709,13 @@ impl Track
                 fail InvalidFormatError{"MP4 composition-offset and sample-size tables describe different frame counts"}
             }
 
+            // The minimum signed composition offset marks a non-display sample in an HEVC
+            // image track. Keep that access unit in decode order as a reference.
+            let hidden = .handler == PictureHandlerId and .isHevc and entry.offset == Swag.S32.Min
             for entry.sampleCount
             {
-                result[index] += entry.offset
-                index         += 1
+                result[index] = hidden ? NoDisplaySampleTime : result[index] + entry.offset
+                index += 1
             }
         }
 
@@ -1746,8 +1752,11 @@ impl Track
                     fail InvalidFormatError{"MP4 sample presentation end overflows"}
                 }
 
-                result = Math.max(result, times[index] + delta)
-                index  += 1
+                if times[index] != NoDisplaySampleTime
+                {
+                    result = Math.max(result, times[index] + delta)
+                }
+                index += 1
             }
         }
 
@@ -1759,8 +1768,11 @@ impl Track
                 fail InvalidFormatError{"MP4 sample presentation end overflows"}
             }
 
-            result = Math.max(result, times[index] + lastDelta)
-            index  += 1
+            if times[index] != NoDisplaySampleTime
+            {
+                result = Math.max(result, times[index] + lastDelta)
+            }
+            index += 1
         }
 
         return result
@@ -1927,6 +1939,7 @@ struct Decoder
         video:                 PictureStream
         soundTracks:           Array!{SoundFile}
         presentationTimes:     Array!{s64}
+        editedPictureRanks:    Array!{u32}
         presentationTimescale: u32
         presentationEndTime:   s64
     }
@@ -1934,7 +1947,7 @@ struct Decoder
 
 impl IDecoder for Decoder
 {
-    mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov;.3gp;.f4v"}
+    mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov;.3gp;.f4v;.heics;.heifs"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {
@@ -1973,7 +1986,7 @@ impl IDecoder for Decoder
         {
             var order: Array!{u32}
             order.reserve(times.count)
-            for index in times.count
+            for index in times.count where times[index] != NoDisplaySampleTime
             {
                 var position = order.count
                 while position > 0 and times[cast(u64, order[position - 1])] > times[index]
@@ -1995,7 +2008,11 @@ impl IDecoder for Decoder
         }
 
         var videoOrigin = 0_s64
-        if not .presentationTimes.isEmpty()
+        if layout.track.handler == PictureHandlerId and layout.track.isHevc and layout.track.editList.kind
+        {
+            try .applyPictureEdits(source, layout.track.editList, layout.movieTimescale, presentationEndTime)
+        }
+        else if not .presentationTimes.isEmpty()
         {
             videoOrigin = .presentationTimes[0]
             for &time in .presentationTimes
@@ -2165,7 +2182,11 @@ impl IDecoder for Decoder
         }
 
         .info.frameRate  = try layout.track.frameRate()
-        .info.frameCount = frames.count
+        .info.frameCount = .presentationTimes.count
+        if not .info.frameCount and layout.track.handler == PictureHandlerId
+        {
+            fail InvalidFormatError{"HEIF picture track has no displayable samples"}
+        }
         .info.codecName  = layout.track.isHevc ? "H.265 / HEVC" :
                            (layout.track.isAvc ? "H.264 / AVC" :
                             (layout.track.isJpeg ? "Motion JPEG" : "MPEG-4 Part 2"))
@@ -2230,6 +2251,14 @@ impl IDecoder for Decoder
             return index
         }
 
+        if .editedPictureRanks.count
+        {
+            for rank in index until .editedPictureRanks.count where .video.hevc.isSyncRank(.editedPictureRanks[rank])
+            {
+                return rank
+            }
+            return .editedPictureRanks.count
+        }
         return .video.syncRankAt(index)
     }
 
@@ -2242,7 +2271,8 @@ impl IDecoder for Decoder
 
         if .isCoded
         {
-            .video.seekTo(index)
+            let rank = .editedPictureRanks.count ? cast(u64, .editedPictureRanks[index]) : index
+            .video.seekTo(rank)
         }
         else
         {

@@ -12,6 +12,68 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
 }
 
+// Untagged pixels retain their order as None and Up rows compact into the input buffer.
+#test
+{
+    const Width  = 21
+    const Height = 3
+    var rows: [(Width + 1) * Height] u8
+    for y in Height
+    {
+        let row = y * (Width + 1)
+        rows[row] = y == 1 ? 2 : 0
+        for x in Width
+        {
+            let sample = cast(u8, (x * 7 + y * 83) & 255)
+            let above  = cast(u8, (x * 7) & 255)
+            rows[row + x + 1] = y == 1 ? sample - #wrap above : sample
+        }
+    }
+
+    var zlib: Compress.ZLib
+    let encoded = expect zlib.compress(rows)
+    let dictionary = "/Type /XObject /Subtype /Image /Width 21 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 21 >>"
+    let document = imageDocument(dictionary, encoded.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.width == Width and image.height == Height)
+    for y in Height
+    {
+        for x in Width
+        {
+            let wanted = cast(u8, (x * 7 + y * 83) & 255)
+            Swag.require(image.pixelColor(x, y).r == wanted)
+        }
+    }
+}
+
+// Deflate-owned RGB rows can be moved into the image and inverted with an odd middle row.
+#test
+{
+    const Width  = 7
+    const Height = 3
+    var samples: [Width * Height * 3] u8
+    for sample in samples.count
+    {
+        samples[sample] = cast(u8, (sample * 37 + 13) & 255)
+    }
+
+    var zlib: Compress.ZLib
+    let encoded = expect zlib.compress(samples)
+    let dictionary = "/Type /XObject /Subtype /Image /Width 7 /Height 3 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Decode [1 0 1 0 1 0]"
+    let document = imageDocument(dictionary, encoded.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.width == Width and image.height == Height)
+    for y in Height
+    {
+        for x in Width
+        {
+            let at = (y * Width + x) * 3
+            let color = image.pixelColor(x, y)
+            Swag.require(color.r == ~samples[at] and color.g == ~samples[at + 1] and color.b == ~samples[at + 2])
+        }
+    }
+}
+
 // Every bit depth expands to the same eight-bit samples.
 #test
 {
@@ -160,7 +222,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
             source[low * 2 + 1] = cast(u8, low)
         }
 
-        quantizeRgb16(actual.buffer, source.buffer, actual.count)
+        quantizeSamples16(actual.buffer, source.buffer, actual.count)
         for low in 256
         {
             let value = cast(f32, high * 256 + low) / 65535.0
@@ -209,6 +271,42 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.pixelColor(4, 0) == Color.fromRgb(0, 0, 255))
 }
 
+// A four-bit Indexed row expands high nibble first and discards odd-width padding.
+#test
+{
+    const Height = 17
+    const RowBytes = 9
+    const Samples = [0_u8, 3, 4, 11, 12, 15]
+    const Indices = [2, 2, 1, 1, 0, 0]
+    const Dictionary = "/Type /XObject /Subtype /Image /Width % /Height 17 /ColorSpace [/Indexed /DeviceRGB 2 <0D253B 475965 6D7F97>] /BitsPerComponent 4 /Decode [2 0]"
+    let palette = [Color.fromRgb(13, 37, 59), Color.fromRgb(71, 89, 101), Color.fromRgb(109, 127, 151)]
+    for width in [17, 18]
+    {
+        var rows: [RowBytes * Height] u8
+        for y in Height
+        {
+            for i in RowBytes
+            {
+                let x = i * 2
+                let high = Samples[(x + y) % Samples.count]
+                let low  = x + 1 < width ? Samples[(x + y + 1) % Samples.count] : 15
+                rows[y * RowBytes + i] = (high << 4) | low
+            }
+        }
+
+        let document = imageDocument(Format.toString(Dictionary, width).toString(), rows)
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        for y in Height
+        {
+            for x in width
+            {
+                let expected = palette[Indices[(x + y) % Indices.count]]
+                Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == expected)
+            }
+        }
+    }
+}
+
 // An indexed image reads its colors from the palette its color space carries.
 #test
 {
@@ -220,6 +318,34 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.pixelColor(1, 0).g == 255 and image.pixelColor(1, 0).r == 0)
     Swag.require(image.pixelColor(2, 0).b == 255)
     Swag.require(image.pixelColor(3, 0).g == 255)
+}
+
+// Wide indexed rows preserve the Decode mapping, including short tails and out-of-palette indices.
+#test
+{
+    const Samples = [0_u8, 42, 43, 127, 128, 212, 213, 255]
+    const Indices = [2, 2, 2, 2, 1, 1, 0, 0]
+    const Dictionary = "/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace [/Indexed /DeviceRGB 2 <0D253B 475965 6D7F97>] /BitsPerComponent 8 /Decode [3 0]"
+    let palette = [Color.fromRgb(13, 37, 59), Color.fromRgb(71, 89, 101), Color.fromRgb(109, 127, 151)]
+    var pixels: [74] u8
+    for width in [1, 4, 5, 15, 16, 17, 37]
+    {
+        for i in width * 2
+        {
+            pixels[i] = Samples[i % Samples.count]
+        }
+
+        let document = imageDocument(Format.toString(Dictionary, width).toString(), pixels[0 until width * 2])
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        for y in 2
+        {
+            for x in width
+            {
+                let expected = palette[Indices[(y * width + x) % Indices.count]]
+                Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == expected)
+            }
+        }
+    }
 }
 
 // The palette mapping honors Decode, while the color key sees the packed sample.
@@ -267,6 +393,39 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     let painted = image.pixelColor(0, 0)
     Swag.require(painted.a == 255 and painted.r == 255 and painted.g == 0)
     Swag.require(image.pixelColor(1, 0).a == 0)
+}
+
+// A stencil XObject shares its tint only with matching uses and otherwise shares coverage.
+#test
+{
+    const Samples = [0x55_u8, 0xAA]
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Decode [1 0]", Samples)
+    let content = "8 0 0 2 0 0 cm 1 0 0 rg /Mask Do 0 1 0 rg /Mask Do 1 0 0 rg /Mask Do"
+    let bytes = singlePagePdf("/XObject << /Mask 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    var parser: PdfParser
+    var metadata: Metadata
+    var sources: Array!{PageSource}
+    parser.bytes = bytes.toSlice()
+    expect indexDocument(&parser, &metadata, &sources)
+
+    for 2
+    {
+        let page = expect decodePage(&parser, sources[0], .Complete)
+        Swag.require(page.items.count == 3 and parser.stencilPlanes.count == 1 and parser.tintedStencils.count == 2)
+        let red   = unwrap page.items[0].imageValue()
+        let green = unwrap page.items[1].imageValue()
+        Swag.require(red == page.items[2].imageValue() and red != green)
+        for y in 2
+        {
+            for x in 8
+            {
+                let a = (x + y) & 1 ? 255_u8 : 0_u8
+                Swag.require(red.pixelColor(x, y) == Color.fromArgb(a, 255, 0, 0))
+                Swag.require(green.pixelColor(x, y) == Color.fromArgb(a, 0, 255, 0))
+            }
+        }
+    }
 }
 
 // Stencil colors and coverage survive row padding and SIMD block boundaries.
@@ -620,6 +779,38 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
+// Custom RGB ranges remap every level after the raw color key has been evaluated.
+#test
+{
+    const Width  = 257
+    const Height = 2
+    var samples: [Width * Height * 3] u8
+    for i in Width * Height
+    {
+        samples[3 * i]     = cast(u8, i & 255)
+        samples[3 * i + 1] = cast(u8, (i + 19) & 255)
+        samples[3 * i + 2] = cast(u8, (i + 60) & 255)
+    }
+
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 257 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [0.07 0.86 0.93 0.49 -0.17 1.08] /Mask [31 40 50 59 91 100]", samples)
+    const Content = "q 257 0 0 2 0 0 cm /Image Do Q"
+    let source   = singlePagePdf("/XObject << /Image 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+    let document = expect Document.decode(source.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for i in Width * Height
+    {
+        let red   = cast(f32, samples[3 * i])
+        let green = cast(f32, samples[3 * i + 1])
+        let blue  = cast(f32, samples[3 * i + 2])
+        let r     = componentByte(0.07 + red * (0.86_f32 - 0.07_f32) / 255.0)
+        let g     = componentByte(0.93 + green * (0.49_f32 - 0.93_f32) / 255.0)
+        let b     = componentByte(-0.17 + blue * (1.08_f32 + 0.17_f32) / 255.0)
+        let alpha = red >= 31 and red <= 40 ? 0_u8 : 255_u8
+        Swag.require(image.pixelColor(cast(s32, i % Width), cast(s32, i / Width)) == Color.fromArgb(alpha, r, g, b))
+    }
+}
+
 // A color key mask turns the sample ranges it names transparent.
 #test
 {
@@ -736,7 +927,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
-// An unsupported codec is reported instead of producing a wrong picture.
+// A truncated JBIG2 stream is reported instead of producing a wrong picture.
 #test
 {
     var extra: Array!{u8}
@@ -795,6 +986,43 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(rendered.isValid() and rendered.width == 200)
 }
 
+// Late alpha survives both packed blocks and the final uneven row.
+#test
+{
+    const Width  = 11
+    const Height = 4
+    for transparent in [17, 43]
+    {
+        var image = Image.create(Width, Height, .BGRA8)
+        for pixel in Width * Height
+        {
+            let start = pixel * 4
+            image.pixels[start]     = cast(u8, 29 + pixel)
+            image.pixels[start + 1] = cast(u8, 143 - pixel)
+            image.pixels[start + 2] = cast(u8, 2 * pixel)
+            image.pixels[start + 3] = pixel == transparent ? 128 : 255
+        }
+
+        var page = Page.create(Width, Height)
+        page.addImage(image, 0, 0, Width, Height)
+        var document = Document.create()
+        document.addPage(#move page)
+        let bytes   = expect document.encode()
+        let decoded = expect Document.decode(bytes.toSlice())
+        let output  = unwrap onlyItem(decoded.pages[0], .Image).imageValue()
+        Swag.require(output.pixelFormat == .RGBA8)
+        for y in Height
+        {
+            for x in Width
+            {
+                let column = cast(s32, x)
+                let row    = cast(s32, y)
+                Swag.require(output.pixelColor(column, row) == image.pixelColor(column, row))
+            }
+        }
+    }
+}
+
 // A smooth gray image and its alpha mask can each use the PNG Sub predictor.
 #test
 {
@@ -831,6 +1059,52 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
             Swag.require(output.pixelColor(x, y) == source.pixelColor(x, y))
         }
     }
+}
+
+// An authored image with vertical correlation selects Up rows and keeps its exact colors.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width    = 769
+    const Height   = 1031
+    const RowBytes = Width * 3
+    var columns: [RowBytes] u8
+    var random = 0x254A75F1_u32
+    for i in columns.count
+    {
+        random     = (random * #wrap 1664525_u32) + #wrap 1013904223_u32
+        columns[i] = cast(u8, random >> 24)
+    }
+
+    var source = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for column in RowBytes
+        {
+            source.pixels[y * RowBytes + column] = cast(u8, (columns[column] + y * (1 + column % 3 * 2)) & 255)
+        }
+    }
+
+    var document = Document.create()
+    var page     = Page.create(64, 64)
+    page.addImage(source, 0, 0, 64, 64)
+    document.addPage(#move page)
+    let encoded = expect document.encode()
+    let decoded = expect Document.decode(encoded.toSlice())
+    let item    = onlyItem(decoded.pages[0], .Image)
+    let stream  = item.image.encoded()
+    Swag.require(stream.predictor == 15 and stream.channels == 3 and stream.bits == 8)
+    var zlib: Compress.ZLib
+    let rows = expect zlib.decompress(stream.bytes.toSlice())
+    Swag.require(rows.count == Height * (RowBytes + 1))
+    for y in Height
+    {
+        Swag.require(rows[y * (RowBytes + 1)] == 2)
+    }
+
+    let samples = unwrap item.imageValue()
+    Swag.require(samples.pixelFormat == .RGB8)
+    Swag.require(Slice.equals(source.pixels.toSlice(), samples.pixels.toSlice()))
 }
 
 // A cached bitmap stays alive in both pages after the reader releases its own reference.
@@ -967,6 +1241,89 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(reverseImage.value()!.pixelColor(10, 12) == Color.fromRgb(4, 16, 27))
 }
 
+// Large authored image and mask streams keep their bytes and offsets through a deferred save.
+#test
+{
+    const Side = 257
+    var image = Image.create(Side, Side, .BGRA8)
+    var noise = 0xD5F12109_u32
+    for i in image.pixels.count
+    {
+        noise = (noise * #wrap 1664525_u32) + #wrap 1013904223_u32
+        image.pixels[i] = cast(u8, noise >> 24)
+    }
+
+    var document = Document.create()
+    for i in 2
+    {
+        image.pixels[0] = cast(u8, i)
+        var page = Page.create(Side, Side)
+        page.addImage(image, 0, 0, Side, Side)
+        document.addPage(#move page)
+    }
+
+    let path = Testing.tempFilePath("pdf-owned-image-streams-", ".pdf")
+    defer discard catch File.delete(path)
+    let encoded = expect document.encode()
+    expect document.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(encoded.toSlice(), saved.toSlice()))
+    let reopened = expect Document.decode(saved.toSlice())
+    Swag.require(reopened.pages.count == 2)
+    for page, index in reopened.pages
+    {
+        let item     = onlyItem(page, .Image)
+        let source   = onlyItem(document.pages[index], .Image)
+        let expected = unwrap source.imageValue()
+        let actual   = unwrap item.imageValue()
+        for y in Side
+        {
+            for x in Side
+            {
+                let column = cast(s32, x)
+                let row    = cast(s32, y)
+                Swag.require(expected.pixelColor(column, row) == actual.pixelColor(column, row))
+            }
+        }
+    }
+}
+
+// A saved image stream can span several deferred chunks with a single PDF length.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 1001
+    const Height = 1451
+    var image = Image.create(Width, Height, .RGBA8)
+    var noise = 0x7AC4095F_u32
+    for i in image.pixels.count
+    {
+        noise = (noise * #wrap 1664525_u32) + #wrap 1013904223_u32
+        image.pixels[i] = cast(u8, noise >> 24)
+    }
+
+    var first = Page.create(100, 100)
+    first.addImage(image, 0, 0, 100, 100)
+    var last = Page.create(100, 100)
+    last.addText("Final page", 10, 10, 12)
+    var document = Document.create()
+    document.addPage(#move first)
+    document.addPage(#move last)
+    let encoded = expect document.encode()
+    let path    = Testing.tempFilePath("pdf-chunked-image-", ".pdf")
+    defer discard catch File.delete(path)
+    expect document.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(saved.toSlice(), encoded.toSlice()))
+
+    let reopened = expect Document.decode(saved.toSlice())
+    Swag.require(reopened.pages.count == 2)
+    Swag.require(onlyItem(reopened.pages[1], .Text).text == "Final page")
+    let output = unwrap onlyItem(reopened.pages[0], .Image).imageValue()
+    Swag.require(output.pixelFormat == .RGBA8)
+    Swag.require(Slice.equals(output.pixels.toSlice(), image.pixels.toSlice()))
+}
+
 // A Flate predictor keeps its parameters, image samples and interpolation request.
 #test
 {
@@ -996,6 +1353,51 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
                  stream.interpolate)
     Swag.require(Slice.equals(bytes.toSlice(), stream.bytes.toSlice()))
     Swag.require(image.value()!.pixelColor(15, 15) == Color.fromRgb(139, 139, 139))
+}
+
+// Authored color palettes use their natural bit depth and restart packing on every row.
+#test
+{
+    const Width  = 17
+    const Height = 11
+    const Cases: [4] { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
+    for entry in Cases
+    {
+        var image = Image.create(Width, Height, .BGRA8)
+        for y in Height
+        {
+            for x in Width
+            {
+                let color = cast(u8, (x + y * 3) % entry.colors)
+                let i     = (y * Width + x) * 4
+                image.pixels[i + 0] = 200 - color
+                image.pixels[i + 1] = 100 + color * 3
+                image.pixels[i + 2] = color
+                image.pixels[i + 3] = 255
+            }
+        }
+
+        var document = Document.create()
+        var page     = Page.create(Width, Height)
+        page.addImage(image, 0, 0, Width, Height)
+        document.addPage(#move page)
+        let encoded = expect document.encode()
+        let saved   = expect Document.decode(encoded.toSlice())
+        let item    = onlyItem(saved.pages[0], .Image)
+        let stream  = item.image.encoded()
+        let raster  = unwrap item.imageValue()
+        Swag.require(stream.paletteChannels == 3 and stream.palette.count == entry.colors * 3)
+        Swag.require(stream.bits == entry.bits and stream.channels == 1)
+        for y in Height
+        {
+            for x in Width
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                Swag.require(raster.pixelColor(px, py) == image.pixelColor(px, py))
+            }
+        }
+    }
 }
 
 // Indexed Flate retains packed rows and palettes, including different palettes for the same samples.

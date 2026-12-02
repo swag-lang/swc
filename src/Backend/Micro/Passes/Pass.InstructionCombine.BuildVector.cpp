@@ -61,9 +61,8 @@ namespace InstructionCombine
             return lane.isImm && lane.imm == 0;
         }
 
-        // The bits a memory access reads or writes, for the opcodes whose
-        // width sits in a known operand; sixteen bytes for the rest, which
-        // errs on the side of overlap.
+        // Treat an unclassified access as sixteen bytes unless its operands
+        // describe a full 256-bit access.
         uint32_t accessBytes(const MicroInstr& inst, const MicroInstrOperand* ops)
         {
             switch (inst.op)
@@ -72,11 +71,11 @@ namespace InstructionCombine
                 case MicroInstrOpcode::LoadVecRegMem:
                 case MicroInstrOpcode::LoadMemReg:
                 case MicroInstrOpcode::StoreVecMemReg:
-                    return static_cast<uint32_t>(ops[2].opBits) / 8;
+                    return getNumBytes(ops[2].opBits);
                 case MicroInstrOpcode::LoadMemImm:
-                    return static_cast<uint32_t>(ops[1].opBits) / 8;
+                    return getNumBytes(ops[1].opBits);
                 default:
-                    return 16;
+                    return inst.packedOperandBits(ops) == MicroOpBits::B256 ? 32 : 16;
             }
         }
 
@@ -285,7 +284,7 @@ namespace InstructionCombine
                 const MicroReg    storeBase = ops[0].reg;
                 const MicroOpBits bits      = storeReg ? ops[2].opBits : ops[1].opBits;
                 uint64_t          offset    = storeReg ? ops[3].valueU64 : ops[2].valueU64;
-                const uint32_t    bytes     = static_cast<uint32_t>(bits) / 8;
+                const uint32_t    bytes     = getNumBytes(bits);
                 uint64_t          aliasAt   = 0;
                 if (storeBase != base && resolveBaseAlias(ctx, storeBase, base, ref, loadRef, aliasAt))
                     offset += aliasAt;
@@ -863,7 +862,7 @@ namespace InstructionCombine
                 const MicroReg    storeBase = ops[0].reg;
                 const MicroOpBits bits      = storeReg ? ops[2].opBits : ops[1].opBits;
                 uint64_t          offset    = storeReg ? ops[3].valueU64 : ops[2].valueU64;
-                const uint32_t    bytes     = static_cast<uint32_t>(bits) / 8;
+                const uint32_t    bytes     = getNumBytes(bits);
                 uint64_t          aliasAt   = 0;
                 if (storeBase != base && resolveBaseAlias(ctx, storeBase, base, ref, loadRef, aliasAt))
                     offset += aliasAt;
@@ -951,7 +950,7 @@ namespace InstructionCombine
         const MicroReg dst        = loadOps[0].reg;
         const MicroReg base       = loadOps[1].reg;
         const uint64_t slotOffset = loadOps[3].valueU64;
-        const uint32_t slotBytes  = static_cast<uint32_t>(loadBits) / 8;
+        const uint32_t slotBytes  = getNumBytes(loadBits);
         if (!dst.isVirtualInt() || !base.isVirtualInt() || dst == base || !isFrameDerivedAddress(ctx, base, loadRef))
             return false;
 

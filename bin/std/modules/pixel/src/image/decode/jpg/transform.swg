@@ -67,11 +67,13 @@ private struct ChromaBias
 private
 {
     // Joins the low eight bytes of two planes into one vector.
-    func joinLow8(low, high: const [*] u8)->Math.Simd.U8x16
+    func joinLow8(low, high: Math.Simd.U8x16)->Math.Simd.U8x16
     {
-        let joined = Math.Simd.interleaveLow(cast #bit(Math.Simd.U64x2, Math.Simd.load(low)), cast #bit(Math.Simd.U64x2, Math.Simd.load(high)))
+        let joined = Math.Simd.interleaveLow(cast #bit(Math.Simd.U64x2, low), cast #bit(Math.Simd.U64x2, high))
         return cast #bit(Math.Simd.U8x16, joined)
     }
+
+    func joinLow8(low, high: const [*] u8)->Math.Simd.U8x16 => joinLow8(Math.Simd.load(low), Math.Simd.load(high))
 
     // High-half multiplication plus the discarded high bit rounds exactly at 16 fractional bits.
     func roundedHigh(samples: Math.Simd.S16x8, factor: s16)->Math.Simd.S16x8
@@ -118,10 +120,12 @@ private
     }
 
     // Writes the twenty-four bytes of eight interleaved pixels.
-    func storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
+    func(SecondRow: bool = false) storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
     {
-        Math.Simd.store(destination, Math.Simd.shuffle(firstGreen, TripletLowFirstGreen) | Math.Simd.shuffle(last, TripletLowLast))
-        Math.Simd.storeLow8(destination + 16, Math.Simd.shuffle(firstGreen, TripletHighFirstGreen) | Math.Simd.shuffle(last, TripletHighLast))
+        // The second row occupies the upper half of the shared last-channel pack.
+        const LastOffset = SecondRow ? 8_u8 : 0_u8
+        Math.Simd.store(destination, Math.Simd.shuffle(firstGreen, TripletLowFirstGreen) | Math.Simd.shuffle(last, TripletLowLast + LastOffset))
+        Math.Simd.storeLow8(destination + 16, Math.Simd.shuffle(firstGreen, TripletHighFirstGreen) | Math.Simd.shuffle(last, TripletHighLast + LastOffset))
     }
 
     func multiplyLight(a, b: Math.Simd.U8x16)->Math.Simd.S16x8
@@ -144,6 +148,18 @@ private
     }
 
     func(Rgb: bool) storeColor(destination: [*] u8, luma: const [*] u8, bias: ChromaBias) => storeColorSamples!{Rgb}(destination, Math.Simd.load(luma), bias)
+
+    func(Rgb: bool) storeColorPair(firstRow, secondRow: [*] u8, luma: const [*] u8, bias: ChromaBias)
+    {
+        using Math.Simd
+        let y0    = cast #bit(S16x8, widenLow(load(luma)))
+        let y1    = cast #bit(S16x8, widenLow(load(luma + 8)))
+        let first = Rgb ? bias.rc : bias.bc
+        let last  = Rgb ? bias.bc : bias.rc
+        let ends  = packUnsigned(y0 + last, y1 + last)
+        storeTriplets(firstRow, packUnsigned(y0 + first, y0 + bias.gc), ends)
+        storeTriplets!{true}(secondRow, packUnsigned(y1 + first, y1 + bias.gc), ends)
+    }
 }
 
 // The transform coefficients, paired the way a multiply-add of adjacent lanes consumes them.
@@ -454,7 +470,21 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertMappedCmykH1V1(output: [*] u8)
+    // Map the eight consecutive samples in an unsubsampled ink row.
+    #[Inline]
+    mtd mappedInkRow(source: const [*] u8, component: s32)->Math.Simd.U8x16
+    {
+        let table = cast(const [*] u8, &.cmykSamples[component][0])
+        var mapped: [16] u8
+        for lane in 8
+        {
+            mapped[lane] = table[source[lane]]
+        }
+
+        return cast(Math.Simd.U8x16, mapped)
+    }
+
+    mtd(Rgb: bool, Simple: bool) convertMappedCmykH1V1(output: [*] u8)
     {
         using Math.Simd
 
@@ -469,11 +499,24 @@ impl Decoder
         var destination = output
         for .maxMcusPerRow
         {
-            let black = load(source + 192) ^ blackMask
-            let first = multiplyLight(load(source + First * 64) ^ firstMask, black)
-            let green = multiplyLight(load(source + 64) ^ greenMask, black)
-            let last  = multiplyLight(load(source + Last * 64) ^ lastMask, black)
-            storeTriplets(destination, packUnsigned(first, green), packUnsigned(last, last))
+            var black, first, green, last: U8x16
+            #static if Simple
+            {
+                black = load(source + 192) ^ blackMask
+                first = load(source + First * 64) ^ firstMask
+                green = load(source + 64) ^ greenMask
+                last  = load(source + Last * 64) ^ lastMask
+            }
+            else
+            {
+                black = .mappedInkRow(source + 192, 3)
+                first = .mappedInkRow(source + First * 64, First)
+                green = .mappedInkRow(source + 64, 1)
+                last  = .mappedInkRow(source + Last * 64, Last)
+            }
+
+            let end = multiplyLight(last, black)
+            storeTriplets(destination, packUnsigned(multiplyLight(first, black), multiplyLight(green, black)), packUnsigned(end, end))
             destination += 24
             source      += 256
         }
@@ -491,7 +534,14 @@ impl Decoder
     {
         if .mapCmyk
         {
-            .convertMappedCmykH1V1!{Rgb}(output)
+            if .simpleCmyk
+            {
+                .convertMappedCmykH1V1!{Rgb, true}(output)
+            }
+            else
+            {
+                .convertMappedCmykH1V1!{Rgb, false}(output)
+            }
             return
         }
 
@@ -622,10 +672,8 @@ impl Decoder
         let bias  = chromaBias8(c, c + 64)
         let left  = duplicateBias!{false}(bias)
         let right = duplicateBias!{true}(bias)
-        storeColor!{Rgb}(d0, y, left)
-        storeColor!{Rgb}(d1, y + 8, left)
-        storeColor!{Rgb}(d0 + 24, y + 64, right)
-        storeColor!{Rgb}(d1 + 24, y + 72, right)
+        storeColorPair!{Rgb}(d0, d1, y, left)
+        storeColorPair!{Rgb}(d0 + 24, d1 + 24, y + 64, right)
     }
 
     mtd(Rgb: bool) convertH2V2(output0, output1: [*] u8, clipTail: bool)
@@ -704,7 +752,7 @@ impl Decoder
         return result
     }
 
-    mtd(Rgb: bool) convertGeneric(output: [*] u8)
+    mtd(Rgb: bool, KeepSamples: bool) convertGeneric(output: [*] u8)
     {
         using Math.Simd
         let layout      = .genericRowLayout()
@@ -715,10 +763,18 @@ impl Decoder
         {
             for group in groups
             {
-                let y  = shuffle(load(mcu + layout.offsets[group][0]), layout.indices[group][0])
-                let cb = shuffle(load(mcu + layout.offsets[group][1]), layout.indices[group][1])
-                let cr = shuffle(load(mcu + layout.offsets[group][2]), layout.indices[group][2])
-                storeColorSamples!{Rgb}(destination, y, chromaBias8Samples(cb, cr))
+                let first  = shuffle(load(mcu + layout.offsets[group][0]), layout.indices[group][0])
+                let second = shuffle(load(mcu + layout.offsets[group][1]), layout.indices[group][1])
+                let last   = shuffle(load(mcu + layout.offsets[group][2]), layout.indices[group][2])
+                #static if KeepSamples
+                {
+                    storeTriplets(destination, joinLow8(Rgb ? first : last, second), Rgb ? last : first)
+                }
+                else
+                {
+                    storeColorSamples!{Rgb}(destination, first, chromaBias8Samples(second, last))
+                }
+
                 destination += 24
             }
 
@@ -787,12 +843,11 @@ impl Decoder
                 }
                 else
                 {
-                    let black      = channels[3] ^ blackMask
-                    let first      = subSaturating(channels[First] ^ colorMask, black)
-                    let green      = subSaturating(channels[1] ^ colorMask, black)
-                    let end        = subSaturating(channels[Last] ^ colorMask, black)
-                    let firstGreen = cast #bit(U8x16, interleaveLow(cast #bit(U64x2, first), cast #bit(U64x2, green)))
-                    storeTriplets(destination, firstGreen, end)
+                    let black = channels[3] ^ blackMask
+                    let first = subSaturating(channels[First] ^ colorMask, black)
+                    let green = subSaturating(channels[1] ^ colorMask, black)
+                    let end   = subSaturating(channels[Last] ^ colorMask, black)
+                    storeTriplets(destination, joinLow8(first, green), end)
                 }
 
                 destination += 24

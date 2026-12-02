@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns video, sequence, and picture parameter-set parsing and capability checks.
 //
 #global namespace Hevc
@@ -103,15 +103,14 @@ impl ScalingLists
     }
 
     // Reads one `scaling_list_data` structure, clause 7.3.4.
-    mtd read(reader: *BitReader) fail
+    mtd read(reader: *BitReader, fullChroma: bool) fail
     {
         for sizeId in 4_u32
         {
             var matrixId = 0_u32
             while matrixId < 6
             {
-                // The 32x32 size carries the two luma matrices only, in every chroma format this
-                // decoder reads.
+                // Only the two luma matrices are sent for the 32x32 size.
                 let step = sizeId == 3 ? 3_u32 : 1_u32
                 if reader.bit() == 0
                 {
@@ -172,6 +171,20 @@ impl ScalingLists
         {
             fail InvalidFormatError{"HEVC scaling list data is truncated"}
         }
+
+        // A 32x32 chroma block in 4:4:4 uses the corresponding 16x16 matrix's values.
+        if fullChroma
+        {
+            for matrixId in [1_u32, 2, 4, 5]
+            {
+                for index in 64_u32
+                {
+                    .lists[3, matrixId, index] = .lists[2, matrixId, index]
+                }
+
+                .dc[1, matrixId] = .dc[0, matrixId]
+            }
+        }
     }
 
     // Restores one matrix to the default of Tables 7-5 and 7-6.
@@ -218,6 +231,7 @@ struct Sps
     log2MaxPocLsb:      u32
     maxDecPicBuffering: u32
     maxNumReorder:      u32
+    maxLatencyIncreasePlusOne: u32
 
     minCbLog2Size:      u32     // MinCbLog2SizeY.
     ctbLog2Size:        u32     // CtbLog2SizeY.
@@ -293,7 +307,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader, allowIntra422 = false) fail
+    mtd read(reader: *BitReader, allowIdentityMatrix = false) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -309,14 +323,14 @@ impl Sps
             .separateColour = reader.bit() != 0
         }
 
-        if .chromaFormatIdc != 1 and (not allowIntra422 or .chromaFormatIdc != 2)
+        if .chromaFormatIdc > 3 or .separateColour
         {
-            fail UnsupportedFormatError{"HEVC decoder reads 4:2:0 chroma only"}
+            fail UnsupportedFormatError{"HEVC decoder accepts YCbCr with jointly coded color planes"}
         }
 
-        .subWidthC       = 2
-        .subHeightC      = .chromaFormatIdc == 2 ? 1 : 2
-        .chromaArrayType = .separateColour ? 0 : .chromaFormatIdc
+        .subWidthC       = .chromaFormatIdc == 1 or .chromaFormatIdc == 2 ? 2 : 1
+        .subHeightC      = .chromaFormatIdc == 1 ? 2 : 1
+        .chromaArrayType = .chromaFormatIdc
 
         .width  = reader.ue()
         .height = reader.ue()
@@ -334,12 +348,17 @@ impl Sps
             .cropBottom = reader.ue()
         }
 
-        .bitDepthLuma   = reader.ue() + 8
-        .bitDepthChroma = reader.ue() + 8
-        if .bitDepthLuma > 10 or .bitDepthChroma > 10 or .bitDepthLuma != .bitDepthChroma
+        let lumaMinus8   = reader.ue()
+        let chromaMinus8 = reader.ue()
+        let twelveBit   = lumaMinus8 == 4 and (chromaMinus8 == 4 or
+                           (not .chromaFormatIdc and chromaMinus8 <= 2))
+        if (.chromaFormatIdc != 0 and lumaMinus8 != chromaMinus8) or
+           (not twelveBit and (lumaMinus8 > 2 or chromaMinus8 > 2))
         {
-            fail UnsupportedFormatError{"HEVC decoder requires matching luma and chroma bit depths from 8 to 10"}
+            fail UnsupportedFormatError{"HEVC decoder supports matching bit depths of 8, 9, 10, or 12"}
         }
+        .bitDepthLuma   = lumaMinus8 + 8
+        .bitDepthChroma = chromaMinus8 + 8
 
         let log2MaxPocLsbMinus4 = reader.ue()
         if log2MaxPocLsbMinus4 > 12
@@ -354,7 +373,7 @@ impl Sps
         {
             .maxDecPicBuffering = reader.ue() + 1
             .maxNumReorder      = reader.ue()
-            discard reader.ue()
+            .maxLatencyIncreasePlusOne = reader.ue()
         }
 
         .minCbLog2Size      = reader.ue() + 3
@@ -382,7 +401,7 @@ impl Sps
             .scalingLists.setDefaults()
             if reader.bit()
             {
-                try .scalingLists.read(reader)
+                try .scalingLists.read(reader, .chromaFormatIdc == 3)
             }
         }
 
@@ -461,10 +480,14 @@ impl Sps
                 fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
             }
 
+            let extra12BitTools = .bitDepthLuma == 12 and
+                                   (.transformSkipRotation or .transformSkipContext or .implicitRdpcm or
+                                    .intraSmoothingDisabled or .highPrecisionOffsets)
             if .extendedPrecision or
                .explicitRdpcm or
                .persistentRiceAdaptation or
-               .cabacBypassAlignment
+               .cabacBypassAlignment or
+               extra12BitTools
             {
                 fail UnsupportedFormatError{"HEVC range extension tools are not supported"}
             }
@@ -476,7 +499,7 @@ impl Sps
         }
 
         .derive()
-        try .validate()
+        try .validate(allowIdentityMatrix)
         .valid = true
     }
 
@@ -497,8 +520,13 @@ impl Sps
     }
 
     // Rejects a sequence this decoder cannot reconstruct.
-    private mtd const validate() fail
+    private mtd const validate(allowIdentityMatrix: bool) fail
     {
+        if .chromaFormatIdc == 3 and .matrixCoefficients == 0 and not allowIdentityMatrix
+        {
+            fail UnsupportedFormatError{"HEVC 4:4:4 video requires YCbCr color"}
+        }
+
         if not .width or not .height
         {
             fail InvalidFormatError{"HEVC sequence declares an empty picture"}
@@ -692,7 +720,7 @@ impl Pps
         .scalingLists = sps.scalingLists
         if .scalingListDataPresent
         {
-            try .scalingLists.read(reader)
+            try .scalingLists.read(reader, sps.chromaFormatIdc == 3)
         }
 
         .listsModificationPresent = reader.bit() != 0
@@ -743,6 +771,10 @@ impl Pps
             if .crossComponentPrediction or .chromaQpOffsetListEnabled
             {
                 fail UnsupportedFormatError{"HEVC cross-component prediction and per-unit chroma offsets are not supported"}
+            }
+            if sps.bitDepthLuma == 12 and (.log2MaxTransformSkipSize > 2 or .log2SaoOffsetScaleLuma or .log2SaoOffsetScaleChroma)
+            {
+                fail UnsupportedFormatError{"HEVC 12-bit video requires unscaled SAO offsets and 4x4 transform skip"}
             }
         }
 

@@ -162,8 +162,27 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
             {
                 Swag.require(actual[i] == expected[i])
             }
+
+            if count % bytesPerPixel == 0
+            {
+                Memory.copy(&actual[3], &source[1], count)
+                Swag.require(PackedPixel.restoreHorizontalDeltasInPlace(actual[3 until 3 + count], bytesPerPixel))
+                for i in Capacity
+                {
+                    Swag.require(actual[i] == expected[i])
+                }
+            }
         }
     }
+}
+
+#test
+{
+    const Samples: [4] u8 = [2, 4, 7, 11]
+    var row = Samples
+    Swag.require(not PackedPixel.restoreHorizontalDeltasInPlace(row, 0))
+    Swag.require(not PackedPixel.restoreHorizontalDeltasInPlace(row, 3))
+    Swag.require(Slice.equals(row, Samples))
 }
 
 #test
@@ -1329,7 +1348,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 #test
 {
     Swag.require(Image.canLoad("in.png"))
-    Swag.require(not Image.canLoad("in.pnm"))
+    Swag.require(not Image.canLoad("in.unknown"))
     Swag.require(Image.canSave("out.png"))
 }
 

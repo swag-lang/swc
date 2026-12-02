@@ -628,7 +628,12 @@ Result AstSimdType::semaPostNode(Sema& sema) const
 
     const uint64_t laneCount = arrayType.payloadArrayDims()[0];
     const uint64_t laneBytes = (intLane ? laneType.payloadIntBits() : laneType.payloadFloatBits()) / 8;
-    if (laneCount * laneBytes != 16)
+    const bool     isWide    = intLane &&
+                               ((laneCount == 32 && laneBytes == 1) ||
+                                (laneCount == 16 && laneBytes == 2 && laneType.isIntSigned()) ||
+                                (laneCount == 8 && laneBytes == 4) ||
+                                (laneCount == 4 && laneBytes == 8 && laneType.isIntUnsigned()));
+    if (laneCount != 16 / laneBytes && !isWide)
     {
         auto diag = SemaError::report(sema, DiagnosticId::sema_err_simd_shape, nodeArrayTypeRef);
         diag.addArgument(Diagnostic::ARG_TYPE, view.typeRef());

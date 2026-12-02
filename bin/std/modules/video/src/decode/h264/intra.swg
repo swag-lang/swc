@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns intra luma and chroma prediction.
 //
 
@@ -579,6 +579,107 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
             let low     = Simd.packUnsigned(values0, values1)
             let high    = Simd.packUnsigned(values2, values3)
             Simd.store(dst + row * stride, Simd.packUnsigned(cast #bit(Simd.S16x8, low), cast #bit(Simd.S16x8, high)))
+        }
+    }
+}
+
+// Predicts the 8x16 chroma plane of a progressive 4:2:2 macroblock, section 8.3.4.
+func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bool)
+{
+    switch mode
+    {
+    case IntraChromaDc:
+        var topLeft, topRight: s32
+        if hasTop
+        {
+            for x in 4_u64
+            {
+                topLeft  += cast(s32, (dst - stride)[x])
+                topRight += cast(s32, (dst - stride)[4 + x])
+            }
+        }
+
+        for band in 4_u64
+        {
+            let firstRow = band * 4
+            var leftSum: s32
+            if hasLeft
+            {
+                for row in firstRow until firstRow + 4
+                {
+                    leftSum += cast(s32, (dst - 1)[row * stride])
+                }
+            }
+
+            var dcLeft  = 128_s32
+            var dcRight = 128_s32
+            if hasTop and hasLeft
+            {
+                dcLeft  = band == 0 ? (topLeft + leftSum + 4) >> 3 : (leftSum + 2) >> 2
+                dcRight = band == 0 ? (topRight + 2) >> 2 : (topRight + leftSum + 4) >> 3
+            }
+            else if hasTop
+            {
+                dcLeft  = (topLeft + 2) >> 2
+                dcRight = (topRight + 2) >> 2
+            }
+            else if hasLeft
+            {
+                dcLeft  = (leftSum + 2) >> 2
+                dcRight = dcLeft
+            }
+
+            for row in firstRow until firstRow + 4
+            {
+                let line = dst + row * stride
+                Memory.set(line, cast(u8, dcLeft), 4)
+                Memory.set(line + 4, cast(u8, dcRight), 4)
+            }
+        }
+
+    case IntraChromaHorizontal:
+        for row in 16_u64
+        {
+            Simd.storeLow8(dst + row * stride, Simd.splat((dst - 1)[row * stride]))
+        }
+
+    case IntraChromaVertical:
+        let pixels = Simd.load(dst - stride)
+        for row in 16_u64
+        {
+            Simd.storeLow8(dst + row * stride, pixels)
+        }
+
+    case IntraChromaPlane:
+        let corner = cast(s32, (dst - stride - 1)[0])
+        var h, v: s32
+        for k in 1 to 4
+        {
+            let high = cast(s32, (dst - stride)[cast(u64, (3 + k))])
+            let low  = k == 4 ? corner : cast(s32, (dst - stride)[cast(u64, (3 - k))])
+            h += k * (high - low)
+        }
+
+        for k in 1 to 8
+        {
+            let high = cast(s32, (dst - 1)[cast(u64, (7 + k)) * stride])
+            let low  = k == 8 ? corner : cast(s32, (dst - 1)[cast(u64, (7 - k)) * stride])
+            v += k * (high - low)
+        }
+
+        h = (17 * h + 16) >> 5
+        v = (5 * v + 32) >> 6
+        var first = 16 * (cast(s32, (dst - 1)[15 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * h - 7 * v
+        for row in 16_u64
+        {
+            var value = first
+            for column in 8_u64
+            {
+                dst[row * stride + column] = clampPixel(value >> 5)
+                value += h
+            }
+
+            first += v
         }
     }
 }

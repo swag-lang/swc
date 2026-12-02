@@ -291,6 +291,31 @@ func sumHighHalves(dst: [*] u16, src: const [*] u8, stride: u64, rows: u64)
 #[Swag.NoInline]
 func opaqueWords(value: #simd [8] u16)->#simd [8] u16 => value
 
+#[Swag.NoInline]
+func wideByteMask(source: const [*] u8)->u32
+{
+    return Swag.vecMask(cast(const [*] #simd [32] u8, source)[0])
+}
+
+#test
+{
+    // Nonzero bytes with their sign bit clear must not contribute to the mask.
+    var bytes: [32] u8
+    for index in bytes.count
+    {
+        bytes[index] = cast(u8, 0x7F - index)
+    }
+
+    Swag.require(wideByteMask(bytes.buffer) == 0)
+    const Lanes = [0_u32, 15, 16, 31]
+    const Masks = [0x0000_0001_u32, 0x0000_8001, 0x0001_8001, 0x8001_8001]
+    for lane, index in Lanes
+    {
+        bytes[lane] |= 0x80
+        Swag.require(wideByteMask(bytes.buffer) == Masks[index])
+    }
+}
+
 #test
 {
     // Vector overloads of the scalar math intrinsics.

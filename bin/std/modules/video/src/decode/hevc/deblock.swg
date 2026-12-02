@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative in-loop edge filtering.
 //
 #global namespace Hevc
@@ -49,7 +49,7 @@ func filterChromaPair(line: [*] u16, stride: s64, tc, maximum: s32)
 
 // Filters the two rows of a vertical chroma edge. Each row supplies p1, p0,
 // q0 and q1 in one eight-byte load; only p0 and q0 are written back.
-// At ten bits, the unrounded delta is within [-5115, 5119], so s16 lanes hold it.
+// At twelve bits the unrounded chroma delta is within [-20475, 20479].
 #[Swag.Inline]
 func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 {
@@ -252,13 +252,13 @@ impl Decoder
         let slice = &.sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
         .filterLumaEdge(x, y, vertical, strength, qpP, qpQ, slice)
 
-        // A chroma edge sits every sixteen luma samples, and is only filtered where an intra
-        // block is on one side of it.
-        if strength == 2 and sps.chromaArrayType != 0
+        // Chroma edges are eight samples apart in the chroma grid and require an
+        // intra block on one side.
+        if strength == 2 and .current!.chromaWidth
         {
             if vertical
             {
-                if (x & 15) == 0
+                if (cast(u32, x) & (8 * sps.subWidthC - 1)) == 0
                 {
                     .filterChromaEdgeVertical(x, y, qpP, qpQ, 1, slice)
                     .filterChromaEdgeVertical(x, y, qpP, qpQ, 2, slice)
@@ -553,7 +553,21 @@ impl Decoder
         let zeros  = Simd.splat(0_s16)
         let maxima = Simd.splat(cast(s16, maximum))
         let bound  = Simd.splat(cast(s16, tc))
-        var delta  = (Simd.splat(9_s16) * (q0 - p0) - Simd.splat(3_s16) * (q1 - p1) + Simd.splat(8_s16)) >> 4
+        var delta: Simd.S16x8
+        if maximum > 1023
+        {
+            // The unrounded twelve-bit luma delta can exceed sixteen signed bits.
+            const Weights = cast(Simd.S16x8, [9_s16, -3, 9, -3, 9, -3, 9, -3])
+            let edge = cast #bit(Simd.U16x8, (q0 - p0))
+            let near = cast #bit(Simd.U16x8, (q1 - p1))
+            let pairs = cast #bit(Simd.S16x8, Simd.interleaveLow(edge, near))
+            let wide  = (Simd.mulAddPairs(pairs, Weights) + Simd.splat(8_s32)) >> 4
+            delta = Simd.packSigned(wide, wide)
+        }
+        else
+        {
+            delta = (Simd.splat(9_s16) * (q0 - p0) - Simd.splat(3_s16) * (q1 - p1) + Simd.splat(8_s16)) >> 4
+        }
 
         // A line the filter would move too far is left alone, and that is the one decision the
         // clause makes per line rather than per segment.
@@ -626,7 +640,7 @@ impl Decoder
         }
     }
 
-    // Filters the two contiguous lines of one horizontal chroma segment.
+    // Filters the columns of one horizontal chroma edge.
     private mtd filterChromaEdgeHorizontal(x, y: s32, qpP, qpQ: s32, component: u32, slice: const *SliceDeblock)
     {
         if slice.disabled
@@ -653,5 +667,9 @@ impl Decoder
 
         let origin = plane + cast(u64, (cy + cast(s32, FramePadding))) * frame.strideChroma + cast(u64, (cx + cast(s32, FramePadding)))
         filterChromaPair(origin, stride, tc, maximum)
+        if sps.subWidthC == 1
+        {
+            filterChromaPair(origin + 2, stride, tc, maximum)
+        }
     }
 }

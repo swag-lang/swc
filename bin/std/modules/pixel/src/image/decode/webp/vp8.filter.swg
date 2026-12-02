@@ -32,7 +32,7 @@ func vp8RoundByteDelta(delta: S8x16, bias: s8)->S8x16
 }
 
 #[Swag.Inline]
-func(INNER: bool) vp8FilterByteSamples(samples: [*] U8x16, edgeLimit, inLimit, hevLimit: U8x16)->bool
+func(INNER: bool, SKIP_UNCHANGED: bool = false) vp8FilterByteSamples(samples: [*] U8x16, edgeLimit, inLimit, hevLimit: U8x16)->bool
 {
     let p3 = samples[0]
     let p2 = samples[1]
@@ -72,6 +72,17 @@ func(INNER: bool) vp8FilterByteSamples(samples: [*] U8x16, edgeLimit, inLimit, h
     }
 
     let delta = addSaturating(addSaturating(addSaturating(base, step), step), step)
+    #static if SKIP_UNCHANGED
+    {
+        // Every VP8 adjustment rounds to zero for signed deltas in -2...2.
+        // Wrapping by 130 maps that range to the five lowest signed byte values.
+        let biased  = cast #bit(S8x16, (cast #bit(U8x16, delta) + splat(130_u8)))
+        let changed = cast #bit(U8x16, (biased > splat(-124_s8)))
+        if not anyTrue(active & changed)
+        {
+            return false
+        }
+    }
 
     #static if INNER
     {
@@ -252,7 +263,7 @@ private func(INNER: bool) vp8FilterVerticalPair(top, bottom: [*] u8, stride, lev
     vp8LoadVerticalBytes(first, second, stride, &samples[0])
     if vp8FilterByteSamples!
         {
-        INNER
+        INNER, true
         }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
         vp8StoreVerticalBytes(first, second, stride, &samples[0])

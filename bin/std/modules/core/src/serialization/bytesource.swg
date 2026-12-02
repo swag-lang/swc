@@ -182,28 +182,64 @@ impl ByteSource
     }
 
     // Reads one byte.
-    mtd readByte()->u8 fail
-    {
-        var value: u8
-        try .readExact(Swag.makeSlice(&value, 1))
-        return value
-    }
+    mtd readByte()->u8 fail => try .readNative!{u8}()
 
     // Reads one value of type `T` laid out as the host stores it.
     //
     // This is the read for a binary layout declared as a struct, or for an integer whose byte
     // order is the host's. Use [[Core.ByteSource.readLittleEndian]] or
     // [[Core.ByteSource.readBigEndian]] for a persisted or transmitted integer.
+    // If the value cannot be read, the logical position stays at its start.
     mtd(T) readNative()->T fail
     {
-        if not Reflection.isPod(#typeof(T))
+        #static if not Reflection.isPod(T)
         {
             fail BadParameterError{"byte source native reads require a POD type"}
         }
 
         var result: T
-        try .readExact(Swag.makeSlice(cast([*] u8, &result), #sizeof(T)))
+        #static if #sizeof(T)
+        {
+            let cached = try .readCached(#sizeof(T))
+            if cached
+            {
+                Memory.copy(&result, cached, #sizeof(T))
+            }
+            else
+            {
+                let start = .cursor
+                defer #fail .cursor = start
+                try .readExact(Swag.makeSlice(cast([*] u8, &result), #sizeof(T)))
+            }
+        }
+
         return result
+    }
+
+    // Consumes a contiguous value already in memory, or leaves the cursor for the slow path.
+    #[Swag.Inline]
+    private mtd readCached(count: u64)->const [*] u8? fail
+    {
+        if count > .remaining()
+        {
+            fail InvalidFormatError{"byte source ends before the requested bytes"}
+        }
+
+        let start = .cursor
+        let end   = start + count
+        if not .isFile
+        {
+            .cursor = end
+            return unwrap .memory.buffer + start
+        }
+
+        if start >= .windowStart and end <= .windowStart + .windowCount
+        {
+            .cursor = end
+            return .window.storage() + (start - .windowStart)
+        }
+
+        return null
     }
 
     // Reads a little-endian integer of type `T`.
@@ -300,21 +336,11 @@ impl ByteSource
         .windowCount = count
     }
 
-    // Sequential reads are already positioned at the end of the previous transfer.
     private mtd readFileExact(buffer: [..] u8) fail
     {
-        let needsSeek = .filePosition != .cursor
-        .filePosition = Swag.U64.Max
-        if needsSeek
-        {
-            try .stream.seek(.Begin, .cursor)
-        }
-
-        if not (try .stream.readExact(buffer))
+        if not (try .stream.readFileRangeTrackingPosition(.cursor, buffer, &.filePosition))
         {
             fail InvalidFormatError{"byte source ends before the requested bytes"}
         }
-
-        .filePosition = .cursor + buffer.count
     }
 }

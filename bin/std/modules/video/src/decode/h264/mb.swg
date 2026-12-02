@@ -60,11 +60,10 @@ struct MbExtraJobs
 // inverse transform reads it in place.
 struct MbResidual
 {
-    lumaDc:   [16] s16
-    lumaAc:   [256] s16     // Sixteen coefficients per raster 4x4 block.
-    luma8:    [256] s16     // Sixty-four coefficients per 8x8 quadrant.
-    chromaDc: [8] s16       // Four per plane.
-    chromaAc: [128] s16     // Sixteen per chroma block; the DC joins at reconstruction.
+    lumaDc:     [16] s16
+    lumaCoeffs: [256] s16     // Sixteen per 4x4 block or sixty-four per 8x8 quadrant.
+    chromaDc:   [8] s16       // Four per plane.
+    chromaAc:   [128] s16     // Sixteen per chroma block; the DC joins at reconstruction.
 }
 
 // An identity multiplier for the shift used by each entropy coefficient store.
@@ -103,6 +102,7 @@ struct MbResidual444
 // downstream of this takes the plane's storage and runs the same code.
 struct PlaneResidual
 {
+    // Luma borrows the same coefficients for the two mutually exclusive transform sizes.
     dc: [*] s16     // Sixteen Intra_16x16 DC coefficients.
     ac: [*] s16     // Sixteen coefficients per raster 4x4 block.
     t8: [*] s16     // Sixty-four coefficients per 8x8 quadrant.
@@ -1145,14 +1145,14 @@ impl Slice
 
             if mb.transform8x8
             {
-                Memory.clear(&residual.luma8[quad * 64], 64 * #sizeof(s16))
+                Memory.clear(&residual.lumaCoeffs[quad * 64], 64 * #sizeof(s16))
             }
             else
             {
                 // The quadrant's two block rows are two pairs of adjacent 4x4 blocks.
                 let first = (quad >> 1) * 8 + (quad & 1) * 2
-                Memory.clear(&residual.lumaAc[first * 16], 32 * #sizeof(s16))
-                Memory.clear(&residual.lumaAc[(first + 4) * 16], 32 * #sizeof(s16))
+                Memory.clear(&residual.lumaCoeffs[first * 16], 32 * #sizeof(s16))
+                Memory.clear(&residual.lumaCoeffs[(first + 4) * 16], 32 * #sizeof(s16))
             }
         }
 
@@ -2648,7 +2648,8 @@ impl Slice
     {
         if plane == 0
         {
-            return PlaneResidual{(mb.residual!.lumaDc).buffer, (mb.residual!.lumaAc).buffer, (mb.residual!.luma8).buffer, (mb.nzLuma).buffer}
+            let residual = unwrap mb.residual
+            return PlaneResidual{residual.lumaDc.buffer, residual.lumaCoeffs.buffer, residual.lumaCoeffs.buffer, mb.nzLuma.buffer}
         }
 
         let side  = cast(*MbResidual444, unwrap mb.extraResidual)

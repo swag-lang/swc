@@ -5,13 +5,13 @@
 
 using Core, Core.Errors
 
-private const Rw2HeaderSize     = 24_u32
+internal const Rw2HeaderSize     = 24_u32
 private const Rw2Magic: [16] u8 = [0x88, 0xE7, 0x74, 0xD8, 0xF8, 0x25, 0x1D, 0x4D, 0x94, 0x7A, 0x6E, 0x77, 0x82, 0x2B, 0x5D, 0x6A]
 
-private struct Rw2Root
+internal struct Rw2Root
 {
     previews:    [2] u64     // TIFF field offsets for JpgFromRaw and JpgFromRaw2.
-    orientation: u32
+    orientation, directory: u32
 }
 
 internal func hasRw2Magic(bytes: const [..] u8)->bool =>
@@ -19,7 +19,7 @@ internal func hasRw2Magic(bytes: const [..] u8)->bool =>
     Tiff.rd32(bytes.buffer, true) == 0x00554949 and
     Memory.compare(bytes.buffer + 8, Rw2Magic.buffer, Rw2Magic.count) == 0
 
-private func readRw2Root(bytes: const [..] u8)->Rw2Root fail
+internal func readRw2Root(bytes: const [..] u8)->Rw2Root fail
 {
     if not hasRw2Magic(bytes)
     {
@@ -39,7 +39,7 @@ private func readRw2Root(bytes: const [..] u8)->Rw2Root fail
         fail InvalidFormatError{"Panasonic RAW root directory is truncated"}
     }
 
-    var result: #returntype
+    var result = Rw2Root{directory: cast(u32, offset)}
     for index in count
     {
         let entry = entries + cast(u64, index) * 12
@@ -186,6 +186,11 @@ internal func findRw2Preview(bytes: const [..] u8, preferredSide: u32)->Candidat
     if malformed
     {
         fail InvalidFormatError{"Panasonic RAW declares a malformed JPEG preview"}
+    }
+
+    if try hasPanasonicPreviewProfile(bytes, root.directory)
+    {
+        return {panasonicSensor: true}
     }
 
     fail UnsupportedFormatError{"Panasonic RAW has no supported embedded JPEG preview"}

@@ -260,6 +260,11 @@ private func(Sample, Channels: u32, Bilevel: bool = false) projectMacroblock(str
         let inverted = stream.depth == .BilevelInverted
     }
 
+    #static if Channels == 3 and Sample == u8
+    {
+        let useVectors = width * height >= MinimumVectorPixels
+    }
+
     for row in bottom
     {
         let line = y + row
@@ -284,7 +289,18 @@ private func(Sample, Channels: u32, Bilevel: bool = false) projectMacroblock(str
         {
             let first  = pixels[][1].buffer + row * 16
             let second = pixels[][2].buffer + row * 16
-            for col in right
+            var start: u64
+            #static if Sample == u8
+            {
+                while useVectors and
+                      start + 4 <= right and
+                      projectFourRgb8(dest + start * 3, luma + start, first + start, second + start, stream.primary.scaled)
+                {
+                    start += 4
+                }
+            }
+
+            for col in start until right
             {
                 let c1    = first[col]
                 let c2    = second[col]

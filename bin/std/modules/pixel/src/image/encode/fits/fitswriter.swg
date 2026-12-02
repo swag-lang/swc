@@ -305,6 +305,7 @@ public enum Compression: u32
     Gzip            // Writes GZIP_1 tiles without byte shuffling.
     GzipShuffle     // Writes GZIP_2 tiles with byte shuffling.
     Plio            // Writes PLIO_1 tiles for integer masks.
+    HCompress       // Writes lossless HCOMPRESS_1 tiles for integer samples.
 }
 
 // Controls the layout of a FITS image stored using [[Pixel.Image.encode]].
@@ -313,7 +314,7 @@ public struct EncodeOptions
     public
     {
         compression: Compression     // Selects a primary image or a tiled image extension.
-        tileRows:    u32             // Number of rows per tile up to the image height. Zero uses one row.
+        tileRows:    u32             // Rows per tile. HCOMPRESS defaults to 16 and adjusts tiles shorter than four rows. Other modes default to one.
     }
 }
 
@@ -348,7 +349,8 @@ func writeTileHeader(header: [*] u8, image: const *Image, layout: WriteLayout, o
     writer.text("ZCMPTYPE",
                 options.compression == .Rice ? "RICE_1" :
                 options.compression == .GzipShuffle ? "GZIP_2" :
-                plio ? "PLIO_1" : "GZIP_1")
+                plio ? "PLIO_1" :
+                options.compression == .HCompress ? "HCOMPRESS_1" : "GZIP_1")
     writer.integer("ZTILE1", image.width)
     writer.integer("ZTILE2", cast(s64, tileRows))
     if layout.planes == 3
@@ -363,6 +365,13 @@ func writeTileHeader(header: [*] u8, image: const *Image, layout: WriteLayout, o
         writer.integer("ZVAL1", cast(s64, RiceWriteBlock))
         writer.text("ZNAME2", "BYTEPIX")
         writer.integer("ZVAL2", layout.bitpix / 8)
+    }
+    else if options.compression == .HCompress
+    {
+        writer.text("ZNAME1", "SCALE")
+        writer.integer("ZVAL1", 0)
+        writer.text("ZNAME2", "SMOOTH")
+        writer.integer("ZVAL2", 0)
     }
     else if layout.bitpix < 0
     {
@@ -504,6 +513,58 @@ impl TileRaster
         let start  = plane * .planeBytes + y * .rowBytes
         return .data[start until start + length]
     }
+
+    mtd const largestPacket()->u64
+    {
+        return .rowsPerTile * .rowBytes
+    }
+}
+
+struct PackedTile
+{
+    data: const [*] u8
+    rows: u64
+}
+
+struct PackedTileRaster
+{
+    data:   const [..] u8
+    layout: WriteLayout
+    width, height, rowsPerTile, tilesPerPlane, sampleBytes: u64
+}
+
+impl PackedTileRaster
+{
+    mtd const tile(index: u64)->PackedTile
+    {
+        let plane   = index / .tilesPerPlane
+        let channel = .layout.reversed ? 2 - plane : plane
+        let row     = (index % .tilesPerPlane) * .rowsPerTile
+        let start   = (row * .width * .layout.planes + channel) * .sampleBytes
+        return {.data.buffer + start, Math.min(.rowsPerTile, .height - row)}
+    }
+
+    mtd const largestPacket()->u64
+    {
+        // Bound each worker's H-transform and quadtree workspaces.
+        let samples = .width * .rowsPerTile
+        return samples <= 64 * 1024 ? samples * 5 + 128 : 0
+    }
+}
+
+struct ParallelHCompressWriter
+{
+    codec: HCompressTileWriter
+}
+
+impl ParallelHCompressWriter
+{
+    mtd encode(raster: const *PackedTileRaster, index: u64)->Array!{u8} fail
+    {
+        let tile = raster.tile(index)
+        discard try encodeHCompress(&.codec, tile.data, raster.width, tile.rows, raster.layout.planes, raster.sampleBytes)
+        return #move .codec.packet
+    }
 }
 
 struct GzipTileWriter
@@ -555,7 +616,16 @@ func appendTile(buffer: *ConcatBuffer, entry: [*] u8, heapStart: u64, packet: co
     buffer.addBytes(packet)
 }
 
-func tryWriteParallelGzip(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64, raster: const *TileRaster, tiles, descriptorBytes: u64, wide: bool)->bool fail
+func(Writer, Raster) encodeFitsLane(output: [*] Array!{u8}, raster: const *Raster, start, count, lane, lanes: u64) fail
+{
+    var writer: Writer
+    for var index = lane; index < count; index += lanes
+    {
+        output[index] = try writer.encode(raster, start + index)
+    }
+}
+
+func(Writer, Raster) tryWriteParallelFits(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64, raster: const *Raster, tiles, descriptorBytes: u64, wide: bool)->bool fail
 {
     const MaxWorkers       = 4_u32
     const MaxBatchTiles    = 128_u64
@@ -572,7 +642,13 @@ func tryWriteParallelGzip(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64
     }
 
     // Bound the bytes waiting to be appended to the tile heap, even for wide tiles.
-    let batch = Math.min(MaxBatchTiles, BatchBytes / (raster.rowsPerTile * raster.rowBytes))
+    let largest = raster.largestPacket()
+    if not largest
+    {
+        return false
+    }
+
+    let batch = Math.min(MaxBatchTiles, BatchBytes / largest)
     if Math.min(batch, tiles) < 2
     {
         return false
@@ -589,20 +665,18 @@ func tryWriteParallelGzip(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64
     for var start = 0_u64; start < tiles; start += batch
     {
         let count = Math.min(batch, tiles - start)
-        let jobs  = Math.min(count, cast(u64, workers))
-        try parallel for |raster, output, start, count, jobs, allocator| job in jobs
+        let lanes = Math.min(count, cast(u64, workers))
+        var tasks: Swag.TaskGroup
+        for lane in 1 until lanes
         {
-            let first = job * count / jobs
-            let end   = (job + 1) * count / jobs
-            Memory.withAllocator(allocator)
+            tasks.spawn(func|output, raster, start, count, lane, lanes|() fail
             {
-                var writer: GzipTileWriter
-                for index in first until end
-                {
-                    output[index] = try writer.encode(raster, start + index)
-                }
-            }
+                try encodeFitsLane!{Writer, Raster}(output, raster, start, count, lane, lanes)
+            })
         }
+
+        try encodeFitsLane!{Writer, Raster}(output, raster, start, count, 0, lanes)
+        try tasks.join()
 
         for index in count
         {
@@ -627,16 +701,38 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
         fail UnsupportedFormatError{"FITS PLIO encoding requires integer samples"}
     }
 
-    let height        = cast(u64, image.height)
-    let rows          = Math.min(height, Math.max(1_u64, cast(u64, options.tileRows)))
+    let hcompress = options.compression == .HCompress
+    if hcompress and layout.bitpix < 0
+    {
+        fail UnsupportedFormatError{"FITS HCOMPRESS encoding requires integer samples"}
+    }
+
+    let height = cast(u64, image.height)
+    var rows   = Math.min(height, Math.max(1_u64, cast(u64, options.tileRows)))
+    if hcompress
+    {
+        if image.width < 4 or height < 4
+        {
+            fail UnsupportedFormatError{"FITS HCOMPRESS needs at least four pixels on each image axis"}
+        }
+
+        let requested = options.tileRows ? cast(u64, options.tileRows) : 16_u64
+        rows = Math.clamp(requested, 4, height)
+        while height % rows and height % rows < 4
+        {
+            rows += 1
+        }
+    }
+
     let tilesPerPlane = 1 + (height - 1) / rows
     let tiles         = tilesPerPlane * layout.planes
     let bytes         = cast(u64, Math.abs(layout.bitpix) / 8)
     let rowBytes      = cast(u64, image.width) * bytes
     let planeBytes    = rowBytes * height
-    let heapFactor    = plio ? 3_u64 : 2
+    let heapFactor    = hcompress ? 5_u64 : plio ? 3 : 2
+    let tileOverhead  = hcompress ? 128_u64 : 32
     let wide          = image.byteCount > S32.Max / heapFactor or
-                        tiles > (cast(u64, S32.Max) - image.byteCount * heapFactor) / 32
+                        tiles > (cast(u64, S32.Max) - image.byteCount * heapFactor) / tileOverhead
     let descriptorBytes = wide ? 16_u64 : 8_u64
     let tableBytes      = tiles * descriptorBytes
     let header          = buffer.reserveInPlace(2 * WriteBlockBytes + tableBytes)
@@ -650,7 +746,8 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     let nativeBitpix       = grayWords or grayShuffledFloats ? layout.bitpix : 0
     var prepared: Array!{u8}
     var raster             = cast(const [..] u8, image.pixels.toSlice())
-    if not plio and (not gray or (layout.bitpix != 8 and not nativeBitpix))
+    let packed             = plio or hcompress
+    if not packed and (not gray or (layout.bitpix != 8 and not nativeBitpix))
     {
         prepared.reserve(image.byteCount)
         prepared.count = image.byteCount
@@ -661,21 +758,29 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     let rasterPlan = TileRaster{raster, height, rows, rowBytes, tilesPerPlane, planeBytes, bytes,
                                 options.compression == .GzipShuffle and bytes > 1,
                                 nativeBitpix}
-    if plio
+    if packed
     {
-        let width  = cast(u64, image.width)
-        let source = raster.buffer
-        var packet: Array!{u16}
-        for index in tiles
+        let nativeRaster = PackedTileRaster{raster, layout, cast(u64, image.width), height, rows, tilesPerPlane, bytes}
+        if not hcompress or not try tryWriteParallelFits!{ParallelHCompressWriter, PackedTileRaster}(buffer, entries, heapStart, &nativeRaster, tiles, descriptorBytes, wide)
         {
-            let plane   = index / tilesPerPlane
-            let channel = layout.reversed ? 2 - plane : plane
-            let row     = (index % tilesPerPlane) * rows
-            let start   = (row * width * layout.planes + channel) * bytes
-            let count   = Math.min(rows, height - row) * width
-            try encodePlio(&packet, source + start, count, layout.planes, bytes)
-            let payload = Swag.makeSlice(cast(const [*] u8, packet.storage()), packet.count * 2)
-            try appendTile(buffer, entries + index * descriptorBytes, heapStart, payload, wide, 2)
+            var packet:  Array!{u16}
+            var encoder: HCompressTileWriter
+            for index in tiles
+            {
+                let tile       = nativeRaster.tile(index)
+                let descriptor = entries + index * descriptorBytes
+                if hcompress
+                {
+                    let payload = try encodeHCompress(&encoder, tile.data, nativeRaster.width, tile.rows, layout.planes, bytes)
+                    try appendTile(buffer, descriptor, heapStart, payload, wide)
+                }
+                else
+                {
+                    try encodePlio(&packet, tile.data, tile.rows * nativeRaster.width, layout.planes, bytes)
+                    let payload = Swag.makeSlice(cast(const [*] u8, packet.storage()), packet.count * 2)
+                    try appendTile(buffer, descriptor, heapStart, payload, wide, 2)
+                }
+            }
         }
     }
     else if options.compression == .Rice
@@ -687,7 +792,7 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
             try appendTile(buffer, entries + index * descriptorBytes, heapStart, packet.toSlice(), wide)
         }
     }
-    else if not try tryWriteParallelGzip(buffer, entries, heapStart, &rasterPlan, tiles, descriptorBytes, wide)
+    else if not try tryWriteParallelFits!{GzipTileWriter, TileRaster}(buffer, entries, heapStart, &rasterPlan, tiles, descriptorBytes, wide)
     {
         var writer: GzipTileWriter
         for index in tiles
@@ -740,7 +845,7 @@ internal impl IImageEncoder for Encoder
             settings = cast(const *EncodeOptions, options.buffer)[]
         }
 
-        if cast(u32, settings.compression) > cast(u32, Compression.Plio)
+        if cast(u32, settings.compression) > cast(u32, Compression.HCompress)
         {
             fail BadParameterError{"invalid FITS compression method"}
         }

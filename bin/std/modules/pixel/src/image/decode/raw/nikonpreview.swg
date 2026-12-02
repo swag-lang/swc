@@ -1,5 +1,5 @@
 //! Role: Develops Nikon Bayer or small RAW previews when no rendered preview is stored.
-//! Supported: Nikon Z6III HE/HE★ SDR, Nikon D6 packed, Nikon Z6 Huffman, COOLPIX P1000 NRW, and Nikon D4S sRGB small NEF.
+//! Supported: Nikon Z6III HE/HE★ SDR, Nikon D6 packed, Nikon Z6 Huffman, Nikon D3/D3S/D4 Huffman, COOLPIX P1000 NRW, and Nikon D4S sRGB small NEF.
 
 #global namespace Raw
 
@@ -28,10 +28,37 @@ private const NikonD6D65 = Math.Matrix3x3{m: [[0.9028, -0.6321, -0.1013],
 private const NikonClassicWhite14 = 15_520_u32
 private const NikonClassicWhite12 = 3_880_u32
 
+private struct NikonLegacyBayer
+{
+    width, height, cropWidth: u32
+    bits, compression, white: u32
+    xyzToCamera: Math.Matrix3x3
+}
+
+// Full-frame compressed modes in the RawSpeed camera calibration table.
+// Matrix constants use Core's row-vector convention.
+private func nikonLegacyBayer(model: string)->NikonLegacyBayer
+{
+    switch model
+    {
+    case "NIKON D3":
+        return {4288, 2844, 4282, 14, 4, 15892,
+                Math.Matrix3x3{m: [[0.8139, -0.8747, -0.1925], [-0.2171, 1.6541, 0.2008], [-0.0663, 0.2295, 0.8093]]}}
+    case "NIKON D3S":
+        return {4288, 2844, 4286, 12, 3, 3880,
+                Math.Matrix3x3{m: [[0.8828, -0.4874, -0.0660], [-0.2406, 1.2603, 0.1509], [-0.0694, 0.2541, 0.7587]]}}
+    case "NIKON D4":
+        return {4992, 3292, 4940, 12, 3, 3880,
+                Math.Matrix3x3{m: [[0.8598, -0.5618, -0.1002], [-0.2848, 1.3606, 0.1773], [-0.0857, 0.2195, 0.7137]]}}
+    }
+
+    return {}
+}
+
 internal func hasNikonPreviewProfile(model: string)->bool
 {
     return model == "NIKON Z6_3" or model == "COOLPIX P1000" or
-           model == "NIKON D6" or model == "NIKON Z 6" or model == "NIKON D4S"
+           model == "NIKON D6" or model == "NIKON Z 6" or model == "NIKON D4S" or nikonLegacyBayer(model).width != 0
 }
 
 private func nikonNeutralComponent(balance: const *DngSensorField, index: u32)->f32 fail
@@ -162,6 +189,97 @@ private func readNikonP1000PreviewCalibration(note: const *DngSensorIfd, layout:
     layout.toSrgb = try nikonPreviewMatrix(note, NikonP1000D65, 1.0)
 }
 
+internal func nikonCaptureOrientation(capture: const [..] u8, inherited: u32)->u32 fail
+{
+    // Nikon Capture edits can rotate the embedded JPEG and retain an unrotated Bayer strip.
+    const CaptureId: [16] u8 = [0x40, 0xA9, 0x86, 0x7A, 0x1B, 0xE9, 0xD2, 0x11, 0xA9, 0x0A, 0, 0xAA, 0, 0xB1, 0xC1, 0xB7]
+    if capture.count < 22 or capture.count > 1_048_576 or Memory.compare(capture.buffer, CaptureId.buffer, CaptureId.count) or
+       Tiff.rd16(capture.buffer + 16, true) != 2
+    {
+        fail UnsupportedFormatError{"Nikon sensor preview needs a supported Capture edit record"}
+    }
+
+    var rotation, flipped: bool
+    var degrees: u32
+    var cursor = 22_u64
+    while capture.count - cursor >= 22 and (not rotation or not flipped)
+    {
+        let record = capture.buffer + cursor
+        let kind = Tiff.rd32(record, true)
+        let size = Tiff.rd32(record + 18, true)
+        cursor += 22
+        if size < 4 or size - 4 > capture.count - cursor
+        {
+            fail InvalidFormatError{"Nikon Capture edit extends past its record"}
+        }
+
+        switch kind
+        {
+        case 0x76A43206:
+            if size != 5 or flipped
+            {
+                fail InvalidFormatError{"Nikon Capture flip record is invalid"}
+            }
+            if capture[cursor]
+            {
+                fail UnsupportedFormatError{"Nikon sensor preview cannot apply a Capture flip"}
+            }
+            flipped = true
+        case 0x76A43207:
+            if size != 6 or rotation
+            {
+                fail InvalidFormatError{"Nikon Capture rotation record is invalid"}
+            }
+            degrees = Tiff.rd16(capture.buffer + cursor, true)
+            rotation = true
+        }
+        cursor += size - 4
+    }
+
+    if not rotation or not flipped or (degrees and inherited != 1)
+    {
+        fail UnsupportedFormatError{"Nikon sensor preview cannot resolve its Capture orientation"}
+    }
+    switch degrees
+    {
+    case 0:   return inherited
+    case 90:  return 6
+    case 180: return 3
+    case 270: return 8
+    }
+    fail UnsupportedFormatError{"Nikon Capture rotation is not a quarter turn"}
+}
+
+private func readNikonLegacyCalibration(note: const *DngSensorIfd, layout: *DngSensorPreview, profile: NikonLegacyBayer) fail
+{
+    let crop = try note.field(0x001B)
+    if crop.kind != 3 or crop.count != 7 or try crop.readInteger(0) or
+       try crop.readInteger(1) != layout.rawWidth or try crop.readInteger(2) != layout.rawHeight or
+       try crop.readInteger(3) != layout.rawWidth or try crop.readInteger(4) != layout.rawHeight or
+       try crop.readInteger(5) or try crop.readInteger(6)
+    {
+        fail UnsupportedFormatError{"Nikon sensor preview needs the full recorded frame"}
+    }
+
+    let capture = try note.field(0x0E01)
+    if capture.count
+    {
+        if capture.kind != 7
+        {
+            fail UnsupportedFormatError{"Nikon Capture edits need a binary record"}
+        }
+        let bytes = note.reader.bytes[capture.data until capture.data + capture.count]
+        layout.orientation = try nikonCaptureOrientation(bytes, layout.orientation)
+    }
+
+    layout.cropX = 2
+    layout.width = profile.cropWidth / 2
+    layout.height = layout.rawHeight / 2
+    layout.channels = [0, 1, 2, 3]
+    layout.inverseRange = 1.0 / cast(f32, profile.white)
+    layout.toSrgb = try nikonPreviewMatrix(note, profile.xyzToCamera, 1.0)
+}
+
 private func inspectNikonPreview(reader: *Reader, root: const *Directory, model: string, encoded: *u64)->DngSensorPreview fail
 {
     if not hasNikonPreviewProfile(model)
@@ -178,6 +296,7 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
     let he    = model == "NIKON Z6_3"
     let p1000 = model == "COOLPIX P1000"
     let d6    = model == "NIKON D6"
+    let old   = nikonLegacyBayer(model)
     let directory = try findNikonCfa(reader, root)
     let fields    = try DngSensorIfd.open(reader, directory)
     let cfa       = try readTiffBayerPattern(&fields)
@@ -197,7 +316,8 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
     else
     {
         let mode = try nikonCompressionKind(&noteFields)
-        let calibrated = he ? depth == 14 and (mode == 13 or mode == 14) :
+        let calibrated = old.width ? depth == old.bits and mode == old.compression :
+                         he ? depth == 14 and (mode == 13 or mode == 14) :
                          d6 ? (depth == 12 and mode == 6) or (depth == 14 and mode == 10) :
                          depth == 14 and mode == 4
         if storage != 34713 or not calibrated
@@ -220,7 +340,8 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
     {
         fail UnsupportedFormatError{"Nikon P1000 sensor preview has no calibration for this geometry"}
     }
-    if (d6 and (width != 5584 or height != 3728)) or
+    if old.width ? width != old.width or height != old.height :
+       (d6 and (width != 5584 or height != 3728)) or
        (not he and not p1000 and not d6 and (width != 6064 or height != 4040))
     {
         fail UnsupportedFormatError{"Nikon sensor preview has no calibration for this geometry"}
@@ -238,6 +359,11 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
     if p1000
     {
         try readNikonP1000PreviewCalibration(&noteFields, &layout)
+    }
+    else if old.width
+    {
+        try checkNikonSdr(&noteFields)
+        try readNikonLegacyCalibration(&noteFields, &layout, old)
     }
     else
     {

@@ -56,6 +56,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Pentax K10D and K-5 develop calibrated half-resolution previews when their stored previews are absent.
 // Canon 350D, 5D Mark II, 5D Mark IV and 5DS develop calibrated half-resolution CR2 previews.
 // Canon EOS 40D develops a calibrated sRAW preview at its stored dimensions.
+// Panasonic DC-S5 can develop half-resolution previews from its format 7 sensor.
 // Fujifilm XF10 RAF and Sony α7 III ARW can develop half-resolution previews when no stored JPEG is usable.
 // Sony ZV-E1 can develop a half-resolution preview using the camera calibration and tiled Bayer data.
 // Sony α7S and DSC-R1 can develop half-resolution previews using their private camera calibration.
@@ -177,7 +178,7 @@ internal struct Candidate
     repairJpegStart: bool
     epsonSensor: bool
     dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
-    nikonSensor, rafSensor, sonySensor, pentaxSensor, canonSensor, canonSmall: bool
+    nikonSensor, rafSensor, sonySensor, pentaxSensor, canonSensor, canonSmall, panasonicSensor: bool
     dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
@@ -1441,6 +1442,11 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     if selected.rafSensor
     {
         return try developRafPreview(bytes, options, rasterSide, progress)
+    }
+
+    if selected.panasonicSensor
+    {
+        return try developPanasonicPreview(bytes, options, rasterSide, progress)
     }
 
     if selected.nikonSensor

@@ -1039,8 +1039,8 @@ func assertEncodedWebpRoundtrip(source: Image)
 // image size also leaves a scalar tail for each input channel order.
 #test
 {
-    const Width  = 97
-    const Height = 51
+    const Width  = 263
+    const Height = 257
     var original = Image.create(Width, Height, .RGBA8)
     let pixels   = cast([*] u32, original.pixels.storage())
     var state    = 0x11223344_u32

@@ -440,6 +440,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and for exponential Type 2 functions. The 1.84-megapixel gray control loads
   in 2.03 instead of 16.33 ms and takes 6.23 ms total at 1200 px, against
   13.35 ms in PDFium. Mean RGB error against PDFium falls to 0.028 levels.
+- Separation images with DeviceGray or DeviceRGB alternates can evaluate bounded
+  Type 4 arithmetic tint functions once per packed sample value. The public
+  color-space page takes 20.72 instead of 22.41 ms at 1200 px, against 65.88 ms
+  in PDFium. Its 560 by 360 decoded image matches all 604,800 RGB channel values
+  in PDFium. General calculator operators and DeviceN remain open.
 - Single-tile 8-bit JPEG 2000 can align independently sampled components
   to the reference grid, including a nonzero origin. A declared DeviceRGB or
   DeviceGray space selects the interpretation. The two-ink DeviceN control

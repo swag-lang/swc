@@ -23,6 +23,7 @@ struct ModularTransform
 {
     kind: TransformKind
     first, count, value: u32
+    deltas, predictor: u32
 }
 
 const MaximumColorTransforms = 16
@@ -33,25 +34,32 @@ struct GroupTransforms
     colors: [MaximumColorTransforms] ModularTransform
     beforePalette, colorCount: u32
     weights: Weights
+    sharedTree: bool
+    squeezes: Array!{SqueezeStep}
 }
 
-func readGroupHeader(input: *BitInput, channels: u32)->GroupTransforms fail
+func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_u32)->GroupTransforms fail
 {
     const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
-    try input.ensure(1, 1)  // Shared prediction tree.
-    var result = GroupTransforms{weights: try readWeights(input)}
+    let sharesTree = try input.read(1) != 0
+    var result = GroupTransforms{weights: try readWeights(input), sharedTree: sharesTree}
     let transforms = try input.tier(CountTiers)
     if transforms > MaximumColorTransforms
     {
         fail UnsupportedFormatError{"JPEG XL group exceeds its supported transform count"}
     }
     var planes = channels
-    for transforms
+    for operation in transforms
     {
         let kind = try input.read(2)
         if kind == 2
         {
-            fail UnsupportedFormatError{"JPEG XL group uses a modular squeeze transform"}
+            if not width or not height or result.palette.kind == .Palette or result.squeezes.count or operation + 1 != transforms
+            {
+                fail UnsupportedFormatError{"JPEG XL squeeze requires a single group followed by no transforms"}
+            }
+            result.squeezes = try readSqueezes(input, width, height, planes)
+            continue
         }
         if kind == 3
         {
@@ -73,23 +81,34 @@ func readGroupHeader(input: *BitInput, channels: u32)->GroupTransforms fail
         let colors = try input.tier(PaletteSizes)
         let deltas = try input.tier(DeltaSizes)
         let predictor = try input.read(4)
-        if first + count > planes or not count or not colors or predictor >= 14
+        if first + count > planes or not count or not (colors + deltas) or predictor >= 14
         {
             fail InvalidFormatError{"JPEG XL palette transform is invalid"}
-        }
-        if deltas
-        {
-            fail UnsupportedFormatError{"JPEG XL supports explicit palettes without delta entries"}
         }
         if result.palette.kind == .Palette
         {
             fail UnsupportedFormatError{"JPEG XL group uses several palette transforms"}
         }
-        result.palette = {.Palette, first, count, colors}
+        result.palette = {.Palette, first, count, colors + deltas, deltas, predictor}
         result.beforePalette = result.colorCount
         planes = planes + 2 - count
     }
     return result
+}
+
+func selectGroupTree(input: *BitInput, shared: const *ResidualPlan, local: *ResidualPlan,
+                     usesShared, large: bool)->const *ResidualPlan fail
+{
+    if usesShared
+    {
+        if not shared.nodes.count
+        {
+            fail InvalidFormatError{"JPEG XL group is missing its shared prediction tree"}
+        }
+        return shared
+    }
+    local[] = #move try readPredictionPlan(input, large)
+    return local
 }
 
 func combineTransforms(sharedTransforms, local: const *GroupTransforms)->GroupTransforms fail
@@ -196,6 +215,112 @@ func(Fused: bool) readGradientPlane(input: *BitInput, coding: const *EntropyCode
     }
 }
 
+// A tree that only splits on the unbounded gradient needs no other neighborhood properties.
+func readGradientContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
+                          width, height: u32, properties: *[PropertyCount] s32) fail
+{
+    const Low = -384_s32
+    const Size = 768_u32
+    var contexts: [Size] u32
+    for i in Size
+    {
+        properties[][9] = Low + cast(s32, i)
+        contexts[i] = predictionFor(plan, properties).context
+    }
+
+    let pixels = samples.buffer
+    for y in height
+    {
+        let row = pixels + y * width
+        let previous = y ? row - width : row
+        var left = y ? previous[0] : 0_s32
+        var diagonal = left
+        for x in width
+        {
+            let top = y ? previous[x] : left
+            let raw = y ? left + top - diagonal : left
+            let position = cast(u32, raw - Low)
+            var context: u32
+            if position < Size
+            {
+                context = contexts[position]
+            }
+            else
+            {
+                properties[][9] = raw
+                context = predictionFor(plan, properties).context
+            }
+            let delta = unzigzag(try readValue(input, &plan.coding, &run.state, context))
+            let guess = Math.clamp(raw, Math.min(left, top), Math.max(left, top))
+            let sample = cast(s64, guess) + delta
+            if sample < -0x100000 or sample > 0x100000
+            {
+                fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+            }
+            left = cast(s32, sample)
+            row[x] = left
+            diagonal = top
+        }
+    }
+}
+
+// A weighted-only tree selects a context from the predictor's existing error.
+func readWeightedContexts(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
+                          width, height: u32, weights: const *Weights, properties: *[PropertyCount] s32) fail
+{
+    const Low = -384_s32
+    const Size = 768_u32
+    var contexts: [Size] u32
+    for i in Size
+    {
+        properties[][15] = Low + cast(s32, i)
+        contexts[i] = predictionFor(plan, properties).context
+    }
+
+    var state: WeightedRows
+    state.reset(width)
+    let pixels = samples.buffer
+    let useAbove = weights.coefficients[5] != 0
+    var error: s32
+    for y in height
+    {
+        let row = pixels + y * width
+        let previous = y ? row - width : row
+        var left = y ? previous[0] : 0_s32
+        var diagonal = left
+        for x in width
+        {
+            let top = y ? previous[x] : left
+            let ahead = y and x + 1 < width ? previous[x + 1] : top
+            let above = useAbove and y > 1 ? (previous - width)[x] : top
+            let nearby = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
+            let guess = try state.predict(weights, nearby, x, width, &error)
+            let position = cast(u32, error - Low)
+            var context: u32
+            if position < Size
+            {
+                context = contexts[position]
+            }
+            else
+            {
+                properties[][15] = error
+                context = predictionFor(plan, properties).context
+            }
+            let delta = unzigzag(try readValue(input, &plan.coding, &run.state, context))
+            let sample = cast(s64, guess) + delta
+            if sample < -0x100000 or sample > 0x100000
+            {
+                fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+            }
+            left = cast(s32, sample)
+            row[x] = left
+            diagonal = top
+            state.accept(x, left)
+        }
+        state.next()
+    }
+}
+
 func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, samples: [..] s32,
                width, height, channel, groupIndex, capacity: u32, weights: const *Weights,
                references: const *[4] (const [*] s32?)) fail
@@ -203,6 +328,16 @@ func readPlane(input: *BitInput, plan: const *ResidualPlan, run: *ResidualRun, s
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
     properties[1] = cast(s32, groupIndex)
+    if plan.simpleGradient and not plan.coding.lzSymbol and (plan.propertyMask & ~3_u64) == (1_u64 << 9) and width * height >= 4096
+    {
+        try readGradientContexts(input, plan, run, samples, width, height, &properties)
+        return
+    }
+    if plan.simpleWeighted and not plan.coding.lzSymbol and (plan.propertyMask & ~3_u64) == (1_u64 << 15) and width * height >= 4096
+    {
+        try readWeightedContexts(input, plan, run, samples, width, height, weights, &properties)
+        return
+    }
     let defaultNode = predictionFor(plan, &properties)
     if not plan.spatial and not plan.weighted and defaultNode.predictor == 5 and not defaultNode.offset and defaultNode.multiplier == 1
     {
@@ -397,12 +532,22 @@ func(T) writeGroupPixels(image: *Image, planes: const *[5] Array!{s32}, transfor
                 let colors = table + (c - transform.first) * transform.value
                 for x in width
                 {
-                    let index = cast(u32, indices[x])
-                    if index >= transform.value
+                    let index = indices[x]
+                    var sample: s32
+                    if cast(u32, index) < transform.value
                     {
-                        fail UnsupportedFormatError{"JPEG XL palette index uses an implicit entry"}
+                        sample = colors[index]
                     }
-                    row[x * channels + c] = try toDisplay!{T}(colors[index], maximum[c])
+                    else if transform.count == 1 and not transform.deltas and not transform.predictor
+                    {
+                        sample = colors[Math.clamp(index, 0_s32, cast(s32, transform.value) - 1)]
+                    }
+                    else
+                    {
+                        let entry = paletteValue(colors, index, transform.value, c - transform.first, layout.depth)
+                        sample = Math.clamp(entry, 0_s32, cast(s32, maximum[c]))
+                    }
+                    row[x * channels + c] = try toDisplay!{T}(sample, maximum[c])
                 }
             }
             else
@@ -418,12 +563,26 @@ func(T) writeGroupPixels(image: *Image, planes: const *[5] Array!{s32}, transfor
     }
 }
 
-func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, area, channels: u32, shared: const [..] s32) fail
+func clampDisplayPlanes(planes: *[5] Array!{s32}, layout: SampleLayout)
+{
+    for c in layout.channels
+    {
+        let depth = layout.alphaDepth and c + 1 == layout.channels ? layout.alphaDepth : layout.depth
+        let maximum = cast(s32, (1_u32 << depth) - 1)
+        for &sample in planes[][c]
+        {
+            sample[] = Math.clamp(sample[], 0_s32, maximum)
+        }
+    }
+}
+
+func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, width, height: u32,
+                   layout: SampleLayout, shared: const [..] s32, weights: const *Weights) fail
 {
     let table = shared.count ? shared.buffer : planes[][0].storage()
     let indices = planes[][1 + palette.first].storage()
     var restored: [5] Array!{s32}
-    for c in channels
+    for c in layout.channels
     {
         if c < palette.first or c >= palette.first + palette.count
         {
@@ -432,17 +591,9 @@ func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, area, ch
             continue
         }
         let colors = table + (c - palette.first) * palette.value
-        restored[c].resize(area)
-        let samples = restored[c].storage()
-        for i in area
-        {
-            let index = cast(u32, indices[i])
-            if index >= palette.value
-            {
-                fail UnsupportedFormatError{"JPEG XL palette index uses an implicit entry"}
-            }
-            samples[i] = colors[index]
-        }
+        restored[c].resize(cast(u64, width) * height)
+        try restorePalettePlane(restored[c].toSlice(), indices, colors, palette,
+                                width, height, c - palette.first, layout.depth, weights)
     }
     planes[] = #move restored
 }
@@ -500,10 +651,14 @@ func readGroup(input: *BitInput, plan: const *ResidualPlan, image: *Image, trans
 
     let preceding = palette ? transforms.beforePalette : 0_u32
     undoColorRange(&planes, transforms, preceding, transforms.colorCount, area)
-    if preceding
+    if preceding or transform.predictor
     {
-        try expandPalette(&planes, transform, area, channels, shared)
+        try expandPalette(&planes, transform, width, height, layout, shared, &transforms.weights)
         undoColorRange(&planes, transforms, 0, preceding, area)
+        if transform.predictor or transform.deltas
+        {
+            clampDisplayPlanes(&planes, layout)
+        }
         transform = {}
     }
     if layout.wide

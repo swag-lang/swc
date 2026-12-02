@@ -66,9 +66,10 @@ The `.fits`, `.fit`, and `.fts` writers store a primary grayscale or RGB image
 as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples.
 The `.fz` writer uses Rice for integers and lossless GZIP_1 for floating-point samples.
 Pass [[Pixel.Fits.EncodeOptions]] to select a compression method and the number of
-rows per tile. The available methods are RICE_1 and PLIO_1 for integers, and
-lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores
-unsigned grayscale or RGB masks in lossless runs.
+rows per tile. The writer supports RICE_1, PLIO_1 and HCOMPRESS_1 for integers,
+and lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores
+unsigned grayscale or RGB masks in lossless runs. HCOMPRESS_1 uses integer
+tiles of at least four columns and four rows.
 MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
@@ -125,8 +126,11 @@ and reports upright dimensions when probing. The writer carries a recognized
 EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
 with a shared reversible palette. The reader handles reversible color transforms
-combined with one explicit palette. VarDCT, floating-point samples, squeeze, delta
-palettes and animation require additional codec support.
+combined with one explicit palette. Single-group integer modular streams can
+use a final squeeze transform after reversible color transforms. The reader
+handles local prediction trees and implicit and predicted palettes in one group.
+VarDCT, floating-point samples, multi-group squeeze, global predicted palettes
+and animation require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
@@ -141,10 +145,13 @@ including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float
 storage. Full floats use the JPEG XR representation with 13 fraction
 bits. Half-float negative zero is stored as zero. Large images use
 independent tiles, and RGBA stores a separate alpha plane.
+The writer also accepts GrayAlpha integer and floating samples, with alpha
+stored in the same codestream or as a separate plane.
 [[Pixel.Jxr.EncodeOptions]] controls color quantization, overlap, bilevel
 Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
 groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
-high-frequency color coefficients. Alpha stays exact. The `packing` option
+high-frequency color coefficients. Band selection can write DC, low frequency,
+and high frequency independently of the optional refinement bits. Alpha stays exact. The `packing` option
 writes RGB555, RGB565, or RGB101010 from unsigned RGB samples. The default writes
 lossless spatial tiles. Writing retains an ICC
 profile carried in image metadata.

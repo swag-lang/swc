@@ -8,14 +8,14 @@ using Swag, Core
 
 internal const RiceWriteBlock = 32_u64
 
-struct RiceWriter
+internal struct TileBitWriter
 {
     next:    [*] u8
     word:    u64
     pending: u32
 }
 
-impl RiceWriter
+internal impl TileBitWriter
 {
     #[Swag.Inline]
     mtd write(count, bits: u32)
@@ -44,6 +44,7 @@ impl RiceWriter
         {
             .next[0] = cast #wrap(u8, .word << (8 - .pending))
             .next    += 1
+            .pending = 0
         }
     }
 }
@@ -79,7 +80,7 @@ func(Bits: u32, NativeWords: bool) writeRice(output: *Array!{u8}, input: const [
     // block than the fixed-width differences, plus the selector for that block.
     output.reserve(Bytes + input.count + (blocks * (SelectorBits + 8) + 7) / 8)
     let target   = output.storage()
-    var writer   = RiceWriter{target}
+    var writer   = TileBitWriter{target}
     let source   = input.buffer
     var previous = sample!{Bits, NativeWords}(source, 0)
 

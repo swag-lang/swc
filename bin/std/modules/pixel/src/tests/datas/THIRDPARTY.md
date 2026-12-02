@@ -70,3 +70,25 @@ palette followed by a reversible color transform across three groups.
 procedural 263 × 97 RGB8 samples. It uses gradient prediction and a prefix
 alphabet with a copy token at 224 and two modular groups.
 SHA-256 `762f15ece4eeece8e0c2073246f79df393627ed7adc1f56bb17422857d6e36e8`.
+
+The following libjxl 0.11.1 modular files use default squeeze transforms on
+procedural integer rasters. They were encoded at effort 4 and distance 1,
+with the restoration filter and Gaborish disabled. The checksums cover the
+bottom-up raster rendered independently by FFmpeg and libjxl.
+
+- `libjxl-squeeze-rgb23.jxl` SHA-256 `333eefa0029047f05aefcd819633564e9e51100defdeba97728594c86a639154`
+- `libjxl-squeeze-gray-alpha.jxl` SHA-256 `3dd161eceacfb4a2d0b95c315661e09ef8f652034d373144325019171d460198`
+
+The procedural 71 × 67 RGB8 controls below were encoded with libjxl 0.11.1
+using lossless efforts 2 and 3. Their prediction trees depend on the
+unbounded gradient and weighted error respectively. Both use rANS coding
+and match the known source raster.
+
+- libjxl-spatial-e2.jxl SHA-256 ce711dbef022023195acce56dfd82688d8afe60677a81c1ae684c039dcf6f1ab
+- libjxl-spatial-e3.jxl SHA-256 9f36de1571eb3f780fe97ab06bc6f7a5b2a47c98417cfb1afc788413550c3e3b
+
+libjxl-predicted-palette.jxl was generated with libjxl 0.11.1 at effort 7
+with the modular lossy palette option on 23 × 13 procedural RGB8 samples.
+Its group has a local prediction tree, 31 stored colors, 128 delta entries
+and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
+SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.

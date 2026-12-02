@@ -146,20 +146,67 @@ internal func zeroCoding(orientation: Orientation, flags: u16)->u32
 #[Swag.Inline]
 internal func signCoding(flags: u16)->u32 => SignContexts[flags & 0x0FFF]
 
+private struct SignificanceColumnMasks
+{
+    left, middle, right: u64
+}
+
+private func significanceWordShift(row: u32)->u32 => (Core.BIG_ENDIAN ? 3 - row : row) * 16
+
+private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
+{
+    var masks: #returntype
+    for negative in 2
+    {
+        let sign = cast(u64, negative)
+        for row in 4
+        {
+            let shift = significanceWordShift(cast(u32, row))
+            var group = SignificanceColumnMasks{(0x10_u64 | (sign << 10)) << shift,
+                                              cast(u64, Significant) << shift,
+                                              (0x08_u64 | (sign << 9)) << shift}
+            if row
+            {
+                let above = significanceWordShift(cast(u32, row - 1))
+                group.left   |= 0x80_u64 << above
+                group.middle |= (0x40_u64 | (sign << 11)) << above
+                group.right  |= 0x20_u64 << above
+            }
+            if row < 3
+            {
+                let below = significanceWordShift(cast(u32, row + 1))
+                group.left   |= 0x04_u64 << below
+                group.middle |= (0x02_u64 | (sign << 8)) << below
+                group.right  |= 0x01_u64 << below
+            }
+            masks[negative, row] = group
+        }
+    }
+    return masks
+}
+
+private const SignificanceMasks = #run buildSignificanceMasks()
+
 #[Swag.Inline]
 internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, verticalCausal: bool)
 {
-    flag[0] |= Significant
     let signBit = cast(u16, negative)
-    (flag - 4)[0] |= 0x10 | (signBit << 10)
-    flag[4]       |= 0x08 | (signBit << 9)
-    let south = row == 3 ? flag + stride - 3 : flag + 1
-    (south - 4)[0] |= 0x04
-    south[0]       |= 0x02 | (signBit << 8)
-    south[4]       |= 0x01
-    if row != 0 or not verticalCausal
+    // Merge the neighbors on this stripe using one word per column.
+    let columns = cast([*] u64, flag - row)
+    let group = SignificanceMasks[negative, row]
+    (columns - 1)[0] |= group.left
+    columns[0]       |= group.middle
+    columns[1]       |= group.right
+    if row == 3
     {
-        let north = row == 0 ? flag - stride + 3 : flag - 1
+        let south = flag + stride - 3
+        (south - 4)[0] |= 0x04
+        south[0]       |= 0x02 | (signBit << 8)
+        south[4]       |= 0x01
+    }
+    else if row == 0 and not verticalCausal
+    {
+        let north = flag - stride + 3
         (north - 4)[0] |= 0x80
         north[0]       |= 0x40 | (signBit << 11)
         north[4]       |= 0x20

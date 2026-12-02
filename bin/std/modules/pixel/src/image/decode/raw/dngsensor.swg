@@ -25,6 +25,7 @@ internal struct DngSensorPreview
     operations:                Array!{DngStage3Operation}
     littleEndian:              bool
     rafPacked:                 bool
+    panasonicPacked:           bool
 }
 
 private impl DngSensorPreview
@@ -402,6 +403,7 @@ private enum DngSampleLayout
     WordBigEndian
     Packed
     RafWord14
+    PanasonicC7
 }
 
 private struct DngBayerColorCache
@@ -759,6 +761,9 @@ private impl DngRaster
         case .RafWord14:
             sample = readRafPacked!{14}(.bytes.buffer, index)
 
+        case .PanasonicC7:
+            sample = readPanasonicC7Sample(.bytes.buffer, index)
+
         case .Packed:
 
             // At least nine bits span two bytes. Read a third only if this sample crosses it.
@@ -957,7 +962,18 @@ private impl DngRaster
                     }
                 }
 
-                #static if Storage == .RafWord14 and Reduced and not Linearize
+                #static if Storage == .PanasonicC7 and Reduced and not Linearize
+                {
+                    // The calibrated Panasonic C7 layout is RGGB.
+                    const Mask = 0x3FFF_u32
+                    let topPair = readPanasonicC7Pair(.bytes.buffer, cell + top)
+                    let bottomPair = readPanasonicC7Pair(.bytes.buffer, cell + bottom)
+                    let red    = Math.saturate((cast(f32, topPair & Mask) - redBlack) * inverse)
+                    let green1 = Math.saturate((cast(f32, topPair >> 14) - greenBlack1) * inverse)
+                    let green2 = Math.saturate((cast(f32, bottomPair & Mask) - greenBlack2) * inverse)
+                    let blue   = Math.saturate((cast(f32, bottomPair >> 14) - blueBlack) * inverse)
+                }
+                else if Storage == .RafWord14 and Reduced and not Linearize
                 {
                     const Mask = 0x3FFF_u32
                     let redPair  = readRafPacked!{28}(.bytes.buffer, cell + redOffset - (redPhase & 1) * 14)
@@ -1309,6 +1325,10 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
         if candidate.bits == 8
         {
             try raster.developPreview!{DngSampleLayout.Byte}(&result, rasterStep, progress, options.maxDecodedBytes)
+        }
+        else if candidate.panasonicPacked
+        {
+            try raster.developPreview!{DngSampleLayout.PanasonicC7}(&result, rasterStep, progress, options.maxDecodedBytes)
         }
         else if candidate.rafPacked
         {

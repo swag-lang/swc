@@ -280,7 +280,9 @@ internal impl HighContext
             let refinement    = flex ? flex : input
             let keep          = component < retainedChannels(plane)
             let step          = keep ? steps[component] : 1_s64
-            let bound         = 0x7FFFFFFF_s64 / step
+            let direct        = keep and bits <= effectiveTrim
+            let quantizer     = direct ? step << bits : step
+            let bound         = 0x7FFFFFFF_s64 / quantizer
             let blocks        = &block.coefficients[keep ? component : 0]
             let pattern       = block.pattern[component]
             let width         = blockColumns(plane.model, component)
@@ -290,6 +292,14 @@ internal impl HighContext
                 let nonzero = ((pattern >> encodedIndex) & 1) != 0
                 if not nonzero and bits <= effectiveTrim
                 {
+                    continue
+                }
+
+                let index = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
+                if direct
+                {
+                    count[group] += try .levels.decode!{true, s32}(input, group, 1, scan, &blocks[][index], quantizer, bound)
+                    block.active[component] |= 1_u32 << index
                     continue
                 }
 
@@ -310,7 +320,6 @@ internal impl HighContext
                     continue
                 }
 
-                let index = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 block.active[component] |= 1_u32 << index
                 for coefficient in 1 until 16
                 {

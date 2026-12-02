@@ -188,3 +188,30 @@ private func strokedPath(y: f32)->LinePathList
 
     Swag.require(raster.pixelColor(140, 60).argb == Argb.Black)
 }
+
+// A fixed open dash pattern caps painted runs at partial endpoints and leaves gaps blank.
+#test
+{
+    const Scale = 4
+    let content = """
+        1 J 6 w [4 8] 5 d 10 115 m 40 115 l S
+        2 J 6 w [7 5] -4 d 10 85 m 47 85 l S
+        """
+    let source   = singlePagePdf("", cast(const [..] u8, content), "", "[0 0 180 160]")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+    let image    = expect page.render({scale: Scale})
+    for x in [10_s32, 40]
+    {
+        Swag.require(image.pixelColor(x * Scale, 45 * Scale).r == 255)
+    }
+
+    for x in [17_s32, 29]
+    {
+        Swag.require(image.pixelColor(x * Scale, 45 * Scale).r < 32)
+    }
+
+    Swag.require(image.pixelColor(10 * Scale, 75 * Scale).r == 255)
+    Swag.require(image.pixelColor(47 * Scale, 75 * Scale).r < 32)
+    Swag.require(image.pixelColor(50 * Scale, 75 * Scale).r == 255)
+}

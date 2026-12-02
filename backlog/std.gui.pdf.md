@@ -1014,6 +1014,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   PDFium takes 4.30 and 21.79 ms. At 4800 px, mean RGB error against PDFium
   falls from 0.311 to 0.024 levels. The original patterns are tracked in
   std.gui.pdf.005 and std.gui.pdf.006.
+- Open fixed dash runs apply caps where the painted intervals begin and end. The
+  phased butt and square controls match PDFium at 1x and 4x. The maximum
+  rounding difference on the round control is 20 levels at 4x. The dense
+  curve page mean RGB difference at 2400 px falls from 3.39 to 3.25 levels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

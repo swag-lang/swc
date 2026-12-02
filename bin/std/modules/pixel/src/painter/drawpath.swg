@@ -27,6 +27,7 @@ struct Context
     firstLine:       bool
     lastLineInvalid: bool
     dashEndRecorded: bool
+    fixedOpenDashes: bool
     normalPrev:      Math.Vector2
     normalFirst:     Math.Vector2
     normal:          Math.Vector2
@@ -681,6 +682,13 @@ impl Painter
 
     func drawMoveCursor(cxt: *Context, pos: Math.Vector2)
     {
+        if cxt.fixedOpenDashes
+        {
+            cxt.prev      = pos
+            cxt.beginLine = true
+            return
+        }
+
         if pos.distanceTo(cxt.path.endPoint) < 1
         {
             cxt.prev = cxt.path.endPoint
@@ -752,7 +760,7 @@ impl Painter
         }
 
         // One outline covers the body and caps of a complete dash within this segment.
-        let fullDash   = .scanStroke and finishDash and cxt.beginLine and not cxt.firstLine
+        let fullDash   = .scanStroke and finishDash and cxt.beginLine and (not cxt.firstLine or cxt.fixedOpenDashes)
         let squareDash = fullDash and cxt.pen.dashBegCapStyle == .Square and cxt.pen.dashEndCapStyle == .Square
         let roundDash  = fullDash and
                          cxt.pen.dashBegCapStyle == .Round and
@@ -765,7 +773,7 @@ impl Painter
         if not squareDash and
            not roundDash and
            cxt.pen.dashStyle != .None and
-           (not cxt.firstLine or cxt.path.isClosed) and
+           (not cxt.firstLine or cxt.path.isClosed or cxt.fixedOpenDashes) and
            cxt.beginLine and
            cxt.pen.dashBegCapStyle != .None
         {
@@ -1169,6 +1177,7 @@ impl Painter
         cxt.penSize2   = cxt.capSize2 + cxt.outline
         cxt.beginLine  = true
         cxt.firstLine  = true
+        cxt.fixedOpenDashes = cxt.pen.dashStyle != .None and not cxt.pen.dashFitPerimeter and not cxt.path.isClosed
 
         // Get skip information for both caps in one pass
         let beginSkipInfo = getAnchorSkipInfo(cxt, cxt.pen.begCapStyle, true)
@@ -1196,7 +1205,7 @@ impl Painter
         cxt.prev = actualStartPoint
 
         // Draw line caps first (if not closed)
-        if not cxt.path.isClosed
+        if not cxt.path.isClosed and not cxt.fixedOpenDashes
         {
             // Draw begin cap
             if cxt.pen.begCapStyle != .None
@@ -1271,6 +1280,12 @@ impl Painter
             {
                 .drawLine(cxt, actualEndPoint)
             }
+        }
+
+        if cxt.fixedOpenDashes
+        {
+            .drawDashEndCap(cxt, cxt.prev, cxt.normal)
+            return
         }
 
         // The path stops flat there, so a border pass closes itself across that end. A walk that

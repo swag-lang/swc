@@ -15,6 +15,17 @@ private const SubpixelTaps: [8] [6] s32 = [
     [1, -8, 36, 108, -11, 2],
     [0, -1, 12, 123, -6, 0]]
 
+// Versions 1 through 3 use the two center taps for bilinear motion compensation.
+private const BilinearTaps: [8] [6] s32 = [
+    [0, 0, 128, 0, 0, 0],
+    [0, 0, 112, 16, 0, 0],
+    [0, 0, 96, 32, 0, 0],
+    [0, 0, 80, 48, 0, 0],
+    [0, 0, 64, 64, 0, 0],
+    [0, 0, 48, 80, 0, 0],
+    [0, 0, 32, 96, 0, 0],
+    [0, 0, 16, 112, 0, 0]]
+
 #[Swag.Inline]
 private func(SIZE: s32) tapProduct(source: const [*] u8, weight: s32)->S16x8
 {
@@ -64,16 +75,17 @@ private func(SIZE: s32) filterSpan(destination: [*] u8, source: const [*] u8, st
     }
 }
 
-private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] u8, stride, rows, x, y, phaseX, phaseY: s32)
+private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] u8, stride, rows, x, y, phaseX, phaseY: s32, bilinear: bool)
 {
     const ScratchStride     = 16
     const DestinationStride = 32
     var horizontal: [21] [ScratchStride] u8
-    let xTaps      = cast(const [*] s32, &SubpixelTaps[phaseX][0])
-    let start      = phaseY ? -2 : 0
-    let end        = phaseY ? SIZE + 3 : SIZE
-    let insideX    = x >= 0 and x <= stride - SIZE
-    let insideTaps = x >= 2 and x <= stride - SIZE - 3
+    let horizontalTaps = bilinear ? &BilinearTaps[phaseX][0] : &SubpixelTaps[phaseX][0]
+    let xTaps          = cast(const [*] s32, horizontalTaps)
+    let start          = phaseY ? -2 : 0
+    let end            = phaseY ? SIZE + 3 : SIZE
+    let insideX        = x >= 0 and x <= stride - SIZE
+    let insideTaps     = x >= 2 and x <= stride - SIZE - 3
     for row in start until end
     {
         let line = source + Math.clamp(y + row, 0, rows - 1) * stride
@@ -110,7 +122,8 @@ private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] 
 
     if phaseY
     {
-        let yTaps = cast(const [*] s32, &SubpixelTaps[phaseY][0])
+        let verticalTaps = bilinear ? &BilinearTaps[phaseY][0] : &SubpixelTaps[phaseY][0]
+        let yTaps        = cast(const [*] s32, verticalTaps)
         for row in SIZE
         {
             let out = destination + row * DestinationStride
@@ -143,22 +156,23 @@ private func predictUnshifted(state: *Webp.Vp8Decoder, reference: const *Referen
 
 func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, block: const *MotionBlock, column, row: s32)
 {
-    func(SIZE: s32) luma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row: s32, vector: MotionVector)
+    func(SIZE: s32) luma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row: s32, vector: MotionVector, bilinear: bool)
     {
         let x   = column * 16 + localX + (vector.x >> 2)
         let y   = row * 16 + localY + (vector.y >> 2)
         let dst = cast([*] u8, &state.ybr[1 + localY][8 + localX])
-        interpolateBlock!{SIZE}(dst, reference.y.storage(), state.yStride, state.mbHeight * 16, x, y, (vector.x & 3) << 1, (vector.y & 3) << 1)
+        interpolateBlock!{SIZE}(dst, reference.y.storage(), state.yStride, state.mbHeight * 16, x, y, (vector.x & 3) << 1, (vector.y & 3) << 1, bilinear)
     }
 
-    func(SIZE: s32) chroma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row: s32, vector: MotionVector)
+    func(SIZE: s32) chroma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row: s32, vector: MotionVector, bilinear: bool)
     {
-        let x  = column * 8 + localX + (vector.x >> 3)
-        let y  = row * 8 + localY + (vector.y >> 3)
-        let cb = cast([*] u8, &state.ybr[18 + localY][8 + localX])
-        let cr = cast([*] u8, &state.ybr[18 + localY][24 + localX])
-        interpolateBlock!{SIZE}(cb, reference.cb.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7)
-        interpolateBlock!{SIZE}(cr, reference.cr.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7)
+        let x         = column * 8 + localX + (vector.x >> 3)
+        let y         = row * 8 + localY + (vector.y >> 3)
+        let cb        = cast([*] u8, &state.ybr[18 + localY][8 + localX])
+        let cr        = cast([*] u8, &state.ybr[18 + localY][24 + localX])
+        let phaseMask = state.header.version == 3 ? 0 : 7
+        interpolateBlock!{SIZE}(cb, reference.cb.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & phaseMask, vector.y & phaseMask, bilinear)
+        interpolateBlock!{SIZE}(cr, reference.cr.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & phaseMask, vector.y & phaseMask, bilinear)
     }
 
     if block.mode == .Zero
@@ -167,16 +181,17 @@ func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, bl
         return
     }
 
+    let bilinear = state.header.version != 0
     if block.mode != .Split
     {
-        luma!{16}(state, reference, 0, 0, column, row, block.vector)
-        chroma!{8}(state, reference, 0, 0, column, row, block.vector)
+        luma!{16}(state, reference, 0, 0, column, row, block.vector, bilinear)
+        chroma!{8}(state, reference, 0, 0, column, row, block.vector, bilinear)
         return
     }
 
     for index in 16
     {
-        luma!{4}(state, reference, (index % 4) * 4, (index / 4) * 4, column, row, block.vectors[index])
+        luma!{4}(state, reference, (index % 4) * 4, (index / 4) * 4, column, row, block.vectors[index], bilinear)
     }
 
     for index in 4
@@ -185,7 +200,7 @@ func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, bl
         let vy     = block.vectors[at].y + block.vectors[at + 1].y + block.vectors[at + 4].y + block.vectors[at + 5].y
         let vx     = block.vectors[at].x + block.vectors[at + 1].x + block.vectors[at + 4].x + block.vectors[at + 5].x
         let vector = MotionVector{(vy + (vy < 0 ? 1 : 2)) >> 2, (vx + (vx < 0 ? 1 : 2)) >> 2}
-        chroma!{4}(state, reference, (index % 2) * 4, (index / 2) * 4, column, row, vector)
+        chroma!{4}(state, reference, (index % 2) * 4, (index / 2) * 4, column, row, vector, bilinear)
     }
 }
 

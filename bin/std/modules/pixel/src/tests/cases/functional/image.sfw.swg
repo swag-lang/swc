@@ -108,3 +108,39 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
     discard catch Image.decode("long-segment.sfw", sfw.toSlice()) as error
     Swag.require(error.value() is InvalidFormatError)
 }
+
+#test
+{
+    var source = Image.create(9, 3, .RGB8)
+    for i in source.pixels.count
+    {
+        source.pixels[i] = cast(u8, ((i * 13 + i / 27 * 37) & 255))
+    }
+
+    let jpeg = expect source.encodeToBytes("image.jpg")
+    let unindexed = buildSfw(jpeg.toSlice(), true)
+    let expected = expect Image.decode("compatibility.sfw", unindexed.toSlice())
+    let embedded = unindexed.toSlice()[13 to]
+    const Header: [12] u8 = ['S', 'F', 'W', '9', '4', 'A', 4, 0, 1, 0, 2, 0]
+    let imageBlock: [3] u32 = [Math.nativeToLittleEndian(0x07D0_u32),
+                              Math.nativeToLittleEndian(32_u32),
+                              Math.nativeToLittleEndian(cast(u32, embedded.count + 32))]
+    var edge: [16] u8
+    var sfw: Array!{u8}
+    sfw.add(Header)
+    sfw.add(Swag.makeSlice(cast(const [*] u8, imageBlock.buffer), #sizeof(#typeof(imageBlock))))
+    // Unrelated data that looks like a JPEG does not override the indexed primary image.
+    sfw.add([0xFF_u8, 0xC8, 0xFF, 0xD0, 0, 1, 0, 0])
+    sfw.add(edge)
+    sfw.add(embedded)
+    sfw.add(edge)
+
+    let actual = expect Image.decode("indexed.sfw", sfw.toSlice())
+    Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
+    let probe = expect Image.decode("indexed.sfw", sfw.toSlice(), {decodePixels: false})
+    Swag.require(probe.width == 9 and probe.height == 3 and probe.pixels.isEmpty())
+
+    var error: Swag.Error
+    discard catch Image.decode("truncated-indexed.sfw", sfw.toSlice()[0 until sfw.count - 1]) as error
+    Swag.require(error.value() is InvalidFormatError)
+}

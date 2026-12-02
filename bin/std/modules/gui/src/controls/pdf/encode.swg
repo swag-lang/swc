@@ -1106,7 +1106,7 @@ private func sameFaxParameters(first, second: const *EncodedFaxParameters)->bool
            first.endOfBlock == second.endOfBlock
 }
 
-private func sameEncodedJpegMask(first, second: const *EncodedJpegMask?)->bool
+private func sameEncodedSoftMask(first, second: const *EncodedSoftMask?)->bool
 {
     if not first or not second
     {
@@ -1115,6 +1115,8 @@ private func sameEncodedJpegMask(first, second: const *EncodedJpegMask?)->bool
 
     return first.width == second.width and
            first.height == second.height and
+           first.filter == second.filter and
+           first.predictor == second.predictor and
            first.inverted == second.inverted and
            first.decodePresent == second.decodePresent and
            first.interpolate == second.interpolate and
@@ -1133,9 +1135,9 @@ private func sameEncodedImage(first, second: const *EncodedImageStream, image, p
            first.invertedSamples == second.invertedSamples and
            first.interpolate == second.interpolate and
            first.jpegColorTransform == second.jpegColorTransform and
-           first.jpegDecodePresent == second.jpegDecodePresent and
-           first.jpegInterpolatePresent == second.jpegInterpolatePresent and
-           sameEncodedJpegMask(first.jpegMask(), second.jpegMask()) and
+           first.decodePresent == second.decodePresent and
+           first.interpolatePresent == second.interpolatePresent and
+           sameEncodedSoftMask(first.softMask(), second.softMask()) and
            image.width == prior.width and
            image.height == prior.height and
            (first.filter != .Ccitt or sameFaxParameters(&first.fax, &second.fax)) and
@@ -1162,11 +1164,11 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
     }
 
     let encoded = item.image.encoded()
-    let mask    = encoded.jpegMask()
+    let mask    = encoded.softMask()
     var key     = Hash.Crc32.compute(encoded.bytes.count ? encoded.bytes.toSlice() : image.pixels.toSlice())
     if encoded.colorKey.count or encoded.jpegColorTransform >= 0 or mask
     {
-        // Resource dictionaries can give equal JPEG streams different sample interpretations.
+        // Resource dictionaries can give equal streams different sample interpretations.
         var checksum: Hash.Crc32
         checksum.reset(key)
         if encoded.colorKey.count
@@ -1177,8 +1179,8 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
 
         let transform = cast(u8, encoded.jpegColorTransform + 1)
         let flags     = (encoded.interpolate ? 1_u8 : 0_u8) |
-                        (encoded.jpegDecodePresent ? 2_u8 : 0_u8) |
-                        (encoded.jpegInterpolatePresent ? 4_u8 : 0_u8)
+                        (encoded.decodePresent ? 2_u8 : 0_u8) |
+                        (encoded.interpolatePresent ? 4_u8 : 0_u8)
         checksum.update([encoded.invertedSamples, transform, flags])
         if mask
         {
@@ -1189,7 +1191,7 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
                             (mask.decodePresent ? 2_u8 : 0_u8) |
                             (mask.interpolate ? 4_u8 : 0_u8) |
                             (mask.interpolatePresent ? 8_u8 : 0_u8)
-            checksum.update([maskFlags])
+            checksum.update([maskFlags, cast(u8, mask.filter), mask.predictor])
         }
 
         key = checksum.value()
@@ -1365,7 +1367,7 @@ private impl Writer
                     dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /%", image.width, image.height, space, source.bits, filter)
                 }
 
-                if source.invertedSamples or source.jpegDecodePresent
+                if source.invertedSamples or source.decodePresent
                 {
                     dictionary += " /Decode ["
                     for component in source.channels
@@ -1432,12 +1434,12 @@ private impl Writer
                     dictionary.appendFormat(" /DecodeParms << /Predictor % /Colors % /Columns % /BitsPerComponent % >>", source.predictor, source.channels, image.width, source.bits)
                 }
 
-                if source.interpolate or source.jpegInterpolatePresent
+                if source.interpolate or source.interpolatePresent
                 {
                     dictionary += source.interpolate ? " /Interpolate true" : " /Interpolate false"
                 }
 
-                let mask = source.jpegMask()
+                let mask = source.softMask()
                 var maskObject: u32
                 if mask
                 {
@@ -1456,7 +1458,13 @@ private impl Writer
                 .streamObject(imageObject.number, source.bytes.toSlice(), dictionary.toString(), borrow)
                 if mask
                 {
-                    var maskDict = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", mask.width, mask.height)
+                    let maskFilter = mask.filter == .Dct ? "DCTDecode" : "FlateDecode"
+                    var maskDict   = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /%", mask.width, mask.height, maskFilter)
+                    if mask.predictor > 1
+                    {
+                        maskDict.appendFormat(" /DecodeParms << /Predictor % /Colors 1 /Columns % /BitsPerComponent 8 >>", mask.predictor, mask.width)
+                    }
+
                     if mask.decodePresent
                     {
                         maskDict += mask.inverted ? " /Decode [1 0]" : " /Decode [0 1]"

@@ -45,7 +45,8 @@ or browse Photo CD Overview album pages.
 JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
 images up to 16 bits per component, with explicitly defined straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
-orders, multiple quality layers and multiple tile parts.
+orders, multiple quality layers, multiple tile parts and main-header maximum-shift
+regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
 
@@ -63,7 +64,8 @@ with their CFA pattern and orientation.
 Nikon Z6III High Efficiency SDR and COOLPIX P1000 can develop a Bayer preview
 when their embedded previews are absent and the camera calibration is available.
 [[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
-R-D1 ERF files.
+R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
+when its embedded previews are unavailable.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

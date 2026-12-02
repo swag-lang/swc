@@ -168,6 +168,7 @@ internal struct PacketBand
 internal struct PacketResolution
 {
     precinctCount: u32
+    roiShift:      u32
     bands: Array!{PacketBand}
 }
 
@@ -242,7 +243,7 @@ private func makeResolution(tile: Rect, stream: const *Stream, quantization: con
     let coding = &stream.coding
     let shift  = coding.levels - number
     let bounds = resolutionBounds(tile, shift)
-    var result: PacketResolution
+    var result = PacketResolution{roiShift: stream.roiShifts[component]}
     if not bounds.width() or not bounds.height()
     {
         return result
@@ -311,10 +312,11 @@ private func passesInSegment(style: u8, segment: u64)->u32
     return (segment & 1) ? 2 : 1
 }
 
-private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, pending: *Array!{Contribution}) fail
+private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, roiShift: u32, pending: *Array!{Contribution}) fail
 {
     var passes = try bits.passCount()
-    if not block.bitPlanes or passes + block.passes > 3 * block.bitPlanes - 2
+    let planes = block.bitPlanes + roiShift
+    if not planes or planes > 30 or passes + block.passes > 3 * planes - 2
     {
         fail InvalidFormatError{"JPEG 2000 code block has too many coding passes"}
     }
@@ -390,7 +392,7 @@ private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, la
                         while not (try region.zeroPlanes.below(leaf, lowest, &bits))
                         {
                             lowest += 1
-                            if lowest > maximum
+                            if lowest > maximum + cast(u32, layout.roiShift != 0)
                             {
                                 fail InvalidFormatError{"JPEG 2000 code block bit-plane count is invalid"}
                             }
@@ -399,7 +401,7 @@ private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, la
                         block.bitPlanes = maximum + 1 - lowest
                     }
 
-                    try readContributions(block, &bits, coding.style, pending)
+                    try readContributions(block, &bits, coding.style, layout.roiShift, pending)
                 }
             }
         }

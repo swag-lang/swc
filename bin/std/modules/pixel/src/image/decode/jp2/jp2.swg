@@ -16,6 +16,21 @@ private struct DecodeCancelledError
     using base: Swag.BaseError
 }
 
+private func undoMaximumShift(samples: [..] s32, shift: u32)
+{
+    let threshold = 1_s64 << shift
+    for &sample in samples
+    {
+        let value = cast(s64, sample[])
+        let magnitude = Math.abs(value)
+        if magnitude >= threshold
+        {
+            let restored = magnitude >> shift
+            sample[] = cast(s32, value < 0 ? -restored : restored)
+        }
+    }
+}
+
 private func(Sample) reconstructComponent(target: [..] Sample, component: const *PacketComponent,
                                           bounds: Rect, coding: const *Coding, levels: u32) fail
 {
@@ -56,7 +71,11 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
 
                     let coefficients = buffer[until blockWidth * blockHeight]
                     try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation],
-                                             block.bitPlanes, coding.style, segments.toSlice())
+                                             block.bitPlanes, coding.style, segments.toSlice(), res.roiShift)
+                    if res.roiShift
+                    {
+                        undoMaximumShift(coefficients, res.roiShift)
+                    }
                     let start = cast(u64, y) * width + x
                     #static if Sample == s32
                     {

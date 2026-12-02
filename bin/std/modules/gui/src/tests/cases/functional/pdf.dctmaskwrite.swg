@@ -51,11 +51,11 @@ using Core, Pixel, Pdf
     for item, i in items[0 until 4]
     {
         let encoded  = item.image.encoded()
-        let mask     = unwrap encoded.jpegMask()
+        let mask     = unwrap encoded.softMask()
         let original = unwrap source.pages[0].items[i].imageValue()
         let inverted = i == 1 or i == 2
         Swag.require(Slice.equals(encoded.bytes.toSlice(), jpeg.toSlice()))
-        Swag.require(encoded.invertedSamples == 5 and encoded.jpegInterpolatePresent and not encoded.interpolate)
+        Swag.require(encoded.invertedSamples == 5 and encoded.interpolatePresent and not encoded.interpolate)
         Swag.require(mask.imageIntent == "RelativeColorimetric")
         Swag.require(Slice.equals(mask.bytes.toSlice(), alpha.toSlice()))
         Swag.require(mask.width == 48 and mask.height == 32 and mask.intent == "RelativeColorimetric")

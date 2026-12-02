@@ -139,7 +139,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
   RGB8 level of difference.
   Eight XCF projections match the RGBA export of GIMP 3.0.4. The 48-layer
-  GIMP fixture renders in 0.62 ms versus 13.22 ms, using a warm GIMP process.
+  GIMP fixture renders in 0.42 ms versus 13.22 ms, using a warm GIMP process.
+  Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
+  for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest
+  JPEG chroma, with at most three RGB8 levels of difference.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or

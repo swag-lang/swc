@@ -46,8 +46,8 @@ using Core, Pixel, Pdf
         let original   = unwrap source.pages[0].items[i].imageValue()
         Swag.require(Slice.equals(descriptor.bytes.toSlice(), jpeg.toSlice()))
         Swag.require(descriptor.jpegColorTransform == Transforms[i])
-        Swag.require(descriptor.jpegDecodePresent == (i == 3))
-        Swag.require(descriptor.jpegInterpolatePresent == (i == 3) and not descriptor.interpolate)
+        Swag.require(descriptor.decodePresent == (i == 3))
+        Swag.require(descriptor.interpolatePresent == (i == 3) and not descriptor.interpolate)
         Swag.require(Slice.equals(item.imageValue()!.pixels.toSlice(), original.pixels.toSlice()))
     }
 }

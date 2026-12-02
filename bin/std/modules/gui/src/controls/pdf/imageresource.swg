@@ -21,14 +21,16 @@ struct EncodedFaxParameters
     endOfBlock:  bool = true
 }
 
-// Owns the JPEG samples of an independently stored, grayscale soft mask.
-struct EncodedJpegMask
+// Owns the source stream of an independently stored grayscale soft mask.
+struct EncodedSoftMask
 {
     bytes:              Array!{u8}
     intent:             String
     imageIntent:        String
     width:              s32
     height:             s32
+    filter:             EncodedImageFilter
+    predictor:          u8 = 1
     inverted:           bool
     decodePresent:      bool
     interpolate:        bool
@@ -37,36 +39,36 @@ struct EncodedJpegMask
 
 struct EncodedImageStream
 {
-    bytes:                  Array!{u8}
-    palette:                Array!{u8}
-    colorKey:               Array!{s64}     // Bounds of the original JPEG /Mask array.
-    paletteChannels:        u8
-    filter:                 EncodedImageFilter
-    channels:               u8
-    bits:                   u8 = 8
-    predictor:              u8 = 1
-    invertedSamples:        u8     // JPEG components whose stored samples use [1 0].
-    interpolate:            bool
-    jpegColorTransform:     s8 = -1     // An explicit DCT ColorTransform value, or -1 when omitted.
-    jpegDecodePresent:      bool
-    jpegInterpolatePresent: bool
-    private jpegMasks:      Array!{EncodedJpegMask}     // Holds a descriptor only when a source mask was retained.
-    fax:                    EncodedFaxParameters
+    bytes:              Array!{u8}
+    palette:            Array!{u8}
+    colorKey:           Array!{s64}     // Bounds of the original JPEG /Mask array.
+    paletteChannels:    u8
+    filter:             EncodedImageFilter
+    channels:           u8
+    bits:               u8 = 8
+    predictor:          u8 = 1
+    invertedSamples:    u8     // JPEG components whose stored samples use [1 0].
+    interpolate:        bool
+    jpegColorTransform: s8 = -1     // An explicit DCT ColorTransform value, or -1 when omitted.
+    decodePresent:      bool
+    interpolatePresent: bool
+    private softMasks:  Array!{EncodedSoftMask}     // Holds a descriptor only when a source mask was retained.
+    fax:                EncodedFaxParameters
 }
 
 impl EncodedImageStream
 {
-    mtd retainMask(mask: #move EncodedJpegMask)
+    mtd retainMask(mask: #move EncodedSoftMask)
     {
-        .jpegMasks.clear()
-        .jpegMasks.add(#move mask)
+        .softMasks.clear()
+        .softMasks.add(#move mask)
     }
 
-    mtd const jpegMask()->const *EncodedJpegMask? => .jpegMasks.count ? .jpegMasks.storage() : null
+    mtd const softMask()->const *EncodedSoftMask? => .softMasks.count ? .softMasks.storage() : null
 
     mtd const byteCount()->u64
     {
-        let mask = .jpegMask()
+        let mask = .softMask()
         return .bytes.count + .palette.count + .colorKey.count * #sizeof(s64) +
                (mask ? mask.bytes.count + mask.intent.count + mask.imageIntent.count : 0)
     }

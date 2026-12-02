@@ -342,15 +342,18 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   the embedded stream form with a shared `/JBIG2Globals` segment.
 - Related: std.gui.pdf.002, std.gui.pdf.015
 
-### std.gui.pdf.015 — JPEG 2000 images are refused
+### std.gui.pdf.015 — JPEG 2000 support needs more color and alpha layouts
 
-- Intent: `JPXDecode` appears in print production and in some scanner output. It is the largest
-  single decoder on this list and the rarest of the three, which is why it sits last.
-- Next: implement the PDF JPEG 2000 codestream subset or report it as an explicit per-item
-  limitation.
-- Done when: the codestream form used by PDF decodes, or the codec is removed from the
-  recognized set and reported as a first-class limitation instead of being half-recognized.
-- Related: std.gui.pdf.002
+- PDF image XObjects use the native Pixel decoder for grayscale and RGB JPEG 2000. It
+  reads boxed and raw codestreams, straight embedded alpha, separate masks, and packets
+  split across interleaved tile parts.
+- Three formerly rejected public pages render at 1200 px. The PDFBox gray page takes
+  4.20 ms against PDFium at 3.97 ms, the PDFBox RGB page takes 9.61 against 16.00 ms,
+  and the PDF.js reset-probability page takes 2.98 against 1.98 ms. The decoded PDFBox
+  images differ by at most one sample level from OpenJPEG and PDFium.
+- Premultiplied embedded alpha, CMYK, and unequal component sampling still need coverage
+  from the public corpus. A per-item limitation would let the rest of the page render.
+- Related: std.gui.pdf.002.
 
 ### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read
 
@@ -453,6 +456,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   193 instead of 309 ms of elapsed time and uses 343 instead of 309 ms of CPU time.
   Its file adds 357 bytes and peak save RSS rises by about 9 MiB. The progressive
   RGB image saves in 61 instead of 106 ms. The decoded samples and PDFium rasters match.
+- Device images and soft masks can also retain a direct Flate stream in either object. The
+  public soft-mask page saves in 0.66 instead of 58.18 ms. The resulting 2.31 MB preserves
+  the source streams, while recompression produces 1.50 MB. PDFium produces identical
+  rasters at scales 0.25, 0.44, 1, and 2. Derived JPEG/Flate pairs save in about 0.16 ms.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

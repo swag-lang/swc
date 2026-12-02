@@ -214,17 +214,6 @@ private func(const Inverted: bool) expandMask1(destination: [*] u8, source: cons
     }
 }
 
-private func(const Inverted: bool) expandGray1(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64)
-{
-    var row: Array!{u8}
-    row.resize(width)
-    for y in height
-    {
-        expandMask1!{Inverted}(row.storage(), source + y * rowBytes, width, 1, rowBytes)
-        expandGray8(destination + y * width * 3, row.storage(), width)
-    }
-}
-
 private func colorKey8(destination: [*] u8, source: const [*] u8, count: u64, lower, upper: s64)
 {
     if lower > 255 or upper < 0 or lower > upper
@@ -431,8 +420,9 @@ private func composeStencil8(destination: [*] u8, alpha: const [*] u8, count: u6
 // One decoded raster before it becomes a Pixel image.
 private struct SamplePlane
 {
-    rgb:           Array!{u8}     // Three bytes per pixel, top row first.
+    colors:        Array!{u8}     // Gray or packed RGB bytes, top row first.
     alpha:         Array!{u8}     // Empty when fully opaque, one byte per pixel otherwise.
+    grayscale:     bool
     alphaBottomUp: bool
     width:         s32
     height:        s32
@@ -833,7 +823,7 @@ private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, b
     let span  = high - low
     let limit = cast(s32, space.hival)
     let width = cast(u64, plane.width)
-    var dst   = plane.rgb.storage()
+    var dst   = plane.colors.storage()
     if depth <= 8
     {
         var colors: [256] Color
@@ -998,17 +988,20 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         }
     }
 
-    let invertRgb8 = decodeId != InvalidNode and
-                     depth == 8 and
-                     space.kind == .Rgb and
-                     space.components == 3 and
-                     Slice.equals(lowest[0 until 3], [1.0_f32, 1.0, 1.0]) and
-                     Slice.equals(highest[0 until 3], [0.0_f32, 0.0, 0.0])
+    let gray          = space.kind == .Gray and space.components == 1
+    let invertGray    = lowest[0] == 1 and highest[0] == 0
+    let canonicalGray = gray and (invertGray or (lowest[0] == 0 and highest[0] == 1))
+    let invertRgb8    = decodeId != InvalidNode and
+                        depth == 8 and
+                        space.kind == .Rgb and
+                        space.components == 3 and
+                        Slice.equals(lowest[0 until 3], [1.0_f32, 1.0, 1.0]) and
+                        Slice.equals(highest[0 until 3], [0.0_f32, 0.0, 0.0])
     if direct and
-       ((space.kind == .Gray and space.components == 1 and depth == 1 and ((lowest[0] == 0 and highest[0] == 1) or (lowest[0] == 1 and highest[0] == 0))) or
+       ((canonicalGray and depth == 1) or
         invertRgb8 or
         (decodeId == InvalidNode and
-         ((space.kind == .Gray and depth == 8 and space.components == 1) or
+         ((gray and depth == 8) or
           (space.kind == .Rgb and space.components == 3 and (depth == 8 or depth == 16)) or
           (space.kind == .Cmyk and depth == 8 and space.components == 4))))
     {
@@ -1028,11 +1021,42 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
             invertSamples8(bytes.storage(), bytes.storage(), byteCount)
         }
 
-        result.rgb = #move bytes
+        result.colors = #move bytes
         return result
     }
 
-    result.rgb.resize(pixelCount * 3)
+    if canonicalGray and (depth == 8 or depth == 1)
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        result.grayscale = true
+        if depth == 8
+        {
+            bytes.resize(byteCount)
+            if invertGray
+            {
+                invertSamples8(bytes.storage(), bytes.storage(), byteCount)
+            }
+
+            result.colors = #move bytes
+        }
+        else
+        {
+            result.colors.resize(pixelCount)
+            let target = result.colors.storage()
+            if invertGray
+            {
+                expandMask1!{true}(target, bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+            }
+            else
+            {
+                expandMask1!{false}(target, bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+            }
+        }
+
+        return result
+    }
+
+    result.colors.resize(pixelCount * 3)
     if space.kind == .Indexed
     {
         expandIndexedPlane(&result, &space, bytes.toSlice(), depth, rowBytes, lowest[0], highest[0], maxValue)
@@ -1040,9 +1064,9 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         if encodedSource and space.indexedDeviceBase and depth <= 8 and decodeId == InvalidNode
         {
             let paletteBytes = cast(u64, space.hival + 1) * space.baseComponents
-            if paletteBytes < result.rgb.count
+            if paletteBytes < result.colors.count
             {
-                encodedSource[] = #move retainLosslessImage(parser, nodeId, result.width, result.rgb.count - paletteBytes, 1, indexed: true)
+                encodedSource[] = #move retainLosslessImage(parser, nodeId, result.width, result.colors.count - paletteBytes, 1, indexed: true)
                 if encodedSource.bytes.count
                 {
                     encodedSource.palette.add(space.palette.toSlice()[0 until paletteBytes])
@@ -1054,41 +1078,16 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
-    if depth == 1 and
-       space.kind == .Gray and
-       space.components == 1 and
-       ((lowest[0] == 0 and highest[0] == 1) or (lowest[0] == 1 and highest[0] == 0))
-    {
-        if lowest[0] == 1
-        {
-            expandGray1!{true}(result.rgb.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
-        }
-        else
-        {
-            expandGray1!{false}(result.rgb.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
-        }
-
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
-        return result
-    }
-
-    if depth == 8 and decodeId == InvalidNode and space.kind == .Gray and space.components == 1
-    {
-        expandGray8(result.rgb.storage(), bytes.storage(), pixelCount)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
-        return result
-    }
-
     if depth == 16 and decodeId == InvalidNode and space.kind == .Rgb and space.components == 3
     {
-        quantizeRgb16(result.rgb.storage(), bytes.storage(), result.rgb.count)
+        quantizeRgb16(result.colors.storage(), bytes.storage(), result.colors.count)
         try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
         return result
     }
 
     if depth == 8 and decodeId == InvalidNode and space.kind == .Cmyk and space.components == 4
     {
-        expandCmyk8(result.rgb.storage(), bytes.storage(), pixelCount)
+        expandCmyk8(result.colors.storage(), bytes.storage(), pixelCount)
         try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
         return result
     }
@@ -1108,9 +1107,9 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
 
             let pixel = (y * cast(u64, width) + x) * 3
             writeColor(space.kind, space.components, components, target)
-            result.rgb[pixel + 0] = target[0]
-            result.rgb[pixel + 1] = target[1]
-            result.rgb[pixel + 2] = target[2]
+            result.colors[pixel + 0] = target[0]
+            result.colors[pixel + 1] = target[1]
+            result.colors[pixel + 2] = target[2]
         }
     }
 
@@ -1852,11 +1851,21 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     {
         var result = #move Image.create(plane.width, plane.height, .RGB8)
         let target = result.pixels.storage()
-        let source = plane.rgb.storage()
-        let stride = width * 3
-        for row in height
+        let source = plane.colors.storage()
+        if plane.grayscale
         {
-            Memory.copy(target + row * cast(u64, result.rowStride), source + (height - row - 1) * stride, stride)
+            for row in height
+            {
+                expandGray8(target + row * cast(u64, result.rowStride), source + (height - row - 1) * width, width)
+            }
+        }
+        else
+        {
+            let stride = width * 3
+            for row in height
+            {
+                Memory.copy(target + row * cast(u64, result.rowStride), source + (height - row - 1) * stride, stride)
+            }
         }
 
         return #move result
@@ -1885,7 +1894,18 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
         return #move result
     }
 
-    let source = plane.rgb.storage()
+    let source = plane.colors.storage()
+    if plane.grayscale
+    {
+        for y in height
+        {
+            let out = pixels + (height - y - 1) * cast(u64, result.rowStride)
+            composeGrayRgba8(out, source + y * width, plane.alphaRow(y), width)
+        }
+
+        return #move result
+    }
+
     if width >= 6
     {
         for y in height
@@ -2613,14 +2633,14 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
         plane.width  = decoded.width
         plane.height = decoded.height
-        plane.rgb.resize(cast(u64, decoded.width) * cast(u64, decoded.height) * 3)
+        plane.colors.resize(cast(u64, decoded.width) * cast(u64, decoded.height) * 3)
 
         // Pixel hands back a bottom-up image; the plane is top-down until it is flipped back.
         let swapRedBlue = decoded.pixelFormat == .BGR8 or decoded.pixelFormat == .BGRA8
         let step        = cast(u64, decoded.bytesPerPixel)
         for y in cast(u64, decoded.height)
         {
-            var out    = plane.rgb.storage() + y * cast(u64, decoded.width) * 3
+            var out    = plane.colors.storage() + y * cast(u64, decoded.width) * 3
             var sample = decoded.pixels.storage() + (cast(u64, decoded.height) - y - 1) * cast(u64, decoded.width) * step
             if decoded.pixelFormat == .Gray8
             {

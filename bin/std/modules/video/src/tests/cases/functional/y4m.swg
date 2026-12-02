@@ -108,7 +108,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == 3)
 
     var picture: PlanarFrame
-    var hash: Hash.Sha256
+    var hash:    Hash.Sha256
     hash.reset()
     for index in [2_u64, 0, 1]
     {
@@ -151,14 +151,10 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 // FFmpeg 9.1 raw samples in display ranks 2, 0, and 1, with only Y for mono.
 #test
 {
-    checkY4mPlanes("ffmpeg-ntsc-c420.y4m", 1, false, false,
-                   [0xada2527f, 0x37edf9f9, 0xfff3a519, 0x8c549f2b, 0x23d638dc, 0xb2cd4cfa, 0xbf4e6925, 0x84408e5c])
-    checkY4mPlanes("ffmpeg-c422.y4m", 1, true, false,
-                   [0x58279c83, 0x4d2265e8, 0xce75fa53, 0x59c95588, 0x20bc7fec, 0x9fd4f260, 0x87d2c73b, 0x31739078])
-    checkY4mPlanes("ffmpeg-c444.y4m", 0, false, false,
-                   [0xaf0e5221, 0x58efa3e5, 0xd4376e74, 0x40ab200a, 0x58b7f2b6, 0x5173174d, 0xce336b78, 0x22db2ab8])
-    checkY4mPlanes("ffmpeg-mono.y4m", 1, false, true,
-                   [0x613257c2, 0xebf57b71, 0xfeda1606, 0x9dc75c08, 0xf379465b, 0xc26af0fe, 0xecff067c, 0x391c78cf])
+    checkY4mPlanes("ffmpeg-ntsc-c420.y4m", 1, false, false, [0xADA2527F, 0x37EDF9F9, 0xFFF3A519, 0x8C549F2B, 0x23D638DC, 0xB2CD4CFA, 0xBF4E6925, 0x84408E5C])
+    checkY4mPlanes("ffmpeg-c422.y4m", 1, true, false, [0x58279C83, 0x4D2265E8, 0xCE75FA53, 0x59C95588, 0x20BC7FEC, 0x9FD4F260, 0x87D2C73B, 0x31739078])
+    checkY4mPlanes("ffmpeg-c444.y4m", 0, false, false, [0xAF0E5221, 0x58EFA3E5, 0xD4376E74, 0x40AB200A, 0x58B7F2B6, 0x5173174D, 0xCE336B78, 0x22DB2AB8])
+    checkY4mPlanes("ffmpeg-mono.y4m", 1, false, true, [0x613257C2, 0xEBF57B71, 0xFEDA1606, 0x9DC75C08, 0xF379465B, 0xC26AF0FE, 0xECFF067C, 0x391C78CF])
 }
 
 // A 3x3 picture carries two chroma samples on each row in 4:2:2, including both odd edges.
@@ -166,7 +162,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 {
     var bytes: Array!{u8}
     bytes.add(cast(const [..] u8, "YUV4MPEG2 W3 H3 F1:1 Ip A2:1 C422 XCOLORRANGE=FULL\nFRAME\n"))
-    const Y: [9] u8  = [0, 16, 32, 48, 64, 96, 128, 192, 255]
+    const Y:  [9] u8 = [0, 16, 32, 48, 64, 96, 128, 192, 255]
     const Cb: [6] u8 = [0, 8, 16, 24, 32, 40]
     const Cr: [6] u8 = [255, 247, 239, 231, 223, 215]
     bytes.add(Y)
@@ -274,7 +270,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     bytes.add([81_u8, 81, 81, 81, 41, 41, 41, 41, 90, 240, 240, 110])
     var reader = expect Reader.openMemory("4:1:1.y4m", bytes.toSlice())
     Swag.require(not reader.hasPlanarFrames())
-    var picture: PlanarFrame
+    var picture:     PlanarFrame
     var unsupported: Swag.Error
     discard catch reader.decodeFramePlanesInto(&picture, 0) as unsupported
     Swag.require(unsupported.value() is UnsupportedFormatError)
@@ -551,6 +547,18 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     var invalid411Outcome: Swag.Error
     discard catch invalid411Width.encodeToBytes("invalid-411.y4m", options411) as invalid411Outcome
     Swag.require((invalid411Outcome.value() is BadParameterError))
+}
+
+// A four-pixel RGB24 row fits exactly in the packed C411 tail.
+#test
+{
+    const Pixels   = [255_u8, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]
+    const Expected = [82_u8, 144, 41, 235, 128, 128]
+    let rate = expect FrameRate.create(25, 1)
+    var clip = expect Clip.create(4, 1, rate)
+    expect clip.addFrame(videoTestImage(4, 1, Pixels))
+    let bytes = expect clip.encodeToBytes("411-tail.y4m", Y4m.EncodeOptions{.Yuv411})
+    Swag.require(Slice.equals(bytes.toSlice()[bytes.count - 6 until bytes.count], Expected))
 }
 
 // All packed RGB orders and alpha values must agree across the SIMD groups and scalar tail.

@@ -422,7 +422,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   bounds. Three derived fixtures save in 0.18–0.46 ms, down from 175–572 ms. PDFium renders
   the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct. A named
   RGB space with a color key also retains its JPEG, taking 0.62 ms to save instead of 358 ms.
-- Next: retain fractional JPEG decode ranges and encode newly authored palette images.
+- Newly authored opaque images with 2, 4, 16, or 256 colors use their exact palette when
+  it pays to store one. Save CPU time falls by 39 to 49 percent on the four fixtures, and the
+  encoded streams reconstruct the original RGB samples. The large photo keeps the same bytes
+  and takes 367 ms of save CPU time with either writer.
+- Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.

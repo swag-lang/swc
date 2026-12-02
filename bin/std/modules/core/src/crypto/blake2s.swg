@@ -252,11 +252,8 @@ public impl Blake2s
             return
         }
 
-        Crypto.secureClear(.state)
-        Crypto.secureClear(.buffer)
-        .bufferCount = 0
-        .counter     = 0
-        .digestSize  = 0
+        // Every field is zero-initialized and the state contains no owned resources.
+        Crypto.secureClear(Swag.makeSlice(me, 1))
     }
 
     // Computes an unkeyed BLAKE2s digest in one operation.

@@ -307,7 +307,7 @@ impl ResidualRun
             let distance = coding.contexts[coding.contexts.count - 1]
             let table = &coding.prefixes[distance]
             let config = coding.configs[distance]
-            .repeatOnly = not table.width and table.lookup[0] == 1 and (config.split != 0 or not config.most and not config.least)
+            .repeatOnly = not table.width and table.lookup[0] == cast(u32, distanceWidth != 0) and (config.split != 0 or not config.most and not config.least)
         }
         if not .repeatOnly
         {
@@ -318,7 +318,7 @@ impl ResidualRun
     }
 
     #[Swag.Inline]
-    mtd emit(value: u32)->s32
+    mtd emit(value: u32)->u32
     {
         .last = value
         if .history.capacity
@@ -326,11 +326,11 @@ impl ResidualRun
             .history.storage()[.produced & .windowMask] = value
         }
         .produced += 1
-        return unzigzag(value)
+        return value
     }
 
     #[Swag.Inline]
-    mtd copy()->s32
+    mtd copy()->u32
     {
         .left -= 1
         if .repeatOnly or .copyZeros
@@ -343,7 +343,7 @@ impl ResidualRun
     }
 
     #[Swag.Inline]
-    internal mtd read(input: *BitInput, coding: const *EntropyCode, context, capacity: u32)->s32 fail
+    internal mtd readUnsigned(input: *BitInput, coding: const *EntropyCode, context, capacity: u32)->u32 fail
     {
         if .left
         {
@@ -364,7 +364,14 @@ impl ResidualRun
         if not .repeatOnly
         {
             let code = try readValue(input, coding, &.state, cast(u32, coding.contexts.count - 1))
-            distance = code < NearbyDistances ? cast(u32, Webp.losslessDistance(cast(s32, .distanceWidth), code + 1)) : code - NearbyDistances + 1
+            if .distanceWidth
+            {
+                distance = code < NearbyDistances ? cast(u32, Webp.losslessDistance(cast(s32, .distanceWidth), code + 1)) : code - NearbyDistances + 1
+            }
+            else
+            {
+                distance = Math.min(code, Swag.U32.Max - 1) + 1
+            }
         }
         let available = Math.min(distance, Math.min(.produced, LzWindow))
         .left = cast(u32, count)
@@ -372,4 +379,11 @@ impl ResidualRun
         .copyIndex = .produced - available
         return .copy()
     }
+
+    #[Swag.Inline]
+    internal mtd read(input: *BitInput, coding: const *EntropyCode, context, capacity: u32)->s32 fail
+    {
+        return unzigzag(try .readUnsigned(input, coding, context, capacity))
+    }
+
 }

@@ -5,67 +5,8 @@
 
 using Swag, Core, Core.Errors
 
-private struct RiceBits
+private impl TileBits
 {
-    source, end: const [*] u8
-    window:      u64
-    available:   u32
-}
-
-private impl RiceBits
-{
-    #[Swag.Inline]
-    mtd fill(count: u32) fail
-    {
-        if .available >= count
-        {
-            return
-        }
-
-        // Unread bits occupy the high end of the window, with zeros below.
-        if .end - .source >= 4
-        {
-            let word = Math.bigEndianToNative(cast(const [*] u32, .source)[0])
-            .window    |= cast(u64, word) << (32 - .available)
-            .available += 32
-            .source    += 4
-            return
-        }
-
-        while .available < count
-        {
-            if .source == .end
-            {
-                fail InvalidFormatError{"FITS Rice tile is truncated"}
-            }
-
-            .window    |= cast(u64, .source[0]) << (56 - .available)
-            .available += 8
-            .source    += 1
-        }
-    }
-
-    #[Swag.Inline]
-    mtd drop(count: u32)
-    {
-        .window    <<= count
-        .available -= count
-    }
-
-    #[Swag.Inline]
-    mtd read(count: u32)->u32 fail
-    {
-        if not count
-        {
-            return 0
-        }
-
-        try .fill(count)
-        let result = cast(u32, .window >> (64 - count))
-        .drop(count)
-        return result
-    }
-
     #[Swag.Inline]
     mtd mapped(suffixBits, maxQuotient: u32)->u32 fail
     {
@@ -117,7 +58,7 @@ private func(Sample, UnsignedWords: bool) decodeRiceWords(output: [*] Sample, co
     let selectorBits = bytesPerCode == 1 ? 3_u32 : bytesPerCode == 2 ? 4_u32 : 5_u32
     let directCode   = bytesPerCode == 1 ? 7_u32 : bytesPerCode == 2 ? 15_u32 : 26_u32
     let codeMask     = U32.Max >> (32 - codeWidth)
-    var bits         = RiceBits{packet.buffer, packet.buffer + packet.count}
+    var bits         = TileBits{packet.buffer, packet.buffer + packet.count}
     var previous     = try bits.read(codeWidth)
     var cursor: u64
     while cursor < count

@@ -51,3 +51,17 @@ These synthetic fixtures use the same license as this repository.
 RGBA12 at 7×5 with `JxlBasicInfo.orientation = JXL_ORIENT_ROTATE_90_CW` and
 lossless effort 1. Its upright size is 5×7. The file is 434 bytes with
 SHA-256 `d8f526a76fd21e76be0125326660639197eb370f83c2beb65a8655ace4ada4e3`.
+
+`libjxl-rgb8-icc.jxl` was encoded with libjxl 0.11.1 at lossless effort 1 from
+procedural 37 × 23 RGB8 samples. `libjxl-rgb8-icc.icc` is the input profile
+created with Little CMS 2 using sRGB primaries, D65 and per-channel gamma curves.
+The encoded samples and complete profile bytes are verified independently.
+The ICC fixture has no external image source.
+
+`libjxl-indexed-rct.jxl` was encoded with libjxl 0.11.1 at lossless effort 9
+from procedural 513 × 87 RGB8 samples. It applies a shared single-channel
+palette followed by a reversible color transform across three groups.
+
+- `libjxl-rgb8-icc.jxl` SHA-256 `f73db675bcda20835f4d3087565186e5014bd4ea0a7b884650784ce734af0920`
+- `libjxl-rgb8-icc.icc` SHA-256 `a48f3d9d83cc3bfc93b9fe2db78c95aa746f13fa486e915bbd90a93c62014cbb`
+- `libjxl-indexed-rct.jxl` SHA-256 `43ef07485053dc722a0bb91eb04331ba4d89eacecd1898e770f144afc35166a8`

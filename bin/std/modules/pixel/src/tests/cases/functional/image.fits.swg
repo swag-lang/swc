@@ -703,3 +703,131 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     let tiled = expect Image.decode("ieee.fz", file.toSlice())
     Swag.require(tiled.pixelFormat == .GrayF32 and Slice.equals(tiled.pixels.toSlice(), oracle))
 }
+
+#test
+{
+    const Primary:    [5] string  = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Compressed: [22] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 1",
+        "PCOUNT  = 97", "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = 16",
+        "ZNAXIS  = 2", "ZNAXIS1 = 5", "ZNAXIS2 = 7", "ZTILE1  = 5", "ZTILE2  = 7",
+        "ZCMPTYPE= 'HCOMPRESS_1'", "ZNAME2  = 'SMOOTH'", "ZVAL2   = F",
+        "ZSIMPLE = T", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
+
+    // Astropy encoded these signed samples as one odd-sized HCOMPRESS tile.
+    const Table: [105] u8 = [
+        0x00, 0x00, 0x00, 0x61, 0x00, 0x00, 0x00, 0x00, 0xDD, 0x99, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00,
+        0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0xC0, 0x0B, 0x0A,
+        0x0A, 0xF6, 0x7D, 0xE8, 0x06, 0x0E, 0x00, 0xA1, 0x20, 0x16, 0x8C, 0x3E, 0xDC, 0x00, 0xD4, 0x40,
+        0x35, 0x5C, 0x7C, 0x3F, 0xFC, 0x3F, 0xFB, 0xD9, 0xF6, 0x7F, 0xEF, 0xFB, 0xD9, 0x0D, 0xFF, 0xF8,
+        0x3F, 0xC3, 0xFF, 0xFE, 0xF6, 0x7F, 0xEF, 0xB6, 0x43, 0xEB, 0x20, 0x34, 0xB2, 0x3F, 0xE0, 0xF2,
+        0xC8, 0x0F, 0xAC, 0x80, 0xFA, 0xC8, 0xFF, 0xBD, 0x9F, 0x67, 0xFE, 0xFF, 0xBD, 0x9F, 0x67, 0xD9,
+        0xFF, 0xBD, 0x9F, 0x64, 0x00, 0x05, 0x00, 0x0C, 0x80]
+    const Expected: [35] f32 = [
+        -73, -62, -51, -40, 125, -18, -7,
+        4, 15, 26, 37, 48, 59, 70,
+        81, 92, -724, 114, 125, 136, 147,
+        158, 169, 180, 191, 202, 213, 224,
+        235, 246, 257, 268, 279, 290, 301]
+
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, Compressed, Table)
+    let decoded = expect Image.decode("hcompress.fz", file.toSlice())
+    Swag.require(decoded.width == 5 and decoded.height == 7 and decoded.pixelFormat == .GrayF32)
+    let oracle = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), oracle))
+
+    file[2 * 2880 + 8 + 5] = 8
+    var outcome: Swag.Error
+    discard catch Image.decode("hcompress-wrong-height.fz", file.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    file[2 * 2880 + 8 + 5] = 7
+    file[2 * 2880 + 3]     -= 2
+    discard catch Image.decode("hcompress-truncated.fz", file.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+#test
+{
+    const Primary:    [5] string  = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Compressed: [22] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 1",
+        "PCOUNT  = 63", "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = 16",
+        "ZNAXIS  = 2", "ZNAXIS1 = 5", "ZNAXIS2 = 7", "ZTILE1  = 5", "ZTILE2  = 7",
+        "ZCMPTYPE= 'HCOMPRESS_1'", "ZNAME2  = 'SMOOTH'", "ZVAL2   = T",
+        "ZSIMPLE = T", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
+
+    // Astropy encoded the test image with quantizer step 7 and smoothing enabled.
+    const Table: [71] u8 = [
+        0x00, 0x00, 0x00, 0x3F, 0x00, 0x00, 0x00, 0x00, 0xDD, 0x99, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00,
+        0x00, 0x05, 0x00, 0x00, 0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xA2, 0x08, 0x04,
+        0x03, 0xF6, 0x7F, 0xEF, 0x37, 0xE6, 0x01, 0xE1, 0xC3, 0xCD, 0x81, 0xD3, 0xD0, 0x0C, 0x45, 0x7F,
+        0xC1, 0x83, 0xE4, 0x81, 0xC8, 0x2D, 0x64, 0x7F, 0x9B, 0xAF, 0xB2, 0x40, 0xE3, 0x03, 0xCA, 0x04,
+        0x8F, 0x74, 0x00, 0xF1, 0x80, 0x80, 0x22]
+    const Expected: [35] f32 = [
+        -111, -128, -141, -161, -172, -101, -111,
+        -120, -126, -126, -67, -67, -82, -85,
+        -86, -38, -45, -50, -51, -49, -24,
+        -13, -14, -27, -22, 13, 10, 3,
+        15, 19, 39, 32, 36, 54, 44]
+
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, Compressed, Table)
+    let decoded = expect Image.decode("smooth.fz", file.toSlice())
+    let oracle  = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    Swag.require(decoded.pixelFormat == .GrayF32 and Slice.equals(decoded.pixels.toSlice(), oracle))
+
+    // Without smoothing the same packet reconstructs different samples.
+    file[2880 + 17 * 80 + 10] = 'F'
+    let plain = expect Image.decode("plain.fz", file.toSlice())
+    Swag.require(not Slice.equals(plain.pixels.toSlice(), oracle))
+}
+
+#test
+{
+    const Primary:    [5] string  = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Compressed: [21] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 16", "NAXIS2  = 2",
+        "PCOUNT  = 52", "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = 16",
+        "ZNAXIS  = 2", "ZNAXIS1 = 11", "ZNAXIS2 = 2", "ZTILE1  = 11", "ZTILE2  = 1",
+        "ZCMPTYPE= 'PLIO_1'", "BZERO   = 32768", "ZSIMPLE = T", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1QI'", "END"]
+    const Instructions: [8] u16  = [0x6002, 0x5003, 0x7001, 0x1FFF, 0x000F, 0x4002, 0x0002, 0x4001]
+    const Pixels:       [11] u16 = [3, 0, 0, 3, 2, 65535, 65535, 0, 0, 65535, 0]
+
+    // Both variable-length descriptors count 16-bit cells. Heap offsets count bytes.
+    let descriptors: [4] u64 = [Math.nativeToBigEndian(11_u64), 0,
+                                Math.nativeToBigEndian(15_u64), Math.nativeToBigEndian(22_u64)]
+    let legacy:   [3] u16 = [0, 0, Math.nativeToBigEndian(11_u16)]
+    let expanded: [7] u16 = [0, Math.nativeToBigEndian(7_u16), Math.nativeToBigEndian(0xFF9C_u16),
+                             Math.nativeToBigEndian(15_u16), 0, 0, 0]
+    var words: [8] u16
+    for index in Instructions.count
+    {
+        words[index] = Math.nativeToBigEndian(Instructions[index])
+    }
+
+    let opcodes = Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2)
+    var table: Array!{u8}
+    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), descriptors.count * 8))
+    table.add(Swag.makeSlice(cast(const [*] u8, legacy.buffer), legacy.count * 2))
+    table.add(opcodes)
+    table.add(Swag.makeSlice(cast(const [*] u8, expanded.buffer), expanded.count * 2))
+    table.add(opcodes)
+
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, Compressed, table.toSlice())
+    let decoded = expect Image.decode("plio.fz", file.toSlice())
+    Swag.require(decoded.width == 11 and decoded.height == 2 and decoded.pixelFormat == .Gray16)
+    let expected = Swag.makeSlice(cast(const [*] u8, Pixels.buffer), Pixels.count * 2)
+    let output   = decoded.pixels.toSlice()
+    Swag.require(Slice.equals(output[until expected.count], expected))
+    Swag.require(Slice.equals(output[expected.count until output.count], expected))
+
+    file[2 * 2880 + 7] = 10
+    var outcome: Swag.Error
+    discard catch Image.decode("plio-truncated.fz", file.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}

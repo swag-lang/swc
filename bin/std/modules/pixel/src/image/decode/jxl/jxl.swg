@@ -103,6 +103,7 @@ struct Dimensions
     samples: SampleLayout
     mode: AlphaMode
     gamma, orientation: u32
+    hasIcc: bool
 }
 
 func readSize(input: *BitInput)->[2] u32 fail
@@ -128,6 +129,7 @@ struct ColorEncoding
 {
     rgb = true
     gamma: u32
+    hasIcc: bool
 }
 
 func readColorEncoding(input: *BitInput)->ColorEncoding fail
@@ -137,11 +139,15 @@ func readColorEncoding(input: *BitInput)->ColorEncoding fail
         return {}
     }
 
-    try input.ensure(1, 0)  // Enumerated color space instead of a compressed ICC profile.
+    let hasIcc = try input.read(1) != 0
     let color = try input.tier(EnumTiers)
     if color > 1
     {
         fail UnsupportedFormatError{"JPEG XL modular display requires RGB or grayscale"}
+    }
+    if hasIcc
+    {
+        return {rgb: color == 0, hasIcc: true}
     }
     let white = try input.tier(EnumTiers)
     if white != 1
@@ -246,13 +252,12 @@ func readImageHeader(input: *BitInput)->Dimensions fail
     }
     try input.ensure(2, 0)  // Image extensions.
     try input.ensure(1, 1)  // Default transform data.
-    try input.align()
 
     let wide = Math.max(depth, alphaDepth) > 8
     let channels = (color.rgb ? 3_u32 : 1_u32) + extras
     let eight: PixelFormat = color.rgb ? (alpha ? .RGBA8 : .RGB8) : (alpha ? .GrayAlpha8 : .Gray8)
     let sixteen: PixelFormat = color.rgb ? (alpha ? .RGBA16 : .RGB16) : (alpha ? .GrayAlpha16 : .Gray16)
-    return {size[0], size[1], wide ? sixteen : eight, {channels, depth, alphaDepth, wide}, mode, color.gamma, orientation}
+    return {size[0], size[1], wide ? sixteen : eight, {channels, depth, alphaDepth, wide}, mode, color.gamma, orientation, color.hasIcc}
 }
 
 func readFrameHeader(input: *BitInput, alpha: bool)->u32 fail
@@ -290,7 +295,7 @@ struct GroupReadWork
 {
     image: *Image
     plan: const *ResidualPlan
-    transform: ModularTransform
+    transforms: GroupTransforms
     palette: const [..] s32
     groups: const [..] (const [..] u8)
     layout: SampleLayout
@@ -305,28 +310,12 @@ func readGroupLane(work: const *GroupReadWork, lane, lanes: u32) fail
         let x = (index % work.columns) * work.groupSide
         let y = (index / work.columns) * work.groupSide
         var group = BitInput{source: work.groups[index]}
-        var local = try readGroupHeader(&group, work.layout.channels)
-        var after: ModularTransform
-        if local.kind == .None
-        {
-            let weights = local.weights
-            local = work.transform
-            local.weights = weights
-        }
-        else if work.transform.kind == .Palette
-        {
-            fail UnsupportedFormatError{"JPEG XL group combines a shared palette with a local transform"}
-        }
-        else if work.transform.kind == .Color
-        {
-            if local.kind == .Palette
-            {
-                fail UnsupportedFormatError{"JPEG XL local palette precedes a global color transform"}
-            }
-            after = work.transform
-        }
-        try readGroup(&group, work.plan, work.image, local, x, y, Math.min(work.width - x, work.groupSide),
-                      Math.min(work.height - y, work.groupSide), work.layout, work.firstStream + index, after, work.palette)
+        let sharedTransforms = &work.transforms
+        let channels = sharedTransforms.palette.kind == .Palette ? work.layout.channels + 1 - sharedTransforms.palette.count : work.layout.channels
+        let local = try readGroupHeader(&group, channels)
+        let transforms = try combineTransforms(sharedTransforms, &local)
+        try readGroup(&group, work.plan, work.image, &transforms, x, y, Math.min(work.width - x, work.groupSide),
+                      Math.min(work.height - y, work.groupSide), work.layout, work.firstStream + index, work.palette)
         index += lanes
     }
 }
@@ -365,6 +354,12 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
         fail UnsupportedFormatError{"JPEG XL dimensions exceed image limits"}
     }
     try options.checkImage(cast(s32, width), cast(s32, height), shape.format)
+    var profile: Array!{u8}
+    if shape.hasIcc
+    {
+        profile = try readIcc(&input, options.decodeMetadata)
+    }
+    try input.align()
     let groupSide = try readFrameHeader(&input, layout.alphaDepth != 0)
 
     let columns = (width + groupSide - 1) / groupSide
@@ -400,6 +395,13 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     let h = cast(s32, height)
     var image = options.decodePixels ? Image.create(w, h, shape.format, alphaMode: shape.mode) :
                 Image.describe(transposed ? h : w, transposed ? w : h, shape.format, shape.mode)
+    if profile.count
+    {
+        var entry: ImageMetadata
+        entry.tag = "ICC"
+        entry.value = #move profile
+        image.metadata.add(#move entry)
+    }
     if options.decodeMetadata and exif.count
     {
         var entry: ImageMetadata
@@ -426,19 +428,19 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
 
     var globalGroup = BitInput{source: bytes[start until start + sectionSize[0]]}
     let plan = try readTree(&globalGroup)
-    let transform = try readGroupHeader(&globalGroup, channels)
+    let transforms = try readGroupHeader(&globalGroup, channels)
 
     if groupCount == 1
     {
-        try readGroup(&globalGroup, &plan, &image, transform, 0, 0, width, height, layout, 0)
+        try readGroup(&globalGroup, &plan, &image, &transforms, 0, 0, width, height, layout, 0)
         image.orient(shape.orientation, keepWorkingBuffer: false)
         return #move image
     }
 
     var palette: Array!{s32}
-    if transform.kind == .Palette
+    if transforms.palette.kind == .Palette
     {
-        palette = try readGlobalPalette(&globalGroup, &plan, transform)
+        palette = try readGlobalPalette(&globalGroup, &plan, &transforms)
     }
     else if not plan.coding.prefix and globalGroup.remaining() > 7
     {
@@ -470,7 +472,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     // Prediction trees address modular streams independently of the TOC order.
     // DC streams use three IDs per DC group and dequantization uses seventeen IDs.
     let firstStream = cast(u32, 1 + 3 * dcCount + 17)
-    let work = GroupReadWork{&image, &plan, transform, palette.toSlice(), groups.toSlice(), layout, width, height,
+    let work = GroupReadWork{&image, &plan, transforms, palette.toSlice(), groups.toSlice(), layout, width, height,
                              groupSide, columns, firstStream}
     try readGroups(&work)
     image.orient(shape.orientation, keepWorkingBuffer: false)

@@ -35,14 +35,15 @@ private func compressedTile(table: const [..] u8, layout: const *TiledLayout, en
         return table[until 0]
     }
 
-    let heapSize = table.count - layout.heap
-    if not length or start > heapSize or length > heapSize - start
+    let heapSize  = table.count - layout.heap
+    let byteCount = length * entry.elementBytes
+    if not length or start > heapSize or byteCount > heapSize - start
     {
         fail InvalidFormatError{"FITS compressed tile exceeds the table heap"}
     }
 
     let offset = layout.heap + start
-    return table[offset until offset + length]
+    return table[offset until offset + byteCount]
 }
 
 private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerSample: u64)
@@ -174,7 +175,7 @@ private func(Stride: u64) decodeDoubleTile(output, decoded: [*] u8, w, h, d: u64
     }
 }
 
-private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords, doubleTiles: bool, first, end: u64) fail
+private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, nativeWords, doubleTiles: bool, first, end: u64) fail
 {
     let tiles          = &layout.tile
     let width          = cast(u64, layout.width)
@@ -187,7 +188,8 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
     let rowBytes       = width * outputBytes
     let planeBytes     = rowBytes * height
     var scratch, reordered, storedIntegers, doubleWords: Array!{u8}
-    var gzip: Compress.Gzip
+    var gzip:      Compress.Gzip
+    var hcompress: HCompressDecoder
     let step           = tiles.size
     let across         = 1 + (width - 1) / step[0]
     let down           = 1 + (height - 1) / step[1]
@@ -221,6 +223,14 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
             {
                 try decodeRice(integers, sampleCount, encoded, 32, tiles)
             }
+            else if tiles.compression == .HCompress
+            {
+                try decodeHCompress(&hcompress, integers, w, h, encoded, 4, tiles.hSmooth)
+            }
+            else if tiles.compression == .Plio
+            {
+                try decodePlio(integers, sampleCount, encoded, 4, false, false)
+            }
             else
             {
                 try unpackGzipTile(&gzip, integers, sampleCount * 4, encoded)
@@ -237,7 +247,15 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
         }
         else if tiles.compression == .Rice and not quantized
         {
-            try decodeRice(decoded, sampleCount, encoded, layout.bitpix, tiles, riceWords)
+            try decodeRice(decoded, sampleCount, encoded, layout.bitpix, tiles, nativeWords)
+        }
+        else if tiles.compression == .HCompress and not quantized
+        {
+            try decodeHCompress(&hcompress, decoded, w, h, encoded, bytesPerSample, tiles.hSmooth)
+        }
+        else if tiles.compression == .Plio and not quantized
+        {
+            try decodePlio(decoded, sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords)
         }
         else
         {
@@ -303,7 +321,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
     }
 }
 
-internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords = false, doubleTiles = false) fail
+internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, nativeWords = false, doubleTiles = false) fail
 {
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024
@@ -328,7 +346,7 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
        data.count >= MinEncodedBytes and
        layout.samples * planes * bytes >= MinRasterBytes and
        tileBytes <= MaxTileBytes and
-       tiles.compression != .Rice and
+       (tiles.compression == .Gzip or tiles.compression == .ShuffledGzip) and
        allocator and
        Swag.kindOf(allocator) == defaultAllocator and
        not Swag.jit()
@@ -358,5 +376,5 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
         }
     }
 
-    try decodeTileRange(target, data, layout, riceWords, doubleTiles, 0, count)
+    try decodeTileRange(target, data, layout, nativeWords, doubleTiles, 0, count)
 }

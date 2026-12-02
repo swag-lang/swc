@@ -56,8 +56,9 @@ auxiliary channels. Field-rendered images are unsupported.
 FITS (`.fits`, `.fts`, `.fit`, `.fz`) opens grayscale primary images, IMAGE extensions,
 and tile-compressed image tables. It applies the stored scale and zero offset.
 Three-plane primary images use the planar RGB convention. IMAGE extensions declare
-that convention with `CTYPE3='RGB'`. Tile-compressed images support Rice integer
-and lossless GZIP_1 or GZIP_2 storage. Quantized floating-point tiles support
+that convention with `CTYPE3='RGB'`. The reader supports Rice integer, PLIO_1 mask,
+HCOMPRESS_1 with optional smoothing, and lossless GZIP_1 or GZIP_2 tiles.
+Quantized floating-point tiles support
 native FITS scales and offsets, both subtractive dithering modes, and lossless
 GZIP fallback tiles. An image reader browses compatible image HDUs
 as pages in file order and displays their extension names and versions.
@@ -115,14 +116,15 @@ expose square tile size and maximum decomposition levels.
 JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
 samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
 files with complete or numbered partial codestreams. The supported color
-signaling covers D65 grayscale and sRGB primaries, including an explicit gamma.
-Container EXIF and transfer gamma are available in image metadata and can
-be written back. The reader applies the codestream orientation to the raster
+signaling covers D65 grayscale, sRGB primaries, explicit gamma and embedded ICC
+profiles. Container EXIF, gamma and ICC profile bytes are available in image
+metadata and can be written back. The reader applies the codestream orientation to the raster
 and reports upright dimensions when probing. The writer carries a recognized
 EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
-with a shared reversible palette. VarDCT, floating-point, compressed ICC, and animation
-require additional codec support.
+with a shared reversible palette. The reader handles reversible color transforms
+combined with one explicit palette. VarDCT, floating-point samples, squeeze, delta
+palettes and animation require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
@@ -136,10 +138,12 @@ The JPEG XR writer accepts unsigned 8- and 16-bit Gray, RGB, or RGBA,
 including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float
 storage. Full floats use the JPEG XR representation with 13 fraction
 bits. Half-float negative zero is stored as zero. Large images use
-independent spatial tiles, and RGBA stores a separate alpha plane.
+independent tiles, and RGBA stores a separate alpha plane.
 [[Pixel.Jxr.EncodeOptions]] controls color quantization, overlap, bilevel
-Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. The default leaves
-quantization, overlap, and subsampling disabled. Writing retains an ICC
+Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
+groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
+high-frequency color coefficients. Alpha stays exact. The default writes
+lossless spatial tiles. Writing retains an ICC
 profile carried in image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,

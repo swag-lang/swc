@@ -527,6 +527,12 @@ ships; history lives in Git, not here.
   one-core runs include RGB conversion and packet output. The 4:2:2 run at
   43.18 dB measured 9.07, 17.36, and 6.00 ms respectively, with 13.2% more bytes
   than FFmpeg and 1.3% fewer than turbo.
+- Evidence: the 4:2:0 camera sweep on the same twelve 1080p pictures gives
+  43.65 dB RGB PSNR and 165,332 bytes per picture with FFmpeg 9.1 Q1 and an
+  explicit minimum quantizer of 1. Its default minimum gives the same packets
+  at Q1 and Q2, at 43.32 dB and 99,978 bytes per picture. Five one-worker runs
+  reproduce the prior Q2, Q3, and Q5 packets. The explicit Q1 point leaves
+  gaps of 2.56 and 3.72 dB to Swag Q80 and Q95 with these conversion settings.
 - Landed: folding the luma offset into the fixed-point rounding term removes
   one packed subtraction per eight samples. The 1080p 4:2:0 Q20 case uses 3.62%
   and 8.09% less paired CPU time in two runs. The identical-binary brackets

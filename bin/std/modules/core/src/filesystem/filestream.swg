@@ -166,7 +166,7 @@ impl FileStream
         Swag.assert(.canSeek)
         if .liveRead
         {
-            var stream = try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+            var stream = try .reopenLiveReader()
             return try stream.size()
         }
 
@@ -223,14 +223,17 @@ impl FileStream
 
         if .liveRead
         {
-            var stream = try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
-            try stream.seek(.Begin, .livePosition)
-            try stream.seek(origin, offset)
-            .livePosition = try stream.position()
+            var stream = try .reopenLiveReader()
+            if origin == .Current
+            {
+                try stream.seek(.Begin, .livePosition)
+            }
+
+            .livePosition = try stream.seekNative(origin, offset)
             return
         }
 
-        try .seekNative(origin, offset)
+        discard try .seekNative(origin, offset)
     }
 
     // Advances by `count` bytes from the current position.
@@ -432,6 +435,15 @@ impl FileStream
     // The resulting stream position follows the bytes read.
     mtd readExactAt(offset: u64, buffer: [..] u8)->bool fail
     {
+        if .liveRead
+        {
+            var stream = try .reopenLiveReader()
+            .livePosition = try stream.seekNative(.Begin, offset)
+            let count = try stream.readImpl(buffer.buffer, buffer.count, exact: true)
+            .livePosition += count
+            return count == buffer.count
+        }
+
         try .seek(.Begin, offset)
         return try .readExact(buffer)
     }

@@ -89,3 +89,17 @@
     discard catch live.nativeFileDescriptor() as error
     Swag.require(error.value() is Errors.BadParameterError)
 }
+
+// Some device files accept a seek but return a different position from the requested offset.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    var stream = expect File.openReadLive("/dev/zero")
+    expect stream.seek(.Begin, 19)
+    Swag.require(expect stream.position() == 0)
+
+    var bytes: [3] u8 = [1, 2, 3]
+    Swag.require(expect stream.readExactAt(23, bytes))
+    Swag.require(Slice.equals(bytes, [0_u8, 0, 0]))
+    Swag.require(expect stream.position() == bytes.count)
+}

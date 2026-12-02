@@ -117,7 +117,7 @@ internal impl FileStream
     }
 
     // Moves the position by the signed 64-bit interpretation of `offset` relative to `origin`.
-    mtd seekNative(origin: SeekOrigin, offset: u64) fail
+    mtd seekNative(origin: SeekOrigin, offset: u64)->u64 fail
     {
         var seekMode: DWORD
         switch origin
@@ -130,6 +130,8 @@ internal impl FileStream
         // `SetFilePointerEx` takes the whole distance as one signed 64-bit value; the split
         // `SetFilePointer` form truncates every offset with bit 31 set, so a file of 2 GB or more
         // cannot be addressed through it at all.
-        catch SetFilePointerEx(cast(HANDLE, .handle), cast #bit (LARGE_INTEGER, offset), null, seekMode) { try Errors.transformWinErrors(Swag.err, .name) }
+        var position: LARGE_INTEGER
+        catch SetFilePointerEx(cast(HANDLE, .handle), cast #bit (LARGE_INTEGER, offset), &position, seekMode) { try Errors.transformWinErrors(Swag.err, .name) }
+        return cast(u64, position)
     }
 }

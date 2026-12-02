@@ -152,6 +152,53 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     Swag.require(Slice.equals(plain.toSlice(), input))
 }
 
+// Aligned Deflate fragments form one stream across both packed and stored blocks.
+#test
+{
+    const Ends: [3] u64 = [321, 1065, 4097]
+    var input: [4097] u8
+    fillCompressPattern(input)
+    for level in [Compress.Deflate.CompressionLevel.NoCompression, .BestSpeed, .Default]
+    {
+        var deflater: Compress.Deflate
+        var packed:   Array!{u8}
+        var start = 0_u64
+        for end, index in Ends
+        {
+            deflater.init(level, flags: .Zero)
+            expect deflater.compressFragment(&packed, input[start until end], continued: index + 1 < Ends.count)
+            start = end
+        }
+
+        var inflater: Compress.Inflate
+        var decoded:  Array!{u8}
+        expect inflater.decompress(&decoded, packed.toSlice())
+        Swag.require(Slice.equals(decoded.toSlice(), input))
+    }
+}
+
+// A large parallel stream preserves input order and carries a single zlib checksum.
+#[Swag.TestTag("stress")]
+#test
+{
+    var input = Array!{u8}.createBuffer(4 * 1024 * 1024 + 17)
+    fillCompressPattern(input.toSlice())
+    var zlib: Compress.ZLib
+    var chunks = #move expect zlib.compressParallelChunks(input.toSlice(), .BestSpeed)
+    let packed = #move chunks.moveToArray()
+    let output = expect zlib.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
+
+    var again    = #move expect zlib.compressParallelChunks(input.toSlice(), .BestSpeed)
+    let repeated = #move again.moveToArray()
+    Swag.require(Slice.equals(repeated.toSlice(), packed.toSlice()))
+    let serial      = expect zlib.compress(input.toSlice(), .BestSpeed)
+    let allocator   = Swag.getContext().allocator
+    let allocatorType: typeinfo = Swag.Allocator
+    let usesWorkers = Swag.workerCount() > 1 and allocator and Swag.kindOf(allocator) == allocatorType
+    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (not usesWorkers))
+}
+
 #test
 {
     let tooSmall:       [5] u8 = [0x78, 0x9C, 0, 0, 0]

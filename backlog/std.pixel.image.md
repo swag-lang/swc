@@ -416,8 +416,20 @@ ships; history lives in Git, not here.
   differences reduce the camera clip's CPU time by 1.3–7.8% in the confirmation run.
   At 45.60 dB RGB PSNR, Swag spends 1.46× libjpeg-turbo 3.2.1's process CPU time
   and emits within 1.1% of its bytes.
-- Next: profile the packed forward transform and matrix-order quantization separately
-  on the camera clip using the current encoder.
+- Evidence: specializing the luma and chroma tables and sharing AC code emission
+  reduces 1080p camera Q95 RGB CPU time by 3.1–10.1% in three paired passes.
+  The 11-pair run measures 2.2% lower Q80 RGB and 4.4% lower Q80 BGRA CPU time.
+  Q95 BGRA is within 0.8% in that run. The focused desktop pass measures 0.0%
+  change at Q80 and 0.7% higher time at Q95. All 768 checked packets remain
+  identical, including the eight DCT basis fixture frames in four packed layouts.
+  At 44.56 dB RGB PSNR on the 1080p camera, Swag takes 7.85 ms CPU per picture,
+  FFmpeg 9.1 takes 12.94 ms, and libjpeg-turbo 3.2.1 takes 6.64 ms at interpolated
+  reference settings. Swag emits 7.1% more bytes than FFmpeg and 3.4% fewer than
+  turbo. At 49.06 dB, Swag takes 9.04 ms and turbo takes 7.43 ms, with 2.6% fewer
+  Swag bytes. FFmpeg reaches 45.37 dB in the setup used for the comparison.
+- Next: the packed transform and quantization accounted for 42 of 130 sampled
+  CPU locations. Measure the remaining temporary storage and coefficient output
+  costs on camera and desktop workloads.
 - Done when: at comparable RGB PSNR and packet size, camera encode time falls in
   an interleaved A/B and uniform, saturated and odd-sized inputs retain their output.
 - Related: std.core.042, compiler.codegen.022.

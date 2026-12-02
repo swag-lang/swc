@@ -1084,7 +1084,7 @@ impl Deflate
         return .compressLzCodes()
     }
 
-    mtd flushBlock(source: const [..] u8, finish: bool)
+    mtd flushBlock(source: const [..] u8, finish: bool, continued = false)
     {
         let d = unwrap .state
 
@@ -1099,15 +1099,17 @@ impl Deflate
             outputBufStart = &d.outputBuf[0]
         }
 
+        // The aligned continuation can need two bytes for its header plus LEN/NLEN.
+        const ContinuationBytes = 6
         d.outputBufAddr    = outputBufStart
-        d.outputBufEndAddr = d.outputBufAddr + OutBufSize - 16
+        d.outputBufEndAddr = d.outputBufAddr + OutBufSize - 16 - (continued ? ContinuationBytes : 0)
 
         let numFlagsLeft = cast(u8, d.numFlagsLeft)
         let lzFlags      = unwrap d.lzFlags
         lzFlags[]       = cast(u8, (lzFlags[] >> numFlagsLeft))
         d.lzCodeBufAddr -= (d.numFlagsLeft == 8) ? 1 : 0
 
-        .putBits(finish ? 1 : 0, 1)
+        .putBits(finish and not continued ? 1 : 0, 1)
 
         let savedOutputBuf = d.outputBufAddr
         let savedBitBuf    = d.bitBuffer
@@ -1149,7 +1151,21 @@ impl Deflate
             discard .compressBlock(true)
         }
 
-        if finish and d.bitsIn
+        if continued
+        {
+            d.outputBufEndAddr += ContinuationBytes
+
+            // An empty stored block ends this fragment on a byte boundary.
+            .putBits(0, 3)
+            if d.bitsIn
+            {
+                .putBits(0, 8 - d.bitsIn)
+            }
+
+            .putBits(0, 16)
+            .putBits(0xFFFF, 16)
+        }
+        else if finish and d.bitsIn
         {
             .putBits(0, 8 - d.bitsIn)
         }
@@ -1201,7 +1217,7 @@ impl Deflate
         return estimatedBytes >= d.totalLzBytes
     }
 
-    mtd writeStoredBlocks(result: *Array!{u8}, source: const [..] u8)
+    mtd writeStoredBlocks(result: *Array!{u8}, source: const [..] u8, continued: bool)
     {
         const HeaderBytes = 5
         let blockCount = source.count / StoredBlockBytes + 1
@@ -1213,7 +1229,7 @@ impl Deflate
             let remaining = source.count - offset
             let final     = remaining < StoredBlockBytes
             let bytes     = Math.min(remaining, cast(u64, StoredBlockBytes))
-            output[0] = final ? 1 : 0
+            output[0] = final and not continued ? 1 : 0
             output[1] = cast(u8, (bytes & 255))
             output[2] = cast(u8, (bytes >> 8))
             output[3] = ~output[1]
@@ -1611,6 +1627,11 @@ public impl Deflate
     // [[Core.Errors.UnsupportedFormatError]] when `src` holds more than `Swag.U32.Max` bytes.
     mtd compress(result: *Array!{u8}, src: const [..] u8) fail
     {
+        try .compressFragment(result, src, continued: false)
+    }
+
+    internal mtd compressFragment(result: *Array!{u8}, src: const [..] u8, continued: bool) fail
+    {
         if src.count > Swag.U32.Max
         {
             fail UnsupportedFormatError{"source buffer too big"}
@@ -1632,7 +1653,7 @@ public impl Deflate
 
         if .stored
         {
-            .writeStoredBlocks(result, source)
+            .writeStoredBlocks(result, source, continued)
         }
         else
         {
@@ -1661,7 +1682,7 @@ public impl Deflate
                 }
             }
 
-            .flushBlock(source, finish: true)
+            .flushBlock(source, finish: true, continued: continued)
             Swag.assert(d.lookaheadPos == source.count)
         }
 

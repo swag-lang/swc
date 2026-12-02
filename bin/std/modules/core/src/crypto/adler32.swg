@@ -21,6 +21,30 @@ private func updateAdlerBlock16(input: const [*] u8, byteSum, weightedSum: *u32)
     byteSum[]     += Simd.sumWide(bytes)
 }
 
+// Reduce the block sums once so the short SIMD path can keep its accumulators packed.
+private func updateAdlerBlocks16(input: const [*] u8, count: u64, byteSum, weightedSum: *u32)
+{
+    let zero = Simd.splat(0_u8)
+    let end  = input + count * 16
+    let first = Simd.load(input)
+    var sum      = Simd.absoluteDifferences(first, zero)
+    var weighted = adlerWeights(first, AdlerWeights16)
+    var prefixes = cast(Simd.U64x2, [0_u64, 0])
+    var current  = input + 16
+    while current != end
+    {
+        let bytes = Simd.load(current)
+        prefixes += sum
+        sum      += Simd.absoluteDifferences(bytes, zero)
+        weighted += adlerWeights(bytes, AdlerWeights16)
+        current  += 16
+    }
+
+    weightedSum[] += 16 * (cast(u32, count) * byteSum[] + cast(u32, Simd.sum(prefixes))) +
+                     cast(u32, Simd.sum(weighted))
+    byteSum[] += cast(u32, Simd.sum(sum))
+}
+
 private func updateAdlerBlocks64(input: const [*] u8, count: u64, byteSum, weightedSum: *u32)
 {
     // Center the byte weights so four partial pair sums fit in signed 16 bits.
@@ -145,6 +169,34 @@ private impl Adler32
     }
 
     #[Swag.NoInline]
+    mtd updateMedium(input: const [*] u8, byteCount: u64)
+    {
+        var byteSum     = .currentValue & 0xFFFF
+        var weightedSum = .currentValue >> 16
+        let offset      = byteCount & ~15_u64
+        updateAdlerBlocks16(input, offset / 16, &byteSum, &weightedSum)
+        if offset != byteCount
+        {
+            updateAdlerShort(input + offset, byteCount - offset, &byteSum, &weightedSum)
+        }
+
+        .currentValue = (byteSum % Modulus) | ((weightedSum % Modulus) << 16)
+    }
+
+    #[Swag.Inline]
+    mtd updateAtLeast96(input: const [*] u8, byteCount: u64)
+    {
+        if byteCount < 128
+        {
+            .updateMedium(input, byteCount)
+        }
+        else
+        {
+            .updateLarge(input, byteCount)
+        }
+    }
+
+    #[Swag.NoInline]
     mtd updateLarge(input: const [*] u8, byteCount: u64)
     {
         if byteCount >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
@@ -242,9 +294,9 @@ public impl Adler32
         }
         else
         {
-            if byteCount >= 128
+            if byteCount >= 96
             {
-                .updateLarge(input, byteCount)
+                .updateAtLeast96(input, byteCount)
                 return
             }
 
@@ -291,10 +343,10 @@ public impl Adler32
             return byteSum | (weightedSum << 16)
         }
 
-        if count >= 128
+        if count >= 96
         {
             var checksum: Adler32
-            checksum.updateLarge(input, count)
+            checksum.updateAtLeast96(input, count)
             return checksum.value()
         }
 

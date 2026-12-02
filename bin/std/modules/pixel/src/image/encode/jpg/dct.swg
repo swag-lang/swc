@@ -407,7 +407,7 @@ impl Encoder
         let difference = dc - prior[]
         prior[] = dc
         let category = magnitudeCategory(difference)
-        .writeAmplitude(table[category], difference, category)
+        .writePackedCode(withAmplitude(table[category], difference, category))
     }
 
     #[Swag.Inline]
@@ -420,35 +420,40 @@ impl Encoder
         .writePackedCode(acTable[0])
     }
 
-    mtd processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16, hTDC, hTAC: const [*] u32)
+    mtd(Luma: bool) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
     {
         var occupied = quantization(componentDU, fdtbl, .du)
 
-        .writeDc(.du[0], dC, hTDC)
+        const DcCodes    = Luma ? LumaDcCodes : ChromaDcCodes
+        const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
+        const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes
+        .writeDc(.du[0], dC, DcCodes)
 
-        let shortCodes = hTAC == cast(const [*] u32, LumaAcCodes) ? cast(const [*] u32, ShortLumaAcCodes) : cast(const [*] u32, ShortChromaAcCodes)
-        var next       = 1_u64
+        var next = 1_u64
         while occupied
         {
             let index = Math.trailingZeros(occupied)
             var run   = index - next
             while run >= 16
             {
-                .writePackedCode(hTAC[0xF0])
+                .writePackedCode(AcCodes[0xF0])
                 run -= 16
             }
 
             let value      = .du[ZigzagToBlock[index]]
             let shortIndex = cast #bit(u32, (cast(s32, value) + cast(s32, ShortAcRadius)))
+            var code: u32
             if run < ShortAcRuns and shortIndex < ShortAcWidth
             {
-                .writePackedCode(shortCodes[run * ShortAcWidth + shortIndex])
+                code = ShortCodes[run * ShortAcWidth + shortIndex]
             }
             else
             {
                 let category = magnitudeCategory(value)
-                .writeAmplitude(hTAC[run * 16 + category], value, category)
+                code = withAmplitude(AcCodes[run * 16 + category], value, category)
             }
+
+            .writePackedCode(code)
 
             next     = index + 1
             occupied &= occupied - 1
@@ -456,7 +461,7 @@ impl Encoder
 
         if next < 64
         {
-            .writePackedCode(hTAC[0])
+            .writePackedCode(AcCodes[0])
         }
     }
 }

@@ -974,6 +974,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page from 38.80 to 32.00 ms of CPU time and the 80-column variant from 43.28
   to 34.37 ms. PDFium takes 41.44 and 39.73 ms. Seven paired bitmaps retain their
   checksums, including a narrow-line control and a wrapped JPEG.
+- SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
+  dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
+  variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and
+  16.31 ms, against PDFium at 52.34 and 53.78 ms. Five painted fixtures and three
+  controls keep their bitmaps, including wrapped Flate and JPEG images.
 - LZW dictionaries refer to words already written to the decoded output. An RGB
   page with EarlyChange 0 loads in 25.77 instead of 46.28 ms of CPU time. On
   the deep-chain fixture, load falls from 29.66 to 2.41 ms and the 1200 px

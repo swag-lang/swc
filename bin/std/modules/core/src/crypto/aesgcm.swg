@@ -14,7 +14,7 @@ private const AesGcmParallelThreshold  = 64 * 1024
 private const AesGcmWideGhashThreshold = 3 * 1024
 private const AesGcmWideGhashBytes     = 256
 private const AesGcmWideSealThreshold  = 8 * 1024
-private const AesGcmWideGhashGroupThreshold = 16 * 1024
+private const AesGcmWideGhashGroupThreshold = #safety(Swag.SafetyWhat.ValueBorrow) ? 16 * 1024 : 8 * 1024
 private const AesGcmTileBytes      = 256 * 1024
 private const AesGcmSealTileThreshold  = 4 * 1024 * 1024
 private const AesGcmOpenParallelThreshold = 16 * 1024 * 1024
@@ -241,6 +241,47 @@ private func aesGcmGhashBlock(state: *[16] u8, hashKey: [16] u8, block: const [*
     aesGcmGhashBlockScalar(state, hashKey, block)
 }
 
+#[Swag.Inline]
+private func(Words: u64) aesGcmGhashPrepareWideFactors(factors: *[Words] u64, key: U64x2)
+{
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        var power = key
+        for index in Words / 2 - 1
+        {
+            store(&factors[][Words - (index + 1) * 2], power)
+            power = aesGcmGhashMultiply(power, key)
+        }
+
+        store(&factors[][0], power)
+    }
+    else
+    {
+        // Four independent recurrences advance by H^4 and store the same descending powers.
+        var first  = key
+        var second = aesGcmGhashMultiply(key, key)
+        var third  = aesGcmGhashMultiply(second, key)
+        var fourth = aesGcmGhashMultiply(second, second)
+        let step   = fourth
+        store(&factors[][Words - 8], fourth)
+        store(&factors[][Words - 6], third)
+        store(&factors[][Words - 4], second)
+        store(&factors[][Words - 2], first)
+        for group in 1 until Words / 8
+        {
+            first  = aesGcmGhashMultiply(first, step)
+            second = aesGcmGhashMultiply(second, step)
+            third  = aesGcmGhashMultiply(third, step)
+            fourth = aesGcmGhashMultiply(fourth, step)
+            let offset = Words - (group + 1) * 8
+            store(&factors[][offset], fourth)
+            store(&factors[][offset + 2], third)
+            store(&factors[][offset + 4], second)
+            store(&factors[][offset + 6], first)
+        }
+    }
+}
+
 #[Swag.NoInline]
 private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: const [*] u8, byteCount: u64)->U64x2
 {
@@ -248,18 +289,9 @@ private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: const [*] u8
 
     var factors: [32] u64
     var product: [4] u64
-    defer Crypto.secureClear(factors)
-    defer Crypto.secureClear(product)
 
     // H^16 through H are the weights for sixteen consecutive blocks.
-    var power = key
-    for index in 15
-    {
-        store(&factors[(15 - index) * 2], power)
-        power = aesGcmGhashMultiply(power, key)
-    }
-
-    store(&factors[0], power)
+    aesGcmGhashPrepareWideFactors(&factors, key)
 
     var wideAccumulator = accumulator
     var wideOffset      = 0_u64
@@ -269,6 +301,25 @@ private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: const [*] u8
         Swag.vecCarrylessProductSum16(&product, cast(const *[AesGcmWideGhashBytes] u8, source + wideOffset), &factors, Reverse)
         wideAccumulator = aesGcmGhashReduce(load(&product[0]), load(&product[2]))
         wideOffset      += AesGcmWideGhashBytes
+    }
+
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        Crypto.secureClear(product)
+        Crypto.secureClear(factors)
+    }
+    else
+    {
+        // Keep the result and schedule in registers through the wipe.
+        for index in factors.count
+        {
+            Swag.atomicStore(&factors[index], 0_u64)
+        }
+
+        for index in product.count
+        {
+            Swag.atomicStore(&product[index], 0_u64)
+        }
     }
 
     return wideAccumulator
@@ -284,14 +335,7 @@ private func aesGcmGhashGroupedWideBlocks(accumulator, key: U64x2, source: const
     var first, second: [4] u64
 
     // Each input block is weighted by its distance from the end of the group.
-    var power = key
-    for index in 31
-    {
-        store(&factors[(31 - index) * 2], power)
-        power = aesGcmGhashMultiply(power, key)
-    }
-
-    store(&factors[0], power)
+    aesGcmGhashPrepareWideFactors(&factors, key)
     let firstFactors    = cast(const *[32] u64, &factors[0])
     let lastFactors     = cast(const *[32] u64, &factors[32])
     var wideAccumulator = accumulator

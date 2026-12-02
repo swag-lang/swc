@@ -653,7 +653,7 @@ private func composeStencil8(destination: [*] u8, alpha: const [*] u8, count: u6
 }
 
 // One decoded raster before it becomes a Pixel image.
-private struct SamplePlane
+internal struct SamplePlane
 {
     colors:        Array!{u8}     // Gray or packed RGB bytes, top row first.
     alpha:         Array!{u8}     // Empty when fully opaque, one byte per pixel otherwise.
@@ -3420,21 +3420,74 @@ private func retainStencilStream(parser: *PdfParser, imageId: u32, width, height
     return result
 }
 
-internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color, keepStencil = false)->ImageReference fail
+internal struct StencilImageKey
+{
+    nodeId, tint, retain: u32
+}
+
+private func readStencilPlane(parser: *PdfParser, nodeId, resourcesId: u32, cache: bool, scratch: *SamplePlane)->const *SamplePlane fail
+{
+    if cache
+    {
+        if let stored = parser.stencilPlanes.tryFind(nodeId)
+        {
+            return &stored.value
+        }
+    }
+
+    scratch[] = #move try readMaskPlane(parser, nodeId, resourcesId, true)
+    if cache and scratch.alpha.count <= 64 * 1024 and parser.stencilPlanes.count < 64
+    {
+        let size = scratch.alpha.capacity + 4 * #sizeof(HashTableEntry!{u32, SamplePlane})
+        if size <= ImageCacheBudget - parser.imageCacheBytes
+        {
+            let stored = parser.stencilPlanes.add(nodeId, #move scratch[])
+            parser.imageCacheBytes += size
+            return &stored.value
+        }
+    }
+
+    return scratch
+}
+
+private func decodeStencil(parser: *PdfParser, nodeId, resourcesId: u32, fill: Color, retain, cache: bool)->ImageReference fail
+{
+    // Share tinted XObjects with matching uses. Different colors share only the coverage.
+    let key = StencilImageKey{nodeId, fill.argb, cast(u32, retain)}
+    if cache
+    {
+        if let stored = parser.tintedStencils.tryFind(key)
+        {
+            var shared: #returntype = stored.value
+            return shared
+        }
+    }
+
+    var scratch: SamplePlane
+    let plane = try readStencilPlane(parser, nodeId, resourcesId, cache, &scratch)
+    var image = #move planeToImage(plane, &fill)
+    var encoded: EncodedImageStream
+    if retain
+    {
+        encoded = #move retainStencilStream(parser, nodeId, image.width, image.height, fill)
+    }
+
+    let size = image.pixels.capacity + encoded.bytes.capacity + 4 * #sizeof(HashTableEntry!{StencilImageKey, ImageReference})
+    var result = #move ImageReference.create(#move image, #move encoded)
+    if cache and parser.tintedStencils.count < 128 and size <= ImageCacheBudget - parser.imageCacheBytes
+    {
+        discard parser.tintedStencils.add(key, result)
+        parser.imageCacheBytes += size
+    }
+
+    return #move result
+}
+
+internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color, keepStencil = false, cacheStencil = false)->ImageReference fail
 {
     if parser.boolean(parser.dict(nodeId, "ImageMask"))
     {
-        // A stencil is painted in the fill color in force, so two pages that share the object
-        // do not share the result; it is also the cheapest kind to read back.
-        let stencil = #move try readMaskPlane(parser, nodeId, resourcesId, true)
-        var painted = #move planeToImage(&stencil, &fillColor)
-        if keepStencil and parser.retainEncodedStreams
-        {
-            var encoded = #move retainStencilStream(parser, nodeId, painted.width, painted.height, fillColor)
-            return ImageReference.create(#move painted, #move encoded)
-        }
-
-        return ImageReference.create(#move painted)
+        return try decodeStencil(parser, nodeId, resourcesId, fillColor, keepStencil and parser.retainEncodedStreams, cacheStencil)
     }
 
     let resourceIndependent = parser.deviceImageCache.tryFind(nodeId)

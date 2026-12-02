@@ -120,6 +120,8 @@ struct PdfParser
     retainEncodedStreams: bool
     imageCache:           HashTable!{u64, ImageReference}
     deviceImageCache:     HashTable!{u32, ImageReference}
+    stencilPlanes:        HashTable!{u32, SamplePlane}
+    tintedStencils:       HashTable!{StencilImageKey, ImageReference}
     imageCacheBytes:      u64
 
     // Reduced resolutions belong to the dimensioned raster call. The native cache remains

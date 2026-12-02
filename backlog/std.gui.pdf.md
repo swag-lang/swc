@@ -668,6 +668,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: sharing device images across page resources
   reduces four warmed page loads on the public shared-resource document from 49 to 1.8 ms.
   Named spaces keep their resource context and all 52 supported rasters match.
+- Image stencil XObjects reuse decoded coverage across fill colors and share
+  their tinted image when the paint and retention mode match. On the public page
+  with 700 placements, load falls from 7.05 to 3.59 ms in the 2400 px series.
+  Ten bitmaps and object counts match. Both caches use the document image budget.
 - Related: std.gui.pdf.025.
 
 ### std.gui.pdf.043 — Store a page item's representation in a tagged union

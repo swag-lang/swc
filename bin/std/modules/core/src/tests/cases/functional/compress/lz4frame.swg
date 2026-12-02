@@ -133,7 +133,8 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         }
     }
 
-    let packed = expect Lz4Frame.compress(data.toSlice())
+    let packed  = expect Lz4Frame.compress(data.toSlice())
+    let compact = expect Lz4Frame.compressCompact(data.toSlice())
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(1024 * 1024, unwrap Swag.getContext().allocator)
     defer scratch.release()
@@ -142,10 +143,14 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     {
         let serial = expect Lz4Frame.compress(data.toSlice())
         Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()))
+        let compactSerial = expect Lz4Frame.compressCompact(data.toSlice())
+        Swag.require(Slice.equals(compactSerial.toSlice(), compact.toSlice()))
     }
 
     let decoded = expect Lz4Frame.decompress(packed.toSlice(), maxOutputSize: data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+    let decodedCompact = expect Lz4Frame.decompress(compact.toSlice(), data.count)
+    Swag.require(Slice.equals(decodedCompact.toSlice(), data.toSlice()))
 }
 
 #test

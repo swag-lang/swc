@@ -2288,17 +2288,12 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
         return
     }
 
-    let resources     = parser.dict(id, "Resources")
-    let mediaBox      = parser.dict(id, "MediaBox")
-    let cropBox       = parser.dict(id, "CropBox")
-    let rotateId      = parser.dict(id, "Rotate")
-    let nextResources = resources != InvalidNode ? resources : inheritedResources
-    let nextMediaBox  = mediaBox != InvalidNode ? mediaBox : inheritedMediaBox
-    let nextCropBox   = cropBox != InvalidNode ? cropBox : inheritedCropBox
-    let nextRotate    = rotateId != InvalidNode ? parser.integer(rotateId) : inheritedRotate
+    let rotateId   = parser.dict(id, "Rotate")
+    let nextRotate = rotateId != InvalidNode ? parser.integer(rotateId) : inheritedRotate
     if parser.name(parser.dict(id, "Type")) == "Page"
     {
-        pages.add(PageSource{id, nextResources, nextMediaBox, nextCropBox, nextRotate})
+        // The size and content readers resolve a leaf's own fields when they need them.
+        pages.add(PageSource{id, inheritedResources, inheritedMediaBox, inheritedCropBox, nextRotate})
         return
     }
 
@@ -2307,6 +2302,13 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
     {
         return
     }
+
+    let resources     = parser.dict(id, "Resources")
+    let mediaBox      = parser.dict(id, "MediaBox")
+    let cropBox       = parser.dict(id, "CropBox")
+    let nextResources = resources != InvalidNode ? resources : inheritedResources
+    let nextMediaBox  = mediaBox != InvalidNode ? mediaBox : inheritedMediaBox
+    let nextCropBox   = cropBox != InvalidNode ? cropBox : inheritedCropBox
 
     for child in parser.nodes[kids].values
     {

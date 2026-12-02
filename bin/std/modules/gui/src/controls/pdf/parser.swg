@@ -294,12 +294,12 @@ impl PdfParser
         return .addNode(#move real)
     }
 
-    mtd parseName()->u32 fail
+    private mtd readNameText()->String
     {
         Swag.assert(.bytes[.pos] == '/')
         .pos += 1
-        var node: Node
-        node.kind = .Name
+        var result: #returntype
+        var span = .pos
         while .pos < .bytes.count and not isDelimiter(.bytes[.pos])
         {
             if .bytes[.pos] == '#' and
@@ -307,16 +307,26 @@ impl PdfParser
                isHex(.bytes[.pos + 1]) and
                isHex(.bytes[.pos + 2])
             {
-                node.text += hexValue(.bytes[.pos + 1]) * 16 + hexValue(.bytes[.pos + 2])
-                .pos      += 3
+                result += Swag.makeString(.bytes.buffer + span, .pos - span)
+                result += hexValue(.bytes[.pos + 1]) * 16 + hexValue(.bytes[.pos + 2])
+                .pos   += 3
+                span    = .pos
             }
             else
             {
-                node.text += .bytes[.pos]
-                .pos      += 1
+                .pos += 1
             }
         }
 
+        result += Swag.makeString(.bytes.buffer + span, .pos - span)
+        return result
+    }
+
+    mtd parseName()->u32 fail
+    {
+        var node: Node
+        node.kind = .Name
+        node.text = #move .readNameText()
         return .addNode(#move node)
     }
 
@@ -511,8 +521,7 @@ impl PdfParser
                 fail InvalidFormatError{"PDF dictionary needs a name key"}
             }
 
-            let keyNode = try .parseName()
-            let key     = .nodes[keyNode].text
+            let key = #move .readNameText()
             node.entries[key] = try .parseValue()
         }
 
@@ -907,6 +916,50 @@ impl PdfParser
         return .readXrefStreamSection(offset)
     }
 
+    // A standard row has ten offset digits, a space, five generation digits, a space
+    // and an entry type. Other spellings still use the tolerant token reader.
+    private mtd readClassicXrefRow(position, generation: *u64, kind: *u8)->bool
+    {
+        using Math.Simd
+        .skip()
+        if .bytes.count - .pos >= 18
+        {
+            let row = .bytes.buffer + .pos
+            if row[10] == ' ' and row[16] == ' ' and (row[17] == 'n' or row[17] == 'f')
+            {
+                let digits = load(row) - splat('0'_u8)
+                const DigitLanes = 0xFBFF_u32
+                if (Swag.vecMask(cast #bit(U8x16, digits <= splat(9_u8))) & DigitLanes) == DigitLanes
+                {
+                    const Pair = cast(S8x16, [10_s8, 1, 10, 1, 10, 1, 10, 1, 10, 1, 0, 1, 10, 1, 10, 1])
+                    const Quad = cast(S16x8, [100_s16, 1, 100, 1, 1, 0, 100, 1])
+                    let pairs = mulAddPairs(digits, Pair)
+                    let quads = mulAddPairs(pairs, Quad)
+                    position[]   = (cast(u64, quads[0]) * 10000 + cast(u64, quads[1])) * 100 + cast(u64, quads[2])
+                    generation[] = cast(u64, pairs[5]) * 10000 + cast(u64, quads[3])
+                    kind[]       = row[17]
+                    .pos        += 18
+                    return true
+                }
+            }
+        }
+
+        if not .parseUnsigned(position) or not .parseUnsigned(generation)
+        {
+            return false
+        }
+
+        .skip()
+        if .pos >= .bytes.count
+        {
+            return false
+        }
+
+        kind[] = .bytes[.pos]
+        .pos  += 1
+        return true
+    }
+
     // Reads a classic cross-reference table and the trailer that follows it.
     mtd readClassicXref()->{ ok, hasPrev: bool, prev: u64 }
     {
@@ -933,21 +986,12 @@ impl PdfParser
 
             for i in count
             {
-                var position   = 0_u64
-                var generation = 0_u64
-                if not .parseUnsigned(&position) or not .parseUnsigned(&generation)
+                var position, generation: u64
+                var kind: u8
+                if not .readClassicXrefRow(&position, &generation, &kind)
                 {
                     return result
                 }
-
-                .skip()
-                if .pos >= .bytes.count
-                {
-                    return result
-                }
-
-                let kind = .bytes[.pos]
-                .pos += 1
 
                 let number = first + i
                 if number > Swag.U32.Max
@@ -1153,12 +1197,7 @@ impl PdfParser
     // Files an entry unless a newer section of the chain already named that object.
     mtd recordXrefEntry(number: u32, entry: XrefEntry)
     {
-        if .xref.tryFind(number)
-        {
-            return
-        }
-
-        .xref[number] = entry
+        .xref.add(number, entry, updateValue: false)
     }
 
     // Imports a value from an object stream or an inline image dictionary.

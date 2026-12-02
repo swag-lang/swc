@@ -152,6 +152,17 @@ using Core, Core.Math, Pdf
     Swag.require(text == indexed.text)
 }
 
+// Escaped dictionary keys and name values resolve to the same font name.
+#test
+{
+    var objects: Array!{u8}
+    addObject(&objects, 5, "<< /Ty#70e /Font /Subtype /Ty#70e1 /BaseFont /Helve#74ica /Encoding << /Differences [65 /eacute] >> >>")
+    let content  = "BT /F#2f0 10 Tf (A) Tj /F#G1 10 Tf (A) Tj ET"
+    let bytes    = singlePagePdf("/Fo#6Et << /#46#2F0 5 0 R /F#G1 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let document = expect Document.decode(bytes.toSlice())
+    Swag.require(pageText(document.pages[0]) == "éé")
+}
+
 // A `/Differences` array renames single codes, and text extraction follows the new names.
 #test
 {

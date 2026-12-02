@@ -479,7 +479,7 @@ private func writeTemporaryPdf(tag: string, bytes: const [..] u8)->String fail
 // cross-reference section for the object it changed and points back at the section it
 // supersedes. Offsets and lengths are computed rather than spelled out, so the file stays
 // valid when the text in it changes.
-private func buildIncrementalPdf(word, updated: string)->Array!{u8}
+private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Array!{u8}
 {
     var result:  #returntype
     var offsets: [6] u64
@@ -526,7 +526,8 @@ private func buildIncrementalPdf(word, updated: string)->Array!{u8}
     appendObject(&result, offsets, 5, contentObject(updated).toString())
     let secondXref = result.count
     append(&result, "xref\n5 1\n")
-    append(&result, Format.toString("%{010} 00000 n \n", offsets[5]).toString())
+    let row = looseXrefRow ? "%\t0\tn\r\n" : "%{010} 00000 n \n"
+    append(&result, Format.toString(row, offsets[5]).toString())
     append(&result, Format.toString("trailer\n<< /Size 6 /Root 1 0 R /Prev % >>\nstartxref\n%\n%%EOF\n", firstXref, secondXref).toString())
     return result
 }
@@ -577,19 +578,22 @@ private func buildIncrementalPdf(word, updated: string)->Array!{u8}
 // differ at all.
 #test
 {
-    let bytes = buildIncrementalPdf("first", "second")
-    let path  = expect writeTemporaryPdf("update", bytes.toSlice())
-    defer discard catch File.delete(path.toString())
+    for looseXrefRow in [false, true]
+    {
+        let bytes = buildIncrementalPdf("first", "second", looseXrefRow)
+        let path  = expect writeTemporaryPdf("update", bytes.toSlice())
+        defer discard catch File.delete(path.toString())
 
-    var reader = expect Reader.open(path.toString())
-    Swag.require(reader.pageCount() == 1)
+        var reader = expect Reader.open(path.toString())
+        Swag.require(reader.pageCount() == 1)
 
-    // Both trailers deliberately omit the optional Info entry. The content object stays lazy.
-    Swag.require(not reader.parser.hasScanned)
-    Swag.require(reader.parser.objects.tryFind(5) == null)
-    Swag.require(reader.metadata().producer.isEmpty())
-    var page = expect reader.loadPage(0)
-    Swag.require(pageText(&page) == "second")
+        // Both trailers deliberately omit the optional Info entry. The content object stays lazy.
+        Swag.require(not reader.parser.hasScanned)
+        Swag.require(reader.parser.objects.tryFind(5) == null)
+        Swag.require(reader.metadata().producer.isEmpty())
+        var page = expect reader.loadPage(0)
+        Swag.require(pageText(&page) == "second")
+    }
 }
 
 // A clip that cannot cut the mark it bounds is not kept.

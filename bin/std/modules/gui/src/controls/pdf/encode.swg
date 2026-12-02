@@ -25,6 +25,7 @@ private struct ImageSources
 {
     byChecksum:    HashTable!{u32, ImageSource}
     byImage:       HashTable!{u64, u32}
+    byLength:      HashTable!{u64, ImageSource}
     pendingImage:  const *Image?
     pendingStream: const *EncodedImageStream?
     pendingNumber: u32
@@ -1812,6 +1813,58 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
     return key
 }
 
+private func imagePayloadSize(source: const *ImageSource)->u64
+{
+    return source.encoded.bytes.count ? source.encoded.bytes.count : source.image.pixels.count
+}
+
+private func imageSourcesEqual(first, second: const *ImageSource)->bool
+{
+    return (first.encoded.bytes.count or second.encoded.bytes.count) ?
+           sameEncodedImage(first.encoded, second.encoded, first.image, second.image) :
+           sameImageSource(first.image, second.image)
+}
+
+private func matchingImageSource(sources: *ImageSources, current: const *ImageSource)->u32
+{
+    let size  = imagePayloadSize(current)
+    let group = sources.byLength.tryFind(size)
+    if not group
+    {
+        // Equal streams and equal pixel arrays necessarily have the same size.
+        sources.byLength.add(size, current[])
+        return 0
+    }
+
+    let first = &group.value
+    if first.number
+    {
+        if imageSourcesEqual(current, first)
+        {
+            return first.number
+        }
+
+        // The size has more than one representative. Promote the first source
+        // and use the existing full checksum with a byte comparison on hits.
+        sources.byChecksum.add(imageSourceChecksum(first.image, first.encoded), first[], updateValue: false)
+        first.number = 0
+    }
+
+    let key = imageSourceChecksum(current.image, current.encoded)
+    if let hit = sources.byChecksum.tryFind(key)
+    {
+        if imageSourcesEqual(current, &hit.value)
+        {
+            return hit.value.number
+        }
+
+        return 0
+    }
+
+    sources.byChecksum.add(key, current[])
+    return 0
+}
+
 private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *ImageSources?)->ImageObject
 {
     if not sources
@@ -1843,26 +1896,15 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
         if let pending = sources.pendingImage
         {
             let first = ImageSource{sources.pendingNumber, pending, unwrap sources.pendingStream}
-            sources.byChecksum.add(imageSourceChecksum(first.image, first.encoded), first)
+            sources.byLength.add(imagePayloadSize(&first), first)
             sources.pendingImage = null
         }
 
-        let key = imageSourceChecksum(image, encoded)
-        // Compare contents and metadata too, since separate image owners may hold the same data.
-        if let source = sources.byChecksum.tryFind(key)
+        let number = matchingImageSource(sources, &current)
+        if number
         {
-            let prior = &source.value
-            let same  = (encoded.bytes.count or prior.encoded.bytes.count) ?
-                        sameEncodedImage(encoded, prior.encoded, image, prior.image) : sameImageSource(image, prior.image)
-            if same
-            {
-                sources.byImage.add(identity, prior.number)
-                return {number: prior.number, firstUse: false}
-            }
-        }
-        else
-        {
-            sources.byChecksum.add(key, current)
+            sources.byImage.add(identity, number)
+            return {number: number, firstUse: false}
         }
     }
 

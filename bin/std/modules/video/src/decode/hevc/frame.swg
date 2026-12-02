@@ -237,6 +237,11 @@ impl Frame
     mtd extendRows(firstRow, lastRow: u32)
     {
         .extendPlaneRows(.luma.storage(), .strideLuma, .width, .height, firstRow, lastRow)
+        if not .chromaWidth
+        {
+            return
+        }
+
         let fullHeight  = .subHeightC == 1
         let chromaFirst = fullHeight ? firstRow : firstRow / 2
         let chromaLast  = fullHeight ? lastRow : (lastRow + 1) / 2
@@ -251,6 +256,11 @@ impl Frame
     mtd extendBorders()
     {
         .extendPlaneBorders(.luma.storage(), .strideLuma, .height)
+        if not .chromaWidth
+        {
+            return
+        }
+
         .extendPlaneBorders(.chromaB.storage(), .strideChroma, .chromaHeight)
         .extendPlaneBorders(.chromaR.storage(), .strideChroma, .chromaHeight)
     }
@@ -302,12 +312,19 @@ impl Frame
     {
         let visibleWidth  = cast(s32, .visibleWidth)
         let visibleHeight = cast(s32, .visibleHeight)
-        let chromaShift = .subWidthC == 1 ? 0_s32 : 1_s32
-        target.resize(visibleWidth, visibleHeight, chromaShift, fullHeightChroma: chromaShift != 0 and .subHeightC == 1)
+        let monochrome    = not .chromaWidth
+        let chromaShift   = monochrome or .subWidthC != 1 ? 1_s32 : 0_s32
+        target.resize(visibleWidth, visibleHeight, chromaShift,
+                      fullHeightChroma: not monochrome and chromaShift != 0 and .subHeightC == 1)
         target.studioRange = .studioRange
         target.matrix      = .matrix
 
         .writePlanarTile(target, 0, 0)
+        if monochrome
+        {
+            Memory.set(target.chromaB.storage(), 128, target.chromaB.count)
+            Memory.set(target.chromaR.storage(), 128, target.chromaR.count)
+        }
     }
 
     // Reduces a visible tile directly into the destination grid, clipped to its edges.

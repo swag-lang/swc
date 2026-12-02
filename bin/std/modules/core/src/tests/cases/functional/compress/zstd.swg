@@ -413,3 +413,66 @@ func fillLetters(output: [..] u8)
     let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
+
+// A mixed batch compacts upper-bound slots without overwriting the caller's unused capacity.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Period    = "swag-zstd-"
+    const Count     = 32_u64
+    const TailBytes = 257_u64
+    const Suffix    = "known frame"
+    let known       = Zstd.compress(Suffix)
+    var frames: Array!{u8}
+    var expected: Array!{u8}
+    var piece = Array!{u8}.createBuffer(UnknownSize)
+    for index in piece.count
+    {
+        piece[index] = Period[index % Period.count]
+    }
+
+    var badChecksum: u64
+    for index in Count
+    {
+        frames.add(UnknownSizeFrame)
+        expected.add(piece.toSlice())
+        if index == 3
+        {
+            badChecksum = frames.count - 1
+        }
+        if index % 8 == 3
+        {
+            frames.add(known.toSlice())
+            expected.add(Suffix)
+        }
+        if index == 15
+        {
+            frames.add(Skippable)
+        }
+    }
+
+    let owned = expect Zstd.decompress(frames.toSlice(), expected.count)
+    Swag.require(Slice.equals(owned.toSlice(), expected.toSlice()))
+
+    var output = Array!{u8}.createBuffer(expected.count + TailBytes)
+    Memory.set(output.storage(), 0xA7, output.count)
+    let written = expect Zstd.decompressInto(output.toSlice(), frames.toSlice())
+    Swag.require(written == expected.count)
+    Swag.require(Slice.equals(output.toSlice()[until written], expected.toSlice()))
+    for byte in output.toSlice()[written to]
+    {
+        Swag.require(byte == 0xA7)
+    }
+
+    var limited: Swag.Error
+    discard catch Zstd.decompressInto(output.toSlice()[until expected.count - 1], frames.toSlice()) as limited
+    Swag.require(limited.value() is Errors.UnsupportedFormatError)
+
+    frames[badChecksum] ^= 1
+    var corrupt: Swag.Error
+    discard catch Zstd.decompress(frames.toSlice(), expected.count) as corrupt
+    Swag.require(corrupt.value() is Errors.InvalidFormatError)
+    var borrowedCorrupt: Swag.Error
+    discard catch Zstd.decompressInto(output.toSlice(), frames.toSlice()) as borrowedCorrupt
+    Swag.require(borrowedCorrupt.value() is Errors.InvalidFormatError)
+}

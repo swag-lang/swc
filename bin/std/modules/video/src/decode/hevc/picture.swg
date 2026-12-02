@@ -125,7 +125,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC picture parameter set names a sequence that was not received"}
         }
 
-        if (sps.chromaFormatIdc == 0 or .lumaOnly) and (deferPicture or not isIrapNal(nalType))
+        if (.lumaOnly or (.monochromeStillOnly and not sps.chromaArrayType)) and (deferPicture or not isIrapNal(nalType))
         {
             fail UnsupportedFormatError{"HEVC luma-only decoding requires an independently coded still"}
         }

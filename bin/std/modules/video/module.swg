@@ -166,6 +166,9 @@ The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
 and transform tools, unscaled sample-adaptive offset and transform skip up to 4×4.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
+The readers also accept progressive 8-bit and 10-bit monochrome H.265.
+Their planar output retains the decoded luma and supplies neutral 4:2:0
+chroma planes.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC

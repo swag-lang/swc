@@ -895,6 +895,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Uniform packed backgrounds use a bulk byte fill. In fifteen paired CPU samples,
   `sample1.pdf` goes from 63.35 to 61.49 ms at 4800 px, and the 2400 px
   `sample3.pdf` goes from 20.42 to 19.20 ms. Ten paired bitmaps keep their checksums.
+- SIMD maps the four vertices of stroke quadrilaterals onto device sample rows together.
+  Ten paired runs take the dense curves page from 386.28 to 354.96 ms at 1200 px and
+  from 824.37 to 748.62 ms at 2400 px. PDFium takes 204.45 and 457.10 ms in those
+  series. The six focus pages at each size keep their checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

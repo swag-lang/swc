@@ -8,6 +8,7 @@ private struct Canvas
     storage:       Array!{[4] f32}
     pixels:        [..] [4] f32 = []
     packed:        [*] u8?
+    blendTable:    const [*] u8?
     width, height: u64
     x, y:          s64
     linear:        bool
@@ -673,6 +674,45 @@ private func(HAS_ALPHA: bool) writeNormalPlanarFloatRow(tile: const *Tile, pixel
     }
 }
 
+private func writePackedBlendRow(tile: const *Tile, column, width: u64, output: [*] u8, table: const [*] u8)
+{
+    let red   = tile.data.buffer + column
+    let green = red + tile.planeStride
+    let blue  = green + tile.planeStride
+    for x in width
+    {
+        let pixel = output + x * 4
+        pixel[0] = table[(cast(u32, pixel[0]) << 8) | red[x]]
+        pixel[1] = table[(cast(u32, pixel[1]) << 8) | green[x]]
+        pixel[2] = table[(cast(u32, pixel[2]) << 8) | blue[x]]
+    }
+}
+
+private func(HAS_ALPHA: bool) writeMultiplyPlanarRow(tile: const *Tile, pixel, width: u64, output: [*] [4] f32, opacity: f32, linear: bool)
+{
+    let red     = tile.data.buffer + pixel
+    let green   = red + tile.planeStride
+    let blue    = green + tile.planeStride
+    let alpha   = blue + tile.planeStride
+    let samples = linear ? SrgbToLinear.buffer : ByteSamples.buffer
+    for x in width
+    {
+        let coverage = HAS_ALPHA ? ByteSamples[alpha[x]] * opacity : opacity
+        if not coverage or not output[x][3]
+        {
+            continue
+        }
+
+        let remaining = 1 - coverage
+        let belowR    = output[x][0]
+        let belowG    = output[x][1]
+        let belowB    = output[x][2]
+        output[x][0] = belowR * samples[red[x]] * coverage + belowR * remaining
+        output[x][1] = belowG * samples[green[x]] * coverage + belowG * remaining
+        output[x][2] = belowB * samples[blue[x]] * coverage + belowB * remaining
+    }
+}
+
 private func clearOutsideLayer(canvas: *Canvas, layer: const *Layer)
 {
     let width  = cast(s64, canvas.width)
@@ -706,7 +746,10 @@ private func clearOutsideLayer(canvas: *Canvas, layer: const *Layer)
 private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *Layout, layer: const *Layer, canvas: *Canvas, first: bool, options: DecodeOptions, zlib: *Compress.ZLib?) fail
 {
     const Channels: [6] u64 = [3, 4, 1, 2, 1, 2]
-    if layer.kind >= Channels.count
+    let showMask     = layer.showMask and layer.mask
+    let kind         = showMask ? 2_u32 : layer.kind
+    let sourceLinear = showMask or layout.linearSamples
+    if kind >= Channels.count
     {
         fail UnsupportedFormatError{"unsupported XCF layer color model"}
     }
@@ -716,26 +759,21 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         fail UnsupportedFormatError{"XCF layer effects are unsupported"}
     }
 
-    let mode   = layer.mode
+    let mode   = showMask ? 28_u32 : layer.mode
     let modern = isModernBlend(mode)
     if not modern and
-       layer.mode != 0 and
-       layer.mode != 28 and
-       layer.mode != 3 and
-       layer.mode != 7 and
-       layer.mode != 8
+       mode != 0 and
+       mode != 28 and
+       mode != 3 and
+       mode != 7 and
+       mode != 8
     {
         fail UnsupportedFormatError{"unsupported XCF layer blend mode"}
     }
 
     try options.checkImage(layer.width, layer.height, layout.outputFormat())
-    if layer.showMask and layer.mask
-    {
-        fail UnsupportedFormatError{"XCF mask display mode is unsupported"}
-    }
-
-    let space       = layer.compSpace
-    let compositing = layer.compMode
+    let space       = showMask ? 1_s32 : layer.compSpace
+    let compositing = showMask ? 1_s32 : layer.compMode
     let maxMode     = modern or mode == 28 ? 4 : 2
     if not isRgbSpace(space) or
        compositing < -maxMode or
@@ -758,9 +796,10 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         }
     }
 
-    let pixelBytes = Channels[layer.kind] * layout.sampleBytes
-    let level      = try TileLevel.read(bytes, layer.hierarchy, layout.offsetBytes, layer.width, layer.height, pixelBytes)
-    let hasMask    = layer.mask and layer.applyMask
+    let pixelBytes = Channels[kind] * layout.sampleBytes
+    let hierarchy  = showMask ? try maskHierarchy(bytes, layer.mask, layout.offsetBytes, layer.width, layer.height) : layer.hierarchy
+    let level      = try TileLevel.read(bytes, hierarchy, layout.offsetBytes, layer.width, layer.height, pixelBytes)
+    let hasMask    = not showMask and layer.mask and layer.applyMask
     var maskLevel: TileLevel
     if hasMask
     {
@@ -768,7 +807,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         maskLevel = try TileLevel.read(bytes, hierarchy, layout.offsetBytes, layer.width, layer.height, layout.sampleBytes)
     }
 
-    let blend = first or layer.mode == 28 ? 0_u32 : layer.mode
+    let blend = first or mode == 28 ? 0_u32 : mode
     let clip  = compositing == 2 or compositing == -2 or (modern and not compositing)
     var sourceClip: SourceClip = .None
     #static if not SINGLE
@@ -796,6 +835,14 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
         interpolateBlend: T == u8 and (mode == BlendScreen or mode == BlendOverlay),
         opacity: layer.opacity}
+    let planarMultiply = T == u8 and
+                         kind <= 1 and
+                         not sourceLinear and
+                         not hasMask and
+                         layout.compression == .Rle and
+                         paint.blend == BlendMultiply and
+                         paint.clipBackdrop and
+                         paint.linearBlend == canvas.linear
     var tile, maskTile: Tile
     for tileY in level.rows
     {
@@ -836,15 +883,22 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     let output = cast([*] T, unwrap canvas.packed) + dest * 4
                     #static if T == u8
                     {
-                        if layer.kind <= 1 and
-                           not layout.linearSamples and
+                        if let table = canvas.blendTable
+                        {
+                            let column = source + cast(u64, minX - tileLeft)
+                            writePackedBlendRow(&tile, column, cast(u64, maxX - minX), output, table)
+                            continue
+                        }
+
+                        if kind <= 1 and
+                           not sourceLinear and
                            not hasMask and
                            layer.opacity == 1 and
                            layout.compression == .Rle
                         {
                             let sample = source + cast(u64, minX - tileLeft)
                             let width  = cast(u64, maxX - minX)
-                            if layer.kind == 1
+                            if kind == 1
                             {
                                 writePlanarRow!{true}(&tile, sample, width, output)
                             }
@@ -860,7 +914,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     for x in minX until maxX
                     {
                         let sample = source + cast(u64, x - tileLeft)
-                        let values = try readColor!{T}(&tile, sample, layer.kind, layout)
+                        let values = try readColor!{T}(&tile, sample, kind, layout)
                         let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
                         let alpha  = packSample!{T}(coverageSample(values[3]) * paint.opacity * mask)
                         if alpha
@@ -870,15 +924,15 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                             {
                                 #static if T == u8
                                 {
-                                    pixel[channel] = layout.linearSamples ? toByte(LinearToSrgb[values[channel]]) : values[channel]
+                                    pixel[channel] = sourceLinear ? toByte(LinearToSrgb[values[channel]]) : values[channel]
                                 }
                                 else if T == u16
                                 {
-                                    pixel[channel] = layout.linearSamples ? toWord(toEncoded(normalize(values[channel]))) : values[channel]
+                                    pixel[channel] = sourceLinear ? toWord(toEncoded(normalize(values[channel]))) : values[channel]
                                 }
                                 else
                                 {
-                                    pixel[channel] = layout.linearSamples ? values[channel] : toLinear(values[channel])
+                                    pixel[channel] = sourceLinear ? values[channel] : toLinear(values[channel])
                                 }
                             }
 
@@ -889,9 +943,25 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                 else
                 {
                     let output = canvas.pixels.buffer + dest
+                    if planarMultiply
+                    {
+                        let sample = source + cast(u64, minX - tileLeft)
+                        let width  = cast(u64, maxX - minX)
+                        if kind == 1
+                        {
+                            writeMultiplyPlanarRow!{true}(&tile, sample, width, output, paint.opacity, canvas.linear)
+                        }
+                        else
+                        {
+                            writeMultiplyPlanarRow!{false}(&tile, sample, width, output, paint.opacity, canvas.linear)
+                        }
+
+                        continue
+                    }
+
                     if #sizeof(T) == 1 and
-                       layer.kind <= 1 and
-                       not layout.linearSamples and
+                       kind <= 1 and
+                       not sourceLinear and
                        not hasMask and
                        layer.opacity == 1 and
                        layout.compression == .Rle and
@@ -901,7 +971,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     {
                         let sample = source + cast(u64, minX - tileLeft)
                         let width  = cast(u64, maxX - minX)
-                        if layer.kind == 1
+                        if kind == 1
                         {
                             writeNormalPlanarFloatRow!{true}(&tile, sample, width, output, first, canvas.linear)
                         }
@@ -917,15 +987,15 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     {
                         let sample = source + cast(u64, x - tileLeft)
                         if paint.sourceClip == .None and
-                           layer.kind == 1 and
+                           kind == 1 and
                            not (try readTileSample!{T}(&tile, sample, 3, layout.sampleEncoding))
                         {
                             continue
                         }
 
-                        let values = try readColor!{T}(&tile, sample, layer.kind, layout)
+                        let values = try readColor!{T}(&tile, sample, kind, layout)
                         let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
-                        blendPixel(&output[x - minX], values, mask, &paint, layout.linearSamples, canvas.linear)
+                        blendPixel(&output[x - minX], values, mask, &paint, sourceLinear, canvas.linear)
                     }
                 }
             }
@@ -1099,7 +1169,7 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
             continue
         }
 
-        if layer.group
+        if layer.group and not (layer.showMask and layer.mask)
         {
             if layer.hasEffects
             {
@@ -1145,6 +1215,63 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
     return first
 }
 
+private func canBlendPacked(layout: const *Layout, top, bottom: const *Layer)->bool
+{
+    return layout.sampleBytes == 1 and
+           not layout.linearSamples and
+           layout.compression == .Rle and
+           top.kind == 0 and
+           not top.mask and
+           not top.hasEffects and
+           isModernBlend(top.mode) and
+           (not top.compMode or top.compMode == 2 or top.compMode == -2) and
+           isLinearSpace(top.compSpace) and
+           isRgbSpace(top.blendSpace) and
+           bottom.kind == 0 and
+           not bottom.mask and
+           not bottom.hasEffects and
+           bottom.mode == 28 and
+           isLinearSpace(bottom.compSpace) and
+           bottom.opacity == 1 and
+           not bottom.x and
+           not bottom.y and
+           bottom.width == layout.width and
+           bottom.height == layout.height and
+           cast(u64, layout.width) * cast(u64, layout.height) >= 262_144
+}
+
+private func paintPackedLayerPair(bytes: const [..] u8, layout: const *Layout, top, bottom: const *Layer, canvas: *Canvas, options: DecodeOptions) fail
+{
+    try paintLayer!{true, u8}(bytes, layout, bottom, canvas, true, options, null)
+
+    // The opaque full-frame base is represented exactly by the packed output.
+    let table = Memory.new!{[65536] u8}()
+    defer Memory.delete(table)
+    let opacity      = top.opacity
+    let paint: Paint = {
+        blend: top.mode,
+        clipBackdrop: true,
+        linearBlend: isLinearBlend(top.mode, top.blendSpace, true),
+        interpolateBlend: top.mode == BlendScreen or top.mode == BlendOverlay}
+    for below in 256
+    {
+        let backdrop = SrgbToLinear[below]
+        for above in 256
+        {
+            var pixel: [4] f32 = [backdrop, 0, 0, 1]
+            let level = cast(u8, above)
+
+            // Match the rounding of ordinary raster composition for every byte pair.
+            blendModernPixel(&pixel, [level, 0_u8, 0, 255], opacity, &paint, false, true)
+            table[][below * 256 + above] = linearByte(pixel[0])
+        }
+    }
+
+    canvas.blendTable = table[].buffer
+    defer canvas.blendTable = null
+    try paintLayer!{true, u8}(bytes, layout, top, canvas, false, options, null)
+}
+
 internal func render(bytes: const [..] u8, layout: const *Layout, layers: const [..] Layer, options: DecodeOptions)->Image fail
 {
     var result = Image.create(layout.width, layout.height, layout.outputFormat())
@@ -1152,14 +1279,22 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
     var visibleCount: u32
     var groups = false
     var selected:     u64
+    var upper:        u64
     for layer, index in layers
     {
         if not layer.depth and layer.visible and layer.opacity
         {
             groups       = groups or layer.group
             visibleCount += 1
+            upper        = selected
             selected     = index
         }
+    }
+
+    if visibleCount == 2 and not groups and canBlendPacked(layout, &layers[upper], &layers[selected])
+    {
+        try paintPackedLayerPair(bytes, layout, &layers[upper], &layers[selected], &canvas, options)
+        return #move result
     }
 
     var zlib: *Compress.ZLib?

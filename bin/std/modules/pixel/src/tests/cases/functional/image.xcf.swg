@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -87,6 +87,11 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfProperties(data, 7, [mode])
     xcfProperties(data, 8, [visible ? 1_u32 : 0_u32])
     xcfProperties(data, 11, [mask ? 1_u32 : 0_u32])
+    if showMask
+    {
+        xcfProperties(data, 13, [1_u32])
+    }
+
     xcfProperties(data, 15, [cast #bit(u32, offsetX), cast #bit(u32, offsetY)])
     if group
     {
@@ -385,4 +390,20 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         let expected = compMode == 3 ? Clipped.buffer : Intersected.buffer
         Swag.require(Memory.compare(image.pixels.storage(), expected, Clipped.count) == 0)
     }
+}
+
+// Displaying a layer mask replaces its RGB pixels with the linear grayscale mask.
+#test
+{
+    const Pixels:   [9] u8  = [255, 0, 0, 255, 0, 0, 255, 0, 0]
+    const Mask:     [3] u8  = [0, 128, 255]
+    const Expected: [12] u8 = [0, 0, 0, 255, 188, 188, 188, 255, 255, 255, 255, 255]
+    var data  = xcfHeader(3, 1, 0, wide: true)
+    let layer = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), layer, cast(u32, data.count))
+    xcfLayer(&data, 3, 1, 0, 3, Pixels, wide: true, mode: 30, mask: Mask, showMask: true)
+    let image = expect Image.decode("shown-mask.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }

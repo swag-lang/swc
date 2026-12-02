@@ -290,6 +290,7 @@ private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
     }
 }
 
+#[Swag.Inline]
 private func writeLiterals(result: *Array!{u8}, literals: const [..] u8)
 {
     if not literals.count
@@ -315,6 +316,7 @@ private func writeLiterals(result: *Array!{u8}, literals: const [..] u8)
     result.add(literals)
 }
 
+#[Swag.Inline]
 private func writeCopies(result: *Array!{u8}, distance, length: u64)
 {
     // Each group of up to 64 bytes uses at most three bytes on the wire.

@@ -147,13 +147,10 @@ internal struct Encoder
         pixels:     const [*] u8?
         pixelSize:  u32
         stride:     u64
-        redLanes:   Math.Simd.U8x16
-        greenLanes: Math.Simd.U8x16
-        blueLanes:  Math.Simd.U8x16
-
-        redLanesHigh:   Math.Simd.U8x16
+        colorLanes:     Math.Simd.U8x16
+        greenLanes:     Math.Simd.U8x16
+        colorLanesHigh: Math.Simd.U8x16
         greenLanesHigh: Math.Simd.U8x16
-        blueLanesHigh:  Math.Simd.U8x16
         rightOffset:    u32
 
         redOffset:  u32
@@ -200,16 +197,16 @@ impl Encoder
         let redFirst = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8
         .pixelSize = hasAlpha ? 4 : 3
         .stride    = cast(u64, .imageX) * .pixelSize
-        let redLanes  = hasAlpha ? RedLanes4 : RedLanes
-        let blueLanes = hasAlpha ? BlueLanes4 : BlueLanes
-        .greenLanes = hasAlpha ? GreenLanes4 : GreenLanes
-        .redLanes   = redFirst ? blueLanes : redLanes
-        .blueLanes  = redFirst ? redLanes : blueLanes
-        let redLanesHigh  = hasAlpha ? RedLanes4 : RedLanesHigh
-        let blueLanesHigh = hasAlpha ? BlueLanes4 : BlueLanesHigh
-        .greenLanesHigh = hasAlpha ? GreenLanes4 : GreenLanesHigh
-        .redLanesHigh   = redFirst ? blueLanesHigh : redLanesHigh
-        .blueLanesHigh  = redFirst ? redLanesHigh : blueLanesHigh
+        let redLanes       = hasAlpha ? RedLanes4 : RedLanes
+        let blueLanes      = hasAlpha ? BlueLanes4 : BlueLanes
+        let greenLanes     = hasAlpha ? GreenLanes4 : GreenLanes
+        let redLanesHigh   = hasAlpha ? RedLanes4 : RedLanesHigh
+        let blueLanesHigh  = hasAlpha ? BlueLanes4 : BlueLanesHigh
+        let greenLanesHigh = hasAlpha ? GreenLanes4 : GreenLanesHigh
+        .colorLanes     = redFirst ? pairLanes(blueLanes, redLanes) : pairLanes(redLanes, blueLanes)
+        .greenLanes     = pairLanes(greenLanes, greenLanes)
+        .colorLanesHigh = redFirst ? pairLanes(blueLanesHigh, redLanesHigh) : pairLanes(redLanesHigh, blueLanesHigh)
+        .greenLanesHigh = pairLanes(greenLanesHigh, greenLanesHigh)
         .rightOffset    = hasAlpha ? 16 : 8
         .redOffset      = redFirst ? 0 : 2
         .blueOffset     = 2 - .redOffset

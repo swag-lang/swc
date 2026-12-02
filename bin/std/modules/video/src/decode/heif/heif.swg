@@ -158,12 +158,13 @@ impl Container
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
         let hasIntrinsicAlpha = overlay.transparent or source.uncompressed.channels == 4
-        if isUncompressed and hasIntrinsicAlpha and resolved.alpha.item
+        if isUncompressed and resolved.alpha.item and (hasIntrinsicAlpha or source.uncompressed.sampleBytes == 2)
         {
-            fail UnsupportedFormatError{"HEIF packed uncompressed alpha has a separate auxiliary image"}
+            fail UnsupportedFormatError{"HEIF uncompressed alpha auxiliary requires an eight-bit RGB source"}
         }
 
-        let sourceFormat = hasIntrinsicAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
+        let sourceFormat = isUncompressed ? source.uncompressed.pixelFormat() :
+                           hasIntrinsicAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
         let pixelFormat = resolved.alpha.item ? PixelFormat.RGBA8 : sourceFormat
         if not options.decodePixels
         {

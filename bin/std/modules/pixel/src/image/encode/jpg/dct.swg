@@ -9,10 +9,6 @@ using Core
 
 impl Encoder
 {
-    // Lifts one colour channel of four consecutive pixels into four 32-bit lanes.
-    #[Swag.Inline]
-    func channelOf(samples, lanes: Math.Simd.U8x16)->Math.Simd.S32x4 => cast #bit(Math.Simd.S32x4, Math.Simd.shuffle(samples, lanes))
-
     // Rounds the fixed-point dot product to the nearest sample. Chroma ties round down so
     // the top half-step (127.5) fits in the signed range of the centered sample.
     #[Swag.Inline]
@@ -20,6 +16,15 @@ impl Encoder
     {
         let total = coeffRed * red + coeffGreen * green + coeffBlue * blue
         return (total + rounding) >> 16
+    }
+
+    #[Swag.Inline]
+    func pairLanes(first, second: Math.Simd.U8x16)->Math.Simd.U8x16
+    {
+        using Math.Simd
+        let low  = cast #bit(U32x4, first) & 0xFFFF_u32
+        let high = cast #bit(U32x4, second) << 16
+        return cast #bit(U8x16, (low | high))
     }
 
     // Reads the eight-by-eight block at the given position as the three components of the format.
@@ -45,9 +50,10 @@ impl Encoder
         let blue = cast([*] s16, &.duCb[0])
         let red  = cast([*] s16, &.duCr[0])
 
-        let redLanes   = .redLanes
-        let greenLanes = .greenLanes
-        let blueLanes  = .blueLanes
+        let colorLanes     = .colorLanes
+        let greenLanes     = .greenLanes
+        let colorLanesHigh = .colorLanesHigh
+        let greenLanesHigh = .greenLanesHigh
         var pos        = 0
 
         for line in 8
@@ -76,26 +82,17 @@ impl Encoder
                 }
             }
 
-            let low         = load(row)
-            let high        = load(row + .rightOffset)
-            let redPixels   = packSigned(channelOf(low, redLanes), channelOf(high, .redLanesHigh))
-            let greenPixels = packSigned(channelOf(low, greenLanes), channelOf(high, .greenLanesHigh))
-            let bluePixels  = packSigned(channelOf(low, blueLanes), channelOf(high, .blueLanesHigh))
-
-            // The luma weights sum to 65536 and each chroma row sums to zero.
-            // The three components can therefore share the same channel differences.
-            let redGreen  = redPixels - greenPixels
-            let blueGreen = bluePixels - greenPixels
-            let redWords  = cast #bit(U16x8, redGreen)
-            let blueWords = cast #bit(U16x8, blueGreen)
-            let lowPairs  = cast #bit(S16x8, interleaveLow(redWords, blueWords))
-            let highPairs = cast #bit(S16x8, interleaveHigh(redWords, blueWords))
-            let y         = pairComponent!{CoeffYR, CoeffYB, 32_768}(lowPairs, highPairs) + greenPixels - 128_s16
-
-            // Move one whole unit out of each positive one-half weight. Adding
-            // the corresponding sample after rounding keeps both weights signed.
-            let cb = pairComponent!{CoeffCbR, -CoeffCbB, 32_767}(lowPairs, highPairs) + blueGreen
-            let cr = pairComponent!{-CoeffCrR, CoeffCrB, 32_767}(lowPairs, highPairs) + redGreen
+            let low       = load(row)
+            let high      = load(row + .rightOffset)
+            let lowGreen  = cast #bit(S16x8, shuffle(low, greenLanes))
+            let highGreen = cast #bit(S16x8, shuffle(high, greenLanesHigh))
+            // Use G-R and G-B so both half-scale chroma weights fit signed 16-bit lanes.
+            let lowPairs  = lowGreen - cast #bit(S16x8, shuffle(low, colorLanes))
+            let highPairs = highGreen - cast #bit(S16x8, shuffle(high, colorLanesHigh))
+            let green     = packSigned(cast #bit(S32x4, lowGreen) & 255, cast #bit(S32x4, highGreen) & 255)
+            let y         = pairComponent!{-CoeffYR, -CoeffYB, 32_768}(lowPairs, highPairs) + green - 128_s16
+            let cb        = pairComponent!{-CoeffCbR, -CoeffCbB, 32_767}(lowPairs, highPairs)
+            let cr        = pairComponent!{-CoeffCrR, -CoeffCrB, 32_767}(lowPairs, highPairs)
             store(luma + pos, y)
             store(blue + pos, cb)
             store(red + pos, cr)

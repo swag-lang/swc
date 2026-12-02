@@ -42,8 +42,9 @@ byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output
 preserves the printing-density codes for subsequent color conversion.
 [[Pixel.Cineon.EncodeOptions]] writes 8-, 10-, 12-, or 16-bit grayscale or RGB.
 The encoder can select byte order and dense packing for 10- or 12-bit samples.
-SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
-RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
+SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) reads and writes 8- and 16-bit grayscale, RGB,
+and RGBA. [[Pixel.Sgi.EncodeOptions]] selects verbatim channel planes or RLE scanlines.
+X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
 Wavefront RLA (`.rla`) imports the active window from Wavefront rendered images, with grayscale or
 RGB color and an optional matte. It preserves up to 16 bits of unsigned
 integer precision and accepts little-endian 32-bit floating samples written
@@ -117,8 +118,9 @@ Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
 Fixed-point and RGBE pictures convert to floating-point output.
 Windows Imaging Component layouts include premultiplied RGBA8 and RGB
 with a padding sample in the integer and floating layouts.
-The JPEG XR writer stores lossless Gray8, RGB8, and BGR8 images
-through the same three extensions.
+The JPEG XR writer stores lossless Gray8, Gray16, RGB8, BGR8, RGB16,
+RGBA8, BGRA8, and RGBA16 through the same three extensions. Larger images
+use independent spatial tiles. RGBA output stores a separate lossless alpha plane.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

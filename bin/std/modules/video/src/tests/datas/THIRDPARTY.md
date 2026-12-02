@@ -1452,3 +1452,19 @@ contains 0xF0 after component or pixel rows and 0xD0 at tile boundaries.
 - `edited-unci-row-tiles.heif`: 1,478 bytes, SHA-256 `30a8dc894a9c92fd47e73f03bffad90ef184241e5bce9490edd37c9ac6de61f3`.
 - `edited-unci-component-tiles.heif`: 2,182 bytes, SHA-256 `d6d3702b225cf34406ba229fb5fb7a9aa3c8c78227ceaf29cd695001b4b52f0c`.
 - License: same as this repository.
+
+### 16-bit uncompressed HEIF
+
+The two 18×6 fixtures use a 2×2 tile grid, 32-byte row alignment, and
+37-byte tile alignment. At coordinate `x,y`, the low 16 bits of
+`19013*x+577*y+73`, `911*x+13979*y+11`, `3359*x+3311*y+523`, and
+`1187*x+997*y+137` give R, G, B, and A.
+
+The RGB16 item stores big-endian R-G-B pixel-interleaved samples. Its
+thumbnail overlays the item at (−2, −1) on an opaque 10×4 canvas. The
+RGBA16 item stores little-endian A-B-G-R component-interleaved samples.
+Padding is 0xF5 after rows and 0xD5 at tile boundaries.
+
+- `edited-unci-rgb16.heif`: 1,313 bytes, SHA-256 `8de62504c297d9b585151b6c8897a2d229ffb870bba8d8ae78f08ec343179f31`.
+- `edited-unci-rgba16.heif`: 1,954 bytes, SHA-256 `fc104fc2d2d16e6fb56b63d879ad2f459f0e6bd286f2a1dd85e8ca792868694b`.
+- License: same as this repository.

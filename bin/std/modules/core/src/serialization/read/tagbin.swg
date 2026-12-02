@@ -320,6 +320,7 @@ struct TagBinSection
     {
         shapedFields:    Array!{TagBinFieldRef}
         shapeId:         u32
+        elementDepth:    u64
         recoveryFailed:  bool
         previousPayload: *TagBinSection?
     }
@@ -359,6 +360,7 @@ private impl TagBin
         sec.recoveryFailed  = false
         sec.shape           = null
         sec.plan            = null
+        sec.elementDepth    = .elemStack.count
         sec.previousPayload = .payloadSection
         .payloadSection     = sec
         return sec
@@ -1063,6 +1065,35 @@ private impl TagBin
         .stream.readBuffer = Swag.makeSlice(.stream.data(), end)
     }
 
+    // Restores the preceding stream and reports whether an exact range was left unread.
+    mtd closeElementView()->bool
+    {
+        .convertNextNative = null
+        .convertValToArray = false
+        .convertArrayToVal = false
+
+        Swag.assert(not .elemStack.isEmpty())
+        let ctx        = .elemStack.popBack()
+        let incomplete = ctx.exact and .stream.position() != .stream.length()
+        if ctx.parentInput
+        {
+            .stream.readBuffer = ctx.parentInput
+            .stream.seek       = ctx.resume
+        }
+
+        if ctx.rebased
+        {
+            .payloadSection = ctx.parentSection
+        }
+
+        if ctx.tmpBuf
+        {
+            .releaseTmpBuf(ctx.tmpBuf)
+        }
+
+        return incomplete
+    }
+
     // Gives a compression-framed field its own offset origin and remembers its enclosing view.
     mtd useElementPayload(bytes: const [..] u8, storedSize: u64)
     {
@@ -1469,6 +1500,17 @@ impl TagBin
     {
         let sec = unwrap .sections.back()
 
+        // A custom read can fail while a field still holds a shorter or rebased view.
+        if .elemStack.count > sec.elementDepth
+        {
+            while .elemStack.count > sec.elementDepth
+            {
+                discard .closeElementView()
+            }
+
+            .diag.corruptPayloads += 1
+        }
+
         if sec.kind == .Raw
         {
             // A raw section knows its byte length: a decode that consumed a
@@ -1726,30 +1768,7 @@ impl TagBin
     // Closes the current field and validates that an exact-layout value filled its payload.
     mtd endElement(val: TypeValue) fail
     {
-        .convertNextNative = null
-        .convertValToArray = false
-        .convertArrayToVal = false
-
-        Swag.assert(not .elemStack.isEmpty())
-        let ctx        = .elemStack.popBack()
-        let incomplete = ctx.exact and .stream.position() != .stream.length()
-        if ctx.parentInput
-        {
-            .stream.readBuffer = ctx.parentInput
-            .stream.seek       = ctx.resume
-        }
-
-        if ctx.rebased
-        {
-            .payloadSection = ctx.parentSection
-        }
-
-        if ctx.tmpBuf
-        {
-            .releaseTmpBuf(ctx.tmpBuf)
-        }
-
-        if incomplete
+        if .closeElementView()
         {
             fail SerializationError{"serialized value does not fill its field", field: val}
         }

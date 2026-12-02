@@ -282,6 +282,32 @@ struct TagBinLongText
     name: String
 }
 
+struct TagBinInterruptedField
+{
+    value: u32
+    tail:  u32
+}
+
+impl Serialization.ISerialize for TagBinInterruptedField
+{
+    mtd impl write(_: Serialization.IEncoder)->bool fail => false
+    mtd impl writeElement(_: TypeValue, _: const *void?, _: Serialization.IEncoder)->bool fail => false
+    mtd impl read(_: Serialization.IDecoder)->bool fail  => false
+    mtd impl postRead(_: *void?, _: Serialization.IDecoder) fail {}
+
+    mtd impl readElement(field: TypeValue, _: *void?, decoder: Serialization.IDecoder)->bool fail
+    {
+        if field.name == "value" and (try decoder.beginField(field))
+        {
+            discard try decoder.readU64()
+            try decoder.endField(field)
+            return true
+        }
+
+        return false
+    }
+}
+
 struct TagBinReadableKeyCollision
 {
     #[Serialization.Key("7MhoTAnbgQsL")]
@@ -1237,6 +1263,29 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
             Swag.require(decoder.serializer.diag.fieldErrors == 1)
         }
     }
+}
+
+// A failed custom read can leave an opened field. Leaving the struct restores its enclosing view.
+#test
+{
+    struct Stored
+    {
+        #[Serialization.Compress]
+        value: u32
+        tail:  u32
+    }
+
+    let bytes = encodeTagBin(Stored{value: 41, tail: 83})
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    var failure: Swag.Error
+    catch CoreTests.readAndDelete!{TagBinInterruptedField, Serialization.Read.TagBin}(&decoder, bytes.toSlice()) as failure
+    Swag.require(failure.value() is Errors.SerializationError)
+    Swag.require(decoder.serializer.diag.corruptPayloads == 1)
+
+    let decoded = expect decoder.readAll!{Stored}(bytes.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.value == 41 and decoded.tail == 83)
+    Swag.require(decoder.serializer.diag.lostCount() == 0)
 }
 
 // A type the writer skips can share an offset with the next field in a positional section.

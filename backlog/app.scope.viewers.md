@@ -435,7 +435,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, all packet orders, tile parts and 5/3 or 9/7 | Part 2, HTJ2K, palette and progression changes | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders, tile parts and 5/3 or 9/7 | Part 2, HTJ2K and progression changes | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |

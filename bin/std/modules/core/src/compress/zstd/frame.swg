@@ -4,7 +4,8 @@ using Core.Errors
 
 internal const Magic    = 0xFD2FB528_u32
 internal const MaxBlock = 128_u64 * 1024
-private const MinParallelBytes = 1024_u64 * 1024
+private const MinParallelBytes  = 1024_u64 * 1024
+private const MaxOwnedBatchSize = 16 * MinParallelBytes
 
 private struct FrameHeader
 {
@@ -37,10 +38,11 @@ private struct FrameRange
 // `maxOutputSize` limits total decoded bytes. Malformed frames fail with
 // [[Core.Errors.InvalidFormatError]]. Output beyond the limit or a required dictionary
 // fails with [[Core.Errors.UnsupportedFormatError]].
+// Large outputs from independent frames with declared sizes can be decoded concurrently.
 public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fail
 {
     var result: #returntype
-    try decodeFrames(&result, buffer, maxOutputSize)
+    try decode(&result, buffer, maxOutputSize, MaxOwnedBatchSize)
     return result
 }
 
@@ -58,17 +60,23 @@ public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 
     var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
     defer result.buffer = null
+    try decode(&result, buffer, output.count)
+    return result.count
+}
+
+private func decode(result: *Array!{u8}, buffer: const [..] u8, limit: u64, batchLimit: u64 = Swag.U64.Max) fail
+{
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    if output.count >= MinParallelBytes and buffer.count and allocator and Swag.kindOf(allocator) == allocatorType
+    if limit >= MinParallelBytes and buffer.count and Swag.workerCount() > 1 and
+       allocator and Swag.kindOf(allocator) == allocatorType
     {
-        try decodeParallelFrames(&result, buffer, allocator)
+        try decodeParallelFrames(result, buffer, limit, batchLimit, allocator)
     }
     else
     {
-        try decodeFrames(&result, buffer, output.count)
+        try decodeFrames(result, buffer, limit)
     }
-    return result.count
 }
 
 private func readHeader(frame: const [..] u8)->FrameHeader fail
@@ -275,19 +283,27 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     return cursor
 }
 
-// Frame boundaries are available from the block headers. The worker verifies the payload.
+// Read the frame boundary and bound its declared output before reserving a destination.
 private func scanFrame(frame: const [..] u8, header: FrameHeader)->u64 fail
 {
     let maxBlock = Math.min(MaxBlock, header.window)
     var cursor   = header.consumed
+    var required = header.size
     for
     {
         let block = try readBlockHeader(frame, cursor, maxBlock)
+        let bound = block.kind == 2 ? maxBlock : block.size
+        required -= Math.min(required, bound)
         cursor = block.end
         if block.last
         {
             break
         }
+    }
+
+    if required
+    {
+        fail InvalidFormatError{"Zstandard frame decoded size mismatch"}
     }
 
     if header.checksum
@@ -303,17 +319,17 @@ private func scanFrame(frame: const [..] u8, header: FrameHeader)->u64 fail
     return cursor
 }
 
-private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, allocator: Swag.IAllocator) fail
+private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, limit, batchLimit: u64, allocator: Swag.IAllocator) fail
 {
     const BatchSize = 16_u64
-    let destination = unwrap result.buffer
-    var offset      = 0_u64
+    var offset = 0_u64
     while offset < buffer.count
     {
         var ranges: [BatchSize] FrameRange
-        let start = offset
-        var count = 0_u64
-        var end   = result.count
+        let start  = offset
+        let maxEnd = result.count + Math.min(limit - result.count, batchLimit)
+        var count  = 0_u64
+        var end    = result.count
         while count < BatchSize and offset < buffer.count
         {
             let frame = buffer[offset to]
@@ -323,7 +339,7 @@ private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, al
             }
 
             let header = try readHeader(frame)
-            if not header.known or header.size > result.capacity - end
+            if not header.known or header.size > maxEnd - end
             {
                 break
             }
@@ -337,10 +353,12 @@ private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, al
 
         if count < 2 or end - result.count < MinParallelBytes
         {
-            try decodeFrames(result, buffer[start to], result.capacity)
+            try decodeFrames(result, buffer[start to], limit)
             return
         }
 
+        result.grow(end)
+        let destination = result.storage()
         try parallel for |&ranges, destination, buffer, allocator| index in count
         {
             let context  = Swag.getContext()

@@ -113,31 +113,43 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
 
     let levels = stream.coding.levels - reduction
     let tile = try readTilePackets(stream, index, bytes, levels)
-    let count  = stream.geometry.count
+    let count = stream.channelCount
     var samples: [4] Array!{Sample}
-    var planes: [4] OutputPlane
+    var sources, planes: [4] OutputPlane
     for c in count
     {
         let source = stream.channels[c]
-        samples[c].resize(cast(u64, width) * height)
-        try reconstructComponent!{Sample}(samples[c].toSlice(), &tile.components[source], bounds, &stream.coding, levels)
-        planes[c].precision = stream.geometry.precisions[source]
-        #static if Sample == s32
+        let plane  = &sources[source]
+        if not plane.precision
         {
-            planes[c].samples53 = samples[c].toSlice()
+            samples[source].resize(cast(u64, width) * height)
+            try reconstructComponent!{Sample}(samples[source].toSlice(), &tile.components[source], bounds, &stream.coding, levels)
+            plane.precision = stream.geometry.precisions[source]
+            #static if Sample == s32
+            {
+                plane.samples53 = samples[source].toSlice()
+            }
+            else
+            {
+                plane.samples97 = samples[source].toSlice()
+            }
         }
-        else
-        {
-            planes[c].samples97 = samples[c].toSlice()
-        }
+        planes[c] = plane[]
     }
 
-    let transform: OutputTransform = not stream.coding.multipleComponent ? .None :
-                                      (stream.coding.reversible ? .Reversible : .Irreversible)
     let canvas = resolutionBounds(stream.geometry.canvas, reduction)
     let left = bounds.x0 - canvas.x0
     let top  = bounds.y0 - canvas.y0
-    try writeReconstructedTile(image, planes[until count], transform, left, top, width, height)
+    if stream.palette.entries
+    {
+        try writeMappedTile(image, planes[until count], stream, left, top, width, height)
+    }
+    else
+    {
+        let transform: OutputTransform = not stream.coding.multipleComponent ? .None :
+                                          (stream.coding.reversible ? .Reversible : .Irreversible)
+        try writeReconstructedTile(image, planes[until count], transform, left, top, width, height)
+    }
 }
 
 private func reconstructPart(image: *Image, stream: const *Stream, index: u32, bytes: const [..] u8, reduction: u32) fail
@@ -356,12 +368,14 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
     let width  = canvas.width()
     let height = canvas.height()
     var planes: [4] OutputPlane
-    for c in stream.geometry.count
+    for c in stream.channelCount
     {
-        planes[c].precision = stream.geometry.precisions[stream.channels[c]]
+        let column = stream.paletteColumns[c]
+        planes[c].precision = column == DirectChannel ? stream.geometry.precisions[stream.channels[c]] :
+                                                        stream.palette.precision[column]
     }
 
-    let format = try outputFormat(planes[until stream.geometry.count])
+    let format = try outputFormat(planes[until stream.channelCount])
     if width > cast(u32, Swag.S32.Max) / (format.bitsPerPixel() / 8)
     {
         fail UnsupportedFormatError{"JPEG 2000 decoded row is too large"}

@@ -82,7 +82,7 @@ impl PictureStream
     // access units of the track. `kind` selects the codec and its configuration format.
     // `prefix` is what the container took off the front of every stored frame, if it did.
     // VP8 checks the dimensions from the container against the raw pictures.
-    mtd open(kind: u32, config: const [..] u8, frames: const [..] SampleEntry, prefix: const [..] u8, width = 0_s32, height = 0_s32) fail
+    mtd open(kind: u32, config: const [..] u8, frames: const [..] SampleEntry, prefix: const [..] u8, width = 0_s32, height = 0_s32, undisplayed: const [..] SampleEntry = []) fail
     {
         var owned: Array!{SampleEntry}
         owned.add(frames)
@@ -90,7 +90,7 @@ impl PictureStream
         switch kind
         {
         case PictureVp8:
-            try .vp8.open(#move owned, prefix, width, height)
+            try .vp8.open(#move owned, prefix, width, height, undisplayed)
 
         case PictureHevc:
             .hevc.prefix.clear()
@@ -119,20 +119,20 @@ impl PictureStream
     }
 
     // Extends the container window with access units the reader has since indexed.
-    mtd appendFrames(frames: const [..] SampleEntry) fail
+    mtd appendFrames(frames: const [..] SampleEntry, undisplayed: const [..] SampleEntry = []) fail
     {
         switch .kind
         {
         case PictureHevc:      try .hevc.appendFrames(frames)
         case PictureMpeg4:     try .mpeg4.appendFrames(frames)
         case PictureRealVideo: try .realvideo.appendFrames(frames)
-        case PictureVp8:       try .vp8.appendFrames(frames)
+        case PictureVp8:       try .vp8.appendFrames(frames, undisplayed)
         default:               try .avc.appendFrames(frames)
         }
     }
 
     // Replaces the container window while keeping the configured decoder.
-    mtd replaceFrames(frames: const [..] SampleEntry) fail
+    mtd replaceFrames(frames: const [..] SampleEntry, undisplayed: const [..] SampleEntry = []) fail
     {
         var owned: Array!{SampleEntry}
         owned.add(frames)
@@ -141,7 +141,7 @@ impl PictureStream
         case PictureHevc:      try .hevc.replaceFrames(#move owned)
         case PictureMpeg4:     try .mpeg4.replaceFrames(#move owned)
         case PictureRealVideo: try .realvideo.replaceFrames(#move owned)
-        case PictureVp8:       try .vp8.replaceFrames(#move owned)
+        case PictureVp8:       try .vp8.replaceFrames(#move owned, undisplayed)
         default:               try .avc.replaceFrames(#move owned)
         }
     }

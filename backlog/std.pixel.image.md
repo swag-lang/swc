@@ -273,6 +273,13 @@ ships; history lives in Git, not here.
   The corresponding reader accepts the constrained palette key frame, including blocks with
   all-zero 4×4 transform coefficients. Twenty-three Swag files and four independent libaom
   files reproduce the expected raster. Scope registers the reader with its raster formats.
+  Compile-time palette ranks and a buffered arithmetic reader reduce CPU time by 66.7–82.2%.
+  The same 64×64 libaom file reads in 84 versus 87 µs with libavif and dav1d. The 1024-square
+  Swag stream takes 32.79 versus 34.88 ms, while two photos take 3.30 versus 3.04 ms and
+  6.21 versus 5.71 ms. At exact Gray8 output, writing the 1024-square palette takes 37.28
+  versus 265.63 ms in libavif with libaom speed 10. Libavif's synthetic files are 12–23%
+  smaller than Swag's. On the photo with identical quantized pixels Swag writes 74,553
+  bytes in 8.75 ms, versus 99,045 bytes in 54.94 ms.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
@@ -280,13 +287,18 @@ ships; history lives in Git, not here.
   are reported rather than silently flattened.
 - Related: std.pixel.001, std.pixel.003, std.pixel.image.036
 
-### std.pixel.image.027 — No JPEG XL codec
+### std.pixel.image.027 — Expand and accelerate native JPEG XL
 
-- Evidence: JPEG XL combines lossy and lossless coding with alpha, animation, layers, thumbnails,
-  progressive decode, metadata, and lossless JPEG reconstruction. Its contract is independent of
-  AVIF even when both use the same color and animation abstractions.
-- Next: implement a JPEG XL still-image v1 profile in Swag and specify how legacy-JPEG
-  reconstruction bytes are preserved.
+- Evidence: the Swag modular reader and lossless writer handle unsigned grayscale and RGB with
+  optional alpha. Independent libjxl 0.11.1 cases verify ten sample/layout combinations,
+  including 10-, 12-, and 16-bit samples and shared palettes across groups. The FileSamples PNG
+  derivative matches exactly when decoded from libjxl lossless efforts 1–5 and 7.
+  The 640 × 426 photo takes 8.26 ms CPU to encode in the initial serial Swag prototype versus
+  1.52 ms in libjxl effort 1, with 419,607 versus 428,451 bytes. Decoding the same libjxl packet
+  takes 15.41 versus 13.38 ms. Group scheduling and simpler residual emission reduce the Swag
+  wall time and preserve packet bytes.
+- Next: profile the remaining modular output cost, add further color and prediction modes,
+  and implement VarDCT, compressed ICC, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
   encode, color metadata reaches std.pixel.001, and unsupported animation/layer features fail
   explicitly.

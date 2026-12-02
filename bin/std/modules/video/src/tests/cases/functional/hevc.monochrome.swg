@@ -157,7 +157,7 @@ func checkFixture(stem: string, bitDepth: u32, studio: bool)
     Swag.require(sequence.count != 0)
     var decoder: Hevc.Decoder
     decoder.monochromeStillOnly = true
-    var rejected: Swag.Error
-    discard catch decoder.readNalUnit(sequence) as rejected
-    Swag.require(rejected.value() is Errors.UnsupportedFormatError)
+    discard expect decoder.readNalUnit(sequence)
+    let profile = decoder.sps[0]
+    Swag.require(profile.valid and profile.chromaArrayType == 0 and profile.bitDepthLuma == 12)
 }

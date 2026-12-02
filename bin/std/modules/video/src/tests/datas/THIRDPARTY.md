@@ -1595,3 +1595,36 @@ file stores them in reverse order.
 - `edited-unci-deflate-legacy-tiles.heif`: 1,521 bytes, SHA-256 `354f4130b3dc347cea82a4a0e81a38740faf89a57af038cc769f98c08986da67`.
 - `edited-unci-zlib-rows.heif`: 576 bytes, SHA-256 `475438a4032983500bd9eb8fcba47441e0bf678e0b48b9a986ab548b5e3ffe23`.
 - License: same as this repository.
+
+### JPEG 2000 still images in HEIF
+
+The three HEIF fixtures have a `j2ki` brand and contain one lossless JPEG
+2000 Part 1 codestream per `j2k1` item. FFmpeg 7.1.5 with OpenJPEG 2.5.3
+encodes the test pixels using `-c:v libopenjpeg -format j2k -numresolution 3`.
+The following samples are procedure-generated.
+
+- `edited-heif-j2k-rgba16.heif`: The 17×13 RGBA16 samples follow the
+  coordinate formulas in the 16-bit uncompressed HEIF fixtures. The primary
+  rotates the picture 90° counterclockwise. Its unrotated thumbnail reuses
+  the same codestream. The `cdef` box identifies straight alpha.
+  1,695 bytes, SHA-256 `7810658bfc3e9942415f381f44f446f156c69b2d7e302dc08002255c61cd5550`.
+- `edited-heif-j2k-gray8.hej2k`: The 17×13 luma sample at `x,y` is
+  `(13*x+23*y+1) mod 256`. 533 bytes, SHA-256
+  `017b801ff7aa07385953666bd8eee6b52232f717572f5ad6b4fb4d956b838311`.
+- `edited-heif-j2k-sycc420.hej2k`: The 16×14 full-range BT.601 image
+  uses luma `16+(15*x+7*y) mod 224`. The half-resolution planes are
+  `85+(9*x+14*y) mod 80` for Cr and `90+(11*x+17*y) mod 75` for Cb.
+  The codestream puts Cr before Cb and `cdef` restores the displayed order.
+  704 bytes, SHA-256 `c0a4222f62d45c5289be77a9bb177d4ddf635907c62015e10ca44bbf58b67b73`.
+- License: same as this repository.
+
+### HEVC 12-bit monochrome HEIF still
+
+The primary and thumbnail of `edited-hevc-main400-12-still.heic`
+contain the first IDR picture and `hvcC` from the procedural
+`ffmpeg-hevc-main400-12.mp4` fixture above. The whole-pixel aperture
+on the thumbnail selects the central 49×37 pixels of the 107×73 picture.
+The first frame in `ffmpeg-hevc-main400-12.gray` is the canonical luma.
+
+- `edited-hevc-main400-12-still.heic`: 5,560 bytes, SHA-256 `dcc5f03a42317fae40242188c369d90473c63261366bf93f057a87840d8ba0e6`.
+- License: same as this repository.

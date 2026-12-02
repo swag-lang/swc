@@ -199,4 +199,5 @@ public impl Image
     Image.registerEncoder!{Jp2.Encoder}()
     Image.registerEncoder!{Jp2.CodestreamEncoder}()
     Image.registerEncoder!{Jxr.Encoder}()
+    Image.registerEncoder!{Jxl.Encoder}()
 }

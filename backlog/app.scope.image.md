@@ -140,6 +140,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   Swag also reproduces all 12,195,072 Bayer samples from this D3 using its
   existing Huffman path. On one core it takes 71.53 ms versus 179.23 ms
   in LibRaw, with the complete native-endian mosaic matching byte for byte.
+  The COOLPIX P7100 NRW has three usable JPEG sizes. The 640 × 480 rendering
+  takes 0.67 ms versus 0.98 ms in LibRaw and libjpeg-turbo. Full 3648 × 2736
+  rendering takes 20.58 versus 21.51 ms. Native Bayer unpacking preserves
+  all 10,054,016 samples and takes 2.27 versus 40.92 ms with one core.
+  Sony DSC-R1 SR2 and DSC-F828 SRF unpack in 2.09 and 2.17 ms versus 15.20
+  and 10.53 ms in LibRaw. Their full stored mosaics and CFA layouts match.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

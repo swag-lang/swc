@@ -190,6 +190,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   JPEG primary items use the same JPEG decoder as the file registry. In two
   FileSamples JPEG and JFIF pictures remuxed into HEIF, Swag spends 1.08 and
   1.19 ms CPU. Libheif with libjpeg spends 2.15 and 2.95 ms at its defaults.
+  Full-range 4:4:4 HEVC with an identity matrix reproduces libheif's RGB8
+  bytes on four inputs. A FileSamples photo re-encoded as HEVC GBR takes
+  about 11 ms against 14 ms in libheif. Direct GBR packing reduces the
+  Full HD case from 29.64 to 28.56 ms against 32.54 ms in libheif.
   Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
   stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
   The 10-bit normalization into RGB16 differs by at most one level. Ginsu
@@ -273,6 +277,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest
   JPEG chroma, with at most three RGB8 levels of difference.
+  The pinned mirror opens 48 of the 49 files in the raster audit, including
+  the Nikon D3 NEF and COOLPIX P7100 NRW. Its `.erf` sample contains 817,920
+  bytes of RGB pixels without a camera TIFF header. Authentic Epson R-D1 ERF
+  is covered by the camera RAW tests.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -557,7 +565,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2, 4:4:4 and monochrome stills, grids and identity-derived items, JPEG primary items, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2, 4:4:4 and monochrome stills, grids and identity-derived items, JPEG primary items, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

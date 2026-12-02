@@ -405,6 +405,9 @@ ships; history lives in Git, not here.
   2.94 ms in libjpeg-turbo 3.2.1 and writes 143,419 versus 123,494 bytes.
   A 10 MP photo measures 44.35 versus 89.13 ms and 2,480,024 versus 2,470,917
   bytes. The paired comparisons are within 0.14 dB RGB PSNR.
+  A direct path for large uniform blocks reduces progressive desktop CPU
+  time from 5.69 to 1.21 ms in 4:2:0 and from 7.15 to 1.33 ms in 4:2:2.
+  All 182 regression streams remain byte-identical.
 - Next: use shorter AC end-of-band runs and measure size at matching distortion.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation

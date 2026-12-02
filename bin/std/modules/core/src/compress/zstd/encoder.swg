@@ -541,22 +541,25 @@ private func isRepeated(block: const [..] u8)->bool
 // Selects the time spent compressing a Zstandard frame.
 public enum CompressionLevel
 {
-    Fast         // Uses greedy matches and stored literals.
-    Balanced     // Compresses literals when beneficial and adapts longer sequence sections.
-    Compact      // Uses Balanced's entropy coding, searches up to 4 MiB back, and reuses match distances.
+    Fast             // Uses greedy matches and stored literals.
+    Balanced         // Compresses literals when beneficial and adapts longer sequence sections.
+    Compact          // Uses Balanced's entropy coding, searches up to 4 MiB back, and reuses match distances.
+    BestCompression  // Uses Compact's search with a larger long-match index.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.
 //
 // All levels use greedy matches. `level` selects the effort spent coding literals and
 // sequences. The encoder stores any block verbatim when compression would increase its size.
+// `.BestCompression` may use up to 768 KiB more in the match index per encoder than `.Compact`.
 public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Array!{u8}
 {
     var result: #returntype
     appendLittle(&result, Magic, 4)
     let size      = buffer.count
     let single    = size <= MaxBlock
-    let useFrameHistory = level == .Compact and size >= 65536
+    let repeatDistances  = level == .Compact or level == .BestCompression
+    let useFrameHistory  = repeatDistances and size >= 65536
     let sizeWidth = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
     let flags     = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
     result.add(cast(u8, flags))
@@ -573,7 +576,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     var history: FrameMatchFinder
     if useFrameHistory
     {
-        history.init(size)
+        history.init(size, largerLongIndex: level == .BestCompression)
     }
 
     var cursor = 0_u64
@@ -596,7 +599,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
                 history.blockStart = cursor
                 encoder.encode!{FrameMatchFinder, true}(block, level, &history)
             }
-            else if level == .Compact
+            else if repeatDistances
             {
                 encoder.encode!{BlockMatchFinder, true}(block, level, &finder)
             }

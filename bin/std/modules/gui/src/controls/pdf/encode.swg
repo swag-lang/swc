@@ -13,6 +13,7 @@ private struct ImageObject
     number:      u32
     firstUse:    bool
     stencilTint: u32
+    aliasIndex:  u32
 }
 
 private struct ImageSource
@@ -52,6 +53,12 @@ private struct EncodedImage
     isGray:  bool
 }
 
+private struct PaintStates
+{
+    values: Array!{u32}
+    slots:  HashTable!{u32, u32}
+}
+
 private struct PendingStream
 {
     bufferOffset: u64
@@ -82,6 +89,8 @@ private struct Writer
     flushed:           u64
     zlib:              Compress.ZLib
     borrowStreams:     bool
+    mediaSize:         Math.Point
+    mediaBox:          String
 }
 
 #[Swag.Inline]
@@ -741,7 +750,80 @@ private func imageWriteSource(item: const *Item)->const *EncodedImageStream
     return encoded
 }
 
-private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
+private func appendImageOperator(result: *String, number: u32, stencil: bool)
+{
+    const Suffix = " Do\nQ\n"
+    var command: [19] u8
+    let end    = command.buffer + 13
+    let digits = writePdfUnsigned(end, number)
+    let start  = digits - (stencil ? 2 : 3)
+    start[0]   = '/'
+    start[1]   = stencil ? 'S'_u8 : 'I'_u8
+    if not stencil
+    {
+        start[2] = 'm'
+    }
+
+    Memory.copy(end, Suffix.buffer, Suffix.count)
+    result.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
+}
+
+private const DefaultPaint = 0xFFFF_u32 | (cast(u32, BlendingMode.Alpha) << 16)
+
+#[Swag.Inline]
+private func itemPaint(item: const *Item)->u32
+{
+    let fill   = item.kind == .Path and not item.hasFill ? 255_u32 : cast(u32, item.fillColor.a)
+    let stroke = item.hasStroke ? cast(u32, item.strokeColor.a) : 255_u32
+    return fill | (stroke << 8) | (cast(u32, item.blend) << 16)
+}
+
+private func appendPaintState(content: *String, paints: *PaintStates, paint: u32)
+{
+    let slot = paints.slots.findOrAdd(paint)
+    if not slot.value
+    {
+        paints.values.add(paint)
+        slot.value = cast(u32, paints.values.count)
+    }
+
+    const Suffix = " gs\n"
+    var command: [17] u8
+    let end    = command.buffer + 13
+    let digits = writePdfUnsigned(end, slot.value - 1)
+    let start  = digits - 3
+    start[0]   = '/'
+    start[1]   = 'G'
+    start[2]   = 'S'
+    Memory.copy(end, Suffix.buffer, Suffix.count)
+    content.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
+}
+
+private func pdfBlendName(blend: u32)->string
+{
+    switch blend
+    {
+    case cast(u32, BlendingMode.Multiply):   return "Multiply"
+    case cast(u32, BlendingMode.Screen):     return "Screen"
+    case cast(u32, BlendingMode.Overlay):    return "Overlay"
+    case cast(u32, BlendingMode.Darken):     return "Darken"
+    case cast(u32, BlendingMode.Lighten):    return "Lighten"
+    case cast(u32, BlendingMode.ColorDodge): return "ColorDodge"
+    case cast(u32, BlendingMode.ColorBurn):  return "ColorBurn"
+    case cast(u32, BlendingMode.HardLight):  return "HardLight"
+    case cast(u32, BlendingMode.SoftLight):  return "SoftLight"
+    case cast(u32, BlendingMode.Difference): return "Difference"
+    case cast(u32, BlendingMode.Exclusion):  return "Exclusion"
+    case cast(u32, BlendingMode.Hue):        return "Hue"
+    case cast(u32, BlendingMode.Saturation): return "Saturation"
+    case cast(u32, BlendingMode.Color):      return "Color"
+    case cast(u32, BlendingMode.Luminosity): return "Luminosity"
+    }
+
+    return "Normal"
+}
+
+private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse}, paints: *PaintStates)->String fail
 {
     var result: #returntype
     var imageIndex    = 0_u32
@@ -753,6 +835,8 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
     var lastComposite: bool
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
+    var previousPaint = DefaultPaint
+    var outerPaint    = DefaultPaint
     var ancestors: Array!{u32}
     var activeClip, outerStroke: const *Item?
     for item, index in page.items
@@ -770,6 +854,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             {
                 result += "Q\n"
                 previousStroke = outerStroke
+                previousPaint  = outerPaint
             }
 
             if clip
@@ -777,15 +862,23 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
                 result += "q\n"
                 appendWriteClip(&result, page, clip, &ancestors)
                 outerStroke = previousStroke
+                outerPaint  = previousPaint
             }
 
             activeClip = clip
         }
 
-        if textOpen and item.kind != .Text
+        let paint = item.invisibleText ? previousPaint : itemPaint(item)
+        if textOpen and (item.kind != .Text or paint != previousPaint)
         {
             result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
             textOpen = false
+        }
+
+        if paint != previousPaint
+        {
+            appendPaintState(&result, paints, paint)
+            previousPaint = paint
         }
 
         switch item.kind
@@ -857,14 +950,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
 
             appendPdfMatrix(&result, tr)
             appendPdfPoint(&result, {tr.tx + tr.m21, page.height - tr.ty - tr.m22}, " cm\n")
-            if tint
-            {
-                result.appendFormat("/S% Do\nQ\n", image.number)
-            }
-            else
-            {
-                result.appendFormat("/Im% Do\nQ\n", imageIndex)
-            }
+            appendImageOperator(&result, tint ? image.number : image.aliasIndex, tint != 0)
 
             imageIndex += 1
         }
@@ -2161,11 +2247,23 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
 
     objects.content = nextObject[]
     nextObject[]    += 1
+    var mayRepeat: bool
     for item in page.items where item.kind == .Image
     {
         var image = allocateImageObject(item, nextObject, sources)
         image.stencilTint = imageWriteSource(item).stencilTint
+        image.aliasIndex  = cast(u32, objects.images.count)
+        mayRepeat = mayRepeat or not image.firstUse
         objects.images.add(image)
+    }
+
+    if mayRepeat and objects.images.count > 1
+    {
+        var aliases: HashTable!{u32, u32}
+        for &image in objects.images
+        {
+            image.aliasIndex = aliases.add(image.number, image.aliasIndex, updateValue: false).value
+        }
     }
 
     return objects
@@ -2294,6 +2392,44 @@ private impl Writer
         .append("%%EOF\n")
     }
 
+    mtd writeXrefStream(nextObject: u32)
+    {
+        let xref = .position()
+        // The stream also indexes its own indirect object.
+        let count      = cast(u64, nextObject) + 1
+        let offsetBits = 64 - Math.leadingZeros(xref)
+        let width      = (offsetBits + 7) / 8
+        let entryBytes = 1 + width + 2
+        let dataBytes  = count * entryBytes
+        let dictionary = Format.toString("/Type /XRef /Size % /Root % 0 R /Info % 0 R /W [1 % 2]", count, CatalogObject, InfoObject, width)
+        .beginStream(nextObject, dataBytes, dictionary.toString())
+
+        let bufferOffset = .bytes.count
+        .bytes.resize(bufferOffset + dataBytes)
+        let data = .bytes.storage() + bufferOffset
+        // Object zero starts the free list and has the reserved generation.
+        data[entryBytes - 2] = 255
+        data[entryBytes - 1] = 255
+
+        var row = data + entryBytes
+        for number in 1_u64 until count
+        {
+            let offset = .offsets[number]
+            row[0] = 1
+            for byte in width
+            {
+                row[width - byte] = cast(u8, offset >> (8 * byte))
+            }
+
+            row += entryBytes
+        }
+
+        .endStream()
+        .append("startxref\n")
+        .appendUnsigned(xref)
+        .append("\n%%EOF\n")
+    }
+
     mtd writePageLinks(page: const *Page, document: const *Document, layout: const [..] PageObjects, nextObject: *u32)->Array!{u32} fail
     {
         var result: #returntype
@@ -2366,24 +2502,59 @@ private impl Writer
         }
     }
 
+    mtd appendMediaBox(page: const *Page)
+    {
+        let size = Math.Point{page.width, page.height}
+        if .mediaSize != size
+        {
+            .mediaBox.clear()
+            appendPdfPoint(&.mediaBox, size, "]")
+            .mediaSize = size
+        }
+
+        .append(.mediaBox.toString())
+    }
+
     mtd writeEmptyPage(page: const *Page, pageObject: u32, annotations: const [..] u32 = [])
     {
         .beginObject(pageObject)
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
-        var dimensions: String
-        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources << >>")
-        .append(dimensions.toString())
+        .appendMediaBox(page)
+        .append(" /Resources << >>")
         .appendPageAnnotations(annotations)
         .append(" >>\n")
         .endObject()
     }
 
+    mtd appendPaintStates(paints: const [..] u32)
+    {
+        .append(" /ExtGState <<")
+        for paint, index in paints
+        {
+            let fill   = &PdfColorTokens[paint & 255]
+            let stroke = &PdfColorTokens[(paint >> 8) & 255]
+            let blend  = paint >> 16
+            .append(" /GS")
+            .appendUnsigned(index)
+            .append(" << /Type /ExtGState /ca ")
+            .append(Swag.makeString(fill.bytes.buffer, fill.length))
+            .append(" /CA ")
+            .append(Swag.makeString(stroke.bytes.buffer, stroke.length))
+            .append(" /BM /")
+            .append(pdfBlendName(blend))
+            .append(" >>")
+        }
+
+        .append(" >>")
+    }
+
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
-        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts)
+        var paints: PaintStates
+        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts, &paints)
         for &font in cidFonts
         {
             font.object = try .writeCidFont(font.resource, nextObject)
@@ -2393,9 +2564,8 @@ private impl Writer
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
-        var dimensions: String
-        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources <<")
-        .append(dimensions.toString())
+        .appendMediaBox(page)
+        .append(" /Resources <<")
         if fontObjects.count or cidFonts.count
         {
             .append(" /Font <<")
@@ -2421,24 +2591,17 @@ private impl Writer
         if objects.images.count
         {
             .append(" /XObject <<")
-            var stencils: HashTable!{u32, bool}
-            for imageObject, imageIndex in objects.images
+            for imageObject, imageIndex in objects.images where imageObject.aliasIndex == imageIndex
             {
                 if imageObject.stencilTint
                 {
-                    if stencils.contains(imageObject.number)
-                    {
-                        continue
-                    }
-
-                    stencils[imageObject.number] = true
                     .append(" /S")
                     .appendUnsigned(imageObject.number)
                 }
                 else
                 {
                     .append(" /Im")
-                    .appendUnsigned(imageIndex)
+                    .appendUnsigned(imageObject.aliasIndex)
                 }
 
                 .append(" ")
@@ -2446,6 +2609,11 @@ private impl Writer
             }
 
             .append(" >>")
+        }
+
+        if paints.values.count
+        {
+            .appendPaintStates(paints.values.toSlice())
         }
 
         .append(" >> /Contents ")
@@ -2738,7 +2906,7 @@ internal func writeGeneratedDocument(file: *File.FileStream, count: u64, source:
     try writer.flush(file)
 }
 
-private func prepareDocumentWriter(document: const *Document, borrowStreams: bool)->Writer fail
+private func prepareDocumentWriter(document: const *Document, borrowStreams: bool, format: CrossReferenceFormat)->Writer fail
 {
     if not document.pages.count
     {
@@ -2842,20 +3010,28 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
         }
     }
 
-    writer.writeTrailer(nextObject)
+    if format == .Stream
+    {
+        writer.writeXrefStream(nextObject)
+    }
+    else
+    {
+        writer.writeTrailer(nextObject)
+    }
+
     return #move writer
 }
 
-func encodeDocument(document: const *Document)->Array!{u8} fail
+func encodeDocument(document: const *Document, format: CrossReferenceFormat)->Array!{u8} fail
 {
-    let writer = #move try prepareDocumentWriter(document, borrowStreams: false)
+    let writer = #move try prepareDocumentWriter(document, borrowStreams: false, format: format)
     return #move writer.bytes
 }
 
-internal func saveDocument(document: const *Document, fileName: string) fail
+internal func saveDocument(document: const *Document, fileName: string, format: CrossReferenceFormat) fail
 {
     // Finish encoding all fallible content before opening the destination.
-    var writer = #move try prepareDocumentWriter(document, borrowStreams: true)
+    var writer = #move try prepareDocumentWriter(document, borrowStreams: true, format: format)
     if writer.streams.isEmpty()
     {
         discard try File.writeAllBytes(fileName, writer.bytes.toSlice())

@@ -225,6 +225,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   Resources, transforms, and painting run for every placement. The 4,310-placement
   fixture loads in 21.07 instead of 33.90 ms of CPU time. At 1200 px, total time goes
   from 128.27 to 120.88 ms, against PDFium at 124.64 ms. Thirteen paired rasters match.
+- Repeated small numeric Forms can also reuse their tokenized operators. The
+  compact cache keeps each placement's graphics state and resource lookups.
+  The 1200 px Form fixture loads in 19.48 instead of 22.70 ms of CPU time,
+  against 34.25 ms for PDFium's load phase. At 2400 px, load drops from 22.09
+  to 19.67 ms. Sixteen paired bitmaps and item counts match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -472,6 +477,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   items can share a clip. The repeated clip control saves in 1.07 instead of 2.35 ms. The
   public map at one pixel per point has 307 pixels that differ from its PDFium source raster,
   down from 46,640. The cumulative RGB error falls from 7,571,012 to 445 levels.
+- The writer records constant fill and stroke alpha and the supported blend
+  modes in page ExtGState resources. A mixed clipping, line, text, and image
+  control with byte-aligned alpha matches PDFium at 1x, 2x, and 4x. On the
+  public blend page, cumulative RGB error against the source falls from
+  69,463,771 to 267,917 levels at 1x. The opaque controls keep their bytes.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images
@@ -622,6 +632,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
   including `/Matte`. The retained two- and four-bit examples stay near
   their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
+- The writer reuses formatted media boxes across consecutive pages. Saving
+  50,000 pages takes 11.92 instead of 16.33 ms. The 2,200-page controls take
+  0.42 instead of 0.59 ms for one size and 0.48 instead of 0.60 ms for
+  alternating sizes. The six output files keep their bytes.
+- Repeated image placements share one XObject name per page and write their
+  `Do` instructions directly. On the repeated-image control, 3,000 draws
+  target the same images, save takes 2.87 instead of 4.14 ms, and output
+  falls from 55,839 to 31,955 bytes with the same PDFium raster.
 - Image deduplication groups candidates by payload size before computing checksums.
   An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
   repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs
@@ -652,14 +670,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   differences at most 0.000061 pt. Four no-outline controls keep their complete PDF bytes.
 - Related: std.gui.pdf.017, std.gui.pdf.018
 
-### std.gui.pdf.024 — The writer emits only a classic cross-reference table
+### std.gui.pdf.024 — The writer lacks object streams and incremental saves
 
-- Intent: every object is written uncompressed with a classic `xref` table, so a document with
-  many small objects is larger than it needs to be, and there is no way to save a change to an
-  existing file except by rewriting it whole — which, per std.gui.pdf.020, degrades every page it did not
-  originate.
-- Next: add object/cross-reference streams and incremental append-only saves for documents opened
-  from files.
+- `Document.encode` and `Document.save` can select a binary cross-reference stream.
+  The existing overloads use the classic table. On 50,000 pages, the stream takes
+  12.61 instead of 14.02 ms to save and reduces the PDF from 6,078,151 to 5,378,155
+  bytes. Ten PDFium and pypdf controls validate the references and document prefix.
+- Next: add compressed object streams and incremental append-only saves for documents
+  opened from files. The current writer re-emits the document, as tracked in std.gui.pdf.020.
 - Done when: objects can be written into object streams behind a cross-reference stream, and a
   document opened from a file can be saved as an incremental update that appends rather than
   rewrites.

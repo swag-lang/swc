@@ -156,6 +156,17 @@ impl LzWindowMatchFinder
                     }
                 }
 
+                #static if IndexWord == u64
+                {
+                    // Reclaim preceding literals when they extend the same match.
+                    let boundary = Math.max(.blockStart + start, cast(u64, distance))
+                    while at > boundary and source[at - 1] == source[at - distance - 1]
+                    {
+                        at -= 1
+                        length += 1
+                    }
+                }
+
                 return {at: at - .blockStart, distance: distance, length: length}
             }
 

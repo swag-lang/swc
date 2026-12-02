@@ -574,6 +574,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The writer expands the owned buffer in place for row tags. The large RGB8
   photograph takes 234.75 instead of 251.24 ms and peak RSS falls from 137 to
   104 MiB in that comparison. Seven outputs keep their PDF bytes.
+- Sixteen-bit Up rows test a stronger Deflate search on sampled bands. The public
+  RGB16 output shrinks from 1.13 to 1.04 MB and its Inflate CPU time falls
+  from 12.07 to 8.27 ms. Save CPU rises from 40.96 to 42.13 ms. Sub rows also
+  write into their owned buffer. The large RGB8 Sub photo retains its PDF bytes
+  and saves with about 34 MiB less peak RSS.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

@@ -184,6 +184,45 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: const [..] u8) f
     Swag.require(Slice.equals(actual.toSlice()[6 until actual.count], expected.toSlice()))
 }
 
+// Direct generation appends after the borrowed buffer's prefix and supports stream-relative patches.
+#test
+{
+    var buffer: ConcatBuffer
+    buffer.addBytes("prefix ")
+    var sink = ByteSink.createMemory(&buffer)
+    Swag.require(not expect sink.reserveMemory(0))
+    expect sink.writeText("start ")
+    let target = expect sink.reserveMemory(4)
+    Swag.require(target and sink.position() == 10)
+    Memory.copy(target, "BODY".buffer, 4)
+    expect sink.patch(6, cast(const [..] u8, "DM"))
+
+    var overflow: Swag.Error
+    discard catch sink.reserveMemory(Swag.U64.Max) as overflow
+    Swag.require(overflow.value() is OverflowError and sink.position() == 10)
+    expect sink.writeText(" end")
+    expect sink.close()
+    Swag.require(buffer.toString() == "prefix start DMDY end")
+
+    var closed: Swag.Error
+    discard catch sink.reserveMemory(1) as closed
+    Swag.require(closed.value() is BadParameterError)
+}
+
+// A file sink reports that it has no memory reservation and accepts ordinary writes afterwards.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("bytesink_reserve_file.bin")
+    defer discard catch File.delete(path)
+    var sink = expect ByteSink.createFile(path)
+    expect sink.writeText("prefix ")
+    Swag.require(not expect sink.reserveMemory(4))
+    Swag.require(sink.position() == 7)
+    expect sink.writeText("body")
+    expect sink.close()
+    Swag.require((expect File.readAllText(path)) == "prefix body")
+}
+
 // An unrepresentable position fails before the memory sink changes its buffer or cursor.
 #test
 {

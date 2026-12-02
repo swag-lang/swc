@@ -98,7 +98,7 @@ func writeDepth(output: *BitOutput, wide: bool)
     }
 }
 
-func writeImageHeader(output: *BitOutput, width, height, channels, gamma: u32, alpha, wide, associated: bool) fail
+func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orientation: u32, alpha, wide, associated: bool) fail
 {
     output.put(16, 0x0AFF)
     output.put(1, 0)  // Full-range dimensions.
@@ -107,7 +107,13 @@ func writeImageHeader(output: *BitOutput, width, height, channels, gamma: u32, a
     try output.tier(width - 1, SizeTiers)
 
     output.put(1, 0)  // Explicit image metadata.
-    output.put(1, 0)  // Default orientation, still image.
+    let oriented = orientation != 1
+    output.put(1, cast(u32, oriented))
+    if oriented
+    {
+        output.put(3, orientation - 1)
+        output.put(3, 0)  // No intrinsic size, preview, or animation.
+    }
     writeDepth(output, wide)
     output.put(1, cast(u32, not wide))
     output.put(2, cast(u32, alpha))
@@ -148,6 +154,10 @@ func writeImageHeader(output: *BitOutput, width, height, channels, gamma: u32, a
             output.put(4, 11) // sRGB transfer.
         }
         output.put(2, 1)  // Relative rendering intent.
+    }
+    if oriented
+    {
+        output.put(1, 1)  // Default SDR tone mapping.
     }
     output.put(2, 0)
     output.put(1, 1) // Default transform data.
@@ -622,7 +632,7 @@ func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *I
     }
 }
 
-func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma: u32) fail
+func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma, orientation: u32) fail
 {
     let width = cast(u32, image.width)
     let height = cast(u32, image.height)
@@ -645,7 +655,7 @@ func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma: u32) fail
     }
 
     var header: BitOutput
-    try writeImageHeader(&header, width, height, channels, gamma, alpha, T == u16, image.alphaMode == .Premultiplied)
+    try writeImageHeader(&header, width, height, channels, gamma, orientation, alpha, T == u16, image.alphaMode == .Premultiplied)
     writeFrameHeader(&header, alpha)
     if indexed and palette.count > 256
     {
@@ -660,14 +670,14 @@ func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma: u32) fail
     }
 }
 
-func writeCodestream(output: *ConcatBuffer, image: const *Image, gamma: u32) fail
+func writeCodestream(output: *ConcatBuffer, image: const *Image, gamma, orientation: u32) fail
 {
     switch image.pixelFormat
     {
     case .Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8:
-        try writeImage!{u8}(output, image, gamma)
+        try writeImage!{u8}(output, image, gamma, orientation)
     case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
-        try writeImage!{u16}(output, image, gamma)
+        try writeImage!{u16}(output, image, gamma, orientation)
     default:
         fail UnsupportedFormatError{"JPEG XL output requires unsigned 8- or 16-bit grayscale or RGB"}
     }
@@ -689,7 +699,7 @@ internal impl IImageEncoder for Encoder
         var gamma: u32
         for &record in image.metadata
         {
-            if record.isTag("EXIF") and record.value.count
+            if (record.isTag("EXIF") or record.isTag("Exif")) and record.value.count
             {
                 exif = record.value.toSlice()
             }
@@ -702,14 +712,15 @@ internal impl IImageEncoder for Encoder
                 }
             }
         }
+        let orientation = Exif.orientationOf(image.metadata.toSlice())
         if not exif.count
         {
-            try writeCodestream(buffer, &image, gamma)
+            try writeCodestream(buffer, &image, gamma, orientation)
             return
         }
 
         var codestream: ConcatBuffer
-        try writeCodestream(&codestream, &image, gamma)
+        try writeCodestream(&codestream, &image, gamma, orientation)
         writeContainer(buffer, exif, &codestream)
     }
 }

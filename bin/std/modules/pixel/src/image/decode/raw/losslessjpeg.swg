@@ -982,12 +982,12 @@ private func openCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLa
 
 private impl LosslessFrame
 {
-    mtd(Components: u32) reconstructCanon(destination: [*] u16, layout: const *CanonSliceLayout) fail
+    mtd(Components: u32, SharedTable: bool = false) reconstructCanon(destination: [*] u16, layout: const *CanonSliceLayout) fail
     {
         let table0 = &.tables[.dcSelectors[0]]
-        let table1 = &.tables[.dcSelectors[1]]
-        let table2 = &.tables[.dcSelectors[2]]
-        let table3 = &.tables[.dcSelectors[3]]
+        let table1 = SharedTable ? table0 : &.tables[.dcSelectors[1]]
+        let table2 = SharedTable ? table0 : &.tables[.dcSelectors[2]]
+        let table3 = SharedTable ? table0 : &.tables[.dcSelectors[3]]
         let limit  = 1_u32 << .bitDepth
         let middle = cast(s32, limit >> 1)
         var first0, first1, first2, first3 = middle
@@ -1075,12 +1075,53 @@ internal func inspectCanonLossless(bytes: const [..] u8, layout: const *CanonSli
     return frame.bitDepth
 }
 
+private impl LosslessFrame
+{
+    mtd const hasSharedCanonTable()->bool
+    {
+        // Canon can write the same canonical codebook under multiple selector IDs.
+        let first = .dcSelectors[0]
+        let table = &.tables[first]
+        for lane in 1 until .components
+        {
+            let selector = .dcSelectors[lane]
+            if selector == first
+            {
+                continue
+            }
+
+            let other = &.tables[selector]
+            if Memory.compare(table.count.buffer, other.count.buffer, #sizeof(table.count)) or
+               Memory.compare(table.symbols.buffer, other.symbols.buffer, #sizeof(table.symbols))
+            {
+                return false
+            }
+        }
+        return true
+    }
+}
+
 internal func decodeCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout, destination: [*] u16)->u32 fail
 {
     var frame = try openCanonLossless(bytes, layout)
+    let uniform = layout.fullCount and layout.fullWidth == layout.lastWidth and
+                  (frame.width * frame.components) % layout.fullWidth == 0
+    let shared = uniform and frame.hasSharedCanonTable()
+
     if frame.components == 2
     {
-        try frame.reconstructCanon!{2}(destination, layout)
+        if shared
+        {
+            try frame.reconstructCanon!{2, true}(destination, layout)
+        }
+        else
+        {
+            try frame.reconstructCanon!{2}(destination, layout)
+        }
+    }
+    else if shared
+    {
+        try frame.reconstructCanon!{4, true}(destination, layout)
     }
     else
     {

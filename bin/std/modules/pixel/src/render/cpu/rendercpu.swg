@@ -4246,7 +4246,8 @@ private impl RenderCpu
         let bboxMaxY = Math.min(Math.clamp(cast(s32, Math.ceil(bottom)) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
         let width  = bboxMaxX - bboxMinX + 1
         let height = bboxMaxY - bboxMinY + 1
-        if width < 9 or width > 128 or height <= 0 or width * height < 64
+        // Both triangles must already use the separable grid at their clipped extent.
+        if width < 9 or height <= 0 or cast(s64, width) * height < (width <= 128 ? 64 : 4096)
         {
             return false
         }

@@ -21,6 +21,8 @@ internal const PatternStart:     [6]u32  = [0, 4, 2, 8, 12, 1]
 internal const BlockPatterns:    [16]u32 = [0, 15, 3, 12, 1, 2, 4, 8, 5, 6, 9, 10, 7, 11, 13, 14]
 internal const TwoBitPatterns:   [6]u32  = [3, 5, 6, 9, 10, 12]
 
+internal const Chroma422Shifts: [4]u32 = [0, 1, 4, 5]
+
 private const GroupLookup  = #run compileVlcSet!{4, 2, 5}(GroupCodes)
 private const ColorLookup  = #run compileVlcSet!{7, 2, 9}(ColorCodes)
 private const ThreeLookup  = #run compileVlc!{2}(ThreeCodes)
@@ -236,9 +238,8 @@ internal impl HighContext
                             output[][component] |= 1_u32 << groupIndex
 
                         case .Yuv422:
-                            const Shifts: [4]u32 = [0, 1, 4, 5]
-                            let mask = Shifts[readVlc!{2}(input, ThreeLookup) + 1]
-                            output[][component] |= mask << Shifts[groupIndex]
+                            let mask = Chroma422Shifts[readVlc!{2}(input, ThreeLookup) + 1]
+                            output[][component] |= mask << Chroma422Shifts[groupIndex]
 
                         default:
                             let code = readVlc!{3}(input, ChromaLookup)

@@ -1161,11 +1161,11 @@ private func losslessCopyBackReference(reader: *LosslessBitReader, group: *Lossl
 
 // With constant secondary trees, the green symbol consumes the whole literal.
 // Reference copies remain valid after pointwise palette mapping.
-#[Swag.NoInline]
-private func losslessDecodeIndexedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, byteCount: u64) fail
+#[Swag.Inline]
+private func losslessDecodeIndexedSpan(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, first, last, byteCount: u64)->u64 fail
 {
-    var offset: u64
-    while offset < byteCount
+    var offset = first
+    while offset < last
     {
         let green = try group.trees[LOSSLESS_HUFF_GREEN].next!{true}(reader)
         if green < LOSSLESS_LITERAL_CODES
@@ -1178,6 +1178,59 @@ private func losslessDecodeIndexedLiterals(reader: *LosslessBitReader, group: *L
             offset += try losslessCopyBackReference(reader, group, green, width, output, offset, byteCount)
         }
     }
+
+    return offset
+}
+
+#[Swag.NoInline]
+private func losslessDecodeIndexedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, byteCount: u64) fail
+{
+    discard try losslessDecodeIndexedSpan(reader, group, palette, width, output, 0, byteCount, byteCount)
+}
+
+#[Swag.Inline]
+private func losslessHuffmanGroupIndex(map: const [*] u8, tilesPerRow, x, y: s32, tileBits: u32, groupCount: u64)->u32 fail
+{
+    let mapIndex   = 4 * (tilesPerRow * (y >> tileBits) + (x >> tileBits))
+    let groupIndex = (cast(u32, map[mapIndex]) << 8) | map[mapIndex + 1]
+    if groupIndex >= groupCount
+    {
+        fail InvalidFormatError{"WebP lossless Huffman-group index is out of range"}
+    }
+
+    return groupIndex
+}
+
+#[Swag.NoInline]
+private func losslessDecodeIndexedGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32, huffmanMap: const [*] u8) fail
+{
+    let tileMask    = cast(s32, (1 << huffmanBits)) - 1
+    let tilesPerRow = losslessTileCount(width, huffmanBits)
+    var offset: u64
+    var x, y:   s32
+    while offset < byteCount
+    {
+        let groupIndex = try losslessHuffmanGroupIndex(huffmanMap, tilesPerRow, x, y, huffmanBits, groups.count)
+        let endX       = Math.min((x | tileMask) + 1, width)
+        let spanEnd    = offset + cast(u64, (endX - x)) * 4
+        offset = try losslessDecodeIndexedSpan(reader, &groups[groupIndex], palette, width, output, offset, spanEnd, byteCount)
+
+        // Copy runs can cross more than one group or row boundary.
+        x = endX + cast(s32, ((offset - spanEnd) >> 2))
+        while x >= width
+        {
+            x -= width
+            y += 1
+        }
+    }
+}
+
+#[Swag.Inline]
+private func losslessConstantSecondaryChannels(group: const *LosslessHuffmanGroup)->bool
+{
+    return not group.trees[LOSSLESS_HUFF_RED].maxLength and
+           not group.trees[LOSSLESS_HUFF_BLUE].maxLength and
+           not group.trees[LOSSLESS_HUFF_ALPHA].maxLength
 }
 
 func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width, height, minimumCapacity: s32, topLevel: bool, palette: const [*] u32? = null, expanded: *bool? = null) fail
@@ -1277,17 +1330,31 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         }
     }
 
-    if palette and
-       expanded and
-       not huffmanBits and
-       not colorCacheBits and
-       not groupData[0].trees[LOSSLESS_HUFF_RED].maxLength and
-       not groupData[0].trees[LOSSLESS_HUFF_BLUE].maxLength and
-       not groupData[0].trees[LOSSLESS_HUFF_ALPHA].maxLength
+    if palette and expanded and not colorCacheBits and losslessConstantSecondaryChannels(groupData)
     {
-        try losslessDecodeIndexedLiterals(reader, groupData, palette, width, output, byteCount)
-        expanded[] = true
-        return
+        if not huffmanBits
+        {
+            try losslessDecodeIndexedLiterals(reader, groupData, palette, width, output, byteCount)
+            expanded[] = true
+            return
+        }
+
+        var compatible = true
+        for groupIndex in 1 until groups.count
+        {
+            if not losslessConstantSecondaryChannels(groupData + groupIndex)
+            {
+                compatible = false
+                break
+            }
+        }
+
+        if compatible
+        {
+            try losslessDecodeIndexedGroups(reader, groups.toSlice(), palette, width, output, byteCount, huffmanBits, huffmanPixels.storage())
+            expanded[] = true
+            return
+        }
     }
 
     let huffmanData = huffmanBits ? cast([*] u8, huffmanPixels.storage()) : null
@@ -1301,14 +1368,8 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         var endX: s32
         if huffmanBits
         {
-            let mapIndex   = 4 * (tilesPerRow * (y >> huffmanBits) + (x >> huffmanBits))
-            let mapData    = cast([*] u8, unwrap huffmanData)
-            let groupIndex = (cast(u32, mapData[mapIndex]) << 8) | mapData[mapIndex + 1]
-            if groupIndex >= groups.count
-            {
-                fail InvalidFormatError{"WebP lossless Huffman-group index is out of range"}
-            }
-
+            let mapData    = cast(const [*] u8, unwrap huffmanData)
+            let groupIndex = try losslessHuffmanGroupIndex(mapData, tilesPerRow, x, y, huffmanBits, groups.count)
             group = groupData + groupIndex
 
             // Huffman groups are constant until the next tile or row boundary.

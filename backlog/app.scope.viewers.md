@@ -169,7 +169,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   raster from 14.52 to 8.25 ms CPU, versus 34.39 ms in CFITSIO, with RSS
   falling from 40.93 to 19.92 MiB. Bounded unshuffling lowers a separate
   one-tile case from 17.64 to 9.98 ms, against 46.47 ms in CFITSIO, and
-  reduces peak RSS from 60.82 to 38.32 MiB.
+  reduces peak RSS from 60.82 to 38.32 MiB. The RGBF64 FileSamples derivative
+  reduces peak RSS from 102.09 to 47.64 MiB with the same displayed samples.
+  It takes 130.36 versus 212.67 ms CPU in CFITSIO with packed output.
+  Identity float64 storage preserves signed zeros and NaNs when rendered
+  to float32, verified by 36 values in primary, GZIP_1 and GZIP_2 files.
   PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes
   in 1.61 ms CPU versus 1.64 in FFmpeg and 5.05 in ImageMagick, with
   identical 861,288-byte files. Its decoded pixels stay exact after batched
@@ -242,7 +246,17 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Direct stores for large grayscale images cut peak RSS for the 8.19 MP
   Gray16 Bayer control from 99.67 to 43.38 MiB. On that run Swag took
   117.91 ms versus 118.77 ms in jxrlib, down from 193.74 ms before.
-  The 255 paired rasters remain exact.
+  The 255 paired rasters remain exact. Direct RGB stores reduce peak RSS
+  for the lossless 3.15 MP photo from 94.20 to 30.13 MiB. The same run
+  takes 143.69 versus 136.55 ms in jxrlib.
+  The half- and full-float writers reproduce the FileSamples EXR derivatives
+  with the same pixels as jxrlib, taking 27.33 versus 33.19 ms in RGBF16
+  and 16.56 versus 18.54 ms in RGBF32. The PBM-derived bilevel case takes
+  2.43 versus 3.33 ms. The RGB and RGBA integer writers also support 4:2:0
+  and 4:2:2. The photo takes 72.73 versus 75.91 ms in 4:2:0 and 79.68
+  versus 83.87 ms in 4:2:2 at the same quantizer and tiles. SIMD chroma
+  preparation reduces the 4:2:2 overlap-level-2 case from 99.00 to 86.85 ms
+  CPU versus 94.26 ms in jxrlib, with the encoded Swag bytes unchanged.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -747,7 +761,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, lossless and quantized 8- and 16-bit Gray, RGB, and RGBA writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, integer, floating, and bilevel writing plus 4:2:2 and 4:2:0 | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |

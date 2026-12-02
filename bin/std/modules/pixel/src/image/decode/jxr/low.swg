@@ -12,6 +12,9 @@ internal struct LowContext
     fullCount: s32 = 1
 }
 
+internal const ChromaOrder: [8]u8 = [0, 2, 1, 3, 4, 6, 5, 7]
+internal const ChromaRemap: [7]u8 = [4, 2, 1, 3, 6, 5, 7]
+
 private func readLowPattern(input: *BitInput, narrow: bool)->u32
 {
     if not (input.entropyFlag())
@@ -97,8 +100,6 @@ internal impl LowContext
             let group = component ? 1_u32 : 0_u32
             if narrow and component
             {
-                const ChromaOrder: [8]u8 = [0, 2, 1, 3, 4, 6, 5, 7]
-                const Remap:       [7]u8 = [4, 2, 1, 3, 6, 5, 7]
                 let size  = plane.model == .Yuv420 ? 4_u32 : 8_u32
                 let start = 16 - ((size - 1) * 2)
                 if (pattern >> component) & 1
@@ -107,7 +108,7 @@ internal impl LowContext
                     count[1] = try .levels.decode!{false}(input, 1, start, null, &combined)
                     for sample in size - 1
                     {
-                        let idx = Remap[sample + (size == 4 ? 1 : 0)]
+                        let idx = ChromaRemap[sample + (size == 4 ? 1 : 0)]
                         coefficients[][1][idx] = combined[start + sample * 2]
                         coefficients[][2][idx] = combined[start + sample * 2 + 1]
                     }
@@ -229,17 +230,24 @@ private struct TileInputs
     trim: u32
 }
 
-private struct GrayProjection
+private struct SpatialProjection
 {
     output:         [*]u8
+    channels:       u8
     wide, bottomUp: bool
 }
 
-private func(Sample) projectGrayMacroblock(stream: const *StreamHeader, target: const *GrayProjection, pixels: const *[256]s64, x, y: u64)
+#[Swag.Inline]
+private func(Sample) projectSample(value, round: s64, shift: u32)->Sample
 {
     const Maximum = #sizeof(Sample) == 2 ? 65535_s64 : 255_s64
     const Offset  = (Maximum + 1) / 2
-    const Round   = #sizeof(Sample) == 2 ? 4_s64 : 3_s64
+    return cast(Sample, Math.clamp(((value + round) >> shift) + Offset, 0_s64, Maximum))
+}
+
+private func(Sample, Channels: u32) projectMacroblock(stream: const *StreamHeader, target: const *SpatialProjection, pixels: const *[Channels][256]s64, x, y: u64)
+{
+    const Round = #sizeof(Sample) == 2 ? 4_s64 : 3_s64
     let width    = cast(u64, stream.width)
     let height   = cast(u64, stream.height)
     let right    = Math.min(width - x, 16_u64)
@@ -250,12 +258,30 @@ private func(Sample) projectGrayMacroblock(stream: const *StreamHeader, target: 
     for row in bottom
     {
         let line = y + row
-        let dest = output + (target.bottomUp ? height - 1 - line : line) * width + x
-        let src  = pixels[].buffer + row * 16
-        for col in right
+        let dest = output + ((target.bottomUp ? height - 1 - line : line) * width + x) * Channels
+        let luma = pixels[][0].buffer + row * 16
+        #static if Channels == 1
         {
-            let value = ((src[col] + rounding) >> shift) + Offset
-            dest[col] = cast(Sample, Math.clamp(value, 0_s64, Maximum))
+            for col in right
+            {
+                dest[col] = projectSample!{Sample}(luma[col], rounding, shift)
+            }
+        }
+        else
+        {
+            let first  = pixels[][1].buffer + row * 16
+            let second = pixels[][2].buffer + row * 16
+            for col in right
+            {
+                let c1    = first[col]
+                let c2    = second[col]
+                let green = luma[col] - ((-c1) >> 1)
+                let red   = green - c1 - ((c2 + 1) >> 1)
+                let pixel = dest + col * Channels
+                pixel[0] = projectSample!{Sample}(red, rounding, shift)
+                pixel[1] = projectSample!{Sample}(green, rounding, shift)
+                pixel[2] = projectSample!{Sample}(red + c2, rounding, shift)
+            }
         }
     }
 }
@@ -395,30 +421,38 @@ private impl TileCoding
         }
     }
 
-    mtd storeGray(stream: const *StreamHeader, block: const *LowMacroblock, hp: const *HighMacroblock, target: const *GrayProjection, x, y: u64) fail
+    mtd(Channels: u32) storeSpatial(stream: const *StreamHeader, block: const *LowMacroblock, hp: const *HighMacroblock, target: const *SpatialProjection, x, y: u64) fail
     {
-        let lows = try .lowSamples(&stream.primary, block, 0, 4, 4)
-        let left = x * 16
-        let top  = y * 16
-        if left >= stream.width or top >= stream.height
+        let left    = x * 16
+        let top     = y * 16
+        let visible = left < stream.width and top < stream.height
+        var samples: [Channels][256]s64
+        for component in Channels
+        {
+            let lows = try .lowSamples(&stream.primary, block, component, 4, 4)
+            if visible
+            {
+                writeSpatialMacroblock(samples[component].buffer, 16, 4, 4, &lows, &hp.coefficients[component], hp.active[component])
+            }
+        }
+
+        if not visible
         {
             return
         }
 
-        var samples: [256]s64
-        writeSpatialMacroblock(samples.buffer, 16, 4, 4, &lows, &hp.coefficients[0], hp.active[0])
         if target.wide
         {
-            projectGrayMacroblock!{u16}(stream, target, &samples, left, top)
+            projectMacroblock!{u16, Channels}(stream, target, &samples, left, top)
         }
         else
         {
-            projectGrayMacroblock!{u8}(stream, target, &samples, left, top)
+            projectMacroblock!{u8, Channels}(stream, target, &samples, left, top)
         }
     }
 }
 
-private func decodeLowTile(stream: const *StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane, gray: const *GrayProjection?) fail
+private func decodeLowTile(stream: const *StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane, projection: const *SpatialProjection?) fail
 {
     let packet   = index * (stream.frequency ? stream.primary.bands : 1)
     let withFlex = stream.primary.bands == 4 and (not stream.frequency or stream.offsets[packet + 3] != MissingPacket)
@@ -471,9 +505,16 @@ private func decodeLowTile(stream: const *StreamHeader, index, left, top, width,
             var block: LowMacroblock
             var hp:    HighMacroblock
             try colorState.decode(&inputs, &stream.primary, &block, &hp, x, y)
-            if gray
+            if projection
             {
-                try colorState.storeGray(stream, &block, &hp, gray, left + x, top + y)
+                if projection.channels == 1
+                {
+                    try colorState.storeSpatial!{1}(stream, &block, &hp, projection, left + x, top + y)
+                }
+                else
+                {
+                    try colorState.storeSpatial!{3}(stream, &block, &hp, projection, left + x, top + y)
+                }
             }
             else
             {
@@ -507,7 +548,7 @@ private struct ParallelTiles
     tiles:        const [..]TileRect
     color, alpha: *[4]ReconstructedPlane
     allocator:    IAllocator?
-    gray:         const *GrayProjection?
+    projection:   const *SpatialProjection?
 }
 
 private func decodeTileLane(work: const *ParallelTiles, lane, lanes: u64) fail
@@ -516,12 +557,12 @@ private func decodeTileLane(work: const *ParallelTiles, lane, lanes: u64) fail
     while index < work.tiles.count
     {
         let tile = work.tiles[index]
-        try decodeLowTile(work.stream, index, tile.left, tile.top, tile.width, tile.height, work.color, work.alpha, work.gray)
+        try decodeLowTile(work.stream, index, tile.left, tile.top, tile.width, tile.height, work.color, work.alpha, work.projection)
         index += lanes
     }
 }
 
-private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]ReconstructedPlane, gray: const *GrayProjection? = null) fail
+private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]ReconstructedPlane, projection: const *SpatialProjection? = null) fail
 {
     const MinimumParallelPixels = 262144_u64
     const MaximumWorkers        = 4_u64
@@ -541,7 +582,7 @@ private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]Reconstr
             var x: u64
             for width in stream.tileWidths
             {
-                try decodeLowTile(stream, index, x, y, width, height, color, alpha, gray)
+                try decodeLowTile(stream, index, x, y, width, height, color, alpha, projection)
                 x     += width
                 index += 1
             }
@@ -567,7 +608,7 @@ private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]Reconstr
         y += height
     }
 
-    let batch = ParallelTiles{stream, tileBounds.toSlice(), color, alpha, allocator, gray}
+    let batch = ParallelTiles{stream, tileBounds.toSlice(), color, alpha, allocator, projection}
     let work  = &batch
 
     // Packet contexts and predictor rows belong to one tile. After all tiles have written
@@ -609,10 +650,10 @@ private func requireBoundedGrid(stream: const *StreamHeader) fail
     }
 }
 
-internal func projectGrayFrame(stream: const *StreamHeader, output: [..]u8, bottomUp: bool) fail
+internal func projectSpatialFrame(stream: const *StreamHeader, output: [..]u8, channels: u8, bottomUp: bool) fail
 {
     try requireBoundedGrid(stream)
-    let projection = GrayProjection{output.buffer, stream.depth == .Word, bottomUp}
+    let projection = SpatialProjection{output.buffer, channels, stream.depth == .Word, bottomUp}
     var color, alpha: [4]ReconstructedPlane
     try decodeTiles(stream, &color, &alpha, &projection)
 }

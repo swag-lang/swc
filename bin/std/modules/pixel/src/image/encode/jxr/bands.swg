@@ -21,19 +21,45 @@ private func writeFraction(output: *BitOutput, value: s64, bits: u32)
 
 internal impl LowContext
 {
-    mtd encode(output: *BitOutput, plane: const *PlaneHeader, coefficients: const *[4][16]s64, reset, adapt: bool)
+    mtd(Model: ColorModel) encode(output: *BitOutput, plane: const *PlaneHeader, coefficients: const *[4][16]s64, reset, adapt: bool)
     {
         if reset
         {
             .scan.resetTotals()
         }
 
+        const Narrow  = Model == ColorModel.Yuv420 or Model == ColorModel.Yuv422
+        const Encoded = Narrow ? 2_u32 : Model == ColorModel.Gray ? 1_u32 : 3_u32
+        const Maximum = (1_u32 << Encoded) - 1
+        const Samples = Model == ColorModel.Yuv420 ? 4_u32 : 8_u32
+        const Start   = 16 - ((Samples - 1) * 2)
         var integer: [3][16]s64
         var mask:    u32
-        for component in plane.channels
+        for component in Encoded
         {
             let group = component ? 1 : 0
             let bits  = .model.bits[group]
+            #static if Narrow
+            {
+                if component
+                {
+                    for sample in Samples - 1
+                    {
+                        let index  = ChromaRemap[sample + (Samples == 4 ? 1 : 0)]
+                        let first  = coarse(coefficients[][1][index], bits)
+                        let second = coarse(coefficients[][2][index], bits)
+                        integer[1][Start + sample * 2]     = first
+                        integer[1][Start + sample * 2 + 1] = second
+                        if first or second
+                        {
+                            mask |= 2
+                        }
+                    }
+
+                    continue
+                }
+            }
+
             for coefficient in 1 until 16
             {
                 let value = coarse(coefficients[][component][coefficient], bits)
@@ -45,31 +71,34 @@ internal impl LowContext
             }
         }
 
-        if plane.channels == 3
+        #static if Encoded > 1
         {
             if .zeroCount <= 0 or .fullCount < 0
             {
-                let pattern = .fullCount < .zeroCount ? 7 - mask : mask
+                let pattern = .fullCount < .zeroCount ? Maximum - mask : mask
                 if not pattern
                 {
                     output.put(0, 1)
                 }
-                else if pattern == 1
-                {
-                    output.put(4, 3)
-                }
                 else
                 {
-                    output.put(8 | pattern, 4)
+                    #static if Narrow
+                    {
+                        output.put(pattern == 1 ? 2_u32 : pattern + 4, pattern == 1 ? 2_u32 : 3_u32)
+                    }
+                    else
+                    {
+                        output.put(pattern == 1 ? 4_u32 : 8 | pattern, pattern == 1 ? 3_u32 : 4_u32)
+                    }
                 }
             }
             else
             {
-                output.put(mask, 3)
+                output.put(mask, Encoded)
             }
 
             .zeroCount = Math.clamp(.zeroCount + (mask == 0 ? -3 : 1), -8, 7)
-            .fullCount = Math.clamp(.fullCount + (mask == 7 ? -3 : 1), -8, 7)
+            .fullCount = Math.clamp(.fullCount + (mask == Maximum ? -3 : 1), -8, 7)
         }
         else
         {
@@ -77,15 +106,38 @@ internal impl LowContext
         }
 
         var count: [2]u32
-        for component in plane.channels
+        for component in Encoded
         {
             let group = component ? 1 : 0
-            if mask & (1_u32 << component)
+            let bits  = .model.bits[group]
+            #static if Narrow
             {
-                count[group] += .levels.encode(output, group, &.scan, &integer[component])
+                if component
+                {
+                    if mask & 2
+                    {
+                        count[1] = .levels.encode!{false}(output, 1, null, &integer[1], Start)
+                    }
+
+                    if bits
+                    {
+                        for sample in 1 until Samples
+                        {
+                            let index = ChromaOrder[sample]
+                            writeFraction(output, coefficients[][1][index], bits)
+                            writeFraction(output, coefficients[][2][index], bits)
+                        }
+                    }
+
+                    continue
+                }
             }
 
-            let bits = .model.bits[group]
+            if mask & (1_u32 << component)
+            {
+                count[group] += .levels.encode!{true}(output, group, &.scan, &integer[component])
+            }
+
             if bits
             {
                 for coefficient in 1 until 16
@@ -103,25 +155,39 @@ internal impl LowContext
     }
 }
 
-private func invertBlockPrediction(model: *PatternModel, actual, seed: u32)->u32
+private func invertBlockPrediction(model: *PatternModel, actual, seed, blocks: u32)->u32
 {
     var pattern = actual
     if model.state == 0
     {
-        pattern ^= (pattern & 0x3300) << 2
-        pattern ^= (pattern & 0xCC) << 6
-        pattern ^= (pattern & 0x33) << 2
-        pattern ^= 0x20 & (pattern << 1)
-        pattern ^= 0x10 & (pattern << 3)
+        if blocks == 16
+        {
+            pattern ^= (pattern & 0x3300) << 2
+            pattern ^= (pattern & 0xCC) << 6
+            pattern ^= (pattern & 0x33) << 2
+            pattern ^= 0x20 & (pattern << 1)
+            pattern ^= 0x10 & (pattern << 3)
+        }
+        else
+        {
+            if blocks == 8
+            {
+                pattern ^= (pattern & 0x30) << 2
+                pattern ^= (pattern & 0x0C) << 2
+            }
+
+            pattern ^= (pattern & 0x03) << 2
+        }
+
         pattern ^= 0x02 & (pattern << 1)
         pattern ^= seed
     }
     else if model.state == 2
     {
-        pattern ^= 0xFFFF
+        pattern ^= (1_u32 << blocks) - 1
     }
 
-    model.observe(actual, 16)
+    model.observe(actual, blocks)
     return pattern
 }
 
@@ -160,13 +226,40 @@ private func buildBlockPatternCodes()->[16]u32
 
 private const BlockPatternCodes = #run buildBlockPatternCodes()
 
-private func writeBlockPatterns(state: *HighContext, output: *BitOutput, masks: [3]u32, colors: u8)
+#[Swag.Inline]
+private func(Model: ColorModel) chromaGroup(mask, group: u32)->u32
 {
-    let unionMask = masks[0] | masks[1] | masks[2]
+    #static if Model == ColorModel.Yuv420
+    {
+        return (mask >> group) & 1
+    }
+    else if Model == ColorModel.Yuv422
+    {
+        return (mask >> Chroma422Shifts[group]) & 5
+    }
+    else
+    {
+        return (mask >> (group * 4)) & 15
+    }
+}
+
+private func(Model: ColorModel) writeBlockPatterns(state: *HighContext, output: *BitOutput, masks: [3]u32)
+{
+    const Narrow = Model == ColorModel.Yuv420 or Model == ColorModel.Yuv422
+    let unionMask = masks[1] | masks[2]
     var selected: u32
     for index in 4
     {
-        if (unionMask >> (index * 4)) & 15
+        #static if Narrow
+        {
+            let occupied = ((masks[0] >> (index * 4)) & 15) | chromaGroup!{Model}(unionMask, cast(u32, index))
+        }
+        else
+        {
+            let occupied = ((masks[0] | unionMask) >> (index * 4)) & 15
+        }
+
+        if occupied
         {
             selected |= 1_u32 << index
         }
@@ -187,38 +280,46 @@ private func writeBlockPatterns(state: *HighContext, output: *BitOutput, masks: 
         let luma  = (masks[0] >> shift) & 15
         let code  = BlockPatternCodes[luma]
         let group = code >> 4
-        if colors == 1
+        #static if Model == ColorModel.Gray
         {
             let symbol = group - 1
             output.code(GroupCodes[state.blockCount.table][symbol])
             state.blockCount.score += GroupDelta[symbol]
             output.put(code & 15, PatternExtraBits[group])
-            continue
         }
-
-        let first  = (masks[1] >> shift) & 15
-        let second = (masks[2] >> shift) & 15
-        let chroma = (first ? 1_u32 : 0_u32) | (second ? 2_u32 : 0_u32)
-        let symbol = chroma ? Math.min(8_u32, group + 5) : group - 1
-        output.code(ColorCodes[state.blockCount.table][symbol])
-        state.blockCount.score += ColorDelta[symbol]
-        if chroma
+        else
         {
-            output.code(ThreeCodes[chroma - 1])
-            if group >= 3
+            let first  = chromaGroup!{Model}(masks[1], cast(u32, index))
+            let second = chromaGroup!{Model}(masks[2], cast(u32, index))
+            let chroma = (first ? 1_u32 : 0_u32) | (second ? 2_u32 : 0_u32)
+            let symbol = chroma ? Math.min(8_u32, group + 5) : group - 1
+            output.code(ColorCodes[state.blockCount.table][symbol])
+            state.blockCount.score += ColorDelta[symbol]
+            if chroma
             {
-                output.code(ThreeCodes[group - 3])
+                output.code(ThreeCodes[chroma - 1])
+                if group >= 3
+                {
+                    output.code(ThreeCodes[group - 3])
+                }
             }
-        }
 
-        output.put(code & 15, PatternExtraBits[group])
-        for mask in [first, second]
-        {
-            if mask
+            output.put(code & 15, PatternExtraBits[group])
+            #static if Model != ColorModel.Yuv420
             {
-                let ones = Swag.countOnes(mask)
-                output.code(ChromaCodes[ones - 1])
-                writePattern(output, mask, ones)
+                for mask in [first, second] where mask
+                {
+                    #static if Model == ColorModel.Yuv422
+                    {
+                        output.code(ThreeCodes[mask == 1 ? 0 : mask == 4 ? 1 : 2])
+                    }
+                    else
+                    {
+                        let ones = Swag.countOnes(mask)
+                        output.code(ChromaCodes[ones - 1])
+                        writePattern(output, mask, ones)
+                    }
+                }
             }
         }
     }
@@ -226,7 +327,7 @@ private func writeBlockPatterns(state: *HighContext, output: *BitOutput, masks: 
 
 internal impl HighContext
 {
-    mtd encode(output: *BitOutput, plane: const *PlaneHeader, highs: const *[3][16][16]s64, current: *[16]u32, left, above: const *[16]u32?, prediction: HighPrediction, reset, adapt: bool)
+    mtd(Model: ColorModel) encode(output: *BitOutput, plane: const *PlaneHeader, highs: const *[3][16][16]s64, current: *[16]u32, left, above: const *[16]u32?, prediction: HighPrediction, reset, adapt: bool)
     {
         if reset
         {
@@ -239,12 +340,14 @@ internal impl HighContext
         var masks:   [3]u32
         for component in plane.channels
         {
-            let group = component ? 1 : 0
-            let bits  = .model.bits[group]
+            let group  = component ? 1 : 0
+            let bits   = .model.bits[group]
+            let width  = blockColumns(Model, component)
+            let blocks = width * blockRows(Model, component)
             var actual: u32
-            for encodedIndex in 16
+            for encodedIndex in blocks
             {
-                let blockIndex = BlockOrder[encodedIndex]
+                let blockIndex = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 var gain: s64
                 let values     = &highs[][component][blockIndex]
                 if bits
@@ -270,25 +373,29 @@ internal impl HighContext
                 }
             }
 
-            let seed = left ? (left[][component] >> 5) & 1 : above ? (above[][component] >> 10) & 1 : 1_u32
-            masks[component]     = invertBlockPrediction(&.patterns[group], actual, seed)
+            let upperBit = blocks == 16 ? 10 : blocks == 8 ? 6 : 2
+            let leftBit  = blocks == 16 ? 5 : 1
+            let seed     = left ? (left[][component] >> leftBit) & 1 : above ? (above[][component] >> upperBit) & 1 : 1_u32
+            masks[component]     = invertBlockPrediction(&.patterns[group], actual, seed, blocks)
             current[][component] = actual
         }
 
-        writeBlockPatterns(me, output, masks, plane.channels)
+        writeBlockPatterns!{Model}(me, output, masks)
         var count: [2]u32
         for component in plane.channels
         {
-            let group = component ? 1 : 0
-            let bits  = .model.bits[group]
-            let mask  = current[][component]
-            for encodedIndex in 16
+            let group  = component ? 1 : 0
+            let bits   = .model.bits[group]
+            let mask   = current[][component]
+            let width  = blockColumns(Model, component)
+            let blocks = width * blockRows(Model, component)
+            for encodedIndex in blocks
             {
-                let blockIndex = BlockOrder[encodedIndex]
+                let blockIndex = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 if mask & (1_u32 << encodedIndex)
                 {
                     let coefficients = bits ? &integer[component][blockIndex] : &highs[][component][blockIndex]
-                    count[group] += .levels.encode(output, group, scan, coefficients)
+                    count[group] += .levels.encode!{true}(output, group, scan, coefficients)
                 }
 
                 if bits

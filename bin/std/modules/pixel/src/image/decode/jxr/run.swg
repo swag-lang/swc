@@ -165,11 +165,25 @@ private func writeRun(output: *BitOutput, run, maxRun: u32)
     }
 }
 
-private func nextOccupied(scan: const *ScanOrder, values: const *[16]s64, start: u32)->u32
+#[Swag.Inline]
+private func(Adaptive: bool) encoderSlot(scan: const *ScanOrder?, index: u32)->u32
+{
+    #static if Adaptive
+    {
+        return (unwrap scan).order[index]
+    }
+    else
+    {
+        discard scan
+        return index
+    }
+}
+
+private func(Adaptive: bool) nextOccupied(scan: const *ScanOrder?, values: const *[16]s64, start: u32)->u32
 {
     for index in start until 16
     {
-        if values[][scan.order[index]]
+        if values[][encoderSlot!{Adaptive}(scan, cast(u32, index))]
         {
             return cast(u32, index)
         }
@@ -255,15 +269,19 @@ internal impl RunLevels
         return count
     }
 
-    mtd encode(output: *BitOutput, group: u32, scan: *ScanOrder, values: const *[16]s64)->u32
+    mtd(Adaptive: bool) encode(output: *BitOutput, group: u32, scan: *ScanOrder?, values: const *[16]s64, start = 1_u32)->u32
     {
-        var current = nextOccupied(scan, values, 1)
-        var value   = values[][scan.order[current]]
-        scan.record(current)
-        var next    = nextOccupied(scan, values, current + 1)
+        var current = nextOccupied!{Adaptive}(scan, values, start)
+        var value   = values[][encoderSlot!{Adaptive}(scan, current)]
+        #static if Adaptive
+        {
+            (unwrap scan).record(current)
+        }
+
+        var next    = nextOccupied!{Adaptive}(scan, values, current + 1)
         var code    = followingCode(current, next)
         let large   = value < -1 or value > 1
-        let first   = (code << 2) | (large ? 2_u32 : 0_u32) | (current == 1 ? 1_u32 : 0_u32)
+        let first   = (code << 2) | (large ? 2_u32 : 0_u32) | (current == start ? 1_u32 : 0_u32)
         var context = first & code & 1
         .first[group].write!{true}(output, first, cast(u32, value < 0))
         if large
@@ -271,9 +289,9 @@ internal impl RunLevels
             .magnitude[context].writeMagnitude(output, cast(u32, Math.abs(value)))
         }
 
-        if current > 1
+        if current > start
         {
-            writeRun(output, current - 1, 14)
+            writeRun(output, current - start, 15 - start)
         }
 
         var count = 1_u32
@@ -285,9 +303,13 @@ internal impl RunLevels
             }
 
             current = next
-            value   = values[][scan.order[current]]
-            scan.record(current)
-            next = nextOccupied(scan, values, current + 1)
+            value   = values[][encoderSlot!{Adaptive}(scan, current)]
+            #static if Adaptive
+            {
+                (unwrap scan).record(current)
+            }
+
+            next = nextOccupied!{Adaptive}(scan, values, current + 1)
             code = followingCode(current, next)
             let largeNext = value < -1 or value > 1
             let symbol    = (code << 1) | (largeNext ? 1_u32 : 0_u32)

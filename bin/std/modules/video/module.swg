@@ -147,7 +147,9 @@ The built-in formats cover these streams.
 
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
-  up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses stable VPS, SPS and PPS.
+  up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses a stable VPS and SPS.
+  Each IDR may be preceded by one PPS replacement that retains the PPS identifier.
+  Later pictures inherit the most recent PPS until the next replacement, including when seeking directly.
   An end-of-sequence marker permits a new IDR, BLA or CRA. A CRA after that marker starts
   a fresh picture order range and omits the pictures of the preceding sequence still waiting
   for display. A BLA after that marker omits pending pictures when it signals
@@ -174,9 +176,9 @@ The same prediction and transform restrictions apply at 12 bits.
 Their planar output retains the decoded luma and supplies neutral 4:2:0
 chroma planes.
 
-[[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
+[[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`, `.hej2k`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
-with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 10 bits. It handles single
+with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 12 bits. It handles single
 pictures, tiled grids, overlays, and identity-derived images.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
 declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
@@ -185,17 +187,19 @@ It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 The explicit layouts also preserve unsigned RGB16 and RGBA16 samples.
 Deflate and zlib can wrap the complete item, individual contiguous tiles, or rows of a single image tile.
-It reads JPEG still
-items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
+It reads JPEG still items, including those whose header is stored separately.
+JPEG 2000 Part 1 items preserve 8- and 16-bit grayscale, RGB, or straight RGBA.
+They support full-range BT.601 YCbCr and the component roles in the item configuration.
+The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
 alpha images assembled from a grid. Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
-preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
+preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC, JPEG, JPEG 2000, or uncompressed thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
 fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
 saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
-[[Video.Heif.UncompressedEncodeOptions]] to store packed RGB8, RGBA8, RGB16, or RGBA16 samples.
+[[Video.Heif.UncompressedEncodeOptions]] to store packed RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
 
 [[Video.Avif.registerImageEncoder]] enables `.avif` output for untagged Gray8 still
 pictures from 1 to 1024 pixels in either dimension. The AV1 Main monochrome key

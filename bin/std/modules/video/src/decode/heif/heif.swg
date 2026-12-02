@@ -1,4 +1,4 @@
-//! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
+//! Format: HEIF/HEIC still pictures containing HEVC, JPEG, JPEG 2000, or uncompressed samples.
 //! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, overlays, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
@@ -10,7 +10,7 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-const DecoderFormat = ImageFormat{"HEIF - High Efficiency Image File Format", ".heic;.heif;.hif"}
+const DecoderFormat = ImageFormat{"HEIF - High Efficiency Image File Format", ".heic;.heif;.hif;.hej2k"}
 
 // Reports whether `fileName` has a registered HEIF still-image extension, ignoring case.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
@@ -18,23 +18,23 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
 // Reads supported HEVC 4:2:0, monochrome, 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
-// JPEG items use the native Pixel decoder. An HEVC alpha auxiliary image produces RGBA8
+// JPEG and JPEG 2000 items use the native Pixel decoders. An HEVC alpha auxiliary image produces RGBA8
 // and preserves the container's alpha mode.
 // Identity-derived images apply their source transformations first. The decoder applies
 // whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
 // with their chroma sampling grid.
 // Call during startup, before using the shared image registry from worker threads. Registration
-// is idempotent. Files are selected by `.heic`, `.heif`, or `.hif`.
+// is idempotent. Files are selected by `.heic`, `.heif`, `.hif`, or `.hej2k`.
 public func registerImageDecoder()
 {
     Image.registerDecoder!{Decoder}()
 }
 
-// Loads an upright RGB8 or RGBA8 thumbnail stored in an HEIF still picture.
+// Loads an upright thumbnail stored in an HEIF still picture.
 //
 // A zero `preferredSide` selects the largest supported thumbnail. Otherwise, selects the
 // smallest one whose longer side reaches `preferredSide` pixels and falls back to the largest.
-// Selection uses pixel area. HEVC and JPEG thumbnails are decoded under the input and output
+// Selection uses pixel area. Thumbnails are decoded under the input and output
 // limits in `options`. An unusable candidate is skipped when a different thumbnail can decode.
 // Fails with `UnsupportedFormatError` when the container has no supported thumbnail and
 // propagates file access or decoding errors when none of the available thumbnails can be read.
@@ -87,7 +87,7 @@ impl Container
             let resolved = catch .resolveImage(reference.from) { continue }
             let item = resolved.source
             let isHevc = item.kind == Hvc1Id or item.kind == Hev1Id
-            if not isHevc and item.kind != GridId and item.kind != OverlayId and item.kind != JpegId and item.kind != UncompressedId
+            if not isHevc and item.kind != GridId and item.kind != OverlayId and item.kind != JpegId and item.kind != Jpeg2000Id and item.kind != UncompressedId
             {
                 continue
             }
@@ -137,9 +137,10 @@ impl Container
         let resolved = try .resolveImage(id)
         let item = resolved.source
         let isJpeg    = item.kind == JpegId
+        let isJpeg2000 = item.kind == Jpeg2000Id
         let isOverlay = item.kind == OverlayId
         let isUncompressed = item.kind == UncompressedId
-        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg and not isOverlay and not isUncompressed
+        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg and not isJpeg2000 and not isOverlay and not isUncompressed
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
         }
@@ -163,7 +164,22 @@ impl Container
             fail UnsupportedFormatError{"HEIF uncompressed alpha auxiliary requires an eight-bit RGB source"}
         }
 
+        var jpeg2000: Image
+        if isJpeg2000
+        {
+            if resolved.alpha.item
+            {
+                try checkGeometry(size.width, size.height, options, .RGBA8)
+            }
+            jpeg2000 = #move try .decodeJpeg2000(item, source, options, layout.icc.count != 0)
+            if resolved.alpha.item and jpeg2000.pixelFormat != .RGB8
+            {
+                fail UnsupportedFormatError{"HEIF JPEG 2000 alpha auxiliary requires an eight-bit RGB source"}
+            }
+        }
+
         let sourceFormat = isUncompressed ? source.uncompressed.pixelFormat() :
+                           isJpeg2000 ? jpeg2000.pixelFormat :
                            hasIntrinsicAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
         let pixelFormat = resolved.alpha.item ? PixelFormat.RGBA8 : sourceFormat
         if not options.decodePixels
@@ -177,6 +193,10 @@ impl Container
             var result = Image.describe(size.width, size.height, pixelFormat, alphaMode: resolved.alpha.mode)
             if options.decodeMetadata
             {
+                if isJpeg2000
+                {
+                    result.metadata = #move jpeg2000.metadata
+                }
                 .writeMetadata(id, layout, &result)
             }
 
@@ -210,6 +230,10 @@ impl Container
         else if isOverlay
         {
             result = #move try .decodeOverlay(&overlay, resolved.sourceId, item, source.width, source.height, options, traversal)
+        }
+        else if isJpeg2000
+        {
+            result = #move jpeg2000
         }
         else if isJpeg
         {
@@ -493,6 +517,7 @@ private struct Layout
     height:       s32
     configuration: const [..] u8 = ""
     jpegHeader:   const [..] u8 = ""
+    jpeg2000Header: const [..] u8?
     uncompressed: UncompressedLayout
     rotation:     u8       // Clockwise turns, followed by a horizontal mirror when set.
     mirrored:     bool
@@ -502,6 +527,7 @@ private struct Layout
     fullRange:    bool
     matrix:       YuvMatrix = .Bt601
     identityMatrix: bool
+    colorCoefficients: u16
     alpha:        AlphaAssociation
 }
 
@@ -650,6 +676,7 @@ impl Layout
             .hasColor       = true
             .fullRange      = (range & 0x80) != 0
             .identityMatrix = coefficients == 0
+            .colorCoefficients = coefficients
             switch coefficients
             {
             case 0, 2, 5, 6: .matrix = .Bt601
@@ -742,6 +769,12 @@ impl Container
                 }
 
                 result.jpegHeader = stream.remainingBytes()
+            case Jpeg2000ConfigId:
+                if result.jpeg2000Header != null
+                {
+                    fail InvalidFormatError{"HEIF repeats its JPEG 2000 image properties"}
+                }
+                result.jpeg2000Header = stream.remainingBytes()
             case UncompressedConfigId:
                 if uncompressed.count or not stream.remainingBytes().count
                 {
@@ -1182,8 +1215,7 @@ private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
     let sampling = configuration[16] & 3
     let luma     = configuration[17] & 7
     let chroma   = configuration[18] & 7
-    let twelveBit = sampling != 0 and luma == 4
-    return (luma <= 2 or twelveBit) and (sampling == 0 or luma == chroma)
+    return (luma <= 2 or luma == 4) and (sampling == 0 or luma == chroma)
 }
 
 private func apertureExtent(stream: *ByteStream)->s32 fail

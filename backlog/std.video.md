@@ -798,7 +798,9 @@ ms with a maximum per-sample difference of one level.
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
-  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS, SPS and PPS.
+  and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
+  Before an IDR, HEVC accepts a replacement of the same PPS identifier. Later IDRs
+  can inherit the replacement on direct seek.
   Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
@@ -819,7 +821,7 @@ ms with a maximum per-sample difference of one level.
   BLA_W_LP, 14/12 for BLA_W_RADL and 12/10 for BLA_N_LP. Seeks and direct starts at each
   BLA match the reference pictures. The tests derive these variants from the existing
   elementary streams and keep their original picture digests.
-- Next: extend indexing across parameter changes and AVC picture-order resets while
-  preserving seek setup.
+- Next: extend indexing across other parameter changes and AVC picture-order resets
+  while preserving seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

@@ -54,9 +54,11 @@ impl BitReader
 
 struct SymbolReader
 {
-    bits:       BitReader
-    value:      u32
+    bytes:      const [..] u8
+    code:       u64
     width:      u32 = 32768
+    stored:     u32 = 1 // The initial code starts with one leading zero.
+    offset:     u64
     bitsLeft:   s64
 }
 
@@ -66,26 +68,50 @@ func startSymbols(tile: const [..]u8)->SymbolReader fail
     {
         fail InvalidFormatError{"empty AV1 tile"}
     }
-    let count = cast(u32, Math.min(tile.count * 8, 15_u64))
-    var result = SymbolReader{bits: BitReader{bytes: tile}, bitsLeft: cast(s64, tile.count * 8) - 15}
-    let buffer = try result.bits.read(count)
-    result.value = 32767 ^ (buffer << (15 - count))
+    var result = SymbolReader{bytes: tile, bitsLeft: cast(s64, tile.count * 8) - 15}
+    result.refill()
     return result
 }
 
 impl SymbolReader
 {
+    // The top 16 bits hold the inverted arithmetic code. The remaining
+    // bits are inverted input, including the zero padding past the tile.
+    mtd refill()
+    {
+        if .bytes.count - .offset >= 4
+        {
+            var value: u32
+            Memory.copy(&value, .bytes.buffer + .offset, 4)
+            .code |= cast(u64, ~Math.bigEndianToNative(value)) << (32 - .stored)
+            .offset += 4
+            .stored += 32
+            return
+        }
+        while .offset < .bytes.count
+        {
+            .stored += 8
+            .code |= cast(u64, ~.bytes[.offset]) << (64 - .stored)
+            .offset += 1
+        }
+        // The refill starts with fewer than 16 bits and adds at most three bytes here.
+        .code |= 0xFFFFFFFFFFFFFFFF_u64 >> .stored
+        .stored = 64
+    }
+
+    #[Swag.Inline]
     mtd readSymbol(cdf: const [..] u16)->u32 fail
     {
         let unit = .width >> 8
         let last = cast(u32, cdf.count - 1)
+        let value = cast(u32, .code >> 48)
         var upper = .width
         var lower, symbol: u32
         for index in cdf.count
         {
             symbol = cast(u32, index)
             lower  = ((unit * ((32768 - cast(u32, cdf[index])) >> 6)) >> 1) + 4 * (last - symbol)
-            if .value >= lower
+            if value >= lower
             {
                 break
             }
@@ -99,10 +125,13 @@ impl SymbolReader
         {
             fail InvalidFormatError{"truncated AV1 entropy data"}
         }
-        let available = cast(u32, Math.min(cast(u64, shift), .bits.bytes.count * 8 - .bits.position))
-        let input     = try .bits.read(available)
-        .value = (input << (shift - available)) ^ (((.value - lower + 1) << shift) - 1)
+        .code = (.code - (cast(u64, lower) << 48)) << shift
         .width = width << shift
+        .stored -= shift
+        if .stored < 16
+        {
+            .refill()
+        }
         return symbol
     }
 
@@ -131,12 +160,13 @@ impl SymbolReader
 
     mtd finish() fail
     {
-        let used = cast(u64, Math.min(15_s64, .bitsLeft + 15))
-        if .bits.position < used
+        // Remove the arithmetic code's 15 look-ahead bits before the trailing marker.
+        let position = cast(s64, .bytes.count * 8) - .bitsLeft - 15
+        if position < 0 or position >= cast(s64, .bytes.count * 8)
         {
             fail InvalidFormatError{"invalid AV1 tile termination"}
         }
-        .bits.position -= used
-        try .bits.readTrailingBits()
+        var trailing = BitReader{bytes: .bytes, position: cast(u64, position)}
+        try trailing.readTrailingBits()
     }
 }

@@ -68,3 +68,26 @@ using Swag, Core, Core.Errors, Pixel
         Swag.require(payload[1] == cast(u8, words[lastRow] & 255))
     }
 }
+
+#test
+{
+    Heif.registerImageEncoder()
+    Heif.registerImageDecoder()
+    for format in [PixelFormat.RGB8, .RGBA16]
+    {
+        var image = Image.create(128, 64, format)
+        for index in image.byteCount
+        {
+            image.pixels[index] = cast(u8, (index % 29) * 7)
+        }
+
+        for method in [Heif.UncompressedCompressionMode.Deflate, .Zlib]
+        {
+            let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{compression: method})
+            Swag.require(bytes.count < image.byteCount / 3)
+            let decoded = expect Image.decode("picture.heif", bytes.toSlice())
+            Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+            Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+        }
+    }
+}

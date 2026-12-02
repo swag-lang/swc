@@ -422,10 +422,10 @@ private func readMappings(bytes: const [..] u8, header: *Header) fail
     }
 }
 
-private func readImageHeader(bytes: const [..] u8)->Header fail
+private func readImageHeader(bytes: const [..] u8, width: u32 = 0, height: u32 = 0, count: u32 = 0)->Header fail
 {
     var input = Cursor{bytes}
-    var header = Header{icc: ""}
+    var header = Header{width, height, count, icc: ""}
     var definitions, mappings: const [..] u8?
     while input.remaining()
     {
@@ -705,7 +705,15 @@ private func checkComponentSampling(stream: const *Stream) fail
     }
 }
 
-internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = false)->Stream fail
+internal struct EmbeddedHeader
+{
+    width, height: u32
+    boxes: const [..] u8
+    sycc: bool
+}
+
+internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = false,
+                         embedded: const *EmbeddedHeader? = null)->Stream fail
 {
     if options.maxInputBytes and input.count > options.maxInputBytes
     {
@@ -714,7 +722,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
 
     var result = Stream{bytes: "", quantization: ["", "", "", ""], icc: ""}
     var header = Header{icc: ""}
-    if input.count >= Signature.count and Slice.equals(input[until Signature.count], Signature)
+    if not embedded and input.count >= Signature.count and Slice.equals(input[until Signature.count], Signature)
     {
         var boxes = Cursor{input, Signature.count}
         while boxes.remaining()
@@ -749,6 +757,23 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     }
 
     result.geometry = try readSize(try data.segment())
+    if embedded
+    {
+        let canvas = result.geometry.canvas
+        if canvas.width() != embedded.width or canvas.height() != embedded.height
+        {
+            fail InvalidFormatError{"JPEG 2000 codestream does not match its embedded image size"}
+        }
+        header = try readImageHeader(embedded.boxes, embedded.width, embedded.height, result.geometry.count)
+        if embedded.sycc and result.geometry.count >= 3
+        {
+            if header.color and header.color != 18
+            {
+                fail InvalidFormatError{"JPEG 2000 embedded color and image properties disagree"}
+            }
+            header.color = 18
+        }
+    }
     var defaultQuant: const [..] u8 = ""
     var quantization: [4] const [..] u8 = ["", "", "", ""]
     var componentCoding: [4] const [..] u8 = ["", "", "", ""]

@@ -119,6 +119,89 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     }
 }
 
+
+// PPS ID zero changes before the second IDR and is inherited by the third IDR.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
+    Swag.require(reader.frameCount() == 18 and reader.frameRate() == expect FrameRate.create(24, 1))
+    Swag.require(reader.syncFrameAt(1) == 6 and reader.syncFrameAt(7) == 12)
+    Swag.require(hashes.count == reader.frameCount() * DigestSize)
+
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+    for index in [16_u64, 1, 7, 0, 13, 5]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+}
+
+// A fresh seek to a later IDR installs the effective PPS before any picture can run.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
+    for start in [6_u64, 12]
+    {
+        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var reader:  Hevc.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        discard expect decoder.open(&source)
+        Swag.require(reader.stream.laneCount == Math.clamp(Swag.workerCount(), 1_u32, 2_u32))
+        expect decoder.seekFrame(&source, start)
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
+
+        var picture: PlanarFrame
+        for index in start until start + 6
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireReferenceDigest(&picture, hashes.toSlice(), index)
+        }
+    }
+}
+
+// A fourth IDR restores the first PPS. Replaying the first GOP supplies its original oracle.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
+    const FirstGopEnd = 7089_u64
+    bytes.add(bytes.toSlice()[until FirstGopEnd])
+    var reader = expect Reader.openMemory("restore-pps.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 24)
+    var picture: PlanarFrame
+    for index in [18_u64, 22, 8, 1, 15, 23]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index % 18)
+    }
+}
+
+// The compatible replacement before a B slice leaves the FFmpeg output unchanged but is
+// outside this reader's IDR boundary. The last slice does not use weighted P prediction.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    const LastFirstGopSlice = 6226_u64
+    const FirstGopEnd = 7089_u64
+    var midGop: Array!{u8}
+    midGop.add(bytes.toSlice()[until LastFirstGopSlice])
+    midGop.add(bytes.toSlice()[7168 until 7178])
+    midGop.add(bytes.toSlice()[LastFirstGopSlice until FirstGopEnd])
+
+    var rejected: Swag.Error
+    discard catch Reader.openMemory("mid-gop-pps.hevc", midGop.toSlice()) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream changes its parameter sets")
+}
+
 // The internal CRAs retain their RASLs, including the groups on both sides of the POC wrap.
 #test
 {

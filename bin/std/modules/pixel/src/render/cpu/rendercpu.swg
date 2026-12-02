@@ -3412,20 +3412,26 @@ private impl RenderCpu
         }
     }
 
+    enum LinearTextureGeometry
+    {
+        Triangle
+        Rectangle
+    }
+
     func(const Format: PixelFormat) drawLinearImageTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?, stenciled: bool, mode: BlendingMode)
     {
         // The advanced span writes RGB over an opaque backdrop.
         if mode.usesAdvancedBlending()
         {
-            drawLinearTextureTriangle!{Format, false, true}(batch, source, triangle, paintRect, null, mode)
+            drawLinearTextureTriangle!{Format, false, true, LinearTextureGeometry.Triangle}(batch, source, triangle, paintRect, null, mode)
         }
         else if stenciled
         {
-            drawLinearTextureTriangle!{Format, true, false}(batch, source, triangle, paintRect, matte, .Alpha)
+            drawLinearTextureTriangle!{Format, true, false, LinearTextureGeometry.Triangle}(batch, source, triangle, paintRect, matte, .Alpha)
         }
         else
         {
-            drawLinearTextureTriangle!{Format, false, false}(batch, source, triangle, paintRect, matte, .Alpha)
+            drawLinearTextureTriangle!{Format, false, false, LinearTextureGeometry.Triangle}(batch, source, triangle, paintRect, matte, .Alpha)
         }
     }
 
@@ -3473,7 +3479,7 @@ private impl RenderCpu
         return lerpTexturePixels(lerpTexturePixels(t0, t1, texelWeightX), lerpTexturePixels(b0, b1, texelWeightX), texelWeightY)
     }
 
-    func(const Format: PixelFormat, const Stenciled, Advanced: bool) drawLinearTextureTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?, blend: BlendingMode)
+    func(const Format: PixelFormat, const Stenciled, Advanced: bool, const Geometry: LinearTextureGeometry) drawLinearTextureTriangle(batch: *RasterBatch, source: const *Image, triangle: const *TriangleSpan, paintRect: Vector4, matte: [*] u8?, blend: BlendingMode)
     {
         let paintWidth  = Math.max(paintRect.z - paintRect.x, 0.000001)
         let paintHeight = Math.max(paintRect.w - paintRect.y, 0.000001)
@@ -3501,8 +3507,8 @@ private impl RenderCpu
         let height = cast(u64, triangle.bounds.maxY - triangle.bounds.minY + 1)
 
         // Stenciled and advanced blending paths keep the general sampler's barycentric rounding.
-        if not Advanced and not Stenciled and
-           batch.painter!.useScanlineFills and
+        if Geometry == .Rectangle or
+           (not Advanced and not Stenciled and batch.painter!.useScanlineFills and
            t.m12 == 0 and
            t.m21 == 0 and
            paintMin.isFinite() and
@@ -3510,7 +3516,7 @@ private impl RenderCpu
            Math.isFinite(deviceH) and
            deviceW != 0 and
            deviceH != 0 and
-           width * height >= (width <= localColumns.count ? 64 : 4096)
+           width * height >= (width <= localColumns.count ? 64 : 4096))
         {
             if width <= localColumns.count
             {
@@ -3553,12 +3559,15 @@ private impl RenderCpu
             let c2 = dx[2] * (sy - origin[2].y)
             var x0 = triangle.bounds.minX
             var x1 = triangle.bounds.maxX
-            narrowEdgeSpan(&x0, &x1, -dy[0], c0, origin[0].x)
-            narrowEdgeSpan(&x0, &x1, -dy[1], c1, origin[1].x)
-            narrowEdgeSpan(&x0, &x1, -dy[2], c2, origin[2].x)
-            trimEdgeSpan(&x0, &x1, -dy[0], c0, origin[0].x, topLeft[0])
-            trimEdgeSpan(&x0, &x1, -dy[1], c1, origin[1].x, topLeft[1])
-            trimEdgeSpan(&x0, &x1, -dy[2], c2, origin[2].x, topLeft[2])
+            #static if Geometry != .Rectangle
+            {
+                narrowEdgeSpan(&x0, &x1, -dy[0], c0, origin[0].x)
+                narrowEdgeSpan(&x0, &x1, -dy[1], c1, origin[1].x)
+                narrowEdgeSpan(&x0, &x1, -dy[2], c2, origin[2].x)
+                trimEdgeSpan(&x0, &x1, -dy[0], c0, origin[0].x, topLeft[0])
+                trimEdgeSpan(&x0, &x1, -dy[1], c1, origin[1].x, topLeft[1])
+                trimEdgeSpan(&x0, &x1, -dy[2], c2, origin[2].x, topLeft[2])
+            }
 
             let rowOffset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
             let row       = batch.pixels + rowOffset
@@ -4069,6 +4078,84 @@ private impl RenderCpu
         return true
     }
 
+    // The pair of interior triangles of an axis-aligned image shares one sample grid.
+    // Keep the surrounding antialiased fringe in the normal triangle pass.
+    mtd tryDrawLinearTextureRect(batch: *RasterBatch, vertices: const [*] VertexLayout, bandMinY, bandMaxY: s32)->bool
+    {
+        let first = vertices[0].pos
+        let last  = vertices[2].pos
+        let sideA = Vector2{last.x, first.y}
+        let sideB = Vector2{first.x, last.y}
+        if vertices[3].pos != first or vertices[4].pos != last or
+           (not (vertices[1].pos == sideA and vertices[5].pos == sideB) and
+            not (vertices[1].pos == sideB and vertices[5].pos == sideA))
+        {
+            return false
+        }
+
+        for vertex in Swag.makeSlice(vertices, 6) where vertex.cov != 1 or vertex.color != Argb.White
+        {
+            return false
+        }
+
+        let a    = batch.transform.transformPoint(first)
+        let b    = batch.transform.transformPoint(last)
+        let left = Math.min(a.x, b.x)
+        let top  = Math.min(a.y, b.y)
+        let right  = Math.max(a.x, b.x)
+        let bottom = Math.max(a.y, b.y)
+        if not a.isFinite() or not b.isFinite() or
+           Math.max(Math.abs(left), Math.abs(top), Math.abs(right), Math.abs(bottom)) > 16384
+        {
+            return false
+        }
+
+        let bboxMinX = Math.max(Math.clamp(cast(s32, Math.floor(left)), 0, batch.width - 1), batch.clipMinX)
+        let bboxMaxX = Math.min(Math.clamp(cast(s32, Math.ceil(right)) - 1, 0, batch.width - 1), batch.clipMaxX)
+        let bboxMinY = Math.max(Math.clamp(cast(s32, Math.floor(top)), 0, batch.height - 1), bandMinY, batch.clipMinY)
+        let bboxMaxY = Math.min(Math.clamp(cast(s32, Math.ceil(bottom)) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
+        let width  = bboxMaxX - bboxMinX + 1
+        let height = bboxMaxY - bboxMinY + 1
+        if width < 9 or width > 128 or height <= 0 or width * height < 64
+        {
+            return false
+        }
+
+        // The triangle tie rule includes the left and lower edge on a top-down surface.
+        let rect = PixelBounds{minX: Math.max(bboxMinX, cast(s32, Math.ceil(left - 0.5))),
+                               minY: Math.max(bboxMinY, cast(s32, Math.floor(top - 0.5)) + 1),
+                               maxX: Math.min(bboxMaxX, cast(s32, Math.ceil(right - 0.5)) - 1),
+                               maxY: Math.min(bboxMaxY, cast(s32, Math.floor(bottom - 0.5)))}
+        if rect.isEmpty()
+        {
+            return true
+        }
+
+        let paint = unwrap batch.paint
+        let ext   = paint.boundRect
+        let origin = batch.transform.transformPoint({ext.x, ext.y})
+        let deviceW = batch.transform.m11 * Math.max(ext.z - ext.x, 0.000001)
+        let deviceH = batch.transform.m22 * Math.max(ext.w - ext.y, 0.000001)
+        if not origin.isFinite() or not Math.isFinite(deviceW) or not Math.isFinite(deviceH) or deviceW <= 0 or deviceH <= 0
+        {
+            return false
+        }
+
+        let source = unwrap batch.paintImage
+        let span   = TriangleSpan{bounds: rect}
+        switch source.pixelFormat
+        {
+        case .Gray8: drawLinearTextureTriangle!{.Gray8, false, false, LinearTextureGeometry.Rectangle}(batch, source, &span, ext, null, .Alpha)
+        case .BGR8:  drawLinearTextureTriangle!{.BGR8, false, false, LinearTextureGeometry.Rectangle}(batch, source, &span, ext, null, .Alpha)
+        case .RGB8:  drawLinearTextureTriangle!{.RGB8, false, false, LinearTextureGeometry.Rectangle}(batch, source, &span, ext, null, .Alpha)
+        case .BGRA8:  drawLinearTextureTriangle!{.BGRA8, false, false, LinearTextureGeometry.Rectangle}(batch, source, &span, ext, null, .Alpha)
+        case .RGBA8:  drawLinearTextureTriangle!{.RGBA8, false, false, LinearTextureGeometry.Rectangle}(batch, source, &span, ext, null, .Alpha)
+        default:     return false
+        }
+
+        return true
+    }
+
     mtd drawTriangleRange(batch: *RasterBatch, bandMinY, bandMaxY: s32)
     {
         let vertices = batch.painter!.vertexBuffer.storage()
@@ -4092,6 +4179,26 @@ private impl RenderCpu
                        batch.transform.m21 == 0 and
                        batch.transform.m11 > 0 and
                        batch.transform.m22 > 0
+
+        let image = batch.paintImage
+        let linear = image and image.alphaMode == .Straight and
+                     (image.pixelFormat == .BGR8 or image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8 or
+                      image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8) and
+                     batch.image!.pixelFormat == .BGRA8 and
+                     batch.painter.useScanlineFills and
+                     not batch.paintPlanar and not batch.solidPaint and
+                     (.program == CpuProgram_Default or .program == CpuProgram_Simple) and
+                     .paint.uvMode == .Fill and .paint.interpolationMode == .Linear and
+                     .blendingMode == .Alpha and .colorMask.r and .colorMask.g and .colorMask.b and not .colorMask.a and
+                     not .stencilOn and not .stencilWrite and .overlapPass == 0 and not .overlapMode and
+                     not .alphaResolve and not .whiteMatte and
+                     batch.transform.m12 == 0 and batch.transform.m21 == 0 and
+                     batch.transform.m11 > 0 and batch.transform.m22 > 0
+
+        if linear and i + 5 < end and .tryDrawLinearTextureRect(batch, vertices + i, bandMinY, bandMaxY)
+        {
+            i += 6
+        }
 
         while i + 2 < end
         {

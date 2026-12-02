@@ -273,6 +273,13 @@ ships; history lives in Git, not here.
   The corresponding reader accepts the constrained palette key frame, including blocks with
   all-zero 4×4 transform coefficients. Twenty-three Swag files and four independent libaom
   files reproduce the expected raster. Scope registers the reader with its raster formats.
+  Compile-time palette ranks and a buffered arithmetic reader reduce CPU time by 66.7–82.2%.
+  The same 64×64 libaom file reads in 84 versus 87 µs with libavif and dav1d. The 1024-square
+  Swag stream takes 32.79 versus 34.88 ms, while two photos take 3.30 versus 3.04 ms and
+  6.21 versus 5.71 ms. At exact Gray8 output, writing the 1024-square palette takes 37.28
+  versus 265.63 ms in libavif with libaom speed 10. Libavif's synthetic files are 12–23%
+  smaller than Swag's. On the photo with identical quantized pixels Swag writes 74,553
+  bytes in 8.75 ms, versus 99,045 bytes in 54.94 ms.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
@@ -280,13 +287,18 @@ ships; history lives in Git, not here.
   are reported rather than silently flattened.
 - Related: std.pixel.001, std.pixel.003, std.pixel.image.036
 
-### std.pixel.image.027 — No JPEG XL codec
+### std.pixel.image.027 — Expand and accelerate native JPEG XL
 
-- Evidence: JPEG XL combines lossy and lossless coding with alpha, animation, layers, thumbnails,
-  progressive decode, metadata, and lossless JPEG reconstruction. Its contract is independent of
-  AVIF even when both use the same color and animation abstractions.
-- Next: implement a JPEG XL still-image v1 profile in Swag and specify how legacy-JPEG
-  reconstruction bytes are preserved.
+- Evidence: the Swag modular reader and lossless writer handle unsigned grayscale and RGB with
+  optional alpha. Independent libjxl 0.11.1 cases verify ten sample/layout combinations,
+  including 10-, 12-, and 16-bit samples and shared palettes across groups. The FileSamples PNG
+  derivative matches exactly when decoded from libjxl lossless efforts 1–5 and 7.
+  The 640 × 426 photo takes 8.26 ms CPU to encode in the initial serial Swag prototype versus
+  1.52 ms in libjxl effort 1, with 419,607 versus 428,451 bytes. Decoding the same libjxl packet
+  takes 15.41 versus 13.38 ms. Group scheduling and simpler residual emission reduce the Swag
+  wall time and preserve packet bytes.
+- Next: profile the remaining modular output cost, add further color and prediction modes,
+  and implement VarDCT, compressed ICC, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
   encode, color metadata reaches std.pixel.001, and unsupported animation/layer features fail
   explicitly.
@@ -478,12 +490,14 @@ ships; history lives in Git, not here.
   reference settings. Swag emits 7.1% more bytes than FFmpeg and 3.4% fewer than
   turbo. At 49.06 dB, Swag takes 9.04 ms and turbo takes 7.43 ms, with 2.6% fewer
   Swag bytes. FFmpeg reaches 45.37 dB in the setup used for the comparison.
-- Evidence: opt-in 4:2:0 and 4:2:2 use a box filter over converted chroma. On the 1080p
-  camera clip at matched 42.80 and 43.18 dB RGB PSNR, Swag spends 7.20 and 9.07 ms CPU
-  per picture. FFmpeg 9.1 spends 15.35 and 17.36 ms, and libjpeg-turbo 3.2.1 spends
-  5.21 and 6.00 ms at the interpolated reference settings. Swag packets are 6.0%
-  and 13.2% larger than FFmpeg and about 1.3% smaller than turbo.
-  The one-core measurements include RGB conversion and writing packets.
+- Evidence: opt-in 4:2:0 and 4:2:2 use a box filter over converted chroma.
+  On twelve 1080p camera pictures at 42.80 dB RGB PSNR in 4:2:0, the retained
+  Swag encoder takes 6.09 ms CPU per picture, FFmpeg 9.1 takes 15.94 ms, and
+  libjpeg-turbo 3.2.1 takes 6.61 ms. The two references interpolate settings
+  at that quality and write 70,148 and 75,355 bytes per picture versus 74,343
+  for Swag. The one-core medians are from three runs and include RGB conversion
+  and packet output. The 4:2:2 run at 43.18 dB measured 9.07, 17.36, and 6.00 ms
+  respectively, with 13.2% more bytes than FFmpeg and 1.3% fewer than turbo.
 - Evidence: a dedicated loader for complete 4:2:2 coding units reduces CPU and wall
   time by 6.8% and 6.9% on 1080p Q80 BGRA and by 6.6% and 6.7% on a 640×360
   Q80 desktop clip in a 21-pair confirmation. The matched 650×370 partial-block and

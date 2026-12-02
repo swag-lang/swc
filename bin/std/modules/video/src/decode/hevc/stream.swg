@@ -104,6 +104,14 @@ private struct ThreadedHevcSample
     rank: u64
 }
 
+// A PPS that becomes effective at a new Annex B sequence, in decode order.
+struct AnnexBPictureSet
+{
+    offset: u64
+    sample: u32
+    size:   u16
+}
+
 private struct DecodedHevcSample
 {
     frame: *Frame
@@ -146,6 +154,9 @@ struct HevcStream
     decodeLimit:         u64 = Swag.U64.Max
     skippedNonReference: u64
     readsAnnexB:         bool
+    annexPpsChanges:     Array!{AnnexBPictureSet}
+    annexPpsId:          u32 = Swag.U32.Max
+    lanePpsEpoch:        [HevcMaxFrameThreads] u64
     width:               s32
     height:              s32
     sampleAspectWidth:   u32 = 1
@@ -155,7 +166,8 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: const [..] u32 = []) fail
+    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false,
+             craRestarts: const [..] u32 = [], annexUsesWavefront = false) fail
     {
         if not config.count
         {
@@ -167,7 +179,9 @@ impl HevcStream
         .readsAnnexB = readsAnnexB
         for lane in HevcMaxFrameThreads
         {
+            .decoders[lane].renewablePpsId = .annexPpsId
             try .configure(&.decoders[lane])
+            .lanePpsEpoch[lane] = 0
         }
 
         .laneCount = Math.max(1_u32, Math.min(Swag.workerCount(), HevcMaxFrameThreads))
@@ -188,7 +202,7 @@ impl HevcStream
             .laneCount = Math.max(1_u32, Math.min(.laneCount, cast(u32, Math.max(HevcLaneMemoryBudget / laneBytes, 1_u64))))
         }
 
-        if .hasWavefrontConfiguration()
+        if annexUsesWavefront or .hasWavefrontConfiguration()
         {
             .laneCount = Math.min(.laneCount, 4_u32)
         }
@@ -429,6 +443,7 @@ impl HevcStream
             {
                 .decoders[lane].reset()
                 discard catch .configure(&.decoders[lane])
+                .lanePpsEpoch[lane] = 0
             }
 
             .nextDecode = sync
@@ -650,6 +665,39 @@ impl HevcStream
         return HevcNoLane
     }
 
+    // Installs the most recent indexed PPS in a free lane. Seeking may start at
+    // an IDR that inherits a PPS from a sequence it never has to decode.
+    private mtd installAnnexPictureSet(source: *ByteSource, sample: u64, lane: u32) fail
+    {
+        var first = 0_u64
+        var end   = .annexPpsChanges.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if .annexPpsChanges[middle].sample <= sample
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        if first == .lanePpsEpoch[lane]
+        {
+            return
+        }
+
+        // The stream configuration reinstalls epoch zero whenever decoding restarts.
+        Swag.assert(first != 0)
+        let entry = .annexPpsChanges[first - 1]
+        try source.seek(entry.offset)
+        let bytes = try source.peek(entry.size)
+        try .decoders[lane].readParameterSet(NalPps, bytes[2 until entry.size])
+        .lanePpsEpoch[lane] = first
+    }
+
     private mtd startFrame(source: *ByteSource)->bool fail
     {
         let sample = .nextDecode
@@ -692,6 +740,10 @@ impl HevcStream
         let payload = &.payloads[lane]
         if .readsAnnexB
         {
+            if .annexPpsChanges.count
+            {
+                try .installAnnexPictureSet(source, sample, lane)
+            }
             try source.seek(entry.offset)
             let bytes = try source.peek(entry.size)
             try packAnnexAccessUnit(bytes[until entry.size], payload)

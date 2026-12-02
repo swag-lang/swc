@@ -334,15 +334,17 @@ func aesCtrCrypt(key, initialCounter, input: const [..] u8, output: [..] u8) fai
     let blockCount = input.count / BlockSize + cast(u64, (input.count % BlockSize) != 0)
     var counter: [AesCtrCounterSize] u8
     Swag.memcpy(&counter[0], initialCounter.buffer, AesCtrCounterSize)
-    if blockCount and not aesCtrAddCounter(&counter, blockCount - 1)
+    if blockCount > 1
     {
-        fail Errors.BadParameterError{"AES-CTR counter range overflows 128 bits"}
+        let words = cast #bit (U64x2, load(&counter[0]))
+        let low   = aesCtrNetworkWord(words[1])
+        if blockCount - 1 > Swag.U64.Max - low and words[0] == Swag.U64.Max
+        {
+            fail Errors.BadParameterError{"AES-CTR counter range overflows 128 bits"}
+        }
     }
 
-    Swag.memcpy(&counter[0], initialCounter.buffer, AesCtrCounterSize)
-
     var aes = try Aes.create(key)
-    defer aes.clear()
     if input.count < 64 * 1024 or Swag.workerCount() <= 1
     {
         try aesCtrCryptBlocks(&aes, counter, input, output, 0, blockCount)

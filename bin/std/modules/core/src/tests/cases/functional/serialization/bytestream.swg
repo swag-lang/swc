@@ -15,6 +15,19 @@ using Swag
     Swag.require((expect reader.readNative!{u32}()) == 0x1234_5678)
 }
 
+// Even a zeroed layout that would describe an empty String is not a native value.
+#test
+{
+    var input: [#sizeof(String) + 1] u8
+    var reader = ByteStream.openRead(input)
+    reader.setPosition(1)
+
+    var outcome: Swag.Error
+    discard catch reader.readNative!{String}() as outcome
+    Swag.require(outcome.value() is Errors.BadParameterError)
+    Swag.require(reader.position() == 1 and not reader.isEof())
+}
+
 #test
 {
     let input = [0x10_u8, 0x20, 0x30, 0x40]
@@ -95,6 +108,24 @@ using Swag
     Swag.require(Slice.equals(buffer.toSlice(), expected))
 }
 
+// The length prefix must not overwrite a borrowed string before its payload is copied.
+#test
+{
+    var buffer: Array!{u8}
+    buffer.add([0xA5_u8, 0x11, 0x41, 0x42, 0x43, 0x55, 0x66, 0x77, 0xB8])
+    let storage = buffer.storage()
+    let value   = Swag.makeString(storage + 2, 3)
+
+    var writer = ByteStream.openWrite(&buffer)
+    writer.setPosition(1)
+    writer.writeSizedString(value)
+
+    let expected: [9] u8 = [0xA5, 3, 0, 0, 0, 0x41, 0x42, 0x43, 0xB8]
+    Swag.require(buffer.storage() == storage)
+    Swag.require(Slice.equals(buffer.toSlice(), expected))
+    Swag.require(writer.position() == 8)
+}
+
 // Varints preserve mixed payload bits and report a truncated continuation at the end.
 #test
 {
@@ -112,7 +143,8 @@ using Swag
         Swag.require((expect reader.readVarint()) == v)
     }
 
-    Swag.require(reader.position() == buffer.count)
+    // Like readNative, readVarint advances the cursor without setting the EOF flag.
+    Swag.require(reader.position() == buffer.count and not reader.isEof())
 
     // The one- and three-byte fixtures have fixed wire bytes.
     var small: Array!{u8}
@@ -120,6 +152,9 @@ using Swag
     sw.writeVarint(0x45)
     sw.writeVarint(624485)
     Swag.require(Slice.equals(small.toSlice(), [0x45, 0xE5, 0x8E, 0x26]))
+    var single = ByteStream.openRead(small[until 1])
+    Swag.require(expect single.readVarint() == 0x45)
+    Swag.require(single.position() == 1 and not single.isEof())
 
     const Truncated: [3] u8 = [0x45, 0x80, 0x80]
     var truncated = ByteStream.openRead(Truncated)

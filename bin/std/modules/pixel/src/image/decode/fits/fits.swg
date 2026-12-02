@@ -57,6 +57,18 @@ private func hasNativeFloats(layout: const *Layout)->bool
     return layout.bitpix == -32 and layout.scale == 1 and layout.zero == 0
 }
 
+#[Swag.Safety(.NaN, false)]
+internal func decodeGrayDoubleSamples(target: [*] u8, source: const [*] u8, count: u64, scale, zero: f64)
+{
+    let input  = cast(const [*] u64, source)
+    let output = cast([*] f32, target)
+    for index in count
+    {
+        let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
+        output[index] = cast(f32, value * scale + zero)
+    }
+}
+
 private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: DecodeOptions)->Image fail
 {
     let format = try layout.checkedFormat(options)
@@ -77,11 +89,12 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
         let table        = try readTileTable(buffer, layout)
         let riceWords    = format == .Gray16 and layout.tile.compression == .Rice
         let nativeFloats = format == .GrayF32 and hasNativeFloats(layout) and layout.tile.quantized.mode == .None
+        let grayDoubles  = format == .GrayF32 and layout.bitpix == -64 and layout.tile.quantized.mode == .None
         result.allocPixels()
-        if format == .Gray8 or riceWords or nativeFloats
+        if format == .Gray8 or riceWords or nativeFloats or grayDoubles
         {
             let pixels = result.pixels.storage()
-            try decodeTiles(pixels, table, layout, riceWords)
+            try decodeTiles(pixels, table, layout, riceWords, grayDoubles)
             if nativeFloats and not BIG_ENDIAN
             {
                 Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
@@ -235,7 +248,14 @@ private func decodeRaster(result: *Image, source: const [*] u8, layout: const *L
             }
 
         case -64:
-            decodeFloats!{-64}(result, source, layout)
+            if result.pixelFormat == .GrayF32
+            {
+                decodeGrayDoubleSamples(target, source, count, layout.scale, layout.zero)
+            }
+            else
+            {
+                decodeFloats!{-64}(result, source, layout)
+            }
         }
     }
 }

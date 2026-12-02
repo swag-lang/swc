@@ -1141,7 +1141,46 @@ func(CHANNELS: u32) losslessDecodeByteLiterals(reader: *LosslessBitReader, outpu
     return true
 }
 
-func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width, height, minimumCapacity: s32, topLevel: bool) fail
+#[Swag.Inline]
+private func losslessCopyBackReference(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, green: u32, width: s32, output: [*] u8, offset, byteCount: u64)->u64 fail
+{
+    let length         = try losslessLz77Parameter(reader, green - LOSSLESS_LITERAL_CODES)
+    let distanceSymbol = try group.trees[LOSSLESS_HUFF_DISTANCE].next(reader)
+    let distanceCode   = try losslessLz77Parameter(reader, distanceSymbol)
+    let distance       = losslessDistance(width, distanceCode)
+    let copyBytes      = cast(u64, length) * 4
+
+    if distance <= 0 or cast(u64, distance) * 4 > offset or offset + copyBytes > byteCount
+    {
+        fail InvalidFormatError{"WebP lossless back-reference is outside the decoded image"}
+    }
+
+    losslessCopyRun(cast([*] u32, output + offset), cast(u64, distance), length)
+    return copyBytes
+}
+
+// With constant secondary trees, the green symbol consumes the whole literal.
+// Reference copies remain valid after pointwise palette mapping.
+#[Swag.NoInline]
+private func losslessDecodeIndexedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, byteCount: u64) fail
+{
+    var offset: u64
+    while offset < byteCount
+    {
+        let green = try group.trees[LOSSLESS_HUFF_GREEN].next!{true}(reader)
+        if green < LOSSLESS_LITERAL_CODES
+        {
+            cast([*] u32, output + offset)[0] = palette[green]
+            offset += 4
+        }
+        else
+        {
+            offset += try losslessCopyBackReference(reader, group, green, width, output, offset, byteCount)
+        }
+    }
+}
+
+func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width, height, minimumCapacity: s32, topLevel: bool, palette: const [*] u32? = null, expanded: *bool? = null) fail
 {
     var colorCacheBits:  u32
     var colorCacheShift: u32
@@ -1238,6 +1277,19 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         }
     }
 
+    if palette and
+       expanded and
+       not huffmanBits and
+       not colorCacheBits and
+       not groupData[0].trees[LOSSLESS_HUFF_RED].maxLength and
+       not groupData[0].trees[LOSSLESS_HUFF_BLUE].maxLength and
+       not groupData[0].trees[LOSSLESS_HUFF_ALPHA].maxLength
+    {
+        try losslessDecodeIndexedLiterals(reader, groupData, palette, width, output, byteCount)
+        expanded[] = true
+        return
+    }
+
     let huffmanData = huffmanBits ? cast([*] u8, huffmanPixels.storage()) : null
 
     var offset, cachedOffset: u64
@@ -1274,19 +1326,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
                 offset += 4
 
             case green < LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES:
-                let length         = try losslessLz77Parameter(reader, green - LOSSLESS_LITERAL_CODES)
-                let distanceSymbol = try group.trees[LOSSLESS_HUFF_DISTANCE].next(reader)
-                let distanceCode   = try losslessLz77Parameter(reader, distanceSymbol)
-                let distance       = losslessDistance(width, distanceCode)
-                let copyBytes      = cast(u64, length) * 4
-
-                if distance <= 0 or cast(u64, distance) * 4 > offset or offset + copyBytes > byteCount
-                {
-                    fail InvalidFormatError{"WebP lossless back-reference is outside the decoded image"}
-                }
-
-                losslessCopyRun(cast([*] u32, output + offset), cast(u64, distance), length)
-                offset += copyBytes
+                offset += try losslessCopyBackReference(reader, group, green, width, output, offset, byteCount)
 
             default:
                 using Math.Simd
@@ -1884,10 +1924,19 @@ func losslessDecodeStream(reader: *LosslessBitReader, pixels: *Array!{u8}, width
         seenTransforms[transform.kind] = true
     }
 
-    try losslessDecodePixels(reader, pixels, transformedWidth, height, 0, true)
+    var expanded: bool
+    var palette:  const [*] u32?
+    if transforms.count == 1 and
+       transforms[0].kind == LOSSLESS_TRANSFORM_COLOR_INDEXING and
+       transforms[0].bits == 0
+    {
+        palette = cast(const [*] u32, transforms[0].pixels.storage())
+    }
+
+    try losslessDecodePixels(reader, pixels, transformedWidth, height, 0, true, palette, &expanded)
 
     let expectedSize = cast(u64, originalWidth) * cast(u64, height) * 4
-    var index        = transforms.count
+    var index        = transforms.count - cast(u64, expanded)
     var flipped      = false
     while index
     {

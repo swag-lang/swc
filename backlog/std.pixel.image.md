@@ -280,6 +280,12 @@ ships; history lives in Git, not here.
   versus 265.63 ms in libavif with libaom speed 10. Libavif's synthetic files are 12–23%
   smaller than Swag's. On the photo with identical quantized pixels Swag writes 74,553
   bytes in 8.75 ms, versus 99,045 bytes in 54.94 ms.
+  Vector palette decisions take the same 1024-square stream to 20.92–21.58 ms CPU
+  versus 32.61–32.74 ms with libavif and dav1d on two affinities. A paired photo
+  comparison takes 5.42 versus 5.76 ms. The writer's sparse histograms and vector
+  index selection preserve all 23 tested files and reduce the 1024-square encode
+  from 40.39 to 33.64 ms, versus 282.94 ms in general AV1 lossless mode.
+  The 511 × 369 photo takes 6.72 versus 53.24 ms on equally quantized pixels.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
@@ -296,7 +302,11 @@ ships; history lives in Git, not here.
   The 640 × 426 photo takes 8.26 ms CPU to encode in the initial serial Swag prototype versus
   1.52 ms in libjxl effort 1, with 419,607 versus 428,451 bytes. Decoding the same libjxl packet
   takes 15.41 versus 13.38 ms. Group scheduling and simpler residual emission reduce the Swag
-  wall time and preserve packet bytes.
+  wall time and preserve packet bytes. Indexing repeated colors reduces the 267 × 261
+  alpha case from 141,729 to 21,989 bytes, against 30,999 in libjxl. It encodes in
+  0.63 ms versus 0.87 ms and both read the same packet exactly. The 257-color case
+  takes 95,857 versus 126,164 bytes and 3.14 versus 1.30 ms. The writer now also
+  preserves EXIF and explicit transfer gamma.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
   and implement VarDCT, compressed ICC, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
@@ -558,6 +568,12 @@ ships; history lives in Git, not here.
   versus 37.65 dB, libwebp 1.6 method 0 takes 157.71 ms and writes 757,430
   bytes versus 804,094 bytes in Swag. Eleven images across Q0, Q55, Q90,
   and Q100 and 168 layout and boundary checks preserve the Swag file bytes.
+  Palette expansion fused into single-group VP8L decoding reduces the
+  brushed-metal 1024-square texture from 6.53 to 3.26 ms CPU on the same
+  packet. Libwebp takes 7.30 ms with fresh allocation and 6.11 ms with a
+  reused output buffer. The crop improves 48.52%. Twenty texture and
+  alpha outputs are pixel-exact, with the existing uniform-index shortcuts
+  retained for their specialized streams.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

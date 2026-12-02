@@ -164,7 +164,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   on that raster.
   SIMD unshuffling of 64-bit FITS samples takes the large GZIP_2 strips
   from 30.45 to 14.27 ms CPU, versus 38.01 ms in CFITSIO, with exact
-  displayed samples in three Astropy float64 fixtures.
+  displayed samples in three Astropy float64 fixtures. Converting the
+  float64 strips to float32 per tile cuts the Galactic Center GZIP_2
+  raster from 14.52 to 8.25 ms CPU, versus 34.39 ms in CFITSIO, with RSS
+  falling from 40.93 to 19.92 MiB. Bounded unshuffling lowers a separate
+  one-tile case from 17.64 to 9.98 ms, against 46.47 ms in CFITSIO, and
+  reduces peak RSS from 60.82 to 38.32 MiB.
   PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes
   in 1.61 ms CPU versus 1.64 in FFmpeg and 5.05 in ImageMagick, with
   identical 861,288-byte files. Its decoded pixels stay exact after batched
@@ -362,7 +367,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   it takes 27.08 versus 24.74 ms. The RGB8 and RGBA16 outputs interoperate.
   JPEG 2000 HEIF reads the public j2k32 in 0.039 versus 0.049 ms against
   libheif with OpenJPEG. The FileSamples photo remux still takes 62.93
-  versus 48.51 ms, largely in native Tier-1 entropy decoding. Tested RGB
+  versus 48.51 ms, largely in native Tier-1 entropy decoding. Grouping MQ
+  renormalization drops the same bare codestream from 63.65 to 59.12 ms
+  with identical pixels. Tested RGB
   samples differ by at most one level. A 12-bit monochrome FileSamples
   derivative takes 10.84 versus 12.86 ms in libheif with libde265.
   Repeated placements of the same item share its decoded raster.
@@ -746,7 +753,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` `.hej2k` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 primary items, uncompressed 8- and 16-bit RGB and alpha layouts, Deflate and zlib tiles or rows, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | AVIF | `.avif` | Gray8 SDR single-tile palette still reading and writing through Video, with Scope registration | General AV1 blocks, color, wider samples, alpha, HDR and sequences | std.pixel.image.026 |
-| JPEG XL | `.jxl` | Native unsigned modular grayscale and RGB stills with alpha, lossless writing, EXIF and gamma reading | VarDCT, float, ICC, extended modular tools and animation | std.pixel.image.027 |
+| JPEG XL | `.jxl` | Native unsigned modular grayscale and RGB stills with alpha, lossless palette or direct writing, EXIF and gamma | VarDCT, float, ICC, extended modular tools and animation | std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |

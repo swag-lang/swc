@@ -507,3 +507,95 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     discard catch Image.decode("bad-tile-crc.fz", file.toSlice()) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
+#test
+{
+    const Primary:  [5] string = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Columns:  [2][2] f64 = [[2.0, -6.0], [7.0, 3.0]]
+    const Expected: [4] f32    = [10.5, 11.75, 8.5, 10.75]
+    var gzip:        Compress.Gzip
+    var heap:        Array!{u8}
+    var descriptors: [4] u32
+    for column in 2
+    {
+        var wire: [2] u64
+        for row in 2
+        {
+            wire[row] = Math.nativeToBigEndian(cast #bit(u64, Columns[column][row]))
+        }
+
+        let source = Swag.makeSlice(cast(const [*] u8, wire.buffer), 16_u64)
+        let packet = expect gzip.compress(source, .BestSpeed)
+        descriptors[column * 2]     = Math.nativeToBigEndian(cast(u32, packet.count))
+        descriptors[column * 2 + 1] = Math.nativeToBigEndian(cast(u32, heap.count))
+        heap.add(packet.toSlice())
+    }
+
+    let byteCount = Format.toString("PCOUNT  = %", heap.count)
+    let extension: [22] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 2",
+        byteCount.toString(), "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = -64",
+        "ZNAXIS  = 2", "ZNAXIS1 = 2", "ZNAXIS2 = 2", "ZTILE1  = 1", "ZTILE2  = 2", "BSCALE  = 0.25",
+        "BZERO   = 10", "ZCMPTYPE= 'GZIP_1'", "ZQUANTIZ= 'NONE'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
+    var table: Array!{u8}
+    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), 16_u64))
+    table.add(heap.toSlice())
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, extension, table.toSlice())
+    let image = expect Image.decode("scaled-columns.fz", file.toSlice())
+    Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .GrayF32)
+    let pixels = Swag.makeSlice(cast(const [*] u8, Expected.buffer), 16_u64)
+    Swag.require(Slice.equals(image.pixels.toSlice(), pixels))
+}
+
+#test
+{
+    const Primary: [5] string = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Width  = 529_u64
+    const Height = 3_u64
+    var gzip:        Compress.Gzip
+    var heap:        Array!{u8}
+    var descriptors: [4] u32
+    for tile in 2
+    {
+        let count = tile == 0 ? 2 * Width : Width
+        var shuffled: [2 * Width * 8] u8
+        for index in count
+        {
+            let imageIndex = cast(s64, index + tile * 2 * Width)
+            let sample     = cast(f64, imageIndex - 509) * 0.125
+            let word       = Math.nativeToBigEndian(cast #bit(u64, sample))
+            let bytes      = cast(const [*] u8, &word)
+            for byte in 8
+            {
+                shuffled[byte * count + index] = bytes[byte]
+            }
+        }
+
+        let packet = expect gzip.compress(shuffled[until count * 8], .BestSpeed)
+        descriptors[tile * 2]     = Math.nativeToBigEndian(cast(u32, packet.count))
+        descriptors[tile * 2 + 1] = Math.nativeToBigEndian(cast(u32, heap.count))
+        heap.add(packet.toSlice())
+    }
+
+    let byteCount = Format.toString("PCOUNT  = %", heap.count)
+    let extension: [22] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 2",
+        byteCount.toString(), "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = -64",
+        "ZNAXIS  = 2", "ZNAXIS1 = 529", "ZNAXIS2 = 3", "ZTILE1  = 529", "ZTILE2  = 2", "BSCALE  = 0.5",
+        "BZERO   = 3", "ZCMPTYPE= 'GZIP_2'", "ZQUANTIZ= 'NONE'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
+    var table: Array!{u8}
+    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), 16_u64))
+    table.add(heap.toSlice())
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, extension, table.toSlice())
+    let image = expect Image.decode("shuffled-doubles.fz", file.toSlice())
+    Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .GrayF32)
+    let samples = cast(const [*] f32, image.pixels.storage())
+    for index in Width * Height
+    {
+        Swag.require(samples[index] == cast(f32, cast(s64, index) - 509) * 0.0625 + 3)
+    }
+}

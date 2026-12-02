@@ -108,3 +108,42 @@ func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fai
     }
     return result
 }
+
+const JxlFileType: [20] u8 = [0, 0, 0, 20, 'f', 't', 'y', 'p', 'j', 'x', 'l', ' ',
+                             0, 0, 0, 0, 'j', 'x', 'l', ' ']
+
+func appendBoxWord(output: *ConcatBuffer, value: u32)
+{
+    let word = Math.nativeToBigEndian(value)
+    output.addBytes(Swag.makeSlice(cast(const [*] u8, &word), 4))
+}
+
+func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
+{
+    if count <= Swag.U32.Max - 8
+    {
+        appendBoxWord(output, cast(u32, count + 8))
+        appendBoxWord(output, kind)
+    }
+    else
+    {
+        appendBoxWord(output, 1)
+        appendBoxWord(output, kind)
+        let size = Math.nativeToBigEndian(count + 16)
+        output.addBytes(Swag.makeSlice(cast(const [*] u8, &size), 8))
+    }
+}
+
+func writeContainer(output: *ConcatBuffer, exif: const [..] u8, codestream: *ConcatBuffer)
+{
+    output.addBytes(SignatureBox)
+    output.addBytes(JxlFileType)
+    appendBoxHeader(output, ExifBox, exif.count + 4)
+    appendBoxWord(output, 0)  // TIFF starts immediately after the offset field.
+    output.addBytes(exif)
+    appendBoxHeader(output, CompleteBox, codestream.count())
+    for bucket in codestream[] where bucket.count
+    {
+        output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
+    }
+}

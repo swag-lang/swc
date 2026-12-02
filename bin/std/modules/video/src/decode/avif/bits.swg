@@ -100,7 +100,7 @@ impl SymbolReader
     }
 
     #[Swag.Inline]
-    mtd readSymbol(cdf: const [..] u16)->u32 fail
+    mtd(Scaled: bool = false) readSymbol(cdf: const [..] u16)->u32 fail
     {
         let unit = .width >> 8
         let last = cast(u32, cdf.count - 1)
@@ -110,7 +110,8 @@ impl SymbolReader
         for index in cdf.count
         {
             symbol = cast(u32, index)
-            lower  = ((unit * ((32768 - cast(u32, cdf[index])) >> 6)) >> 1) + 4 * (last - symbol)
+            let scaled = Scaled ? cast(u32, cdf[index]) : (32768 - cast(u32, cdf[index])) >> 6
+            lower = ((unit * scaled) >> 1) + 4 * (last - symbol)
             if value >= lower
             {
                 break
@@ -118,7 +119,13 @@ impl SymbolReader
             upper = lower
         }
 
-        let width  = upper - lower
+        try .normalize(lower, upper - lower)
+        return symbol
+    }
+
+    #[Swag.Inline]
+    mtd normalize(lower, width: u32) fail
+    {
         let shift  = Math.leadingZeros(width) - 16
         .bitsLeft -= shift
         if .bitsLeft < -14
@@ -132,6 +139,22 @@ impl SymbolReader
         {
             .refill()
         }
+    }
+
+    #[Swag.Inline]
+    mtd readPaletteSymbol(factors: const *[8] u16, adjustments: const *[8] u16)->u32 fail
+    {
+        // The inputs have shifts of eight and seven bits, so the high half gives
+        // the scaled frequency divided by two. The last active threshold is zero.
+        let unit   = Math.Simd.splat(cast(u16, .width & 0xFF00))
+        let packed = Math.Simd.load(factors[])
+        let limits = Math.Simd.mulHigh(unit, packed) + Math.Simd.load(adjustments[])
+        let value  = Math.Simd.splat(cast(u16, .code >> 48))
+        let symbol = Math.trailingZeros(Math.Simd.bitmask(value >= limits))
+        let bounds = cast #bit([8] u16, limits)
+        let lower  = cast(u32, bounds[symbol])
+        let upper  = symbol ? cast(u32, bounds[symbol - 1]) : .width
+        try .normalize(lower, upper - lower)
         return symbol
     }
 

@@ -164,7 +164,11 @@ func readColorEncoding(input: *BitInput)->ColorEncoding fail
     else
     {
         let transfer = try input.tier(EnumTiers)
-        if transfer != 13
+        if transfer == 8
+        {
+            gamma = 10_000_000  // Linear transfer, expressed as gamma one.
+        }
+        else if transfer != 13
         {
             fail UnsupportedFormatError{"JPEG XL modular display requires the sRGB transfer"}
         }

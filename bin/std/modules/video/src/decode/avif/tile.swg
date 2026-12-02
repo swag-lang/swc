@@ -3,6 +3,43 @@
 
 using Core, Core.Errors
 
+// Invert and truncate the normative cumulative frequencies once. The vector
+// reader shifts the factors seven more bits for unsigned high-half multiply.
+private func(Shift: u32) buildPaletteFactors()->[7][5][8] u16
+{
+    var result: [7][5][8] u16
+    for colors in 7
+    {
+        for context in 5
+        {
+            for symbol in colors + 2
+            {
+                let cumulative = PaletteColorCdf[colors][context][symbol]
+                result[colors][context][symbol] = cast(u16, ((32768 - cast(u32, cumulative)) >> 6) << Shift)
+            }
+        }
+    }
+    return result
+}
+
+private const PaletteFactors       = #run buildPaletteFactors!{0}()
+private const PaletteVectorFactors = #run buildPaletteFactors!{7}()
+
+private func buildPaletteOffsets()->[7][8] u16
+{
+    var result: [7][8] u16
+    for colors in 7
+    {
+        for symbol in colors + 2
+        {
+            result[colors][symbol] = cast(u16, (colors + 1 - symbol) * 4)
+        }
+    }
+    return result
+}
+
+private const PaletteOffsets: [7][8] u16 = #run buildPaletteOffsets()
+
 struct DecodedBlock
 {
     palette: Palette
@@ -74,7 +111,7 @@ impl SymbolReader
         return result
     }
 
-    mtd readPaletteMap(indexes: [*] u8, columns, rows, count: u32) fail
+    mtd(Vector: bool) readPaletteMap(indexes: [*] u8, columns, rows, count: u32) fail
     {
         indexes[0] = cast(u8, (try .readUniform(count)))
         for diagonal in 1 until columns + rows - 1
@@ -87,9 +124,18 @@ impl SymbolReader
                 let col     = cast(u32, x)
                 let row     = cast(u32, d - x)
                 let order   = paletteOrder(indexes, columns, col, row)
-                let cdf     = PaletteColorCdf[count - 2][order.context]
-                let symbol  = try .readSymbol(cdf[0 until count])
-                indexes[row * columns + col] = order.indexes[symbol]
+                var paletteSymbol: u32
+                #static if Vector
+                {
+                    let factors = &PaletteVectorFactors[count - 2][order.context]
+                    paletteSymbol = try .readPaletteSymbol(factors, &PaletteOffsets[count - 2])
+                }
+                else
+                {
+                    let factors = PaletteFactors[count - 2][order.context]
+                    paletteSymbol = try .readSymbol!{true}(factors[0 until count])
+                }
+                indexes[row * columns + col] = order.indexes[paletteSymbol]
             }
         }
     }
@@ -131,7 +177,14 @@ impl TileReader
         let palette = try .reader.readPalette(count, &above, &left)
         let columns = Math.min(size, .paddedWidth - x)
         let rows    = Math.min(size, .paddedHeight - y)
-        try .reader.readPaletteMap(.indexes, columns, rows, palette.count)
+        if palette.count >= 5
+        {
+            try .reader.readPaletteMap!{true}(.indexes, columns, rows, palette.count)
+        }
+        else
+        {
+            try .reader.readPaletteMap!{false}(.indexes, columns, rows, palette.count)
+        }
         if not skip
         {
             // Lossless mode uses 4×4 transforms. The supported blocks are larger,

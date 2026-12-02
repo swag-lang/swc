@@ -45,13 +45,13 @@ private func compressedTile(table: const [..] u8, layout: const *TiledLayout, en
     return table[offset until offset + length]
 }
 
-private func unshuffleTile(output, input: [*] u8, count, bytesPerSample: u64)
+private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerSample: u64)
 {
     using Math.Simd
     var pixel: u64
     if bytesPerSample == 2
     {
-        let second = input + count
+        let second = input + planeSamples
         while count - pixel >= 16
         {
             let firstBytes  = load(input + pixel)
@@ -64,9 +64,9 @@ private func unshuffleTile(output, input: [*] u8, count, bytesPerSample: u64)
     }
     else if bytesPerSample == 4
     {
-        let second = input + count
-        let third  = second + count
-        let fourth = third + count
+        let second = input + planeSamples
+        let third  = second + planeSamples
+        let fourth = third + planeSamples
         while count - pixel >= 16
         {
             PackedPixel.storeQuads16(output + pixel * 4, load(input + pixel), load(second + pixel), load(third + pixel), load(fourth + pixel))
@@ -75,13 +75,13 @@ private func unshuffleTile(output, input: [*] u8, count, bytesPerSample: u64)
     }
     else if bytesPerSample == 8
     {
-        let second  = input + count
-        let third   = second + count
-        let fourth  = third + count
-        let fifth   = fourth + count
-        let sixth   = fifth + count
-        let seventh = sixth + count
-        let eighth  = seventh + count
+        let second  = input + planeSamples
+        let third   = second + planeSamples
+        let fourth  = third + planeSamples
+        let fifth   = fourth + planeSamples
+        let sixth   = fifth + planeSamples
+        let seventh = sixth + planeSamples
+        let eighth  = seventh + planeSamples
         while count - pixel >= 16
         {
             let firstBytes   = load(input + pixel)
@@ -103,11 +103,29 @@ private func unshuffleTile(output, input: [*] u8, count, bytesPerSample: u64)
 
     for byte in bytesPerSample
     {
-        let plane = input + byte * count
+        let plane = input + byte * planeSamples
         for index in pixel until count
         {
             output[index * bytesPerSample + byte] = plane[index]
         }
+    }
+}
+
+private const GrayDoubleBlockSamples = 512_u64
+
+private func decodeGrayDoubleSpan(output, input: [*] u8, count, planeSamples: u64, wire: [*] u8?, layout: const *Layout)
+{
+    if not wire
+    {
+        decodeGrayDoubleSamples(output, input, count, layout.scale, layout.zero)
+        return
+    }
+
+    for var first = 0_u64; first < count; first += GrayDoubleBlockSamples
+    {
+        let span = Math.min(GrayDoubleBlockSamples, count - first)
+        unshuffleTile(wire, input + first, span, planeSamples, 8)
+        decodeGrayDoubleSamples(output + first * 4, wire, span, layout.scale, layout.zero)
     }
 }
 
@@ -130,7 +148,7 @@ private func unpackGzipTile(codec: *Compress.Gzip, output: [*] u8, count: u64, e
     }
 }
 
-private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords: bool, first, end: u64) fail
+private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords, grayDoubles: bool, first, end: u64) fail
 {
     let tiles          = &layout.tile
     let width          = cast(u64, layout.width)
@@ -139,9 +157,10 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
     let bytesPerSample = cast(u64, Math.abs(layout.bitpix) / 8)
     let quantized      = tiles.quantized.mode != .None
     let shuffled       = not quantized and tiles.compression == .ShuffledGzip and bytesPerSample > 1
-    let rowBytes       = width * bytesPerSample
+    let outputBytes    = grayDoubles ? 4_u64 : bytesPerSample
+    let rowBytes       = width * outputBytes
     let planeBytes     = rowBytes * height
-    var scratch, reordered, storedIntegers: Array!{u8}
+    var scratch, reordered, storedIntegers, doubleWords: Array!{u8}
     var gzip: Compress.Gzip
     let step           = tiles.size
     let across         = 1 + (width - 1) / step[0]
@@ -159,8 +178,8 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
 
         let sampleCount  = w * h * d
         let decodedBytes = sampleCount * bytesPerSample
-        let output       = target + z * planeBytes + y * rowBytes + x * bytesPerSample
-        let contiguous   = w == width and (d == 1 or h == height)
+        let output       = target + z * planeBytes + y * rowBytes + x * outputBytes
+        let contiguous   = not grayDoubles and w == width and (d == 1 or h == height)
         var decoded      = output
         if not contiguous or shuffled
         {
@@ -182,7 +201,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
                 if tiles.compression == .ShuffledGzip
                 {
                     reordered.reserve(sampleCount * 4)
-                    unshuffleTile(reordered.storage(), integers, sampleCount, 4)
+                    unshuffleTile(reordered.storage(), integers, sampleCount, sampleCount, 4)
                     integers = reordered.storage()
                 }
             }
@@ -210,21 +229,43 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
             try unpackGzipTile(&gzip, decoded, decodedBytes, packet)
         }
 
-        if shuffled
+        if shuffled and not grayDoubles
         {
             if contiguous
             {
-                unshuffleTile(output, decoded, sampleCount, bytesPerSample)
+                unshuffleTile(output, decoded, sampleCount, sampleCount, bytesPerSample)
             }
             else
             {
                 reordered.reserve(decodedBytes)
-                unshuffleTile(reordered.storage(), decoded, sampleCount, bytesPerSample)
+                unshuffleTile(reordered.storage(), decoded, sampleCount, sampleCount, bytesPerSample)
                 decoded = reordered.storage()
             }
         }
 
-        if not contiguous
+        if grayDoubles
+        {
+            var wire: [*] u8?
+            if shuffled
+            {
+                doubleWords.reserve(Math.min(GrayDoubleBlockSamples, sampleCount) * 8)
+                wire = doubleWords.storage()
+            }
+
+            if w == width
+            {
+                decodeGrayDoubleSpan(output, decoded, sampleCount, sampleCount, wire, layout)
+            }
+            else
+            {
+                let tileRow = w * (shuffled ? 1_u64 : bytesPerSample)
+                for line in h
+                {
+                    decodeGrayDoubleSpan(output + line * rowBytes, decoded + line * tileRow, w, sampleCount, wire, layout)
+                }
+            }
+        }
+        else if not contiguous
         {
             let tileRow = w * bytesPerSample
             for plane in d
@@ -240,7 +281,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
     }
 }
 
-internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords = false) fail
+internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, riceWords = false, grayDoubles = false) fail
 {
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024
@@ -275,11 +316,11 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
         {
             var errors: [MaxWorkers] Swag.Error
             let failure = cast([*] Swag.Error, errors)
-            parallel for |target, data, layout, count, jobs, failure| index in jobs
+            parallel for |target, data, layout, count, jobs, failure, grayDoubles| index in jobs
             {
                 let first = index * count / jobs
                 let end   = (index + 1) * count / jobs
-                catch decodeTileRange(target, data, layout, false, first, end)
+                catch decodeTileRange(target, data, layout, false, grayDoubles, first, end)
                 {
                     failure[index].capture(Swag.err)
                 }
@@ -295,5 +336,5 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
         }
     }
 
-    try decodeTileRange(target, data, layout, riceWords, 0, count)
+    try decodeTileRange(target, data, layout, riceWords, grayDoubles, 0, count)
 }

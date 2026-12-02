@@ -328,3 +328,59 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         requireSameRawPixels(fallback.image, main)
     }
 }
+
+// Nikon can store its reduced bitmap in IFD0 alongside a larger JPEG preview.
+#test
+{
+    const Make:    [6] u8  = ['N', 'I', 'K', 'O', 'N', 0]
+    const RgbRows: [12] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]
+    const SubOffset  = 176_u32
+    const BitsOffset = 224_u32
+    const MakeOffset = 230_u32
+    const RgbOffset  = 236_u32
+    const JpegOffset = RgbOffset + RgbRows.count
+    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    let name     = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-rgb-%.NEF", Guid128.random()))
+    defer discard catch File.delete(name)
+
+    for littleEndian in [true, false]
+    {
+        var raw: Array!{u8}
+        raw.resize(JpegOffset)
+        let header = raw.toSlice()
+        header[0] = littleEndian ? 0x49_u8 : 0x4D_u8
+        header[1] = header[0]
+        rawPutNumber(header, 2, 2, 42, littleEndian)
+        rawPutNumber(header, 4, 4, 8, littleEndian)
+        const Fields: [13][4] u32 = [[254, 4, 1, 1], [256, 4, 1, 2], [257, 4, 1, 2], [258, 3, 3, BitsOffset],
+                                    [259, 3, 1, 1], [262, 3, 1, 2], [271, 2, Make.count, MakeOffset], [273, 4, 1, RgbOffset],
+                                    [274, 3, 1, 6], [277, 3, 1, 3], [278, 4, 1, 2], [279, 4, 1, RgbRows.count], [330, 4, 1, SubOffset]]
+        let sub: [2][4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, cast(u32, jpeg.count)]]
+        rawPutDirectory(header, 8, Fields, 0, littleEndian)
+        rawPutDirectory(header, SubOffset, sub, 0, littleEndian)
+        for channel in 3
+        {
+            rawPutNumber(header, BitsOffset + channel * 2, 2, 8, littleEndian)
+        }
+
+        Memory.copy(raw.storage() + MakeOffset, Make.buffer, Make.count)
+        Memory.copy(raw.storage() + RgbOffset, RgbRows.buffer, RgbRows.count)
+        raw.add(jpeg.toSlice())
+        expect File.writeAllBytes(name, raw.toSlice())
+
+        let full = expect Raw.loadPreview(name)
+        Swag.require(full.format == .JPEG and full.orientation == 6 and full.encodedBytes == jpeg.count)
+        requireSameRawPixels(full.image, expected)
+        let thumb = expect Raw.loadPreview(name, preferredSide: 2)
+        Swag.require(thumb.format == .TiffRgb and thumb.orientation == 6 and thumb.encodedBytes == RgbRows.count)
+        Swag.require(thumb.image.width == 2 and thumb.image.height == 2 and thumb.image.pixelFormat == .RGB8)
+        Swag.require(Memory.compare(thumb.image.pixels.storage(), RgbRows.buffer + 6, 6) == 0)
+        Swag.require(Memory.compare(thumb.image.pixels.storage() + 6, RgbRows.buffer, 6) == 0)
+
+        // The bitmap remains usable if the JPEG's declared range contains damaged pixels.
+        raw[raw.count - 1] = 0
+        let fallback = expect Image.decode("preview.nrw", raw.toSlice())
+        requireSameRawPixels(fallback, thumb.image)
+    }
+}

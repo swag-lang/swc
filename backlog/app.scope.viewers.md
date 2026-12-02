@@ -114,6 +114,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   FFmpeg 7.1.5. SGI RLE decodes in 0.57 ms against 0.72 ms for FFmpeg RGB24
   and 0.58 ms for planar output. XWD decodes in 0.024 ms against 0.021 ms for
   FFmpeg and 3.60 ms for MagickWand Q16.
+  FITS decodes in 0.13 ms against 0.44 ms for CFITSIO with RGB interleaving. The
+  single-frame MNG decodes in 2.63 ms against 5.31 ms for MagickWand Q16. PES
+  stitch rasterization takes 0.59 ms against 1.17 ms for libembroidery with the same
+  rasterizer rules and 21.77 ms for PyEmbroidery with Pillow.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -392,6 +396,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | FITS | `.fits` `.fts` `.fit` | Grayscale or planar RGB primary images with stored scale and offset | Image extensions and higher-dimensional data | [app.scope.viewers.009](app.scope.viewers.md) |
 | MNG | `.mng` | Single full-canvas PNG frame | Animation and composition | [app.scope.viewers.009](app.scope.viewers.md) |
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
+| Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

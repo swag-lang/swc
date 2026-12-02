@@ -16,6 +16,21 @@ using Core.Errors
 // ```
 func compress(buffer: const [..] u8)->Array!{u8} fail
 {
+    return try encode!{LzMatchFinder}(buffer)
+}
+
+// Compresses `buffer` into an owned LZ4 block using a deeper match search.
+//
+// Uses more CPU time and up to 384 KiB for the match index to look for longer matches.
+// The block and its size limit follow [[Core.Compress.Lz4.compress]] and the result
+// decodes with [[Core.Compress.Lz4.decompress]].
+func compressCompact(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try encode!{ChainMatchFinder}(buffer)
+}
+
+private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+{
     if buffer.count > 0x7E000000
     {
         fail UnsupportedFormatError{"LZ4 input exceeds the block size limit"}
@@ -27,7 +42,7 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     // A match must start at least twelve bytes before the end and leave five final literals.
     if buffer.count >= 13
     {
-        var finder: LzMatchFinder
+        var finder: Finder
         finder.init(buffer.count)
         let lastStart = buffer.count - 12
         let matchEnd  = buffer.count - 5

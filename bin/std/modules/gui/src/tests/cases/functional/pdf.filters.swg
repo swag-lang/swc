@@ -182,3 +182,17 @@ using Core, Pdf
     let widthError = widthErrorOutcome.value()
     Swag.require(widthError != null)
 }
+
+// Three complete groups include the maximum 32-bit value and match the spaced stream.
+#test
+{
+    const Packed: [12] u8 = [255, 255, 255, 255, 77, 97, 110, 32, 105, 115, 32, 100]
+    let dense  = expect decodeAscii85("<~s8W-!9jqo^BlbD-~>")
+    let spaced = expect decodeAscii85("<~s8W-!\n9jqo^\tBlbD-~>")
+    Swag.require(Slice.equals(dense.toSlice(), Packed))
+    Swag.require(Slice.equals(dense.toSlice(), spaced.toSlice()))
+
+    var outcome: Swag.Error
+    discard catch decodeAscii85("<~s8W-\"9jqo^BlbD-~>") as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
+}

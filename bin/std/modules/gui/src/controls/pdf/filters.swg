@@ -80,7 +80,50 @@ internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
     return result
 }
 
-internal func decodeAscii85(data: const [..] u8)->Array!{u8} fail
+// Three contiguous groups: form base-85 pairs, then combine four digits and the fifth.
+#[Swag.Inline]
+private func appendAscii85Groups(result: *Array!{u8}, digits: Math.Simd.U8x16) fail
+{
+    using Math.Simd
+
+    const FirstFour = cast(U8x16, [0_u8, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 0x80, 0x80, 0x80, 0x80])
+    const Fifth     = cast(U8x16, [4_u8, 0x80, 0x80, 0x80, 9, 0x80, 0x80, 0x80, 14, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    const Pairs     = cast(S8x16, [85_s8, 1, 85, 1, 85, 1, 85, 1, 85, 1, 85, 1, 85, 1, 85, 1])
+    const Fourth    = cast(S16x8, [7225_s16, 1, 7225, 1, 7225, 1, 7225, 1])
+    const HighLimit = Swag.U32.Max / 85
+    const LowLimit  = Swag.U32.Max % 85
+
+    let pairs = mulAddPairs(shuffle(digits, FirstFour), Pairs)
+    let high  = cast #bit(U32x4, mulAddPairs(pairs, Fourth))
+    let low   = cast #bit(U32x4, shuffle(digits, Fifth))
+    let above = cast #bit(U32x4, high > splat(HighLimit))
+    let edge  = cast #bit(U32x4, high == splat(HighLimit))
+    let extra = cast #bit(U32x4, low > splat(LowLimit))
+    if anyTrue(above | (edge & extra))
+    {
+        fail InvalidFormatError{"ASCII85Decode group exceeds 32 bits"}
+    }
+
+    let words  = Math.byteSwap(high * 85 + low)
+    let target = result.emplaceAddress(12)
+    storeLow8(target, cast #bit(U8x16, words))
+    cast([*] u32, target + 8)[0] = words[2]
+}
+
+#[Swag.Inline]
+private func ascii85Digits(source: const [*] u8)->Math.Simd.U8x16
+{
+    return Math.Simd.load(source) - Math.Simd.splat('!'_u8)
+}
+
+#[Swag.Inline]
+private func isAscii85Block(digits: Math.Simd.U8x16)->bool
+{
+    let outside = cast #bit(Math.Simd.U8x16, digits > Math.Simd.splat(84_u8))
+    return (Swag.vecMask(outside) & 0x7FFF) == 0
+}
+
+private func(const Packed: bool) decodeAscii85Data(data: const [..] u8)->Array!{u8} fail
 {
     var result: #returntype
     var group:  [5] u8
@@ -89,6 +132,20 @@ internal func decodeAscii85(data: const [..] u8)->Array!{u8} fail
     while pos < data.count
     {
         let c = data[pos]
+        #static if Packed
+        {
+            if not groupCount and data.count - pos >= 16 and c >= '!' and c <= 'u'
+            {
+                let digits = ascii85Digits(data.buffer + pos)
+                if isAscii85Block(digits)
+                {
+                    try appendAscii85Groups(&result, digits)
+                    pos += 15
+                    continue
+                }
+            }
+        }
+
         pos += 1
         if isWhite(c)
         {
@@ -181,6 +238,25 @@ internal func decodeAscii85(data: const [..] u8)->Array!{u8} fail
     }
 
     return result
+}
+
+internal func decodeAscii85(data: const [..] u8)->Array!{u8} fail
+{
+    if data.count < 64
+    {
+        return try decodeAscii85Data!{true}(data)
+    }
+
+    // Sample the layout once so streams split after every group use the scalar loop.
+    for block in 4
+    {
+        if isAscii85Block(ascii85Digits(data.buffer + block * 16))
+        {
+            return try decodeAscii85Data!{true}(data)
+        }
+    }
+
+    return try decodeAscii85Data!{false}(data)
 }
 
 internal func decodeRunLength(data: const [..] u8)->Array!{u8} fail

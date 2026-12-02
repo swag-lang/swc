@@ -2,6 +2,32 @@
 
 using Core
 
+// Stroke sample rows can overflow inline storage and then reuse it for the next band.
+#test
+{
+    var scratch: ScanScratch
+    let transform = Math.Transform2.Identity
+    let rows      = scratch.startIntervalRows(1)
+    for x in [9.0_f32, 1, 7, 3, 5]
+    {
+        let quad: [4] Math.Vector2 = [{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}]
+        Swag.require(addStrokeIntervals(rows, quad, &transform, {}, true, 0, 0, 12))
+    }
+
+    let first = scratch.resolveIntervals(rows, 0, 12)
+    Swag.require(first.first == 1 and first.end == 10)
+    for x in first.first until first.end
+    {
+        Swag.require(first.values[x] == (x & 1 ? VerticalSamples : 0))
+    }
+
+    let reused = scratch.startIntervalRows(1)
+    let quad: [4] Math.Vector2 = [{4, 0}, {5, 0}, {5, 1}, {4, 1}]
+    Swag.require(addStrokeIntervals(reused, quad, &transform, {}, true, 0, 0, 12))
+    let second = scratch.resolveIntervals(reused, 0, 12)
+    Swag.require(second.first == 4 and second.end == 5 and second.values[4] == VerticalSamples)
+}
+
 // Pending fills own their contours, and their stencil coverage cuts subsequent commands.
 #test
 {

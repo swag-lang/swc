@@ -319,8 +319,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   RGB fixture's mean channel difference against PDFium drops from 62.31 to 0.47 levels.
 - Composing the keyed RGB samples straight into RGBA reduces load on the large JPEG key
   fixture from 75.08 to 56.47 ms against the new key-aware reader, with identical Swag pixels.
-- Resource-named DCT paths, CMYK masks and RGB `DecodeParms` remain open. Direct CMYK refers
-  to device colours without an ICC transform.
+- A resource name that resolves to `DeviceGray` or `DeviceRGB` uses the same range and color-key
+  handling as its literal space. The progressive gray fixture takes 36.43 ms at 1200 px, down
+  from 40.79 ms. Cached samples are scoped to the resource dictionary that resolved the name.
+- CMYK masks and RGB `DecodeParms` remain open. Direct CMYK refers to device colours without an
+  ICC transform.
 - Done when: each DCT image path honours `/Decode` with coverage for ranges, masks and
   colour spaces.
 - Related: std.gui.pdf.002
@@ -417,7 +420,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   unchanged raw JPEG bytes and PDFium raster. A fourth case retains explicit interpolation.
 - JPEGs with direct gray or RGB color keys retain their original compressed data and mask
   bounds. Three derived fixtures save in 0.18–0.46 ms, down from 175–572 ms. PDFium renders
-  the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct.
+  the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct. A named
+  RGB space with a color key also retains its JPEG, taking 0.62 ms to save instead of 358 ms.
 - Next: retain fractional JPEG decode ranges and encode newly authored palette images.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

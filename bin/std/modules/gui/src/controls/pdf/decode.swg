@@ -1826,7 +1826,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
             }
 
         case "m":
-            if ops.count >= 2
+            if ops.count >= 2 and decode != .TextOnly
             {
                 let start = transformPoint(&state, page, operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
                 discard currentPath(&path, &current, start)
@@ -1876,7 +1876,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
             current?.close()
 
         case "re":
-            if ops.count >= 4
+            if ops.count >= 4 and decode != .TextOnly
             {
                 let n    = ops.count - 4
                 let x    = operandNumber(&content, ops, n)

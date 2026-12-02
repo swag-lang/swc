@@ -1003,6 +1003,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   3.63 ms, and deferring leaf fields takes the thesis PDF from 1.08 to 0.79 ms
   of open CPU time and from 11,416 to 9,512 KiB peak RSS. The xref and leaf
   comparisons retain their bitmap checksums.
+- Plain-text extraction skips unused path construction and computes reading order
+  without allocating per-character boxes. In separate paired runs, the hairline
+  fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text
+  fixture takes 4.63 instead of 6.44 ms with the lighter text index. The ordered
+  text matches on eleven controls. The selection index keeps character geometry.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

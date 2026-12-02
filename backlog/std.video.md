@@ -246,6 +246,12 @@ ms with a maximum per-sample difference of one level.
   matches all 99,532,800 native luma samples across 48 pictures and verifies public
   output and seeks in all three containers. With one worker and the same packed
   eight-bit output, Swag takes 13.08 ms CPU per camera picture and FFmpeg 7.45 ms.
+- Landed: progressive 12-bit monochrome video follows the same range extension limits.
+  The 107 × 73 and 1080p I/P/B fixtures match 49,836,699 native luma samples against
+  FFmpeg 9.1. MP4 and Annex B agree in public output and seeks on both clips. The small
+  fixture also covers Matroska. At the same packed eight-bit output and one worker,
+  camera medians are 12.79 ms CPU per picture for Swag and 17.56 ms for FFmpeg, with
+  a 16.65% reduction across seven pairs. HEIF monochrome SPS acceptance ends at 10 bits.
 - Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.

@@ -110,12 +110,11 @@ struct(Alphabet: u32) AdaptiveEncodeTable
     log:     u32
 }
 
-private func(Alphabet: u32) packAdaptiveEncoding(counts: const [..] s16)->AdaptiveEncodeTable!{Alphabet}
+private func(Alphabet: u32) buildAdaptiveEncoding(table: *AdaptiveEncodeTable!{Alphabet}, counts: const [..] s16)
 {
     var fse: FseTable
     expect fse.build(counts, AdaptiveLog)
-    var result: #returntype
-    result.log = AdaptiveLog
+    table.log = AdaptiveLog
     for next in AdaptiveStates
     {
         let entry = fse.entries[next]
@@ -126,25 +125,27 @@ private func(Alphabet: u32) packAdaptiveEncoding(counts: const [..] s16)->Adapti
         // Every transition base is aligned to its span, so the low bits of the
         // previous state are the bits emitted for this transition.
         let packed = cast(u16, next | ((span - 1) << AdaptiveStateBits))
-        result.first[entry.symbol] = cast(u8, next)
+        table.first[entry.symbol] = cast(u8, next)
         for previous in base until end
         {
-            result.packed[entry.symbol, previous] = packed
+            table.packed[entry.symbol, previous] = packed
         }
     }
-
-    return result
 }
 
-func(Alphabet: u32) writeAdaptiveTable(output: *Array!{u8}, frequencies: const [..] u32, total: u32)->{ table: AdaptiveEncodeTable!{Alphabet}, mode: u8 }
+func(Alphabet: u32) writeAdaptiveTable(output: *Array!{u8}, table: *AdaptiveEncodeTable!{Alphabet}, frequencies: const [..] u32, total: u32)->u8
 {
     for symbol in Alphabet where frequencies[symbol] == total
     {
         output.add(cast(u8, symbol))
-        return { table: {}, mode: 1 }
+        table.first[symbol]    = 0
+        table.packed[symbol, 0] = 0
+        table.log              = 0
+        return 1
     }
 
     let counts = normalizedCounts!{Alphabet}(frequencies, total)
     writeDistribution(output, counts)
-    return { table: packAdaptiveEncoding!{Alphabet}(counts), mode: 2 }
+    buildAdaptiveEncoding!{Alphabet}(table, counts)
+    return 2
 }

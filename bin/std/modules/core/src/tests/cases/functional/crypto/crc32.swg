@@ -4,7 +4,7 @@
 using Swag
 
 #[Swag.Safety(.Overflow, false)]
-func crc32Reference(buffer: const [..] u8, seed: u32 = 0)->u32
+func crc32Reference(buffer: const [..] u8, seed: u32 = 0, polynomial = 0xEDB8_8320_u32)->u32
 {
     var crc = ~seed
 
@@ -15,7 +15,7 @@ func crc32Reference(buffer: const [..] u8, seed: u32 = 0)->u32
         {
             if crc & 1
             {
-                crc = (crc >> 1) ^ 0xEDB88320_u32
+                crc = (crc >> 1) ^ polynomial
             }
             else
             {
@@ -115,9 +115,13 @@ func fillCrc32Pattern(buffer: [..] u8)
     var data: [4391] u8
     fillCrc32Pattern(data)
 
-    for size in [1023, 1024, 1025, 1151, 1152, 1153, 2048, 2063, 4095, 4096, 4097, 4351, 4352, 4353]
+    const Sizes = [383, 384, 385, 447, 448, 449, 767, 768, 769, 1023, 1024, 1025,
+                   1151, 1152, 1153, 2048, 2063, 4095, 4096, 4097, 4351, 4352, 4353]
+    for size in Sizes
     {
-        assertCrc32(data[7 until 7 + size], seed)
+        let input = data[7 until 7 + size]
+        assertCrc32(input, seed)
+        Swag.require(Hash.crc32c(input) == crc32Reference(input, polynomial: 0x82F6_3B78_u32))
     }
 
     let input = data[1 until]

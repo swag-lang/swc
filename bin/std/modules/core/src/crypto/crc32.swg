@@ -31,12 +31,8 @@ private impl Crc32
                     return ~foldDirect(cur, current, length)
                 }
 
-                if length < 1024
+                if length < 768
                 {
-                    if length >= 384 and Swag.hasCpuFeature(.WideCarrylessMultiply)
-                    {
-                        return ~foldDoubleClmul(cur, current, length)
-                    }
                     return ~foldMediumClmul(cur, current, length)
                 }
 
@@ -315,64 +311,6 @@ private
         let low    = foldBlock(first, NextPair, second)
         let high   = foldBlock(third, NextPair, fourth)
         return foldBlock(low, NextFour, high)
-    }
-
-    alias Crc32Lanes = #simd [4] u64
-
-    #[Swag.Inline]
-    func scaleWideBlock(value, powers: Crc32Lanes)->Crc32Lanes
-        => Swag.vecCarrylessMul(value, powers, 0x00) ^ Swag.vecCarrylessMul(value, powers, 0x11)
-
-    func buildWideLanePowers(first, second: u64, polynomial: u32)->Crc32Lanes
-    {
-        var powers: [4] u64
-        for distance, lane in [first, second]
-        {
-            if distance
-            {
-                let bits = distance * 8
-                powers[2 * lane]     = reflectedFoldPower(bits + 63, polynomial)
-                powers[2 * lane + 1] = reflectedFoldPower(bits - 1, polynomial)
-            }
-        }
-        return cast(Crc32Lanes, powers)
-    }
-
-    #[Swag.NoInline]
-    func foldDoubleClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
-        => foldDoubleBlocks!{CrcPolynomial}(crcReg, bytes, length)
-
-    #[Swag.NoInline]
-    func foldCastagnoliDoubleClmul(bytes: const [*] u8, length: u64)->u32
-        => foldDoubleBlocks!{CastagnoliPolynomial}(Swag.U32.Max, bytes, length)
-
-    #[Swag.Inline]
-    func(Polynomial: u32) foldDoubleBlocks(crcReg: u32, bytes: const [*] u8, length: u64)->u32
-    {
-        const Powers = #run buildWideLanePowers(64, 64, Polynomial)
-        const Early  = #run buildWideLanePowers(48, 32, Polynomial)
-        const Late   = #run buildWideLanePowers(16, 0, Polynomial)
-        let input = cast(const [*] Crc32Lanes, bytes)
-        let seed  = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
-        var first  = input[0] ^ seed
-        var second = input[1]
-        var offset = 64_u64
-        while length - offset >= 64
-        {
-            let next = cast(const [*] Crc32Lanes, bytes + offset)
-            first   = scaleWideBlock(first, Powers) ^ next[0]
-            second  = scaleWideBlock(second, Powers) ^ next[1]
-            offset += 64
-        }
-
-        // Include the last lane directly, without spilling either folding state.
-        alias Dwords = #simd [8] u32
-        const Zero: Dwords  = [0, 0, 0, 0, 0, 0, 0, 0]
-        const Index: Dwords = [4, 5, 6, 7, 8, 9, 10, 11]
-        let tail   = Swag.vecShuffle2(cast #bit(Dwords, second), Zero, Index)
-        let merged = scaleWideBlock(first, Early) ^ scaleWideBlock(second, Late) ^ cast #bit(Crc32Lanes, tail)
-        let halves = cast #bit([2] Math.Simd.U64x2, merged)
-        return finishClmul!{Polynomial}(halves[0] ^ halves[1], bytes + offset, length - offset)
     }
 
     func(Polynomial: u32 = CrcPolynomial) foldWideClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
@@ -727,25 +665,19 @@ internal func crc32c(bytes: const [..] u8)->u32
     {
         if bytes.count >= 32 and Swag.hasCpuFeature(.CarrylessMultiply)
         {
-            if bytes.count < 1024
-            {
-                if bytes.count < 160
-                {
-                    return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
-                }
-
-                if bytes.count >= 384 and Swag.hasCpuFeature(.WideCarrylessMultiply)
-                {
-                    return ~foldCastagnoliDoubleClmul(bytes.buffer, bytes.count)
-                }
-            }
-            else if Swag.hasCpuFeature(.CarrylessMultiply512)
+            if bytes.count >= 768 and Swag.hasCpuFeature(.CarrylessMultiply512)
             {
                 return ~foldResidentQuadClmul!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
             }
-            else if Swag.hasCpuFeature(.WideCarrylessMultiply)
+
+            if bytes.count >= 1024 and Swag.hasCpuFeature(.WideCarrylessMultiply)
             {
                 return ~foldWideClmul!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
+            }
+
+            if bytes.count < 160
+            {
+                return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
             }
 
             return crc32cVector(bytes.buffer, bytes.count)

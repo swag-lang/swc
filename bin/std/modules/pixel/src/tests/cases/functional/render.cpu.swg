@@ -630,6 +630,57 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     }
 }
 
+// RGBA copy blits reorder packed channels and retain alpha through a clipped span.
+#test
+{
+    var source = Image.create(5, 3, .RGBA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 19 + x * 37)
+            pixel[1] = cast(u8, 23 + y * 61)
+            pixel[2] = cast(u8, 29 + x * 11 + y * 17)
+            pixel[3] = cast(u8, 41 + x * 13 + y * 31)
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.setBlendingMode(.Copy)
+    painter.setInterpolationMode(.Pixel)
+    painter.setClippingRect({2, 1, 2, 2})
+    painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
+    painter.end()
+    expect renderer.draw(&painter)
+
+    let image = cpu.surfaceImage()
+    for y in image.height
+    {
+        for x in image.width
+        {
+            if x >= 2 and x < 4 and y >= 1 and y < 3
+            {
+                let sourceColor = source.pixelColor(x - 1, y - 1)
+                Swag.require(image.pixelColor(x, y) == sourceColor)
+            }
+            else
+            {
+                assertPixel(image, x, y, Argb.Zero)
+            }
+        }
+    }
+}
+
 // An aligned RGBA texture must blend the same bytes under a scissor as the full-mask path.
 #test
 {

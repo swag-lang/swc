@@ -4203,7 +4203,7 @@ private impl RenderCpu
         }
 
         let rgba = source.pixelFormat == .RGBA8
-        if source.pixelFormat != .BGRA8 and not (blend and rgba)
+        if source.pixelFormat != .BGRA8 and not rgba
         {
             return false
         }
@@ -4301,7 +4301,35 @@ private impl RenderCpu
             let targetRow = target.pixels.storage() + dstOffset
             if copy
             {
-                Memory.copy(targetRow, sourceRow, rowBytes)
+                if rgba
+                {
+                    var x: s32
+                    #static if not Core.BIG_ENDIAN
+                    {
+                        const SwapRedBlue = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+                        while right - left - x >= 4
+                        {
+                            let pixels = Math.Simd.load(sourceRow + x * 4)
+                            Math.Simd.store(targetRow + x * 4, Math.Simd.shuffle(pixels, SwapRedBlue))
+                            x += 4
+                        }
+                    }
+
+                    for column in x until right - left
+                    {
+                        let sourcePixel = sourceRow + column * 4
+                        let targetPixel = targetRow + column * 4
+                        targetPixel[0] = sourcePixel[2]
+                        targetPixel[1] = sourcePixel[1]
+                        targetPixel[2] = sourcePixel[0]
+                        targetPixel[3] = sourcePixel[3]
+                    }
+                }
+                else
+                {
+                    Memory.copy(targetRow, sourceRow, rowBytes)
+                }
+
                 continue
             }
 

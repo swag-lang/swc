@@ -63,64 +63,85 @@ impl Json
         }
     }
 
-    internal mtd writeString(value: string?)
+    private mtd writeEscape(byte: u8)
     {
         const Hex = "0123456789ABCDEF"
+        switch byte
+        {
+        case '"':
+            .output.addBytes("\\\"")
 
+        case '\\':
+            .output.addBytes("\\\\")
+
+        case '\b':
+            .output.addBytes("\\b")
+
+        case '\f':
+            .output.addBytes("\\f")
+
+        case '\n':
+            .output.addBytes("\\n")
+
+        case '\r':
+            .output.addBytes("\\r")
+
+        case '\t':
+            .output.addBytes("\\t")
+
+        default:
+            .output.addBytes("\\u00")
+            .output.addNative(Hex[byte >> 4])
+            .output.addNative(Hex[byte & 0x0F])
+        }
+    }
+
+    internal mtd writeString(value: string?)
+    {
         .output.addNative('"'_u8)
         if value
         {
-            var bytes = cast(const [..] u8, value)
+            let bytes = cast(const [..] u8, value)
             if not Utf8.isValid(bytes)
             {
                 .invalidUtf8 = true
             }
 
-            while bytes.count
+            const VectorSize = #sizeof(Simd.U8x16)
+            var start, offset: u64
+            while bytes.count - offset >= VectorSize
             {
-                let plain = jsonPlainByteCount(bytes)
-                if plain
+                let block   = Simd.load(bytes.buffer + offset)
+                var special = jsonEscapeMask(block)
+                while special
                 {
-                    .output.addBytes(bytes[until plain], contiguous: false)
+                    let index = offset + Math.trailingZeros(special)
+                    if start < index
+                    {
+                        .output.addBytes(bytes[start until index], contiguous: false)
+                    }
+
+                    .writeEscape(bytes[index])
+                    start   = index + 1
+                    special &= special - 1
                 }
 
-                if plain == bytes.count
-                {
-                    break
-                }
-
-                let c = bytes[plain]
-                switch c
-                {
-                case '"':
-                    .output.addBytes("\\\"")
-
-                case '\\':
-                    .output.addBytes("\\\\")
-
-                case '\b':
-                    .output.addBytes("\\b")
-
-                case '\f':
-                    .output.addBytes("\\f")
-
-                case '\n':
-                    .output.addBytes("\\n")
-
-                case '\r':
-                    .output.addBytes("\\r")
-
-                case '\t':
-                    .output.addBytes("\\t")
-
-                default:
-                    .output.addBytes("\\u00")
-                    .output.addNative(Hex[c >> 4])
-                    .output.addNative(Hex[c & 0x0F])
-                }
-
-                bytes = bytes[plain + 1 until bytes.count]
+                offset += VectorSize
             }
+
+            while offset < bytes.count
+            {
+                if jsonNeedsEscape(bytes[offset])
+                {
+                    .output.addBytes(bytes[start until offset], contiguous: false)
+                    .writeEscape(bytes[offset])
+                    start = offset + 1
+                }
+
+                offset += 1
+            }
+
+            .output.addBytes(bytes[start until bytes.count], contiguous: false)
         }
 
         .output.addNative('"'_u8)

@@ -289,6 +289,8 @@ struct TagBinShape
     internal
     {
         fieldSlots:          HashTable!{string, u32}
+        planSlots:           Array!{u32}
+        mappedPlan:          const *Plan?
         slotsBuilt:          bool
         checkedPlan:         const *Plan?
         matchesPlan:         bool
@@ -1257,23 +1259,53 @@ private impl TagBin
         return false
     }
 
-    // Looks a field up by its canonical key. Marks the entry consumed and returns its
-    // range, or null for a missing field.
-    mtd findFieldRef(sec: *TagBinSection, val: TypeValue)->*TagBinFieldRef?
+    // Remaps one reader plan to the writer's slots when the same shape is read repeatedly.
+    mtd plannedSlot(sec: const *TagBinSection, plan: const *Plan, index: u64)->u32
     {
-        let key = wireFieldKey(val)
+        let shape = .shapes.storage() + sec.shapeId
+        if shape.mappedPlan != plan
+        {
+            shape.planSlots.resize(plan.fields.count)
+            for &field, fieldIndex in plan.fields
+            {
+                let found = shape.fieldSlots.tryFind(field.key.toString())
+                shape.planSlots[fieldIndex] = found ? found.value : NoShapeIndex
+            }
+
+            shape.mappedPlan = plan
+        }
+
+        return shape.planSlots[index]
+    }
+
+    // Looks up a field by its plan ordinal or its canonical key and marks it consumed.
+    mtd findFieldRef(sec: *TagBinSection, val: TypeValue, plan: const *Plan? = null, index = 0_u64)->*TagBinFieldRef?
+    {
         var field: *TagBinFieldRef?
         if sec.shape
         {
-            let slot = sec.shape.fieldSlots.tryFind(key)
-            if slot
+            var slot = NoShapeIndex
+            if plan
             {
-                field = sec.shapedFields.storage() + slot.value
+                slot = .plannedSlot(sec, plan, index)
+            }
+            else
+            {
+                let found = sec.shape.fieldSlots.tryFind(wireFieldKey(val))
+                if found
+                {
+                    slot = found.value
+                }
+            }
+
+            if slot != NoShapeIndex
+            {
+                field = sec.shapedFields.storage() + slot
             }
         }
         else
         {
-            let entry = sec.mapSeek.tryFind(key)
+            let entry = sec.mapSeek.tryFind(wireFieldKey(val))
             if entry
             {
                 field = &entry.value
@@ -1639,7 +1671,17 @@ impl TagBin
     }
 
     // Opens the field `val` and returns whether the stream contains it.
-    mtd beginElement(val: TypeValue)->bool fail
+    mtd beginElement(val: TypeValue)->bool fail => try .beginElementImpl(val)
+
+    // Opens a field already identified by a struct's compiled plan.
+    #[Swag.NoDoc]
+    mtd beginPlannedElement(plan: const *Plan, index: u64)->bool fail
+    {
+        let field = &plan.fields[index]
+        return try .beginElementImpl(field.value, plan, index, field.wireCrc)
+    }
+
+    private mtd beginElementImpl(val: TypeValue, plan: const *Plan? = null, planIndex = 0_u64, crc = 0_u32)->bool fail
     {
         Swag.assert(not .sections.isEmpty(), "Missing a previous 'beginSection' call")
 
@@ -1665,7 +1707,7 @@ impl TagBin
             Swag.assert(sec.posIndex < shape.fields.count)
             let index = sec.posIndex
             let sf    = shape.fields.storage() + index
-            Swag.assert(sf.key == wireFieldKey(val))
+            Swag.assert((plan and sec.plan == plan and planIndex == index) or sf.key == wireFieldKey(val))
             sec.posIndex += 1
 
             catch
@@ -1697,7 +1739,8 @@ impl TagBin
         // Shaped indexed path.
         if sec.shape
         {
-            let ent = .findFieldRef(sec, val)
+            let mappedPlan = plan and sec.plan == plan and not plan.hasCustom ? plan : null
+            let ent        = .findFieldRef(sec, val, mappedPlan, planIndex)
             if not ent
             {
                 .elemStack.add({})
@@ -1711,7 +1754,7 @@ impl TagBin
             defer #fail catch .endElement(val)
             try .enterElementPayload(sf.flags.has(.Compressed), val)
 
-            let exact = try .checkElementType(sf.crcType, val)
+            let exact = (mappedPlan and sf.crcType == crc) or (try .checkElementType(sf.crcType, val))
             .elemStack.backPtr().exact = exact and sec.plan and not sec.plan.hasCustom
             return true
         }

@@ -1508,6 +1508,94 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     Swag.require(decoder.serializer.diag.lostCount() == 1)
 }
 
+// Three instances of one writer shape use the first, second, then first reader again.
+#test
+{
+    struct WrittenRow
+    {
+        id:       u32
+        delta:    s32
+        ignored:  u32
+        obsolete: u32
+    }
+
+    struct FirstReader
+    {
+        delta: s32
+        added: u32 = 77
+
+        #[Serialization.Key("id")]
+        identity: u32
+        ignored:  u32 = 91
+    }
+
+    struct SecondReader
+    {
+        obsolete: u32
+        ignored:  u32  = 92
+        added:    bool = true
+        id:       u32
+
+        #[Serialization.Key("delta")]
+        shift: s32
+    }
+
+    struct Written
+    {
+        first:  WrittenRow
+        middle: WrittenRow
+        last:   WrittenRow
+    }
+
+    struct ReadBack
+    {
+        first:  FirstReader
+        middle: SecondReader
+        last:   FirstReader
+    }
+
+    let bytes = encodeTagBin(Written{
+        first: {id: 11, delta: -7, ignored: 101, obsolete: 501},
+        middle: {id: 22, delta: -8, ignored: 102, obsolete: 502},
+        last: {id: 33, delta: -9, ignored: 103, obsolete: 503}})
+
+    // The row headers have the same shape directory entry.
+    var shapeIds: [3] u32
+    var stream = ByteStream.openRead(bytes.toSlice())
+    for key, index in ["first", "middle", "last"]
+    {
+        let field = findTagBinV1Field(bytes.toSlice(), key)
+        stream.setPosition(field.seek + 3 * #sizeof(u32))
+        shapeIds[index] = expect stream.readNative!{u32}()
+    }
+
+    Swag.require(shapeIds[0] != Serialization.Write.TagBinAdHocShape)
+    Swag.require(shapeIds[0] == shapeIds[1] and shapeIds[1] == shapeIds[2])
+
+    for ignoreStreamField in [false, true]
+    {
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        if ignoreStreamField
+        {
+            decoder.serializer.ignoreElements.add("ignored")
+        }
+
+        let decoded = expect decoder.readAll!{ReadBack}(bytes.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(decoded.first.identity == 11 and decoded.first.delta == -7 and decoded.first.added == 77)
+        Swag.require(decoded.middle.id == 22 and decoded.middle.shift == -8 and decoded.middle.added)
+        Swag.require(decoded.middle.obsolete == 502)
+        Swag.require(decoded.last.identity == 33 and decoded.last.delta == -9 and decoded.last.added == 77)
+        Swag.require(decoded.first.ignored == (ignoreStreamField ? 91 : 101))
+        Swag.require(decoded.middle.ignored == (ignoreStreamField ? 92 : 102))
+        Swag.require(decoded.last.ignored == (ignoreStreamField ? 91 : 103))
+
+        let dropped = ignoreStreamField ? 5_u32 : 2_u32
+        Swag.require(decoder.serializer.diag.droppedStreamFields == dropped)
+        Swag.require(decoder.serializer.diag.lostCount() == dropped)
+    }
+}
+
 #test
 {
     let future = TagBinFuturePayload{value: 44}

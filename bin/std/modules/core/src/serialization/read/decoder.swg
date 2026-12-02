@@ -480,7 +480,7 @@ impl Decoder
             }
 
             let plan = try planFor(structType)
-            for &field in plan.fields
+            for &field, index in plan.fields
             {
                 let fieldType = field.value.pointedType
                 let fieldData = cast([*] u8, data) + field.value.offset
@@ -507,7 +507,18 @@ impl Decoder
 
                 // A failed beginElement has already unwound itself. Pair it with
                 // endElement only after it has returned successfully.
-                let readField = catch .serializer.beginElement(field.value)
+                var readField: bool
+                catch
+                {
+                    #static if T == Read.TagBin
+                    {
+                        readField = try .serializer.beginPlannedElement(plan, index)
+                    }
+                    else
+                    {
+                        readField = try .serializer.beginElement(field.value)
+                    }
+                }
                 {
                     if not (.flags & .IgnoreStructFieldError)
                     {

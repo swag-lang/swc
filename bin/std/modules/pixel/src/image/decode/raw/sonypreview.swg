@@ -1,5 +1,5 @@
 //! Format: A calibrated Sony α7 III preview when no rendered image is stored.
-//! Role: Uses the recorded crop and sensor calibration to render ARW2 samples to sRGB.
+//! Role: Uses the recorded crop and sensor calibration to render Bayer samples to sRGB.
 
 #global namespace Raw
 
@@ -150,9 +150,16 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     let sensor = try inspectSonySensor(&reader, &root)
     if sensor.tiles.ranges.count
     {
-        fail UnsupportedFormatError{"Sony α7 III preview needs the camera's packed Bayer sensor"}
+        fail UnsupportedFormatError{"Sony α7 III preview needs the camera's supported Bayer strips"}
     }
-    let crop   = try inspectSonyPreview(&reader, &sensor)
+    var crop = try inspectSonyPreview(&reader, &sensor)
+    if sensor.uncompressed
+    {
+        crop.data = sensor.data
+        return {image: try decodeDngSensorPreview(bytes, &crop, options, rasterSide, progress),
+                orientation: crop.orientation, encodedBytes: sensor.data.length, format: .Developed}
+    }
+
     let longest = Math.max(crop.width, crop.height)
     let step = rasterSide ? Math.max(longest / rasterSide, 1_u32) : 1_u32
     let area = cast(u64, crop.width) * crop.height

@@ -237,17 +237,21 @@ impl Decoder
             }
         }
 
-        var chromaMode = .readChromaMode(modes[0])
-        if sps.chromaFormatIdc == 2
+        var chromaMode = IntraDc
+        if sps.chromaArrayType
         {
-            chromaMode = ChromaMode422[chromaMode]
-        }
-        else if split and sps.chromaFormatIdc == 3
-        {
-            // Each 4:4:4 prediction unit has its own chroma mode.
-            for index in 3_u32
+            chromaMode = .readChromaMode(modes[0])
+            if sps.chromaFormatIdc == 2
             {
-                .splitChromaModes[index] = .readChromaMode(modes[index + 1])
+                chromaMode = ChromaMode422[chromaMode]
+            }
+            else if split and sps.chromaFormatIdc == 3
+            {
+                // Each 4:4:4 prediction unit has its own chroma mode.
+                for index in 3_u32
+                {
+                    .splitChromaModes[index] = .readChromaMode(modes[index + 1])
+                }
             }
         }
 
@@ -708,7 +712,7 @@ impl Decoder
         // smallest parent size its four 4x4 luma children share this same pair of flags.
         var cbfCb = parentCbfCb
         var cbfCr = parentCbfCr
-        if log2TrafoSize > 2 or sps.chromaFormatIdc == 3
+        if sps.chromaArrayType and (log2TrafoSize > 2 or sps.chromaFormatIdc == 3)
         {
             let chromaPair = sps.chromaFormatIdc == 2 and (not split or log2TrafoSize == 3)
             cbfCb = 0
@@ -767,7 +771,7 @@ impl Decoder
         let log2ChromaSize = sharedChroma ? 2_u32 : log2TrafoSize - shiftX
         let xChroma        = sharedChroma ? xBase : x0
         let chromaTop      = sharedChroma ? yBase : y0
-        let hasChroma      = not sharedChroma or blkIdx == 3
+        let hasChroma      = sps.chromaArrayType != 0 and (not sharedChroma or blkIdx == 3)
 
         if cbfLuma or cbfCb or cbfCr
         {

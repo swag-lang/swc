@@ -165,12 +165,20 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   RGB8 level of difference. Two-frame MNG JNG animations open in 161–175 µs
   with Swag versus 470–477 µs with libmng. Twelve authentic JNG samples and
   four synthetic cases match PNG alpha exactly and JPEG alpha within one level.
+  For the Nokia C006 and C052 alpha HEIFs, Swag agrees with libheif on every
+  alpha sample. At one core with bilinear chroma and RGBA8 output, Swag uses
+  30.39 and 31.42 ms CPU versus 35.45 and 35.48 ms for libheif 1.23.2 with
+  libde265 1.1.3. Monochrome 8- and 10-bit controls also preserve their alpha.
   Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
   stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
   The 10-bit normalization into RGB16 differs by at most one level. Ginsu
   RGB8 and RGBA8 take 194 and 198 µs CPU in the first Swag run, versus 686
   and 1,066 µs for OpenImageIO. A paired run reduces RGB10 from 412 to 332 µs
   and RGB16 from 344 to 307 µs with identical pixels.
+  PFM output preserves stored float bits in either byte order. For the
+  Cornell Box RGBF32 512 × 512 fixture, little-endian encoding takes 69 µs
+  in Swag and 223 µs in FFmpeg with ready planar samples. On an RGBF32
+  1080p control it takes 1.77 versus 4.27 ms.
   Eight XCF projections match the RGBA export of GIMP 3.0.4. The 48-layer
   GIMP fixture renders in 0.42 ms versus 13.22 ms, using a warm GIMP process.
   Five nested, masked, offset, or pass-through group projections also match exactly.
@@ -182,6 +190,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Swag versus 4.24–4.86 ms in GIMP. SIMD LCH Color gives the same pixels as
   the Swag scalar path on a 1921 × 1281 photo and brings CPU time from
   223 to 75 ms versus 105 ms in GIMP.
+  Eighteen Dissolve projections agree on visible RGBA, including masks,
+  groups and offsets. The 1921 × 1281 fixture takes 95.2 ms in Swag and
+  200.5 ms in GIMP.
   Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
   and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
   17 color components differ by one level. On two overlapping 1921 × 1281
@@ -513,14 +524,14 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, direct HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, gridded alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |
 | Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | Floating selections, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
-| Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
+| Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.erf` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, companded Apple ProRAW LinearRaw development, and supported Sony, Nikon, Epson, Olympus and Fujifilm sensor paths | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 
 #### Audio and video
 

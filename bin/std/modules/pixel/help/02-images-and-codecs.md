@@ -21,6 +21,8 @@ Wireless Bitmap files (`.wbmp` and `.wbm`) decode type 0 monochrome pixels into 
 X Bitmap (`.xbm`) accepts LSB-first byte arrays and older 16-bit word arrays.
 Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples,
 alpha in PAM and linear floating-point samples in PFM.
+[[Pixel.Pfm.EncodeOptions]] writes GrayF32 and RGBF32 in either byte order.
+PFM output preserves the stored floating-point bits.
 PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
 Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
 and true-color images with raw or byte-run storage.
@@ -67,6 +69,7 @@ support the same separable RGB blend modes as layers.
 Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
 Color Erase, Erase, Merge, and Split.
 Older projects also support the legacy HSV and HSL component modes.
+Dissolve uses a deterministic pattern at the layer's canvas position.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
@@ -109,7 +112,8 @@ when its embedded previews are unavailable.
 14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a
 single packed strip with complete 32-sample groups.
 It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files.
-Sony α7 III ARW2 can develop a calibrated half-resolution preview when its embedded
+The same API reads uncompressed 14-bit Sony Bayer strips directly.
+Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
 previews are unavailable. A reduced preview can read only the required sensor rows.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.

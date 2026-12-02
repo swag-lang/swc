@@ -583,3 +583,32 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         Swag.require(Memory.compare(image.pixels.storage(), Expected[index].buffer, 4) == 0)
     }
 }
+
+// Dissolve draws coverage at the same canvas coordinates across clipped tiles and masks.
+#test
+{
+    const Above: [12] u8 = [240, 16, 24, 240, 16, 24, 240, 16, 24, 240, 16, 24]
+    const Mask:  [4] u8  = [255, 0, 255, 255]
+    var data   = xcfHeader(8, 2, 0)
+    let source = xcfOffset(&data, false)
+    discard xcfOffset(&data, false)
+    discard xcfOffset(&data, false)
+    xcfWord(data.toSlice(), source, cast(u32, data.count))
+    xcfLayer(&data, 2, 2, 0, 3, Above, offsetX: 2, mode: 1, opacity: 127, mask: Mask)
+    let image = expect Image.decode("dissolve.xcf", data.toSlice())
+    for y in 2
+    {
+        for x in 8
+        {
+            let index    = 4 * (y * 8 + x)
+            let selected = y == 0 and x == 2
+            Swag.require(image.pixels[index + 3] == (selected ? 255 : 0))
+            if selected
+            {
+                Swag.require(image.pixels[index] == Above[0])
+                Swag.require(image.pixels[index + 1] == Above[1])
+                Swag.require(image.pixels[index + 2] == Above[2])
+            }
+        }
+    }
+}

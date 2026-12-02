@@ -306,7 +306,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader) fail
+    mtd read(reader: *BitReader, allowMonochrome = false) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -322,12 +322,12 @@ impl Sps
             .separateColour = reader.bit() != 0
         }
 
-        if .chromaFormatIdc < 1 or .chromaFormatIdc > 3 or .separateColour
+        if (.chromaFormatIdc == 0 and not allowMonochrome) or .chromaFormatIdc > 3 or .separateColour
         {
             fail UnsupportedFormatError{"HEVC decoder accepts YCbCr with jointly coded color planes"}
         }
 
-        .subWidthC       = .chromaFormatIdc == 3 ? 1 : 2
+        .subWidthC       = .chromaFormatIdc == 1 or .chromaFormatIdc == 2 ? 2 : 1
         .subHeightC      = .chromaFormatIdc == 1 ? 2 : 1
         .chromaArrayType = .chromaFormatIdc
 
@@ -349,7 +349,7 @@ impl Sps
 
         .bitDepthLuma   = reader.ue() + 8
         .bitDepthChroma = reader.ue() + 8
-        if .bitDepthLuma > 10 or .bitDepthChroma > 10 or .bitDepthLuma != .bitDepthChroma
+        if .bitDepthLuma > 10 or .bitDepthChroma > 10 or (.chromaFormatIdc != 0 and .bitDepthLuma != .bitDepthChroma)
         {
             fail UnsupportedFormatError{"HEVC decoder requires matching luma and chroma bit depths from 8 to 10"}
         }

@@ -1074,3 +1074,27 @@ data extent to its identity items.
 - `edited-hevc-identity.heic`: 3,560 bytes, SHA-256 `ef0e2ff2a605f7898253b05d3918e65b430fe5c0d21ccea4b838f5bebafbf65d`.
 - `edited-hevc-identity-grid.heic`: 4,954 bytes, SHA-256 `9e143f7dfe24321dd46e5227bfd3e2ac872c0ccbd6b6c65ab07eef38d188bb43`.
 - License: same as this repository.
+
+## HEIF stills with auxiliary alpha
+
+The color item is a synthetic 40x32 `testsrc2` picture. Its auxiliary image holds
+the opacity ramp `3*X+4*Y` in the reconstructed luma plane. The fixtures cover legacy
+HEVC and MIAF alpha type URNs, eight- and ten-bit monochrome HEVC, a YCbCr 4:2:0
+auxiliary item, and alpha inherited through a rotated identity. The premultiplied
+example contains a `prem` reference and applies the same rotation to both items.
+The ten-bit source ramp `12*X+16*Y+2` has the same eight-bit result after removing
+its two low bits.
+
+The source clips were generated with FFmpeg 7.1.5 and libx265 from one frame of
+`testsrc2=s=40x32:r=1` or `nullsrc=s=40x32:r=1` with FFmpeg's `format` and `geq`
+filters. The ramp uses neutral chroma for the 4:2:0 variant. All clips use
+`-frames:v 1 -filter_threads 1 -tag:v hvc1 -c:v libx265` with
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The pixel formats and profile options are `yuv420p` / `main`, `gray` / `main444-8`,
+and `gray10le` / `main444-10`. The HEIF files store the first MP4 sample and its
+`hvcC` parameters.
+
+- `edited-hevc-alpha-monochrome.heic`: 2,593 bytes, SHA-256 `b5872621e9babf4fcc631ae728df6ae3e7e84830b123055f0346d2fa10aef589`.
+- `edited-hevc-alpha-premultiplied.heic`: 3,030 bytes, SHA-256 `c980c1720bbccc614537e510015bc130e3b9569f0e580be2534f6fdf785ca124`.
+- `edited-hevc-alpha-identity.heic`: 2,693 bytes, SHA-256 `b0092a55820ef195c037a385b40b9dea383346221b57f92c21a1a0a6728cb83c`.
+- License: same as this repository.

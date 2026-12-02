@@ -179,6 +179,7 @@ public impl Image
     Image.registerEncoder!{Ico.Encoder}()
     Image.registerEncoder!{Webp.Encoder}()
     Image.registerEncoder!{Qoi.Encoder}()
+    Image.registerEncoder!{Pfm.Encoder}()
     Image.registerEncoder!{Dds.Encoder}()
     Image.registerEncoder!{Ktx2.Encoder}()
     Image.registerEncoder!{Exr.Encoder}()

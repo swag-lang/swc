@@ -166,11 +166,12 @@ for 4:4:4. It rounds samples wider than eight bits to eight bits.
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2
 subset used by Sony HIF, as single pictures, tiled grids, or identity-derived images. It applies
-whole-pixel clean apertures, rotation, and mirroring and returns RGB8. Grid tiles support
+whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
+auxiliary image produces RGBA8 and retains straight or premultiplied alpha. Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
-alpha auxiliaries, fractional apertures, and image encoding are outside its scope.
+fractional apertures, and image encoding are outside its scope.
 
 H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

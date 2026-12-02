@@ -1,5 +1,5 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
-//! Supported: Progressive Main, Main 10, and Main 4:2:2 10 pictures, stable parameter sets, multiple slices, IDR and CRA seeks, and leading pictures.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, stable parameter sets, multiple slices, IDR and CRA seeks, and leading pictures.
 //! Not supported: BLA pictures, explicit picture output suppression, and parameter-set changes.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns coding tree and coding unit syntax, prediction units, and the residual quadtree.
 //
 #global namespace Hevc
@@ -237,31 +237,36 @@ impl Decoder
             }
         }
 
-        // One chroma mode covers the whole unit in every layout this decoder reads.
-        var chromaCode = 4_u32
-        if .cabac.decision(CtxIntraChromaPredMode) != 0
-        {
-            chromaCode = .cabac.bypassBits(2)
-        }
-
-        var chromaMode = modes[0]
-        if chromaCode != 4
-        {
-            chromaMode = ChromaModeCandidates[chromaCode]
-            if chromaMode == modes[0]
-            {
-                chromaMode = IntraAngular34
-            }
-        }
-
-        let maxDepth = sps.maxTrafoDepthIntra + (split ? 1_u32 : 0_u32)
+        var chromaMode = .readChromaMode(modes[0])
         if sps.chromaFormatIdc == 2
         {
             chromaMode = ChromaMode422[chromaMode]
         }
+        else if split and sps.chromaFormatIdc == 3
+        {
+            // Each 4:4:4 prediction unit has its own chroma mode.
+            for index in 3_u32
+            {
+                .splitChromaModes[index] = .readChromaMode(modes[index + 1])
+            }
+        }
+
+        let maxDepth = sps.maxTrafoDepthIntra + (split ? 1_u32 : 0_u32)
 
         try .transformTree(x0, y0, x0, y0, log2CbSize, 0, 0, parentCbfCb: 0, parentCbfCr: 0, maxTrafoDepth: maxDepth, isIntra: true, intraSplit: split, bypass: bypass, partMode: partMode, chromaMode: chromaMode)
         .finishCodingUnit(x0, y0, nCbS)
+    }
+
+    #[Swag.Inline]
+    private mtd readChromaMode(lumaMode: u8)->u8
+    {
+        if .cabac.decision(CtxIntraChromaPredMode) == 0
+        {
+            return lumaMode
+        }
+
+        let mode = ChromaModeCandidates[.cabac.bypassBits(2)]
+        return mode == lumaMode ? IntraAngular34 : mode
     }
 
     // Derives one luma intra prediction mode from its neighbours, clause 8.4.2.
@@ -703,7 +708,7 @@ impl Decoder
         // smallest parent size its four 4x4 luma children share this same pair of flags.
         var cbfCb = parentCbfCb
         var cbfCr = parentCbfCr
-        if log2TrafoSize > 2
+        if log2TrafoSize > 2 or sps.chromaFormatIdc == 3
         {
             let chromaPair = sps.chromaFormatIdc == 2 and (not split or log2TrafoSize == 3)
             cbfCb = 0
@@ -721,11 +726,12 @@ impl Decoder
 
         if split
         {
-            let half = 1_s32 << (log2TrafoSize - 1)
+            let half     = 1_s32 << (log2TrafoSize - 1)
+            let ownModes = intraSplit and not trafoDepth and sps.chromaFormatIdc == 3
             try .transformTree(x0, y0, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 0, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, chromaMode)
-            try .transformTree(x0 + half, y0, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 1, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, chromaMode)
-            try .transformTree(x0, y0 + half, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 2, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, chromaMode)
-            try .transformTree(x0 + half, y0 + half, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 3, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, chromaMode)
+            try .transformTree(x0 + half, y0, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 1, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, ownModes ? .splitChromaModes[0] : chromaMode)
+            try .transformTree(x0, y0 + half, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 2, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, ownModes ? .splitChromaModes[1] : chromaMode)
+            try .transformTree(x0 + half, y0 + half, x0, y0, log2TrafoSize - 1, trafoDepth + 1, 3, cbfCb, cbfCr, maxTrafoDepth, isIntra, intraSplit, bypass, partMode, ownModes ? .splitChromaModes[2] : chromaMode)
             return
         }
 
@@ -753,12 +759,15 @@ impl Decoder
         let pps  = unwrap .activePps
         let size = 1_s32 << log2TrafoSize
 
-        // The 4x4 luma siblings share their parent's chroma, decoded with the last sibling.
-        let smallest       = log2TrafoSize == 2
-        let log2ChromaSize = smallest ? 2_u32 : log2TrafoSize - 1
-        let xChroma        = smallest ? xBase : x0
-        let chromaTop      = smallest ? yBase : y0
-        let hasChroma      = not smallest or blkIdx == 3
+        // Subsampled 4x4 luma siblings share their parent's chroma. In 4:4:4
+        // every transform unit owns its chroma, including the 4x4 leaves.
+        let shiftX         = sps.subWidthC == 1 ? 0_u32 : 1_u32
+        let shiftY         = sps.subHeightC == 1 ? 0_u32 : 1_u32
+        let sharedChroma   = log2TrafoSize == 2 and shiftX != 0
+        let log2ChromaSize = sharedChroma ? 2_u32 : log2TrafoSize - shiftX
+        let xChroma        = sharedChroma ? xBase : x0
+        let chromaTop      = sharedChroma ? yBase : y0
+        let hasChroma      = not sharedChroma or blkIdx == 3
 
         if cbfLuma or cbfCb or cbfCr
         {
@@ -834,8 +843,7 @@ impl Decoder
 
                 if isIntra
                 {
-                    let sampleY = chroma422 ? yChroma : yChroma / 2
-                    .intraPredict(xChroma / 2, sampleY, xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode))
+                    .intraPredict(xChroma >> shiftX, yChroma >> shiftY, xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode))
                 }
 
                 if coded

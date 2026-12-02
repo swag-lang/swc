@@ -562,6 +562,55 @@ output from rank 4, including the two RADL pictures displayed before the IDR.
 
 These fixtures use the same license as this repository.
 
+The `ffmpeg-hevc-main444-*` fixtures contain nine synthetic Main 4:4:4 or Main 4:4:4 10
+pictures with two closed IDR groups and interleaved I, P, and B pictures. The 8-bit
+stream crops to 107x73 and independently varies Y, Cb, and Cr over space and time.
+The 10-bit stream uses the default quantization matrices. FFmpeg 7.1.5 encoded both
+clips with libx265 and remuxed each from MP4 to Annex B without re-encoding. It also
+remuxed the 10-bit stream to Matroska, which FFmpeg 9.1 decodes to the same planes.
+
+```sh
+params='pools=none:frame-threads=1:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1:tu-intra-depth=3:tu-inter-depth=3:rect=1'
+source8="nullsrc=size=107x73:rate=24,format=yuv444p,geq=lum='16+mod(5*X+7*Y+11*N,220)':cb='16+mod(3*X+9*Y+19*N,224)':cr='16+mod(11*X+5*Y+17*N,224)'"
+source10='testsrc2=size=96x64:rate=30000/1001,format=yuv444p10le'
+for depth in 8 10; do
+  if [ "$depth" = 8 ]; then
+    source="$source8"
+    format=yuv444p
+    options="$params"
+  else
+    source="$source10"
+    format=yuv444p10le
+    options="$params:scaling-list=default"
+  fi
+  name="ffmpeg-hevc-main444-$depth"
+  ffmpeg -filter_threads 1 -f lavfi -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v "main444-$depth" \
+    -pix_fmt "$format" -x265-params "$options" -tag:v hvc1 "$name.mp4"
+  ffmpeg -i "$name.mp4" -map 0:v:0 -c copy \
+    -bsf:v hevc_mp4toannexb -f hevc "$name.hevc"
+  ffmpeg-9.1 -threads 1 -i "$name.mp4" -map 0:v:0 \
+    -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$name.yuv"
+done
+ffmpeg -i ffmpeg-hevc-main444-10.mp4 -map 0:v:0 -c copy ffmpeg-hevc-main444-10.mkv
+```
+
+The reference files store full-size Y, Cb, and Cr planes in display order. Samples
+use one byte at 8 bits and little-endian words at 10 bits. FFmpeg 7.1.5 gives identical
+planes when decoding each raw stream directly.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main444-10.hevc` | 3,202 | `90c316b1f9f5dd0bce1825fcae21831b40868a01a57190345d8192290cb036e8` |
+| `ffmpeg-hevc-main444-10.mkv` | 3,952 | `13f282d08ad0ca2ee526c3afb2205b069a34da39401516c96c832ae908318e59` |
+| `ffmpeg-hevc-main444-10.mp4` | 4,112 | `0fd5992d286faf5510005881b3eeda37f984eb3eed9c162bac51f3d4cc1b8012` |
+| `ffmpeg-hevc-main444-10.yuv` | 331,776 | `a29d020d126c8f9cd43309f253921491e25d9d5c3968f1f1d4657d58e9d0ba98` |
+| `ffmpeg-hevc-main444-8.hevc` | 10,227 | `d0c23e6655de1426587129531becb83e24780de8f3d715eb9a283e0690b2ad18` |
+| `ffmpeg-hevc-main444-8.mp4` | 11,134 | `aff5773367cdecfa74b0366f4534e4ad9e9f3348e957402835ac43c5e201b4ae` |
+| `ffmpeg-hevc-main444-8.yuv` | 210,897 | `aeb7f24a9bff12f8f3a187422e8b82f546b372a4609a75e6f0623580b5ac59ed` |
+
+These fixtures use the same license as this repository.
+
 The `ffmpeg-hevc-main422-*` fixtures contain nine synthetic Main 4:2:2 10 pictures each.
 They use two closed IDR groups and interleaved I, P, and B pictures, with weighted
 prediction enabled. The 10-bit fixture uses independent chroma values on every row and

@@ -153,11 +153,12 @@ The built-in formats cover these streams.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 
-H.265 readers for MP4, Matroska, and Annex B support progressive 4:2:0 and 4:2:2
-pictures with matching luma and chroma depths from 8 to 10 bits. This includes
-Main, Main 10, and the subset of Main 4:2:2 10 that uses the prediction and
-transform tools of Main 10. [[Video.PlanarFrame]] retains full-height, half-width
-chroma for 4:2:2. It presents samples wider than eight bits rounded to eight bits.
+H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
+with 4:2:0, 4:2:2, or 4:4:4 sampling and matching luma and chroma depths from 8 to 10 bits.
+This covers Main and Main 10 and the subsets of Main 4:2:2 10, Main 4:4:4, and
+Main 4:4:4 10 that use the prediction and transform tools of Main 10.
+[[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
+for 4:4:4. It rounds samples wider than eight bits to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2

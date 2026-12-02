@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns inverse transforms and coefficient scaling.
 //
 #global namespace Hevc
@@ -129,7 +129,12 @@ impl Decoder
         let offset = component == 1 ? pps.cbQpOffset + header.cbQpOffset : pps.crQpOffset + header.crQpOffset
 
         let index = Math.clamp(.currentQp + offset, -sps.qpBdOffsetC, 57)
-        if sps.chromaFormatIdc == 2 or index < 30
+        if sps.chromaFormatIdc >= 2
+        {
+            return Math.min(index, 51)
+        }
+
+        if index < 30
         {
             return index
         }
@@ -285,7 +290,7 @@ impl Decoder
         }
 
         let sizeId     = block.log2Size - 2
-        let matrixId   = .scalingMatrixId(block, sizeId)
+        let matrixId   = (block.isIntra ? 0_u32 : 3_u32) + block.component
         var columnMask = .coefficientColumns
         while columnMask
         {
@@ -302,20 +307,6 @@ impl Decoder
                 .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
             }
         }
-    }
-
-    // Returns the quantization matrix a block uses, Table 7-4.
-    private mtd const scalingMatrixId(block: const *TransformBlock, sizeId: u32)->u32
-    {
-        var matrixId = (block.isIntra ? 0_u32 : 3_u32) + block.component
-
-        // The 32x32 size carries the two luma matrices only, so chroma reuses the 16x16 one.
-        if sizeId == 3 and block.component != 0
-        {
-            matrixId = block.isIntra ? 0 : 3
-        }
-
-        return matrixId
     }
 
     // Expands one entry of a quantization matrix to the sample grid, equations 7-44 to 7-49.

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -150,12 +150,13 @@ struct Decoder
     coefficientRows:      [32] u32     // Significant coefficient rows, one bitset per column.
     coefficientColumns:   u32          // Columns that contain at least one significant coefficient.
     residual:             [32 * 32] s32
-    predSamples:          [64 * 64] u16
+    predSamples:          [64 * 67] u16      // Also holds the chroma intermediate and its filter taps.
     predBuffer:           [2, 64 * 64] s16     // Intermediate inter prediction, one per list.
     transformMatrix:      [32 * 32] s16
     transformMatrixReady: bool
 
     // Slice-scoped decoding state.
+    splitChromaModes: [3] u8                 // Modes of the remaining intra PUs at the CU root.
     qpYPred:          s32
     sliceAddrRs:      u32
     currentQp:        s32

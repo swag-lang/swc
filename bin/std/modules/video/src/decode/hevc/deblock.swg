@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative in-loop edge filtering.
 //
 #global namespace Hevc
@@ -252,13 +252,13 @@ impl Decoder
         let slice = &.sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
         .filterLumaEdge(x, y, vertical, strength, qpP, qpQ, slice)
 
-        // A chroma edge sits every sixteen luma samples, and is only filtered where an intra
-        // block is on one side of it.
+        // Chroma edges are eight samples apart in the chroma grid and require an
+        // intra block on one side.
         if strength == 2 and sps.chromaArrayType != 0
         {
             if vertical
             {
-                if (x & 15) == 0
+                if (cast(u32, x) & (8 * sps.subWidthC - 1)) == 0
                 {
                     .filterChromaEdgeVertical(x, y, qpP, qpQ, 1, slice)
                     .filterChromaEdgeVertical(x, y, qpP, qpQ, 2, slice)
@@ -626,7 +626,7 @@ impl Decoder
         }
     }
 
-    // Filters the two contiguous lines of one horizontal chroma segment.
+    // Filters the columns of one horizontal chroma edge.
     private mtd filterChromaEdgeHorizontal(x, y: s32, qpP, qpQ: s32, component: u32, slice: const *SliceDeblock)
     {
         if slice.disabled
@@ -653,5 +653,9 @@ impl Decoder
 
         let origin = plane + cast(u64, (cy + cast(s32, FramePadding))) * frame.strideChroma + cast(u64, (cx + cast(s32, FramePadding)))
         filterChromaPair(origin, stride, tc, maximum)
+        if sps.subWidthC == 1
+        {
+            filterChromaPair(origin + 2, stride, tc, maximum)
+        }
     }
 }

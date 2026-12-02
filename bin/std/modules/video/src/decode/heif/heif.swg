@@ -1010,6 +1010,11 @@ impl ItemDecoder
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
             }
 
+            if sequence.chromaFormatIdc == 3
+            {
+                fail UnsupportedFormatError{"HEIF image items accept only 4:2:0 or 4:2:2 chroma"}
+            }
+
             if sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18
             {
                 fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}

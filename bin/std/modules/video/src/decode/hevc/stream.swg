@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
 //
 #global namespace Hevc
@@ -175,8 +175,9 @@ impl HevcStream
         var laneBytes = pixels * HevcBytesPerLanePixel
         for &sequence in .decoders[0].sps where sequence.valid and sequence.subHeightC == 1
         {
-            // Full-height 16-bit chroma stores one additional byte per luma sample.
-            laneBytes += pixels
+            // Compared with 4:2:0, the padded 16-bit surfaces have one additional
+            // byte per luma sample in 4:2:2 and three in 4:4:4.
+            laneBytes += pixels * (sequence.subWidthC == 1 ? 3 : 1)
             break
         }
 

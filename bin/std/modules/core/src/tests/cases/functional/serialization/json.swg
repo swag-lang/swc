@@ -1242,6 +1242,65 @@ func stripJsonFixtureBlanks(input: string)->String
     }
 }
 
+// Large indexed Boolean arrays decode in order and recover when a reused field changes shape.
+#test
+{
+    const FixedCount = 33
+
+    struct Fields
+    {
+        fixed:  [FixedCount] bool
+        values: Array!{bool}
+        tail:   u32
+    }
+
+    func tokens(values: const [..] bool, separator: string)->String
+    {
+        var result: String
+        for value, index in values
+        {
+            if index
+            {
+                result.append(separator)
+            }
+
+            result.append(value ? "true" : "false")
+        }
+
+        return result
+    }
+
+    var values: [FixedCount + 2] bool
+    for &value, index in values
+    {
+        value[] = index % 7 < 2 or index % 11 == 5
+    }
+
+    let fixed = values[2 to]
+    var result:  Fields
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for separator in [",", " ,\r\n\t "]
+    {
+        let input = String.join("{\"values\":[", tokens(values, separator), "],\"tail\":97,\"fixed\":[", tokens(fixed, separator), "]}")
+        expect decoder.start(input.toSlice())
+        expect decoder.readTypedContent(&result, Fields)
+        expect decoder.end()
+        Swag.require(Slice.equals(result.values.toSlice(), values))
+        Swag.require(Slice.equals(result.fixed, fixed) and result.tail == 97)
+    }
+
+    // Both earlier ranges become unusable: a mixed dynamic array and a short fixed array.
+    let mixed = String.join(tokens(values[until values.count - 1], ","), ",null")
+    let short = tokens(fixed[until FixedCount - 1], ",")
+    let input = String.join("{\"values\":[", mixed, "],\"fixed\":[", short, "],\"tail\":113}")
+    decoder.flags |= .IgnoreStructFieldError
+    expect decoder.start(input.toSlice())
+    expect decoder.readTypedContent(&result, Fields)
+    expect decoder.end()
+    var defaults: [FixedCount] bool
+    Swag.require(result.values.isEmpty() and Slice.equals(result.fixed, defaults) and result.tail == 113)
+}
+
 // Nested ranges are reused within one document, including during reordered reflected reads.
 #test
 {

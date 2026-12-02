@@ -660,6 +660,18 @@ ships; history lives in Git, not here.
   green codes take 3.88 versus 13.49 ms, against 19.00 ms in reusable libwebp.
   Sixteen rasters match exactly. The synthetic all-long-green control is 2.65%
   slower in a paired comparison.
+  The optional compact VP8L packet writes the grass raster in 3,252,002 bytes,
+  down from 4,287,682, compared with 3,278,400 in libwebp preset 0. The optional
+  path takes 14.15 ms versus 4.65 ms in the standard native encoder and
+  52.67 ms in libwebp. Native decode takes 20.61 versus 4.17 ms on the Swag
+  packets. On brick, the optional mode reduces 2,131,718 to 1,656,960 bytes
+  in 11.05 ms versus 40.42 ms and 1,634,102 bytes in libwebp. Native decode
+  takes 14.03 versus 17.95 ms on the Swag packets. The Olympus, small grass
+  and metal controls keep their standard packets. All decoded pixels agree.
+  The FileSamples VP8 stream decodes to the same RGBA in 69.26 ms CPU,
+  versus 70.95 ms in libwebp with output allocation and 59.36 ms with a
+  reused buffer. Residual token parsing accounts for 46% of Swag's sampled
+  CPU locations on this file and 69% on the detailed photo control.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

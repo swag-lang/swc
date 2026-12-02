@@ -315,6 +315,52 @@ private func(Sample, Channels: u32, Bilevel: bool = false) projectMacroblock(str
     }
 }
 
+private func(Sample) projectGrayAlphaMacroblock(stream: const *StreamHeader, target: const *SpatialProjection, gray, opacity: const *[256]s64, x, y: u64)
+{
+    let width  = cast(u64, stream.width)
+    let height = cast(u64, stream.height)
+    let right  = Math.min(width - x, 16_u64)
+    let bottom = Math.min(height - y, 16_u64)
+    let output = cast([*]Sample, target.output)
+    let bias   = Sample == u8 and stream.alpha.scaled ? 1_s64 : 0_s64
+    let vector = Sample == u8 or (not stream.primary.sampleShift and not stream.alpha.sampleShift)
+
+    for row in bottom
+    {
+        let line  = y + row
+        let dest  = output + ((target.bottomUp ? height - 1 - line : line) * width + x) * 4
+        let first = row * 16
+        var start: u64
+        while vector and
+              start + 4 <= right and
+              projectFourGrayAlpha!{Sample}(cast([*]u8, dest + start * 4), gray[].buffer + first + start, opacity[].buffer + first + start, stream.primary.scaled, stream.alpha.scaled, bias)
+        {
+            start += 4
+        }
+
+        for column in start until right
+        {
+            let index = first + column
+            let pixel = dest + column * 4
+            #static if Sample == u16
+            {
+                let value = sampleWord(gray[][index], stream.primary.sampleShift, stream.primary.scaled)
+                let alpha = sampleWord(opacity[][index], stream.alpha.sampleShift, stream.alpha.scaled)
+            }
+            else
+            {
+                let value = sampleByte(gray[][index], stream.primary.scaled)
+                let alpha = sampleByte(opacity[][index] + bias, stream.alpha.scaled)
+            }
+
+            pixel[0] = value
+            pixel[1] = value
+            pixel[2] = value
+            pixel[3] = alpha
+        }
+    }
+}
+
 private struct TileCoding
 {
     dc:       DcContext
@@ -490,6 +536,30 @@ private impl TileCoding
     }
 }
 
+private func storeSpatialGrayAlpha(stream: const *StreamHeader, color, alpha: *TileCoding, block, opacity: const *LowMacroblock, high, opacityHigh: const *HighMacroblock, target: const *SpatialProjection, x, y: u64) fail
+{
+    let grayLows  = try color.lowSamples(&stream.primary, block, 0, 4, 4)
+    let alphaLows = try alpha.lowSamples(&stream.alpha, opacity, 0, 4, 4)
+    let left      = x * 16
+    let top       = y * 16
+    if left >= stream.width or top >= stream.height
+    {
+        return
+    }
+
+    var graySamples, alphaSamples: [256]s64
+    writeSpatialMacroblock(graySamples.buffer, 16, 4, 4, &grayLows, &high.coefficients[0], high.active[0])
+    writeSpatialMacroblock(alphaSamples.buffer, 16, 4, 4, &alphaLows, &opacityHigh.coefficients[0], opacityHigh.active[0])
+    if target.wide
+    {
+        projectGrayAlphaMacroblock!{u16}(stream, target, &graySamples, &alphaSamples, left, top)
+    }
+    else
+    {
+        projectGrayAlphaMacroblock!{u8}(stream, target, &graySamples, &alphaSamples, left, top)
+    }
+}
+
 private func decodeLowTile(stream: const *StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane, projection: const *SpatialProjection?) fail
 {
     let packet   = index * (stream.frequency ? stream.primary.bands : 1)
@@ -543,6 +613,20 @@ private func decodeLowTile(stream: const *StreamHeader, index, left, top, width,
             var block: LowMacroblock
             var hp:    HighMacroblock
             try colorState.decode(&inputs, &stream.primary, &block, &hp, x, y)
+            if stream.alphaPlane
+            {
+                var opacity:     LowMacroblock
+                var opacityHigh: HighMacroblock
+                try alphaState.decode(&inputs, &stream.alpha, &opacity, &opacityHigh, x, y)
+                if projection
+                {
+                    try storeSpatialGrayAlpha(stream, &colorState, &alphaState, &block, &opacity, &hp, &opacityHigh, projection, left + x, top + y)
+                    continue
+                }
+
+                try alphaState.store(&stream.alpha, &opacity, &opacityHigh, alpha, left + x, top + y)
+            }
+
             if projection
             {
                 if projection.channels == 1
@@ -557,14 +641,6 @@ private func decodeLowTile(stream: const *StreamHeader, index, left, top, width,
             else
             {
                 try colorState.store(&stream.primary, &block, &hp, color, left + x, top + y)
-            }
-
-            if stream.alphaPlane
-            {
-                var opacity:     LowMacroblock
-                var opacityHigh: HighMacroblock
-                try alphaState.decode(&inputs, &stream.alpha, &opacity, &opacityHigh, x, y)
-                try alphaState.store(&stream.alpha, &opacity, &opacityHigh, alpha, left + x, top + y)
             }
         }
     }

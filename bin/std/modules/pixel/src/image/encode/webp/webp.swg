@@ -398,6 +398,126 @@ impl EncodeRawSampler
     }
 }
 
+private struct CompactColorTables
+{
+    red, green, blue: [256] u32
+}
+
+private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u32)->bool
+{
+    const Leaves = 256_u64
+    const Nodes  = 2 * Leaves - 1
+    var order: [Leaves] u32
+    for symbol in Leaves
+    {
+        order[symbol] = ((histogram[][symbol] + 1) << 8) | cast(u32, symbol)
+    }
+
+    Slice.sort(cast([..] u32, order))
+    var weights: [Nodes] u32
+    for index in Leaves
+    {
+        weights[index] = order[index] >> 8
+    }
+
+    var parent: [Nodes] u16
+    var leaf: u64
+    var interior = cast(u64, Leaves)
+    for node in Leaves until Nodes
+    {
+        var total: u32
+        for 2
+        {
+            var child: u64
+            if leaf < Leaves and (interior == node or weights[leaf] <= weights[interior])
+            {
+                child = leaf
+                leaf += 1
+            }
+            else
+            {
+                child = interior
+                interior += 1
+            }
+
+            total += weights[child]
+            parent[child] = cast(u16, node)
+        }
+
+        weights[node] = total
+    }
+
+    var lengths: [Nodes] u32
+    var counts:  [16] u32
+    var at = Nodes - 1
+    while at > 0
+    {
+        at -= 1
+        let length = lengths[parent[at]] + 1
+        if length > 15
+        {
+            return false
+        }
+
+        lengths[at] = length
+        if at < Leaves
+        {
+            counts[length] += 1
+            table[][order[at] & 0xFF] = length
+        }
+    }
+
+    var next: [16] u32
+    for length in 1 until next.count
+    {
+        next[length] = (next[length - 1] + counts[length - 1]) << 1
+    }
+
+    for symbol in Leaves
+    {
+        let length = table[][symbol]
+        let code   = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)
+        table[][symbol] = code | (length << 16)
+        next[length] += 1
+    }
+
+    return true
+}
+
+#[Swag.Inline]
+private func(Bgr: bool) compactResidual(source, previous: const [*] u8, first: bool)->u32
+{
+    const Red  = Bgr ? 2 : 0
+    const Blue = Bgr ? 0 : 2
+    var red, green, blue: u8
+    if first
+    {
+        red   = source[Red]
+        green = source[1]
+        blue  = source[Blue]
+    }
+    else
+    {
+        red   = source[Red] - #wrap previous[Red]
+        green = source[1] - #wrap previous[1]
+        blue  = source[Blue] - #wrap previous[Blue]
+    }
+
+    return cast(u32, red - #wrap green) | (cast(u32, green) << 8) | (cast(u32, blue) << 16)
+}
+
+#[Swag.Inline]
+private func writeCompactColor(writer: *EncodeBitWriter, sample: u32, codes: const *CompactColorTables)
+{
+    let green = codes.green[(sample >> 8) & 0xFF]
+    let red   = codes.red[sample & 0xFF]
+    let blue  = codes.blue[sample >> 16]
+    let redAt = green >> 16
+    let blueAt = redAt + (red >> 16)
+    let value = cast(u64, green & 0xFFFF) | (cast(u64, red & 0xFFFF) << redAt) | (cast(u64, blue & 0xFFFF) << blueAt)
+    writer.writeField!{true}(value, blueAt + (blue >> 16))
+}
+
 // Chooses the bitstream written by the WebP encoder.
 public enum Compression
 {
@@ -413,8 +533,9 @@ public enum Compression
 // VP8L supports images up to 16384 pixels per dimension.
 public struct EncodeOptions
 {
-    public compression = Compression.Lossless     // Bitstream selection.
-    public quality     = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
+    public compression     = Compression.Lossless // Bitstream selection.
+    public quality         = 75_u8                // Lossy quality in `[0, 100]`. Higher values preserve more detail.
+    public compactLossless = false                // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
 }
 
 // Encodes WebP images in a RIFF container.
@@ -2028,14 +2149,18 @@ impl Encoder
         return true
     }
 
-    func writePredictorHeaders(writer: *EncodeBitWriter, horizontal: bool)
+    func writePredictorTransform(writer: *EncodeBitWriter, horizontal: bool)
     {
         writer.writeBits(1, 1)
         writer.writeBits(LOSSLESS_TRANSFORM_PREDICTOR, 2)
         writer.writeBits(7, 3)     // All 512-pixel tiles use the same predictor.
         writer.writeBits(0, 1)     // No color cache in the predictor map.
         writeConstantTrees(writer, (horizontal ? 1 : 2) << 8)
+    }
 
+    func writePredictorHeaders(writer: *EncodeBitWriter, horizontal: bool)
+    {
+        writePredictorTransform(writer, horizontal)
         writer.writeBits(1, 1)
         writer.writeBits(LOSSLESS_TRANSFORM_SUBTRACT_GREEN, 2)
         writer.writeBits(0, 3)     // End transforms, no color cache or Huffman group map.
@@ -2655,6 +2780,98 @@ impl Encoder
         return same * 4 < 3 * Samples and bits < 6 * Samples
     }
 
+    func(Bgr: bool) tryEncodeCompactLossless(image: Image, limit: u64, payload: *Array!{u8})
+    {
+        const Samples = 8192_u64
+        let width  = cast(u64, image.width)
+        let height = cast(u64, image.height)
+        let stride = cast(u64, image.rowStride)
+        let count  = width * height
+        let top    = image.pixels.storage() + (height - 1) * stride
+        var counts, tables: CompactColorTables
+        var sampleOffset: u32
+        for i in Samples
+        {
+            // Vary the position within each stratum to avoid sampling the same columns.
+            sampleOffset += #wrap 0x9E3779B9_u32
+            let begin = i * count / Samples
+            let end   = (i + 1) * count / Samples
+            let index = begin + ((cast(u64, sampleOffset) * (end - begin)) >> 32)
+            let x = index % width
+            let y = index / width
+            let source = top - y * stride + x * 3
+            let previous = index == 0 ? source : x ? source - 3 : source + stride
+            let color = compactResidual!{Bgr}(source, previous, index == 0)
+            counts.red[color & 0xFF] += 1
+            counts.green[(color >> 8) & 0xFF] += 1
+            counts.blue[color >> 16] += 1
+        }
+
+        if not buildCompactColorCodes(&counts.red, &tables.red) or
+           not buildCompactColorCodes(&counts.green, &tables.green) or
+           not buildCompactColorCodes(&counts.blue, &tables.blue)
+        {
+            return
+        }
+
+        var bits: u64
+        for symbol in 256
+        {
+            bits += counts.red[symbol] * (tables.red[symbol] >> 16) +
+                    counts.green[symbol] * (tables.green[symbol] >> 16) +
+                    counts.blue[symbol] * (tables.blue[symbol] >> 16)
+        }
+
+        // The estimate avoids a second full encode where the compact stream is unlikely to win.
+        if bits * count / (8 * Samples) + 512 >= limit
+        {
+            return
+        }
+
+        var writer: EncodeBitWriter
+        // Each RGB literal uses up to 45 bits. Permit one row beyond the size check.
+        writer.bytes.reserve(limit + 6 * width + 8)
+        writeImageHeader(&writer, image.width, image.height, false)
+        writePredictorTransform(&writer, true)
+        writer.writeBits(1, 1)
+        writer.writeBits(LOSSLESS_TRANSFORM_CROSS_COLOR, 2)
+        writer.writeBits(7, 3)     // A single color transform throughout 512-pixel tiles.
+        writer.writeBits(0, 1)     // No color cache in the transform image.
+        writeConstantTrees(&writer, 0x00200000_u32) // Add green residual to red on decode.
+        writer.writeBits(0, 3)     // End transforms, no color cache or Huffman group map.
+
+        var green: [LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES] u32
+        Memory.copy(&green[0], &tables.green[0], #sizeof(tables.green))
+        writeResidualTree(&writer, green)
+        writeResidualTree(&writer, tables.red)
+        writeResidualTree(&writer, tables.blue)
+        writeSimpleTree(&writer, EncodeChannel{count: 1})
+        writeDistanceTree(&writer)
+
+        for y in height
+        {
+            let start = top - y * stride
+            let previous = y ? start + stride : start
+            writeCompactColor(&writer, compactResidual!{Bgr}(start, previous, not y), &tables)
+            for x in 1 until width
+            {
+                let source = start + x * 3
+                writeCompactColor(&writer, compactResidual!{Bgr}(source, source - 3, false), &tables)
+            }
+
+            if writer.bytes.count >= limit
+            {
+                return
+            }
+        }
+
+        writer.finish()
+        if riffChunkSize(writer.bytes.count) < riffChunkSize(limit)
+        {
+            payload[] = #move writer.bytes
+        }
+    }
+
     func encodeLossless(image: Image, alphaPlane = false)->Array!{u8}
     {
         // Alpha gradients can fill a palette at small sizes, even when their residuals are cheap.
@@ -2818,7 +3035,19 @@ internal impl IImageEncoder for Encoder
             fail InvalidFormatError{"WebP image pixel buffer ends before its declared dimensions"}
         }
 
-        let payload     = Encoder.encodeLossless(image)
+        var payload = Encoder.encodeLossless(image)
+        if settings.compactLossless and image.width * image.height >= 262_144
+        {
+            if image.pixelFormat == .RGB8
+            {
+                Encoder.tryEncodeCompactLossless!{false}(image, payload.count, &payload)
+            }
+            else if image.pixelFormat == .BGR8
+            {
+                Encoder.tryEncodeCompactLossless!{true}(image, payload.count, &payload)
+            }
+        }
+
         let destination = try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8L, payload.count)
         Memory.copy(destination, payload.storage(), payload.count)
     }

@@ -255,6 +255,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Scheduling independent filter rows brings the large 4:2:0 and 4:4:4
   renders to 48.98 and 75.14 ms, versus 54.88 and 86.27 ms in jxrlib
   on the same affinity. All four before-and-after photo outputs match.
+  Direct spatial projection for interleaved GrayAlpha brings the 3.15 MP
+  GrayAlpha8 case from 194.50 to 127.13 ms CPU, and GrayAlpha16 from 197.28
+  to 155.14 ms. Jxrlib takes 101.93 and 129.38 ms. The 16-bit native peak
+  falls from 93,028 to 43,280 KiB. All 264 raster comparisons match.
   The JPEG XR writer reproduces 181 synthetic and four FileSamples
   raster cases in Swag and jxrlib. The 2049 × 1537 RGB8 photo takes
   154.82 ms in Swag and 156.43 ms in jxrlib, producing 3,681,673 and

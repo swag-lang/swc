@@ -1589,6 +1589,18 @@ std::vector<SemaEscapeFieldSummaryForwarding> CompilerInstance::takeEscapeFieldS
     return std::exchange(fieldSummaryForwardings_, {});
 }
 
+void CompilerInstance::addEscapeGlobalSummaryForwarding(const SemaEscapeGlobalSummaryForwarding& forwarding)
+{
+    const std::unique_lock lock(deferredEscapeChecksMutex_);
+    globalSummaryForwardings_.push_back(forwarding);
+}
+
+std::vector<SemaEscapeGlobalSummaryForwarding> CompilerInstance::takeEscapeGlobalSummaryForwardings()
+{
+    const std::unique_lock lock(deferredEscapeChecksMutex_);
+    return std::exchange(globalSummaryForwardings_, {});
+}
+
 bool CompilerInstance::freesPropagationAlreadyDone(const uint64_t signature) const
 {
     const std::scoped_lock lock(freesPropagationMutex_);

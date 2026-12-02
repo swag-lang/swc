@@ -4,6 +4,7 @@
 #include "Support/Core/RefTypes.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Core/Utf8.h"
+#include <vector>
 
 SWC_BEGIN_NAMESPACE();
 
@@ -200,6 +201,21 @@ struct SemaEscapeFreesForwarding
     bool                  calleeIndirect   = false;
     const SymbolVariable* callerGlobalPointer = nullptr;
     bool                  callerGlobalWasWrittenBeforeRelease = false;
+};
+
+struct SemaEscapeGlobalSummaryForwarding
+{
+    struct GlobalArgument
+    {
+        const SymbolVariable* global = nullptr;
+        uint32_t              paramIndex = 0;
+        bool                  indirect = false;
+    };
+
+    SymbolFunction*                  caller = nullptr;
+    const SymbolFunction*            callee = nullptr;
+    std::vector<const SymbolVariable*> callerWrittenGlobalsBeforeCall;
+    std::vector<GlobalArgument>        globalArguments;
 };
 
 struct SemaEscapeFieldSummaryForwarding

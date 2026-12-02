@@ -6013,8 +6013,13 @@ namespace SemaEscape
         SymbolFunction*       caller = sema.currentFunction();
         if (!caller)
             return;
+        SemaEscapeGlobalSummaryForwarding globalForwarding;
+        globalForwarding.caller = caller;
+        globalForwarding.callee = callee;
+        globalForwarding.callerWrittenGlobalsBeforeCall.assign(caller->writtenGlobals().begin(), caller->writtenGlobals().end());
         if (!callee)
         {
+            sema.ctx().compiler().addEscapeGlobalSummaryForwarding(globalForwarding);
             // An unresolved target may write through any caller-owned address it receives.
             caller->suppressInferredFreedParamFields();
             return;
@@ -6049,6 +6054,8 @@ namespace SemaEscape
 
             uint32_t             budget = K_EXPR_BUDGET;
             const SemaEscapeInfo info   = borrowInfoFromCallArgument(sema, argument, calleeParam->typeRef(), budget);
+            if (info.borrowedGlobalPointer)
+                globalForwarding.globalArguments.push_back({info.borrowedGlobalPointer, static_cast<uint32_t>(thisParam), false});
             if (info.kind != SemaEscapeKind::Parameter)
                 continue;
 
@@ -6106,6 +6113,7 @@ namespace SemaEscape
                                                                        .payloadStruct    = &payloadStruct});
             }
         }
+        sema.ctx().compiler().addEscapeGlobalSummaryForwarding(globalForwarding);
     }
 
     void noteCallArguments(Sema& sema, AstNodeRef callRef)
@@ -6162,16 +6170,7 @@ namespace SemaEscape
                     if ((calleeMask & calleeBit) && edge.caller->isSemaCompleted())
                     {
                         if (edge.callerGlobalPointer)
-                        {
-                            if (edge.callerGlobalWasWrittenBeforeRelease)
-                                continue;
-                            if (!edge.caller->hasFreedGlobal(*edge.callerGlobalPointer))
-                            {
-                                edge.caller->addFreedGlobal(*edge.callerGlobalPointer);
-                                changed = true;
-                            }
                             continue;
-                        }
                         const uint64_t callerBit  = 1ULL << edge.callerParamIndex;
                         const uint64_t callerMask = edge.callerIndirect ? edge.caller->freesIndirectParamsMask() : edge.caller->freesParamsMask();
                         if (!(callerMask & callerBit))
@@ -6192,6 +6191,80 @@ namespace SemaEscape
         }
 
         return pendingCount;
+    }
+
+    void applyGlobalSummaryForwardings(std::span<const SemaEscapeGlobalSummaryForwarding> forwardings)
+    {
+        const auto hasBody = [](const SymbolFunction& function) {
+            if (function.isForeignOrEmptyOrAttribute())
+                return false;
+            const auto* decl = function.decl() ? function.decl()->safeCast<AstFunctionDecl>() : nullptr;
+            return decl && decl->nodeBodyRef.isValid();
+        };
+
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (const SemaEscapeGlobalSummaryForwarding& forwarding : forwardings)
+            {
+                if (!forwarding.caller || !forwarding.callee || !forwarding.callee->isSemaCompleted())
+                    continue;
+
+                for (const SymbolVariable* global : forwarding.callee->writtenGlobals())
+                {
+                    if (global && !forwarding.caller->hasWrittenGlobal(*global))
+                    {
+                        forwarding.caller->addWrittenGlobal(*global);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (size_t i = 0; i < forwardings.size(); ++i)
+            {
+                const SemaEscapeGlobalSummaryForwarding& forwarding = forwardings[i];
+                if (!forwarding.caller || !forwarding.callee || !forwarding.callee->isSemaCompleted() || !hasBody(*forwarding.callee))
+                    continue;
+
+                const auto forwardRelease = [&](const SymbolVariable* global) {
+                    if (!global || std::ranges::find(forwarding.callerWrittenGlobalsBeforeCall, global) != forwarding.callerWrittenGlobalsBeforeCall.end())
+                        return;
+
+                    for (size_t previous = 0; previous < i; ++previous)
+                    {
+                        const SemaEscapeGlobalSummaryForwarding& prior = forwardings[previous];
+                        if (prior.caller != forwarding.caller)
+                            continue;
+                        if (!prior.callee || !hasBody(*prior.callee) || prior.callee->hasWrittenGlobal(*global))
+                            return;
+                    }
+
+                    if (!forwarding.caller->hasFreedGlobal(*global))
+                    {
+                        forwarding.caller->addFreedGlobal(*global);
+                        changed = true;
+                    }
+                };
+
+                for (const SymbolVariable* global : forwarding.callee->freedGlobals())
+                    forwardRelease(global);
+
+                const uint64_t freedParams = forwarding.callee->freesParamsMask();
+                const uint64_t freedIndirectParams = forwarding.callee->freesIndirectParamsMask();
+                for (const auto& argument : forwarding.globalArguments)
+                {
+                    const uint64_t mask = argument.indirect ? freedIndirectParams : freedParams;
+                    if (argument.paramIndex < 64 && (mask & (1ULL << argument.paramIndex)))
+                        forwardRelease(argument.global);
+                }
+            }
+        }
     }
 
     void propagateCompletedFreesSummaries(TaskContext& ctx, std::span<SymbolFunction* const> completedFunctions, const uint64_t orderFingerprint)
@@ -6548,6 +6621,8 @@ namespace SemaEscape
         std::vector<SemaEscapeDeferredCheck>                checks                  = ctx.compiler().takeDeferredEscapeChecks();
         const std::vector<SemaEscapeSummaryEdge>            edges                   = ctx.compiler().takeEscapeSummaryEdges();
         const std::vector<SemaEscapeFieldSummaryForwarding> pendingFieldForwardings = ctx.compiler().takeEscapeFieldSummaryForwardings();
+        const std::vector<SemaEscapeGlobalSummaryForwarding> globalForwardings = ctx.compiler().takeEscapeGlobalSummaryForwardings();
+        applyGlobalSummaryForwardings(globalForwardings);
 
         // A pointer argument may have been resolved while its payload declaration
         // was still appending fields. The module drain makes that list stable here.

@@ -15,6 +15,16 @@
     Swag.require(status.count > Prefix.count)
     Swag.require(Slice.equals(status.toSlice()[until Prefix.count], Prefix))
 
+    let strict     = expect File.readAllText(StatusPath)
+    let permissive = expect File.readAllText(StatusPath, encoding: .Utf8)
+    for text in [strict, permissive]
+    {
+        Swag.require(text.count > Prefix.count)
+        Swag.require(Slice.equals(text.toSlice()[until Prefix.count], Prefix))
+        Swag.require(text.endsWith("\n"))
+        Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+    }
+
     for limit in [0_u64, Prefix.count]
     {
         var outcome: Swag.Error

@@ -80,6 +80,7 @@ struct Decoder
     pps:           [64] Pps
     activeSps:     const *Sps?
     activePps:     const *Pps?
+    renewablePpsId: u32 = Swag.U32.Max
 
     dpb:            [MaxDpbFrames] Frame
     current:        *Frame?
@@ -315,7 +316,23 @@ impl Decoder
             var restart: BitReader
             restart.init(.rbsp.toSlice())
             discard restart.ue()
-            try .pps[identifier].read(&restart, &.sps[sequenceId])
+            if .renewablePpsId == Swag.U32.Max
+            {
+                try .pps[identifier].read(&restart, &.sps[sequenceId])
+                return
+            }
+
+            if identifier != .renewablePpsId
+            {
+                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
+            }
+
+            // Conditional PPS fields must start from their defaults. The set still has the
+            // same address, so activation also needs to rebuild the derived geometry.
+            var parsed: Pps
+            try parsed.read(&restart, &.sps[sequenceId])
+            .pps[identifier] = parsed
+            .activePps      = null
         }
     }
 

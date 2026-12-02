@@ -482,3 +482,22 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     let image = expect Image.decode("hard-mix.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
+
+// The historical Overlay identifier uses the same formula as legacy Soft Light.
+#test
+{
+    const Above:    [3] u8 = [0, 128, 255]
+    const Below:    [3] u8 = [128, 64, 128]
+    const Expected: [4] u8 = [64, 64, 192, 255]
+    var data   = xcfHeader(1, 1, 0)
+    let top    = xcfOffset(&data, false)
+    let bottom = xcfOffset(&data, false)
+    discard xcfOffset(&data, false)
+    discard xcfOffset(&data, false)
+    xcfWord(data.toSlice(), top, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 0, 3, Above, mode: 5)
+    xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 0, 3, Below)
+    let image = expect Image.decode("legacy-overlay.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}

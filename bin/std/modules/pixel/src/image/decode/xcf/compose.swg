@@ -419,6 +419,58 @@ private func blendColor(mode: u32, below, source: f32)->f32
     return source
 }
 
+private func isLegacyBlend(mode: u32)->bool
+{
+    return (mode >= 3 and mode <= 10) or (mode >= 15 and mode <= 21)
+}
+
+private func legacyRatio(numerator, denominator: f32)->f32
+{
+    if not denominator
+    {
+        let signs = cast #bit(u32, numerator) ^ cast #bit(u32, denominator)
+        return numerator and not (signs >> 31) ? 1 : 0
+    }
+
+    return Math.saturate(numerator / denominator)
+}
+
+private const LegacyMidpoint = 128.0_f32 / 255.0_f32
+
+private func legacyHardLight(below, source: f32)->f32
+{
+    if source <= LegacyMidpoint
+    {
+        return Math.min(1, below * (2 * source))
+    }
+
+    let upper = cast(f64, 2 * (source - LegacyMidpoint))
+    return Math.min(1, 1 - cast(f32, (1 - cast(f64, below)) * (1 - upper)))
+}
+
+private func blendLegacyColor(mode: u32, below, source: f32)->f32
+{
+    switch mode
+    {
+    case 3:     return below * source
+    case 4:     return screen(below, source)
+    case 5, 19: return blendColor(BlendSoftLight, below, source)
+    case 6:     return Math.abs(below - source)
+    case 7:     return Math.saturate(below + source)
+    case 8:     return Math.saturate(below - source)
+    case 9:     return Math.min(below, source)
+    case 10:    return Math.max(below, source)
+    case 15:    return legacyRatio(below, source)
+    case 16:    return legacyRatio(below, 1 - source)
+    case 17:    return 1 - legacyRatio(1 - below, source)
+    case 18:    return legacyHardLight(below, source)
+    case 20:    return Math.saturate(below - source + LegacyMidpoint)
+    case 21:    return Math.saturate(below + source - LegacyMidpoint)
+    }
+
+    return source
+}
+
 // A relative step keeps interpolation accuracy uniform from black to white.
 private const EncodedIndexBits  = 15
 private const EncodedIndexBase  = 118_u32 << 23     // IEEE-754 representation of 2^-9.
@@ -654,14 +706,7 @@ private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: co
     {
         let source = sampleColor(values[channel], sourceLinear, targetLinear)
         let below  = target[][channel]
-        var result = source
-        switch paint.blend
-        {
-        case 3: result = source * below
-        case 7: result = Math.saturate(below + source)
-        case 8: result = Math.saturate(below - source)
-        }
-
+        let result = blendLegacyColor(paint.blend, below, source)
         target[][channel] = result * weight + below * previous
     }
 
@@ -840,12 +885,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
 
     let mode   = showMask ? 28_u32 : layer.mode
     let modern = isModernBlend(mode)
-    if not modern and
-       mode != 0 and
-       mode != 28 and
-       mode != 3 and
-       mode != 7 and
-       mode != 8
+    if not modern and mode != 0 and mode != 28 and not isLegacyBlend(mode)
     {
         fail UnsupportedFormatError{"unsupported XCF layer blend mode"}
     }
@@ -1178,7 +1218,8 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     let excludesBackdrop = passThrough and not first and groupClipsBackdrop(layers, index + 1, layer.subtreeEnd)
     let sourceClip       = sourceClipFor(layer.compMode, first)
     let maxMode          = modern or mode == 28 ? 4 : 2
-    if (mode != 0 and mode != 28 and not passThrough and not modern) or
+    let legacy           = isLegacyBlend(mode)
+    if (mode != 0 and mode != 28 and not passThrough and not modern and not legacy) or
        layer.showMask or
        not isRgbSpace(layer.compSpace) or
        layer.compMode < -maxMode or
@@ -1254,7 +1295,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
 
     let hasMask      = layer.mask and layer.applyMask
     let paint: Paint = {
-        blend: modern and not first ? mode : 0_u32,
+        blend: (modern or legacy) and not first ? mode : 0_u32,
         clipBackdrop: not first and (layer.compMode == 2 or layer.compMode == -2 or (modern and not layer.compMode)),
         sourceClip: sourceClip,
         modern: modern and not first,

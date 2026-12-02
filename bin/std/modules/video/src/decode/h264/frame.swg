@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -46,6 +46,7 @@ struct Frame
     mbHeight:     s32
     matrix:       Pixel.YuvMatrix
     studioRange:  bool
+    monochrome:   bool
 
     // Shifts from horizontal and vertical luma coordinates to chroma coordinates.
     chromaShift:  s32
@@ -88,7 +89,7 @@ struct Frame
 impl Frame
 {
     // Allocates or reuses a picture of macroblocks with the specified chroma layout.
-    mtd prepare(mbWidth, mbHeight, chromaShift: s32, chromaShiftY = -1_s32)
+    mtd prepare(mbWidth, mbHeight, chromaShift: s32, chromaShiftY = -1_s32, monochrome = false)
     {
         .mbWidth      = mbWidth
         .mbHeight     = mbHeight
@@ -97,14 +98,24 @@ impl Frame
         .strideLuma   = cast(u64, (mbWidth * 16 + FramePadding * 2))
         .strideChroma = cast(u64, (mbWidth * (16 >> chromaShift) + FramePadding * 2))
 
-        let lumaSize   = .strideLuma * cast(u64, (mbHeight * 16 + FramePadding * 2))
-        let chromaSize = .strideChroma * cast(u64, (mbHeight * (16 >> .chromaShiftY) + FramePadding * 2))
-        if .luma.count != lumaSize or .cb.count != chromaSize
+        let lumaSize     = .strideLuma * cast(u64, (mbHeight * 16 + FramePadding * 2))
+        let chromaSize   = .strideChroma * cast(u64, (mbHeight * (16 >> .chromaShiftY) + FramePadding * 2))
+        let clearNeutral = monochrome and (not .monochrome or .cb.count != chromaSize)
+        let crSize       = monochrome ? 0_u64 : chromaSize
+        if .luma.count != lumaSize or .cb.count != chromaSize or .cr.count != crSize
         {
             .luma.resize(lumaSize)
             .cb.resize(chromaSize)
-            .cr.resize(chromaSize)
+            .cr.resize(crSize)
         }
+
+        // The RGB view shares one immutable neutral plane between its two chroma channels.
+        if clearNeutral
+        {
+            Memory.set(.cb.storage(), 128, chromaSize)
+        }
+
+        .monochrome = monochrome
 
         .lumaTarget = .luma.storage()
 
@@ -341,11 +352,12 @@ impl Frame
     // the chroma planes are addressed at the shifted luma coordinates.
     mtd view(width, height, cropLeft, cropTop: s32)->Pixel.YuvPlanarView
     {
-        Swag.assert(((cropLeft >> .chromaShift) << .chromaShift) == cropLeft and ((cropTop >> .chromaShiftY) << .chromaShiftY) == cropTop)
+        Swag.assert(.monochrome or (((cropLeft >> .chromaShift) << .chromaShift) == cropLeft and ((cropTop >> .chromaShiftY) << .chromaShiftY) == cropTop))
+        let blue = .pixChroma(0, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
         return {
             luma: .pixLuma(cropLeft, cropTop),
-            chromaB: .pixChroma(0, cropLeft >> .chromaShift, cropTop >> .chromaShiftY),
-            chromaR: .pixChroma(1, cropLeft >> .chromaShift, cropTop >> .chromaShiftY),
+            chromaB: blue,
+            chromaR: .monochrome ? blue : .pixChroma(1, cropLeft >> .chromaShift, cropTop >> .chromaShiftY),
             lumaStride: .strideLuma,
             chromaStride: .strideChroma,
             width: width,
@@ -373,6 +385,13 @@ impl Frame
             destination += cast(u64, target.strideLuma)
         }
 
+        if .monochrome
+        {
+            Memory.set(target.chromaB.storage(), 128, target.chromaB.count)
+            Memory.set(target.chromaR.storage(), 128, target.chromaR.count)
+            return
+        }
+
         let chromaWidth  = cast(u64, target.strideChroma)
         let chromaRows   = target.chromaHeight()
         let chromaLeft   = cropLeft >> .chromaShift
@@ -394,6 +413,11 @@ impl Frame
         let chromaMbWidth  = 16 >> .chromaShift
         let chromaMbHeight = 16 >> .chromaShiftY
         extendPlane(.luma.storage(), .strideLuma, .mbWidth * 16, .mbHeight * 16)
+        if .monochrome
+        {
+            return
+        }
+
         extendPlane(.cb.storage(), .strideChroma, .mbWidth * chromaMbWidth, .mbHeight * chromaMbHeight)
         extendPlane(.cr.storage(), .strideChroma, .mbWidth * chromaMbWidth, .mbHeight * chromaMbHeight)
     }
@@ -406,11 +430,20 @@ impl Frame
         let chromaMbWidth  = 16 >> .chromaShift
         let chromaMbHeight = 16 >> .chromaShiftY
         extendPlaneRows(.luma.storage(), .strideLuma, .mbWidth * 16, mbRow * 16, 16)
+        if mbRow == 0
+        {
+            extendPlaneTop(.luma.storage(), .strideLuma)
+        }
+
+        if .monochrome
+        {
+            return
+        }
+
         extendPlaneRows(.cb.storage(), .strideChroma, .mbWidth * chromaMbWidth, mbRow * chromaMbHeight, chromaMbHeight)
         extendPlaneRows(.cr.storage(), .strideChroma, .mbWidth * chromaMbWidth, mbRow * chromaMbHeight, chromaMbHeight)
         if mbRow == 0
         {
-            extendPlaneTop(.luma.storage(), .strideLuma)
             extendPlaneTop(.cb.storage(), .strideChroma)
             extendPlaneTop(.cr.storage(), .strideChroma)
         }
@@ -421,6 +454,11 @@ impl Frame
     {
         let chromaMbHeight = 16 >> .chromaShiftY
         extendPlaneBottom(.luma.storage(), .strideLuma, .mbHeight * 16)
+        if .monochrome
+        {
+            return
+        }
+
         extendPlaneBottom(.cb.storage(), .strideChroma, .mbHeight * chromaMbHeight)
         extendPlaneBottom(.cr.storage(), .strideChroma, .mbHeight * chromaMbHeight)
     }

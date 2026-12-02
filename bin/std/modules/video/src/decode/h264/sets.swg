@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -305,9 +305,9 @@ impl Sps
             let bitDepthLuma    = bits.ue() + 8
             let bitDepthChroma  = bits.ue() + 8
             let transformBypass = bits.bit()
-            if chromaFormat < 1 or chromaFormat > 3
+            if chromaFormat > 3
             {
-                fail UnsupportedFormatError{"video decoder only supports 4:2:0, 4:2:2, and 4:4:4 H.264 streams"}
+                fail UnsupportedFormatError{"video decoder only supports monochrome, 4:2:0, 4:2:2, and 4:4:4 H.264 streams"}
             }
 
             if .separateColourPlanes and .profile != 244
@@ -404,9 +404,9 @@ impl Sps
         .direct8x8Inference = bits.bit() != 0
         if bits.bit()
         {
-            // Express the chroma sample units of section 7.4.2.1.1 in luma pixels.
-            let unitX       = 1_u64 << .chromaShift()
-            let unitY       = 1_u64 << .chromaShiftY()
+            // Monochrome and separate colour planes use luma units for a progressive crop.
+            let unitX       = .chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShift()
+            let unitY       = .chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShiftY()
             let cropLeft    = cast(u64, bits.ue()) * unitX
             let cropRight   = cast(u64, bits.ue()) * unitX
             let cropTop     = cast(u64, bits.ue()) * unitY
@@ -512,6 +512,9 @@ impl Sps
     #[Swag.Inline]
     mtd const hasSubsampledChroma()->bool => .chromaArrayType == 1 or .chromaArrayType == 2
 
+    #[Swag.Inline]
+    mtd const isMonochrome()->bool => .chromaFormat == 0
+
     // Reports whether chroma has half luma's width and its full height.
     #[Swag.Inline]
     mtd const is422()->bool => .chromaFormat == 2
@@ -520,9 +523,9 @@ impl Sps
     #[Swag.Inline]
     mtd const chromaShift()->s32 => .chromaFormat == 3 ? 0 : 1
 
-    // Returns the shift from vertical luma coordinates to chroma coordinates.
+    // Returns the vertical shift for planar output, including synthesized monochrome chroma.
     #[Swag.Inline]
-    mtd const chromaShiftY()->s32 => .chromaFormat == 1 ? 1 : 0
+    mtd const chromaShiftY()->s32 => .chromaFormat <= 1 ? 1 : 0
 
     // Returns the number of chroma transform block rows in a macroblock.
     #[Swag.Inline]

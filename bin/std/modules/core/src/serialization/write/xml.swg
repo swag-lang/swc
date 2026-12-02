@@ -305,8 +305,14 @@ impl Xml
     {
         #static if Reflection.isInteger(NT)
         {
+            let written = .sequenceCounts.backPtr()
+            if written[]
+            {
+                .getOutput().addNative(' '_u8)
+            }
+
             appendDecimalSequence(.getOutput(), data, count, ' '_u8)
-            .sequenceCounts.backPtr()[] += count
+            written[] += count
         }
         else
         {
@@ -330,7 +336,9 @@ impl Xml
             .unsupportedValues = true
         }
 
-        .sequenceCounts.add(0)
+        // Nested arrays at the same struct depth share one flat sequence of values.
+        let nested = not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == .structDepth
+        .sequenceCounts.add(nested ? .sequenceCounts.back() : 0)
         .sequenceStructDepths.add(.structDepth)
         if not data or not count or not elementType
         {
@@ -367,8 +375,12 @@ impl Xml
     // Closes the current sequence.
     mtd endSequence()
     {
-        discard .sequenceCounts.popBack()
-        discard .sequenceStructDepths.popBack()
+        let written = .sequenceCounts.popBack()
+        let depth   = .sequenceStructDepths.popBack()
+        if not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == depth
+        {
+            .sequenceCounts.backPtr()[] = written
+        }
     }
 
     // Does nothing: XML values need no opening mark.

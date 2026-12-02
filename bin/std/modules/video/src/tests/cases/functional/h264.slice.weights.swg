@@ -11,7 +11,7 @@ private func assertInvalidChromaOffset(payload: const [..] u8)
     slice.bits.init(payload)
 
     var rejected: Swag.Error
-    discard catch slice.parseWeights() as rejected
+    discard catch slice.parseWeights(hasChroma: true) as rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 

@@ -403,9 +403,9 @@ private func appendStrokeStyle(result: *String, item: const *Item)
     result[] += " d\n"
 }
 
-private func encodedPoint(page: const *Page, item: const *Item, point: Vector2)->Vector2
+private func encodedPoint(page: const *Page, transform: Transform2, point: Vector2)->Vector2
 {
-    let transformed = item.transform.transformPoint(point)
+    let transformed = transform.transformPoint(point)
     return Math.Vector2{transformed.x, page.height - transformed.y}
 }
 
@@ -418,7 +418,9 @@ private func sameStrokeStyle(first, second: const *PathStrokeStyle)->bool
 
 private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
 {
-    for path in item.path.toSlice()
+    let transform = item.itemTransform()
+    let outline   = unwrap item.pathValue()
+    for path in outline.toSlice()
     {
         var needsFlatten = false
         for element in path.elements where element.type == .Arc or element.type == .Curve
@@ -434,7 +436,7 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
             let polygon = copy.flattenedPolygon()
             for point, index in polygon.points
             {
-                let encoded = encodedPoint(page, item, point)
+                let encoded = encodedPoint(page, transform, point)
                 appendPdfPoint(result, encoded, index == 0 ? " m\n" : " l\n")
             }
 
@@ -447,7 +449,7 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
         }
 
         let start        = path.startPoint
-        let encodedStart = encodedPoint(page, item, start)
+        let encodedStart = encodedPoint(page, transform, start)
         appendPdfPoint(result, encodedStart, " m\n")
         var current = start
         for element in path.elements
@@ -455,7 +457,7 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
             switch element.type
             {
             case .Line:
-                let p = encodedPoint(page, item, element.position)
+                let p = encodedPoint(page, transform, element.position)
                 appendPdfPoint(result, p, " l\n")
 
             case .Bezier1:
@@ -463,17 +465,17 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
                 let c1y = current.y + 2.0 / 3.0 * (element.p1.y - current.y)
                 let c2x = element.position.x + 2.0 / 3.0 * (element.p1.x - element.position.x)
                 let c2y = element.position.y + 2.0 / 3.0 * (element.p1.y - element.position.y)
-                let c1  = encodedPoint(page, item, Math.Vector2{c1x, c1y})
-                let c2  = encodedPoint(page, item, Math.Vector2{c2x, c2y})
-                let p   = encodedPoint(page, item, element.position)
+                let c1  = encodedPoint(page, transform, Math.Vector2{c1x, c1y})
+                let c2  = encodedPoint(page, transform, Math.Vector2{c2x, c2y})
+                let p   = encodedPoint(page, transform, element.position)
                 appendPdfPoint(result, c1, " ")
                 appendPdfPoint(result, c2, " ")
                 appendPdfPoint(result, p, " c\n")
 
             case .Bezier2:
-                let c1 = encodedPoint(page, item, element.p1)
-                let c2 = encodedPoint(page, item, element.p2)
-                let p  = encodedPoint(page, item, element.position)
+                let c1 = encodedPoint(page, transform, element.p1)
+                let c2 = encodedPoint(page, transform, element.p2)
+                let p  = encodedPoint(page, transform, element.position)
                 appendPdfPoint(result, c1, " ")
                 appendPdfPoint(result, c2, " ")
                 appendPdfPoint(result, p, " c\n")
@@ -518,11 +520,11 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
 
     if item.hasFill and item.hasStroke
     {
-        result[] += "B\n"
+        result[] += item.evenOddFill ? "B*\n" : "B\n"
     }
     else if item.hasFill
     {
-        result[] += "f\n"
+        result[] += item.evenOddFill ? "f*\n" : "f\n"
     }
     else
     {

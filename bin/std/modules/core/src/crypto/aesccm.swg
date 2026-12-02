@@ -122,18 +122,6 @@ private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, assoc
     Crypto.secureClear(header)
 }
 
-#[Swag.NoInline]
-private func aesCcmMacBlocksHardware(aes: *Aes, state: *[AesBlockSize] u8, data: const [*] u8, blocks: u64)
-{
-    var chained = load(&state[][0])
-    for block in blocks
-    {
-        chained = aes[].encryptBlockHardware(chained ^ load(data + block * AesBlockSize))
-    }
-
-    store(&state[][0], chained)
-}
-
 private func aesCcmMacDataHardware(aes: *Aes, state: *[AesBlockSize] u8, data: const [..] u8)
 {
     let fullBlockBytes = data.count & ~15_u64
@@ -163,14 +151,14 @@ private func aesCcmMacDataHardware(aes: *Aes, state: *[AesBlockSize] u8, data: c
     {
         if fullBlockBytes
         {
-            aesCcmMacBlocksHardware(aes, state, data.buffer, fullBlockBytes / AesBlockSize)
+            aes[].encryptCbcMacBlocksHardware(state, data.buffer, fullBlockBytes / AesBlockSize)
         }
 
         if tailBytes
         {
             var tail: [AesBlockSize] u8
             Swag.memcpy(&tail[0], data.buffer + fullBlockBytes, tailBytes)
-            aesCcmMacBlocksHardware(aes, state, &tail[0], 1)
+            aes[].encryptCbcMacBlocksHardware(state, &tail[0], 1)
             Crypto.secureClear(tail)
         }
     }

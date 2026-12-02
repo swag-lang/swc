@@ -13,6 +13,13 @@ The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures 
 QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
 NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
 
+The H.264 reader also accepts progressive 8-bit monochrome with CAVLC and CABAC.
+The 51 × 35 fixtures cover weighted prediction, reordering and seeks in MP4 and
+Annex B. Planar output supplies neutral half-width, half-height chroma. The 48
+camera pictures in 1080p match all 149,299,200 output samples against FFmpeg 9.1.
+On seven one-worker pairs, Swag produces the packed output in 11.82 ms CPU per
+picture, against 8.65 for FFmpeg. Four ordinary colour clips remain sample-exact.
+
 The remaining work covers codec and container breadth, decoding cost, and the lifecycle of
 bounded sound windows.
 
@@ -28,6 +35,13 @@ produce identical Swag streams. Paired elapsed time improves by 25.0–34.7% in
 1080p and 23.0–43.1% in 4K at one worker. Camera 4K RGB 4:4:4 takes 15.12 ms CPU
 per picture, compared with 33.41 for FFmpeg 9.1 libswscale. The maximum difference
 is one sample level. Four 4K file-backed controls write identical bytes.
+
+At 4K, row bands also parallelize 4:4:4 conversion. With two available workers,
+two nine-pair passes reduce elapsed time by 43.8–50.0% on RGB and 27.2–46.7%
+on BGRA across the synthetic and camera inputs. The 4K outputs and serial 1080p
+controls match the previous writer byte for byte. Camera RGB 4:4:4 takes 7.90–9.05
+ms elapsed. The single-worker FFmpeg 9.1 libswscale reference takes 28.32–29.18
+ms with a maximum per-sample difference of one level.
 
 ### std.video.044 — Reduce the remaining cost of VP8 inter prediction and reconstruction
 

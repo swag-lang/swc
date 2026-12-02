@@ -162,6 +162,39 @@ The H.264 SHA-256 is `c7137dfda42338959642784e04fdfc32cc96905cbe1e823813775f3020
 The planar SHA-256 is `a00b6806e75b18d773dc8db477a929d4a11e09ebd2767fabed48cf7f15275bf1`.
 [JM reference software](https://iphome.hhi.de/suehring/tml/)
 
+## H.264 High monochrome
+
+`x264-high-gray-cabac` and `x264-high-gray-cavlc` use a procedural monochrome
+51×35 source of eight progressive 8-bit pictures at 25 frames per second. The
+CABAC stream has full-range luma, weighted P prediction and four B pictures.
+The CAVLC stream has studio-range luma. Both contain two IDR pictures and two
+slices per picture. MP4 and Annex B are remuxes of the same access units.
+
+For frame `f` and pixel `(x,y)`, let `m = x + 2*f`. In row order, write a byte
+`16 + texture + square + 9*f` where `texture = ((3*m XOR 5*y) + 31*((m//9) XOR (y//7))) % 75`.
+`square` is 64 when `7 <= m%35 < 21` and `7 <= y < 25`, and zero otherwise.
+FFmpeg 7.1.5 with libx264 consumes the bytes as `gray` at 51×35 and 25 fps.
+Encode as High at CRF 20, preset medium, `threads=1:slices=2:ref=2:keyint=4:min-keyint=4:scenecut=0:aud=1`.
+Append `cabac=1:bframes=2:b-adapt=0:weightp=2:weightb=1` for CABAC or
+`cabac=0:bframes=0:weightp=0` for CAVLC. Encode with `-color_range pc` in both
+cases. Change the CAVLC range flag to zero using
+`-c copy -bsf:v h264_metadata=video_full_range_flag=0`. Remux each MP4 using
+`-c copy -bsf:v h264_mp4toannexb -f h264` to produce the Annex B version.
+
+FFmpeg 9.1 decodes both containers into the same planar bytes. Each reference
+in `goldens/` stores 51×35 luma samples and two neutral 26×18 chroma planes
+per displayed picture. The fixtures and references use the same license as
+this repository.
+
+| Local file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `x264-high-gray-cabac.h264` | 2,863 | `5d3b4fd7375b3513934942e48faeef51b9147e182cb7b9b5e8d5c8e6afad2212` |
+| `x264-high-gray-cabac.mp4` | 3,744 | `7d359c0ad3a3602bbbc60f66ecc16a32e85fd4033a88413ed7a00a5f626df007` |
+| `x264-high-gray-cavlc.h264` | 3,294 | `e6eb644c531b42a71d89aab9a703da4e84e0231c0876a03a57102d5ee49fb63a` |
+| `x264-high-gray-cavlc.mp4` | 4,112 | `17dcc16b4870262e3ce8f895f8e1c949cff84c124c9a015e6260ca5279654a88` |
+| `goldens/x264-high-gray-cabac.yuv` | 21,768 | `fe21f39b91411ca49342f530f7f44f3c7419149ca16974aef71d1780b7461163` |
+| `goldens/x264-high-gray-cavlc.yuv` | 21,768 | `2f18ddec469b306f415e484845fb08ef8f7589626b3f3e71f1ef3b9f52b4f41a` |
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.

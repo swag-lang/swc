@@ -179,6 +179,60 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     Swag.require(Slice.equals(decoded.fixed, payload.fixed) and decoded.tail == 71)
 }
 
+// Nested numeric and Boolean rows share separators without adding spaces inside struct elements.
+#test
+{
+    struct NestedArrays
+    {
+        matrix:  [2][2] u16
+        samples: [2][2][2] f32
+        flags:   [2][2] bool
+        pairs:   [2] XmlPair
+        tail:    u32
+    }
+
+    var payload: NestedArrays
+    payload.matrix  = [[0_u16, 64541], [54565, 1]]
+    payload.samples = [[[1.25_f32, -2.5], [3.75, 4.5]], [[5.125, 6.25], [-7.5, 8]]]
+    payload.flags   = [[true, false], [false, true]]
+    payload.pairs   = [XmlPair{x: 3, y: -2}, XmlPair{x: 11, y: 7}]
+    payload.tail    = 37
+
+    const StructTail = "<pairs><x>3</x><y>-2</y><x>11</x><y>7</y></pairs><tail>37</tail></root>"
+    let expected = String.join("<root><matrix>0 64541 54565 1</matrix>",
+                               "<samples>1.25 -2.5 3.75 4.5 5.125 6.25 -7.5 8</samples>",
+                               "<flags>true false false true</flags>",
+                               StructTail)
+    var output:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+    output.setBucketSize(11)
+    expect encoder.writeAll(&output, payload)
+    let wire = output.toString()
+    Swag.require(wire.endsWith(StructTail), wire)
+    let matches = wire == expected
+    Swag.check(matches, wire)
+    if not matches
+    {
+        return
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    let decoded = expect decoder.readAll!{NestedArrays}(wire.toSlice())
+    defer Memory.delete(decoded)
+    for index in 2
+    {
+        Swag.require(Slice.equals(decoded.matrix[index], payload.matrix[index]))
+        Swag.require(Slice.equals(decoded.flags[index], payload.flags[index]))
+        Swag.require(decoded.pairs[index].x == payload.pairs[index].x and decoded.pairs[index].y == payload.pairs[index].y)
+        for row in 2
+        {
+            Swag.require(Slice.equals(decoded.samples[index][row], payload.samples[index][row]))
+        }
+    }
+
+    Swag.require(decoded.tail == payload.tail)
+}
+
 // XML writes floating-point values with an invariant decimal separator.
 #test
 {
@@ -378,6 +432,118 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     let record = expect decoder.readAll!{Record}("<r><values>1 65536 2</values><tail>37</tail></r>")
     defer Memory.delete(record)
     Swag.require(record.values.isEmpty() and record.tail == 37)
+}
+
+func(T) checkXmlFixedReadFailure(input: string, original: T)
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var values = original
+    expect decoder.start(input)
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&values, T) as outcome
+    Swag.check(outcome.value() is Errors.SyntaxError, input)
+    Swag.check(Slice.equals(values, original), input)
+}
+
+// A failed fixed-size read retains every entry, including ones before the error.
+#test
+{
+    const Original: [3] u16 = [42, 43, 44]
+    const Invalid = ["<values>1 bad 3</values>", "<values>1 65536 3</values>",
+                     "<values>1 2</values>", "<values>1"]
+    for input in Invalid
+    {
+        checkXmlFixedReadFailure(input, Original)
+    }
+
+    checkXmlFixedReadFailure("<values>1 256 3</values>", [42_u8, 43, 44])
+    checkXmlFixedReadFailure("<values>1.25 1e309 -2.5</values>", [42.25_f64, 43.5, 44.75])
+    checkXmlFixedReadFailure("<values>TRUE maybe false</values>", [false, true, true])
+
+    // The final token changes without changing the array shape or input size.
+    let prefix = String.join("<values>1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 ",
+                             "17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 ")
+    let invalid = String.join(prefix, "65536</values>")
+    let valid   = String.join(prefix, "60000</values>")
+    var original: [33] u16
+    for index in original.count
+    {
+        original[index] = cast(u16, 200 + index)
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var values = original
+    expect decoder.start(invalid.toSlice())
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+    Swag.check(outcome.value() is Errors.SyntaxError, invalid)
+    Swag.check(Slice.equals(values, original), invalid)
+
+    expect decoder.start(valid.toSlice())
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    for index in values.count - 1
+    {
+        Swag.require(values[index] == index + 1)
+    }
+
+    Swag.require(values[values.count - 1] == 60_000)
+}
+
+// Permissive reading resets a failed fixed-size field and resumes at its sibling.
+#test
+{
+    struct Record
+    {
+        values: [3] u16
+        flags:  [3] bool
+        tail:   u32
+    }
+
+    const Input = "<root><values>1 65536 3</values><flags>TRUE maybe false</flags><tail>37</tail></root>"
+    var record = Record{values: [42_u16, 43, 44], flags: [true, true, true], tail: 97}
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start(Input)
+    expect decoder.readTypedContent(&record, Record)
+    expect decoder.end()
+    Swag.require(Slice.equals(record.values, [0_u16, 0, 0]))
+    Swag.require(Slice.equals(record.flags, [false, false, false]))
+    Swag.require(record.tail == 37)
+}
+
+// Fixed-size readers consume their requested prefix of the flat XML sequence.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var matrix:  [2][3] u16
+    expect decoder.start("<matrix>\t11 0x16 33\n44 55 66</matrix>")
+    expect decoder.readTypedContent(&matrix, #typeof(matrix))
+    expect decoder.end()
+    Swag.require(Slice.equals(matrix[0], [11_u16, 22, 33]))
+    Swag.require(Slice.equals(matrix[1], [44_u16, 55, 66]))
+
+    var flags: [3] bool
+    expect decoder.start("<flags>TRUE 0 False</flags>")
+    expect decoder.readTypedContent(&flags, #typeof(flags))
+    expect decoder.end()
+    Swag.require(Slice.equals(flags, [true, false, false]))
+
+    var values: [3] u16
+    expect decoder.start("<values>1 2 3 4</values>")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    Swag.require(Slice.equals(values, [1_u16, 2, 3]))
+    var outcome: Swag.Error
+    catch decoder.end() as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+
+    let reader: Serialization.IDecoder = &decoder
+    expect reader.start("<bytes>0 127 255 32</bytes>")
+    let raw = unwrap (expect reader.readBufferU8(3))
+    defer Memory.free(raw, 3)
+    Swag.require(Slice.equals(Swag.makeSlice(cast([*] u8, raw), 3), [0_u8, 127, 255]))
+    Swag.require(expect reader.readU8() == 32)
+    expect reader.end()
 }
 
 // A decimal prefix and historically accepted tokens share the same sequence.

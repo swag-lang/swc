@@ -738,7 +738,20 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         // the marks around it, and stating it again is a command the renderer has to walk past.
         // The painter is asked what it currently holds rather than trusting a copy, because a
         // text run states a transform of its own and restores this one.
+        let sharedGlyph = item.type3Path < page.type3Paths.count and scanClips and item.hasFill and not item.hasStroke and not item.hasMask
+        if not sharedGlyph and item.type3Outline.path()
+        {
+            item.materializeType3Path()
+        }
+
         var placed = item.transform
+        if sharedGlyph
+        {
+            var glyph = Transform2.createTranslation(item.type3Placement.tx, item.type3Placement.ty)
+            glyph.multiply(placed)
+            placed = glyph
+        }
+
         placed.multiply(pageToSurface)
         if placed != painter.transform()
         {
@@ -811,7 +824,11 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             // A page states its fill rule over the winding count, so the fill has to be
             // named rather than left to the winding direction of whatever the writer emitted.
             let rule = item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero
-            if item.hasFill and maskBrush.type == .Texture
+            if sharedGlyph
+            {
+                painter.fillPath(unwrap page.type3Paths[item.type3Path], item.fillColor, rule)
+            }
+            else if item.hasFill and maskBrush.type == .Texture
             {
                 maskBrush.setTint(item.fillColor)
                 painter.fillPath(&item.path, maskBrush, rule)

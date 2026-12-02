@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -283,16 +283,21 @@ impl Slice
         let explicitWeights = (.header.type == SliceTypeP and pps.weightedPred) or (.header.type == SliceTypeB and pps.weightedBipredIdc == 1)
         if explicitWeights
         {
-            .useWeights      = true
-            .lumaLog2Denom   = .bits.ue()
-            .chromaLog2Denom = .bits.ue()
+            let hasChroma = sps.chromaArrayType != 0
+            .useWeights    = true
+            .lumaLog2Denom = .bits.ue()
+            if hasChroma
+            {
+                .chromaLog2Denom = .bits.ue()
+            }
+
             if .lumaLog2Denom > 7 or .chromaLog2Denom > 7
             {
                 fail InvalidFormatError{"H.264 slice declares an out-of-range weight denominator"}
             }
 
             .initDefaultWeights()
-            try .parseWeights()
+            try .parseWeights(hasChroma)
         }
         else if .header.type == SliceTypeB and pps.weightedBipredIdc == 2
         {
@@ -558,7 +563,7 @@ impl Slice
     }
 
     // Parses the explicit prediction weights of both lists.
-    internal mtd parseWeights() fail
+    internal mtd parseWeights(hasChroma: bool) fail
     {
         let listCount = .header.type == SliceTypeB ? 2 : 1
         for list in listCount
@@ -579,7 +584,7 @@ impl Slice
                     }
                 }
 
-                if .bits.bit()
+                if hasChroma and .bits.bit()
                 {
                     entry.cbWeight = .bits.se()
                     entry.cbOffset = .bits.se()

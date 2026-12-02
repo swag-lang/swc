@@ -202,7 +202,7 @@ func fillLetters(output: [..] u8)
 
 #test
 {
-    const PositionCycle = 1024_u64 * 1024
+    const PositionCycle = 1_u64 << (Zstd.CompactWindowLog + 1)
     const BlockStart = PositionCycle + 8
     const Word = "ABCDEFGH"
     var input: Array!{u8}
@@ -608,4 +608,26 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
         catch table.decodeFour(plain, streams.toSlice()) as truncated
         Swag.require(truncated.value() is Errors.InvalidFormatError)
     }
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    const Period = 3_u64 * 1024 * 1024
+    var data = Array!{u8}.createBuffer(2 * Period + 37)
+    var random = 17_u32
+    for index in Period
+    {
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    Memory.copy(data.storage() + Period, data.storage(), Period)
+    Memory.copy(data.storage() + 2 * Period, data.storage(), 37)
+    let packed = Zstd.compress(data.toSlice(), .Compact)
+    Swag.require(packed.count < Period + 128 * 1024)
+    let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }

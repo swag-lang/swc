@@ -1452,3 +1452,92 @@ contains 0xF0 after component or pixel rows and 0xD0 at tile boundaries.
 - `edited-unci-row-tiles.heif`: 1,478 bytes, SHA-256 `30a8dc894a9c92fd47e73f03bffad90ef184241e5bce9490edd37c9ac6de61f3`.
 - `edited-unci-component-tiles.heif`: 2,182 bytes, SHA-256 `d6d3702b225cf34406ba229fb5fb7a9aa3c8c78227ceaf29cd695001b4b52f0c`.
 - License: same as this repository.
+
+### 16-bit uncompressed HEIF
+
+The two 18×6 fixtures use a 2×2 tile grid, 32-byte row alignment, and
+37-byte tile alignment. At coordinate `x,y`, the low 16 bits of
+`19013*x+577*y+73`, `911*x+13979*y+11`, `3359*x+3311*y+523`, and
+`1187*x+997*y+137` give R, G, B, and A.
+
+The RGB16 item stores big-endian R-G-B pixel-interleaved samples. Its
+thumbnail overlays the item at (−2, −1) on an opaque 10×4 canvas. The
+RGBA16 item stores little-endian A-B-G-R component-interleaved samples.
+Padding is 0xF5 after rows and 0xD5 at tile boundaries.
+
+- `edited-unci-rgb16.heif`: 1,313 bytes, SHA-256 `8de62504c297d9b585151b6c8897a2d229ffb870bba8d8ae78f08ec343179f31`.
+- `edited-unci-rgba16.heif`: 1,954 bytes, SHA-256 `fc104fc2d2d16e6fb56b63d879ad2f459f0e6bd286f2a1dd85e8ca792868694b`.
+- License: same as this repository.
+
+### HEVC 12-bit progressive monochrome video
+
+The `ffmpeg-hevc-main400-12` fixtures exercise progressive 12-bit
+monochrome video in MP4, Matroska and Annex B. The nine 107×73
+procedural luma pictures use I/P/B prediction in two closed IDR
+groups and signal full range. FFmpeg 7.1.5 with libx265 encoded them
+with this recipe.
+
+```sh
+params='pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:bframes=2:b-adapt=0:qp=21:aud=1:weightp=1:weightb=1:range=full:info=0:log-level=error:keyint=6:min-keyint=6'
+stem=ffmpeg-hevc-main400-12
+ffmpeg -filter_threads 1 -f lavfi \
+    -i "nullsrc=size=107x73:rate=24,format=gray12le,geq=lum='mod(109*X+233*Y+119*N,4096)'" \
+    -frames:v 9 -map 0:v:0 -an -c:v libx265 -threads 1 -preset fast -profile:v main444-12 \
+    -pix_fmt gray12le -color_range pc -colorspace bt470bg -x265-params "$params" -tag:v hvc1 "$stem.mp4"
+ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy "$stem.mkv"
+ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc "$stem.hevc"
+ffmpeg-9.1 -threads 1 -i "$stem.mp4" -map 0:v:0 -fps_mode passthrough \
+    -c:v rawvideo -threads 1 -pix_fmt gray12le -f rawvideo "$stem.gray"
+```
+
+FFmpeg 9.1 reconstructs identical visible luma from the three
+containers. The oracle stores the values in display order as
+little-endian 16-bit words.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main400-12.hevc` | 7331 | `09c044043a5c5a4c47650389d90aa6887fb943e692e9005aafe6900c4e9a9f77` |
+| `ffmpeg-hevc-main400-12.mkv` | 8084 | `81d92156f2fb81856ad5250c8d3be1c8f2554ce18aaca1e66d518b1ef1fbab77` |
+| `ffmpeg-hevc-main400-12.mp4` | 8240 | `b3f56743730d6fe13162204e90e16d4e50683d6af5dcff0de99004182cfc532e` |
+| `ffmpeg-hevc-main400-12.gray` | 140598 | `77f54e490573711c3b6b6f2bf3c644ea54c4dd54bd8d2dd277966878cdd4e338` |
+
+These fixtures use the same license as this repository.
+
+The `ffmpeg-hevc-annexb-hidden-reference` fixture exercises an explicit
+`pic_output_flag` on a reference picture. The elementary stream contains
+nine 96×64 progressive YUV420 pictures in two closed IDR groups. The
+first group's P picture at POC 3 is decoded and retained, and the
+next visible P picture announces it in the active reference set.
+
+The source is synthesized with FFmpeg 7.1.5 and libx265.
+
+```sh
+source="nullsrc=size=96x64:rate=24,format=yuv420p,geq=lum='16+mod(5*X+7*Y+11*N,220)':cb='16+mod(3*X+9*Y+19*N,224)':cr='16+mod(11*X+5*Y+17*N,224)'"
+params='pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:repeat-headers=1:aud=1:info=0:qp=23:log-level=error'
+ffmpeg -f lavfi -filter_threads 1 -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v main -pix_fmt yuv420p \
+    -x265-params "$params" -f hevc explicit-output-source.hevc
+ffmpeg -i explicit-output-source.hevc -map 0:v:0 -c copy \
+    -bsf:v trace_headers -f null -
+```
+
+Using the unescaped RBSP positions reported by `trace_headers`, the
+edit sets PPS `output_flag_present_flag` to 1 and inserts
+`pic_output_flag` after `slice_type` in each independent slice. The
+inserted flag is 0 for decoding sample 1 and 1 for the other samples.
+The slice byte alignment and NAL emulation prevention are regenerated.
+The encoded residual and motion data retain their bytes.
+
+FFmpeg 9.1 decodes the original and the explicit all-output control to
+the same nine frames. The masked stream returns the original display
+ranks 0, 1, 2, 4, 5, 6, 7 and 8 exactly. Its second IDR can also start
+a standalone decode of the last three displayed frames. The oracle
+contains one binary SHA-256 per frame over its tightly packed Y, Cb and
+Cr planes in display order.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-hidden-reference.hevc` | 11,855 | `e9fd85bc25be3462c7017c47b35847fdde3f52b3d1eccf3f208400fa56de208e` |
+| `ffmpeg-hevc-annexb-hidden-reference.sha256` | 256 | `e829ddf33eab01be5a7de35efb2b0a15fb90a849a49153fbf07c59bc80fcb296` |
+
+These fixtures use the same license as this repository.

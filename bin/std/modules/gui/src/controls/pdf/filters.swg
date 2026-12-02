@@ -38,7 +38,105 @@ func hexValue(c: u8)->u8
     return c - 'a' + 10
 }
 
-internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
+#[Swag.Inline]
+private func(const Spaced: bool) asciiHexNibbles(source: const [*] u8, result: *Math.Simd.U8x16)->bool
+{
+    using Math.Simd
+    var bytes = load(source)
+    #static if Spaced
+    {
+        const Odd  = cast(U8x16, [1_u8, 3, 5, 7, 9, 11, 13, 15, 1, 3, 5, 7, 9, 11, 13, 15])
+        const Even = cast(U8x16, [0_u8, 2, 4, 6, 8, 10, 12, 14, 0, 2, 4, 6, 8, 10, 12, 14])
+        if not allTrue(cast #bit(U8x16, shuffle(bytes, Odd) == splat(' '_u8)))
+        {
+            return false
+        }
+
+        bytes = shuffle(bytes, Even)
+    }
+
+    let decimal = bytes - splat('0'_u8)
+    let letters = (bytes | splat(32_u8)) - splat('a'_u8)
+    let numeric = cast #bit(U8x16, decimal <= splat(9_u8))
+    let alpha   = cast #bit(U8x16, letters <= splat(5_u8))
+    if Swag.vecMask(numeric | alpha) != 0xFFFF
+    {
+        return false
+    }
+
+    result[] = (decimal & numeric) | ((letters + splat(10_u8)) & alpha)
+    return true
+}
+
+private func(const Spaced: bool) decodeAsciiHexPacked(data: const [..] u8)->Array!{u8} fail
+{
+    var result: #returntype
+    var high = Swag.U8.Max
+    var pos  = 0_u64
+    while pos < data.count
+    {
+        let c = data[pos]
+        if isWhite(c)
+        {
+            pos += 1
+            continue
+        }
+
+        if c == '>'
+        {
+            break
+        }
+
+        if high == Swag.U8.Max and data.count - pos >= 16
+        {
+            using Math.Simd
+            var digits: U8x16
+            if asciiHexNibbles!{Spaced}(data.buffer + pos, &digits)
+            {
+                const Pair = cast(S8x16, [16_s8, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1])
+                let bytes = mulAddPairs(digits, Pair)
+                #static if Spaced
+                {
+                    storeLow4(result.emplaceAddress(4), packUnsigned(bytes, bytes))
+                }
+                else
+                {
+                    storeLow8(result.emplaceAddress(8), packUnsigned(bytes, bytes))
+                }
+                pos += 16
+                continue
+            }
+        }
+
+        if not isHex(c)
+        {
+            fail InvalidFormatError{"ASCIIHexDecode stream contains a non-hexadecimal byte"}
+        }
+
+        let value = hexValue(c)
+        if high == Swag.U8.Max
+        {
+            high = value
+        }
+        else
+        {
+            result.add(high * 16 + value)
+            high = Swag.U8.Max
+        }
+
+        pos += 1
+    }
+
+    // A trailing odd digit is completed with a zero, as the format prescribes.
+    if high != Swag.U8.Max
+    {
+        result.add(high * 16)
+    }
+
+    return result
+}
+
+private func decodeAsciiHexScalar(data: const [..] u8)->Array!{u8} fail
 {
     var result: #returntype
     var high = Swag.U8.Max
@@ -78,6 +176,43 @@ internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
     }
 
     return result
+}
+
+internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
+{
+    if data.count >= 64
+    {
+        var first: u64
+        while first < 64 and isWhite(data[first])
+        {
+            first += 1
+        }
+
+        if data.count - first >= 64
+        {
+            // Check the start once to select a packed spelling for common image streams.
+            var digits: Math.Simd.U8x16
+            for group in 4
+            {
+                let source = data.buffer + first + group * 16
+                if asciiHexNibbles!{false}(source, &digits)
+                {
+                    return try decodeAsciiHexPacked!{false}(data)
+                }
+            }
+
+            for group in 4
+            {
+                let source = data.buffer + first + group * 16
+                if asciiHexNibbles!{true}(source, &digits)
+                {
+                    return try decodeAsciiHexPacked!{true}(data)
+                }
+            }
+        }
+    }
+
+    return try decodeAsciiHexScalar(data)
 }
 
 // Three contiguous groups: form base-85 pairs, then combine four digits and the fifth.

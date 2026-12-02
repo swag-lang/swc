@@ -123,6 +123,7 @@ struct Xml
         sequenceStructDepths: Array!{u64}
         structDepth:          u64
         invalidCharacters:    bool
+        invalidElementName:   bool
         unsupportedValues:    bool
         fmtFloat:             StrConv.ConvertFormatFloat = {fmt: 'g'_u8}
     }
@@ -229,9 +230,10 @@ impl Xml
         .output = buf
         .sequenceCounts.clear()
         .sequenceStructDepths.clear()
-        .structDepth       = 0
-        .invalidCharacters = false
-        .unsupportedValues = false
+        .structDepth        = 0
+        .invalidCharacters  = false
+        .invalidElementName = false
+        .unsupportedValues  = false
     }
 
     #[Swag.NoDoc]
@@ -256,10 +258,45 @@ impl Xml
             fail UnsupportedFormatError{"XML does not support the serialized value shape"}
         }
 
+        if .invalidElementName
+        {
+            fail SerializationError{"XML output contains an invalid element name"}
+        }
+
         if .invalidCharacters
         {
             fail SerializationError{"XML output contains a character forbidden by XML 1.0"}
         }
+    }
+
+    private mtd writeTag(name: string, closing: bool)
+    {
+        const TagSize = 64
+        let output = .getOutput()
+        let prefix = closing ? 2_u64 : 1_u64
+        if name.count > TagSize - prefix - 1
+        {
+            output.addBytes(closing ? "</" : "<")
+            output.addBytes(name)
+            output.addNative('>'_u8)
+            return
+        }
+
+        var tag: [TagSize] u8
+        tag[0] = '<'
+        if closing
+        {
+            tag[1] = '/'
+        }
+
+        if name.count
+        {
+            Memory.copy(&tag[prefix], name.buffer, name.count)
+        }
+
+        let end = prefix + name.count
+        tag[end] = '>'
+        output.addBytes(tag[until end + 1], contiguous: false)
     }
 
     // Opens the element named by the serialized field.
@@ -270,17 +307,19 @@ impl Xml
             .unsupportedValues = true
         }
 
-        .getOutput().addNative('<'_u8)
-        .getOutput().addBytes(val.name orelse "")
-        .getOutput().addNative('>'_u8)
+        let name = val.name orelse ""
+        if not xmlIsName(name)
+        {
+            .invalidElementName = true
+        }
+
+        .writeTag(name, closing: false)
     }
 
     // Closes the element named by the serialized field.
     mtd endElement(val: TypeValue)
     {
-        .getOutput().addBytes("</")
-        .getOutput().addBytes(val.name orelse "")
-        .getOutput().addNative('>'_u8)
+        .writeTag(val.name orelse "", closing: true)
     }
 
     // Returns false, so the encoder writes the struct fields in declaration order.

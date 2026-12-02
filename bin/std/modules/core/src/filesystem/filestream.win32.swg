@@ -21,6 +21,16 @@ internal impl FileStream
         }
     }
 
+    // Writes a bounded batch of borrowed byte spans in order.
+    mtd writeSpans(spans: const [..] WriteSpan) fail
+    {
+        Swag.assert(.isOpen() and .canWrite and spans.count <= WriteSpanBatchSize)
+        for span in spans where span.count
+        {
+            try .writeAll(unwrap span)
+        }
+    }
+
     // Reads up to `length` bytes into caller-owned writable storage and returns the number read.
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {

@@ -26,11 +26,11 @@ private impl Crc32
         // into the running vector. The slicing table handles shorter inputs.
         #static if not BIG_ENDIAN
         {
-            if length >= 36 and Swag.hasCpuFeature(.CarrylessMultiply)
+            if length >= 32 and Swag.hasCpuFeature(.CarrylessMultiply)
             {
-                if length < 80
+                if length < 160
                 {
-                    return ~foldShort(cur, current, length)
+                    return ~foldDirect(cur, current, length)
                 }
 
                 return ~foldClmul(cur, current, length)
@@ -225,26 +225,53 @@ private
         return earlier ^ later
     }
 
-    #[Swag.NoInline]
-    func foldShort(crcReg: u32, buffer: const [*] u8, length: u64)->u32
+    func buildDirectBlockPowers()->[144] Math.Simd.U64x2
     {
-        let seed   = cast(Math.Simd.U64x2, [cast(u64, crcReg), 0_u64])
+        var powers: #returntype
+        for distance in 1 until powers.count
+        {
+            let bits = cast(u64, distance * 8)
+            powers[distance] = cast(Math.Simd.U64x2, [reflectedFoldPower(bits + 63), reflectedFoldPower(bits - 1)])
+        }
+
+        return powers
+    }
+
+    #[Swag.NoInline]
+    func foldDirect(crcReg: u32, buffer: const [*] u8, length: u64)->u32
+    {
+        const Powers = #run buildDirectBlockPowers()
+        let seed     = cast(Math.Simd.U64x2, [cast(u64, crcReg), 0_u64])
         let first  = Math.Simd.load(cast(const [*] u64, buffer)) ^ seed
         let second = Math.Simd.load(cast(const [*] u64, buffer + 16))
-        if length < 48
+        if length == 64
         {
-            return finishFold(advanceBlock!{128}(first) ^ second, buffer + length, length & 15)
+            let third  = Math.Simd.load(cast(const [*] u64, buffer + 32))
+            let fourth = Math.Simd.load(cast(const [*] u64, buffer + 48))
+            return reduceFolded(collapseFourBlocks(first, second, third, fourth))
         }
 
-        let third = Math.Simd.load(cast(const [*] u64, buffer + 32))
-        if length < 64
+        var result   = foldBlock(first, Powers[length - 16], FoldZero)
+        var source   = buffer + 16
+        var distance = length - 32
+        var current  = second
+        while distance >= 16
         {
-            return finishFold(advanceBlock!{256}(first) ^ advanceBlock!{128}(second) ^ third, buffer + length, length & 15)
+            result    = foldBlock(current, Powers[distance], result)
+            source   += 16
+            distance -= 16
+            current   = Math.Simd.load(cast(const [*] u64, source))
         }
 
-        let fourth = Math.Simd.load(cast(const [*] u64, buffer + 48))
-        let value  = collapseFourBlocks(first, second, third, fourth)
-        return finishFold(value, buffer + length, length & 15)
+        if distance
+        {
+            // The final load ends at the input boundary and its mask keeps only new bytes.
+            let selectNew = Math.Simd.load(ShiftMasks.buffer + distance + 16) == Math.Simd.splat(128_u8)
+            let bytes     = Math.Simd.load(source + distance) & selectNew
+            current = foldBlock(current, Powers[distance], cast #bit(Math.Simd.U64x2, bytes))
+        }
+
+        return reduceFolded(result ^ current)
     }
 
     #[Swag.Inline]

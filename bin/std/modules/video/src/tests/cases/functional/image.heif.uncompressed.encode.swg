@@ -39,3 +39,32 @@ using Swag, Core, Core.Errors, Pixel
     discard catch gray.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{}) as error
     Swag.require(error.value() is UnsupportedFormatError)
 }
+
+#test
+{
+    Heif.registerImageEncoder()
+    Heif.registerImageDecoder()
+    for format in [PixelFormat.RGB16, .RGBA16]
+    {
+        var image = Image.create(9, 7, format)
+        let words = cast([*] u16, image.pixels.storage())
+        for index in image.byteCount / 2
+        {
+            words[index] = cast(u16, (index * 19013 + 351) & 65535)
+        }
+
+        let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{})
+        let decoded = expect Image.decode("picture.heif", bytes.toSlice())
+        Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == format)
+        Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+
+        let container = expect Heif.openContainer(bytes.toSlice())
+        let item = expect container.requireItem(container.primary)
+        var storage: Array!{u8}
+        let payload = expect container.itemBytes(item, &storage)
+        Swag.require(payload.count == image.byteCount)
+        let lastRow = cast(u64, image.height - 1) * cast(u64, image.rowStride) / 2
+        Swag.require(payload[0] == cast(u8, words[lastRow] >> 8))
+        Swag.require(payload[1] == cast(u8, words[lastRow] & 255))
+    }
+}

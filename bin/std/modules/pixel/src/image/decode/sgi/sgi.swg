@@ -86,8 +86,8 @@ private impl Layout
             let startTable = cast(const [*] u32, bytes.buffer + HeaderSize)
             let sizeTable  = cast(const [*] u32, bytes.buffer + HeaderSize + tableBytes)
             let raster     = HeaderSize + tableBytes * 2
-            // A packet holds at most 127 samples and each scanline has a terminator.
-            let minRowBytes = ((cast(u64, width) + 126) / 127 * 2 + 1) * sampleBytes
+            // Each packet uses at least two words and holds at most 127 samples.
+            let minRowBytes = ((cast(u64, width) + 126) / 127 * 2) * sampleBytes
             for row in rowCount
             {
                 let start  = cast(u64, Math.bigEndianToNative(startTable[row]))
@@ -145,7 +145,7 @@ private impl Layout
             let target = destination + written
             if literal
             {
-                Memory.copy(target, source + offset, bytesToWrite)
+                copySgiLiteral(target, source + offset, bytesToWrite)
             }
             else
             {
@@ -157,9 +157,23 @@ private impl Layout
                 {
                     let sample = cast(const [*] u16, source + offset)[0]
                     let words  = cast([*] u16, target)
-                    for i in count
+                    if count >= 8
                     {
-                        words[i] = sample
+                        let block = Simd.splat(sample)
+                        var cursor: u64
+                        while cursor < count - 8
+                        {
+                            Simd.store(words + cursor, block)
+                            cursor += 8
+                        }
+                        Simd.store(words + count - 8, block)
+                    }
+                    else
+                    {
+                        for i in count
+                        {
+                            words[i] = sample
+                        }
                     }
                 }
             }
@@ -168,7 +182,11 @@ private impl Layout
             offset  += bytesToRead
         }
 
-        fail InvalidFormatError{"SGI image scanline terminator is missing"}
+        // FFmpeg ends a complete row at its indexed length without a zero packet.
+        if offset != length or written != size
+        {
+            fail InvalidFormatError{"SGI image scanline ends inside its indexed row"}
+        }
     }
 
     mtd(CHANNELS: u64, B: u64) const writeImage(image: *Image) fail
@@ -220,6 +238,40 @@ private impl Layout
 
             packRow!{CHANNELS, B}(target, source, width, planeStride)
         }
+    }
+}
+
+#[Swag.Inline]
+private func copySgiLiteral(target: [*] u8, source: const [*] u8, count: u64)
+{
+    // The first and last fixed-width blocks cover the packet without reading beyond it.
+    if count > 32
+    {
+        Memory.copy(target, source, count)
+    }
+    else if count >= 16
+    {
+        Simd.store(target, Simd.load(source))
+        Simd.store(target + count - 16, Simd.load(source + count - 16))
+    }
+    else if count >= 8
+    {
+        cast([*] u64, target)[0] = cast(const [*] u64, source)[0]
+        cast([*] u64, target + count - 8)[0] = cast(const [*] u64, source + count - 8)[0]
+    }
+    else if count >= 4
+    {
+        cast([*] u32, target)[0] = cast(const [*] u32, source)[0]
+        cast([*] u32, target + count - 4)[0] = cast(const [*] u32, source + count - 4)[0]
+    }
+    else if count >= 2
+    {
+        cast([*] u16, target)[0] = cast(const [*] u16, source)[0]
+        cast([*] u16, target + count - 2)[0] = cast(const [*] u16, source + count - 2)[0]
+    }
+    else
+    {
+        target[0] = source[0]
     }
 }
 

@@ -137,6 +137,19 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Feeding Gray16 directly into the Rice kernel preserves the entire
   file byte for byte. The HorseHead and noise cases improve from 3.08
   to 2.98 ms and 0.495 to 0.457 ms on one core.
+  Independent GZIP tiles preserve the file bytes across one, two, and four
+  workers. FileSamples GZIP_1 takes 6.74 ms wall versus 12.42 ms before and
+  18.60 ms in CFITSIO. HorseHead takes 14.32 versus 24.79 and 28.13 ms.
+  On a 3073 × 2117 control the same comparison is 95.15, 216.05, and 231.02 ms.
+  Peak RSS rises from 56.2 to 73.8 MiB on that control. Converting Gray16
+  GZIP_2 directly by tile saves 12.1 MiB and reduces two-worker wall time
+  from 137.79 to 127.49 ms while preserving the complete file bytes.
+  The SGI writer covers 8- and 16-bit Gray, RGB, and RGBA, with raw and RLE
+  rows. Fourteen outputs match FFmpeg samples exactly. The FileSamples
+  photo takes 0.079 ms CPU to write raw versus 0.576 ms in FFmpeg and
+  4.472 ms in ImageMagick. RLE writing takes 0.763 versus 3.69 and 2.73 ms
+  at 817.1, 815.2, and 819.4 KB. RLE reading takes 0.362 versus 0.704 ms
+  in FFmpeg on the photo and 4.430 versus 5.851 ms on a larger fixture.
   The single-frame MNG decodes in 2.63 ms against 5.31 ms for MagickWand Q16. PES
   stitch rasterization takes 0.59 ms against 1.17 ms for libembroidery with the same
   rasterizer rules and 21.77 ms for PyEmbroidery with Pillow.
@@ -178,6 +191,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   raster cases in Swag and jxrlib. The 2049 × 1537 RGB8 photo takes
   154.82 ms in Swag and 156.43 ms in jxrlib, producing 3,681,673 and
   3,681,711 bytes. Gray8 takes 61.83 versus 56.31 ms at similar size.
+  With twelve matching spatial tiles and three Swag workers, the same
+  3.15 MP RGB8 raster takes 95.29 versus 158.31 ms wall and Gray8 takes
+  27.02 versus 59.31 ms. Encoded sizes differ by at most 33 bytes. Eighty
+  additional integer and alpha cases match jxrlib pixel for pixel.
+  The 8.19 MP FileSamples Bayer raster as Gray16 takes 78.71 versus
+  131.90 ms with 24 matching tiles, with 27 bytes of size difference.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -282,6 +301,13 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   interleaving with 8-bit RGB or RGBA. Eighteen samples match libheif.
   The tiled planar FileSamples photo takes 0.042 versus 1.421 ms CPU.
   A Full HD row-interleaved image takes 0.297 versus 24.021 ms.
+  Sixteen-bit RGB and RGBA samples match libheif in all four interleaves,
+  including little-endian inputs. After vectorized word conversion,
+  the 16-bit B-R-G FileSamples derivative takes 0.053 versus 7.424 ms CPU
+  in libheif. The Full HD planar input takes 1.622 versus 40.52 ms.
+  The 16-bit writer emits the same raw sample bytes as libheif, taking
+  0.048 versus 1.810 ms for FileSamples RGB and 1.710 versus 30.636 ms
+  for Full HD RGBA.
   Repeated placements of the same item share its decoded raster.
   The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
   output. Libheif rejects that file's repeated item reference.
@@ -657,11 +683,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, Gray8 and RGB8 lossless writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, lossless 8- and 16-bit Gray, RGB, and RGBA writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed RGB and alpha layouts, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed 8- and 16-bit RGB and alpha layouts, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

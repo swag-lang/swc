@@ -159,3 +159,26 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: const [..] u
         offset += count
     }
 }
+
+// A complete indexed row can end at its packet boundary, as in FFmpeg output.
+#test
+{
+    var rgb = sgiHeader(3, 2, 1, 1, 1, 16)
+    addSgiRow(&rgb, 0, 2, [3_u8, 177])
+    addSgiRow(&rgb, 1, 2, [0x83_u8, 31, 59, 173])
+    let gray = expect Image.decode("scanlines.bw", rgb.toSlice())
+    const Expected: [6] u8 = [177, 177, 177, 31, 59, 173]
+    Swag.require(Slice.equals(gray.pixels.toSlice(), Expected))
+
+    var words = sgiHeader(2, 1, 1, 2, 1, 8)
+    addSgiRow(&words, 0, 1, [0_u8, 2, 0xA1, 0xB2])
+    let decoded = expect Image.decode("words.sgi", words.toSlice())
+    let samples = cast(const [*] u16, decoded.pixels.storage())
+    Swag.require(samples[0] == 0xA1B2 and samples[1] == 0xA1B2)
+
+    var incomplete = sgiHeader(3, 1, 1, 1, 1, 8)
+    addSgiRow(&incomplete, 0, 1, [2_u8, 177])
+    var error: Swag.Error
+    discard catch Image.decode("short-row.sgi", incomplete.toSlice()) as error
+    Swag.require(error.value() is InvalidFormatError)
+}

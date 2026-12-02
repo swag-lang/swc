@@ -2,7 +2,10 @@
 #global namespace File
 
 // Opaque platform handle of an open file, owned by a [[Core.File.FileStream]].
-alias FileHandle = const *void?
+alias FileHandle         = const *void?
+
+internal alias WriteSpan = const [..] u8?
+internal const WriteSpanBatchSize = 64
 
 // Exposes byte-oriented reading, writing, and seeking over a file.
 //

@@ -383,7 +383,7 @@ private impl BlockEncoder
         }
 
         // Short sequence sections rarely recover the cost of describing new tables.
-        if level == .Compact and count >= 128
+        if level != .Fast and count >= 128
         {
             .writeAdaptiveSequences()
             return
@@ -420,9 +420,9 @@ private impl BlockEncoder
 
     // Specialization keeps the predefined tables constant in the default path.
     #[Swag.Inline]
-    mtd(Adaptive: bool) writeSequenceBits(literalTable: const *EncodeTable!{36, AdaptiveStates}? = null,
-                                         offsetTable: const *EncodeTable!{29, AdaptiveStates}? = null,
-                                         matchTable: const *EncodeTable!{53, AdaptiveStates}? = null)
+    mtd(Adaptive: bool) writeSequenceBits(literalTable: const *AdaptiveEncodeTable!{36}? = null,
+                                         offsetTable: const *AdaptiveEncodeTable!{29}? = null,
+                                         matchTable: const *AdaptiveEncodeTable!{53}? = null)
     {
         // Each sequence has one offset field and three state transitions. The literal
         // and match-length extra bits are bounded both per sequence and per block.
@@ -456,20 +456,21 @@ private impl BlockEncoder
             {
                 #static if Adaptive
                 {
-                    let newLitState   = literalTable!.inverse[litCode, litState]
-                    let newOffState   = offsetTable!.inverse[offCode, offState]
-                    let newMatchState = matchTable!.inverse[matchCode, matchState]
-                    let litEntry      = literalTable!.entries[newLitState]
-                    let offEntry      = offsetTable!.entries[newOffState]
-                    let matchEntry    = matchTable!.entries[newMatchState]
-                    let matchAndOffset = cast(u32, offEntry.bits) + matchEntry.bits
-                    transitionWidth = matchAndOffset + litEntry.bits
-                    transition = (offState - offEntry.base) |
-                                 ((matchState - matchEntry.base) << offEntry.bits) |
-                                 ((litState - litEntry.base) << matchAndOffset)
-                    litState   = newLitState
-                    offState   = newOffState
-                    matchState = newMatchState
+                    let lit       = cast(u32, literalTable!.packed[litCode, litState])
+                    let off       = cast(u32, offsetTable!.packed[offCode, offState])
+                    let match     = cast(u32, matchTable!.packed[matchCode, matchState])
+                    let litMask   = lit >> AdaptiveStateBits
+                    let offMask   = off >> AdaptiveStateBits
+                    let matchMask = match >> AdaptiveStateBits
+                    let offBits   = Math.countOnes(offMask)
+                    let nextBits  = offBits + Math.countOnes(matchMask)
+                    transitionWidth = nextBits + Math.countOnes(litMask)
+                    transition = (offState & offMask) |
+                                 ((matchState & matchMask) << offBits) |
+                                 ((litState & litMask) << nextBits)
+                    litState   = lit & AdaptiveStateMask
+                    offState   = off & AdaptiveStateMask
+                    matchState = match & AdaptiveStateMask
                 }
                 else
                 {
@@ -541,8 +542,8 @@ private func isRepeated(block: const [..] u8)->bool
 public enum CompressionLevel
 {
     Fast         // Uses greedy matches and stored literals.
-    Balanced     // Adds a Huffman table when it reduces the literals.
-    Compact      // Searches across blocks, reuses match distances, and adapts the sequence tables.
+    Balanced     // Compresses literals when beneficial and adapts longer sequence sections.
+    Compact      // Uses Balanced's entropy coding, searches across blocks, and reuses match distances.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.

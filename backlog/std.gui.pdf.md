@@ -614,6 +614,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
   including `/Matte`. The retained two- and four-bit examples stay near
   their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
+- Image deduplication groups candidates by payload size before computing checksums.
+  An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
+  repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs
+  retain their bytes. Equal-size streams with different pixel formats stay separate.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -974,6 +978,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page from 38.80 to 32.00 ms of CPU time and the 80-column variant from 43.28
   to 34.37 ms. PDFium takes 41.44 and 39.73 ms. Seven paired bitmaps retain their
   checksums, including a narrow-line control and a wrapped JPEG.
+- Linear textures with advanced blend modes batch their bilinear samples on the
+  CPU and composite directly into the opaque backdrop. `blendmode.pdf` takes
+  21.48 instead of 33.34 ms at 1200 px and 82.28 instead of 128.21 ms at
+  2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
+  the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
+- The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
+  pages render in both engines. The vertical-text fixture uses a predefined CMap
+  and produces no Swag ink. At 1200 px, render dominates the total times of the
+  rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
+  at 1.56 and 4.43 ms.
+- SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
+  dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
+  variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and
+  16.31 ms, against PDFium at 52.34 and 53.78 ms. Five painted fixtures and three
+  controls keep their bitmaps, including wrapped Flate and JPEG images.
 - LZW dictionaries refer to words already written to the decoded output. An RGB
   page with EarlyChange 0 loads in 25.77 instead of 46.28 ms of CPU time. On
   the deep-chain fixture, load falls from 29.66 to 2.41 ms and the 1200 px

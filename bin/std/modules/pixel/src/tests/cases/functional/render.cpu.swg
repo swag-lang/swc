@@ -956,9 +956,62 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let image    = Image.create(3, 2, .BGRA8, Samples)
     let x        = cast(Math.Simd.F32x4, [-0.5_f32, 0.375, 1.5, 2.5])
     let y        = cast(Math.Simd.F32x4, [0.25_f32, 0.875, 0.0, 1.5])
-    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.stenciledTextureGroup(&image, x, y))
+    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(&image, x, y))
     let expected = cast(Math.Simd.U32x4, [0x2E201008, 0x2E311F26, 0xB63A4985, 0xCD6D4EDC])
     Swag.require(Math.Simd.allTrue(actual == expected))
+}
+
+// Wide RGB-only blend spans keep the same texel and compositing rounding as narrow spans.
+#test
+{
+    const Pixels = [255_u8, 131, 43, 0, 79, 45, 205, 127, 198, 158, 36, 255,
+                     31, 206, 210, 0, 90, 43, 89, 46, 156, 71, 240, 218]
+    let source = Image.create(3, 2, .RGBA8, Pixels)
+    let background = Color.fromArgb(231_u8, 140, 70, 193)
+    var cpu: RenderCpu
+    cpu.begin(47, 29)
+    let renderer: IRenderer = &cpu
+    var texture = cpu.addBorrowedImage(&source)
+    defer renderer.removeTexture(&texture)
+    defer renderer.end()
+
+    for mode in [BlendingMode.Multiply, .Luminosity]
+    {
+        var images: [2] Image
+        for index in images.count
+        {
+            var painter = Painter.createScanline(&cpu)
+            painter.begin()
+            painter.setColorMaskFull()
+            painter.clear(background)
+            painter.setColorMaskColor()
+            painter.setAntialiased(false)
+            painter.setInterpolationMode(.Linear)
+            painter.setBlendingMode(mode)
+            let placement = Math.Rectangle{0.375, 0.25, 45.75, 27.125}
+            if index == 0
+            {
+                painter.drawTexture(placement, texture)
+            }
+            else
+            {
+                for var x = 0; x < 47; x += 7
+                {
+                    painter.pushClippingRect({cast(f32, x), 0, 7, 29})
+                    painter.drawTexture(placement, texture)
+                    painter.popClippingRect()
+                }
+            }
+
+            painter.end()
+            expect renderer.draw(&painter)
+            images[index] = cpu.surfaceImage()
+        }
+
+        Swag.require(Slice.equals(images[0].pixels.toSlice(), images[1].pixels.toSlice()))
+        Swag.require(images[0].pixelColor(1, 10) == background)
+        Swag.require(images[0].pixelColor(31, 10).a == background.a)
+    }
 }
 
 // A linearly sampled texture multiplies its source alpha by stencil coverage.

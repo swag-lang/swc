@@ -37,7 +37,7 @@ internal impl FileStream
     mtd writeBuckets(buffer: const *ConcatBuffer) fail
     {
         Swag.assert(.isOpen() and .canWrite)
-        var vectors: [64] Linux.iovec
+        var vectors: [WriteSpanBatchSize] Linux.iovec
         var count = 0_u64
         for chunk in buffer where chunk.count
         {
@@ -48,6 +48,35 @@ internal impl FileStream
                 try .writeVectors(vectors)
                 count = 0
             }
+        }
+
+        if count
+        {
+            try .writeVectors(vectors[until count])
+        }
+    }
+
+    // Writes a bounded batch of borrowed byte spans in order.
+    mtd writeSpans(spans: const [..] WriteSpan) fail
+    {
+        Swag.assert(.isOpen() and .canWrite and spans.count <= WriteSpanBatchSize)
+        if spans.count == 1
+        {
+            if spans[0].count
+            {
+                try .writeAll(unwrap spans[0])
+            }
+
+            return
+        }
+
+        // The C iovec type also serves readv. writev only reads the buffers.
+        var vectors: [WriteSpanBatchSize] Linux.iovec
+        var count = 0_u64
+        for span in spans where span.count
+        {
+            vectors[count] = {iov_base: cast #unconst([*] void?, span.buffer), iov_len: span.count}
+            count += 1
         }
 
         if count

@@ -1830,7 +1830,12 @@ impl TagBin
             fail SerializationError{"cannot load a raw array into a non-pod element type"}
         }
 
-        let type        = unwrap elementType
+        let type = unwrap elementType
+        if not hasRawSequenceLayout(type)
+        {
+            fail SerializationError{"raw array element has no self-contained byte layout"}
+        }
+
         let elementSize = cast(u64, type.sizeof)
         if elementSize and streamCount > .remainingPayload() / elementSize
         {

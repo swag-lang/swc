@@ -192,8 +192,8 @@ impl Encoder
             fail SerializationError{"missing data type"}
         }
 
-        var type = Reflection.resolveAliases(dataType)
-        type = Reflection.enumUnderlyingType(type)
+        let declaredType = Reflection.resolveAliases(dataType)
+        let type         = Reflection.enumUnderlyingType(declaredType)
 
         // Validate dynamic identity before opening any TagBin section. A failure here is
         // an ordinary serialization error; unwinding a half-open section would otherwise
@@ -222,18 +222,47 @@ impl Encoder
             let typeNative = assume cast(const *TypeInfoNative, type)
             switch typeNative.nativeKind
             {
-            case .Bool:       .serializer.writeNative(cast(const *bool, data)[])
-            case .U8:         .serializer.writeNative(cast(const *u8, data)[])
-            case .U16:        .serializer.writeNative(cast(const *u16, data)[])
-            case .U32, .Rune: .serializer.writeNative(cast(const *u32, data)[])
-            case .U64:        .serializer.writeNative(cast(const *u64, data)[])
-            case .S8:         .serializer.writeNative(cast(const *s8, data)[])
-            case .S16:        .serializer.writeNative(cast(const *s16, data)[])
-            case .S32:        .serializer.writeNative(cast(const *s32, data)[])
-            case .S64:        .serializer.writeNative(cast(const *s64, data)[])
-            case .F32:        .serializer.writeNative(cast(const *f32, data)[])
-            case .F64:        .serializer.writeNative(cast(const *f64, data)[])
-            default:          break
+            case .Bool:
+                .serializer.writeNative(cast(const *bool, data)[])
+
+            case .U8:
+                .serializer.writeNative(cast(const *u8, data)[])
+
+            case .U16:
+                .serializer.writeNative(cast(const *u16, data)[])
+
+            case .U32, .Rune:
+                .serializer.writeNative(cast(const *u32, data)[])
+
+            case .U64:
+                .serializer.writeNative(cast(const *u64, data)[])
+
+            case .S8:
+                .serializer.writeNative(cast(const *s8, data)[])
+
+            case .S16:
+                .serializer.writeNative(cast(const *s16, data)[])
+
+            case .S32:
+                .serializer.writeNative(cast(const *s32, data)[])
+
+            case .S64:
+                .serializer.writeNative(cast(const *s64, data)[])
+
+            case .F32:
+                .serializer.writeNative(cast(const *f32, data)[])
+
+            case .F64:
+                .serializer.writeNative(cast(const *f64, data)[])
+
+            case .String:
+                if Reflection.isEnum(declaredType)
+                {
+                    .serializer.writeNative(cast(const *(string?), data)[])
+                }
+
+            default:
+                break
             }
 
             return

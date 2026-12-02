@@ -15,6 +15,8 @@ private const AesGcmWideGhashThreshold = 3 * 1024
 private const AesGcmWideGhashBytes     = 256
 private const AesGcmWideSealThreshold  = 8 * 1024
 private const AesGcmWideGhashGroupThreshold = 16 * 1024
+private const AesGcmSealTileBytes      = 256 * 1024
+private const AesGcmSealTileThreshold  = 4 * 1024 * 1024
 
 #[Swag.Inline]
 private func aesGcmReverseBytes(value: U8x16)->U8x16
@@ -652,6 +654,95 @@ private func aesGcmCrypt(aes: *Aes, prefix: U64x2, source: const [..] u8, destin
     }
 }
 
+#[Swag.NoInline]
+private func aesGcmPrepareTilePowers(hashKey: [16] u8)->[4] u64
+{
+    let key     = aesGcmGhashPrepareKey(hashKey)
+    var advance = key
+
+    // Squaring recovers the power that advances the running hash by one full tile.
+    for 14
+    {
+        advance = aesGcmGhashMultiply(advance, advance)
+    }
+
+    return [key[0], key[1], advance[0], advance[1]]
+}
+
+#[Swag.NoInline]
+private func aesGcmMergeTiles(state: const *[16] u8, powers: const *[4] u64, partials: const [*] u64, tileCount: u64)->[2] u64
+{
+    let advance     = load(&powers[][2])
+    var accumulator = aesGcmGhashLoad(&state[][0])
+    for tile in tileCount
+    {
+        accumulator = aesGcmGhashMultiply(accumulator, advance) ^ load(partials + tile * 2)
+    }
+
+    let result = cast #bit (U64x2, aesGcmReverseBytes(cast #bit (U8x16, accumulator)))
+    return [result[0], result[1]]
+}
+
+#[Swag.NoInline]
+private func aesGcmGhashTile(powers: const *[4] u64, source: const [*] u8)->[2] u64
+{
+    const Zero = cast(U64x2, [0_u64, 0])
+    let hash   = aesGcmGhashGroupedWideBlocks(Zero, load(&powers[][0]), source, AesGcmSealTileBytes)
+    return [hash[0], hash[1]]
+}
+
+#[Swag.NoInline]
+private func aesGcmCryptAndHashTiles(aes: *Aes, prefix: U64x2, source: const [..] u8, destination: [..] u8, hashKey: [16] u8, state: *[16] u8)
+{
+    const MaxTiles   = 64
+    const TileBlocks = AesGcmSealTileBytes / AesBlockSize
+    var powers       = aesGcmPrepareTilePowers(hashKey)
+
+    let tileCount       = source.count / AesGcmSealTileBytes
+    let fullTileBytes   = tileCount * AesGcmSealTileBytes
+    var firstTile      = 0_u64
+    var partials: [MaxTiles * 2] u64
+    while firstTile < tileCount
+    {
+        let batchTiles = Math.min(tileCount - firstTile, MaxTiles)
+        parallel for |&aes, &prefix, &source, &destination, firstTile, &partials, &powers| index in batchTiles
+        {
+            let start = (firstTile + index) * AesGcmSealTileBytes
+            aesXorCounterBlocksHardware!{32}(aes, prefix, source, destination, start / AesBlockSize, TileBlocks)
+            var partial = aesGcmGhashTile(&powers, destination.buffer + start)
+            partials[index * 2]     = partial[0]
+            partials[index * 2 + 1] = partial[1]
+            Swag.atomicStore(&partial[0], 0)
+            Swag.atomicStore(&partial[1], 0)
+        }
+
+        // Merge partials in ciphertext order before handling the final incomplete tile.
+        var merged = aesGcmMergeTiles(state, &powers, &partials[0], batchTiles)
+        Swag.memcpy(&state[][0], &merged[0], AesBlockSize)
+        Swag.atomicStore(&merged[0], 0)
+        Swag.atomicStore(&merged[1], 0)
+        firstTile += batchTiles
+    }
+
+    for index in powers.count
+    {
+        Swag.atomicStore(&powers[index], 0)
+    }
+
+    for index in partials.count
+    {
+        Swag.atomicStore(&partials[index], 0)
+    }
+
+    let tailBytes = source.count - fullTileBytes
+    if tailBytes != 0
+    {
+        let tailBlocks = tailBytes / AesBlockSize + cast(u64, tailBytes % AesBlockSize != 0)
+        aesXorCounterBlocksHardware!{32}(aes, prefix, source, destination, fullTileBytes / AesBlockSize, tailBlocks)
+        aesGcmGhashData(state, hashKey, destination[fullTileBytes until])
+    }
+}
+
 // Encrypts with AES-GCM using a 16, 24, or 32-byte key, a 12-byte nonce, and a 16-byte tag.
 //
 // Never reuse a nonce with the same key. The ciphertext output must match the plaintext length;
@@ -685,7 +776,16 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
     var initialHash = try aesGcmInitialHash(hashKey, associatedData)
     defer Crypto.secureClear(initialHash)
     var computedTag: [AesGcmTagSize] u8
-    if plaintext.count >= 128 and
+    if plaintext.count >= AesGcmSealTileThreshold and
+       aes.usesHardwareRounds() and
+       Swag.hasCpuFeature(.CarrylessMultiply) and
+       Swag.hasCpuFeature(.CarrylessMultiply512) and
+       not Swag.jit() and Swag.workerCount() > 1
+    {
+        aesGcmCryptAndHashTiles(&aes, prefix, plaintext, ciphertext, hashKey, &initialHash)
+        computedTag = aesGcmFinishTag(&tagMask, associatedData.count, ciphertext.count, hashKey, &initialHash)
+    }
+    else if plaintext.count >= 128 and
        aes.usesHardwareRounds() and
        Swag.hasCpuFeature(.CarrylessMultiply) and
        (plaintext.count < AesGcmParallelThreshold or Swag.workerCount() <= 1) and

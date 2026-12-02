@@ -332,3 +332,41 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 
     Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
 }
+
+#[Swag.TestTag("stress")]
+#test
+{
+    // OpenSSL 4.1.0, with in-place AES-GCM sealing across the parallel tile threshold.
+    Swag.setWorkerCount(4)
+    const Key   = "0123456789abcdefghijklmnopqrstuv"
+    const Nonce = "0123456789ab"
+    var aad, buffer: Array!{u8}
+    aad.resize(3089)
+    buffer.resize(4 * 1024 * 1024 + 19)
+    let payload = buffer.toSlice()[1 until buffer.count - 1]
+    buffer[0] = 0xA5
+    buffer[buffer.count - 1] = 0x5A
+    for index in aad.count
+    {
+        aad[index] = cast(u8, (index * 29 + 7) & 0xFF)
+    }
+
+    for index in payload.count
+    {
+        payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
+    }
+
+    let expectedTag = aesGcmHexBytes("f7834902e9d20b2a9fe851f3e65338eb")
+    var tag: [Crypto.AesGcmTagSize] u8
+    expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
+    Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+
+    expect Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload)
+    for index in payload.count
+    {
+        Swag.require(payload[index] == cast(u8, (index * 73 + 11) & 0xFF))
+    }
+
+    Swag.require(buffer[0] == 0xA5 and buffer[buffer.count - 1] == 0x5A)
+}

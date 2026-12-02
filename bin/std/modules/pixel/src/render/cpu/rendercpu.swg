@@ -4303,6 +4303,29 @@ private impl RenderCpu
         }
 
         let rowBytes = cast(u64, right - left) * 4
+        var localColumns: [128] s32
+        var ownedColumns: Array!{s32}
+        var sourceColumns: [..] s32 = []
+        if scaledCopy
+        {
+            let columnCount = cast(u64, right - left)
+            if columnCount <= localColumns.count
+            {
+                sourceColumns = localColumns[until columnCount]
+            }
+            else
+            {
+                ownedColumns.resize(columnCount)
+                sourceColumns = ownedColumns.toSlice()
+            }
+
+            for column in sourceColumns.count
+            {
+                let destinationX = left + cast(s32, column)
+                sourceColumns[column] = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * sourceScaleX), srcX, srcRight - 1)
+            }
+        }
+
         for y in top until bottom
         {
             let sourceY = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
@@ -4316,8 +4339,7 @@ private impl RenderCpu
                 {
                     for column in right - left
                     {
-                        let destinationX = left + column
-                        let sourceColumn = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * sourceScaleX), srcX, srcRight - 1)
+                        let sourceColumn = sourceColumns[cast(u64, column)]
                         let sourcePixel = sourceRow + cast(u64, sourceColumn) * sourceBytes
                         let targetPixel = targetRow + cast(u64, column) * 4
                         if source.pixelFormat == .BGRA8

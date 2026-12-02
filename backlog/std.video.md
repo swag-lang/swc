@@ -89,6 +89,10 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Evidence: transposing four rows lets vertical edges use the same packed filter.
+  On 2,880 pictures at one worker the two paired runs improve by 13.3% and 14.9%.
+  The confirmation medians are 0.0736 ms per picture for Swag and 0.0343 ms
+  for FFmpeg 9.1. All 2,922 pictures across the five fixtures remain sample-exact.
 - Evidence: packed strong horizontal filtering trims paired time by 3.7% and
   7.2% on 2,880 pictures at one worker. The confirmation medians are 0.0852 ms
   per picture for Swag and 0.0356 ms for FFmpeg 9.1. All 2,922 pictures across

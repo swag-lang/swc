@@ -17,14 +17,58 @@ private func loadEdgeRow(source: const [*] u8)->Simd.S16x8
     return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(low))))
 }
 
-// The four samples of a horizontal edge can be updated together.
-private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge: bool)
+#[Swag.Inline]
+private func loadLowEdge8(source: const [*] u8)->Simd.U8x16
 {
+    return cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, source)[0]))
+}
+
+#[Swag.Inline]
+private func(Vertical: bool, Column: u64) loadEdgeSamples(source: const [*] u8, stride: s32, left, right: Simd.U8x16)->Simd.S16x8
+{
+    #static if Vertical
+    {
+        let columns = Column < 4 ? left : right
+        let samples = cast(u64, cast #bit(Simd.U32x4, columns)[Column & 3])
+        return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(samples))))
+    }
+    else
+    {
+        return loadEdgeRow(source + (cast(s32, Column) - 4) * stride)
+    }
+}
+
+#[Swag.Inline]
+private func storeEdgeRows(destination: [*] u8, stride: s32, a, b, c, d: Simd.S16x8)
+{
+    let ab   = Simd.interleaveLow(Simd.packUnsigned(a, a), Simd.packUnsigned(b, b))
+    let cd   = Simd.interleaveLow(Simd.packUnsigned(c, c), Simd.packUnsigned(d, d))
+    let rows = cast #bit(Simd.U32x4, Simd.interleaveLow(cast #bit(Simd.U16x8, ab), cast #bit(Simd.U16x8, cd)))
+    cast([*] u32, destination)[0] = rows[0]
+    cast([*] u32, destination + stride)[0]     = rows[1]
+    cast([*] u32, destination + stride * 2)[0] = rows[2]
+    cast([*] u32, destination + stride * 3)[0] = rows[3]
+}
+
+// Work on the four independent sample positions along the edge.
+private func(Vertical: bool) filterPackedEdge(source: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge: bool)
+{
+    var left, right: Simd.U8x16
+    #static if Vertical
+    {
+        // Transpose four rows so that each four-byte lane describes one column.
+        // Each filtered column is an internal edge with four stored samples on both sides.
+        let ab = Simd.interleaveLow(loadLowEdge8(source - 4), loadLowEdge8(source + stride - 4))
+        let cd = Simd.interleaveLow(loadLowEdge8(source + stride * 2 - 4), loadLowEdge8(source + stride * 3 - 4))
+        left  = cast #bit(Simd.U8x16, Simd.interleaveLow(cast #bit(Simd.U16x8, ab), cast #bit(Simd.U16x8, cd)))
+        right = cast #bit(Simd.U8x16, Simd.interleaveHigh(cast #bit(Simd.U16x8, ab), cast #bit(Simd.U16x8, cd)))
+    }
+
     let previousRow      = source - stride
     let nextRow          = source + stride
     let outerPreviousRow = previousRow - stride
-    let p0               = loadEdgeRow(previousRow)
-    let q0               = loadEdgeRow(source)
+    let p0               = loadEdgeSamples!{Vertical, 3}(source, stride, left, right)
+    let q0               = loadEdgeSamples!{Vertical, 4}(source, stride, left, right)
     let zero             = Simd.splat(0_s16)
     let delta            = q0 - p0
     if not Simd.anyTrue(delta != zero)
@@ -32,8 +76,8 @@ private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP
         return
     }
 
-    let p1      = loadEdgeRow(outerPreviousRow)
-    let q1      = loadEdgeRow(nextRow)
+    let p1      = loadEdgeSamples!{Vertical, 2}(source, stride, left, right)
+    let q1      = loadEdgeSamples!{Vertical, 5}(source, stride, left, right)
     let filterP = Math.abs(cast(s32, Simd.sum(p1 - p0))) < beta * 4
     let filterQ = Math.abs(cast(s32, Simd.sum(q1 - q0))) < beta * 4
     if not filterP and not filterQ
@@ -43,8 +87,8 @@ private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP
 
     if edge and filterP and filterQ
     {
-        let p2 = loadEdgeRow(outerPreviousRow - stride)
-        let q2 = loadEdgeRow(nextRow + stride)
+        let p2 = loadEdgeSamples!{Vertical, 1}(source, stride, left, right)
+        let q2 = loadEdgeSamples!{Vertical, 6}(source, stride, left, right)
         if Math.abs(cast(s32, Simd.sum(p1 - p2))) < beta2 and
            Math.abs(cast(s32, Simd.sum(q1 - q2))) < beta2
         {
@@ -56,8 +100,8 @@ private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP
             }
 
             // Both the weighted samples and rounding fit in signed 16-bit lanes.
-            let p3      = loadEdgeRow(outerPreviousRow - 2 * stride)
-            let q3      = loadEdgeRow(nextRow + 2 * stride)
+            let p3      = loadEdgeSamples!{Vertical, 0}(source, stride, left, right)
+            let q3      = loadEdgeSamples!{Vertical, 7}(source, stride, left, right)
             let ditherP = loadEdgeRow(&DitherP[dither])
             let ditherQ = loadEdgeRow(&DitherQ[dither])
             let limit   = Simd.splat(cast(s16, (((limitP + limitQ) >> 1) + 3)))
@@ -77,18 +121,37 @@ private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP
             let newQ0 = Simd.select(active, innerQ, q0)
             let newP1 = Simd.select(active, outerP, p1)
             let newQ1 = Simd.select(active, outerQ, q1)
-            Simd.storeLow4(previousRow, Simd.packUnsigned(newP0, newP0))
-            Simd.storeLow4(source, Simd.packUnsigned(newQ0, newQ0))
-            Simd.storeLow4(outerPreviousRow, Simd.packUnsigned(newP1, newP1))
-            Simd.storeLow4(nextRow, Simd.packUnsigned(newQ1, newQ1))
+            #static if not Vertical
+            {
+                Simd.storeLow4(previousRow, Simd.packUnsigned(newP0, newP0))
+                Simd.storeLow4(source, Simd.packUnsigned(newQ0, newQ0))
+                Simd.storeLow4(outerPreviousRow, Simd.packUnsigned(newP1, newP1))
+                Simd.storeLow4(nextRow, Simd.packUnsigned(newQ1, newQ1))
+            }
+
             if not chroma
             {
                 let thirdP = (25 * innerP + 26 * outerP + 51 * p2 + 26 * p3 + 64) >> 7
                 let thirdQ = (25 * innerQ + 26 * outerQ + 51 * q2 + 26 * q3 + 64) >> 7
                 let newP2  = Simd.select(active, thirdP, p2)
                 let newQ2  = Simd.select(active, thirdQ, q2)
-                Simd.storeLow4(outerPreviousRow - stride, Simd.packUnsigned(newP2, newP2))
-                Simd.storeLow4(nextRow + stride, Simd.packUnsigned(newQ2, newQ2))
+                #static if Vertical
+                {
+                    storeEdgeRows(source - 4, stride, p3, newP2, newP1, newP0)
+                    storeEdgeRows(source, stride, newQ0, newQ1, newQ2, q3)
+                }
+                else
+                {
+                    Simd.storeLow4(outerPreviousRow - stride, Simd.packUnsigned(newP2, newP2))
+                    Simd.storeLow4(nextRow + stride, Simd.packUnsigned(newQ2, newQ2))
+                }
+            }
+            else
+            {
+                #static if Vertical
+                {
+                    storeEdgeRows(source - 2, stride, newP1, newP0, newQ0, newQ1)
+                }
             }
 
             return
@@ -111,138 +174,63 @@ private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP
     let shift      = Simd.select(allowed, adjustment, zero)
     let resultP    = p0 + shift
     let resultQ    = q0 - shift
-    Simd.storeLow4(previousRow, Simd.packUnsigned(resultP, resultP))
-    Simd.storeLow4(source, Simd.packUnsigned(resultQ, resultQ))
+    var sideP      = p1
+    var sideQ      = q1
+    #static if not Vertical
+    {
+        Simd.storeLow4(previousRow, Simd.packUnsigned(resultP, resultP))
+        Simd.storeLow4(source, Simd.packUnsigned(resultQ, resultQ))
+    }
 
     if filterP
     {
-        let reach     = p1 - loadEdgeRow(outerPreviousRow - stride)
+        let reach     = p1 - loadEdgeSamples!{Vertical, 1}(source, stride, left, right)
         let active    = allowed & (Math.abs(reach) <= bound)
         let limitLeft = Simd.splat(cast(s16, (both ? limitP : limitP >> 1)))
         let variation = Math.max(Math.min((p1 - p0 + reach - adjustment) >> 1, limitLeft), -limitLeft)
         let result    = p1 - Simd.select(active, variation, zero)
-        Simd.storeLow4(outerPreviousRow, Simd.packUnsigned(result, result))
+        #static if Vertical
+        {
+            sideP = result
+        }
+        else
+        {
+            Simd.storeLow4(outerPreviousRow, Simd.packUnsigned(result, result))
+        }
     }
 
     if filterQ
     {
-        let reach      = q1 - loadEdgeRow(nextRow + stride)
+        let reach      = q1 - loadEdgeSamples!{Vertical, 6}(source, stride, left, right)
         let active     = allowed & (Math.abs(reach) <= bound)
         let limitRight = Simd.splat(cast(s16, (both ? limitQ : limitQ >> 1)))
         let variation  = Math.max(Math.min((q1 - q0 + reach + adjustment) >> 1, limitRight), -limitRight)
         let result     = q1 - Simd.select(active, variation, zero)
-        Simd.storeLow4(nextRow, Simd.packUnsigned(result, result))
+        #static if Vertical
+        {
+            sideQ = result
+        }
+        else
+        {
+            Simd.storeLow4(nextRow, Simd.packUnsigned(result, result))
+        }
+    }
+
+    #static if Vertical
+    {
+        storeEdgeRows(source - 2, stride, sideP, resultP, resultQ, sideQ)
     }
 }
 
 private func edgeFilter(src: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge, vertical: bool)
 {
-    if not vertical
+    if vertical
     {
-        filterHorizontalEdge(src, stride, dither, limitQ, limitP, alpha, beta, beta2, chroma, edge)
-        return
+        filterPackedEdge!{true}(src, stride, dither, limitQ, limitP, alpha, beta, beta2, chroma, edge)
     }
-
-    let step  = vertical ? 1 : stride
-    let along = vertical ? stride : 1
-    var sumP:   s32
-    var sumQ:   s32
-    var outerP: s32
-    var outerQ: s32
-    for i in 4_s32
+    else
     {
-        let p = src + i * along
-        sumP   += cast(s32, p[-2 * step]) - cast(s32, p[-step])
-        sumQ   += cast(s32, p[step]) - cast(s32, p[0])
-        outerP += cast(s32, p[-2 * step]) - cast(s32, p[-3 * step])
-        outerQ += cast(s32, p[step]) - cast(s32, p[2 * step])
-    }
-
-    let filterP = Math.abs(sumP) < beta * 4
-    let filterQ = Math.abs(sumQ) < beta * 4
-    if not filterP and not filterQ
-    {
-        return
-    }
-
-    let strong = edge and filterP and filterQ and Math.abs(outerP) < beta2 and Math.abs(outerQ) < beta2
-    var limit  = cast(s32, filterP) + cast(s32, filterQ) + ((limitP + limitQ) >> 1) + 1
-    let both   = filterP and filterQ
-    if not strong and not both
-    {
-        limit >>= 1
-    }
-
-    for i in 4_s32
-    {
-        let p     = src + i * along
-        let delta = cast(s32, p[0]) - cast(s32, p[-step])
-        if not delta
-        {
-            continue
-        }
-
-        let flag = (alpha * Math.abs(delta)) >> 7
-        if strong
-        {
-            if flag > 1
-            {
-                continue
-            }
-
-            var p0 = (25 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-2 * step]) + 26 * cast(s32, p[-step]) + 26 * cast(s32, p[0]) + 25 * cast(s32, p[step]) + cast(s32, DitherP[dither + i])) >> 7
-            var q0 = (25 * cast(s32, p[-2 * step]) + 26 * cast(s32, p[-step]) + 26 * cast(s32, p[0]) + 26 * cast(s32, p[step]) + 25 * cast(s32, p[2 * step]) + cast(s32, DitherQ[dither + i])) >> 7
-            if flag != 0
-            {
-                p0 = Math.clamp(p0, cast(s32, p[-step]) - limit, cast(s32, p[-step]) + limit)
-                q0 = Math.clamp(q0, cast(s32, p[0]) - limit, cast(s32, p[0]) + limit)
-            }
-
-            var p1 = (25 * cast(s32, p[-4 * step]) + 26 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-2 * step]) + 26 * p0 + 25 * cast(s32, p[0]) + cast(s32, DitherP[dither + i])) >> 7
-            var q1 = (25 * cast(s32, p[-step]) + 26 * q0 + 26 * cast(s32, p[step]) + 26 * cast(s32, p[2 * step]) + 25 * cast(s32, p[3 * step]) + cast(s32, DitherQ[dither + i])) >> 7
-            if flag != 0
-            {
-                p1 = Math.clamp(p1, cast(s32, p[-2 * step]) - limit, cast(s32, p[-2 * step]) + limit)
-                q1 = Math.clamp(q1, cast(s32, p[step]) - limit, cast(s32, p[step]) + limit)
-            }
-
-            p[-2 * step] = cast(u8, p1)
-            p[-step]     = cast(u8, p0)
-            p[0]         = cast(u8, q0)
-            p[step]      = cast(u8, q1)
-            if not chroma
-            {
-                p[-3 * step] = cast(u8, ((25 * p0 + 26 * p1 + 51 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-4 * step]) + 64) >> 7))
-                p[2 * step]  = cast(u8, ((25 * q0 + 26 * q1 + 51 * cast(s32, p[2 * step]) + 26 * cast(s32, p[3 * step]) + 64) >> 7))
-            }
-        }
-        else
-        {
-            if flag > 3 - cast(s32, both)
-            {
-                continue
-            }
-
-            let p10  = cast(s32, p[-2 * step]) - cast(s32, p[-step])
-            let q10  = cast(s32, p[step]) - cast(s32, p[0])
-            let p12  = cast(s32, p[-2 * step]) - cast(s32, p[-3 * step])
-            let q12  = cast(s32, p[step]) - cast(s32, p[2 * step])
-            let t    = delta * 4 + (both ? cast(s32, p[-2 * step]) - cast(s32, p[step]) : 0)
-            let diff = Math.clamp((t + 4) >> 3, -limit, limit)
-            p[-step] = clipped(cast(s32, p[-step]) + diff)
-            p[0]     = clipped(cast(s32, p[0]) - diff)
-            let lp = both ? limitP : limitP >> 1
-            let lq = both ? limitQ : limitQ >> 1
-            if filterP and Math.abs(p12) <= beta
-            {
-                p[-2 * step] = clipped(cast(s32, p[-2 * step]) - Math.clamp((p10 + p12 - diff) >> 1, -lp, lp))
-            }
-
-            if filterQ and Math.abs(q12) <= beta
-            {
-                p[step] = clipped(cast(s32, p[step]) - Math.clamp((q10 + q12 + diff) >> 1, -lq, lq))
-            }
-        }
+        filterPackedEdge!{false}(src, stride, dither, limitQ, limitP, alpha, beta, beta2, chroma, edge)
     }
 }
 

@@ -374,6 +374,36 @@ private func(const SwapRedBlue: bool) composeRgba8(destination: [*] u8, colors, 
     }
 }
 
+private func composeGrayRgba8(destination: [*] u8, gray, alpha: const [*] u8, count: u64)
+{
+    using Math.Simd
+    const Gray = cast(U8x16, [0_u8, 0, 0, 0x80, 1, 1, 1, 0x80, 2, 2, 2, 0x80, 3, 3, 3, 0x80])
+    var dst    = destination
+    var colors = gray
+    var mask   = alpha
+    var left   = count
+    while left >= 4
+    {
+        let values   = cast #bit(U8x16, splat(cast(const [*] u32, colors)[0]))
+        let coverage = cast #bit(U8x16, splat(cast(const [*] u32, mask)[0]))
+        store(dst, shuffle(values, Gray) | shuffle(coverage, RgbaAlpha))
+        colors += 4
+        mask   += 4
+        dst    += 16
+        left   -= 4
+    }
+
+    while left
+    {
+        let rgb = cast(u32, colors[]) * 0x0001_0101_u32
+        cast([*] u32, dst)[0] = rgb | (cast(u32, mask[]) << 24)
+        colors += 1
+        mask   += 1
+        dst    += 4
+        left   -= 1
+    }
+}
+
 private func composeStencil8(destination: [*] u8, alpha: const [*] u8, count: u64, color: u32)
 {
     var dst  = destination
@@ -1587,8 +1617,20 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     return #move result
 }
 
+private func(const Format: PixelFormat) composeJpegRgba8(destination: [*] u8, colors, alpha: const [*] u8, count: u64)
+{
+    #static if Format == .Gray8
+    {
+        composeGrayRgba8(destination, colors, alpha, count)
+    }
+    else
+    {
+        composeRgba8!{Format == .BGR8}(destination, colors, alpha, count)
+    }
+}
+
 // Composes a JPEG with its mask directly into bottom-up RGBA pixels.
-private func(const SwapRedBlue: bool) maskedJpegImage(decoded: const *Image, mask: const *SamplePlane)->Image
+private func(const Format: PixelFormat) maskedJpegImage(decoded: const *Image, mask: const *SamplePlane)->Image
 {
     var result     = #move Image.create(decoded.width, decoded.height, .RGBA8)
     let width      = cast(u64, decoded.width)
@@ -1598,7 +1640,7 @@ private func(const SwapRedBlue: bool) maskedJpegImage(decoded: const *Image, mas
     let sameHeight = height == maskHeight
     if width == maskWidth and sameHeight and mask.alphaBottomUp
     {
-        composeRgba8!{SwapRedBlue}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
+        composeJpegRgba8!{Format}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
         return #move result
     }
 
@@ -1637,7 +1679,7 @@ private func(const SwapRedBlue: bool) maskedJpegImage(decoded: const *Image, mas
 
         let colors = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
         let target = result.pixels.storage() + row * cast(u64, result.rowStride)
-        composeRgba8!{SwapRedBlue}(target, colors, coverage, width)
+        composeJpegRgba8!{Format}(target, colors, coverage, width)
     }
 
     return #move result
@@ -1950,7 +1992,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         }
 
         var raw     = #move try parser.decodeStream(nodeId, true)
-        let options = DecodeOptions{keepJpegGrayscale: keyComponents == 1 or (unmasked and jpegColor == "DeviceGray"),
+        let options = DecodeOptions{keepJpegGrayscale: jpegColor == "DeviceGray",
                                     keepJpegRgbSamples: colorTransform == 0}
         var decoded:         Image
         var canReuseDecode = false
@@ -2080,11 +2122,15 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         }
 
         mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
-        if mask.alpha.count and (decoded.pixelFormat == .BGR8 or decoded.pixelFormat == .RGB8)
+        if mask.alpha.count
         {
-            // JPEG pixels already have the destination row order.
-            var result = decoded.pixelFormat == .BGR8 ? maskedJpegImage!{true}(&decoded, &mask) : maskedJpegImage!{false}(&decoded, &mask)
-            return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result)
+            switch decoded.pixelFormat
+            {
+            case .Gray8: return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, maskedJpegImage!{PixelFormat.Gray8}(&decoded, &mask))
+            case .BGR8:  return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, maskedJpegImage!{PixelFormat.BGR8}(&decoded, &mask))
+            case .RGB8:  return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, maskedJpegImage!{PixelFormat.RGB8}(&decoded, &mask))
+            default:     break
+            }
         }
 
         plane.width  = decoded.width
@@ -2098,6 +2144,12 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         {
             var out    = plane.rgb.storage() + y * cast(u64, decoded.width) * 3
             var sample = decoded.pixels.storage() + (cast(u64, decoded.height) - y - 1) * cast(u64, decoded.width) * step
+            if decoded.pixelFormat == .Gray8
+            {
+                expandGray8(out, sample, cast(u64, decoded.width))
+                continue
+            }
+
             for cast(u64, decoded.width)
             {
                 out[0] = sample[swapRedBlue ? 2 : 0]

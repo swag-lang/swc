@@ -911,17 +911,20 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     var context = #move try renderer.createContext(null, width, height)
     defer renderer.deleteContext(&context)
 
-    renderer.begin(context)
-    renderer.init()
-
-    // Opaque pages can use the CPU surface already allocated by begin. A separate target is
-    // needed only to replay the coverage of a transparent page into its alpha channel.
+    // A separate target replays the coverage of a transparent page into its alpha channel.
     let paintAlpha = options.background.a != 255
     var target: RenderTarget
     if paintAlpha
     {
+        renderer.begin(context)
         target = renderer.createRenderTarget(width, height)
     }
+    else
+    {
+        cpu.begin(width, height, options.background)
+    }
+
+    renderer.init()
 
     var textures: Array!{Texture}
     textures.reserve(page.items.count)
@@ -976,10 +979,10 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     if paintAlpha
     {
         painter.bindRenderTarget(&target, true)
+        painter.setColorMaskFull()
+        painter.clear(options.background)
     }
 
-    painter.setColorMaskFull()
-    painter.clear(options.background)
     painter.setColorMaskColor()
 
     var fonts: RenderFontCache

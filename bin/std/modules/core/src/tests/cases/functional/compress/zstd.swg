@@ -130,6 +130,33 @@ func fillLetters(output: [..] u8)
 
 #test
 {
+    const Prefix      = "record:value"
+    const RecordBytes = Prefix.count + 4
+    var input: Array!{u8}
+    input.resize(128 * 1024)
+    var random = 17_u32
+    for record in input.count / RecordBytes
+    {
+        let start = record * RecordBytes
+        Memory.copy(input.storage() + start, Prefix.buffer, Prefix.count)
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        for byte in 4
+        {
+            input[start + Prefix.count + byte] = Math.byteAt(random, byte)
+        }
+    }
+
+    let balanced = Zstd.compress(input.toSlice(), .Balanced)
+    let compact  = Zstd.compress(input.toSlice(), .Compact)
+    Swag.require(compact.count < balanced.count)
+    let decoded = expect Zstd.decompress(compact.toSlice(), input.count)
+    Swag.require(Slice.equals(decoded.toSlice(), input.toSlice()))
+}
+
+#test
+{
     const ChunkBytes = 1024_u64 * 1024
     var input: Array!{u8}
     input.resize(2 * ChunkBytes + 137)

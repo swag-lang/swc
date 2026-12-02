@@ -563,11 +563,9 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     // that size, then composite their cached coverage directly. Keep the scalable font for
     // skewed, rotated or very large draws, where a bitmap loses quality or costs too much.
     let effectiveSize = cast(f32, fontSize) * painter.textTransformScale()
-    let axisAligned   = base.m12 == 0 and base.m21 == 0
+    let upright       = base.m12 == 0 and base.m21 == 0 and base.m11 > 0 and base.m22 > 0
     let bitmap        = fonts.rasterizeAtDeviceSize and
-                        axisAligned and
-                        base.m11 > 0 and
-                        base.m22 > 0 and
+                        upright and
                         fontSize <= 256 and
                         effectiveSize <= 256
     let mode     = bitmap ? FontRenderMode.Bitmap : FontRenderMode.Auto
@@ -585,13 +583,13 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
         index               = cast(u32, page.fonts.count) + face
     }
 
-    // Large horizontal glyphs can draw their contours directly on the CPU.
+    // Large or transformed glyphs can draw their contours directly on the CPU.
     let vertical = item.verticalOffsets.hasValues()
     let preferOutline = fonts.scanText and
                         not vertical and
                         item.blend == .Alpha and
                         not item.hasMask and
-                        (axisAligned ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)
+                        (upright ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)
 
     if resource.programBytes().count
     {

@@ -1106,6 +1106,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   PDFium takes 4.30 and 21.79 ms. At 4800 px, mean RGB error against PDFium
   falls from 0.311 to 0.024 levels. The original patterns are tracked in
   std.gui.pdf.005 and std.gui.pdf.006.
+- Reflected text can use outlines at the same sizes as other transformed text.
+  The Chromium quarter-turn and upside-down page takes 1.32 instead of 9.90 ms
+  at 1200 px, against PDFium at 1.54 ms. At 2400 px it takes 8.41 instead of
+  29.18 ms, against PDFium at 3.99 ms. Its mean RGB difference against PDFium
+  changes by less than 0.005 levels at both sizes. All six rasters from the
+  other rotated-text page and FileSamples 1 and 3 match their Swag baselines.
 - Open fixed dash runs apply caps where the painted intervals begin and end. The
   phased butt and square controls match PDFium at 1x and 4x. The maximum
   rounding difference on the round control is 20 levels at 4x. The dense

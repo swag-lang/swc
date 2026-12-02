@@ -85,12 +85,17 @@ private func aesCcmWriteAdLength(length: u64, header: *[10] u8)->u64
 
 private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, associatedData: const [..] u8) fail
 {
-    if not associatedData.count
+    var block: [AesBlockSize] u8
+    if associatedData.count <= AesBlockSize - 2
     {
+        // The two-byte length, data and padding form one authentication block.
+        block[1] = cast(u8, associatedData.count)
+        Swag.memcpy(&block[2], associatedData.buffer, associatedData.count)
+        defer Crypto.secureClear(block)
+        try aesCcmMacBlock(aes, state, &block)
         return
     }
 
-    var block:  [AesBlockSize] u8
     var position     = 0_u64
     var header: [10] u8
     let headerLength = aesCcmWriteAdLength(associatedData.count, &header)
@@ -210,7 +215,10 @@ private func aesCcmStartMac(aes: *Aes, nonce, associatedData: const [..] u8, pla
 
     defer Crypto.secureClear(block)
     try aesCcmMacBlock(aes, state, &block)
-    try aesCcmMacAssociatedData(aes, state, associatedData)
+    if associatedData.count
+    {
+        try aesCcmMacAssociatedData(aes, state, associatedData)
+    }
 }
 
 #[Swag.NoInline]

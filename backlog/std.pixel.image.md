@@ -312,6 +312,9 @@ ships; history lives in Git, not here.
   photo at 31.00 versus 30.97 dB uses 45% of the CPU and 107,706 versus
   98,596 bytes. The procedural UI fixture is 107,502 versus 50,192 bytes at
   28.83 dB and takes 60% of libwebp's CPU time.
+  SIMD alpha extraction and the gray-only transform save 8.19% CPU on
+  the full GrayAlpha8 photo, 5.40% in Gray8, and 3.04% in RGBA8 across
+  31 paired runs with identical encoded bytes.
   For a 64-color VP8L input, specializing palette collection and packed rows brings
   Linux Release encoding from 5.23 to 3.74 ms with an identical 4,832-byte bitstream.
   Libwebp 1.6 preset 0 takes 22.72 ms and writes 4,282 bytes with the same pixels.
@@ -392,15 +395,17 @@ ships; history lives in Git, not here.
   discarding their bytes.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
-### std.pixel.image.048 — JPEG encoding cannot produce progressive output
+### std.pixel.image.048 — Tune progressive JPEG file size
 
-- Evidence: JPEG decode handles baseline and progressive scans, but encoding is baseline-only.
-  Progressive delivery remains a common web/export requirement and exercises a different scan and
-  Huffman contract rather than a flag on the current writer.
-- Next: define a scan script and coefficient lifetime for progressive Huffman encoding, reusing the
-  existing DCT and metadata writer.
-- Done when: grayscale and RGB fixtures encode with multiple valid scans, decode identically to
-  their baseline equivalents within JPEG tolerance, and malformed scan plans are rejected.
+- Evidence: the progressive option emits a DC scan and one AC scan per
+  component. The 182 verified JPEG results match their sequential counterparts
+  coefficient for coefficient and pixel for pixel in libjpeg-turbo and Pillow.
+  They include Gray8 and all RGB subsampling modes. With four scans and
+  matching quantization tables on FileSamples, Swag takes 1.39 ms CPU versus
+  2.94 ms in libjpeg-turbo 3.2.1 and writes 143,419 versus 123,494 bytes.
+  A 10 MP photo measures 44.35 versus 89.13 ms and 2,480,024 versus 2,470,917
+  bytes. The paired comparisons are within 0.14 dB RGB PSNR.
+- Next: use shorter AC end-of-band runs and measure size at matching distortion.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 

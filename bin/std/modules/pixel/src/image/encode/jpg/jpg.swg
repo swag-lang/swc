@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
-//! Supported: Baseline Huffman-coded lossy output from 8-bit RGB/BGR images with configurable quality.
-//! Not supported: Progressive, arithmetic, lossless, CMYK/YCCK, and alpha output.
+//! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
+//! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.
 //! Role: This file owns marker emission, component metadata, and top-level encoding.
 //
 #global namespace Jpg
@@ -130,14 +130,14 @@ private
     const BlueLanes4  = cast(Math.Simd.U8x16, [0_u8, 0x80, 0x80, 0x80, 4, 0x80, 0x80, 0x80, 8, 0x80, 0x80, 0x80, 12, 0x80, 0x80, 0x80])
 }
 
-// Encodes baseline JPEG images with configurable quality.
+// Encodes JPEG images with configurable quality.
 //
 // The encoder is opaque; pass [[Pixel.Jpg.EncodeOptions]] through the generic image
 // encoding API to control quality.
 #[Swag.Opaque]
 internal struct Encoder
 {
-    // Baseline JPEG encoding state: the source, the quantization and Huffman tables,
+    // JPEG encoding state: the source, the quantization and Huffman tables,
     // and the 8x8 block being transformed. Encode through the module entry points.
 
     private
@@ -184,11 +184,17 @@ internal struct Encoder
 
 impl Encoder
 {
-    mtd setSource(image: const *Image)
+    mtd setSource(image: const *Image, grayscale: bool)
     {
         .imageX = cast(u16, image.width)
         .imageY = cast(u16, image.height)
         .pixels = image.pixels.storage()
+        if grayscale
+        {
+            .pixelSize = 1
+            .stride    = .imageX
+            return
+        }
 
         let hasAlpha = image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8
         let redFirst = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8
@@ -335,8 +341,9 @@ impl Encoder
         return false
     }
 
+    // Reduce an 8×8 tile of centered samples into its part of an 8×8 chroma block.
     #[Swag.Inline]
-    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
+    func(HalfHeight: bool) reduceChroma(source: const [*] s16, destination: [*] s16)
     {
         using Math.Simd
 
@@ -345,25 +352,27 @@ impl Encoder
         const ChromaShift    = HalfHeight ? 2 : 1
         const ChromaBias     = 1 << (ChromaShift - 1)
 
-        // Reduce an 8×8 tile of centered samples into its part of an 8×8 chroma block.
-        #[Swag.Inline]
-        func reduceChroma(source: const [*] s16, destination: [*] s16)
+        let ones = splat(1_s16)
+        for row in ChromaRows
         {
-            let ones = splat(1_s16)
-            for row in ChromaRows
+            let samples   = source + row * 8 * LumaBlocksHigh
+            var chromaSum = mulAddPairs(load(samples), ones)
+            #static if HalfHeight
             {
-                let samples = source + row * 8 * LumaBlocksHigh
-                var sum     = mulAddPairs(load(samples), ones)
-                #static if HalfHeight
-                {
-                    sum += mulAddPairs(load(samples + 8), ones)
-                }
-
-                let average = (sum + ChromaBias) >> ChromaShift
-                let packed  = packSigned(average, average)
-                storeLow8(cast([*] u8, destination + row * 8), cast #bit(U8x16, packed))
+                chromaSum += mulAddPairs(load(samples + 8), ones)
             }
+
+            let average = (chromaSum + ChromaBias) >> ChromaShift
+            let packed  = packSigned(average, average)
+            storeLow8(cast([*] u8, destination + row * 8), cast #bit(U8x16, packed))
         }
+    }
+
+    #[Swag.Inline]
+    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
+    {
+        const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
+        const ChromaRows     = 8 / LumaBlocksHigh
 
         #static if Complete and Flat
         {
@@ -386,8 +395,8 @@ impl Encoder
                 .loadFromRGB!{Complete}(line + cast(u64, x) * .pixelSize, blockColumns, blockRows)
                 .processDU!{true}(.duY, .fdtblY, dcy)
                 let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
-                reduceChroma(.duCb, cb + chromaOffset)
-                reduceChroma(.duCr, cr + chromaOffset)
+                reduceChroma!{HalfHeight}(.duCb, cb + chromaOffset)
+                reduceChroma!{HalfHeight}(.duCr, cr + chromaOffset)
             }
         }
 
@@ -450,12 +459,14 @@ internal impl IImageEncoder for Encoder
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
     {
-        if image.pixelFormat != .BGR8 and
+        let grayscale = image.pixelFormat == .Gray8
+        if not grayscale and
+           image.pixelFormat != .BGR8 and
            image.pixelFormat != .RGB8 and
            image.pixelFormat != .BGRA8 and
            image.pixelFormat != .RGBA8
         {
-            fail UnsupportedFormatError{"JPEG encoder supports only BGR8, RGB8, BGRA8, and RGBA8"}
+            fail UnsupportedFormatError{"JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8"}
         }
 
         if image.width > MaxImageDimension or image.height > MaxImageDimension
@@ -486,7 +497,7 @@ internal impl IImageEncoder for Encoder
         .stream      = result
         .scaleFactor = cast(u8, (100 - Math.clamp(opt.quality, 1_u8, 100_u8)))
 
-        .setSource(&image)
+        .setSource(&image, grayscale)
 
         .setDQTinfo()
         .setDHTinfo()
@@ -496,24 +507,35 @@ internal impl IImageEncoder for Encoder
 
         try .writeMetadata(&image)
         .writeDQTinfo()
-        .writeSOF0info(&image, lumaSampling)
+        .writeFrameHeader(&image, opt.progressive, grayscale, lumaSampling)
         .writeDHTinfo()
-        .writeSOSinfo()
-
         .bitBuffer = 0
         .bitCount  = 0
-        switch opt.chroma
+        if opt.progressive
         {
-        case .Yuv444: .encoder()
-        case .Yuv422: .encodeSubsampled!{false}()
-        case .Yuv420: .encodeSubsampled!{true}()
+            .encodeProgressive(opt.chroma, grayscale)
         }
+        else if grayscale
+        {
+            .writeSingleScanHeader(1, 0, 0, 63)
+            .encodeGrayscale!{false}()
+            .finishScan()
+        }
+        else
+        {
+            .writeSOSinfo()
+            switch opt.chroma
+            {
+            case .Yuv444: .encoder()
+            case .Yuv422: .encodeSubsampled!{false}()
+            case .Yuv420: .encodeSubsampled!{true}()
+            }
 
-        // The last byte of the scan is padded with one bits, so a decoder cannot read the marker
-        // that follows as entropy-coded data.
-        let padding = 8 - (.bitCount & 7)
-        .appendEntropyBits(padding, (1_u32 << padding) - 1)
-        .flushEntropyBytes()
+            // Keep the sequential writer's existing end-of-scan padding.
+            let padding = 8 - (.bitCount & 7)
+            .appendEntropyBits(padding, (1_u32 << padding) - 1)
+            .flushEntropyBytes()
+        }
 
         .writeWord(0xFFD9)     // EOI
         .flushStaged()

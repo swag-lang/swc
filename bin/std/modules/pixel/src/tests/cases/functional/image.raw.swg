@@ -384,3 +384,35 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         requireSameRawPixels(fallback, thumb.image)
     }
 }
+
+#test
+{
+    const Make: [6] u8 = ['N', 'I', 'K', 'O', 'N', 0]
+    const Child = 64_u64
+    const Data = 160_u64
+    let jpeg = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    for littleEndian in [true, false]
+    {
+        var raw: Array!{u8}
+        raw.resize(Data)
+        let tiff = raw.toSlice()
+        tiff[0] = littleEndian ? 0x49_u8 : 0x4D_u8
+        tiff[1] = tiff[0]
+        rawPutNumber(tiff, 2, 2, 42, littleEndian)
+        rawPutNumber(tiff, 4, 4, 8, littleEndian)
+        const Root: [2][4] u32 = [[271, 2, 6, 40], [330, 4, 1, 64]]
+        let preview: [4][4] u32 = [[259, 3, 1, 6], [513, 4, 1, 160], [514, 4, 1, cast(u32, jpeg.count)], [531, 3, 1, 1]]
+        rawPutDirectory(tiff, 8, Root, 0, littleEndian)
+        Memory.copy(raw.storage() + 40, Make.buffer, Make.count)
+        rawPutDirectory(tiff, Child, preview, 0, littleEndian)
+        rawPutNumber(tiff, Child, 2, 3, littleEndian)
+        raw.add(jpeg.toSlice())
+        requireSameRawPixels(expect Image.decode("camera.nef", raw.toSlice()), expected)
+
+        rawPutNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
+        var error: Swag.Error
+        discard catch Image.decode("broken.nef", raw.toSlice()) as error
+        Swag.require(error.value() is InvalidFormatError)
+    }
+}

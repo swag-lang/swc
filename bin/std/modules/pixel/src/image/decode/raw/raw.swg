@@ -354,7 +354,17 @@ internal impl Reader
             }
         }
 
-        result.next = .read32(entries + cast(u64, count) * 12)
+        let trailer = entries + cast(u64, count) * 12
+        result.next = .read32(trailer)
+        // Some Nikon JPEG preview directories omit the final YCbCrPositioning
+        // entry from their count. A single inline SHORT precedes the zero link.
+        if .nikon and result.jpegOffset and result.jpegLength and .bytes.count - trailer >= 16 and
+           .read16(trailer) == 531 and .read16(trailer + 2) == 3 and .read32(trailer + 4) == 1 and
+           (.read16(trailer + 8) == 1 or .read16(trailer + 8) == 2) and
+           not .read16(trailer + 10) and not .read32(trailer + 12)
+        {
+            result.next = 0
+        }
         return result
     }
 

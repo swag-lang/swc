@@ -323,8 +323,6 @@ impl Vp8SourceMacroblock
 
                 #static if Channels < 3
                 {
-                    .cb[cy][cx] = 128
-                    .cr[cy][cx] = 128
                     continue
                 }
 
@@ -429,6 +427,57 @@ private func encodeVp8Plane(writer: *Vp8BoolWriter, decoder: *Vp8Decoder, source
     decoder.upMb[mbX].nzMask = upper
 }
 
+private func copyVp8Alpha(input: const [*] u8, output: [*] u8, count, channels: u64)->bool
+{
+    using Math.Simd
+
+    let allOpaque = splat(255_u8)
+    var opaque    = allOpaque
+    var i: u64
+    if channels == 4
+    {
+        const AlphaLanes = cast(U8x16, [3_u8, 7, 11, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+        while count - i >= 16
+        {
+            let at    = input + 4 * i
+            let a     = cast #bit(U32x4, shuffle(load(at), AlphaLanes))
+            let b     = cast #bit(U32x4, shuffle(load(at + 16), AlphaLanes))
+            let c     = cast #bit(U32x4, shuffle(load(at + 32), AlphaLanes))
+            let d     = cast #bit(U32x4, shuffle(load(at + 48), AlphaLanes))
+            let ab    = cast #bit(U64x2, interleaveLow(a, b))
+            let cd    = cast #bit(U64x2, interleaveLow(c, d))
+            let alpha = cast #bit(U8x16, interleaveLow(ab, cd))
+            store(output + i, alpha)
+            opaque &= alpha
+            i      += 16
+        }
+    }
+    else
+    {
+        const AlphaLanes = cast(U8x16, [1_u8, 3, 5, 7, 9, 11, 13, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+        while count - i >= 16
+        {
+            let at    = input + 2 * i
+            let a     = cast #bit(U64x2, shuffle(load(at), AlphaLanes))
+            let b     = cast #bit(U64x2, shuffle(load(at + 16), AlphaLanes))
+            let alpha = cast #bit(U8x16, interleaveLow(a, b))
+            store(output + i, alpha)
+            opaque &= alpha
+            i      += 16
+        }
+    }
+
+    var tail = 255_u8
+    for at in i until count
+    {
+        let alpha = input[at * channels + channels - 1]
+        output[at] = alpha
+        tail       &= alpha
+    }
+
+    return tail == 255 and allTrue(opaque == allOpaque)
+}
+
 private func reserveVp8WithAlpha(result: *ConcatBuffer, image: const *Image, vp8Bytes: u64)->[*] u8 fail
 {
     if not image.pixelFormat.hasAlpha()
@@ -443,15 +492,7 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: const *Image, vp8
     let channels   = cast(u64, image.bytesPerPixel)
     var alpha      = Image.create(image.width, image.height, .Gray8)
     let samples    = alpha.pixels.storage()
-    var opaque     = 255_u8
-    for i in pixelCount
-    {
-        let value = source[i * channels + channels - 1]
-        samples[i] = value
-        opaque     &= value
-    }
-
-    if opaque == 255
+    if copyVp8Alpha(source, samples, pixelCount, channels)
     {
         return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
     }
@@ -538,6 +579,7 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
     decoder.mbHeight = (height + 15) >> 4
     vp8AllocatePlanes(&decoder, Math.min(2, decoder.mbHeight))
     var tile: Vp8SourceMacroblock
+    let gray    = image.bytesPerPixel <= 2
     let yStride = cast(u64, decoder.yStride)
     let cStride = cast(u64, decoder.cStride)
     for mbY in decoder.mbHeight
@@ -570,8 +612,23 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
             vp8PredictLarge(&decoder, 18, 8, 8, chroma)
             vp8PredictLarge(&decoder, 18, 24, 8, chroma)
             encodeVp8Plane(&tokens, &decoder, &tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
-            encodeVp8Plane(&tokens, &decoder, &tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
-            encodeVp8Plane(&tokens, &decoder, &tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
+            if gray
+            {
+                // DC prediction reproduces the constant chroma value 128.
+                // Both neighboring chroma masks stay clear, so each block
+                // writes its end marker with the zero-context probability.
+                const EndChroma = VP8_DEFAULT_TOKEN_PROB[VP8_PLANE_UV * VP8_TOKEN_BANDS * VP8_BAND_STRIDE]
+                for 8
+                {
+                    tokens.put(false, EndChroma)
+                }
+            }
+            else
+            {
+                encodeVp8Plane(&tokens, &decoder, &tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
+                encodeVp8Plane(&tokens, &decoder, &tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
+            }
+
             vp8StoreMacroblock(&decoder, mbX, storageRow)
         }
     }

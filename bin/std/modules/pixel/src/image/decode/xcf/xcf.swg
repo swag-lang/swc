@@ -42,31 +42,35 @@ internal struct Layout
 
 internal struct Layer
 {
-    width, height:  s32
-    x, y:           s32
-    kind:           u32
-    mode:           u32
-    compSpace:      s32
-    blendSpace:     s32
-    compMode:       s32
-    opacity:        f32  = 1
-    visible:        bool = true
-    applyMask:      bool = true
-    showMask:       bool
-    hasFloatAlpha:  bool
-    hasEffects:     bool
-    lockPosition:   bool
-    lockAlpha:      bool
-    group:          bool
-    itemPath:       const [..] u8?
-    depth:          u64
-    sibling:        u32
-    subtreeEnd:     u64
-    fileOffset:     u64
-    floatingTarget: u64
-    floating:       const *Layer?
-    hierarchy:      u64
-    mask:           u64
+    width, height:   s32
+    x, y:            s32
+    kind:            u32
+    mode:            u32
+    compSpace:       s32
+    blendSpace:      s32
+    compMode:        s32
+    opacity:         f32  = 1
+    visible:         bool = true
+    applyMask:       bool = true
+    showMask:        bool
+    hasFloatAlpha:   bool
+    hasEffects:      bool
+    lockPosition:    bool
+    lockAlpha:       bool
+    group:           bool
+    itemPath:        const [..] u8?
+    depth:           u64
+    sibling:         u32
+    subtreeEnd:      u64
+    fileOffset:      u64
+    floatingTarget:  u64
+    floating:        const *Layer?
+    floatingMask:    bool
+    selection:       u64
+    selectionLinear: bool
+    linearMask:      bool
+    hierarchy:       u64
+    mask:            u64
 }
 
 #[Swag.Inline]
@@ -443,7 +447,7 @@ private func linkLayerGroups(layers: *Array!{Layer}) fail
     }
 }
 
-private func linkFloatingSelection(directory: Input, layers: [..] Layer, offsetBytes: u64) fail
+private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout: const *Layout) fail
 {
     var floating: *Layer?
     for &layer in layers
@@ -464,10 +468,11 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, offsetB
         return
     }
 
-    var channels = directory
+    let source: *Layer = floating
+    var channels       = directory
     while true
     {
-        let offset = try channels.offset(offsetBytes)
+        let offset = try channels.offset(layout.offsetBytes)
         if not offset
         {
             break
@@ -486,12 +491,17 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, offsetB
 
             if property.kind == 4
             {
-                fail UnsupportedFormatError{"floating XCF layers with an active selection are unsupported"}
+                if source.selection
+                {
+                    fail InvalidFormatError{"XCF has more than one selection channel"}
+                }
+
+                source.selection       = offset
+                source.selectionLinear = layout.linearSamples
             }
         }
     }
 
-    let source = floating
     for &layer in layers
     {
         if layer.fileOffset == source.floatingTarget
@@ -511,7 +521,22 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, offsetB
         }
     }
 
-    fail UnsupportedFormatError{"floating XCF layers on channels and masks are unsupported"}
+    for &layer in layers
+    {
+        if layer.mask == source.floatingTarget
+        {
+            if source.kind != 3
+            {
+                fail InvalidFormatError{"a floating XCF mask requires grayscale and alpha"}
+            }
+
+            layer.floating     = source
+            layer.floatingMask = true
+            return
+        }
+    }
+
+    fail UnsupportedFormatError{"floating XCF layers on auxiliary channels are unsupported"}
 }
 
 internal impl IImageDecoder for Decoder
@@ -543,7 +568,7 @@ internal impl IImageDecoder for Decoder
         }
 
         try linkLayerGroups(&layers)
-        try linkFloatingSelection(directory, layers.toSlice(), layout.offsetBytes)
+        try linkFloatingSelection(directory, layers.toSlice(), &layout)
         return try render(buffer, &layout, layers.toSlice(), options)
     }
 }

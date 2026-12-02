@@ -130,6 +130,16 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   The full developed crop matches a DNG built from that mosaic and calibration.
   With its preview JPEGs unavailable, the ZV-E1 can develop the 2120 × 1416
   recorded crop. It matches the equivalent DNG at four preview sizes.
+  On the same crop, Swag develops the ZV-E1 in 77.55 ms against 311.13 ms
+  in LibRaw using its own processing. The DSLR-A330's classic Sony ARW
+  stream reproduces 10,119,040 samples exactly in 50.28 ms versus 189.95 ms
+  in LibRaw with one core.
+  The FileSamples Nikon D3 uses the complete 2832 × 4256 embedded JPEG.
+  Its preview directory holds a final YCbCr positioning entry beyond the
+  declared entry count. The decoded output matches the extracted JPEG.
+  Swag also reproduces all 12,195,072 Bayer samples from this D3 using its
+  existing Huffman path. On one core it takes 71.53 ms versus 179.23 ms
+  in LibRaw, with the complete native-endian mosaic matching byte for byte.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

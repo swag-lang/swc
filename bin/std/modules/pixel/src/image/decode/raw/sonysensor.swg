@@ -1,5 +1,5 @@
 //! Format: Sony camera sensor mosaics in TIFF strips and tiles.
-//! Role: Reads unpacked words, ARW2 packets and lossless JPEG Bayer tiles.
+//! Role: Reads supported Bayer samples and preserves their stored sensor geometry.
 
 #global namespace Raw
 
@@ -18,7 +18,7 @@ public struct SonySensor
     }
 }
 
-// Loads a packed ARW2, uncompressed or tiled lossless Bayer mosaic from a Sony ARW file.
+// Loads a supported Bayer mosaic from a Sony ARW file.
 // The result applies the recorded tone curve to ARW2 samples.
 // A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
 // File and image limits in [[Pixel.DecodeOptions]] apply.
@@ -39,7 +39,7 @@ public func loadSonySensor(fileName: string, options: DecodeOptions = {})->SonyS
     return try decodeSonySensor(region.bytes(), options)
 }
 
-private struct SonyDecodeCancelledError
+internal struct SonyDecodeCancelledError
 {
     using base: Swag.BaseError
 }
@@ -51,7 +51,7 @@ internal struct SonySensorLayout
     width, height, bits, orientation, directory: u32
     cfa:         [4] u8
     curveBounds: [4] u32
-    uncompressed: bool
+    uncompressed, classic: bool
 }
 
 internal func isSonyArw(reader: const *Reader, root: const *Directory)->bool fail
@@ -119,14 +119,15 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
     let height = try fields.integer(257)
     let bits   = try fields.integer(258)
     let compression = try fields.integer(259)
+    let classic = compression == 32767 and bits == 12 and try readTiffRawText(reader, root.model) == "DSLR-A330"
     if width < 2 or width > Swag.S32.Max / 2 or not height or height > Swag.S32.Max
     {
         fail InvalidFormatError{"Sony ARW sensor dimensions are out of range"}
     }
-    if bits != 14 or try fields.integer(277, 1) != 1 or
+    if (bits != 14 and not classic) or try fields.integer(277, 1) != 1 or
        try fields.integer(284, 1) != 1 or try fields.integer(317, 1) != 1 or try fields.integer(339, 1) != 1
     {
-        fail UnsupportedFormatError{"Sony ARW needs unsigned 14-bit Bayer samples"}
+        fail UnsupportedFormatError{"Sony ARW needs supported unsigned Bayer samples"}
     }
 
     var result = SonySensorLayout{width, height, bits, directory, cfa: try readTiffBayerPattern(&fields)}
@@ -153,6 +154,21 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
 
     let offset = try fields.integer(273)
     let length = try fields.integer(279)
+    if classic
+    {
+        // The DSLR-A330 includes eight additional sensor rows in its coded raster.
+        if height & 1 or height > Swag.S32.Max - 8 or offset < reader.headerBytes or
+           try fields.integer(278, height) != height or cast(u64, length) * 8 < cast(u64, width) * (height + 8) * 3
+        {
+            fail InvalidFormatError{"Sony ARW column strip has invalid geometry or size"}
+        }
+        discard try reader.checkedRange(offset, length)
+        result.height += 8
+        result.data = {offset, length}
+        result.classic = true
+        return #move result
+    }
+
     result.uncompressed = compression == 1
     let count = cast(u64, width) * height
     if length != count * (result.uncompressed ? 2 : 1) or (not result.uncompressed and width & 31)
@@ -346,6 +362,13 @@ private func unpackSonyTiles(bytes: const [..] u8, layout: const *SonySensorLayo
 
 internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
 {
+    if layout.classic
+    {
+        let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
+        try unpackSonyClassic(source, layout.width, layout.height, target)
+        return
+    }
+
     if layout.uncompressed
     {
         if Swag.isCancelled()

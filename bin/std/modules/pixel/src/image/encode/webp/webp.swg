@@ -35,8 +35,9 @@ private func buildGreenCodes()->[LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES]
 private const WEBP_ENCODE_RESIDUAL_COLOR_CODES = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES}()
 private const WEBP_ENCODE_RESIDUAL_GREEN_CODES = #run buildResidualCodes!{true, LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES}()
 private const WEBP_ENCODE_RESIDUAL_ALPHA_CODES = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES, true}()
+private const WEBP_ENCODE_NARROW_CHROMA_CODES  = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES, false, true}()
 
-private func(GREEN: bool, Count: u32, ZeroBiased: bool = false) buildResidualCodes()->[Count] u32
+private func(GREEN: bool, Count: u32, ZeroBiased: bool = false, NarrowChroma: bool = false) buildResidualCodes()->[Count] u32
 {
     // Short codes cover small signed residuals. Green also carries the run-length alphabet.
     #static if GREEN
@@ -51,6 +52,13 @@ private func(GREEN: bool, Count: u32, ZeroBiased: bool = false) buildResidualCod
             // Many predicted literals leave opacity unchanged.
             const CodeLengths = [1_u32, 3, 5, 7, 9, 11, 13, 14, 15]
             const RankLimits  = [1_u32, 3, 7, 15, 31, 63, 127, 254, 256]
+        }
+        else if NarrowChroma
+        {
+            // Reward zero chroma without pushing a red/blue pair out of an
+            // eight-bit combined decode lookup that handled that pair before.
+            const CodeLengths = [1_u32, 4, 7, 9, 11, 12]
+            const RankLimits  = [1_u32, 7, 15, 17, 18, 256]
         }
         else
         {
@@ -108,9 +116,10 @@ private func(GREEN: bool, Count: u32, ZeroBiased: bool = false) buildResidualCod
 }
 
 private const WEBP_ENCODE_RESIDUAL_PAIR_BITS       = 27
-private const WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES = #run buildResidualGreenRedCodes()
+private const WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES = #run buildResidualGreenRedCodes!{false}()
+private const WEBP_ENCODE_NARROW_GREEN_RED_CODES   = #run buildResidualGreenRedCodes!{true}()
 
-private func buildResidualGreenRedCodes()->[65536] u32
+private func(NarrowChroma: bool) buildResidualGreenRedCodes()->[65536] u32
 {
     var result: #returntype
     for green in 256
@@ -119,7 +128,7 @@ private func buildResidualGreenRedCodes()->[65536] u32
         let greenBits = greenCode >> 16
         for red in 256
         {
-            let redCode = WEBP_ENCODE_RESIDUAL_COLOR_CODES[red]
+            let redCode = NarrowChroma ? WEBP_ENCODE_NARROW_CHROMA_CODES[red] : WEBP_ENCODE_RESIDUAL_COLOR_CODES[red]
             let length  = greenBits + (redCode >> 16)
 
             // A green code uses at most 15 bits and a red code at most 12.
@@ -918,7 +927,7 @@ impl Encoder
         return length > candidate.length ? EncodePixelMatch{length, true} : candidate
     }
 
-    func(RESIDUAL: bool, ROWS: bool, ALPHA: bool = false, GRAY: bool = false) writePixels(writer: *EncodeBitWriter, pixels: const [..] u32, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
+    func(RESIDUAL: bool, ROWS: bool, ALPHA: bool = false, GRAY: bool = false, NarrowChroma: bool = false) writePixels(writer: *EncodeBitWriter, pixels: const [..] u32, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
     {
         #static if not RESIDUAL
         {
@@ -965,7 +974,7 @@ impl Encoder
                 {
                     let limit  = cast(u32, Math.min(4096_u64, pixels.count - index))
                     let length = repeatedPixelCount(data + index, previous, limit)
-                    writeLength!{RESIDUAL, false, GRAY}(writer, length)
+                    writeLength!{RESIDUAL, false, GRAY or NarrowChroma}(writer, length)
                     index += length
                     continue
                 }
@@ -986,6 +995,11 @@ impl Encoder
                     let greenCode = WEBP_ENCODE_RESIDUAL_GREEN_CODES[(pixel >> 8) & 0xFF]
                     let greenRed  = (greenCode & 0xFFFF) | ((greenCode >> 16) << WEBP_ENCODE_RESIDUAL_PAIR_BITS)
                     const blueCode = 0_u32
+                }
+                else if NarrowChroma
+                {
+                    let greenRed = WEBP_ENCODE_NARROW_GREEN_RED_CODES[pixel & 0xFFFF]
+                    let blueCode = WEBP_ENCODE_NARROW_CHROMA_CODES[blue]
                 }
                 else
                 {
@@ -1008,7 +1022,7 @@ impl Encoder
                 let bits       = cast(u64, greenRed & ((1 << WEBP_ENCODE_RESIDUAL_PAIR_BITS) - 1)) |
                                  (cast(u64, blueCode & 0xFFFF) << blueShift) |
                                  (cast(u64, alphaCode & 0xFFFF) << alphaShift)
-                writer.writeField!{GRAY}(bits, alphaShift + (alphaCode >> 16))
+                writer.writeField!{GRAY or NarrowChroma}(bits, alphaShift + (alphaCode >> 16))
             }
             else
             {
@@ -1562,7 +1576,31 @@ impl Encoder
         return zeroBiasedBits * 10 < regularBits * 9
     }
 
-    func(Alpha: bool) preferParallelPayload(pixels: const [..] u32, alphaCodes: const [*] u32?)->bool
+    func preferNarrowChroma(residuals: const [..] u32)->bool
+    {
+        const Samples = 512_u64
+        let step = (residuals.count - 1) / Samples
+
+        // Repeat tokens carry no chroma symbols, so sample only literal starts.
+        var regularBits, narrowBits: u32
+        for sample in Samples
+        {
+            let at    = 1 + sample * step
+            let pixel = residuals[at]
+            if pixel != residuals[at - 1]
+            {
+                let red  = pixel & 0xFF
+                let blue = (pixel >> 16) & 0xFF
+                regularBits += (WEBP_ENCODE_RESIDUAL_COLOR_CODES[red] >> 16) + (WEBP_ENCODE_RESIDUAL_COLOR_CODES[blue] >> 16)
+                narrowBits  += (WEBP_ENCODE_NARROW_CHROMA_CODES[red] >> 16) + (WEBP_ENCODE_NARROW_CHROMA_CODES[blue] >> 16)
+            }
+        }
+
+        // Require a margin before switching the codebook on this estimate.
+        return narrowBits * 8 < regularBits * 7
+    }
+
+    func(Alpha: bool, NarrowChroma: bool) preferParallelPayload(pixels: const [..] u32, alphaCodes: const [*] u32?)->bool
     {
         const Samples         = 256_u64
         const MinimumLiterals = 1_000_000_u64
@@ -1588,8 +1626,9 @@ impl Encoder
             {
                 literals += 1
                 bits     += WEBP_ENCODE_RESIDUAL_GREEN_CODES[(residual >> 8) & 0xFF] >> 16
-                bits     += WEBP_ENCODE_RESIDUAL_COLOR_CODES[residual & 0xFF] >> 16
-                bits     += WEBP_ENCODE_RESIDUAL_COLOR_CODES[(residual >> 16) & 0xFF] >> 16
+                const ChromaCodes = NarrowChroma ? WEBP_ENCODE_NARROW_CHROMA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
+                bits += ChromaCodes[residual & 0xFF] >> 16
+                bits += ChromaCodes[(residual >> 16) & 0xFF] >> 16
                 #static if Alpha
                 {
                     bits += alphaTable[residual >> 24] >> 16
@@ -1601,7 +1640,7 @@ impl Encoder
         return literals * pixels.count >= MinimumLiterals * Samples and estimatedBytes <= LargePayload
     }
 
-    func(Alpha: bool, Gray: bool = false) writePredictedPixels(writer: *EncodeBitWriter, pixels: const [..] u32, channels: EncodeChannels, alphaCodes: const [*] u32? = null)
+    func(Alpha: bool, Gray: bool = false, NarrowChroma: bool = false) writePredictedPixels(writer: *EncodeBitWriter, pixels: const [..] u32, channels: EncodeChannels, alphaCodes: const [*] u32? = null)
     {
         const MaxPartitions      = 4
         const PixelsPerPartition = 2_000_000_u64
@@ -1619,9 +1658,9 @@ impl Encoder
         if partitions < 3 or
            not allocator or
            Swag.kindOf(allocator) != allocatorType or
-           not preferParallelPayload!{Alpha}(pixels, alphaCodes)
+           not preferParallelPayload!{Alpha, NarrowChroma}(pixels, alphaCodes)
         {
-            writePixels!{true, false, Alpha, Gray}(writer, pixels, channels, predictedAlphaCodes: alphaCodes)
+            writePixels!{true, false, Alpha, Gray, NarrowChroma}(writer, pixels, channels, predictedAlphaCodes: alphaCodes)
             return
         }
 
@@ -1659,7 +1698,7 @@ impl Encoder
                 {
                     var fragment: EncodeBitWriter
                     fragment.bytes.reserve(segment.count * (Alpha ? 2 : 1))
-                    writePixels!{true, false, Alpha, Gray}(&fragment, segment, channels, predictedAlphaCodes: alphaCodes)
+                    writePixels!{true, false, Alpha, Gray, NarrowChroma}(&fragment, segment, channels, predictedAlphaCodes: alphaCodes)
                     output[] = #move fragment
                 }
             }
@@ -1821,14 +1860,17 @@ impl Encoder
         writeResidualTree(writer, WEBP_ENCODE_RESIDUAL_GREEN_CODES)
         #static if Gray
         {
+            const useNarrowChroma = false
             let zero = EncodeChannel{count: 1}
             writeSimpleTree(writer, zero)
             writeSimpleTree(writer, zero)
         }
         else
         {
-            writeResidualTree(writer, WEBP_ENCODE_RESIDUAL_COLOR_CODES)
-            writeResidualTree(writer, WEBP_ENCODE_RESIDUAL_COLOR_CODES)
+            let useNarrowChroma = pixels.count >= 1_000_000 and preferNarrowChroma(pixels.toSlice())
+            let chromaCodes: const [..] u32 = useNarrowChroma ? WEBP_ENCODE_NARROW_CHROMA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
+            writeResidualTree(writer, chromaCodes)
+            writeResidualTree(writer, chromaCodes)
         }
 
         var channels: EncodeChannels
@@ -1837,14 +1879,28 @@ impl Encoder
             let alphaCodes: const [..] u32 = preferAlphaResidualCodes(pixels.toSlice()) ? WEBP_ENCODE_RESIDUAL_ALPHA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
             writeResidualTree(writer, alphaCodes)
             writeDistanceTree(writer)
-            writePredictedPixels!{true, Gray}(writer, pixels.toSlice(), channels, alphaCodes.buffer)
+            if useNarrowChroma
+            {
+                writePredictedPixels!{true, false, true}(writer, pixels.toSlice(), channels, alphaCodes.buffer)
+            }
+            else
+            {
+                writePredictedPixels!{true, Gray}(writer, pixels.toSlice(), channels, alphaCodes.buffer)
+            }
         }
         else
         {
             channels.alpha.count = 1
             writeSimpleTree(writer, channels.alpha)
             writeDistanceTree(writer)
-            writePredictedPixels!{false, Gray}(writer, pixels.toSlice(), channels)
+            if useNarrowChroma
+            {
+                writePredictedPixels!{false, false, true}(writer, pixels.toSlice(), channels)
+            }
+            else
+            {
+                writePredictedPixels!{false, Gray}(writer, pixels.toSlice(), channels)
+            }
         }
     }
 

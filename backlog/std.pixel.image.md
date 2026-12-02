@@ -325,7 +325,10 @@ ships; history lives in Git, not here.
   34.46 ms process CPU. The output bytes match before and after the fusion.
   A shorter writer path for grayscale runs saves another 7.7% CPU time on
   the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
-  encoded bytes.
+  encoded bytes. A chroma profile preserving compact decoder lookup pairs
+  reduces encode CPU by 11–21% and output size by 8–15% on three additional
+  camera photos. Their decoded pixels match and paired load times vary from
+  −1.69% to +1.00% depending on the photo.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
@@ -501,7 +504,12 @@ ships; history lives in Git, not here.
   2,600-group fixture uses the same median resident memory. Building canonical
   Huffman trees by code length lowers the 64, 1,024 and 2,600-group fixtures
   from 3.03, 49.19 and 117.53 ms to 1.73, 26.47 and 61.92 ms with exact
-  output. Libwebp 1.6 takes 53.00 ms at 2,600 groups.
+  output. Libwebp 1.6 takes 53.00 ms at 2,600 groups. Tracking the last coded
+  residual position reduces the FileSamples lossy Image.load time by 1.62%
+  across 46 paired runs, with exact pixels. Swag and libwebp take 69.62 and
+  69.11 ms with newly allocated RGBA output. Libwebp takes 58.33 ms with a
+  reused buffer. The alpha photo takes 20.56 ms with Swag and 27.98 or
+  26.00 ms with libwebp under the respective allocation policy.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

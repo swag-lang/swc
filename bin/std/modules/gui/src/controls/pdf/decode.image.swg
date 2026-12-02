@@ -1674,6 +1674,109 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     return result
 }
 
+private func buildMatteDivisionTable()->[65536] u8
+{
+    var result: #returntype
+    for level in 256
+    {
+        result[level] = cast(u8, level)
+    }
+
+    for alpha in 1 until 256
+    {
+        for level in 256
+        {
+            result[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
+        }
+    }
+
+    return result
+}
+
+private const MatteDivision = #run buildMatteDivisionTable()
+
+private func(const Black: bool) removeMattePixels(image: *Image, colors: [3] u8)
+{
+    var pixel = image.pixels.storage()
+    for cast(u64, image.width) * cast(u64, image.height)
+    {
+        // The zero-coverage row leaves hidden RGB unchanged. Once the quotient
+        // reaches 255 the final color saturates, even after adding the matte.
+        let values = MatteDivision.buffer + (cast(u32, pixel[3]) << 8)
+        #static if Black
+        {
+            pixel[0] = values[pixel[0]]
+            pixel[1] = values[pixel[1]]
+            pixel[2] = values[pixel[2]]
+        }
+        else
+        {
+            for i in 3
+            {
+                let m = cast(s32, colors[i])
+                let c = cast(s32, pixel[i]) - m
+                let d = cast(s32, values[Math.abs(c)])
+                pixel[i] = cast(u8, Math.clamp(c < 0 ? m - d : m + d, 0, 255))
+            }
+        }
+
+        pixel += 4
+    }
+}
+
+// Restore straight colors in RGBA8 while leaving the alpha samples alone.
+private func removeMatteRgba8(image: *Image, colors: [3] u8)
+{
+    if colors[0] or colors[1] or colors[2]
+    {
+        removeMattePixels!{false}(image, colors)
+    }
+    else
+    {
+        removeMattePixels!{true}(image, colors)
+    }
+}
+
+// Remove the matte from the straight color samples before rendering applies coverage.
+private func removeSoftMaskMatte(parser: *PdfParser, maskId: u32, mask: const *SamplePlane, image: *Image, colorName: string)
+{
+    if mask.width != image.width or
+       mask.height != image.height or
+       (colorName != "DeviceRGB" and colorName != "DeviceGray")
+    {
+        return
+    }
+
+    let matte    = parser.dict(maskId, "Matte")
+    let channels = colorName == "DeviceGray" ? 1_u64 : 3_u64
+    if matte == InvalidNode or
+       parser.nodes[matte].kind != .Array or
+       parser.nodes[matte].values.count != channels
+    {
+        return
+    }
+
+    var colors: [3] u8
+    for channel in channels
+    {
+        let component = parser.number(parser.nodes[matte].values[channel], Swag.F64.NaN)
+        if not Math.isFinite(component)
+        {
+            return
+        }
+
+        colors[channel] = componentByte(cast(f32, Math.clamp(component, 0.0, 1.0)))
+    }
+
+    if channels == 1
+    {
+        colors[1] = colors[0]
+        colors[2] = colors[0]
+    }
+
+    removeMatteRgba8(image, colors)
+}
+
 // Turns a top-down plane into a Pixel image, whose rows run bottom-up.
 private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
 {
@@ -2415,6 +2518,11 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
             if composed.isValid()
             {
+                if not stencil
+                {
+                    removeSoftMaskMatte(parser, maskId, &mask, &composed, jpegColor)
+                }
+
                 if retainedMask.bytes.count
                 {
                     var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, invertedSamples, retainedTransform, preserveOptional: true)
@@ -2537,6 +2645,11 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     }
 
     var result = #move planeToImage(&plane, null)
+    if maskId != InvalidNode and not stencil
+    {
+        removeSoftMaskMatte(parser, maskId, &mask, &result, colorName)
+    }
+
     if deviceOnly
     {
         var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels)

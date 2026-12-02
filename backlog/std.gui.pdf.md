@@ -542,6 +542,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - A direct DCT filter can borrow the parser stream during page load. Loading 400 short JPEGs
   takes 5.40 instead of 5.57 ms of CPU time and removes four reallocations per image. The
   eight compared Swag rasters and three rewritten documents keep their previous bytes.
+- Restoring straight colors from a soft-mask `/Matte` reduces the extracted FileSamples
+  photograph from 0.642 to 0.008 levels of mean channel error against PDFium. A lookup
+  table preserves exact integer rounding and saves about 22 ms of CPU over scalar
+  division on a three-megapixel image. Four pages without a matte keep their checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

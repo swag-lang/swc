@@ -456,7 +456,21 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertMappedCmykH1V1(output: [*] u8)
+    // Map the eight consecutive samples in an unsubsampled ink row.
+    #[Inline]
+    mtd mappedInkRow(source: const [*] u8, component: s32)->Math.Simd.U8x16
+    {
+        let table = cast(const [*] u8, &.cmykSamples[component][0])
+        var mapped: [16] u8
+        for lane in 8
+        {
+            mapped[lane] = table[source[lane]]
+        }
+
+        return cast(Math.Simd.U8x16, mapped)
+    }
+
+    mtd(Rgb: bool, Simple: bool) convertMappedCmykH1V1(output: [*] u8)
     {
         using Math.Simd
 
@@ -471,11 +485,24 @@ impl Decoder
         var destination = output
         for .maxMcusPerRow
         {
-            let black = load(source + 192) ^ blackMask
-            let first = multiplyLight(load(source + First * 64) ^ firstMask, black)
-            let green = multiplyLight(load(source + 64) ^ greenMask, black)
-            let last  = multiplyLight(load(source + Last * 64) ^ lastMask, black)
-            storeTriplets(destination, packUnsigned(first, green), packUnsigned(last, last))
+            var black, first, green, last: U8x16
+            #static if Simple
+            {
+                black = load(source + 192) ^ blackMask
+                first = load(source + First * 64) ^ firstMask
+                green = load(source + 64) ^ greenMask
+                last  = load(source + Last * 64) ^ lastMask
+            }
+            else
+            {
+                black = .mappedInkRow(source + 192, 3)
+                first = .mappedInkRow(source + First * 64, First)
+                green = .mappedInkRow(source + 64, 1)
+                last  = .mappedInkRow(source + Last * 64, Last)
+            }
+
+            let end = multiplyLight(last, black)
+            storeTriplets(destination, packUnsigned(multiplyLight(first, black), multiplyLight(green, black)), packUnsigned(end, end))
             destination += 24
             source      += 256
         }
@@ -493,7 +520,14 @@ impl Decoder
     {
         if .mapCmyk
         {
-            .convertMappedCmykH1V1!{Rgb}(output)
+            if .simpleCmyk
+            {
+                .convertMappedCmykH1V1!{Rgb, true}(output)
+            }
+            else
+            {
+                .convertMappedCmykH1V1!{Rgb, false}(output)
+            }
             return
         }
 

@@ -245,12 +245,12 @@ impl Encoder
         }
     }
 
-    mtd(HalfHeight: bool, Complete: bool) encodeSubsampled()
+    #[Swag.Inline]
+    mtd(HalfHeight: bool, Complete: bool) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
     {
         using Math.Simd
 
         const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
-        const McuHeight      = 8 * LumaBlocksHigh
         const ChromaRows     = 8 / LumaBlocksHigh
         const ChromaShift    = HalfHeight ? 2 : 1
         const ChromaBias     = 1 << (ChromaShift - 1)
@@ -263,7 +263,7 @@ impl Encoder
             for row in ChromaRows
             {
                 let samples = source + row * 8 * LumaBlocksHigh
-                var sum = mulAddPairs(load(samples), ones)
+                var sum     = mulAddPairs(load(samples), ones)
                 #static if HalfHeight
                 {
                     sum += mulAddPairs(load(samples + 8), ones)
@@ -275,36 +275,62 @@ impl Encoder
             }
         }
 
+        // The scan orders luminance data units left to right, then top to bottom.
+        for blockY in LumaBlocksHigh
+        {
+            let y         = Complete ? cast(u32, blockY) * 8 : Math.min(cast(u32, blockY) * 8, rows - 1)
+            let blockRows = Complete ? 8_u32 : Math.min(8_u32, rows - y)
+            let line      = source - y * .stride
+            for blockX in 2
+            {
+                let x = Complete ? cast(u32, blockX) * 8 : Math.min(cast(u32, blockX) * 8, columns - 1)
+                let blockColumns = Complete ? 8_u32 : Math.min(8_u32, columns - x)
+                .loadFromRGB!{Complete}(line + cast(u64, x) * .pixelSize, blockColumns, blockRows)
+                .processDU!{true}(.duY, .fdtblY, dcy)
+                let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
+                reduceChroma(.duCb, cb + chromaOffset)
+                reduceChroma(.duCr, cr + chromaOffset)
+            }
+        }
+
+        .processDU!{false}(cb, .fdtblCb, dccb)
+        .processDU!{false}(cr, .fdtblCb, dccr)
+    }
+
+    mtd(HalfHeight: bool) encodeSubsampled()
+    {
+        const McuHeight = HalfHeight ? 16_u32 : 8_u32
         var dcy, dccb, dccr: s16
         var cb, cr: [64] s16
-        let pixels = unwrap .pixels
-        let width  = cast(u32, .imageX)
-        let height = cast(u32, .imageY)
+        let pixels    = unwrap .pixels
+        let width     = cast(u32, .imageX)
+        let height    = cast(u32, .imageY)
+        let fullWidth = width & ~15_u32
         for var y = 0_u32; y < height; y += McuHeight
         {
-            for var x = 0_u32; x < width; x += 16
+            let line = pixels + (height - 1 - y) * .stride
+            let rows = Math.min(McuHeight, height - y)
+            if rows == McuHeight
             {
-                // The scan orders luminance data units left to right, then top to bottom.
-                for blockY in LumaBlocksHigh
+                for var x = 0_u32; x < fullWidth; x += 16
                 {
-                    let sourceY = Complete ? y + cast(u32, blockY) * 8 : Math.min(y + cast(u32, blockY) * 8, height - 1)
-                    let rows    = Complete ? 8_u32 : Math.min(8_u32, height - sourceY)
-                    let line    = pixels + (height - 1 - sourceY) * .stride
-                    for blockX in 2
-                    {
-                        let sourceX = Complete ? x + cast(u32, blockX) * 8 : Math.min(x + cast(u32, blockX) * 8, width - 1)
-                        let columns = Complete ? 8_u32 : Math.min(8_u32, width - sourceX)
-                        .loadFromRGB!{Complete}(line + cast(u64, sourceX) * .pixelSize, columns, rows)
-
-                        .processDU!{true}(.duY, .fdtblY, &dcy)
-                        let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
-                        reduceChroma(.duCb, cb.buffer + chromaOffset)
-                        reduceChroma(.duCr, cr.buffer + chromaOffset)
-                    }
+                    .writeMcu!{HalfHeight, true}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
+                                                 cb, cr, &dcy, &dccb, &dccr)
                 }
 
-                .processDU!{false}(cb, .fdtblCb, &dccb)
-                .processDU!{false}(cr, .fdtblCb, &dccr)
+                if fullWidth != width
+                {
+                    .writeMcu!{HalfHeight, false}(line + cast(u64, fullWidth) * .pixelSize, width - fullWidth, rows,
+                                                  cb, cr, &dcy, &dccb, &dccr)
+                }
+            }
+            else
+            {
+                for var x = 0_u32; x < width; x += 16
+                {
+                    .writeMcu!{HalfHeight, false}(line + cast(u64, x) * .pixelSize, Math.min(16_u32, width - x), rows,
+                                                  cb, cr, &dcy, &dccb, &dccr)
+                }
             }
         }
     }
@@ -371,17 +397,8 @@ internal impl IImageEncoder for Encoder
         switch opt.chroma
         {
         case .Yuv444: .encoder()
-        case .Yuv422:
-            if (.imageX & 15) == 0 and (.imageY & 7) == 0
-            {
-                .encodeSubsampled!{false, true}()
-            }
-            else
-            {
-                .encodeSubsampled!{false, false}()
-            }
-
-        case .Yuv420: .encodeSubsampled!{true, false}()
+        case .Yuv422: .encodeSubsampled!{false}()
+        case .Yuv420: .encodeSubsampled!{true}()
         }
 
         // The last byte of the scan is padded with one bits, so a decoder cannot read the marker

@@ -99,7 +99,7 @@ private func(StepX: u64, StepY: u64) storeChroma4(target: [*] u8, samples: Simd.
     }
 }
 
-private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, height, chromaWidth, chromaHeight: u64, luma, cb, cr: [*] u8)
+private func(StepX: u64, StepY: u64) convertPlaneRows(image: const *Image, width, height, chromaWidth, first, end: u64, luma, cb, cr: [*] u8)
 {
     let redIndex  = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8 ? 0_u64 : 2_u64
     let blueIndex = 2 - redIndex
@@ -118,7 +118,7 @@ private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, h
     let wideGroups = groups / 2
     let groupBytes = pixelSize * 4
 
-    for cy in chromaHeight
+    for cy in first until end
     {
         let y      = cy * StepY
         let input  = image.pixels.storage() + (height - 1 - y) * stride
@@ -187,6 +187,26 @@ private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, h
     }
 }
 
+private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, height, chromaWidth, chromaHeight: u64, luma, cb, cr: [*] u8)
+{
+    const MinParallelPixels = 1920_u64 * 1080
+    let workers = StepX != 1 and width * height >= MinParallelPixels ? Swag.workerCount() : 1_u32
+    let bands   = Math.min(cast(u64, workers), (chromaHeight + 47) / 48)
+    if bands <= 1
+    {
+        convertPlaneRows!{StepX, StepY}(image, width, height, chromaWidth, 0, chromaHeight, luma, cb, cr)
+        return
+    }
+
+    // Each chroma row owns its complete luma footprint, including both rows in 4:2:0.
+    parallel for |image, height, chromaWidth, chromaHeight, luma, cb, cr, bands| index in bands
+    {
+        let first = index * chromaHeight / bands
+        let end   = (index + 1) * chromaHeight / bands
+        convertPlaneRows!{StepX, StepY}(image, cast(u64, image.width), height, chromaWidth, first, end, luma, cb, cr)
+    }
+}
+
 // Each packed pixel uses two byte pairs: red and green, then blue and green.
 private const Rgb24 = cast(Simd.U8x16, [0_u8, 1, 2, 1, 3, 4, 5, 4, 6, 7, 8, 7, 9, 10, 11, 10])
 private const Bgr24 = cast(Simd.U8x16, [2_u8, 1, 0, 1, 5, 4, 3, 4, 8, 7, 6, 7, 11, 10, 9, 10])
@@ -219,7 +239,7 @@ private func convertFourPacked411(source: Simd.U8x16, luma, cb, cr: [*] u8, pixe
     cr[0] = cast(u8, ((Swag.vecReduceAdd(v) + 2) >> 2))
 }
 
-private func convertPlanes411(image: const *Image, width, height, chromaWidth: u64, luma, cb, cr: [*] u8)
+private func convertPlaneRows411(image: const *Image, width, height, chromaWidth, firstRow, endRow: u64, luma, cb, cr: [*] u8)
 {
     let redFirst  = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8
     let pixelSize = image.bytesPerPixel
@@ -228,7 +248,7 @@ private func convertPlanes411(image: const *Image, width, height, chromaWidth: u
     let groupSize = pixelSize * 4
     let complete  = pixelSize == 3 ? chromaWidth - 1 : chromaWidth
     let pixels    = image.pixels.storage()
-    for row in height
+    for row in firstRow until endRow
     {
         let source = pixels + (height - 1 - row) * stride
         let y      = luma + row * width
@@ -249,6 +269,25 @@ private func convertPlanes411(image: const *Image, width, height, chromaWidth: u
             let tail = cast #bit(Simd.U8x16, cast(Simd.U64x2, [low, high]))
             convertFourPacked411(tail, y + complete * 4, u + complete, v + complete, pixelMask)
         }
+    }
+}
+
+private func convertPlanes411(image: const *Image, width, height, chromaWidth: u64, luma, cb, cr: [*] u8)
+{
+    const MinParallelPixels = 1920_u64 * 1080
+    let workers = width * height >= MinParallelPixels ? Swag.workerCount() : 1_u32
+    let bands   = Math.min(cast(u64, workers), (height + 47) / 48)
+    if bands <= 1
+    {
+        convertPlaneRows411(image, width, height, chromaWidth, 0, height, luma, cb, cr)
+        return
+    }
+
+    parallel for |image, width, height, chromaWidth, luma, cb, cr, bands| index in bands
+    {
+        let first = index * height / bands
+        let end   = (index + 1) * height / bands
+        convertPlaneRows411(image, width, height, chromaWidth, first, end, luma, cb, cr)
     }
 }
 

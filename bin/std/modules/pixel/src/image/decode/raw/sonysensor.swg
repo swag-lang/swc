@@ -1,0 +1,355 @@
+//! Format: Sony ARW2 sensor mosaics in TIFF strips.
+//! Role: Expands alternating-color packets and applies the camera's linearization curve.
+
+#global namespace Raw
+
+using Swag, Core, Core.Errors
+
+// Owns Sony Bayer samples in their camera-linearized numeric range.
+public struct SonySensor
+{
+    public
+    {
+        width, height: s32        // Stored sensor dimensions, including any border samples.
+        bits:          u32        // Nominal number of bits from the raw IFD.
+        orientation:   u32        // EXIF orientation. The samples retain their stored orientation.
+        cfa:           [4] u8     // Top-left, top-right, bottom-left and bottom-right: 0 red, 1 green, 2 blue.
+        samples:       Array!{u16} // Native-endian unsigned values, top row first.
+    }
+}
+
+// Loads a packed ARW2 Bayer mosaic from a Sony ARW file and applies its recorded tone curve.
+// A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
+// File and image limits in [[Pixel.DecodeOptions]] apply.
+// Fails with a file access error, `InvalidFormatError` for malformed data, or
+// `UnsupportedFormatError` for unsupported storage or limits.
+public func loadSonySensor(fileName: string, options: DecodeOptions = {})->SonySensor fail
+{
+    const Format: ImageFormat = {"Sony ARW2 sensor", ".arw"}
+    if not Format.matches(fileName)
+    {
+        fail UnsupportedFormatError{"no matching Sony ARW2 sensor decoder"}
+    }
+
+    var file = try File.MappedFile.open(fileName)
+    let size = try file.size()
+    try checkInputSize(size, options)
+    let region = try file.map(0, size)
+    return try decodeSonySensor(region.bytes(), options)
+}
+
+private struct SonyDecodeCancelledError
+{
+    using base: Swag.BaseError
+}
+
+internal struct SonySensorLayout
+{
+    data:        ByteRange
+    width, height, bits, orientation, directory: u32
+    cfa:         [4] u8
+    curveBounds: [4] u32
+}
+
+internal func isSonyArw(reader: const *Reader, root: const *Directory)->bool fail
+{
+    return not root.dngVersion and Utf8.startsWith(try readTiffRawText(reader, root.make), "SONY", .Latin1NoCase)
+}
+
+private func isSonyCfa(reader: const *Reader, directory: const *Directory)->bool fail
+{
+    return try reader.scalar(directory.photometric) == 32803 and
+           try reader.scalar(directory.compression) == 32767 and not try reader.scalar(directory.subfileType)
+}
+
+private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
+{
+    if try isSonyCfa(reader, root)
+    {
+        return reader.read32(4)
+    }
+
+    let offsets = try reader.values(root.subDirectories)
+    if offsets.count > 1024
+    {
+        fail UnsupportedFormatError{"Sony ARW2 SubIFDs exceed the reader limit"}
+    }
+    var selected: u32
+    for index in offsets.count
+    {
+        let address = reader.valueAt(offsets, index)
+        if not address or address == selected
+        {
+            continue
+        }
+        let directory = try reader.readDirectory(address)
+        if try isSonyCfa(reader, &directory)
+        {
+            if selected
+            {
+                fail UnsupportedFormatError{"Sony ARW2 has multiple full-resolution mosaics"}
+            }
+            selected = address
+        }
+    }
+    if not selected
+    {
+        fail UnsupportedFormatError{"Sony ARW2 has no supported Bayer sensor directory"}
+    }
+    return selected
+}
+
+internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySensorLayout fail
+{
+    if not reader.littleEndian or not try isSonyArw(reader, root)
+    {
+        fail UnsupportedFormatError{"Sony ARW2 sensor decoder needs a little-endian ARW file"}
+    }
+
+    let directory = try findSonyCfa(reader, root)
+    let fields = try DngSensorIfd.open(reader, directory)
+    let width  = try fields.integer(256)
+    let height = try fields.integer(257)
+    let bits   = try fields.integer(258)
+    if width < 32 or width > Swag.S32.Max / 2 or not height or height > Swag.S32.Max
+    {
+        fail InvalidFormatError{"Sony ARW2 sensor dimensions are out of range"}
+    }
+    if width & 31 or bits != 14 or try fields.integer(277, 1) != 1 or
+       try fields.integer(284, 1) != 1 or try fields.integer(317, 1) != 1 or try fields.integer(339, 1) != 1
+    {
+        fail UnsupportedFormatError{"Sony ARW2 needs complete packed Bayer rows"}
+    }
+
+    let offset = try fields.integer(273)
+    let length = try fields.integer(279)
+    if length != cast(u64, width) * height
+    {
+        fail UnsupportedFormatError{"Sony ARW2 strip does not use 32-sample packets"}
+    }
+    if offset < reader.headerBytes or try fields.integer(278, height) < height
+    {
+        fail InvalidFormatError{"Sony ARW2 needs a valid full-height sensor strip"}
+    }
+    discard try reader.checkedRange(offset, length)
+
+    var result = SonySensorLayout{data: {offset, length}, width, height, bits, directory,
+                                  cfa: try readTiffBayerPattern(&fields)}
+    let curve = try fields.field(0x7010)
+    if curve.kind != 3 or curve.count != 4
+    {
+        fail UnsupportedFormatError{"Sony ARW2 needs four camera tone-curve knots"}
+    }
+    var previous: u32
+    for index in 4_u32
+    {
+        let knot = (try curve.readInteger(index) >> 2) & 4095
+        if knot < previous
+        {
+            fail InvalidFormatError{"Sony ARW2 tone-curve knots are out of order"}
+        }
+        result.curveBounds[index] = knot
+        previous = knot
+    }
+
+    result.orientation = try reader.orientationOf(root[])
+    if not result.orientation
+    {
+        let orientation = try fields.integer(274, 1)
+        result.orientation = orientation >= 1 and orientation <= 8 ? orientation : 1
+    }
+    return result
+}
+
+private struct SonyCurve
+{
+    knots: [4] Math.Simd.U16x8
+}
+
+private func buildSonyCurve(bounds: const *[4] u32)->SonyCurve
+{
+    using Math.Simd
+    return {knots: [splat(cast(u16, bounds[][0])), splat(cast(u16, bounds[][1])),
+                    splat(cast(u16, bounds[][2])), splat(cast(u16, bounds[][3]))]}
+}
+
+private func buildSonyInsertion()->[256] Math.Simd.U8x16
+{
+    var result: #returntype
+    for top in 16
+    {
+        for low in 16
+        {
+            var indices: [16] u8
+            var delta: u8
+            for position in 16
+            {
+                if position == top or position == low
+                {
+                    indices[position] = 128
+                }
+                else
+                {
+                    indices[position] = delta
+                    delta += 1
+                }
+            }
+            result[top * 16 + low] = cast(Math.Simd.U8x16, indices)
+        }
+    }
+    return result
+}
+
+private const SonyInsertions = #run buildSonyInsertion()
+
+private struct SonyPacket
+{
+    first, second: Math.Simd.U16x8
+}
+
+#[Swag.Inline]
+private func linearizeSonyValues(values: Math.Simd.U16x8, curve: const *SonyCurve)->Math.Simd.U16x8
+{
+    using Math.Simd
+    // Each successive knot doubles the slope of the camera's linearization.
+    let sample = values << 1
+    return sample + subSaturating(sample, curve.knots[0]) + (subSaturating(sample, curve.knots[1]) << 1) +
+           (subSaturating(sample, curve.knots[2]) << 2) + (subSaturating(sample, curve.knots[3]) << 3)
+}
+
+#[Swag.Inline]
+private func unpackSonyPacket(packet: const [*] u8, curve: const *SonyCurve)->SonyPacket fail
+{
+    using Math.Simd
+
+    let word  = Tiff.rd32(packet, true)
+    let top   = word & 2047
+    let low   = (word >> 11) & 2047
+    let topAt = (word >> 22) & 15
+    let lowAt = (word >> 26) & 15
+    if top < low or topAt == lowAt
+    {
+        fail InvalidFormatError{"Sony ARW2 packet has invalid extrema"}
+    }
+
+    const FirstBytes  = cast(U8x16, [3_u8, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 9, 10])
+    const SecondBytes = cast(U8x16, [10_u8, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 128, 128, 128, 128, 128])
+    const FirstShift  = cast(U16x8, [8_u16, 16, 32, 64, 128, 256, 512, 4])
+    const SecondShift = cast(U16x8, [8_u16, 16, 32, 64, 128, 256, 0, 0])
+    const FirstPositions  = cast(U16x8, [0_u16, 1, 2, 3, 4, 5, 6, 7])
+    const SecondPositions = cast(U16x8, [8_u16, 9, 10, 11, 12, 13, 14, 15])
+
+    // Align each seven-bit residual with the high bits of its lane.
+    let encoded = load(packet)
+    let first   = (cast #bit(U16x8, shuffle(encoded, FirstBytes)) * FirstShift) >> 9
+    let second  = (cast #bit(U16x8, shuffle(encoded, SecondBytes)) * SecondShift) >> 9
+    let delta   = packUnsigned(cast #bit(S16x8, first), cast #bit(S16x8, second))
+    let restored = shuffle(delta, SonyInsertions[topAt * 16 + lowAt])
+    let shift = 25_u32 - cast(u32, Math.leadingZeros((top - low) | 64))
+    let base  = splat(cast(u16, low))
+    let limit = splat(2047_u16)
+    let maxAt = splat(cast(u16, topAt))
+    let maxValue = splat(cast(u16, top))
+    let rawLow   = Swag.min((widenLow(restored) << shift) + base, limit)
+    let rawHigh  = Swag.min((widenHigh(restored) << shift) + base, limit)
+    let valuesLow  = select(FirstPositions == maxAt, maxValue, rawLow)
+    let valuesHigh = select(SecondPositions == maxAt, maxValue, rawHigh)
+    return {linearizeSonyValues(valuesLow, curve), linearizeSonyValues(valuesHigh, curve)}
+}
+
+#[Swag.Inline]
+private func unpackSonyRow(source: const [*] u8, target: [*] u16, width: u64, curve: const *SonyCurve) fail
+{
+    using Math.Simd
+    for column in width / 32
+    {
+        let at = column * 32
+        let even = try unpackSonyPacket(source + at, curve)
+        let odd  = try unpackSonyPacket(source + at + 16, curve)
+        store(target + at, interleaveLow(even.first, odd.first))
+        store(target + at + 8, interleaveHigh(even.first, odd.first))
+        store(target + at + 16, interleaveLow(even.second, odd.second))
+        store(target + at + 24, interleaveHigh(even.second, odd.second))
+    }
+}
+
+internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
+{
+    let curve = buildSonyCurve(&layout.curveBounds)
+    let first = bytes.buffer + layout.data.offset
+    let width = cast(u64, layout.width)
+    for row in layout.height
+    {
+        if Swag.isCancelled()
+        {
+            fail SonyDecodeCancelledError{"Sony ARW2 decoding was cancelled"}
+        }
+        let offset = cast(u64, row) * width
+        try unpackSonyRow(first + offset, target + offset, width, &curve)
+    }
+}
+
+// Collect the central Bayer cells of the reduced raster directly from its packed rows.
+// A single raw row is reused, and rows outside those cells are never expanded.
+internal func unpackReducedSonySensor(bytes: const [..] u8, sensor: const *SonySensorLayout,
+                                      crop: const *DngSensorPreview, step, width, height: u32,
+                                      target: [*] u16) fail
+{
+    let curve = buildSonyCurve(&sensor.curveBounds)
+    let first = bytes.buffer + sensor.data.offset
+    let pitch = cast(u64, sensor.width)
+    var scratch: Array!{u16}
+    scratch.reserve(pitch)
+    let samples = scratch.storage()
+    var output  = target
+    let firstX = crop.cropX + 2 * (step / 2)
+    let lastX  = (width - 1) * step
+    let lastCellX = crop.cropX + 2 * (lastX + Math.min(step, crop.width - lastX) / 2)
+    for row in height
+    {
+        if Swag.isCancelled()
+        {
+            fail SonyDecodeCancelledError{"Sony ARW2 decoding was cancelled"}
+        }
+        let y = row * step
+        let cellY = y + Math.min(step, crop.height - y) / 2
+        let sourceY = crop.cropY + 2 * cellY
+        for dy in 2_u32
+        {
+            let source = first + cast(u64, sourceY + dy) * pitch
+            try unpackSonyRow(source, samples, pitch, &curve)
+            var sourceX = firstX
+            for width - 1
+            {
+                output[0] = samples[sourceX]
+                output[1] = samples[sourceX + 1]
+                output += 2
+                sourceX += 2 * step
+            }
+            // A partial region at the right edge can select a different center.
+            output[0] = samples[lastCellX]
+            output[1] = samples[lastCellX + 1]
+            output += 2
+        }
+    }
+}
+
+internal func decodeSonySensor(bytes: const [..] u8, options: DecodeOptions)->SonySensor fail
+{
+    try checkInputSize(bytes.count, options)
+    var reader = Reader{bytes: bytes}
+    let root   = try reader.readExifRoot()
+    let layout = try inspectSonySensor(&reader, &root)
+    let width  = cast(s32, layout.width)
+    let height = cast(s32, layout.height)
+    try options.checkImage(width, height, .Gray16)
+    var result = SonySensor{width, height, bits: layout.bits, orientation: layout.orientation, cfa: layout.cfa}
+    if options.decodePixels
+    {
+        let count = cast(u64, layout.width) * layout.height
+        result.samples.reserve(count)
+        result.samples.count = count
+        try unpackSonySensor(bytes, &layout, result.samples.storage())
+    }
+    return #move result
+}

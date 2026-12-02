@@ -533,6 +533,7 @@ private struct Layout
     tracks:               Array!{Track}
     clusters:             Array!{Element}
     clusterOffsets:       Array!{u64}
+    clusterScanPosition:  u64      // End of the verified Segment-level element walk.
     audioTracks:          Array!{u64}
     subtitleTracks:       Array!{u64}
     selectedVideo:        u64  = NoTrack
@@ -978,7 +979,7 @@ private impl Layout
     // while that cluster starts after the target. Indexing then walks forward from it as it walks
     // from a cue, so the seek lands on the same picture; only the reading before it shrinks. Returns
     // the start of the segment when no cluster qualifies.
-    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64)->u64 fail
+    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64, cancelled: *u32? = null)->u64 fail
     {
         let start    = .segment.data
         let end      = Math.min(.segment.end, bytes.count)
@@ -1006,7 +1007,7 @@ private impl Layout
                 continue
             }
 
-            if not (try .hasTopLevelClusterAt(bytes, found.offset))
+            if not (try .hasTopLevelClusterAt(bytes, found.offset, cancelled))
             {
                 return try .verifiedClusterBefore(bytes, timestampNanoseconds)
             }
@@ -1023,22 +1024,38 @@ private impl Layout
         return start
     }
 
-    // Verifies a candidate against the Segment's indexed Cluster boundaries. Block payloads are
-    // skipped by the first pass that builds `.clusters`, so a Cluster signature inside a picture
-    // is never a boundary.
-    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64)->bool fail
+    // Verifies a Cluster boundary by walking Segment-level headers as far as the candidate.
+    // The verified prefix survives packet-window seeks. A known-size Cluster is skipped in
+    // one step, so picture payloads never supply a candidate boundary.
+    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64, cancelled: *u32? = null)->bool fail
     {
         if offset < .segment.data or offset >= .segment.end
         {
             return false
         }
 
-        var cursor = Cursor.open(bytes)
-        try cursor.seek(offset)
-        let candidate = try .readSegmentElement(&cursor, .segment)
-        if candidate.id != ClusterId
+        if offset >= .clusterScanPosition
         {
-            return false
+            var cursor = Cursor.open(bytes)
+            try cursor.seek(Math.max(.clusterScanPosition, .segment.data))
+            while cursor.position <= offset and not cursor.atEnd(.segment.end)
+            {
+                if cancelled and Atomic.get(cancelled)
+                {
+                    fail BadParameterError{"video reader operation was cancelled"}
+                }
+
+                let position = cursor.position
+                let element  = try .readSegmentElement(&cursor, .segment)
+                if element.id == ClusterId
+                {
+                    .clusters.add(element)
+                    .clusterOffsets.add(position)
+                }
+
+                .clusterScanPosition = element.end
+                try cursor.seek(element.end)
+            }
         }
 
         var low  = 0_u64
@@ -1049,7 +1066,7 @@ private impl Layout
             let found  = .clusterOffsets[middle]
             if found == offset
             {
-                return .clusters[middle].data == candidate.data and .clusters[middle].end == candidate.end
+                return true
             }
 
             if found < offset
@@ -1391,6 +1408,7 @@ private impl Layout
             try cursor.seek(element.end)
         }
 
+        .clusterScanPosition = segment.end
         if .selectedVideo == NoTrack
         {
             try .selectTracks()
@@ -2406,6 +2424,7 @@ internal struct FileIndex
     soundStage:       u32
     currentSeekSound: u64
     seekSoundEnd:     s64     // Where the published window stops carrying sound.
+    vp8OriginKnown:   bool    // A cold key preview read the first displayed timestamp.
 }
 
 internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track})
@@ -3410,16 +3429,35 @@ impl IKeyPictureDecoder for Decoder
         }
 
         let layout = unwrap fileIndex.progressive
+        let bytes  = fileIndex.region.bytes()
+        let video  = &layout.tracks[layout.selectedVideo]
+        if video.codecId == Vp8CodecId and not .streamOpen and not fileIndex.vp8OriginKnown
+        {
+            // The first cue can name a key packet before the first displayed picture. Read
+            // that displayed timestamp before converting the requested time to the cue timeline.
+            if not (try layout.indexUntil(bytes, 1, &fileIndex.cancel))
+            {
+                fail BadParameterError{"video reader operation was cancelled"}
+            }
+
+            if video.videoSamples.isEmpty()
+            {
+                fail InvalidFormatError{"Matroska VP8 track has no displayed pictures"}
+            }
+
+            .presentationOrigin     = video.videoSamples.front().presentationTime
+            fileIndex.vp8OriginKnown = true
+        }
+
         let time   = cast(f64, .presentationOrigin) + Math.max(seconds, 0) * 1_000_000_000.0
         let target = cast(u64, Math.min(Math.max(time, 0), cast(f64, Swag.S64.Max)))
-        let bytes  = fileIndex.region.bytes()
 
         // Without a cue table the cluster comes from an offset estimated from the duration, which
         // writers start on a clean picture just as they start the clusters a cue names.
         var clusterOffset = layout.segment.data
         if layout.cues.isEmpty()
         {
-            clusterOffset = try layout.clusterBefore(bytes, target)
+            clusterOffset = try layout.clusterBefore(bytes, target, &fileIndex.cancel)
         }
         else
         {
@@ -3429,7 +3467,7 @@ impl IKeyPictureDecoder for Decoder
                 return false
             }
 
-            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset))
+            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset, &fileIndex.cancel))
             {
                 return false
             }
@@ -3443,7 +3481,6 @@ impl IKeyPictureDecoder for Decoder
 
         // A cue names a cluster that opens on a clean picture; a few clusters of slack cover a
         // writer that put it a little further in.
-        let video = &layout.tracks[layout.selectedVideo]
         for KeyPictureClusters
         {
             if layout.indexComplete

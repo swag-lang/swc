@@ -30,8 +30,15 @@ float samples, and the stored orientation. [[Pixel.Dpx.EncodeOptions]] selects
 Cineon 4.5 (`.cin`) decodes unsigned interleaved grayscale and RGB films in both
 byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output
 preserves the printing-density codes for subsequent color conversion.
+[[Pixel.Cineon.EncodeOptions]] writes 8-, 10-, 12-, or 16-bit grayscale or RGB.
+The encoder can select byte order and dense packing for 10- or 12-bit samples.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
+Wavefront RLA (`.rla`) imports the active window from Wavefront rendered images, with grayscale or
+RGB color and an optional matte. It preserves up to 16 bits of unsigned
+integer precision and accepts little-endian 32-bit floating samples written
+by IMGLIB and OpenImageIO. The decoder reads the first image and skips
+auxiliary channels. Field-rendered images are unsupported.
 FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
 and applies the stored scale and zero offset. Three-plane primary images use the
 planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
@@ -55,6 +62,8 @@ values. The decoder applies nested groups, masks, normal pass-through, offsets,
 opacity, supported blend modes, and Source Clip or Intersection compositing.
 Pass-through groups support opacity, masks, and clipping, and isolated groups
 support the same separable RGB blend modes as layers.
+Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
+Color Erase, Erase, Merge, and Split.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
@@ -69,6 +78,9 @@ orders and changes of packet progression, multiple quality layers, multiple
 tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
+[[Pixel.Jp2.EncodeOptions]] writes lossless `.jp2` from 8- or 16-bit grayscale
+and RGB, with optional straight alpha. It uses the reversible 5/3 transform
+and exposes the tile size and maximum decomposition levels.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -90,6 +102,11 @@ develop the packed YCbCr image at its stored dimensions.
 [[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
 R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
 when its embedded previews are unavailable.
+[[Pixel.Raw.loadSonySensor]] reads the original camera-linearized Bayer samples of
+14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a
+single packed strip with complete 32-sample groups.
+Sony α7 III ARW2 can develop a calibrated half-resolution preview when its embedded
+previews are unavailable. A reduced preview can read only the required sensor rows.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

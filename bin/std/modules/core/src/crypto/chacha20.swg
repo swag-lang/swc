@@ -687,9 +687,10 @@ private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..
 {
     const WideBatchSize = 8 * ChaCha20BlockSize
     const WideBatchesPerChunk = 8
+    const MaxSerialBytes = 32 * 1024
     let wideBatches = source.count / WideBatchSize
     let chunks = (wideBatches + WideBatchesPerChunk - 1) / WideBatchesPerChunk
-    if wideBatches and (chunks == 1 or Swag.workerCount() <= 1)
+    if wideBatches and (source.count <= MaxSerialBytes or Swag.workerCount() <= 1)
     {
         chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer, destination.buffer,
                                   counterStart, wideBatches)

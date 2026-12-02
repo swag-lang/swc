@@ -536,7 +536,7 @@ public impl Poly1305
             }
 
             // Precompute the powers once for a run of full input blocks.
-            const QuadBlockThreshold     = 64
+            const QuadBlockThreshold     = 128
             const IfmaQuadBlockThreshold = 128
             if useIfma and blocks >= IfmaQuadBlockThreshold
             {

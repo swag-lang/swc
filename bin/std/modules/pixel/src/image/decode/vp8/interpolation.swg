@@ -74,6 +74,28 @@ private func interpolateBlock(destination: [*] u8, source: const [*] u8, stride,
     }
 }
 
+private func predictUnshifted(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, column, row: s32)
+{
+    let yStride = state.yStride
+    let yOffset = (row * yStride + column) * 16
+    let ySource = reference.y.storage() + yOffset
+    for line in 16
+    {
+        Math.Simd.store(&state.ybr[line + 1][8], Math.Simd.load(ySource + line * yStride))
+    }
+
+    let cStride = state.cStride
+    let cOffset = (row * cStride + column) * 8
+    let cbSource = reference.cb.storage() + cOffset
+    let crSource = reference.cr.storage() + cOffset
+    for line in 8
+    {
+        let at = line * cStride
+        cast([*] u64, &state.ybr[line + 18][8])[0] = cast(const [*] u64, cbSource + at)[0]
+        cast([*] u64, &state.ybr[line + 18][24])[0] = cast(const [*] u64, crSource + at)[0]
+    }
+}
+
 func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, block: const *MotionBlock, column, row: s32)
 {
     func luma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row, size: s32, vector: MotionVector)
@@ -92,6 +114,12 @@ func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, bl
         let cr = cast([*] u8, &state.ybr[18 + localY][24 + localX])
         interpolateBlock(cb, reference.cb.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7, size)
         interpolateBlock(cr, reference.cr.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7, size)
+    }
+
+    if block.mode == .Zero
+    {
+        predictUnshifted(state, reference, column, row)
+        return
     }
 
     if block.mode != .Split

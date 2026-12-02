@@ -642,7 +642,11 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   covers intra prediction immediately after an inter macroblock, including chroma true motion.
   On one core, five alternating native runs measure a median 2.368 ms per picture for Swag
   with packed plane output and 0.807 ms for FFmpeg 9.1 with a borrowed AVFrame, after 30 warmup
-  pictures and over 150 measured pictures per run.
+  pictures and over 150 measured pictures per run. A direct reference-plane copy for zero
+  motion preserves every plane byte. Nine interleaved runs measure 2.340 ms per picture
+  before and 1.756 ms after the copy path, with a median paired gain of 22.34%.
+  In the same runs, FFmpeg 9.1 measures 0.822 ms with a borrowed AVFrame and 0.844 ms
+  when copying the visible planes into a reused packed buffer.
 - Next: keep invisible reference pictures in the VP8 decode order without adding them to the
   presentation timeline. Extend the decoder to the other VP8 versions and their interpolation
   and loop-filter rules.

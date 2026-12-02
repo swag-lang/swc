@@ -42,27 +42,31 @@ internal struct Layout
 
 internal struct Layer
 {
-    width, height: s32
-    x, y:          s32
-    kind:          u32
-    mode:          u32
-    compSpace:     s32
-    blendSpace:    s32
-    compMode:      s32
-    opacity:       f32  = 1
-    visible:       bool = true
-    applyMask:     bool = true
-    showMask:      bool
-    hasFloatAlpha: bool
-    hasEffects:    bool
-    unsupported:   bool
-    group:         bool
-    itemPath:      const [..] u8?
-    depth:         u64
-    sibling:       u32
-    subtreeEnd:    u64
-    hierarchy:     u64
-    mask:          u64
+    width, height:  s32
+    x, y:           s32
+    kind:           u32
+    mode:           u32
+    compSpace:      s32
+    blendSpace:     s32
+    compMode:       s32
+    opacity:        f32  = 1
+    visible:        bool = true
+    applyMask:      bool = true
+    showMask:       bool
+    hasFloatAlpha:  bool
+    hasEffects:     bool
+    lockPosition:   bool
+    lockAlpha:      bool
+    group:          bool
+    itemPath:       const [..] u8?
+    depth:          u64
+    sibling:        u32
+    subtreeEnd:     u64
+    fileOffset:     u64
+    floatingTarget: u64
+    floating:       const *Layer?
+    hierarchy:      u64
+    mask:           u64
 }
 
 #[Swag.Inline]
@@ -284,7 +288,7 @@ private impl Layer
     func read(bytes: const [..] u8, offset: u64, layout: const *Layout)->Layer fail
     {
         var input:  Input = {bytes, offset}
-        var result: Layer
+        var result: Layer = {fileOffset: offset}
         result.width  = try dimension(try input.word())
         result.height = try dimension(try input.word())
         result.kind   = try input.word()
@@ -300,7 +304,23 @@ private impl Layer
             switch property.kind
             {
             case 5:
-                result.unsupported = true
+                if property.data.count != layout.offsetBytes or result.floatingTarget
+                {
+                    fail InvalidFormatError{"invalid XCF floating selection property"}
+                }
+
+                let data = property.data.buffer
+                result.floatingTarget = layout.offsetBytes == 4 ? cast(u64, read32(data)) : (cast(u64, read32(data)) << 32) | read32(data + 4)
+                if not result.floatingTarget or result.floatingTarget >= bytes.count
+                {
+                    fail InvalidFormatError{"XCF floating selection has an invalid target offset"}
+                }
+
+            case 10:
+                result.lockAlpha = (try propertyWord(property.data)) != 0
+
+            case 32:
+                result.lockPosition = (try propertyWord(property.data)) != 0
 
             case 29:
                 result.group = true
@@ -423,6 +443,77 @@ private func linkLayerGroups(layers: *Array!{Layer}) fail
     }
 }
 
+private func linkFloatingSelection(directory: Input, layers: [..] Layer, offsetBytes: u64) fail
+{
+    var floating: *Layer?
+    for &layer in layers
+    {
+        if layer.floatingTarget
+        {
+            if floating or layer.group or layer.mask
+            {
+                fail InvalidFormatError{"invalid XCF floating selection layer"}
+            }
+
+            floating = layer
+        }
+    }
+
+    if not floating
+    {
+        return
+    }
+
+    var channels = directory
+    while true
+    {
+        let offset = try channels.offset(offsetBytes)
+        if not offset
+        {
+            break
+        }
+
+        var channel: Input = {directory.bytes, offset}
+        discard try channel.take(8)
+        try channel.skipName()
+        while true
+        {
+            let property = try channel.prop()
+            if not property.kind
+            {
+                break
+            }
+
+            if property.kind == 4
+            {
+                fail UnsupportedFormatError{"floating XCF layers with an active selection are unsupported"}
+            }
+        }
+    }
+
+    let source = floating
+    for &layer in layers
+    {
+        if layer.fileOffset == source.floatingTarget
+        {
+            if layer == source or layer.group
+            {
+                fail InvalidFormatError{"invalid XCF floating selection target"}
+            }
+
+            if layer.lockAlpha
+            {
+                fail UnsupportedFormatError{"floating XCF layers on locked alpha are unsupported"}
+            }
+
+            layer.floating = source
+            return
+        }
+    }
+
+    fail UnsupportedFormatError{"floating XCF layers on channels and masks are unsupported"}
+}
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"XCF - GIMP Image", ".xcf"}
@@ -448,15 +539,11 @@ internal impl IImageDecoder for Decoder
 
             try options.checkFrameCount(layers.count + 1)
             let layer = try Layer.read(buffer, offset, &layout)
-            if layer.unsupported
-            {
-                fail UnsupportedFormatError{"XCF floating selections are unsupported"}
-            }
-
             layers.add(layer)
         }
 
         try linkLayerGroups(&layers)
+        try linkFloatingSelection(directory, layers.toSlice(), layout.offsetBytes)
         return try render(buffer, &layout, layers.toSlice(), options)
     }
 }

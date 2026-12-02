@@ -132,14 +132,14 @@ private func encodeParallelBlocks(result: *Array!{u8}, buffer: const [..] u8, al
 //
 // Accepts independent, linked, concatenated, and skippable frames, and validates every
 // checksum and decoded size that is present. `maxOutputSize` limits total decoded bytes.
-// Large independent frames with a recorded decoded size can decode blocks concurrently.
+// Large independent frames can decode blocks concurrently in bounded batches.
 // Malformed frames fail with [[Core.Errors.InvalidFormatError]]. External dictionaries,
 // unsupported frame versions, and output beyond the limit fail with
 // [[Core.Errors.UnsupportedFormatError]].
 public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fail
 {
     var result: #returntype
-    try decodeFrames(&result, buffer, maxOutputSize)
+    try decodeFrames!{true}(&result, buffer, maxOutputSize)
     return result
 }
 
@@ -147,6 +147,8 @@ public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fa
 //
 // The slices must be disjoint. Insufficient space fails with
 // [[Core.Errors.UnsupportedFormatError]]. The call may modify `output` before failing.
+// Successful calls leave bytes beyond the written range untouched. Large independent frames
+// without a decoded size use a temporary buffer of up to 16 MiB when decoded concurrently.
 public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 {
     if lzBuffersOverlap(output, buffer)
@@ -156,11 +158,11 @@ public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 
     var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
     defer result.buffer = null
-    try decodeFrames(&result, buffer, output.count)
+    try decodeFrames!{false}(&result, buffer, output.count)
     return result.count
 }
 
-private func decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64) fail
+private func(Owned: bool) decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64) fail
 {
     if not buffer.count
     {
@@ -179,7 +181,7 @@ private func decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64
         let magic = readU32(frame.buffer)
         if magic == FrameMagic
         {
-            offset += try decodeFrame(result, frame, limit)
+            offset += try decodeFrame!{Owned}(result, frame, limit)
         }
         else if (magic & SkippableMask) == SkippableMagic
         {
@@ -245,7 +247,7 @@ private func readDescriptor(frame: const [..] u8)->FrameDescriptor fail
     return {flags: flags, body: body, blockSize: 1_u64 << (8 + 2 * sizeCode), size: size}
 }
 
-private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
+private func(Owned: bool) decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
 {
     let desc  = try readDescriptor(frame)
     let start = result.count
@@ -255,10 +257,17 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     }
 
     var offset = desc.body
-    if (desc.flags & (Independent | ContentSize)) == (Independent | ContentSize) and
-       desc.size / desc.blockSize >= 8 and Swag.workerCount() > 1
+    if (desc.flags & Independent) and
+       Math.min(desc.size, limit - start) / desc.blockSize >= 8 and Swag.workerCount() > 1
     {
-        offset = try decodeParallelBlocks(result, frame, desc)
+        if not Owned and not (desc.flags & ContentSize)
+        {
+            offset = try decodeParallelBlocks!{true}(result, frame, desc, limit)
+        }
+        else
+        {
+            offset = try decodeParallelBlocks!{false}(result, frame, desc, limit)
+        }
     }
 
     for
@@ -297,7 +306,7 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
             let history    = (desc.flags & Independent) ? 0 : Math.min(frameOutput, cast(u64, Swag.U16.Max))
             result.grow(result.count + capacity)
             let destination = Swag.makeSlice(result.buffer + (result.count - history), history + capacity)
-            result.count += try Lz4.decodeBlock!{false}(destination, block, history, available < blockLimit)
+            result.count += try Lz4.decodeBlock!{false, not Owned}(destination, block, history, available < blockLimit)
         }
     }
 
@@ -347,16 +356,19 @@ private func decodedBlockBound(blockSize, packedSize: u64)->u64
     return Math.min(blockSize, packedSize * 255 + 254)
 }
 
-private func decodeParallelBlocks(result: *Array!{u8}, frame: const [..] u8, desc: FrameDescriptor)->u64 fail
+private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: const [..] u8, desc: FrameDescriptor, limit: u64)->u64 fail
 {
     const BatchSize = 16_u64
     const MinBlocks = 4_u64
+    const MaxUnknownBytes = 16_u64 * 1024 * 1024
+    let maxBlocks = (desc.flags & ContentSize) ? BatchSize : Math.min(BatchSize, MaxUnknownBytes / desc.blockSize)
     let frameStart = result.count
     var offset     = desc.body
+    var workspace: Array!{u8}
     for
     {
-        let remaining = desc.size - (result.count - frameStart)
-        let slots = Math.min(BatchSize, remaining / desc.blockSize)
+        let remaining = Math.min(desc.size - (result.count - frameStart), limit - result.count)
+        let slots = Math.min(maxBlocks, remaining / desc.blockSize)
         if slots < MinBlocks
         {
             break
@@ -387,9 +399,17 @@ private func decodeParallelBlocks(result: *Array!{u8}, frame: const [..] u8, des
             break
         }
 
-        // Every slot fits within the remaining declared content and the caller's limit.
-        result.grow(result.count + reserved)
-        let destination = result.storage() + result.count
+        // Every slot fits within the output limit. Stage frames without a size when
+        // writing into a caller buffer so short blocks leave its unused tail intact.
+        #static if Staged
+        {
+            workspace.reserve(reserved)
+        }
+        else
+        {
+            result.grow(result.count + reserved)
+        }
+        let destination = Staged ? workspace.storage() : result.storage() + result.count
         try parallel for |&blocks, destination, frame| index in count
         {
             let packed = blocks[index].packed
@@ -406,17 +426,27 @@ private func decodeParallelBlocks(result: *Array!{u8}, frame: const [..] u8, des
             }
         }
 
-        // Short blocks leave gaps. Close them in order so later slots remain readable.
-        for block in blocks[until count]
+        #static if Staged
         {
-            let source = destination + block.start
-            let target = result.storage() + result.count
-            if source != target
+            for block in blocks[until count]
             {
-                Memory.copyOverlapping(target, source, block.decoded)
+                result.add(Swag.makeSlice(destination + block.start, block.decoded))
             }
+        }
+        else
+        {
+            // Short blocks leave gaps. Close them in order so later slots remain readable.
+            for block in blocks[until count]
+            {
+                let source = destination + block.start
+                let target = result.storage() + result.count
+                if source != target
+                {
+                    Memory.copyOverlapping(target, source, block.decoded)
+                }
 
-            result.count += block.decoded
+                result.count += block.decoded
+            }
         }
         offset = next
     }

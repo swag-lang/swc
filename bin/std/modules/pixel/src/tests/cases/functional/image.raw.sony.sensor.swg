@@ -11,7 +11,7 @@ func sonySensorField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeLittleEndian(value)
 }
 
-func sonySensorFixture(pixels: const [..] u8)->Array!{u8}
+func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32)->Array!{u8}
 {
     const RootOffset  = 8_u32
     const MakeOffset  = RootOffset + 2 + 22 * 12 + 4
@@ -24,7 +24,7 @@ func sonySensorFixture(pixels: const [..] u8)->Array!{u8}
     const OriginOffset = BalanceOffset + 8
     const SizeOffset = OriginOffset + 8
     const PixelOffset = SizeOffset + 8
-    let height = cast(u32, pixels.count / 32)
+    let height = cast(u32, pixels.count / (compression == 1 ? 64 : 32))
 
     var result: #returntype
     var writer = ByteStream.openWrite(&result)
@@ -36,7 +36,7 @@ func sonySensorFixture(pixels: const [..] u8)->Array!{u8}
     sonySensorField(&writer, 256, 4, 1, 32)
     sonySensorField(&writer, 257, 4, 1, height)
     sonySensorField(&writer, 258, 3, 1, 14)
-    sonySensorField(&writer, 259, 3, 1, 32767)
+    sonySensorField(&writer, 259, 3, 1, compression)
     sonySensorField(&writer, 262, 3, 1, 32803)
     sonySensorField(&writer, 271, 2, Make.count, MakeOffset)
     sonySensorField(&writer, 272, 2, Model.count, ModelOffset)
@@ -180,4 +180,26 @@ const SonyPackedFixture: [64] u8 = [
     let metadata = expect Raw.loadPreview(name, {decodePixels: false}, rasterSide: 6)
     Swag.require(metadata.image.width == 8 and metadata.image.height == 1 and metadata.orientation == 6)
     Swag.require(metadata.image.pixels.isEmpty())
+}
+
+#test
+{
+    var samples: [64] u16
+    for &sample, index in samples
+    {
+        sample[] = cast(u16, index * 257)
+    }
+    let words = Swag.makeSlice(cast(const [*] u8, samples.buffer), #sizeof(samples))
+    let fixture = sonySensorFixture(words, 1)
+    let sensor = expect Raw.decodeSonySensor(fixture.toSlice(), {})
+    Swag.require(sensor.width == 32 and sensor.height == 2 and sensor.bits == 14)
+    Swag.require(sensor.orientation == 6 and sensor.samples.count == 64)
+    Swag.require(Memory.compare(sensor.samples.storage(), samples.buffer, #sizeof(samples)) == 0)
+
+    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-uncompressed-%.ARW", Guid128.random()))
+    defer discard catch File.delete(name)
+    expect File.writeAllBytes(name, fixture.toSlice())
+    let preview = expect Raw.loadPreview(name, {maxDecodedBytes: 24}, rasterSide: 6)
+    Swag.require(preview.image.width == 8 and preview.image.height == 1 and preview.orientation == 6)
+    Swag.require(preview.encodedBytes == words.count and preview.format == .Developed)
 }

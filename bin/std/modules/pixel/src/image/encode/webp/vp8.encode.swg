@@ -1,7 +1,7 @@
 //! Format: Intra-only VP8 WebP encoder component.
-//! Supported: Opaque RGB8 input, 4:2:0 chroma, and a single frame with a configurable quantizer.
-//! Not supported: Alpha, metadata, or interframe encoding.
-//! Role: This file owns VP8 prediction residues, quantization, and arithmetic bitstream emission.
+//! Supported: RGB, BGR and grayscale input with optional exact alpha, and one 4:2:0 VP8 frame.
+//! Not supported: Metadata or interframe encoding.
+//! Role: This file owns VP8 coefficients, entropy coding, and optional ALPH emission.
 //
 // References: RFC 6386 for VP8 coding, RFC 9649 for RIFF, and ITU-R BT.601-7 for color.
 #global namespace Webp
@@ -252,7 +252,25 @@ private struct Vp8SourceMacroblock
 
 impl Vp8SourceMacroblock
 {
-    mtd load(rgb: const [*] u8, width, height, rowStride, mbX, mbY: s32)
+    mtd load(image: const *Image, mbX, mbY: s32)
+    {
+        let source = cast(const [*] u8, image.pixels.storage())
+        let width  = image.width
+        let height = image.height
+        let stride = image.rowStride
+        switch image.pixelFormat
+        {
+        case .RGB8:       .loadPixels!{3, false}(source, width, height, stride, mbX, mbY)
+        case .BGR8:       .loadPixels!{3, true}(source, width, height, stride, mbX, mbY)
+        case .RGBA8:      .loadPixels!{4, false}(source, width, height, stride, mbX, mbY)
+        case .BGRA8:      .loadPixels!{4, true}(source, width, height, stride, mbX, mbY)
+        case .Gray8:      .loadPixels!{1, false}(source, width, height, stride, mbX, mbY)
+        case .GrayAlpha8: .loadPixels!{2, false}(source, width, height, stride, mbX, mbY)
+        default:          unreachable
+        }
+    }
+
+    mtd(Channels: s32, Bgr: bool) loadPixels(rgb: const [*] u8, width, height, rowStride, mbX, mbY: s32)
     {
         // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
         // Map RGB to studio ranges Y 16–235 and Cb/Cr 16–240.
@@ -263,9 +281,17 @@ impl Vp8SourceMacroblock
         #[Swag.Inline]
         func readSample(rgb: const [*] u8)->{ red, blue, weighted: s32 }
         {
-            let red  = cast(s32, rgb[0])
-            let blue = cast(s32, rgb[2])
-            return {red, blue, 299 * red + 587 * cast(s32, rgb[1]) + 114 * blue}
+            #static if Channels < 3
+            {
+                let gray = cast(s32, rgb[0])
+                return {gray, gray, 1000 * gray}
+            }
+            else
+            {
+                let red  = cast(s32, rgb[Bgr ? 2 : 0])
+                let blue = cast(s32, rgb[Bgr ? 0 : 2])
+                return {red, blue, 299 * red + 587 * cast(s32, rgb[1]) + 114 * blue}
+            }
         }
 
         #[Swag.Inline]
@@ -284,8 +310,8 @@ impl Vp8SourceMacroblock
             for cx in 8
             {
                 let x          = 2 * cx
-                let offset0    = 3 * Math.min(firstX + x, width - 1)
-                let offset1    = 3 * Math.min(firstX + x + 1, width - 1)
+                let offset0    = Channels * Math.min(firstX + x, width - 1)
+                let offset1    = Channels * Math.min(firstX + x + 1, width - 1)
                 let upperLeft  = readSample(row0 + offset0)
                 let upperRight = readSample(row0 + offset1)
                 let lowerLeft  = readSample(row1 + offset0)
@@ -294,6 +320,13 @@ impl Vp8SourceMacroblock
                 .y[y][x + 1]     = luma(upperRight.weighted)
                 .y[y + 1][x]     = luma(lowerLeft.weighted)
                 .y[y + 1][x + 1] = luma(lowerRight.weighted)
+
+                #static if Channels < 3
+                {
+                    .cb[cy][cx] = 128
+                    .cr[cy][cx] = 128
+                    continue
+                }
 
                 // Four source samples share one centered chroma value.
                 let weighted = upperLeft.weighted + upperRight.weighted + lowerLeft.weighted + lowerRight.weighted
@@ -396,11 +429,82 @@ private func encodeVp8Plane(writer: *Vp8BoolWriter, decoder: *Vp8Decoder, source
     decoder.upMb[mbX].nzMask = upper
 }
 
+private func reserveVp8WithAlpha(result: *ConcatBuffer, image: const *Image, vp8Bytes: u64)->[*] u8 fail
+{
+    if not image.pixelFormat.hasAlpha()
+    {
+        return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
+    }
+
+    let source     = cast(const [*] u8, image.pixels.storage())
+    let width      = cast(u64, image.width)
+    let height     = cast(u64, image.height)
+    let pixelCount = width * height
+    let channels   = cast(u64, image.bytesPerPixel)
+    var alpha      = Image.create(image.width, image.height, .Gray8)
+    let samples    = alpha.pixels.storage()
+    var opaque     = 255_u8
+    for i in pixelCount
+    {
+        let value = source[i * channels + channels - 1]
+        samples[i] = value
+        opaque     &= value
+    }
+
+    if opaque == 255
+    {
+        return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
+    }
+
+    // RFC 9649 section 2.7.1.2 stores compressed alpha in the green plane of a
+    // VP8L bitstream whose five-byte signature and image header are omitted.
+    const LosslessHeader = 5
+    let lossless        = Encoder.encodeLossless(alpha, alphaPlane: true)
+    let compressedBytes = lossless.count - LosslessHeader
+    let compressed      = compressedBytes < pixelCount
+    let alphaBytes      = 1 + (compressed ? compressedBytes : pixelCount)
+    const ExtendedBytes = 10
+    let chunks   = Encoder.riffChunkSize(ExtendedBytes) + Encoder.riffChunkSize(alphaBytes) + Encoder.riffChunkSize(vp8Bytes)
+    let start    = try Encoder.reserveRiff(result, chunks)
+    let extended = Encoder.writeRiffChunkHeader(start, WEBP_FOURCC_VP8X, ExtendedBytes)
+    Encoder.writeU32(extended, WEBP_FEATURE_ALPHA)
+    let widthMinusOne  = cast(u32, width - 1)
+    let heightMinusOne = cast(u32, height - 1)
+    extended[4] = cast(u8, (widthMinusOne & 255))
+    extended[5] = cast(u8, ((widthMinusOne >> 8) & 255))
+    extended[6] = 0
+    extended[7] = cast(u8, (heightMinusOne & 255))
+    extended[8] = cast(u8, ((heightMinusOne >> 8) & 255))
+    extended[9] = 0
+
+    let alphaChunk = start + Encoder.riffChunkSize(ExtendedBytes)
+    let packed     = Encoder.writeRiffChunkHeader(alphaChunk, WEBP_FOURCC_ALPH, alphaBytes)
+    packed[0] = cast(u8, compressed)
+    if compressed
+    {
+        Memory.copy(packed + 1, lossless.storage() + LosslessHeader, compressedBytes)
+    }
+    else
+    {
+        for row in height
+        {
+            Memory.copy(packed + 1 + row * width, samples + (height - 1 - row) * width, width)
+        }
+    }
+
+    return Encoder.writeRiffChunkHeader(alphaChunk + Encoder.riffChunkSize(alphaBytes), WEBP_FOURCC_VP8, vp8Bytes)
+}
+
 func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fail
 {
-    if image.pixelFormat != .RGB8
+    if image.pixelFormat != .RGB8 and
+       image.pixelFormat != .BGR8 and
+       image.pixelFormat != .RGBA8 and
+       image.pixelFormat != .BGRA8 and
+       image.pixelFormat != .Gray8 and
+       image.pixelFormat != .GrayAlpha8
     {
-        fail UnsupportedFormatError{"lossy WebP encoding requires RGB8 pixels"}
+        fail UnsupportedFormatError{"lossy WebP encoding requires 8-bit RGB, BGR or grayscale pixels"}
     }
 
     let width  = image.width
@@ -415,7 +519,6 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
         fail BadParameterError{"WebP lossy quality must be between 0 and 100"}
     }
 
-    let rgb  = cast(const [*] u8, image.pixels.storage())
     let q    = ((100 - cast(u32, quality)) * 127 + 50) / 100
     let yDc  = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[q]))
     let uvDc = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[Math.min(q, 117_u32)]))
@@ -461,7 +564,7 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
             }
 
             control.put(false, 142)     // DC chroma.
-            tile.load(rgb, width, height, image.rowStride, mbX, mbY)
+            tile.load(image, mbX, mbY)
             vp8PrepareYbr(&decoder, mbX, storageRow)
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
             vp8PredictLarge(&decoder, 18, 8, 8, chroma)
@@ -481,7 +584,7 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
     }
 
     let payloadSize = 10 + control.bytes.count + tokens.bytes.count
-    let start       = try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, payloadSize)
+    let start       = try reserveVp8WithAlpha(result, image, payloadSize)
     let tag         = cast(u32, (control.bytes.count << 5)) | 16
     start[0] = cast(u8, (tag & 255))
     start[1] = cast(u8, ((tag >> 8) & 255))

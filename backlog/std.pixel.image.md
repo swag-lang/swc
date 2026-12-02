@@ -306,6 +306,12 @@ ships; history lives in Git, not here.
   as the default. Both Swag and libwebp decode its test images. On the 4275 × 2451
   FileSamples photo at 37.66 versus 37.64 dB RGB PSNR, Swag spends 140.22 ms CPU
   versus 156.63 ms for libwebp 1.6 method 0 and writes 804,094 versus 757,430 bytes.
+  Lossy output with exact alpha is available for packed RGB, BGR and gray.
+  At 36.27 and 36.26 dB RGB PSNR on a grayscale alpha case, Swag spends
+  36% of libwebp's CPU time and writes 49,344 versus 50,488 bytes. An alpha
+  photo at 31.00 versus 30.97 dB uses 45% of the CPU and 107,706 versus
+  98,596 bytes. The procedural UI fixture is 107,502 versus 50,192 bytes at
+  28.83 dB and takes 60% of libwebp's CPU time.
   For a 64-color VP8L input, specializing palette collection and packed rows brings
   Linux Release encoding from 5.23 to 3.74 ms with an identical 4,832-byte bitstream.
   Libwebp 1.6 preset 0 takes 22.72 ms and writes 4,282 bytes with the same pixels.
@@ -334,7 +340,7 @@ ships; history lives in Git, not here.
   in 30.16 ms versus 438.58 ms for libwebp preset 0, with 18.5% fewer bytes.
   The 16.1 MP GrayAlpha8 case goes from 50.10 to 34.20 ms wall time on
   three workers. Process CPU rises by 11.8% and peak RSS by 972 KiB.
-- Next: add alpha to VP8 still-image output and measure size and speed at matched distortion.
+- Next: reduce VP8 file size for UI pictures and expose metadata controls.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001
@@ -472,6 +478,10 @@ ships; history lives in Git, not here.
   4:2:0 and 1.46 ms in 4:2:2, against 5.38 and 6.43 ms for libjpeg-turbo at the
   same PSNR. Paired CPU time falls by 77–81%. Photo and noise controls range
   from a 3.24% gain to 0.31% higher time. All 396 test packets remain identical.
+- Evidence: sharing pairs in the RGB conversion saves another 3.42% CPU on
+  the 10.48 MP photo in 4:2:0 and 6.44% on the smaller 4:4:4 photo. At
+  50.549 dB, Swag takes 35.23 ms CPU versus 27.62 ms for libjpeg-turbo 3.2.1
+  on the 10.48 MP photo. Encoded sizes differ by 0.16%.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

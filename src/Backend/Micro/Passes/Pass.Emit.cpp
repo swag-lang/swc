@@ -312,6 +312,9 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
         case MicroInstrOpcode::XGetBv:
             encoder.encodeXGetBv();
             break;
+        case MicroInstrOpcode::VecClmulXorQuadRun:
+            encoder.encodeVecClmulXorQuadRun(ops[0].reg, ops[1].reg, ops[2].reg);
+            break;
         case MicroInstrOpcode::VecCarrylessProductSum16:
             encoder.encodeVecCarrylessProductSum16(ops[0].reg, ops[1].reg, ops[2].reg, !context.usesWideVectorValues);
             break;

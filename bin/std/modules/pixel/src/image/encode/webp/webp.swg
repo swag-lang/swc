@@ -1,6 +1,6 @@
 //! Format: WebP still-image encoder component.
-//! Supported: VP8L from 8-bit RGB, BGR and grayscale with optional alpha, and opaque VP8 from RGB8.
-//! Not supported: Animation, metadata chunks, and lossy alpha.
+//! Supported: VP8L and VP8 from 8-bit RGB, BGR and grayscale with optional alpha.
+//! Not supported: Animation and metadata chunks.
 //! Role: This file owns shared RIFF chunk emission, VP8L payloads, and encoder dispatch.
 //
 #global namespace Webp
@@ -402,14 +402,15 @@ impl EncodeRawSampler
 public enum Compression
 {
     Lossless     // VP8L with exact pixels.
-    Lossy        // Intra-only VP8 with 4:2:0 chroma for RGB8 images.
+    Lossy        // Intra-only VP8 with 4:2:0 chroma and exact alpha.
 }
 
 // Configures WebP compression.
 //
 // These options apply to [[Pixel.Image.encodeToBytes]] and [[Pixel.Image.save]]
-// when the filename extension is `.webp`. Lossy output supports RGB8 images up
-// to 16383 pixels per dimension. VP8L supports images up to 16384 pixels per dimension.
+// when the filename extension is `.webp`. RGB8, BGR8, RGBA8, BGRA8, Gray8 and
+// GrayAlpha8 are supported. VP8 supports images up to 16383 pixels per dimension.
+// VP8L supports images up to 16384 pixels per dimension.
 public struct EncodeOptions
 {
     public compression = Compression.Lossless     // Bitstream selection.
@@ -429,28 +430,39 @@ impl Encoder
         destination[3] = cast(u8, (value >> 24))
     }
 
-    func reserveRiffChunk(result: *ConcatBuffer, chunk: u32, payloadSize: u64)->[*] u8 fail
+    func riffChunkSize(payloadSize: u64)->u64 => 8 + payloadSize + (payloadSize & 1)
+
+    func reserveRiff(result: *ConcatBuffer, chunkBytes: u64)->[*] u8 fail
     {
-        let paddedSize = payloadSize + (payloadSize & 1)
-        if paddedSize > Swag.U32.Max - 12
+        if chunkBytes > Swag.U32.Max - 4
         {
-            fail UnsupportedFormatError{"WebP encoded data does not fit in a RIFF chunk"}
+            fail UnsupportedFormatError{"WebP encoded data does not fit in RIFF"}
         }
 
         // Write one bucket so encodeToBytes can transfer its storage.
-        const HeaderSize = 20
-        let destination = result.reserveInPlace(HeaderSize + paddedSize)
+        let destination = result.reserveInPlace(12 + chunkBytes)
         writeU32(destination, WEBP_FOURCC_RIFF)
-        writeU32(destination + 4, cast(u32, (12 + paddedSize)))
+        writeU32(destination + 4, cast(u32, (4 + chunkBytes)))
         writeU32(destination + 8, WEBP_FOURCC_WEBP)
-        writeU32(destination + 12, chunk)
-        writeU32(destination + 16, cast(u32, payloadSize))
+        return destination + 12
+    }
+
+    func writeRiffChunkHeader(destination: [*] u8, chunk: u32, payloadSize: u64)->[*] u8
+    {
+        writeU32(destination, chunk)
+        writeU32(destination + 4, cast(u32, payloadSize))
         if payloadSize & 1
         {
-            destination[HeaderSize + payloadSize] = 0
+            destination[8 + payloadSize] = 0
         }
 
-        return destination + HeaderSize
+        return destination + 8
+    }
+
+    func reserveRiffChunk(result: *ConcatBuffer, chunk: u32, payloadSize: u64)->[*] u8 fail
+    {
+        let destination = try reserveRiff(result, riffChunkSize(payloadSize))
+        return writeRiffChunkHeader(destination, chunk, payloadSize)
     }
 
     func(BGR: bool, ALPHA: bool) packRow(destination: [*] u32, source: const [*] u8, width: s32)
@@ -2575,10 +2587,12 @@ impl Encoder
         return same * 4 < 3 * Samples and bits < 6 * Samples
     }
 
-    func encodeLossless(image: Image)->Array!{u8}
+    func encodeLossless(image: Image, alphaPlane = false)->Array!{u8}
     {
-        let grayInput = image.bytesPerPixel <= 2
-        let solid     = image.width * image.height >= 1_000_000 ? solidBottomRows(image) : {rows: 0_s32, color: 0_u32}
+        // Alpha gradients can fill a palette at small sizes, even when their residuals are cheap.
+        let predictionSize = alphaPlane ? 16_384_u64 : 262_144
+        let grayInput      = image.bytesPerPixel <= 2
+        let solid          = image.width * image.height >= 1_000_000 ? solidBottomRows(image) : {rows: 0_s32, color: 0_u32}
         if solid.rows == image.height
         {
             var writer: EncodeBitWriter
@@ -2631,7 +2645,7 @@ impl Encoder
         if indexed and
            not hasAlpha and
            palette.count > 128 and
-           pixels.count >= 262_144 and
+           pixels.count >= predictionSize and
            grayInput and
            preferGrayscalePrediction(pixels.toSlice(), image.width)
         {

@@ -466,6 +466,15 @@ void MicroBuilder::emitXGetBv()
     addInstruction(MicroInstrOpcode::XGetBv, 0);
 }
 
+void MicroBuilder::emitVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups)
+{
+    const auto& inst = addInstruction(MicroInstrOpcode::VecClmulXorQuadRun, 3);
+    auto*       ops  = inst.ops(operands_);
+    ops[0].reg       = state;
+    ops[1].reg       = input;
+    ops[2].reg       = groups;
+}
+
 void MicroBuilder::emitVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, MicroReg shuffle)
 {
     // XMM6 carries the shuffle as a fixed input to the encoder operation.

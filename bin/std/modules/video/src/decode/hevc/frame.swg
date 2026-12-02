@@ -6,7 +6,7 @@
 #global namespace Hevc
 #global internal
 
-using Core, Core.Errors, Core.Math
+using Core, Core.Errors, Core.Math, Pixel
 
 // Padding kept around each plane so motion compensation can read past the picture edge.
 //
@@ -95,12 +95,12 @@ struct Frame
 impl Frame
 {
     // Allocates or reuses storage for a picture of the sequence `sps` describes.
-    mtd prepare(sps: const *Sps)
+    mtd prepare(sps: const *Sps, monochrome = false)
     {
         .width         = sps.width
         .height        = sps.height
-        .chromaWidth   = sps.width / sps.subWidthC
-        .chromaHeight  = sps.height / sps.subHeightC
+        .chromaWidth   = monochrome ? 0 : sps.width / sps.subWidthC
+        .chromaHeight  = monochrome ? 0 : sps.height / sps.subHeightC
         .bitDepth      = sps.bitDepthLuma
         .visibleWidth  = sps.visibleWidth()
         .visibleHeight = sps.visibleHeight()
@@ -121,7 +121,7 @@ impl Frame
         .strideChroma = cast(u64, (.chromaWidth + FramePadding * 2))
 
         let lumaSize   = .strideLuma * cast(u64, (.height + FramePadding * 2))
-        let chromaSize = .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2))
+        let chromaSize = monochrome ? 0 : .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2))
         if .luma.count != lumaSize
         {
             .luma.resize(lumaSize)
@@ -339,6 +339,36 @@ impl Frame
         let chromaStart  = cast(u64, y / vertical) * chromaPitch + cast(u64, x / horizontal)
         .reducePlane(target.chromaB.storage() + chromaStart, chromaPitch, .chromaB.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
         .reducePlane(target.chromaR.storage() + chromaStart, chromaPitch, .chromaR.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
+    }
+
+    // Copies original luma samples as full-range alpha, respecting the visible crop.
+    mtd const writeAlphaRegion(target: *Image, x, y, sourceX, sourceY, sourceWidth, sourceHeight: s32)
+    {
+        let width  = Math.min(sourceWidth, target.width - x)
+        let height = Math.min(sourceHeight, target.height - y)
+        let left  = cast(s32, .cropLeft * .subWidthC) + sourceX
+        let top   = cast(s32, .cropTop * .subHeightC) + sourceY
+        let shift = .bitDepth - 8
+        for row in height
+        {
+            let samples = unwrap .lumaAt(left, top + row)
+            let position = cast(u64, target.height - 1 - y - row) * cast(u64, target.rowStride) + cast(u64, x)
+            let output = target.pixels.storage() + position
+            var column = 0_s32
+            while column + 16 <= width
+            {
+                let low  = cast #bit(Simd.S16x8, Simd.load(samples + column) >> shift)
+                let high = cast #bit(Simd.S16x8, Simd.load(samples + column + 8) >> shift)
+                Simd.store(output + column, Simd.packUnsigned(low, high))
+                column += 16
+            }
+
+            while column < width
+            {
+                output[column] = cast(u8, samples[column] >> shift)
+                column += 1
+            }
+        }
     }
 
     private mtd const reducePlane(destination: [*] u8, destinationStride: u64, source: const [*] u16, sourceStride: u64, left, top, width, height: s32, shift: u32)

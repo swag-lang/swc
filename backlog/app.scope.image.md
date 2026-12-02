@@ -124,6 +124,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   The Sony ZV-E1's 54 lossless JPEG Bayer tiles have 14,155,776 exact samples
   against LibRaw. In an interleaved one-core run, sensor unpacking takes
   55.23 ms in Swag versus 223.13 ms in LibRaw.
+  Independent tile workers reduce Swag to 19.93 ms on three cores with
+  identical Bayer samples. A derived uncompressed α7 III fixture also
+  matches LibRaw's Bayer samples, taking 6.18 ms versus 39.89 ms on one core.
+  The full developed crop matches a DNG built from that mosaic and calibration.
+  With its preview JPEGs unavailable, the ZV-E1 can develop the 2120 × 1416
+  recorded crop. It matches the equivalent DNG at four preview sizes.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

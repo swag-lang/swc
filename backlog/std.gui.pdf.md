@@ -507,6 +507,24 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   An implicit-range control saves in 0.71 instead of 127.56 ms of CPU time and shrinks
   from 2.96 to 1.36 MB. A mixed-inversion case with a JPEG mask takes 0.34 instead of
   168.42 ms. Three controls preserve source dictionaries, streams and PDFium rasters.
+- Packed alpha scans stop testing grayscale after finding color, then one packed pass
+  extracts RGB and alpha rows. The 4K opaque RGBA photograph saves in 255.28 instead of
+  284.85 ms with the scan alone. A follow-up against that scan brings the partially
+  transparent photograph from 293.38 to 261.14 ms. Six files and their PDFium rasters
+  retain the same bytes across both changes.
+- Authored gray and RGB images preserve native 16-bit words in PDF byte order. Alpha
+  uses its own 16-bit mask when needed. Floating-point inputs convert to normalized
+  16-bit samples after undoing premultiplication. Seven reference images preserve
+  their expected sample planes and PDFium rasters, including the public 900 by 1160
+  RGB16 control. Seven existing eight-bit outputs retain identical PDF bytes.
+- Packed Gray8 and GrayAlpha8 rows classify samples and write PDF bilevel bytes directly.
+  The public-derived monochrome scan saves in 8.82 instead of 29.16 ms. The same kind
+  of scan with alpha takes 19.68 instead of 41.82 ms. A gray scan with alpha goes
+  from 172.12 to 153.23 ms. Each eight-file comparison retains the PDF bytes and rasters.
+- Explicit default or inverted device Decode ranges can retain unwrapped Flate and
+  CCITT streams up to eight bits per sample. CPU save time on the two-bit gray control
+  falls from 27.21 to 0.096 ms, and the RGB image with a soft mask takes 0.293 instead
+  of 100.18 ms. Four sources retain their dictionaries, payloads and PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -825,6 +843,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   to 159.80 ms. At 2400 px it drops from 310.72 to 289.58 ms. In the same series, PDFium
   draws the page in 130.27 and 249.74 ms. All 153 matched page bitmaps at 1200 px and
   six paired bitmaps at 2400 px keep their checksums.
+- Moving the image in each render branch avoids a deep copy from the result ternary.
+  At 2400 px, the PDFBox JPEG 2000 gray page takes 3.47 instead of 8.82 ms of CPU time
+  against PDFium at 4.41 ms. Swag render CPU drops from 7.32 to 1.95 ms. Twelve paired
+  rasters match, including polygon, stacked rectangle, interpolation, and mask controls.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

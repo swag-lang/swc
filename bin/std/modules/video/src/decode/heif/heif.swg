@@ -1,7 +1,8 @@
 //! Format: HEIF/HEIC still pictures containing HEVC Main and Main 10.
-//! Supported: HEVC Main and Main 10, intra 4:2:2, grids, identity-derived items, embedded thumbnails, and whole-pixel apertures.
+//! Supported: HEVC Main and Main 10, supported intra 4:2:2 and 4:4:4, grids, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
-//! Not supported: Alpha auxiliary images, fractional apertures, HDR transfer functions, other image codecs, or sequences.
+//! Supported: HEVC alpha auxiliary images as full-range opacity, including monochrome HEVC.
+//! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
 //! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
 //
 #global namespace Heif
@@ -16,7 +17,8 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
-// The decoder reads HEVC Main, Main 10, and supported intra 4:2:2 images and grids as upright RGB8 pixels.
+// Reads HEVC Main, Main 10, and supported intra 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
+// An HEVC alpha auxiliary image produces RGBA8 and preserves the container's alpha mode.
 // Identity-derived images apply their source transformations first. The decoder applies
 // whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
 // with their chroma sampling grid.
@@ -27,7 +29,7 @@ public func registerImageDecoder()
     Image.registerDecoder!{Decoder}()
 }
 
-// Loads an upright RGB8 thumbnail stored in an HEIF still picture.
+// Loads an upright RGB8 or RGBA8 thumbnail stored in an HEIF still picture.
 //
 // A zero `preferredSide` selects the largest supported thumbnail. Otherwise, selects the
 // smallest one whose longer side reaches `preferredSide` pixels and falls back to the largest.
@@ -141,10 +143,16 @@ impl Container
 
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
+        let pixelFormat = resolved.alpha.item ? PixelFormat.RGBA8 : PixelFormat.RGB8
         if not options.decodePixels
         {
-            try checkGeometry(size.width, size.height, options)
-            var result = Image.describe(size.width, size.height, .RGB8)
+            try checkGeometry(size.width, size.height, options, pixelFormat)
+            if resolved.alpha.item
+            {
+                discard try .resolveAlpha(resolved.alpha.item, resolved.alphaSize)
+            }
+
+            var result = Image.describe(size.width, size.height, pixelFormat, alphaMode: resolved.alpha.mode)
             if options.decodeMetadata
             {
                 .writeMetadata(id, layout, &result)
@@ -154,10 +162,22 @@ impl Container
         }
 
         let source = &resolved.sourceLayout
-        try source.checkTransformGeometry(options)
+        var format = PixelFormat.RGB8
+        try source.checkTransformGeometry(options, format)
+        try source.checkAlphaGeometry(options)
+        if source.alpha.item
+        {
+            format = .RGBA8
+        }
+
         for &step in resolved.transforms
         {
-            try step.checkTransformGeometry(options)
+            try step.checkTransformGeometry(options, format)
+            try step.checkAlphaGeometry(options)
+            if step.alpha.item
+            {
+                format = .RGBA8
+            }
         }
 
         var result: Image
@@ -200,9 +220,18 @@ impl Container
         }
 
         source.transform(&result)
+        if source.alpha.item
+        {
+            try .attachAlpha(&result, source.alpha, options)
+        }
+
         for &step in resolved.transforms
         {
             step.transform(&result)
+            if step.alpha.item
+            {
+                try .attachAlpha(&result, step.alpha, options)
+            }
         }
 
         if options.decodeMetadata
@@ -213,11 +242,80 @@ impl Container
         return #move result
     }
 
+    mtd const resolveAlpha(id: u32, size: {width, height: s32})->ResolvedImage fail
+    {
+        let mask = try .resolveImage(id)
+        if mask.alpha.item
+        {
+            fail InvalidFormatError{"HEIF alpha auxiliary image has another alpha image"}
+        }
+
+        if mask.source.kind != Hvc1Id and mask.source.kind != Hev1Id and mask.source.kind != GridId
+        {
+            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires coded HEVC or a grid of HEVC tiles"}
+        }
+
+        let dimensions = mask.outputLayout().displaySize()
+        if dimensions.width != size.width or dimensions.height != size.height
+        {
+            fail UnsupportedFormatError{"HEIF alpha and color require matching display dimensions"}
+        }
+
+        return #move mask
+    }
+
+    mtd const attachAlpha(image: *Image, association: AlphaAssociation, options: DecodeOptions) fail
+    {
+        let alpha = try .resolveAlpha(association.item, {width: image.width, height: image.height})
+        let layout = &alpha.sourceLayout
+        try layout.checkTransformGeometry(options, .Gray8)
+        for &step in alpha.transforms
+        {
+            try step.checkTransformGeometry(options, .Gray8)
+        }
+
+        try checkDecodeCancellation()
+        var mask = Image.create(layout.width, layout.height, .Gray8)
+        if alpha.source.kind == GridId
+        {
+            try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
+        }
+        else
+        {
+            var decoder: ItemDecoder = {}
+            decoder.decoder.allowMonochrome = true
+            let frame = try decoder.decode(me, alpha.source, layout, options)
+            frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
+        }
+        layout.transform(&mask)
+        for &step in alpha.transforms
+        {
+            step.transform(&mask)
+        }
+
+        var packed = Image.create(image.width, image.height, .RGBA8, alphaMode: association.mode)
+        let pixels = image.pixels.storage()
+        let samples = mask.pixels.storage()
+        let output = packed.pixels.storage()
+        for index in mask.pixels.count
+        {
+            let source = pixels + 3 * index
+            let destination = output + 4 * index
+            destination[0] = source[0]
+            destination[1] = source[1]
+            destination[2] = source[2]
+            destination[3] = samples[index]
+        }
+
+        packed.metadata = #move image.metadata
+        image[] = #move packed
+    }
+
     // An identity has no coded data. Resolve its inputs before looking at any pixels, so the
     // geometry probe and the decoder share the same validation and transform order.
     mtd const resolveImage(id: u32, ancestor = 0_u32)->ResolvedImage fail
     {
-        var links: Array!{const *Item}
+        var links: Array!{u32}
         var visited: HashTable!{u32, bool}
         var sourceId = id
         var item = try .requireItem(sourceId)
@@ -234,8 +332,7 @@ impl Container
             }
 
             discard visited.add(sourceId, true)
-            try .checkAuxiliaryImages(sourceId)
-            links.add(item)
+            links.add(sourceId)
             sourceId = item.sources[0]
             item = try .requireItem(sourceId)
         }
@@ -245,13 +342,27 @@ impl Container
             fail InvalidFormatError{"HEIF derived image references form a cycle"}
         }
 
-        try .checkAuxiliaryImages(sourceId)
         var result = ResolvedImage{source: item, sourceId: sourceId, sourceLayout: try .imageLayout(item)}
+        result.sourceLayout.alpha = try .findAlphaImage(sourceId)
+        result.alpha = result.sourceLayout.alpha
+        result.alphaSize = result.sourceLayout.displaySize()
         for index in links.count
         {
             let parent = result.outputLayout()
             let size = parent.displaySize()
-            var step = try .imageLayout(links[links.count - 1 - index], size.width, size.height)
+            let stepId = links[links.count - 1 - index]
+            var step = try .imageLayout(try .requireItem(stepId), size.width, size.height)
+            step.alpha = try .findAlphaImage(stepId)
+            if step.alpha.item
+            {
+                if result.alpha.item
+                {
+                    fail UnsupportedFormatError{"HEIF identity chain has multiple alpha images"}
+                }
+
+                result.alpha = step.alpha
+                result.alphaSize = step.displaySize()
+            }
             if not step.icc.count
             {
                 step.icc = parent.icc
@@ -278,6 +389,12 @@ private struct Aperture
     orientation: u32 = 1
 }
 
+private struct AlphaAssociation
+{
+    item: u32
+    mode: AlphaMode
+}
+
 private struct Layout
 {
     width:        s32
@@ -290,6 +407,7 @@ private struct Layout
     hasColor:     bool
     fullRange:    bool
     matrix:       YuvMatrix = .Bt601
+    alpha:        AlphaAssociation
 }
 
 private struct ResolvedImage
@@ -298,6 +416,8 @@ private struct ResolvedImage
     sourceId:     u32
     sourceLayout: Layout
     transforms:   Array!{Layout}
+    alpha:        AlphaAssociation
+    alphaSize:    {width, height: s32}
 }
 
 impl ResolvedImage
@@ -317,15 +437,24 @@ impl Layout
         return .orientation() >= 5 ? {width: height, height: width} : {width, height}
     }
 
-    mtd const checkTransformGeometry(options: DecodeOptions) fail
+    mtd const checkTransformGeometry(options: DecodeOptions, format = PixelFormat.RGB8) fail
     {
         let size = .displaySize()
-        try checkGeometry(size.width, size.height, options)
+        try checkGeometry(size.width, size.height, options, format)
         if .aperture.width
         {
             // The coded raster and any orientation before the crop still need storage.
             let turns = .aperture.orientation >= 5
-            try checkGeometry(turns ? .height : .width, turns ? .width : .height, options)
+            try checkGeometry(turns ? .height : .width, turns ? .width : .height, options, format)
+        }
+    }
+
+    mtd const checkAlphaGeometry(options: DecodeOptions) fail
+    {
+        if .alpha.item
+        {
+            let size = .displaySize()
+            try checkGeometry(size.width, size.height, options, .RGBA8)
         }
     }
 
@@ -523,8 +652,10 @@ impl Container
                 result.rotation = 0
                 result.mirrored = false
             case PixelInfoId:
-                continue
                 // The HEVC parameter sets report the decoded planes and precision.
+                continue
+            case AuxTypeId:
+                discard try readVersion(&stream, 0)
             case PixelAspectId:
                 let horizontal = try stream.readBigEndian!{u32}()
                 let vertical   = try stream.readBigEndian!{u32}()
@@ -565,8 +696,9 @@ impl Container
         return #move result
     }
 
-    mtd const checkAuxiliaryImages(id: u32) fail
+    mtd const findAlphaImage(id: u32)->AlphaAssociation fail
     {
+        var result: #returntype
         for reference in .auxiliary where reference.target == id
         {
             let source = .items.tryFind(reference.from)
@@ -593,15 +725,33 @@ impl Container
                 discard try readVersion(&stream, 0)
                 let name = stream.remainingString()
                 if Utf8.startsWith(name, "urn:mpeg:hevc:2015:auxid:1\0") or
+                   Utf8.startsWith(name, "urn:mpeg:avc:2015:auxid:1\0") or
                    Utf8.startsWith(name, "urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0")
                 {
-                    fail UnsupportedFormatError{"HEIF image uses an unsupported alpha auxiliary image"}
+                    if result.item or reference.from == id or not reference.from
+                    {
+                        fail InvalidFormatError{"HEIF image has repeated or self-referencing alpha"}
+                    }
+
+                    result.item = reference.from
                 }
             }
         }
+
+        for reference in .premultiplied where reference.from == id
+        {
+            if not result.item or reference.target != result.item or result.mode == .Premultiplied
+            {
+                fail InvalidFormatError{"HEIF premultiplied alpha reference is invalid"}
+            }
+
+            result.mode = .Premultiplied
+        }
+
+        return result
     }
 
-    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame) fail
+    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null) fail
     {
         var storage: Array!{u8}
         let descriptor = try .itemBytes(item, &storage)
@@ -629,9 +779,9 @@ impl Container
         var sharesSource = true
         for sourceId in item.sources
         {
-            let tile = try .resolveGridTile(sourceId, id, options)
+            let tile = try .resolveGridTile(sourceId, id, options, mask != null)
             if tiles.count and (tile.region.width != tiles[0].region.width or tile.region.height != tiles[0].region.height or
-                                tile.fullHeightChroma != tiles[0].fullHeightChroma)
+                                (picture and tile.chromaFormat != tiles[0].chromaFormat))
             {
                 fail InvalidFormatError{"HEIF grid has inconsistent tile geometry or chroma"}
             }
@@ -642,25 +792,36 @@ impl Container
         }
 
         let tile = &tiles[0]
-        let fullHeightChroma = tile.fullHeightChroma
+        let subsampledWidth = tile.chromaFormat != 3
+        let subsampledHeight = tile.chromaFormat == 1
         let tileWidth  = tile.region.width
         let tileHeight = tile.region.height
         let fullWidth  = cast(u64, tileWidth) * cast(u64, columns)
         let fullHeight = cast(u64, tileHeight) * cast(u64, rows)
         if width > fullWidth or height > fullHeight or width <= fullWidth - cast(u64, tileWidth) or
-           height <= fullHeight - cast(u64, tileHeight) or (columns > 1 and (tileWidth & 1) != 0) or
-           (rows > 1 and not fullHeightChroma and (tileHeight & 1) != 0)
+           height <= fullHeight - cast(u64, tileHeight) or
+           (picture and ((columns > 1 and subsampledWidth and (tileWidth & 1) != 0) or
+                         (rows > 1 and subsampledHeight and (tileHeight & 1) != 0)))
         {
             fail InvalidFormatError{"HEIF grid has inconsistent tile dimensions"}
         }
 
-        picture.resize(layout.width, layout.height, fullHeightChroma: fullHeightChroma)
+        if picture
+        {
+            picture.resize(layout.width, layout.height, chromaShift: subsampledWidth ? 1 : 0,
+                           fullHeightChroma: tile.chromaFormat == 2)
+        }
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
         let laneCount = sharesSource ? 1_u64 : Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
-        var context = GridDecode{me, tiles.toSlice(), layout, picture, options, columns, tileWidth, tileHeight, laneCount}
+        var context = GridDecode{me, tiles.toSlice(), layout, picture, mask, options, columns, tileWidth, tileHeight, laneCount}
         try parallel for |&context| lane in laneCount
         {
             try context.decodeLane(lane)
+        }
+
+        if not picture
+        {
+            return
         }
 
         let color = context.colors[0]
@@ -676,18 +837,27 @@ impl Container
         picture.matrix      = layout.hasColor ? layout.matrix : color.matrix
 
     }
-    mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions)->GridTile fail
+    mtd const resolveGridTile(id, gridId: u32, options: DecodeOptions, alpha: bool)->GridTile fail
     {
         let resolved = try .resolveImage(id, ancestor: gridId)
+        if resolved.alpha.item
+        {
+            fail UnsupportedFormatError{"HEIF grid tile contains its own alpha auxiliary image"}
+        }
+
         if resolved.source.kind != Hvc1Id and resolved.source.kind != Hev1Id
         {
             fail UnsupportedFormatError{"HEIF grid requires coded HEVC tiles"}
         }
 
         var layout = resolved.sourceLayout
-        try checkGeometry(layout.width, layout.height, options)
+        try checkGeometry(layout.width, layout.height, options, alpha ? .Gray8 : .RGB8)
         let configuration = layout.configuration
-        let fullHeightChroma = configuration.count >= 23 and (configuration[16] & 3) == 2
+        let chromaFormat = configuration.count >= 23 ? configuration[16] & 3 : 1_u8
+        if not alpha and not chromaFormat
+        {
+            fail UnsupportedFormatError{"HEIF color grid tile has no chroma"}
+        }
         var region = TileRegion{width: layout.width, height: layout.height}
         try region.applyCrop(&layout)
         for &step in resolved.transforms
@@ -695,7 +865,7 @@ impl Container
             try region.applyCrop(step)
         }
 
-        if (region.left & 1) != 0 or (not fullHeightChroma and (region.top & 1) != 0)
+        if not alpha and ((chromaFormat != 3 and (region.left & 1) != 0) or (chromaFormat == 1 and (region.top & 1) != 0))
         {
             fail UnsupportedFormatError{"HEIF grid tile aperture is not aligned with its chroma samples"}
         }
@@ -704,7 +874,7 @@ impl Container
         layout.hasColor  = output.hasColor
         layout.fullRange = output.fullRange
         layout.matrix    = output.matrix
-        return GridTile{resolved.source, layout, region, fullHeightChroma}
+        return GridTile{resolved.source, layout, region, chromaFormat}
     }
 
 }
@@ -741,7 +911,7 @@ private struct GridTile
     item:             const *Item
     layout:           Layout
     region:           TileRegion
-    fullHeightChroma: bool
+    chromaFormat:     u8
 }
 
 private struct GridDecode
@@ -749,7 +919,8 @@ private struct GridDecode
     container:  const *Container
     tiles:      const [..] GridTile
     layout:     const *Layout
-    picture:    *PlanarFrame
+    picture:    *PlanarFrame?
+    mask:       *Image?
     options:    DecodeOptions
     columns:    u32
     tileWidth:  s32
@@ -765,6 +936,8 @@ impl GridDecode
     {
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
+        let mask = .mask
+        decoder.decoder.allowMonochrome = mask != null
         var previous: const *Item?
         var decoded: *Hevc.Frame?
         var index = lane
@@ -780,25 +953,34 @@ impl GridDecode
             }
 
             let frame = unwrap decoded
-            if .picture.fullHeightChroma != (frame.subHeightC == 1)
-            {
-                fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
-            }
-
-            let color = decoder.color(&tile.layout, frame)
-            if index == lane
-            {
-                .colors[lane] = color
-            }
-            else if not .layout.hasColor and (.colors[lane].studioRange != color.studioRange or .colors[lane].matrix != color.matrix)
-            {
-                fail UnsupportedFormatError{"HEIF grid tiles use inconsistent color encoding"}
-            }
-
-            let left = cast(s32, index % cast(u64, .columns)) * .tileWidth
-            let top  = cast(s32, index / cast(u64, .columns)) * .tileHeight
+            let left  = cast(s32, index % cast(u64, .columns)) * .tileWidth
+            let top   = cast(s32, index / cast(u64, .columns)) * .tileHeight
             let region = &tile.region
-            frame.writePlanarRegion(.picture, left, top, region.left, region.top, region.width, region.height)
+            if mask
+            {
+                frame.writeAlphaRegion(mask, left, top, region.left, region.top, region.width, region.height)
+            }
+            else
+            {
+                let picture = unwrap .picture
+                if frame.subWidthC != (tile.chromaFormat == 3 ? 1 : 2) or
+                   frame.subHeightC != (tile.chromaFormat == 1 ? 2 : 1)
+                {
+                    fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
+                }
+
+                let color = decoder.color(&tile.layout, frame)
+                if index == lane
+                {
+                    .colors[lane] = color
+                }
+                else if not .layout.hasColor and (.colors[lane].studioRange != color.studioRange or .colors[lane].matrix != color.matrix)
+                {
+                    fail UnsupportedFormatError{"HEIF grid tiles use inconsistent color encoding"}
+                }
+
+                frame.writePlanarRegion(picture, left, top, region.left, region.top, region.width, region.height)
+            }
             index += .lanes
         }
     }
@@ -824,12 +1006,12 @@ private struct TileColor
 }
 
 // Tests the hvcC precision and subsampling before a thumbnail is chosen. A HIF file
-// can expose 4:2:2, 4:2:0 and JPEG alternatives for the same primary image.
+// can expose multiple HEVC sampling formats and JPEG alternatives for the same primary image.
 private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
 {
     return configuration.count >= 23 and
            configuration[0] == 1 and
-           ((configuration[16] & 3) == 1 or (configuration[16] & 3) == 2) and
+           (configuration[16] & 3) != 0 and
            (configuration[17] & 7) <= 2 and
            (configuration[17] & 7) == (configuration[18] & 7)
 }
@@ -877,14 +1059,14 @@ private func apertureOrigin(stream: *ByteStream, extent, cleanExtent: s32)->s32 
     return cast(s32, origin / divisor)
 }
 
-private func checkGeometry(width, height: s32, options: DecodeOptions) fail
+private func checkGeometry(width, height: s32, options: DecodeOptions, format = PixelFormat.RGB8) fail
 {
-    if width > S32.Max / 3
+    if width > S32.Max / cast(s32, format.bitsPerPixel() / 8)
     {
         fail UnsupportedFormatError{"HEIF image row exceeds the packed pixel limit"}
     }
 
-    try options.checkImage(width, height, .RGB8)
+    try options.checkImage(width, height, format)
 }
 
 #[Swag.NoCopy]
@@ -1010,17 +1192,13 @@ impl ItemDecoder
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
             }
 
-            if sequence.chromaFormatIdc == 3
-            {
-                fail UnsupportedFormatError{"HEIF image items accept only 4:2:0 or 4:2:2 chroma"}
-            }
-
-            if sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18
+            if not .decoder.allowMonochrome and (sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18)
             {
                 fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}
             }
 
-            try checkGeometry(cast(s32, sequence.width), cast(s32, sequence.height), options)
+            let format = .decoder.allowMonochrome ? PixelFormat.Gray8 : PixelFormat.RGB8
+            try checkGeometry(cast(s32, sequence.width), cast(s32, sequence.height), options, format)
         }
     }
 }

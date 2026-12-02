@@ -1,5 +1,5 @@
 //! Format: Sony camera sensor mosaics in TIFF strips and tiles.
-//! Role: Reconstructs ARW2 packets and lossless JPEG Bayer tiles.
+//! Role: Reads unpacked words, ARW2 packets and lossless JPEG Bayer tiles.
 
 #global namespace Raw
 
@@ -18,7 +18,7 @@ public struct SonySensor
     }
 }
 
-// Loads a packed ARW2 or tiled lossless Bayer mosaic from a Sony ARW file.
+// Loads a packed ARW2, uncompressed or tiled lossless Bayer mosaic from a Sony ARW file.
 // The result applies the recorded tone curve to ARW2 samples.
 // A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
 // File and image limits in [[Pixel.DecodeOptions]] apply.
@@ -51,6 +51,7 @@ internal struct SonySensorLayout
     width, height, bits, orientation, directory: u32
     cfa:         [4] u8
     curveBounds: [4] u32
+    uncompressed: bool
 }
 
 internal func isSonyArw(reader: const *Reader, root: const *Directory)->bool fail
@@ -65,7 +66,7 @@ private func isSonyCfa(reader: const *Reader, directory: const *Directory)->bool
         return false
     }
     let compression = try reader.scalar(directory.compression)
-    return compression == 32767 or compression == 7
+    return compression == 32767 or compression == 7 or compression == 1
 }
 
 private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
@@ -152,16 +153,22 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
 
     let offset = try fields.integer(273)
     let length = try fields.integer(279)
-    if width & 31 or length != cast(u64, width) * height
+    result.uncompressed = compression == 1
+    let count = cast(u64, width) * height
+    if length != count * (result.uncompressed ? 2 : 1) or (not result.uncompressed and width & 31)
     {
-        fail UnsupportedFormatError{"Sony ARW2 strip does not use 32-sample packets"}
+        fail UnsupportedFormatError{"Sony ARW strip byte count disagrees with its layout"}
     }
     if offset < reader.headerBytes or try fields.integer(278, height) < height
     {
-        fail InvalidFormatError{"Sony ARW2 needs a valid full-height sensor strip"}
+        fail InvalidFormatError{"Sony ARW needs a valid full-height sensor strip"}
     }
     discard try reader.checkedRange(offset, length)
     result.data = {offset, length}
+    if result.uncompressed
+    {
+        return #move result
+    }
 
     let curve = try fields.field(0x7010)
     if curve.kind != 3 or curve.count != 4
@@ -295,19 +302,63 @@ private func unpackSonyRow(source: const [*] u8, target: [*] u16, width: u64, cu
     }
 }
 
+private func unpackSonyTileRange(bytes: const [..] u8, layout: const *SonySensorLayout,
+                               target: [*] u16, first, last: u32) fail
+{
+    let tiles = &layout.tiles
+    for index in first until last
+    {
+        let range = tiles.ranges[index]
+        let row = index / tiles.tilesAcross * tiles.rows
+        let col = index % tiles.tilesAcross * tiles.tileWidth
+        let source = bytes[range.offset until range.offset + range.length]
+        let position = cast(u64, row) * layout.width + col
+        try decodeSonyLosslessTile(target + position, source, layout.width, layout.bits, tiles.tileWidth, tiles.rows)
+    }
+}
+
+private func unpackSonyTiles(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
+{
+    const MinParallelSamples = 1_000_000_u64
+    const MaxWorkers = 4_u32
+    let count = cast(u32, layout.tiles.ranges.count)
+    let samples = cast(u64, layout.width) * layout.height
+    let workers = Math.min(count, Math.min(MaxWorkers, Swag.workerCount()))
+    if workers < 2 or samples < MinParallelSamples
+    {
+        try unpackSonyTileRange(bytes, layout, target, 0, count)
+        return
+    }
+
+    // Each tile resets JPEG prediction and writes a disjoint region of the output mosaic.
+    var tasks: Swag.TaskGroup
+    for lane in workers
+    {
+        let first = lane * count / workers
+        let last  = (lane + 1) * count / workers
+        tasks.spawn(func|bytes, layout, target, first, last|() fail
+        {
+            try unpackSonyTileRange(bytes, layout, target, first, last)
+        })
+    }
+    try tasks.join()
+}
+
 internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
 {
+    if layout.uncompressed
+    {
+        if Swag.isCancelled()
+        {
+            fail SonyDecodeCancelledError{"Sony ARW decoding was cancelled"}
+        }
+        Memory.copy(target, bytes.buffer + layout.data.offset, layout.data.length)
+        return
+    }
+
     if layout.tiles.ranges.count
     {
-        let tiles = &layout.tiles
-        for range, index in tiles.ranges
-        {
-            let row = index / tiles.tilesAcross * tiles.rows
-            let col = index % tiles.tilesAcross * tiles.tileWidth
-            let source = bytes[range.offset until range.offset + range.length]
-            let position = row * layout.width + col
-            try decodeSonyLosslessTile(target + position, source, layout.width, layout.bits, tiles.tileWidth, tiles.rows)
-        }
+        try unpackSonyTiles(bytes, layout, target)
         return
     }
 

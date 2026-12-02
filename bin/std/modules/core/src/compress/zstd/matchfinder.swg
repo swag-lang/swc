@@ -2,12 +2,15 @@
 #global internal
 
 const CompactWindowLog = 19_u32
-private const CompactWindow    = 1_u64 << CompactWindowLog
+private const CompactWindow = 1_u64 << CompactWindowLog
+private const PositionMask  = (1_u32 << (CompactWindowLog + 1)) - 1
+private const TagMask       = ~PositionMask
+private const OccupiedBit   = 1_u32 << 31
 
 struct FrameMatchFinder
 {
     shortPositions: Array!{u32}
-    longPositions:  Array!{u32}
+    longPositions:  Array!{u64}
     shortShift:     u32
     longShift:      u32
     blockStart:     u64
@@ -20,7 +23,7 @@ impl FrameMatchFinder
         let shortSlots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size / 2, 256_u64, 16384_u64)))
         let longSlots  = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size / 2, 256_u64, 32768_u64)))
         Memory.clear(.shortPositions.emplaceAddress(shortSlots), cast(u64, shortSlots) * #sizeof(u32))
-        Memory.clear(.longPositions.emplaceAddress(longSlots), cast(u64, longSlots) * #sizeof(u32))
+        Memory.clear(.longPositions.emplaceAddress(longSlots), cast(u64, longSlots) * #sizeof(u64))
         .shortShift = Math.leadingZeros(shortSlots) + 1
         .longShift  = Math.leadingZeros(longSlots) + 33
     }
@@ -29,7 +32,12 @@ impl FrameMatchFinder
     mtd const hashShort(word: u32)->u32 => (word * 0x9E3779B1_u32) >> .shortShift
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd const hashLong(word: u64)->u32 => cast(u32, (word * 0x9E3779B185EBCA87_u64) >> .longShift)
+    mtd const longKey(word: u64)->{slot: u32, tag: u32}
+    {
+        let hash = word * 0x9E3779B185EBCA87_u64
+        let tag  = (cast #wrap (u32, hash >> 16) & TagMask) | OccupiedBit
+        return {slot: cast(u32, hash >> .longShift), tag: tag}
+    }
 
     mtd find(block: const [*] u8, start, last, endOfMatch: u64)->{ at: u64, distance: u64, length: u64 }
     {
@@ -52,17 +60,39 @@ impl FrameMatchFinder
             shortPositions[slot] = position
 
             var distance: u32
-            var extraPrefix: u64
+            var length: u64
             if canRead8
             {
-                let slot8 = .hashLong(word)
-                let far   = longPositions[slot8]
-                longPositions[slot8] = position
-                let delta = position - #wrap far
-                if far and delta and delta <= CompactWindow and delta <= at and readLe64(source + at - delta) == word
+                // Each of the newest two positions shares its word with a hash tag.
+                let key   = .longKey(word)
+                let entry = key.tag | (position & PositionMask)
+                var heads = longPositions[key.slot]
+                longPositions[key.slot] = (cast(u64, cast #wrap (u32, heads)) << 32) | entry
+                for 2
                 {
-                    distance = delta
-                    extraPrefix = 4
+                    if not heads
+                    {
+                        break
+                    }
+
+                    let prior = cast #wrap (u32, heads)
+                    heads >>= 32
+                    // A stale position can wrap back into range, so check the source word.
+                    let delta = (position - #wrap prior) & PositionMask
+                    if (prior & TagMask) == key.tag and delta and delta <= CompactWindow and delta <= at and readLe64(source + at - delta) == word
+                    {
+                        let match = source + at + 4
+                        let candidate = 4 + matchLength(match, match - delta, matchEnd - at - 4)
+                        if candidate > length
+                        {
+                            distance = delta
+                            length   = candidate
+                        }
+                        if candidate >= 64 or candidate == matchEnd - at
+                        {
+                            break
+                        }
+                    }
                 }
             }
 
@@ -72,14 +102,13 @@ impl FrameMatchFinder
                 if delta and delta <= Swag.U16.Max and delta <= at and readLe32(source + at - delta) == short
                 {
                     distance = delta
+                    length   = matchLength(source + at, source + at - delta, matchEnd - at)
                 }
             }
 
             if distance
             {
-                let match  = source + at + extraPrefix
-                let length = extraPrefix + matchLength(match, match - distance, matchEnd - at - extraPrefix)
-                let end    = at + length
+                let end = at + length
                 if end <= lastStart
                 {
                     let before = end - 1
@@ -87,7 +116,9 @@ impl FrameMatchFinder
                     shortPositions[.hashShort(readLe32(source + before))] = store
                     if matchEnd - before >= 8
                     {
-                        longPositions[.hashLong(readLe64(source + before))] = store
+                        let key   = .longKey(readLe64(source + before))
+                        let entry = key.tag | (store & PositionMask)
+                        longPositions[key.slot] = (cast(u64, cast #wrap (u32, longPositions[key.slot])) << 32) | entry
                     }
                 }
 

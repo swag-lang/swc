@@ -103,6 +103,7 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
+    allowMonochrome:      bool  // A monochrome picture is accepted only as a still-image mask.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  [*] Decoder?
@@ -276,7 +277,7 @@ impl Decoder
             // The identifier sits after the profile structure, so the set is parsed into a
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
-            try parsed.read(&reader)
+            try parsed.read(&reader, allowMonochrome: .allowMonochrome)
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)

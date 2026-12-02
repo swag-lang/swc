@@ -1005,18 +1005,20 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
 
     renderer.begin(context)
     expect painter.render()
-    var result: #returntype = paintAlpha ? renderer.readRenderTarget(&target, 0, 0, width, height) : cpu.takeSurfaceImage()
-    // The local CPU renderer releases its texture storage when it leaves scope.
+    var result: #returntype
+    // A ternary copies the owned pixel buffer when it selects the result.
     if paintAlpha
     {
+        result = #move renderer.readRenderTarget(&target, 0, 0, width, height)
         renderer.deleteRenderTarget(&target)
     }
     else
     {
+        result = #move cpu.takeSurfaceImage()
         // Drawing can use target alpha for coverage. Restore the opaque page in packed rows.
         result.setAlpha(255)
     }
 
     renderer.end()
-    return result
+    return #move result
 }

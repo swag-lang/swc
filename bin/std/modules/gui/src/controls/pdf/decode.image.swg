@@ -1425,6 +1425,233 @@ private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..
     return true
 }
 
+private enum TintInstructionKind
+{
+    Literal
+    Duplicate
+    Exchange
+    Drop
+    Add
+    Subtract
+    Multiply
+}
+
+private struct TintInstruction
+{
+    kind: TintInstructionKind
+    literal: f32
+}
+
+private const MaxTintCalculatorBytes = 1024_u64
+private const MaxTintCalculatorStack = 16_u64
+
+// Validate a straight-line arithmetic calculator and its complete stack layout.
+private func tintCalculatorProgram(bytes: const [..] u8, instructions: [..] TintInstruction, count: *u64, outputs: u32)->bool
+{
+    var scanner = PdfParser{bytes: bytes}
+    scanner.skip()
+    if scanner.pos == bytes.count or bytes[scanner.pos] != '{'
+    {
+        return false
+    }
+
+    scanner.pos += 1
+    var height = 1_u64
+    while true
+    {
+        scanner.skip()
+        if scanner.pos == bytes.count
+        {
+            return false
+        }
+
+        if bytes[scanner.pos] == '}'
+        {
+            scanner.pos += 1
+            break
+        }
+
+        if count[] == instructions.count
+        {
+            return false
+        }
+
+        let start = scanner.pos
+        while scanner.pos < bytes.count and not isDelimiter(bytes[scanner.pos])
+        {
+            scanner.pos += 1
+        }
+
+        if scanner.pos == start
+        {
+            return false
+        }
+
+        let word = Swag.makeString(bytes.buffer + start, scanner.pos - start)
+        var instruction: TintInstruction
+        switch word
+        {
+        case "dup": instruction.kind = .Duplicate
+        case "exch": instruction.kind = .Exchange
+        case "pop": instruction.kind = .Drop
+        case "add": instruction.kind = .Add
+        case "sub": instruction.kind = .Subtract
+        case "mul": instruction.kind = .Multiply
+        default:
+            let first = bytes[start]
+            if not (isDigit(first) or first == '.' or first == '+' or first == '-')
+            {
+                return false
+            }
+
+            instruction.kind = .Literal
+            instruction.literal = cast(f32, catch StrConv.toF64(word) { return false })
+            if not Math.isFinite(instruction.literal)
+            {
+                return false
+            }
+        }
+
+        switch instruction.kind
+        {
+        case .Literal, .Duplicate:
+            if height == MaxTintCalculatorStack or (instruction.kind == .Duplicate and not height)
+            {
+                return false
+            }
+
+            height += 1
+        case .Drop:
+            if not height
+            {
+                return false
+            }
+
+            height -= 1
+        case .Exchange, .Add, .Subtract, .Multiply:
+            if height < 2
+            {
+                return false
+            }
+
+            if instruction.kind != .Exchange
+            {
+                height -= 1
+            }
+        }
+
+        instructions[count[]] = instruction
+        count[] += 1
+    }
+
+    scanner.skip()
+    return scanner.pos == bytes.count and height == outputs
+}
+
+private func calculatorTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    var domain: [2] f64
+    var range: [6] f64
+    if not Math.isFinite(high - low) or
+       not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "Range"), range[until channels * 2]) or
+       domain[0] > domain[1] or domain[0] < 0 or domain[1] > 1
+    {
+        return false
+    }
+
+    for channel in channels
+    {
+        if range[channel * 2] > range[channel * 2 + 1]
+        {
+            return false
+        }
+    }
+
+    let filterId = parser.dict(id, "Filter")
+    var input    = parser.nodes[id].stream
+    if input.count > MaxTintCalculatorBytes + 128
+    {
+        return false
+    }
+
+    var owned: Array!{u8}
+    if filterId != InvalidNode
+    {
+        let filter = parser.name(filterId)
+        if (filter != "FlateDecode" and filter != "Fl") or parser.dict(id, "DecodeParms") != InvalidNode
+        {
+            return false
+        }
+
+        var zlib: Compress.ZLib
+        owned = #move catch zlib.decompress(input, maxOutputSize: MaxTintCalculatorBytes) { return false }
+        input = owned.toSlice()
+    }
+
+    var instructions: [64] TintInstruction
+    var count: u64
+    if input.count > MaxTintCalculatorBytes or not tintCalculatorProgram(input, instructions, &count, channels)
+    {
+        return false
+    }
+
+    let maximum = cast(f32, colors.count - 1)
+    for sample in colors.count
+    {
+        let tint = low + cast(f32, sample) * (high - low) / maximum
+        var stack: [MaxTintCalculatorStack] f32
+        var height = 1_u64
+        stack[0] = Math.clamp(tint, cast(f32, domain[0]), cast(f32, domain[1]))
+        for instruction in instructions[until count]
+        {
+            switch instruction.kind
+            {
+            case .Literal:
+                stack[height] = instruction.literal
+                height += 1
+            case .Duplicate:
+                stack[height] = stack[height - 1]
+                height += 1
+            case .Exchange:
+                let top = stack[height - 1]
+                stack[height - 1] = stack[height - 2]
+                stack[height - 2] = top
+            case .Drop:
+                height -= 1
+            case .Add, .Subtract, .Multiply:
+                height -= 1
+                let a = stack[height - 1]
+                let b = stack[height]
+                var value: f32
+                switch instruction.kind
+                {
+                case .Add: value = a + b
+                case .Subtract: value = a - b
+                case .Multiply: value = a * b
+                default: unreachable
+                }
+
+                if not Math.isFinite(value)
+                {
+                    return false
+                }
+
+                stack[height - 1] = value
+            }
+        }
+
+        for channel in channels
+        {
+            let bound = channel * 2
+            let color = Math.clamp(cast(f64, stack[channel]), range[bound], range[bound + 1])
+            colors[sample][channel] = componentByte(cast(f32, color))
+        }
+    }
+
+    return true
+}
+
 // Prepare the alternate DeviceRGB color of each packed tint before expanding the image.
 private func expandTintPlane(parser: *PdfParser, id, channels: u32, plane: *SamplePlane, data: const [..] u8, depth: u32, rowBytes: u64, low, high: f32)->bool
 {
@@ -1441,6 +1668,12 @@ private func expandTintPlane(parser: *PdfParser, id, channels: u32, plane: *Samp
 
     case 2:
         if not exponentialTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    case 4:
+        if not calculatorTintTable(parser, id, channels, colors, low, high)
         {
             return false
         }

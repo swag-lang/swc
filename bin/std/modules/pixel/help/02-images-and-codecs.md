@@ -30,6 +30,8 @@ float samples, and the stored orientation. [[Pixel.Dpx.EncodeOptions]] selects
 Cineon 4.5 (`.cin`) decodes unsigned interleaved grayscale and RGB films in both
 byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output
 preserves the printing-density codes for subsequent color conversion.
+[[Pixel.Cineon.EncodeOptions]] writes 8-, 10-, 12-, or 16-bit grayscale or RGB.
+The encoder can select byte order and dense packing for 10- or 12-bit samples.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
 FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
@@ -69,6 +71,9 @@ orders and changes of packet progression, multiple quality layers, multiple
 tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
+[[Pixel.Jp2.EncodeOptions]] writes lossless `.jp2` from 8- or 16-bit grayscale
+and RGB, with optional straight alpha. It uses the reversible 5/3 transform
+and exposes the tile size and maximum decomposition levels.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -90,6 +95,9 @@ develop the packed YCbCr image at its stored dimensions.
 [[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
 R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
 when its embedded previews are unavailable.
+[[Pixel.Raw.loadSonySensor]] reads the original camera-linearized Bayer samples of
+14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a
+single packed strip with complete 32-sample groups.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

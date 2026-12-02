@@ -180,7 +180,7 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
     let d6    = model == "NIKON D6"
     let directory = try findNikonCfa(reader, root)
     let fields    = try DngSensorIfd.open(reader, directory)
-    let cfa       = try nikonCfaPattern(&fields)
+    let cfa       = try readTiffBayerPattern(&fields)
     let depth     = try fields.integer(258)
     let storage   = try fields.integer(259)
     if cfa[0] != 0 or cfa[1] != 1 or cfa[2] != 1 or cfa[3] != 2
@@ -257,7 +257,7 @@ internal func developNikonPreview(bytes: const [..] u8, options: DecodeOptions, 
 {
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
-    let model  = try nikonTiffText(&reader, root.model)
+    let model  = try readTiffRawText(&reader, root.model)
     if model == "NIKON D4S"
     {
         return try developNikonSmallRaw(&reader, &root, options, rasterSide, progress)

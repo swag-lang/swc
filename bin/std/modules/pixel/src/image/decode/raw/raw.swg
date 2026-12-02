@@ -1187,7 +1187,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
             return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first, dngLinear: reader.dngSensorLinear}
         }
 
-        if reader.nikon and hasNikonPreviewProfile(try nikonTiffText(&reader, root.model))
+        if reader.nikon and hasNikonPreviewProfile(try readTiffRawText(&reader, root.model))
         {
             return {orientation: reader.orientation, nikonSensor: true}
         }

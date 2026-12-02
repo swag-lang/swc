@@ -58,6 +58,12 @@ private func buildTransitions()->[94] u32
 
 private const Transitions = #run buildTransitions()
 
+internal const InitialMqContexts: [19] u8 = [8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 92]
+
+#[Swag.Inline]
+internal func mqTransition(encoded: u8)->u32 => Transitions[encoded]
+
+
 internal struct Coder
 {
     contexts:         [19] u8
@@ -73,10 +79,7 @@ internal impl Coder
 {
     mtd resetContexts()
     {
-        Memory.clear(.contexts.buffer, .contexts.count)
-        .contexts[0]  = 4 << 1
-        .contexts[17] = 3 << 1
-        .contexts[18] = 46 << 1
+        .contexts = InitialMqContexts
     }
 
     #[Swag.Inline]

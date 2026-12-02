@@ -57,7 +57,7 @@ PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16B
 or browse Photo CD Overview album pages.
 JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes gray and RGB images up to 16 bits
 per component, with explicitly defined straight alpha. JP2 also decodes enumerated
-sYCC with equal color precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
+sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
 can expand indexed components to gray or RGB and combine them with straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
 orders and changes of packet progression, multiple quality layers, multiple
@@ -71,6 +71,8 @@ supported embedded previews in their stored orientation, preferring the largest 
 Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
 Epson ERF opens its MakerNote JPEG and uncompressed RGB thumbnail. Nikon NEF and NRW
 can select reduced uncompressed RGB thumbnails for smaller preview requests.
+Fujifilm XF10 RAF can develop a calibrated half-resolution Bayer preview when its
+embedded JPEG is unavailable. A reduced preview can read only the required samples.
 Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
 only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported

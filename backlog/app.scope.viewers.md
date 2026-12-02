@@ -147,7 +147,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   reconstructing directly into the component planes. Changes of packet
   progression match OpenJPEG on the conformance files `e1_colr.j2c` and
   `p0_07.j2k`, including their tile-part boundaries. The same renderer handles
-  packets that overlap between progression ranges.
+  packets that overlap between progression ranges. Seven mixed-precision
+  sYCC fixtures match independent rational conversion of the decoded planes.
+  They include 4:4:4, 4:2:2, and 4:2:0, optional alpha, and odd tile origins.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
@@ -170,14 +172,19 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   0.33–3.20 ms with Swag versus 1.90–5.56 ms in GIMP. Fifteen binary16 and
   U32 XCFs render within 3.01e-5 color and 1.2e-7 alpha of GIMP. A shorter RLE
   path improves a 1921 × 1281 layer from about 7.0 to 5.3 ms, with identical
-  output. GIMP takes 46.8 ms on this file.
+  output. GIMP takes 46.8 ms on this file. A direct RGBA8 path produces the
+  same pixels on two opaque photo layers. Multiply, Overlay, and Screen take
+  15.6, 18.6, and 18.9 ms in Swag against 90.5, 233.7, and 237.1 ms in GIMP.
   Two Nuke DPX fixtures with packed 10-bit RGB or RGBA decode in 221 and
   280 µs with Swag. FFmpeg takes 467 and 659 µs in its native pixel layouts,
   or 607 and 834 µs for matching RGB16 and RGBA16 output. The matched pixels
   are exact. A 1920 × 1080 RGB10 control takes 1.69 vs 4.90 ms at RGB16.
   Scope first displays the Nuke RGB10 in 14.1 ms median across five warm opens.
   Eight encoder outputs are independently decoded to verify their stored codes.
-  Packed 10-bit RGB is read by OpenImageIO and ImageMagick.
+  Packed 10-bit RGB is read by OpenImageIO and ImageMagick. Writing 1920 × 1080
+  packed RGB10 takes 5.91 ms in Swag versus 30.72 ms in OpenImageIO with exact
+  codes. On Nuke RGB16 converted to RGB10 Filled A, Swag takes 494 µs versus
+  1,152 µs for FFmpeg.
   [Nuke DPX fixtures](https://github.com/OpenImageIO/oiio-images/tree/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/dpx)
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest

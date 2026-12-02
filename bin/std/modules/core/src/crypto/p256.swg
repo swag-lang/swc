@@ -643,39 +643,94 @@ private func p256HomogeneousDouble(point: P256HomogeneousPoint)->P256Homogeneous
             z: p256FieldMultiply(s, p256FieldSquare(s))}
 }
 
+// Every digit reads the complete table. Restore the vector working registers before returning.
+#[Swag.NoInline]
+private func(Count: u64) p256SelectWindow(multiples: const *[Count] P256HomogeneousPoint, magnitude: u64)->P256HomogeneousPoint
+{
+    using Math.Simd
+    var xLow, xHigh, yLow, yHigh, zLow, zHigh: U64x2
+    for index in multiples[].count
+    {
+        let candidate = &multiples[][index]
+        let mask = splat(0_u64 - cast(u64, cast(u64, index) == magnitude))
+        xLow  |= load(candidate.x.limbs.buffer) & mask
+        xHigh |= load(candidate.x.limbs.buffer + 2) & mask
+        yLow  |= load(candidate.y.limbs.buffer) & mask
+        yHigh |= load(candidate.y.limbs.buffer + 2) & mask
+        zLow  |= load(candidate.z.limbs.buffer) & mask
+        zHigh |= load(candidate.z.limbs.buffer + 2) & mask
+    }
+
+    var selected: #returntype
+    store(selected.x.limbs.buffer, xLow)
+    store(selected.x.limbs.buffer + 2, xHigh)
+    store(selected.y.limbs.buffer, yLow)
+    store(selected.y.limbs.buffer + 2, yHigh)
+    store(selected.z.limbs.buffer, zLow)
+    store(selected.z.limbs.buffer + 2, zHigh)
+    return selected
+}
+
 private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P256Point
 {
-    // The decoded peer key has affine coordinates. Table construction
-    // uses only that point and every scalar window scans the whole table.
-    let one      = P256Field{limbs: P256MontgomeryOne}
-    let identity = P256HomogeneousPoint{y: one}
-    let affine   = P256AffinePoint{x: point.x, y: point.y}
-    var multiples: [16] P256HomogeneousPoint
+    const WindowBits  = 5
+    const WindowCount = (256 + WindowBits - 1) / WindowBits
+    const Radix       = 1_u64 << WindowBits
+    const HalfRadix   = Radix / 2
+
+    // Recode to balanced, fixed-width digits. The top carry is always consumed.
+    var digits: [WindowCount] s8
+    defer Crypto.secureClear(digits)
+    var carry = 0_u64
+    for window in WindowCount
+    {
+        let offset = window * WindowBits
+        let word   = offset / 64
+        let shift  = offset % 64
+        var bits = scalar.limbs[word] >> shift
+        if shift > 64 - WindowBits and word < 3
+        {
+            bits |= scalar.limbs[word + 1] << (64 - shift)
+        }
+
+        let value = (bits & (Radix - 1)) + carry
+        carry = (value + HalfRadix) >> WindowBits
+        digits[window] = cast(s8, value) - cast(s8, carry * Radix)
+    }
+
+    // The table depends only on the peer point. Every window scans all entries.
+    let one = P256Field{limbs: P256MontgomeryOne}
+    let affine = P256AffinePoint{x: point.x, y: point.y}
+    var multiples: [HalfRadix + 1] P256HomogeneousPoint
+    multiples[0] = P256HomogeneousPoint{y: one}
     multiples[1] = P256HomogeneousPoint{x: point.x, y: point.y, z: one}
     for index in 2 until multiples.count
     {
         multiples[index] = p256HomogeneousAdd(multiples[index - 1], affine)
     }
 
-    var result = identity
-    for window in 64
+    // The highest window holds one scalar bit and the carry from the previous
+    // window. Its digit is 0, 1 or 2 and never produces another carry.
+    let top = digits[WindowCount - 1]
+    let isOne = top == 1
+    let isTwo = top == 2
+    var result = P256HomogeneousPoint{
+        x: p256FieldSelect(p256FieldSelect(P256Field{}, point.x, isOne), multiples[2].x, isTwo),
+        y: p256FieldSelect(p256FieldSelect(one, point.y, isOne), multiples[2].y, isTwo),
+        z: p256FieldSelect(p256FieldSelect(P256Field{}, one, isOne), multiples[2].z, isTwo)}
+    for window in WindowCount - 1
     {
-        for 4
+        for WindowBits
         {
             result = p256HomogeneousDouble(result)
         }
 
-        let nibbleIndex = 63 - window
-        let nibble      = (scalar[].limbs[nibbleIndex / 16] >> ((nibbleIndex % 16) * 4)) & 15
-        var selected    = identity
-        for index in 1 until multiples.count
-        {
-            let candidate = multiples[index]
-            let matched   = cast(u64, index) == nibble
-            selected.x = p256FieldSelect(selected.x, candidate.x, matched)
-            selected.y = p256FieldSelect(selected.y, candidate.y, matched)
-            selected.z = p256FieldSelect(selected.z, candidate.z, matched)
-        }
+        let digit = cast(s64, digits[digits.count - 2 - window])
+        let signMask = digit >> 63
+        let negative = signMask != 0
+        let magnitude = cast(u64, (digit ^ signMask) - signMask)
+        var selected = p256SelectWindow(&multiples, magnitude)
+        selected.y = p256FieldSelect(selected.y, p256FieldSubtract(P256Field{}, selected.y), negative)
 
         result = p256HomogeneousAddProjective(result, selected)
         Crypto.secureClear(Swag.makeSlice(&selected, 1))

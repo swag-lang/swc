@@ -72,7 +72,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 {
     func check(encoding: Text.Encoding, asciiIndex: u64, bom, tail: const [..] u8)
     {
-        const Ascii  = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_.~"
+        const Ascii  = "_jTs43PlmM~OfYhKZ0-tJczI7qUXGdWbVHQN9A8DgyvBF6pSnCxa.1oREriukwe2L5"
         const Ending = "\x00\u20AC\U0001F642!"
 
         let empty   = expect Text.encode("", encoding)
@@ -80,7 +80,8 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         Swag.require(empty.isEmpty())
         Swag.require(Slice.equals(onlyBom.toSlice(), bom))
 
-        for prefixSize in [0_u64, 31, 32, 33, 65]
+        // The leading NUL in Ending puts the first multibyte rune at offsets 32 through 47.
+        for prefixSize in [0_u64, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 65]
         {
             let prefix  = Ascii[until prefixSize]
             let storage = String.join("?", prefix, Ending)

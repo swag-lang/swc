@@ -210,12 +210,8 @@ public impl Blake2b
             return
         }
 
-        Crypto.secureClear(.state)
-        Crypto.secureClear(.buffer)
-        .bufferCount = 0
-        .counterLow  = 0
-        .counterHigh = 0
-        .digestSize  = 0
+        // Every field is zero-initialized and the state contains no owned resources.
+        Crypto.secureClear(Swag.makeSlice(me, 1))
     }
 
     // Clears state when this value leaves scope.

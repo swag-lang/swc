@@ -385,23 +385,51 @@ private func chacha20XorTailPairs(key, nonce, source: const [*] u8, destination:
 }
 
 private alias ChaChaWide = #simd [8] u32
+private const ChaChaPackLowWords: ChaChaWide = [0, 8, 1, 9, 4, 12, 5, 13]
+private const ChaChaPackHighWords: ChaChaWide = [2, 10, 3, 11, 6, 14, 7, 15]
+private const ChaChaPackLowPairs: ChaChaWide = [0, 1, 8, 9, 4, 5, 12, 13]
+private const ChaChaPackHighPairs: ChaChaWide = [2, 3, 10, 11, 6, 7, 14, 15]
 
 #[Swag.Inline]
-private func chacha20PackWideWords(output: [*] u32, first, second, third, fourth: ChaChaWide)
+private func chacha20PackWideWords(output: [*] ChaChaWide, first, second, third, fourth: ChaChaWide)
 {
-    const LowWords = cast(ChaChaWide, [0_u32, 8, 1, 9, 4, 12, 5, 13])
-    const HighWords = cast(ChaChaWide, [2_u32, 10, 3, 11, 6, 14, 7, 15])
-    const LowPairs = cast(ChaChaWide, [0_u32, 1, 8, 9, 4, 5, 12, 13])
-    const HighPairs = cast(ChaChaWide, [2_u32, 3, 10, 11, 6, 7, 14, 15])
-    let low01 = Swag.vecShuffle2(first, second, LowWords)
-    let hi01 = Swag.vecShuffle2(first, second, HighWords)
-    let low23 = Swag.vecShuffle2(third, fourth, LowWords)
-    let hi23 = Swag.vecShuffle2(third, fourth, HighWords)
-    let packed = cast([*] ChaChaWide, output)
-    packed[0] = Swag.vecShuffle2(low01, low23, LowPairs)
-    packed[1] = Swag.vecShuffle2(low01, low23, HighPairs)
-    packed[2] = Swag.vecShuffle2(hi01, hi23, LowPairs)
-    packed[3] = Swag.vecShuffle2(hi01, hi23, HighPairs)
+    let low01 = Swag.vecShuffle2(first, second, ChaChaPackLowWords)
+    let hi01 = Swag.vecShuffle2(first, second, ChaChaPackHighWords)
+    let low23 = Swag.vecShuffle2(third, fourth, ChaChaPackLowWords)
+    let hi23 = Swag.vecShuffle2(third, fourth, ChaChaPackHighWords)
+    output[0] = Swag.vecShuffle2(low01, low23, ChaChaPackLowPairs)
+    output[1] = Swag.vecShuffle2(low01, low23, ChaChaPackHighPairs)
+    output[2] = Swag.vecShuffle2(hi01, hi23, ChaChaPackLowPairs)
+    output[3] = Swag.vecShuffle2(hi01, hi23, ChaChaPackHighPairs)
+}
+
+#[Swag.Inline]
+private func chacha20XorWidePair(first, second: ChaChaWide, source: const [*] u8, destination: [*] u8)
+{
+    const Low: ChaChaWide = [0, 1, 2, 3, 8, 9, 10, 11]
+    const High: ChaChaWide = [4, 5, 6, 7, 12, 13, 14, 15]
+    const UpperOffset = 4 * ChaCha20BlockSize
+    cast([*] ChaChaWide, destination)[0] =
+        cast(const [*] ChaChaWide, source)[0] ^ Swag.vecShuffle2(first, second, Low)
+    cast([*] ChaChaWide, destination + UpperOffset)[0] =
+        cast(const [*] ChaChaWide, source + UpperOffset)[0] ^ Swag.vecShuffle2(first, second, High)
+}
+
+#[Swag.Inline]
+private func chacha20PackAndXorWideWords(firstRow: [*] ChaChaWide, source: const [*] u8, destination: [*] u8,
+                                        first, second, third, fourth: ChaChaWide)
+{
+    const Step = ChaCha20BlockSize
+
+    let low01 = Swag.vecShuffle2(first, second, ChaChaPackLowWords)
+    let low23 = Swag.vecShuffle2(third, fourth, ChaChaPackLowWords)
+    chacha20XorWidePair(firstRow[0], Swag.vecShuffle2(low01, low23, ChaChaPackLowPairs), source, destination)
+    chacha20XorWidePair(firstRow[1], Swag.vecShuffle2(low01, low23, ChaChaPackHighPairs), source + Step, destination + Step)
+
+    let high01 = Swag.vecShuffle2(first, second, ChaChaPackHighWords)
+    let high23 = Swag.vecShuffle2(third, fourth, ChaChaPackHighWords)
+    chacha20XorWidePair(firstRow[2], Swag.vecShuffle2(high01, high23, ChaChaPackLowPairs), source + 2 * Step, destination + 2 * Step)
+    chacha20XorWidePair(firstRow[3], Swag.vecShuffle2(high01, high23, ChaChaPackHighPairs), source + 3 * Step, destination + 3 * Step)
 }
 
 #[Swag.Inline]
@@ -441,8 +469,6 @@ private func(PackedRotate: bool) chacha20XorEightChunks(seed, slots, stream: [*]
 {
     const Zero: ChaChaWide = [0, 0, 0, 0, 0, 0, 0, 0]
     const Offsets: ChaChaWide = [0, 1, 2, 3, 4, 5, 6, 7]
-    const Low: ChaChaWide = [0, 1, 2, 3, 8, 9, 10, 11]
-    const High: ChaChaWide = [4, 5, 6, 7, 12, 13, 14, 15]
     for batch in batches
     {
         seed[12] = (Zero + (firstCounter + cast(u32, batch * 8))) + Offsets
@@ -491,24 +517,18 @@ private func(PackedRotate: bool) chacha20XorEightChunks(seed, slots, stream: [*]
             chacha20WideQuarterRound!{PackedRotate}(&a3, &c1, b0Slot, slots + 2)
         }
 
-        let words = cast([*] u32, stream)
-        chacha20PackWideWords(words,       a0 + seed[0], a1 + seed[1], a2 + seed[2], a3 + seed[3])
-        chacha20PackWideWords(words + 32,  b0Slot[0] + seed[4], b1Slot[0] + seed[5], b2Slot[0] + seed[6], b3Slot[0] + seed[7])
-        chacha20PackWideWords(words + 64,  c0 + seed[8], c1 + seed[9], c2 + seed[10], c3 + seed[11])
-        chacha20PackWideWords(words + 96,  slots[0] + seed[12], slots[1] + seed[13],
-                                      slots[2] + seed[14], slots[3] + seed[15])
-        for rowPair in 2
-        {
-            for block in 4
-            {
-                let first = stream[rowPair * 8 + block]
-                let second = stream[rowPair * 8 + 4 + block]
-                let offset = (batch * 8 + cast(u64, block)) * ChaCha20BlockSize + cast(u64, rowPair) * #sizeof(ChaChaWide)
-                let upperOffset = offset + 4 * ChaCha20BlockSize
-                cast([*] ChaChaWide, destination + offset)[0] = cast(const [*] ChaChaWide, source + offset)[0] ^ Swag.vecShuffle2(first, second, Low)
-                cast([*] ChaChaWide, destination + upperOffset)[0] = cast(const [*] ChaChaWide, source + upperOffset)[0] ^ Swag.vecShuffle2(first, second, High)
-            }
-        }
+        let offset = batch * 8 * ChaCha20BlockSize
+        let input = source + offset
+        let output = destination + offset
+        const RowSize = #sizeof(ChaChaWide)
+        // Retain one row while packing and xoring the next row.
+        chacha20PackWideWords(stream, a0 + seed[0], a1 + seed[1], a2 + seed[2], a3 + seed[3])
+        chacha20PackAndXorWideWords(stream, input, output, b0Slot[0] + seed[4], b1Slot[0] + seed[5],
+                                 b2Slot[0] + seed[6], b3Slot[0] + seed[7])
+
+        chacha20PackWideWords(stream, c0 + seed[8], c1 + seed[9], c2 + seed[10], c3 + seed[11])
+        chacha20PackAndXorWideWords(stream, input + RowSize, output + RowSize, slots[0] + seed[12], slots[1] + seed[13],
+                                 slots[2] + seed[14], slots[3] + seed[15])
     }
 }
 
@@ -522,7 +542,7 @@ internal func chacha20XorWideBatches(key, nonce, source: const [*] u8, destinati
     {
         seed:   [16] ChaChaWide
         slots:  [8] ChaChaWide
-        stream: [16] ChaChaWide
+        stream: [4] ChaChaWide
     }
     for word in 4
     {

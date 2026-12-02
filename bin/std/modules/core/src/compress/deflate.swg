@@ -358,7 +358,9 @@ impl Deflate
             probePos = cast(u16, position)
         }
 
-        var numProbesLeft = d.maxProbes[matchLen >= 32 ? 1 : 0]
+        // A saved match can use the shorter lazy search once a full history window is available.
+        let goodMatch     = matchLen >= 32 or (matchLen >= 6 and laPos >= LzDictSize)
+        var numProbesLeft = d.maxProbes[goodMatch ? 1 : 0]
 
         // An improving match must include both bytes at the current boundary.
         var boundarySource = current + matchLen - 1

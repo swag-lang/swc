@@ -1455,23 +1455,56 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     return #move result
 }
 
-// Composes a JPEG and its same-size mask directly into bottom-up RGBA pixels.
+// Composes a JPEG with its mask directly into bottom-up RGBA pixels.
 private func(const SwapRedBlue: bool) maskedJpegImage(decoded: const *Image, mask: const *SamplePlane)->Image
 {
-    var result = #move Image.create(decoded.width, decoded.height, .RGBA8)
-    let width  = cast(u64, decoded.width)
-    let height = cast(u64, decoded.height)
-    if mask.alphaBottomUp
+    var result     = #move Image.create(decoded.width, decoded.height, .RGBA8)
+    let width      = cast(u64, decoded.width)
+    let height     = cast(u64, decoded.height)
+    let maskWidth  = cast(u64, mask.width)
+    let maskHeight = cast(u64, mask.height)
+    let sameHeight = height == maskHeight
+    if width == maskWidth and sameHeight and mask.alphaBottomUp
     {
         composeRgba8!{SwapRedBlue}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
         return #move result
     }
 
+    var columns: Array!{u32}
+    var maskRow: Array!{u8}
+    if width != maskWidth
+    {
+        columns.resize(width)
+        maskRow.resize(width)
+        for x in width
+        {
+            columns[x] = cast(u32, x * maskWidth / width)
+        }
+    }
+
+    var previousMaskRow = Swag.U64.Max
     for row in height
     {
-        let colors   = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
-        let coverage = mask.alphaRow(height - row - 1)
-        let target   = result.pixels.storage() + row * cast(u64, result.rowStride)
+        let y        = height - row - 1
+        let maskY    = sameHeight ? y : y * maskHeight / height
+        var coverage = mask.alphaRow(maskY)
+        if columns.count
+        {
+            if maskY != previousMaskRow
+            {
+                for x in width
+                {
+                    maskRow[x] = coverage[columns[x]]
+                }
+
+                previousMaskRow = maskY
+            }
+
+            coverage = maskRow.storage()
+        }
+
+        let colors = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
+        let target = result.pixels.storage() + row * cast(u64, result.rowStride)
         composeRgba8!{SwapRedBlue}(target, colors, coverage, width)
     }
 
@@ -1899,8 +1932,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         }
 
         mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
-        let sameSizeMask = mask.width == decoded.width and mask.height == decoded.height and mask.alpha.count
-        if sameSizeMask and (decoded.pixelFormat == .BGR8 or decoded.pixelFormat == .RGB8)
+        if mask.alpha.count and (decoded.pixelFormat == .BGR8 or decoded.pixelFormat == .RGB8)
         {
             // JPEG pixels already have the destination row order.
             var result = decoded.pixelFormat == .BGR8 ? maskedJpegImage!{true}(&decoded, &mask) : maskedJpegImage!{false}(&decoded, &mask)

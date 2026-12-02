@@ -493,6 +493,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Reusing decoded RGB and grayscale mask buffers cuts load CPU from 18.47 to 17.26 ms
   on the public image soft-mask fixture and 58.94 to 50.58 ms on a 4K Flate mask.
   The seven measured rasters match the original output.
+- Composing mismatched JPEG and mask dimensions directly into RGBA reduces load CPU from
+  69.00 to 62.62 ms on the 4K case with a 1267 by 1473 mask. The 1200 px bitmap takes
+  66.78 ms across open, load and render, down from 82.10 ms, with identical pixels.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

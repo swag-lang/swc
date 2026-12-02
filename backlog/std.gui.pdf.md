@@ -469,6 +469,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
   7.13 ms and retains its 415 kB source representation, compared with 186 kB after
   recompression.
+- Large Up-predicted image streams use a faster Deflate match search when four sampled row
+  bands predict comparable compression. The photo takes 246 instead of 304 ms of save CPU
+  time with one worker and 158 instead of 191 ms elapsed with two. The file grows by
+  about 0.4 percent. The three changed documents keep identical image samples and PDFium
+  rasters. The compared grayscale, Flate and retained JPEG files keep their bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

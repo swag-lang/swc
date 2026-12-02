@@ -199,6 +199,26 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (not usesWorkers))
 }
 
+// The fast parser reuses match storage. A later standard stream must see fresh links.
+#[Swag.TestTag("stress")]
+#test
+{
+    var input = Array!{u8}.createBuffer(4 * 1024 * 1024 + 19)
+    fillCompressPattern(input.toSlice())
+    var zlib: Compress.ZLib
+    let standard = expect zlib.compress(input.toSlice(), .BestSpeed)
+    let fast     = expect zlib.compress(input.toSlice(), .BestSpeed, .FastMatches)
+    let decoded  = expect zlib.decompress(fast.toSlice(), input.count)
+    Swag.require(Slice.equals(decoded.toSlice(), input.toSlice()))
+    let reused = expect zlib.compress(input.toSlice(), .BestSpeed)
+    Swag.require(Slice.equals(reused.toSlice(), standard.toSlice()))
+
+    var chunks = #move expect zlib.compressParallelChunks(input.toSlice(), .BestSpeed, .FastMatches)
+    let packed = #move chunks.moveToArray()
+    let output = expect zlib.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
+}
+
 #test
 {
     let tooSmall:       [5] u8 = [0x78, 0x9C, 0, 0, 0]

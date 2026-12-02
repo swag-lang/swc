@@ -596,6 +596,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   In the in-memory comparison, Swag encodes in 0.66 ms and PDFium generates
   and saves in 2.62 ms. A mixed document preserves page labels, links, nonempty
   content streams and the five PDFium rasters.
+- Page dictionaries, references, and stream lengths emit their decimal tokens directly.
+  Saving 2,200 pages containing four lines takes 23.39 instead of 30.10 ms of CPU
+  time. Eight files retain their bytes and pypdf verifies 4,533 pages and streams.
+  The writer also defers image checksums until distinct owners need comparison.
+  The large fractional-range JPEG takes 0.21 instead of 0.31 ms to save. Five
+  JPEG files retain their bytes and PDFium rasters.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

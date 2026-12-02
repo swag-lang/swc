@@ -186,6 +186,12 @@ See std.pixel.image.054 for the matched-quality comparison.
   4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
   explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
   prediction and per-unit chroma offsets remain outside the video decoder's coverage.
+- Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
+  12 bits. Widening its interpolation before shifting matches all 149,299,200 native
+  samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per
+  picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
+  report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
+  planes also match after rounding, including six nonmonotone seeks per reader.
 - Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.

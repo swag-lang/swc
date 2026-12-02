@@ -490,6 +490,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
   image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
   total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.
+- Reusing decoded RGB and grayscale mask buffers cuts load CPU from 18.47 to 17.26 ms
+  on the public image soft-mask fixture and 58.94 to 50.58 ms on a 4K Flate mask.
+  The seven measured rasters match the original output.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

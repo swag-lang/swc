@@ -95,3 +95,34 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
         }
     }
 }
+
+// A lossless image samples the top and bottom rows of a differently sized JPEG mask.
+#test
+{
+    const Width  = 7
+    const Height = 5
+    let bytes  = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let source = expect Image.decode(".jpg", bytes.toSlice(), {keepJpegGrayscale: true})
+    var samples: [Width * Height] u8
+    for i in samples.count
+    {
+        samples[i] = cast(u8, i * 7)
+    }
+
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
+    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", bytes.toSlice())
+    let content  = cast(const [..] u8, "q 7 0 0 5 0 0 cm /Im0 Do Q")
+    let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice())
+    let document = expect Document.decode(pdf.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for y in Height
+    {
+        for x in Width
+        {
+            let coverage = source.pixelColor(x * source.width / Width, y * source.height / Height).r
+            let level    = samples[y * Width + x]
+            Swag.require(image.pixelColor(x, y) == Color.fromArgb(coverage, level, level, level))
+        }
+    }
+}

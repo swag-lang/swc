@@ -318,13 +318,23 @@ private func composeStencil8(destination: [*] u8, alpha: const [*] u8, count: u6
     }
 }
 
-// One decoded raster, in top-left-first row order, before it becomes a Pixel image.
+// One decoded raster before it becomes a Pixel image.
 private struct SamplePlane
 {
-    rgb:    Array!{u8}     // Three bytes per pixel.
-    alpha:  Array!{u8}     // Empty when the image is fully opaque, one byte per pixel otherwise.
-    width:  s32
-    height: s32
+    rgb:           Array!{u8}     // Three bytes per pixel, top row first.
+    alpha:         Array!{u8}     // Empty when fully opaque, one byte per pixel otherwise.
+    alphaBottomUp: bool
+    width:         s32
+    height:        s32
+}
+
+private impl SamplePlane
+{
+    mtd const alphaRow(y: u64)->const [*] u8
+    {
+        let row = .alphaBottomUp ? cast(u64, .height) - y - 1 : y
+        return .alpha.storage() + row * cast(u64, .width)
+    }
 }
 
 func componentByte(value: f32)->u8 => cast(u8, Math.clamp(Math.round(value * 255.0), 0, 255))
@@ -835,7 +845,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     let pixelCount = cast(u64, width) * cast(u64, height)
     let rowBytes   = (cast(u64, space.components) * cast(u64, depth) * cast(u64, width) + 7) / 8
     let byteCount  = rowBytes * cast(u64, height)
-    let bytes      = #move try parser.decodeStream(nodeId, outputHint: byteCount)
+    var bytes      = #move try parser.decodeStream(nodeId, outputHint: byteCount)
     if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image stream is truncated"}
@@ -896,6 +906,22 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
+    if depth == 8 and
+       space.kind == .Rgb and
+       space.components == 3 and
+       (decodeId == InvalidNode or invertRgb8)
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        bytes.resize(byteCount)
+        if invertRgb8
+        {
+            invertSamples8(bytes.storage(), bytes.storage(), byteCount)
+        }
+
+        result.rgb = #move bytes
+        return result
+    }
+
     result.rgb.resize(pixelCount * 3)
     if space.kind == .Indexed
     {
@@ -943,24 +969,9 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
-    if (decodeId == InvalidNode or invertRgb8) and
-       space.kind == .Rgb and
-       space.components == 3 and
-       (depth == 8 or depth == 16)
+    if depth == 16 and decodeId == InvalidNode and space.kind == .Rgb and space.components == 3
     {
-        if depth == 16
-        {
-            quantizeRgb16(result.rgb.storage(), bytes.storage(), result.rgb.count)
-        }
-        else if invertRgb8
-        {
-            invertSamples8(result.rgb.storage(), bytes.storage(), result.rgb.count)
-        }
-        else
-        {
-            Memory.copy(result.rgb.storage(), bytes.storage(), result.rgb.count)
-        }
-
+        quantizeRgb16(result.rgb.storage(), bytes.storage(), result.rgb.count)
         try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
         return result
     }
@@ -1253,34 +1264,32 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
         var decoded = #move try Image.decode(".jpg", raw.toSlice(), {keepJpegGrayscale: true})
         result.width  = decoded.width
         result.height = decoded.height
+        if decoded.pixelFormat == .Gray8
+        {
+            if not stencil
+            {
+                let decodeId = parser.dict(nodeId, "Decode")
+                if decodeId != InvalidNode
+                {
+                    discard applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 1)
+                }
+            }
+
+            result.alphaBottomUp = true
+            result.alpha         = #move decoded.pixels
+            return result
+        }
+
         let width  = cast(u64, decoded.width)
         let height = cast(u64, decoded.height)
         result.alpha.resize(width * height)
-
-        let grayscale = decoded.pixelFormat == .Gray8
-        if grayscale and not stencil
-        {
-            let decodeId = parser.dict(nodeId, "Decode")
-            if decodeId != InvalidNode
-            {
-                discard applyJpegDecode(parser, nodeId, decodeId, raw.toSlice(), &decoded, 1)
-            }
-        }
-
         for y in height
         {
             let source = decoded.pixels.storage() + (height - y - 1) * cast(u64, decoded.rowStride)
             let target = result.alpha.storage() + y * width
-            if grayscale
+            for x in width
             {
-                Memory.copy(target, source, width)
-            }
-            else
-            {
-                for x in width
-                {
-                    target[x] = source[x * decoded.bytesPerPixel]
-                }
+                target[x] = source[x * decoded.bytesPerPixel]
             }
         }
 
@@ -1300,10 +1309,11 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
         fail UnsupportedFormatError{"PDF image mask bit depth is not supported"}
     }
 
-    let depth    = cast(u32, bits)
-    let bytes    = #move try parser.decodeStream(nodeId)
-    let rowBytes = (cast(u64, depth) * cast(u64, width) + 7) / 8
-    if bytes.count < rowBytes * cast(u64, height)
+    let depth     = cast(u32, bits)
+    let rowBytes  = (cast(u64, depth) * cast(u64, width) + 7) / 8
+    let byteCount = rowBytes * cast(u64, height)
+    var bytes     = #move try parser.decodeStream(nodeId, outputHint: byteCount)
+    if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image mask stream is truncated"}
     }
@@ -1326,28 +1336,30 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->S
     let maxValue = cast(f32, ((1_u64 << depth) - 1))
     result.width  = cast(s32, width)
     result.height = cast(s32, height)
+    let normal   = lowest == 0.0 and highest == 1.0
+    let inverted = lowest == 1.0 and highest == 0.0
+    if depth == 8 and (normal or inverted)
+    {
+        bytes.resize(byteCount)
+        if inverted
+        {
+            invertSamples8(bytes.storage(), bytes.storage(), byteCount)
+        }
+
+        result.alpha = #move bytes
+        return result
+    }
+
     result.alpha.resize(cast(u64, width) * cast(u64, height))
-    if depth == 1 and width >= 8 and lowest == 1.0 and highest == 0.0
+    if depth == 1 and width >= 8 and inverted
     {
         expandMask1!{true}(result.alpha.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
         return result
     }
 
-    if depth == 1 and width >= 8 and lowest == 0.0 and highest == 1.0
+    if depth == 1 and width >= 8 and normal
     {
         expandMask1!{false}(result.alpha.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
-        return result
-    }
-
-    if depth == 8 and lowest == 0.0 and highest == 1.0
-    {
-        Memory.copy(result.alpha.storage(), bytes.storage(), result.alpha.count)
-        return result
-    }
-
-    if depth == 8 and lowest == 1.0 and highest == 0.0
-    {
-        invertSamples8(result.alpha.storage(), bytes.storage(), result.alpha.count)
         return result
     }
 
@@ -1389,38 +1401,22 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
 
     var result = #move Image.create(plane.width, plane.height, .RGBA8)
     let pixels = result.pixels.storage()
-    let alpha  = plane.alpha.storage()
 
     // A stencil carries coverage and nothing else: its colour is the fill in force, so there
     // are no samples to read.
     if fill
     {
-        if width >= 4
+        let color = cast(u32, fill.r) | (cast(u32, fill.g) << 8) | (cast(u32, fill.b) << 16)
+        if plane.alphaBottomUp
         {
-            let color = cast(u32, fill.r) | (cast(u32, fill.g) << 8) | (cast(u32, fill.b) << 16)
-            for y in height
-            {
-                let out      = pixels + (height - y - 1) * cast(u64, result.rowStride)
-                let coverage = alpha + y * width
-                composeStencil8(out, coverage, width, color)
-            }
-
+            composeStencil8(pixels, plane.alpha.storage(), width * height, color)
             return #move result
         }
 
         for y in height
         {
-            var out      = pixels + (height - y - 1) * cast(u64, result.rowStride)
-            var coverage = alpha + y * width
-            for width
-            {
-                out[0]   = fill.r
-                out[1]   = fill.g
-                out[2]   = fill.b
-                out[3]   = coverage[0]
-                out      += 4
-                coverage += 1
-            }
+            let out = pixels + (height - y - 1) * cast(u64, result.rowStride)
+            composeStencil8(out, plane.alphaRow(y), width, color)
         }
 
         return #move result
@@ -1431,10 +1427,9 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     {
         for y in height
         {
-            let out      = pixels + (height - y - 1) * cast(u64, result.rowStride)
-            let colors   = source + y * width * 3
-            let coverage = alpha + y * width
-            composeRgba8!{false}(out, colors, coverage, width)
+            let out    = pixels + (height - y - 1) * cast(u64, result.rowStride)
+            let colors = source + y * width * 3
+            composeRgba8!{false}(out, colors, plane.alphaRow(y), width)
         }
 
         return #move result
@@ -1444,7 +1439,7 @@ private func planeToImage(plane: const *SamplePlane, fill: const *Color?)->Image
     {
         var out       = pixels + (height - y - 1) * cast(u64, result.rowStride)
         var component = source + y * width * 3
-        var coverage  = alpha + y * width
+        var coverage  = plane.alphaRow(y)
         for width
         {
             out[0]    = component[0]
@@ -1466,10 +1461,16 @@ private func(const SwapRedBlue: bool) maskedJpegImage(decoded: const *Image, mas
     var result = #move Image.create(decoded.width, decoded.height, .RGBA8)
     let width  = cast(u64, decoded.width)
     let height = cast(u64, decoded.height)
+    if mask.alphaBottomUp
+    {
+        composeRgba8!{SwapRedBlue}(result.pixels.storage(), decoded.pixels.storage(), mask.alpha.storage(), width * height)
+        return #move result
+    }
+
     for row in height
     {
         let colors   = decoded.pixels.storage() + row * cast(u64, decoded.rowStride)
-        let coverage = mask.alpha.storage() + (height - row - 1) * width
+        let coverage = mask.alphaRow(height - row - 1)
         let target   = result.pixels.storage() + row * cast(u64, result.rowStride)
         composeRgba8!{SwapRedBlue}(target, colors, coverage, width)
     }
@@ -1953,7 +1954,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         let height = cast(u64, plane.height)
         if mask.width == plane.width and mask.height == plane.height
         {
-            plane.alpha = #move mask.alpha
+            plane.alphaBottomUp = mask.alphaBottomUp
+            plane.alpha         = #move mask.alpha
         }
         else
         {
@@ -1971,7 +1973,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             // coordinate scaled by the corresponding source and destination dimensions.
             for y in height
             {
-                let source      = mask.alpha.storage() + sourceY * sourceWidth
+                let source      = mask.alphaRow(sourceY)
                 let destination = plane.alpha.storage() + y * width
                 var sourceX     = 0_u64
                 var remainder   = 0_u64

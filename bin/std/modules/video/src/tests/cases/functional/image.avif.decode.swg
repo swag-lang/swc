@@ -42,7 +42,7 @@ using Swag, Core, Core.Errors, Pixel
 
     let container = expect Heif.openContainer(bytes.toSlice())
     let item = expect container.requireItem(container.primary)
-    bytes[item.extents[0].offset + 2] |= 0x20 // Change the sequence header to AV1 High profile.
+    bytes[item.extents[0].offset + 2] |= 0x40 // Change the sequence header to AV1 Professional profile.
     var profile: Swag.Error
     discard catch Image.decode(path, bytes.toSlice()) as profile
     Swag.require(profile.value() is UnsupportedFormatError)

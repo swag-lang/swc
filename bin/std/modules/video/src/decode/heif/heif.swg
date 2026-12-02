@@ -40,6 +40,25 @@ public func registerImageDecoder()
 // propagates file access or decoding errors when none of the available thumbnails can be read.
 public func loadThumbnail(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0)->Image fail
 {
+    return try loadMappedPreview(fileName, options, preferredSide, reduced: false)
+}
+
+// Reads a reduced native JPEG 2000 level of the HEIF primary picture.
+//
+// Chooses the first level whose longer side fits `preferredSide`, or the smallest level
+// if none fits. Preserves declared mirrors and rotations. Clean apertures and separate
+// alpha items require the full image decoder. Fails if no smaller level can be decoded.
+public func loadReducedPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+{
+    if not preferredSide
+    {
+        fail BadParameterError{"HEIF preview side must be positive"}
+    }
+    return try loadMappedPreview(fileName, options, preferredSide, reduced: true)
+}
+
+private func loadMappedPreview(fileName: string, options: DecodeOptions, preferredSide: u32, reduced: bool)->Image fail
+{
     if not matchesFileName(fileName)
     {
         fail UnsupportedFormatError{"no matching HEIF thumbnail decoder"}
@@ -54,7 +73,8 @@ public func loadThumbnail(fileName: string, options: DecodeOptions = {}, preferr
 
     let region    = try file.map(0, size)
     let container = try openContainer(region.bytes())
-    return try container.decodeThumbnail(preferredSide, options)
+    return reduced ? (try container.decodeReducedPreview(preferredSide, options)) :
+                      (try container.decodeThumbnail(preferredSide, options))
 }
 
 private struct Decoder {}
@@ -159,7 +179,7 @@ impl Container
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
         let hasIntrinsicAlpha = overlay.transparent or source.uncompressed.channels == 4
-        if isUncompressed and resolved.alpha.item and (hasIntrinsicAlpha or source.uncompressed.sampleBytes == 2)
+        if isUncompressed and resolved.alpha.item and (source.uncompressed.channels != 3 or source.uncompressed.sampleBytes != 1)
         {
             fail UnsupportedFormatError{"HEIF uncompressed alpha auxiliary requires an eight-bit RGB source"}
         }
@@ -225,7 +245,7 @@ impl Container
         if isUncompressed
         {
             try checkGeometry(source.width, source.height, options, sourceFormat)
-            result = #move try .decodeUncompressed(item, &source.uncompressed, source.width, source.height, options.maxDecodedBytes)
+            result = #move try .decodeUncompressed(item, source, options.maxDecodedBytes)
         }
         else if isOverlay
         {

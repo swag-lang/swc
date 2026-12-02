@@ -286,6 +286,15 @@ ships; history lives in Git, not here.
   index selection preserve all 23 tested files and reduce the 1024-square encode
   from 40.39 to 33.64 ms, versus 282.94 ms in general AV1 lossless mode.
   The 511 × 369 photo takes 6.72 versus 53.24 ms on equally quantized pixels.
+  Native RGB8 uses AV1 High 4:4:4 identity color and a local palette. Swag, libaom
+  and dav1d reproduce the same quantized raster on 14 cases. Eight independently
+  muxed libaom files verify the reader. Twenty-three Gray8 packets remain identical.
+  On three RGB photos at matched PSNR, Swag takes 1.17, 8.96 and 16.37 ms CPU versus
+  2.39, 8.94 and 18.37 ms with libaom. Their file sizes are 11.7, 82.8 and 164.5 kB
+  versus 9.3, 25.3 and 48.2 kB. For the 64 × 64 screen case, exact output takes
+  0.174 versus 4.585 ms with libaom's palette setting and 4572 versus 4619 bytes.
+  Swag reads the same RGB screen stream in 0.175 versus 0.224 ms with
+  libavif and dav1d.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within

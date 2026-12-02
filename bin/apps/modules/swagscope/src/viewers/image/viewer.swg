@@ -173,6 +173,16 @@ func loadViewerImage(fileName: string)->Image fail
     return drawing.rasterize(width, height, 1)
 }
 
+private func loadHeifPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+{
+    var preview: Image
+    catch { preview = try Video.Heif.loadThumbnail(fileName, options, preferredSide) }
+    {
+        preview = try Video.Heif.loadReducedPreview(fileName, preferredSide, options)
+    }
+    return #move preview
+}
+
 // Produces a thumbnail whose longest side is at most `maxSide`.
 //
 // A drawing is rasterized straight at that size: filling its pixels is the whole cost, and
@@ -194,7 +204,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         }
         else if Video.Heif.matchesFileName(fileName)
         {
-            catch { image = try Video.Heif.loadThumbnail(fileName, preferredSide: side) }
+            catch { image = try loadHeifPreview(fileName, side) }
             {
                 image = try loadViewerImage(fileName)
             }
@@ -1497,7 +1507,7 @@ private impl Panel
                 }
                 else
                 {
-                    image = try Video.Heif.loadThumbnail(name, {decodeMetadata: false}, preferredSide: 640)
+                    image = try loadHeifPreview(name, 640, {decodeMetadata: false})
                 }
             }
             {

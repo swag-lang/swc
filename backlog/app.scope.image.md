@@ -64,7 +64,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   and finishes in 42 ms with three cores available. The native one-core raster takes 36.8 ms,
   compared with 260.6 ms for LibRaw 0.21.4 at the same crop. The Swag raster is identical to
   the original uncompressed strip layout. Four real iPhone HEIC files first render their
-  embedded previews in 8 to 13 ms in a warm headless run. Cancellation of an in-progress HEIF
+  embedded previews in 8 to 13 ms in a warm headless run. For a JPEG 2000 HEIF
+  primary with no thumbnail, both progressive loading and Explorer can decode a
+  smaller native resolution directly. The rotated RGBA16 test checks the exact
+  7 × 9 level. In Video, a 1920 × 1080 HEIF derivative takes 17.32 ms for the
+  480 × 270 preview and 67.52 ms for the full image. OpenJPEG decodes the same
+  reduced raw codestream in 13.13 ms. Cancellation of an in-progress HEIF
   grid waits for its current tiles to finish. The 48-tile iPhone 13 median cancellation wait
   fell from 600 to 4 ms when requested after 25 ms of work.
 - The Nikon COOLSCAN IV ED NEF opens its 869 x 593 embedded JPEG through Nikon Scan

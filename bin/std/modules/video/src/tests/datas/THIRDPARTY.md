@@ -1514,3 +1514,42 @@ item has one `icef` range starting five bytes into the item data.
 - `edited-unci-deflate.heif`: 485 bytes, SHA-256 `55086263cbfdce02db2e00cfaacadf7d11747ec25138667af58719141c6b3791`.
 - `edited-unci-zlib.heif`: 565 bytes, SHA-256 `a5bd4c5d556a0e749fc05456466628eb16c6c1a97f0ad23ea9c7f29c700ef719`.
 - License: same as this repository.
+
+The `ffmpeg-hevc-annexb-hidden-reference` fixture exercises an explicit
+`pic_output_flag` on a reference picture. The elementary stream contains
+nine 96×64 progressive YUV420 pictures in two closed IDR groups. The
+first group's P picture at POC 3 is decoded and retained, and the
+next visible P picture announces it in the active reference set.
+
+The source is synthesized with FFmpeg 7.1.5 and libx265.
+
+```sh
+source="nullsrc=size=96x64:rate=24,format=yuv420p,geq=lum='16+mod(5*X+7*Y+11*N,220)':cb='16+mod(3*X+9*Y+19*N,224)':cr='16+mod(11*X+5*Y+17*N,224)'"
+params='pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:repeat-headers=1:aud=1:info=0:qp=23:log-level=error'
+ffmpeg -f lavfi -filter_threads 1 -i "$source" -frames:v 9 -an \
+    -c:v libx265 -threads 1 -preset fast -profile:v main -pix_fmt yuv420p \
+    -x265-params "$params" -f hevc explicit-output-source.hevc
+ffmpeg -i explicit-output-source.hevc -map 0:v:0 -c copy \
+    -bsf:v trace_headers -f null -
+```
+
+Using the unescaped RBSP positions reported by `trace_headers`, the
+edit sets PPS `output_flag_present_flag` to 1 and inserts
+`pic_output_flag` after `slice_type` in each independent slice. The
+inserted flag is 0 for decoding sample 1 and 1 for the other samples.
+The slice byte alignment and NAL emulation prevention are regenerated.
+The encoded residual and motion data retain their bytes.
+
+FFmpeg 9.1 decodes the original and the explicit all-output control to
+the same nine frames. The masked stream returns the original display
+ranks 0, 1, 2, 4, 5, 6, 7 and 8 exactly. Its second IDR can also start
+a standalone decode of the last three displayed frames. The oracle
+contains one binary SHA-256 per frame over its tightly packed Y, Cb and
+Cr planes in display order.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-hidden-reference.hevc` | 11,855 | `e9fd85bc25be3462c7017c47b35847fdde3f52b3d1eccf3f208400fa56de208e` |
+| `ffmpeg-hevc-annexb-hidden-reference.sha256` | 256 | `e829ddf33eab01be5a7de35efb2b0a15fb90a849a49153fbf07c59bc80fcb296` |
+
+These fixtures use the same license as this repository.

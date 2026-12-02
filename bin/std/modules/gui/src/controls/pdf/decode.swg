@@ -2136,7 +2136,7 @@ private func boxRectangle(parser: *PdfParser, boxId: u32)->Math.Rectangle
 // The page is their intersection, so the margins an author trimmed away stay trimmed here the
 // same way the file shows everywhere else. A malformed crop is ignored rather than costing the
 // page.
-internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCropBox: u32, rotate: s64)->{ box: Math.Rectangle, rotate: s64 } fail
+internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCropBox: u32, rotate: s64)->PageRegion fail
 {
     let mediaId = parser.dict(pageId, "MediaBox")
     let media   = mediaId != InvalidNode ? mediaId : inheritedMediaBox
@@ -2199,9 +2199,10 @@ internal func pageBoxSize(parser: *PdfParser, pageId, inheritedMediaBox, inherit
     return Math.Point{resolved.box.width, resolved.box.height}
 }
 
-internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inheritedMediaBox, inheritedCropBox: u32, rotate: s64, decode: PageDecode)->Page fail
+internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDecode, sources: const [..] PageSource = [], destinations: *DestinationResolver? = null)->Page fail
 {
-    let resolved         = try pageBox(parser, pageId, inheritedMediaBox, inheritedCropBox, rotate)
+    let pageId           = source.objectId
+    let resolved         = try pageBox(parser, pageId, source.mediaBoxId, source.cropBoxId, source.rotate)
     let x0               = resolved.box.x
     let y0               = resolved.box.y
     let mediaWidth       = resolved.box.width
@@ -2211,7 +2212,7 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
     var result: #returntype = normalizedRotate == 90 or normalizedRotate == 270 ? Page.create(mediaHeight, mediaWidth) : Page.create(mediaWidth, mediaHeight)
 
     let ownResources = parser.dict(pageId, "Resources")
-    let resources    = ownResources != InvalidNode ? ownResources : inheritedResources
+    let resources    = ownResources != InvalidNode ? ownResources : source.resourcesId
     if resources != InvalidNode
     {
         try decodeFonts(parser, &result, resources, decode)
@@ -2225,7 +2226,7 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
     let contents = parser.dict(pageId, "Contents")
     if contents != InvalidNode
     {
-        var owned: Array!{u8}
+        var owned:        Array!{u8}
         var contentBytes: const [..] u8
         if parser.nodes[contents].kind == .Array
         {
@@ -2255,6 +2256,11 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
         }
 
         try parseContent(parser, &result, resources, contentBytes, decode, &pageState)
+    }
+
+    if destinations
+    {
+        result.setLinks(decodePageLinks(parser, pageId, resolved, sources, destinations))
     }
 
     return result
@@ -2418,12 +2424,14 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
 
     if info != InvalidNode
     {
-        metadata.title    = #move metadataString(parser, info, "Title")
-        metadata.author   = #move metadataString(parser, info, "Author")
-        metadata.subject  = #move metadataString(parser, info, "Subject")
-        metadata.keywords = #move metadataString(parser, info, "Keywords")
-        metadata.creator  = #move metadataString(parser, info, "Creator")
-        metadata.producer = #move metadataString(parser, info, "Producer")
+        metadata.title            = #move metadataString(parser, info, "Title")
+        metadata.author           = #move metadataString(parser, info, "Author")
+        metadata.subject          = #move metadataString(parser, info, "Subject")
+        metadata.keywords         = #move metadataString(parser, info, "Keywords")
+        metadata.creator          = #move metadataString(parser, info, "Creator")
+        metadata.producer         = #move metadataString(parser, info, "Producer")
+        metadata.creationDate     = parser.stringValue(parser.dict(info, "CreationDate"))
+        metadata.modificationDate = parser.stringValue(parser.dict(info, "ModDate"))
     }
 
     let pageTree = parser.dict(catalog, "Pages")
@@ -2445,9 +2453,20 @@ func decodeDocument(bytes: const [..] u8)->Document fail
     var sources: Array!{PageSource}
     var result:  #returntype = Document.create()
     try indexDocument(&parser, &result.metadata, &sources)
-    for source in sources
+    result.uriBase = #move readUriBase(&parser)
+    var destinations: DestinationResolver
+    let pageSources = sources.toSlice()
+    result.outline   = #move readOutline(&parser, pageSources, &destinations, retainUntitled: true)
+    let labels = readPageLabelRanges(&parser)
+    var labelCursor: u64
+    for source, index in pageSources
     {
-        var page = #move try decodePage(&parser, source.objectId, source.resourcesId, source.mediaBoxId, source.cropBoxId, source.rotate, .Complete)
+        var page = #move try decodePage(&parser, source, .Complete, pageSources, &destinations)
+        if not labels.isEmpty()
+        {
+            page.label = #move readPageLabel(labels.toSlice(), index, &labelCursor)
+        }
+
         result.addPage(#move page)
     }
 

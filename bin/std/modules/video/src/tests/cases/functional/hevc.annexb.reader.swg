@@ -475,3 +475,23 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         requireReferenceDigest(&picture, hashes.toSlice(), original)
     }
 }
+
+
+// A hidden P picture remains available for motion compensation after a seek.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-hevc-annexb-hidden-reference.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-hidden-reference.sha256"))
+    Swag.require(reader.frameCount() == 8 and reader.syncFrameAt(0) == 0)
+    Swag.require(reader.syncFrameAt(1) == 5 and reader.syncFrameAt(5) == 5)
+    Swag.require(reader.hasPlanarFrames() and hashes.count == 8 * DigestSize)
+
+    var picture: PlanarFrame
+    for rank in [4_u64, 0, 1, 2, 3, 4, 5, 6, 7, 3, 1, 5, 0, 4, 6]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(picture.width == 96 and picture.height == 64 and picture.isValid())
+        Swag.require(picture.chromaShift == 1 and not picture.fullHeightChroma)
+        requireReferenceDigest(&picture, hashes.toSlice(), rank)
+    }
+}

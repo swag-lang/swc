@@ -335,6 +335,18 @@ private func windows1252Byte(c: rune)->s32
     return -1
 }
 
+// URI dictionary strings carry the original bytes instead of PDF text-string encoding.
+private func appendPdfByteString(result: *String, bytes: string)
+{
+    result[] += '<'
+    for i in bytes.count
+    {
+        appendHexByte(result, bytes[i])
+    }
+
+    result[] += '>'
+}
+
 private func appendPdfString(result: *String, text: string) fail
 {
     result[] += '('
@@ -1676,6 +1688,15 @@ private func infoDictionary(metadata: const *Metadata)->String fail
         try appendPdfString(&result, field.value)
     }
 
+    let dates: [2] {name: string, value: string} = [
+        {name: "CreationDate", value: metadata.creationDate.toString()},
+        {name: "ModDate",      value: metadata.modificationDate.toString()}]
+    for date in dates where date.value.count
+    {
+        result.appendFormat(" /% ", date.name)
+        appendPdfByteString(&result, date.value)
+    }
+
     result += " >>\n"
     return result
 }
@@ -1952,14 +1973,94 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
     return objects
 }
 
+private func appendPdfUnicodeString(result: *String, text: string) fail
+{
+    let bytes = #move try Text.encode(text, .Utf16Be, includeBom: true)
+    result[] += '<'
+    for byte in bytes
+    {
+        appendHexByte(result, byte)
+    }
+
+    result[] += '>'
+}
+
+// Consecutive labels with the same prefix and numbering are stored as one range.
+private func pageLabelDictionary(document: const *Document)->String fail
+{
+    var result: #returntype = " /PageLabels << /Nums ["
+    var previousStyle: PageLabelStyle = .Automatic
+    var previousPrefix = ""
+    var previousNumber: u64
+    for &page, index in document.pages
+    {
+        let label     = &page.label
+        let automatic = label.style == .Automatic
+        let style     = automatic ? PageLabelStyle.Decimal : label.style
+        let prefix    = automatic ? "" : label.prefix.toString()
+        let number    = automatic ? index + 1 : label.number
+        let styleName = pageLabelStyleName(style)
+        let sameRange = index and style == previousStyle and prefix == previousPrefix and
+                        (not styleName.count or number == previousNumber + 1)
+        if not sameRange
+        {
+            result.appendFormat(" % <<", index)
+            if styleName.count
+            {
+                if not number or number > cast(u64, Swag.S64.Max)
+                {
+                    fail BadParameterError{"invalid PDF page label number"}
+                }
+
+                result.appendFormat(" /S /%", styleName)
+                if number != 1
+                {
+                    result.appendFormat(" /St %", number)
+                }
+            }
+
+            if prefix.count or style == .PrefixOnly
+            {
+                result += " /P "
+                try appendPdfUnicodeString(&result, prefix)
+            }
+
+            result += " >>"
+        }
+
+        previousStyle  = style
+        previousPrefix = prefix
+        previousNumber = number
+    }
+
+    result += " ] >>"
+    return result
+}
+
 private impl Writer
 {
-    mtd writeHeader()
+    mtd writeHeader(uriBase: string = "", pageLabels: string = "", outlineObject = 0_u32)
     {
         .append("%PDF-1.7\n")
         .bytes.add([0x25_u8, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A])
         .beginObject(CatalogObject)
-        .append("<< /Type /Catalog /Pages 2 0 R >>\n")
+        .append("<< /Type /Catalog /Pages 2 0 R")
+        if uriBase.count
+        {
+            var entry: String = " /URI << /Base "
+            appendPdfByteString(&entry, uriBase)
+            entry += " >>"
+            .append(entry.toString())
+        }
+
+        .append(pageLabels)
+        if outlineObject
+        {
+            .append(" /Outlines ")
+            .appendReference(outlineObject)
+        }
+
+        .append(" >>\n")
         .endObject()
     }
 
@@ -1995,14 +2096,93 @@ private impl Writer
         .append("%%EOF\n")
     }
 
-    mtd writeEmptyPage(page: const *Page, pageObject: u32)
+    mtd writePageLinks(page: const *Page, document: const *Document, layout: const [..] PageObjects, nextObject: *u32)->Array!{u32} fail
+    {
+        var result: #returntype
+        for &link in page.links where link.kind != .Unsupported
+        {
+            let rect = link.bounds
+            if not validLinkBounds(rect) or
+               not Math.isFinite(page.height - rect.y) or
+               not Math.isFinite(page.height - rect.bottom())
+            {
+                fail BadParameterError{"invalid PDF link rectangle"}
+            }
+
+            var annotation: String = "<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect ["
+            appendPdfPoint(&annotation, {rect.x, page.height - rect.bottom()}, " ")
+            appendPdfPoint(&annotation, {rect.right(), page.height - rect.y}, "]")
+            if link.flags
+            {
+                annotation.appendFormat(" /F %", link.flags)
+            }
+
+            if link.kind == .Uri
+            {
+                annotation += " /A << /S /URI /URI "
+                appendPdfByteString(&annotation, link.uri.toString())
+                annotation += " >>"
+            }
+            else
+            {
+                if link.pageIndex >= layout.count
+                {
+                    fail BadParameterError{"PDF link destination exceeds the document page count"}
+                }
+
+                let y = document.pages[link.pageIndex].height - link.position.y
+                if not Math.isFinite(link.position.x) or not Math.isFinite(y)
+                {
+                    fail BadParameterError{"invalid PDF link destination position"}
+                }
+
+                annotation.appendFormat(" /Dest [% 0 R /XYZ ", layout[link.pageIndex].page)
+                appendPdfPoint(&annotation, {link.position.x, y}, " null]")
+            }
+
+            annotation += " >>\n"
+            let object = nextObject[]
+            nextObject[] += 1
+            .beginObject(object)
+            .append(annotation.toString())
+            .endObject()
+            result.add(object)
+        }
+
+        return result
+    }
+
+    #[Swag.Inline]
+    mtd appendPageAnnotations(annotations: const [..] u32)
+    {
+        if annotations.count
+        {
+            .append(" /Annots [")
+            for object in annotations
+            {
+                .append(" ")
+                .appendReference(object)
+            }
+
+            .append(" ]")
+        }
+    }
+
+    mtd writeEmptyPage(page: const *Page, pageObject: u32, annotations: const [..] u32 = [])
     {
         .beginObject(pageObject)
-        .append(Format.toString("<< /Type /Page /Parent % 0 R /MediaBox [0 0 % %] /Resources << >> >>\n", PagesObject, pdfNumber(page.width), pdfNumber(page.height)).toString())
+        .append("<< /Type /Page /Parent ")
+        .appendReference(PagesObject)
+        .append(" /MediaBox [0 0 ")
+        var dimensions: String
+        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources << >>")
+        .append(dimensions.toString())
+        .appendPageAnnotations(annotations)
+        .append(" >>\n")
         .endObject()
     }
 
-    mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32) fail
+    mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
         let content = #move try pageContent(page, fonts, &cidFonts)
@@ -2056,6 +2236,7 @@ private impl Writer
 
         .append(" >> /Contents ")
         .appendReference(objects.content)
+        .appendPageAnnotations(annotations)
         .append(" >>\n")
         .endObject()
 
@@ -2357,11 +2538,13 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     }
 
     var layout: Array!{PageObjects}
+    var hasLabels = false
     var imageSources = ImageSources{borrowStreams: borrowStreams}
     for page in document.pages
     {
         let objects = #move try allocatePageObjects(page, &nextObject, &imageSources)
         layout.add(#move objects)
+        hasLabels = hasLabels or page.label.style != .Automatic
     }
 
     var writer = Writer{borrowStreams: borrowStreams, shareFontPrograms: true}
@@ -2373,8 +2556,30 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
         writer.bytes.reserve(imageSources.encodedBytes + overhead)
     }
 
+    var outlineObject: u32
+    if document.outline.count
+    {
+        if document.outline.count >= cast(u64, Swag.U32.Max - nextObject)
+        {
+            fail BadParameterError{"too many PDF bookmarks"}
+        }
+
+        outlineObject = nextObject
+        nextObject   += cast(u32, document.outline.count) + 1
+    }
+
     writer.offsets.resize(nextObject)
-    writer.writeHeader()
+    var labels: String
+    if hasLabels
+    {
+        labels = #move try pageLabelDictionary(document)
+    }
+
+    writer.writeHeader(document.uriBase.toString(), labels.toString(), outlineObject)
+    if outlineObject
+    {
+        try writer.writeOutline(document, layout.toSlice(), outlineObject)
+    }
 
     writer.beginObject(PagesObject)
     writer.append("<< /Type /Pages /Count ")
@@ -2403,13 +2608,19 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     for page, pageIndex in document.pages
     {
         let objects = &layout[pageIndex]
+        var annotations: Array!{u32}
+        if page.links.count
+        {
+            annotations = #move try writer.writePageLinks(page, document, layout.toSlice(), &nextObject)
+        }
+
         if objects.content
         {
-            try writer.writePage(page, objects, fonts.toSlice(), fontObjects.toSlice(), &nextObject)
+            try writer.writePage(page, objects, fonts.toSlice(), fontObjects.toSlice(), &nextObject, annotations.toSlice())
         }
         else
         {
-            writer.writeEmptyPage(page, objects.page)
+            writer.writeEmptyPage(page, objects.page, annotations.toSlice())
         }
     }
 

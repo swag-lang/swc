@@ -69,7 +69,7 @@ private struct AnnexOutputWindow
 
 impl AnnexOutputWindow
 {
-    mtd append(sample: u64, poc: s32, sps: const *Sps, header: const *SliceHeader, idr: bool)
+    mtd append(sample: u64, poc: s32, sps: const *Sps, header: const *SliceHeader, idr, output: bool)
     {
         // The RPS already counts every reference buffer. Each pending output outside the set
         // occupies one more buffer, regardless of whether it was a reference before this picture.
@@ -95,6 +95,13 @@ impl AnnexOutputWindow
                 occupied -= 1
             }
         }
+        // A non-output picture still uses a decoding buffer, but it does not
+        // enter the output queue or affect its picture latencies.
+        if not output
+        {
+            return
+        }
+
         for &entry in .entries[until .count] where entry.poc > poc
         {
             entry.latency += 1
@@ -156,9 +163,11 @@ private struct AnnexIndex
     nalType:       u32
     temporalId:    u32
     hasPicture:    bool
+    outputPicture: bool
     endMarker:     u32
     sequenceStart: u64
     craRestarts:   Array!{u32}
+    hiddenSamples: Array!{u32}
 }
 
 impl AnnexIndex
@@ -186,6 +195,13 @@ impl AnnexIndex
         if not .frames.count
         {
             fail InvalidFormatError{"H.265 Annex B stream has no coded picture"}
+        }
+
+        // EOS replay needs the original POC even for pictures excluded from
+        // display. Replace those keys only after the last replay.
+        for sample in .hiddenSamples
+        {
+            .frames[cast(u64, sample)].presentationTime = AnnexBNoDisplayPoc
         }
     }
 
@@ -364,17 +380,13 @@ impl AnnexIndex
         .probe.updatePictureOrder(kind, temporal, fields.pocLsb, sps)
         .probe.firstPicture = false
         try .validatePictureOrder(kind, irap)
-        if not fields.output and not (isRaslNal(kind) and .probe.raslSuppressed)
-        {
-            fail UnsupportedFormatError{"H.265 Annex B stream suppresses a picture"}
-        }
-
         // A restart begins a new POC range, including the POCs of its RADL
         // pictures. An internal CRA keeps the same range as its preceding pictures.
         .order         = .group * (1_s64 << 32) + cast(s64, .probe.pocValue)
         .nalType       = kind
         .temporalId    = temporal
         .hasPicture    = true
+        .outputPicture = fields.output
         .endMarker     = 0
     }
 
@@ -447,7 +459,7 @@ impl AnnexIndex
                 fail InvalidFormatError{"H.265 sequence has invalid picture output limits"}
             }
 
-            discard try readSlicePictureFields(&reader, sps, pps, kind)
+            let fields = try readSlicePictureFields(&reader, sps, pps, kind)
             let idr = isIdrNal(kind)
             var header: SliceHeader
             if not idr
@@ -460,7 +472,7 @@ impl AnnexIndex
             }
 
             let poc = cast(s32, (entry.presentationTime - .group * (1_s64 << 32)))
-            pending.append(sample, poc, sps, &header, idr)
+            pending.append(sample, poc, sps, &header, idr, fields.output)
             return
         }
 
@@ -505,6 +517,11 @@ impl AnnexIndex
         let rasl = isRaslNal(.nalType)
         if not (rasl and .probe.raslSuppressed)
         {
+            if not .outputPicture
+            {
+                .hiddenSamples.add(cast(u32, .frames.count))
+            }
+
             .frames.add({offset: .start, size: size, presentationTime: .order,
                          isSync: isIrapNal(.nalType), needsBeforeSync: rasl})
         }

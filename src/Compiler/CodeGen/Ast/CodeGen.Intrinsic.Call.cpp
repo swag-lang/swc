@@ -2618,7 +2618,7 @@ namespace
                 const MicroReg      rightReg      = loadArg(1);
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
                 resultPayload.reg                 = codeGen.nextVirtualFloatRegister();
-                builder.emitOpTernaryRegRegRegImm(resultPayload.reg, leftReg, rightReg, static_cast<uint8_t>(selCst.getIntLike().as64()), MicroOp::VecClmul, MicroOpBits::B128);
+                builder.emitOpTernaryRegRegRegImm(resultPayload.reg, leftReg, rightReg, static_cast<uint8_t>(selCst.getIntLike().as64()), MicroOp::VecClmul, vectorBits);
                 outHandled = true;
                 return Result::Continue;
             }

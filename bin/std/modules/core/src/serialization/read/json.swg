@@ -988,6 +988,42 @@ public impl Json
         }
     }
 
+    private mtd(NT) readFloatingValue()->NT fail
+    {
+        let start   = .stream.position()
+        let bytes   = .stream.remainingBytes()
+        let decimal = scanDecimalFloat(bytes.buffer, bytes.buffer + bytes.count)
+        if decimal.end
+        {
+            let length = cast(u32, decimal.end - bytes.buffer)
+            .stream.advance(length)
+            #static if NT == f32
+            {
+                if Math.abs(decimal.value) > Swag.F32.Max
+                {
+                    return try .roundFloatingValue(decimal.value, bytes, length, start + length)
+                }
+
+                return try StrConv.Atod.roundF32(decimal.value, bytes, length, {})
+            }
+            else
+            {
+                return decimal.value
+            }
+        }
+
+        try .skipNumber()
+        let end   = .stream.position()
+        let token = Swag.makeString(.stream.data() + start, end - start)
+        return try .readFloatToken!{NT}(token, end)
+    }
+
+    #[Swag.NoDoc]
+    mtd readF32Value()->f32 fail => try .readFloatingValue!{f32}()
+
+    #[Swag.NoDoc]
+    mtd readF64Value()->f64 fail => try .readFloatingValue!{f64}()
+
     // Reads a native value at the current JSON position.
     mtd(NT) readNative()->NT fail
     {
@@ -1024,12 +1060,8 @@ public impl Json
         case s8, s16, s32, s64, u8, u16, u32, u64:
             return try .readInteger!{NT}()
 
-        case f32, f64:
-            let start = .stream.position()
-            try .skipNumber()
-            let end   = .stream.position()
-            let token = Swag.makeString(.stream.data() + start, end - start)
-            return try .readFloatToken!{NT}(token, end)
+        case f32: return try .readF32Value()
+        case f64: return try .readF64Value()
         }
     }
 }

@@ -938,6 +938,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page with EarlyChange 0 loads in 25.77 instead of 46.28 ms of CPU time. On
   the deep-chain fixture, load falls from 29.66 to 2.41 ms and the 1200 px
   total is 6.96 ms, against PDFium at 36.23 ms. Nine paired bitmaps match.
+- PDF paths keep their authored dash lengths when a contour ends partway through
+  the pattern. The painter can skip perimeter measurement for these strokes.
+  On the dense curves page, CPU time falls from 376.01 to 333.37 ms at 1200 px
+  and from 798.15 to 749.06 ms at 2400 px. The 2400 px repeat takes 775.86
+  and 775.46 ms. Mean RGB error against PDFium falls from 15.46 to 8.56 levels
+  at 1200 px and from 12.15 to 3.39 at 2400 px.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

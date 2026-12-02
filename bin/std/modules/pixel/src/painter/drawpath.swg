@@ -919,13 +919,16 @@ impl Painter
             cxt.patternTotalLen += cxt.patternLength(i)
         }
 
-        let repeatCount = cast(s32, (cxt.path.polygon.perimeter / cxt.patternTotalLen))
-        cxt.error = cxt.path.polygon.perimeter - (repeatCount * cxt.patternTotalLen)
+        cxt.error, cxt.divError = 0
+        if cxt.pen.dashFitPerimeter
+        {
+            let repeatCount = cast(s32, cxt.path.polygon.perimeter / cxt.patternTotalLen)
+            cxt.error = cxt.path.polygon.perimeter - repeatCount * cxt.patternTotalLen
 
-        // We must dispatch error at each blank in the pattern. So "divError" is the
-        // number of blanks to add at each 'move', between solid patterns
-        let numBlanks = repeatCount * cxt.patternCount / 2
-        cxt.divError = numBlanks ? cxt.error / numBlanks : 0
+            // Distribute the remainder across the gaps of the fitted pattern.
+            let numBlanks = repeatCount * cxt.patternCount / 2
+            cxt.divError = numBlanks ? cxt.error / numBlanks : 0
+        }
 
         // First pattern. We start at half the size of the first pattern, in order to not
         // finish on a blank, but with half the size of the first pattern also.
@@ -1538,10 +1541,10 @@ public impl Painter
         .stopOverlapMode()
     }
 
-    // A solid stroke needs endpoints and bounds. Dashes still need the full perimeter.
+    // A solid or fixed dash stroke needs only endpoints and bounds.
     private mtd prepareStrokePath(path: *LinePath, pen: Pen)->bool
     {
-        if pen.dashStyle == .None
+        if pen.dashStyle == .None or (not pen.dashFitPerimeter and not pen.plotOffset)
         {
             path.flattenPoints(.curState.paintQuality, .curFlattenScale)
             if path.hasPolygonMetrics

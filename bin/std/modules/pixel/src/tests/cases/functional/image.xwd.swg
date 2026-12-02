@@ -64,6 +64,11 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     requireXwdFailure(data.toSlice(), {maxPixels: 3})
     requireXwdFailure(data.toSlice(), {maxDecodedBytes: 11})
     requireXwdFailure(data.toSlice()[0 until data.count - 1])
+
+    data[31] = 0
+    let little = expect Image.decode("packed-bgr.xwd", data.toSlice())
+    Swag.require(little.pixelFormat == .BGR8)
+    Swag.require(Memory.compare(little.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
 
 // Pixel byte order governs the payload independently of the big-endian header.
@@ -105,14 +110,18 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
 // Invalid header arithmetic, overlapping masks, and unsupported pixmap kinds fail.
 #test
 {
-    var data = makeXwdHeader(1, 1, 24, 32, 4, 4, bigEndian: false)
+    var data = makeXwdHeader(5, 1, 24, 32, 24, 4, bigEndian: false)
     storeXwdWord(data.toSlice(), 56, 0xFF0000)
     storeXwdWord(data.toSlice(), 60, 0xFF00)
     storeXwdWord(data.toSlice(), 64, 0xFF)
-    const Row: [4] u8 = [40, 100, 210, 0]
+
+    // Width five exercises one SIMD block and a scalar tail. The unused byte is ignored.
+    const Row: [24] u8 = [
+        40, 100, 210, 11, 64, 32, 17, 81, 5, 11, 19, 111,
+        12, 14, 16, 201, 88, 85, 82, 255, 7, 8, 9, 10]
     data.add(Row)
     let image = expect Image.decode("bgrx.xwd", data.toSlice())
-    const Expected: [3] u8 = [210, 100, 40]
+    const Expected: [15] u8 = [210, 100, 40, 17, 32, 64, 19, 11, 5, 16, 14, 12, 82, 85, 88]
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 
     data[66] = 0xFF
@@ -120,7 +129,7 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     data[66] = 0
     data[51] = 3
     requireXwdFailure(data.toSlice())
-    data[51] = 4
+    data[51] = 24
     data[11] = 1
     requireXwdFailure(data.toSlice())
     data[11] = 2

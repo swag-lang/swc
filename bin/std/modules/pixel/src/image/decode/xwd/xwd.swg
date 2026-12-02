@@ -12,6 +12,8 @@ private const ColorSize = 12_u64
 private const ZPixmap = 2_u32
 private const TrueColor = 4_u32
 private const DirectColor = 5_u32
+private const KeepRgb32    = cast(Math.Simd.U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 128, 128, 128, 128])
+private const ReverseRgb32 = cast(Math.Simd.U8x16, [2_u8, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 128, 128, 128, 128])
 
 internal struct Decoder {}
 
@@ -166,11 +168,40 @@ private impl Header
         return result
     }
 
-    mtd const isPackedTriplet()->bool
+    mtd const hasByteRgbMasks()->bool
     {
-        return .pixelBytes == 3 and .green.mask == 0xFF00 and
+        return .green.mask == 0xFF00 and
                ((.red.mask == 0xFF0000 and .blue.mask == 255) or
                 (.red.mask == 255 and .blue.mask == 0xFF0000))
+    }
+
+    mtd const writeRgbWordRow(source: const [*] u8, target: [*] u8)
+    {
+        using Math.Simd
+
+        // The unused high byte precedes RGB in big-endian words and follows it in little-endian words.
+        let first     = .bigEndian ? 1_u8 : 0_u8
+        let forward   = .bigEndian == (.red.mask == 0xFF0000)
+        let positions = (forward ? KeepRgb32 : ReverseRgb32) + splat(first)
+        let red       = forward ? first : first + 2
+        let blue      = forward ? first + 2 : first
+        let width     = cast(u64, .width)
+        var x         = 0_u64
+        while width - x >= 4
+        {
+            Image.storeLow12(target + x * 3, shuffle(load(source + x * 4), positions))
+            x += 4
+        }
+
+        while x < width
+        {
+            let input  = source + x * 4
+            let output = target + x * 3
+            output[0] = input[red]
+            output[1] = input[first + 1]
+            output[2] = input[blue]
+            x         += 1
+        }
     }
 
     mtd const writeMaskedRow(source: const [*] u8, target: [*] u8)
@@ -260,9 +291,11 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {
-        let header = try Header.read(buffer)
-        let copyTriplet = header.isPackedTriplet()
-        let copyBgr = copyTriplet and (header.bigEndian != (header.red.mask == 0xFF0000))
+        let header              = try Header.read(buffer)
+        let byteRgbMasks        = header.hasByteRgbMasks()
+        let copyTriplet         = byteRgbMasks and header.pixelBytes == 3
+        let unpackWord          = byteRgbMasks and header.pixelBytes == 4
+        let copyBgr             = copyTriplet and (header.bigEndian != (header.red.mask == 0xFF0000))
         let format: PixelFormat = copyBgr ? .BGR8 : .RGB8
         try options.checkImage(header.width, header.height, format)
 
@@ -289,6 +322,10 @@ internal impl IImageDecoder for Decoder
             if copyTriplet
             {
                 Memory.copy(target, source, cast(u64, image.rowStride))
+            }
+            else if unpackWord
+            {
+                header.writeRgbWordRow(source, target)
             }
             else if header.indexed
             {

@@ -653,7 +653,7 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
 - Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
 
-### std.video.036 — Extend VP8 to invisible references and remaining versions
+### std.video.036 — Support invisible VP8 reference pictures
 
 - Evidence: Matroska and WebM decode and seek displayed version 0 VP8 pictures against FFmpeg
   planes, including split motion, segmentation and all three reference slots. A 180-picture
@@ -674,9 +674,15 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   picture on the first clip and 3.214 to 1.577 ms on the rotating clip. Paired gains
   are 36.02% and 55.84%. FFmpeg 9.1 with packed output takes 0.852 and
   0.995 ms.
+  Separate 79×53 WebM fixtures cover visible versions 1 to 3 against FFmpeg 9.1.
+  Versions 1 to 3 use bilinear motion compensation. Version 3 clears the chroma
+  fractional phase. The fixtures include simple loop filtering, split motion,
+  all three reference slots and nonmonotone seeks.
+  Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
+  from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
+  picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
 - Next: keep invisible reference pictures in the VP8 decode order without adding them to the
-  presentation timeline. Extend the decoder to the other VP8 versions and their interpolation
-  and loop-filter rules.
+  presentation timeline.
 - Done when: visible and invisible-reference streams seek with exact reference planes and aligned
   audio, including each supported interpolation profile.
 - Related: std.video.010, std.video.011

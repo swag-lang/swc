@@ -504,6 +504,29 @@ written to IVF at 25 fps and stream-copied to WebM by FFmpeg 7.1.5 using
 FFmpeg 9.1 decodes 19,041 visible YUV420p bytes with SHA-256
 `0a736664980e931d096786a261bc3fb06060d635aa23dbf8a35049edd0ece14f`.
 
+`vp8-version-1.webm`, `vp8-version-2.webm`, and `vp8-version-3.webm` use
+`vp8-references.webm`'s sample formula, ROI map, and two-GOP reference
+schedule with libvpx 1.15.0's `g_profile` set to 1, 2, and 3. FFmpeg 7.1.5
+stream-copies the ten IVF packets per version to WebM using `-fflags
++bitexact -cluster_time_limit 80 -write_crc32 0`. Versions 1 and 2 have
+fractional luma and chroma motion. Version 1 exercises the simple loop
+filter. Versions 2 and 3 have a loop-filter level of zero, as emitted by
+libvpx. Version 3 has 61 inter macroblocks with a chroma phase that the
+decoder must discard before sampling.
+
+- Version 1, 11,700 WebM bytes with SHA-256
+  `26ce94f5aad0d40b6472ad533d55168ff0c84ddd818289f9bca8573d1cf0be53`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `62333aca42ac312efe7434d39bfc6f461eeb5032c9ac5323a8f0988d9309e69c`.
+- Version 2, 11,783 WebM bytes with SHA-256
+  `505de740f05a20754363d26b37f941ad363dd7fcfae32344321352fc2f27a1a3`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `cb9b424205bd5c6f0227a3f80f6890856a1050a54063b09e0904f6827472c708`.
+- Version 3, 11,765 WebM bytes with SHA-256
+  `8ccc2ccdde75e0b41859920eacfbc9f96b29092f12e1508533691b1636c7eb53`.
+  FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
+  `265da2223913b6e203d2cf3353b6728e78585ff4ebea0194ac4560f48820d563`.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

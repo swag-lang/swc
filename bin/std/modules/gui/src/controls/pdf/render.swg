@@ -996,18 +996,6 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
 
     painter.resetTransform()
 
-    // Antialiased drawing resolves its coverage through the target alpha channel and therefore
-    // replaces the alpha written by the initial clear. Restore an opaque page ground after the
-    // content, just as ImageCanvas does, while preserving coverage for transparent renders.
-    if not paintAlpha
-    {
-        painter.setBlendingMode(.Copy)
-        painter.setColorMaskAlpha()
-        painter.fillRect(Math.Rectangle{0, 0, region.width, region.height}, options.background)
-        painter.setColorMaskColor()
-        painter.setBlendingMode(.Alpha)
-    }
-
     if paintAlpha
     {
         painter.unbindRenderTarget()
@@ -1022,6 +1010,11 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     if paintAlpha
     {
         renderer.deleteRenderTarget(&target)
+    }
+    else
+    {
+        // Drawing can use target alpha for coverage. Restore the opaque page in packed rows.
+        result.setAlpha(255)
     }
 
     renderer.end()

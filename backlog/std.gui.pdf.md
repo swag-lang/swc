@@ -807,6 +807,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page renderer releases its local textures together. On the 700-stencil page, total
   CPU time goes from 44.53 to 40.64 ms at 1200 px and from 112.80 to 100.71 ms at 2400 px.
   The six paired pages at each size keep their bitmap checksums.
+- Setting the opaque output alpha directly replaces a full-page raster draw. At 2400 px,
+  CPU time goes from 34.09 to 31.72 ms on `sample1.pdf`, from 15.22 to 13.62 ms on
+  `sample2.pdf`, and from 102.48 to 95.23 ms on the 700-stencil page. All 153 matched
+  pages at 1200 px and six paired pages at 2400 px keep their bitmap checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

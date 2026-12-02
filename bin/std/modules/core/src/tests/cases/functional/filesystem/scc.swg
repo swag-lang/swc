@@ -557,6 +557,98 @@ namespace Scc
     Swag.require(Slice.equals(decoded.toSlice(), Payload) and decodedEmpty.isEmpty())
 }
 
+// Payload batches keep their exact bytes when an aligned gap ends a partial batch.
+#test
+{
+    func fillPayload(payload: *Array!{u8}, index: u64)
+    {
+        payload.resize(1 + (index * 13 + index / 4) % 193)
+        for &value, offset in payload[]
+        {
+            value[] = cast(u8, (index * 29 + offset * 17 + (offset >> 3)) & 0xFF)
+        }
+    }
+
+    const GapIndex       = 2 * 64 + 5_u64
+    const EmptyIndex     = GapIndex + 3
+    const GapAlignment   = 64 * 1024_u32
+    const EmptyAlignment = 2 * GapAlignment
+    let path = CoreTests.makeFilesystemTestPath("core_scc_payload_batches.tmp")
+    defer discard catch File.delete(path)
+
+    let identity = sccTestId("50d1c5e1-46a9-4d55-a143-3db7ef48cda8")
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("f388c90e-c044-4a63-a5fc-bbe68b760c5d"))
+    var ids:     Array!{Guid128}
+    var payload: Array!{u8}
+    for index in EmptyIndex
+    {
+        fillPayload(&payload, index)
+        let alignment = index == GapIndex ? GapAlignment : 1_u32
+        ids.add(expect writer.addChunk(payload.toSlice(), {alignment: alignment}))
+    }
+
+    ids.add(expect writer.addChunk("", {alignment: EmptyAlignment}))
+    for generation in [1_u64, 2]
+    {
+        if generation == 2
+        {
+            // The previous final hole now has another payload beyond it.
+            fillPayload(&payload, ids.count)
+            ids.add(expect writer.addChunk(payload.toSlice(), {alignment: 1}))
+        }
+
+        writer.setIdentity(identity, generation)
+        expect writer.saveAtomic(path)
+        let bytes = expect File.readAllBytes(path)
+        let wire  = bytes.toSlice()
+        var reader: Scc.Reader
+        expect reader.initialize(path)
+        defer reader.close()
+        Swag.require(reader.id() == identity and reader.generation() == generation)
+        Swag.require(reader.chunks().count == ids.count)
+
+        let first = unwrap reader.findChunk(ids[0])
+        var end   = first.offset
+        for id, index in ids
+        {
+            if index == GapIndex or index == EmptyIndex
+            {
+                let alignment = cast(u64, index == GapIndex ? GapAlignment : EmptyAlignment)
+                let aligned   = (end + alignment - 1) & ~(alignment - 1)
+                Swag.require(aligned > end and aligned <= wire.count)
+                for byte in wire[end until aligned]
+                {
+                    Swag.require(byte == 0)
+                }
+
+                end = aligned
+            }
+
+            if index == EmptyIndex
+            {
+                payload.clear()
+            }
+            else
+            {
+                fillPayload(&payload, index)
+            }
+
+            let info = unwrap reader.findChunk(id)
+            let crc  = Hash.Crc32.compute(payload.toSlice())
+            Swag.require(info.offset == end and
+                         info.storedSize == payload.count and
+                         info.decodedSize == payload.count)
+            Swag.require(info.storedChecksum == crc and info.decodedChecksum == crc)
+            let decoded = expect reader.readChunk(id)
+            Swag.require(Slice.equals(decoded.toSlice(), payload.toSlice()))
+            end += payload.count
+        }
+
+        Swag.require(wire.count == end)
+    }
+}
+
 // A writer cannot replace an existing file with a header that its Reader rejects.
 #test
 {

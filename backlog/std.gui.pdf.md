@@ -614,6 +614,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
   including `/Matte`. The retained two- and four-bit examples stay near
   their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
+- Image deduplication groups candidates by payload size before computing checksums.
+  An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
+  repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs
+  retain their bytes. Equal-size streams with different pixel formats stay separate.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

@@ -1286,7 +1286,9 @@ clips the outer edges to 190x126. The RGB tests use the independently reconstruc
 
 The alpha fixture attaches a 96x64 full-range opacity ramp encoded by FFmpeg 7.1.5
 and libx265 from `nullsrc=s=96x64:r=1,format=yuv420p12le`. The `geq` expression
-`min(4095,32*X+19*Y+7)` supplies luma and the two chroma planes contain 2048.
+`min(4095,32*X+19*Y+7)` supplies luma. The two chroma planes vary as
+`mod(73*X+297*Y+101,4096)` and `mod(321*X+59*Y+2301,4096)`, respectively,
+so an opacity-only decoder must traverse their coded residuals.
 The encoder uses `-profile:v main12 -pix_fmt yuv420p12le -tag:v hvc1` and
 `-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
 
@@ -1297,6 +1299,31 @@ characteristics to 18. The container leaves the transfer signal in the SPS.
 
 - `edited-hevc-main12-still.heic`: 9,456 bytes, SHA-256 `62eacafb9bcf9ca77f48a5be7c48a6f86b905cda24648671f64777f59194303a`.
 - `edited-hevc-main12-grid.heic`: 18,767 bytes, SHA-256 `8d1b19876d1490571a27e0a614b26fc1e57ef21b1f88ef3834949b7772d4a488`.
-- `edited-hevc-main12-alpha.heic`: 9,877 bytes, SHA-256 `c2f8b41700d79e639536e07dfe46e42df8b0f1adcd4f721a75e8e12837005e7c`.
+- `edited-hevc-main12-alpha.heic`: 16,181 bytes, SHA-256 `30d70eba8a7778451f77ea1f17363d3b6ad98755bac5f3c61e3347a4b23d808b`.
 - `edited-hevc-main12-hlg.heic`: 797 bytes, SHA-256 `a7a878afd81b53c84c353c56fb83d96ae3e5ae1ce40715a64e896231c7ef0364`.
+- License: same as this repository.
+
+### HEVC 12-bit 4:2:2 and 4:4:4 stills in HEIF
+
+The 4:2:2 still and its thumbnail use the first access unit of
+`ffmpeg-hevc-main422-12.mp4` above. The thumbnail has a 56×35 centered
+clean aperture. The 4:4:4 grid uses the first access unit of
+`ffmpeg-hevc-main444-12.mp4` four times with distinct item identifiers,
+cropping the last row and column of tiles from 214×146 to 213×145.
+Both containers signal full-range BT.601. The expected pixels come from
+the corresponding FFmpeg raw video fixtures.
+
+The 4:4:4 identity-matrix still uses FFmpeg 7.1.5 and libx265 with a
+40×32 `nullsrc` at 1 frame per second, formatted as `gbrp12le`. The
+`geq` filter sets R to `mod(67*X+293*Y+1020,4096)`, G to
+`mod(173*X+19*Y+12,4096)`, and B to `mod(219*X+53*Y+105,4096)`.
+The encoder uses `-profile:v main444-12 -pix_fmt gbrp12le -tag:v hvc1
+-color_range pc -colorspace rgb` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The range and matrix come from the SPS. FFmpeg decoded the reference,
+which was rounded to 8 bits and packed in bottom-up RGB order.
+
+- `edited-hevc-main422-12-still.heic`: 10,256 bytes, SHA-256 `6229ad30a9088dc5510be24a7bd2564f2272acd4156f4547968f4fd891a54bc6`.
+- `edited-hevc-main444-12-grid.heic`: 25,615 bytes, SHA-256 `00ce8dd547113d768482bcdb9a158321e690b4ca1e7870a3cd6257d333ff4d55`.
+- `edited-hevc-main444-12-gbr.heic`: 6,951 bytes, SHA-256 `084f3ec1543a07d8e9823ec56a9932689a9ffdea02453ec0e9f7a7da62001254`.
 - License: same as this repository.

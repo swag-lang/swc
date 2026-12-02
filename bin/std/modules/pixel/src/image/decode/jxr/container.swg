@@ -18,18 +18,27 @@ internal enum ComponentDepth: u8
     BilevelInverted = 15
 }
 
+internal enum ContainerColor
+{
+    Natural
+    Independent
+    Ink
+}
+
 internal struct Container
 {
-    data:          const [..] u8 = []
-    alpha:         const [..] u8 = []
-    icc:           const [..] u8 = []
-    width:         u32           = 0
-    height:        u32           = 0
-    orientation:   u8
-    depth:         ComponentDepth
-    channels:      u8            = 0
-    hasAlpha:      bool
-    premultiplied: bool
+    data:            const [..] u8 = []
+    alpha:           const [..] u8 = []
+    icc:             const [..] u8 = []
+    width:           u32           = 0
+    height:          u32           = 0
+    orientation:     u8
+    depth:           ComponentDepth
+    channels:        u8            = 0
+    color:           ContainerColor
+    encodedChannels: u8
+    hasAlpha:        bool
+    premultiplied:   bool
 }
 
 #[Swag.Inline]
@@ -142,6 +151,22 @@ private func identifyPixelFormat(result: *Container, guid: const [..] u8) fail
     case 0x3E:
         result.channels = 1
         result.depth    = .Half
+
+    case 0x20 until 0x2C, 0x2E until 0x3A:
+        let format = guid[15]
+        let alpha  = format >= 0x2E
+        let family = alpha ? format - 0x2E : format - 0x20
+        result.channels        = 3
+        result.encodedChannels = family % 6 + 3
+        result.color           = .Independent
+        result.depth           = family < 6 ? .Byte : .Word
+        result.hasAlpha        = alpha
+
+    case 0x1C, 0x1F, 0x2C, 0x2D, 0x54, 0x55, 0x56, 0x43:
+        result.channels = 3
+        result.color    = .Ink
+        result.depth    = guid[15] == 0x1C or guid[15] == 0x2C or guid[15] == 0x54 or guid[15] == 0x56 ? .Byte : .Word
+        result.hasAlpha = guid[15] == 0x2C or guid[15] == 0x2D or guid[15] == 0x56 or guid[15] == 0x43
 
     default:
         fail UnsupportedFormatError{"unsupported JPEG XR pixel format"}

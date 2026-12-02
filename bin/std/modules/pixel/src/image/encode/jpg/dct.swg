@@ -146,12 +146,12 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func transposeFour(values, destination: [*] Math.Simd.F32x4)
+    func transposeFour(a, b, c, d: Math.Simd.F32x4, destination: [*] Math.Simd.F32x4)
     {
-        let row0  = cast #bit(Math.Simd.U32x4, values[0])
-        let row1  = cast #bit(Math.Simd.U32x4, values[1])
-        let row2  = cast #bit(Math.Simd.U32x4, values[2])
-        let row3  = cast #bit(Math.Simd.U32x4, values[3])
+        let row0  = cast #bit(Math.Simd.U32x4, a)
+        let row1  = cast #bit(Math.Simd.U32x4, b)
+        let row2  = cast #bit(Math.Simd.U32x4, c)
+        let row3  = cast #bit(Math.Simd.U32x4, d)
         let low0  = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveLow(row0, row1))
         let high0 = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveHigh(row0, row1))
         let low1  = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveLow(row2, row3))
@@ -197,11 +197,8 @@ impl Encoder
         let z11  = tmp7 + z3
         let z13  = tmp7 - z3
 
-        var values: [8] F32x4 = [
-            floatSamples!{High}(dc), z11 + z4, base + z1, z13 - z2,
-            floatSamples!{High}(even4), z13 + z2, base - z1, z11 - z4]
-        transposeFour(values, left)
-        transposeFour(cast([*] F32x4, values) + 4, right)
+        transposeFour(floatSamples!{High}(dc), z11 + z4, base + z1, z13 - z2, left)
+        transposeFour(floatSamples!{High}(even4), z13 + z2, base - z1, z11 - z4, right)
     }
 
     // The integer part of the horizontal pass fits in signed words for centered byte samples.
@@ -211,16 +208,34 @@ impl Encoder
         using Math.Simd
 
         let input = cast(const [*] U16x8, data)
-        var columns: [8] U16x8 = [input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7]]
-        transpose8x8(&columns)
-        let x0 = cast #bit(S16x8, columns[0])
-        let x1 = cast #bit(S16x8, columns[1])
-        let x2 = cast #bit(S16x8, columns[2])
-        let x3 = cast #bit(S16x8, columns[3])
-        let x4 = cast #bit(S16x8, columns[4])
-        let x5 = cast #bit(S16x8, columns[5])
-        let x6 = cast #bit(S16x8, columns[6])
-        let x7 = cast #bit(S16x8, columns[7])
+
+        // Transpose directly from the source rows into the horizontal butterfly lanes.
+        let word0 = interleaveLow(input[0], input[1])
+        let word1 = interleaveLow(input[2], input[3])
+        let word2 = interleaveLow(input[4], input[5])
+        let word3 = interleaveLow(input[6], input[7])
+        let word4 = interleaveHigh(input[0], input[1])
+        let word5 = interleaveHigh(input[2], input[3])
+        let word6 = interleaveHigh(input[4], input[5])
+        let word7 = interleaveHigh(input[6], input[7])
+
+        let quad0 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word0), cast #bit(U32x4, word1)))
+        let quad1 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word0), cast #bit(U32x4, word1)))
+        let quad2 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word2), cast #bit(U32x4, word3)))
+        let quad3 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word2), cast #bit(U32x4, word3)))
+        let quad4 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word4), cast #bit(U32x4, word5)))
+        let quad5 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word4), cast #bit(U32x4, word5)))
+        let quad6 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word6), cast #bit(U32x4, word7)))
+        let quad7 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word6), cast #bit(U32x4, word7)))
+
+        let x0 = cast #bit(S16x8, interleaveLow(quad0, quad2))
+        let x1 = cast #bit(S16x8, interleaveHigh(quad0, quad2))
+        let x2 = cast #bit(S16x8, interleaveLow(quad1, quad3))
+        let x3 = cast #bit(S16x8, interleaveHigh(quad1, quad3))
+        let x4 = cast #bit(S16x8, interleaveLow(quad4, quad6))
+        let x5 = cast #bit(S16x8, interleaveHigh(quad4, quad6))
+        let x6 = cast #bit(S16x8, interleaveLow(quad5, quad7))
+        let x7 = cast #bit(S16x8, interleaveHigh(quad5, quad7))
 
         let tmp0  = x0 + x7
         let tmp7  = x0 - x7

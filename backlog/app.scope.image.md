@@ -171,6 +171,11 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   The native sensor API takes 15.89 ms on one core versus 75.59 in LibRaw
   and produces all 42,560,000 samples exactly. One-core full development
   takes 38.64 versus 325.96 ms with the same crop and output dimensions.
+  The DSLR-A330 develops a 1939 × 1300 preview when JPEGs are unavailable.
+  The recorded crop and RGB output dimensions match the LibRaw comparison,
+  with 59.41 ms CPU in Swag and 262.43 ms in LibRaw. The revised entropy
+  reservoir reduces the native kernel from 48.35 to 43.47 ms and preserves
+  the complete Bayer mosaic.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

@@ -42,6 +42,12 @@ public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [
     Swag.memcpy(&shortNonce[4], nonce.buffer + 16, 8)
     defer secureClear(shortNonce)
 
+    if plaintext.count and plaintext.count <= ChaCha20BlockSize
+    {
+        try chacha20Poly1305Seal(subkey, shortNonce, plaintext, associatedData, ciphertext, tag)
+        return
+    }
+
     try chacha20Xor(subkey, shortNonce, plaintext, ciphertext, 1)
     var computed = try chacha20Poly1305Authenticate(subkey, shortNonce, associatedData, ciphertext)
     defer secureClear(computed)

@@ -185,6 +185,59 @@ func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
     }
 }
 
+// Scalar float fields share exact rounding across short and long decimal spellings.
+#test
+{
+    func(S) checkScalarFloats()
+    {
+        struct Fields
+        {
+            single: f32
+            double: f64
+            tail:   u32
+        }
+
+        struct Number
+        {
+            token:  string
+            bits32: u32
+            bits64: u64
+        }
+
+        const Json     = S == Serialization.Read.Json
+        const Invalid  = Json ? "1.25e+X" : "<value>1.25e+X</value>"
+        const Document = Json ? "{\"single\": \t% ,\r\n\"double\": %, \"tail\":37}" :
+                         "<root>\r\n<single> \t% \r</single>\n<double>% </double><tail>37</tail></root>"
+        const Cases = [
+            Number{"-0", 0x8000_0000, 0x8000_0000_0000_0000},
+            Number{"-0.0e+000004", 0x8000_0000, 0x8000_0000_0000_0000},
+            Number{"-1.25E-1", 0xBE00_0000, 0xBFC0_0000_0000_0000},
+            Number{"-1.25e-0001", 0xBE00_0000, 0xBFC0_0000_0000_0000},
+            Number{"1.00000000000000011102230246251565404236316680908203126", 0x3F80_0000, 0x3FF0_0000_0000_0001},
+            Number{"-65536.00390625000000000001", 0xC780_0001, 0xC0F0_0000_1000_0000}]
+
+        var decoder: Serialization.Decoder!{S}
+        var scalar = -8.25_f32
+        expect decoder.start(Invalid)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&scalar, f32) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError and scalar == -8.25)
+
+        for sample in Cases
+        {
+            let input   = Format.toString(Document, sample.token, sample.token)
+            let decoded = expect decoder.readAll!{Fields}(input.toSlice())
+            defer Memory.delete(decoded)
+            Swag.check(cast #bit(u32, decoded.single) == sample.bits32, sample.token)
+            Swag.check(cast #bit(u64, decoded.double) == sample.bits64, sample.token)
+            Swag.check(decoded.tail == 37, sample.token)
+        }
+    }
+
+    checkScalarFloats!{Serialization.Read.Json}()
+    checkScalarFloats!{Serialization.Read.Xml}()
+}
+
 struct RoundTripF32Fields
 {
     near:     f32

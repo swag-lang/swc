@@ -254,7 +254,7 @@ impl Decoder
 
         // Chroma edges are eight samples apart in the chroma grid and require an
         // intra block on one side.
-        if strength == 2 and sps.chromaArrayType != 0
+        if strength == 2 and .current!.chromaWidth
         {
             if vertical
             {

@@ -551,8 +551,53 @@ public impl Xml
         .stream.setPosition(origin + length)
     }
 
-    private mtd(NT) readNativeSequence(data: *u8, count: *u64) fail
+    private mtd(NT) readFixedNativeSequence(data: *u8, count: u64) fail
     {
+        if not count
+        {
+            return
+        }
+
+        // Every native value consumes at least one byte. Bound the scratch space even on short input.
+        const InlineCount = 32
+        let capacity = Math.min(count, .stream.remainingBytes().count)
+        let size     = capacity * #sizeof(NT)
+        var local: [InlineCount] NT
+        var heap:  [*] void?
+        var staged   = cast([*] NT, &local[0])
+        if capacity > InlineCount
+        {
+            heap   = Memory.alloc(size, alignment: #alignof(NT))
+            staged = cast([*] NT, unwrap heap)
+        }
+
+        defer if heap
+        {
+            Memory.free(heap, size)
+        }
+
+        for index in capacity
+        {
+            staged[index] = try .readNative!{NT}()
+        }
+
+        if capacity != count
+        {
+            fail .getError("XML sequence has fewer values than its destination")
+        }
+
+        Memory.copy(data, staged, size)
+    }
+
+    private mtd(NT) readNativeSequence(data: *u8, count: *u64, dynamic: bool) fail
+    {
+        if not dynamic
+        {
+            // Fixed arrays can share their enclosing element with adjacent arrays or raw values.
+            try .readFixedNativeSequence!{NT}(data, count[])
+            return
+        }
+
         let start  = .stream.position()
         let offset = Utf8.indexOf(.stream.remainingBytes(), "<")
         if offset == Swag.U64.Max
@@ -608,7 +653,8 @@ public impl Xml
     // Begins a sequence and returns whether it read a complete native array.
     mtd beginSequence(type: typeinfo?, data: *u8?, count: *u64)->bool fail
     {
-        let elementType = Reflection.dynamicArrayElementType(type)
+        let dynamicType = Reflection.dynamicArrayElementType(type)
+        let elementType = dynamicType orelse type
         if not elementType or not data or .stackTags.isEmpty()
         {
             return false
@@ -621,19 +667,20 @@ public impl Xml
         }
 
         let nativeType = assume cast(const *TypeInfoNative, resolved)
+        let dynamic    = dynamicType != null
         switch nativeType.nativeKind
         {
-        case .Bool:       try .readNativeSequence!{bool}(data, count)
-        case .S8:         try .readNativeSequence!{s8}(data, count)
-        case .S16:        try .readNativeSequence!{s16}(data, count)
-        case .S32:        try .readNativeSequence!{s32}(data, count)
-        case .S64:        try .readNativeSequence!{s64}(data, count)
-        case .U8:         try .readNativeSequence!{u8}(data, count)
-        case .U16:        try .readNativeSequence!{u16}(data, count)
-        case .U32, .Rune: try .readNativeSequence!{u32}(data, count)
-        case .U64:        try .readNativeSequence!{u64}(data, count)
-        case .F32:        try .readNativeSequence!{f32}(data, count)
-        case .F64:        try .readNativeSequence!{f64}(data, count)
+        case .Bool:       try .readNativeSequence!{bool}(data, count, dynamic)
+        case .S8:         try .readNativeSequence!{s8}(data, count, dynamic)
+        case .S16:        try .readNativeSequence!{s16}(data, count, dynamic)
+        case .S32:        try .readNativeSequence!{s32}(data, count, dynamic)
+        case .S64:        try .readNativeSequence!{s64}(data, count, dynamic)
+        case .U8:         try .readNativeSequence!{u8}(data, count, dynamic)
+        case .U16:        try .readNativeSequence!{u16}(data, count, dynamic)
+        case .U32, .Rune: try .readNativeSequence!{u32}(data, count, dynamic)
+        case .U64:        try .readNativeSequence!{u64}(data, count, dynamic)
+        case .F32:        try .readNativeSequence!{f32}(data, count, dynamic)
+        case .F64:        try .readNativeSequence!{f64}(data, count, dynamic)
         default:          return false
         }
 
@@ -672,7 +719,34 @@ public impl Xml
     private mtd(NT) readFloatingValue()->NT fail
     {
         .zapBlanks()
-        let bytes  = .stream.remainingBytes()
+        let bytes   = .stream.remainingBytes()
+        let end     = bytes.buffer + bytes.count
+        let decimal = scanDecimalFloat(bytes.buffer, end)
+        let suffix  = decimal.end
+        if suffix and (suffix == end or suffix[] == '<' or isAsciiBlank(suffix[]))
+        {
+            let length = cast(u32, suffix - bytes.buffer)
+            var value: NT
+            #static if NT == f32
+            {
+                if Math.abs(decimal.value) > Swag.F32.Max
+                {
+                    value = try .roundFloatingValue(decimal.value, bytes, length)
+                }
+                else
+                {
+                    value = try StrConv.Atod.roundF32(decimal.value, bytes, length, {})
+                }
+            }
+            else
+            {
+                value = decimal.value
+            }
+
+            .stream.advance(length)
+            return value
+        }
+
         var length = 0_u64
         while length < bytes.count
         {
@@ -704,6 +778,12 @@ public impl Xml
         .stream.advance(parsed.eat)
         return value
     }
+
+    #[Swag.NoDoc]
+    mtd readF32Value()->f32 fail => try .readFloatingValue!{f32}()
+
+    #[Swag.NoDoc]
+    mtd readF64Value()->f64 fail => try .readFloatingValue!{f64}()
 
     // Reads a native value at the current XML position.
     mtd(NT) readNative()->NT fail
@@ -774,8 +854,11 @@ public impl Xml
             .stream.setPosition(origin + next)
             return result
 
-        case f32, f64:
-            return try .readFloatingValue!{NT}()
+        case f32:
+            return try .readF32Value()
+
+        case f64:
+            return try .readF64Value()
 
         case s8:
             return cast(s8, (try .readSignedInteger(Swag.S8.Min, Swag.S8.Max)))

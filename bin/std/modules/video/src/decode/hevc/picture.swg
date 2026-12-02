@@ -125,9 +125,9 @@ impl Decoder
             fail InvalidFormatError{"HEVC picture parameter set names a sequence that was not received"}
         }
 
-        if sps.chromaFormatIdc == 0 and (deferPicture or not isIrapNal(nalType))
+        if (sps.chromaFormatIdc == 0 or .lumaOnly) and (deferPicture or not isIrapNal(nalType))
         {
-            fail UnsupportedFormatError{"HEVC monochrome decoder requires an independently coded still"}
+            fail UnsupportedFormatError{"HEVC luma-only decoding requires an independently coded still"}
         }
 
         reader.init(.rbsp.toSlice())
@@ -268,7 +268,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC decoded picture buffer has no free picture"}
         }
 
-        frame.prepare(sps, monochrome: sps.chromaArrayType == 0)
+        frame.prepare(sps, monochrome: sps.chromaArrayType == 0 or .lumaOnly)
         frame.poc          = .pocValue
         frame.marking      = .ShortTerm
         frame.outputNeeded = header.picOutputFlag and not (isRaslNal(nalType) and .raslSuppressed)

@@ -20,6 +20,11 @@ private const SonyA7rIiiD65 = Math.Matrix3x3{m: [[0.6640, -0.5238, -0.0993],
                                                 [-0.1847, 1.3010, 0.1673],
                                                 [-0.0503, 0.2474, 0.6527]]}
 
+// D65 XYZ-to-camera matrix for the DSLR-A330.
+private const SonyA330D65 = Math.Matrix3x3{m: [[0.9847, -0.8485, -0.0714],
+                                               [-0.3091, 1.6346, 0.0595],
+                                               [-0.0929, 0.2225, 0.7103]]}
+
 // D65 XYZ-to-camera profiles for the Sony α7S and DSC-R1.
 private const SonyA7sD65 = Math.Matrix3x3{m: [[0.5838, -0.3497, -0.0748],
                                             [-0.1430, 1.1477, 0.1885],
@@ -35,7 +40,7 @@ internal func hasSonyPreviewProfile(reader: const *Reader, root: const *Director
         return false
     }
     let model = try readTiffRawText(reader, root.model)
-    return model == "ILCE-7M3" or model == "ILCE-7RM3" or model == "ZV-E1" or model == "ILCE-7S" or model == "DSC-R1"
+    return model == "ILCE-7M3" or model == "ILCE-7RM3" or model == "ZV-E1" or model == "ILCE-7S" or model == "DSC-R1" or model == "DSLR-A330"
 }
 
 private func applySonyPreviewCalibration(layout: *DngSensorPreview, profile: const *SonyCaptureCalibration,
@@ -144,6 +149,24 @@ private func inspectSonyLegacyPreview(reader: const *Reader, root: const *Direct
     return #move layout
 }
 
+private func inspectSonyA330Preview(reader: const *Reader, root: const *Directory,
+                                    sensor: const *SonySensorLayout)->DngSensorPreview fail
+{
+    if not sensor.classic or sensor.width != 3880 or sensor.height != 2608 or
+       sensor.cfa[0] != 0 or sensor.cfa[1] != 1 or sensor.cfa[2] != 1 or sensor.cfa[3] != 2
+    {
+        fail UnsupportedFormatError{"Sony A330 sensor differs from its calibrated preview profile"}
+    }
+
+    // The camera profile excludes two right-edge samples and eight encoded border rows.
+    var result = DngSensorPreview{rawWidth: sensor.width, rawHeight: sensor.height, bits: 16, compression: 1,
+                                  width: 1939, height: 1300, orientation: sensor.orientation, littleEndian: true,
+                                  channels: [0_u32, 1, 2, 3]}
+    let profile = try readSonyPrivateCalibration(reader, root, false, 4095)
+    try applySonyPreviewCalibration(&result, &profile, 0, SonyA330D65)
+    return #move result
+}
+
 private func sonyPreviewSampleCount(width, height: u32, maxDecodedBytes: u64)->u64 fail
 {
     let count = cast(u64, width) * height
@@ -190,7 +213,7 @@ private func renderSonyPreview(bytes: const [..] u8, sensor: const *SonySensorLa
     return try decodeDngSensorPreview(samples, &layout, options)
 }
 
-private func renderSonyLosslessPreview(bytes: const [..] u8, sensor: const *SonySensorLayout, layout: *DngSensorPreview,
+private func renderSonyWholeSensorPreview(bytes: const [..] u8, sensor: const *SonySensorLayout, layout: *DngSensorPreview,
                                       options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Image fail
 {
     var probeOptions = options
@@ -222,7 +245,11 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     let r1     = model == "DSC-R1"
     let a7rIii = model == "ILCE-7RM3"
     var crop: DngSensorPreview
-    if r1 or model == "ILCE-7S"
+    if model == "DSLR-A330"
+    {
+        crop = try inspectSonyA330Preview(&reader, &root, &sensor)
+    }
+    else if r1 or model == "ILCE-7S"
     {
         crop = try inspectSonyLegacyPreview(&reader, &root, &sensor, r1)
     }
@@ -235,10 +262,11 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
         let matrix = zvE1 ? SonyZvE1D65 : a7rIii ? SonyA7rIiiD65 : SonyA7IiiD65
         crop = try inspectSonyPreview(&reader, &sensor, matrix)
     }
-    if tiled
+    if tiled or sensor.classic
     {
-        return {image: try renderSonyLosslessPreview(bytes, &sensor, &crop, options, rasterSide, progress),
-                orientation: crop.orientation, encodedBytes: sensor.tiles.encodedBytes, format: .Developed}
+        let encodedBytes = tiled ? sensor.tiles.encodedBytes : sensor.data.length
+        return {image: try renderSonyWholeSensorPreview(bytes, &sensor, &crop, options, rasterSide, progress),
+                orientation: crop.orientation, encodedBytes, format: .Developed}
     }
 
     if sensor.uncompressed

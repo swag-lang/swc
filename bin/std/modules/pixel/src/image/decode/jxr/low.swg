@@ -57,7 +57,7 @@ internal impl LowContext
         .scan.reset(false)
     }
 
-    mtd decode(input: *BitInput, plane: const *PlaneHeader, coefficients: *[3] [16] s64, reset, adapt: bool) fail
+    mtd decode(input: *BitInput, plane: const *PlaneHeader, coefficients: *[4] [16] s64, reset, adapt: bool) fail
     {
         if reset
         {
@@ -129,7 +129,9 @@ internal impl LowContext
                 continue
             }
 
-            let output = &coefficients[][component]
+            var discarded: [16]s64
+            let keep   = component < retainedChannels(plane)
+            let output = keep ? &coefficients[][component] : &discarded
             if (pattern >> component) & 1
             {
                 let decoded = try .levels.decode!{true}(input, group, 1, &.scan, output)
@@ -164,7 +166,7 @@ internal impl LowContext
 internal struct LowMacroblock
 {
     dc:           [16] s64
-    coefficients: [3] [16] s64
+    coefficients: [4] [16] s64
     quant:        u8
 }
 
@@ -172,7 +174,7 @@ private func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock
 {
     let fromLeft  = mode == .Left and block.quant == left.quant
     let fromAbove = mode == .Above and block.quant == above.quant
-    for component in plane.channels
+    for component in retainedChannels(plane)
     {
         let destination = &block.coefficients[component]
         if component and subsampled(plane.model)
@@ -220,24 +222,6 @@ private func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock
     }
 }
 
-private struct PlaneCoefficients
-{
-    low:  Array!{LowMacroblock}
-    high: Array!{HighMacroblock}
-}
-
-private impl PlaneCoefficients
-{
-    mtd allocate(count: u64, bands: u8)
-    {
-        .low.resize(count)
-        if bands > 2
-        {
-            .high.resize(count)
-        }
-    }
-}
-
 private struct TileInputs
 {
     dc, low, high: *BitInput
@@ -247,18 +231,27 @@ private struct TileInputs
 
 private struct TileCoding
 {
-    dc:    DcContext
-    low:   LowContext
-    high:  HighContext
-    quant: Quantization
-    steps: [3][16][3]s64
-    edge:  LowMacroblock
+    dc:       DcContext
+    low:      LowContext
+    high:     HighContext
+    quant:    Quantization
+    steps:    [3][16][4]s64
+    edge:     LowMacroblock
+    diagonal: LowMacroblock
+    previous: Array!{LowMacroblock}
+    masks:    Array!{[16]u32}
 }
 
 private impl TileCoding
 {
-    mtd start(inputs: const *TileInputs, plane: const *PlaneHeader) fail
+    mtd start(inputs: const *TileInputs, plane: const *PlaneHeader, width: u64) fail
     {
+        .previous.resize(width)
+        if plane.bands > 2
+        {
+            .masks.resize(width)
+        }
+
         .dc.reset()
         .low.reset()
         .high.reset()
@@ -278,7 +271,7 @@ private impl TileCoding
             // An omitted LP band consists entirely of zero coefficients.
             for index in Math.max(1_u8, .quant.counts[band])
             {
-                for component in plane.channels
+                for component in retainedChannels(plane)
                 {
                     let shift = band == 2 or not component ? 1_u32 : 0_u32
                     .steps[band][index][component] = dequantizationStep(.quant.values[band][index][component], plane.scaled, shift)
@@ -287,17 +280,15 @@ private impl TileCoding
         }
     }
 
-    mtd decode(inputs: const *TileInputs, plane: const *PlaneHeader, coefficients: *PlaneCoefficients, at, stride, x, y, tileWidth: u64) fail
+    mtd decode(inputs: const *TileInputs, plane: const *PlaneHeader, block: *LowMacroblock, hp: *HighMacroblock, x, y: u64) fail
     {
         let withLow  = plane.bands > 1
         let withHigh = plane.bands > 2
-        let blocks   = coefficients.low.toSlice()
-        let block    = &blocks[at]
-        let prior    = x ? &blocks[at - 1] : &.edge
-        let above    = y ? &blocks[at - stride] : &.edge
-        let diagonal = x and y ? &blocks[at - stride - 1] : &.edge
+        let prior    = x ? &.previous[x - 1] : &.edge
+        let above    = y ? &.previous[x] : &.edge
+        let diagonal = x and y ? &.diagonal : &.edge
         let reset    = (x & 15) == 0
-        let adapt    = reset or x + 1 == tileWidth
+        let adapt    = reset or x + 1 == .previous.count
         if withLow
         {
             block.quant = try readQpIndex(inputs.low, .quant.counts[1])
@@ -320,35 +311,55 @@ private impl TileCoding
 
         if withHigh
         {
-            let highs     = coefficients.high.toSlice()
-            let hp        = &highs[at]
-            let hpLeft    = x ? &highs[at - 1] : null
-            let hpAbove   = y ? &highs[at - stride] : null
+            let hpLeft    = x ? &.masks[x - 1] : null
+            let hpAbove   = y ? &.masks[x] : null
             let direction = highPredictor(&block.coefficients, plane)
             let flex      = plane.bands == 4 ? inputs.flex : null
             .high.decodePattern(inputs.high, &hp.pattern, hpLeft, hpAbove, plane)
+            .masks[x] = hp.pattern
             try .high.decode(inputs.high, flex, plane, hp, direction, .steps[2][highQp], inputs.trim, reset, adapt)
         }
+
+        if y
+        {
+            .diagonal = above[]
+        }
+
+        .previous[x] = block[]
     }
 
-    mtd dequantize(plane: const *PlaneHeader, block: *LowMacroblock) fail
+    mtd store(plane: const *PlaneHeader, block: const *LowMacroblock, hp: const *HighMacroblock, samples: *[4]ReconstructedPlane, x, y: u64) fail
     {
-        for component in plane.channels
+        let count = retainedChannels(plane)
+        for component in count
         {
+            let dst     = &samples[][component]
             let quantDc = .steps[0][0][component]
             let quantLp = .steps[1][block.quant][component]
             let values  = &block.coefficients[component]
-            values[][0] = try quantizeCoefficient(block.dc[component], quantDc)
-            let count = blockColumns(plane.model, component) * blockRows(plane.model, component)
-            for coefficient in 1 until count
+            var coefficients: [16]s64
+            coefficients[0] = try quantizeCoefficient(block.dc[component], quantDc)
+            let sampleCount = dst.columns * dst.rows
+            for coefficient in 1 until sampleCount
             {
-                values[][coefficient] = try quantizeCoefficient(values[][coefficient], quantLp)
+                coefficients[coefficient] = try quantizeCoefficient(values[][coefficient], quantLp)
             }
+
+            var lows = inverseLow(&coefficients, dst.columns, dst.rows)
+            if component and plane.scaled
+            {
+                for sample in sampleCount
+                {
+                    lows[sample] = lows[sample] * 2
+                }
+            }
+
+            dst.write(x, y, &lows, &hp.coefficients[component], plane.bands > 2)
         }
     }
 }
 
-private func decodeLowTile(stream: const *StreamHeader, index, left, top, width, height: u64, color, alpha: *PlaneCoefficients) fail
+private func decodeLowTile(stream: const *StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane) fail
 {
     let packet   = index * (stream.frequency ? stream.primary.bands : 1)
     let withFlex = stream.primary.bands == 4 and (not stream.frequency or stream.offsets[packet + 3] != MissingPacket)
@@ -388,21 +399,26 @@ private func decodeLowTile(stream: const *StreamHeader, index, left, top, width,
         flex: withFlex ? (stream.frequency ? &flexBits : &dcBits) : null,
         trim: trim}
     var colorState, alphaState: TileCoding
-    try colorState.start(&inputs, &stream.primary)
+    try colorState.start(&inputs, &stream.primary, width)
     if stream.alphaPlane
     {
-        try alphaState.start(&inputs, &stream.alpha)
+        try alphaState.start(&inputs, &stream.alpha, width)
     }
 
     for y in height
     {
         for x in width
         {
-            let at = (top + y) * stream.columns + left + x
-            try colorState.decode(&inputs, &stream.primary, color, at, stream.columns, x, y, width)
+            var block: LowMacroblock
+            var hp:    HighMacroblock
+            try colorState.decode(&inputs, &stream.primary, &block, &hp, x, y)
+            try colorState.store(&stream.primary, &block, &hp, color, left + x, top + y)
             if stream.alphaPlane
             {
-                try alphaState.decode(&inputs, &stream.alpha, alpha, at, stream.columns, x, y, width)
+                var opacity:     LowMacroblock
+                var opacityHigh: HighMacroblock
+                try alphaState.decode(&inputs, &stream.alpha, &opacity, &opacityHigh, x, y)
+                try alphaState.store(&stream.alpha, &opacity, &opacityHigh, alpha, left + x, top + y)
             }
         }
     }
@@ -411,40 +427,10 @@ private func decodeLowTile(stream: const *StreamHeader, index, left, top, width,
     {
         fail InvalidFormatError{"JPEG XR tile ends inside an entropy-coded element"}
     }
-
-    for y in height
-    {
-        for x in width
-        {
-            let at = (top + y) * stream.columns + left + x
-            try colorState.dequantize(&stream.primary, &color.low[at])
-            if stream.alphaPlane
-            {
-                try alphaState.dequantize(&stream.alpha, &alpha.low[at])
-            }
-        }
-    }
 }
 
-private func decodeCoefficients(stream: const *StreamHeader, color, alpha: *PlaneCoefficients) fail
+private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]ReconstructedPlane) fail
 {
-    if stream.primary.channels > 3
-    {
-        fail UnsupportedFormatError{"unsupported JPEG XR component count"}
-    }
-
-    let count = cast(u64, stream.columns) * stream.rows
-    if count > 524288
-    {
-        fail UnsupportedFormatError{"JPEG XR transform grid exceeds the pixel limit"}
-    }
-
-    color.allocate(count, stream.primary.bands)
-    if stream.alphaPlane
-    {
-        alpha.allocate(count, stream.alpha.bands)
-    }
-
     var y, index: u64
     for height in stream.tileHeights
     {
@@ -460,126 +446,49 @@ private func decodeCoefficients(stream: const *StreamHeader, color, alpha: *Plan
     }
 }
 
-private func reconstructPlane(stream: const *StreamHeader, plane: const *PlaneHeader, coefficients: const *PlaneCoefficients)->[3]Array!{s64}
-{
-    let macroblocks = coefficients.low.toSlice()
-    let highs       = coefficients.high.toSlice()
-    var output: [3]Array!{s64}
-    for component in plane.channels
-    {
-        let columns  = blockColumns(plane.model, component)
-        let rows     = blockRows(plane.model, component)
-        let mbWidth  = cast(u64, columns) * 4
-        let mbHeight = cast(u64, rows) * 4
-        let width    = cast(u64, stream.columns) * mbWidth
-        let height   = cast(u64, stream.rows) * mbHeight
-        output[component].resize(width * height)
-        let pixels   = output[component].toSlice()
-        let scale    = component and plane.scaled ? 2_s64 : 1_s64
-        let lowWidth = width / 4
-        var lowGrid: Array!{s64}
-        if stream.overlap == 2
-        {
-            lowGrid.resize(width * height / 16)
-            for &macroblock, index in macroblocks
-            {
-                let left  = index % stream.columns * columns
-                let top   = index / stream.columns * rows
-                let block = inverseLow(&macroblock.coefficients[component], columns, rows)
-                for yy in rows
-                {
-                    for xx in columns
-                    {
-                        lowGrid[(top + yy) * lowWidth + left + xx] = block[yy * columns + xx] * scale
-                    }
-                }
-            }
-
-            if columns == 2
-            {
-                filterPlane!{true}(lowGrid.toSlice(), stream, columns, rows)
-            }
-            else
-            {
-                filterPlane!{false}(lowGrid.toSlice(), stream, columns, rows)
-            }
-        }
-
-        for &macroblock, index in macroblocks
-        {
-            let left = index % stream.columns * mbWidth
-            let top  = index / stream.columns * mbHeight
-            var lows: [16]s64
-            if lowGrid.count
-            {
-                for yy in rows
-                {
-                    for xx in columns
-                    {
-                        lows[yy * columns + xx] = lowGrid[(top / 4 + yy) * lowWidth + left / 4 + xx]
-                    }
-                }
-            }
-            else
-            {
-                let block = inverseLow(&macroblock.coefficients[component], columns, rows)
-                for sample in columns * rows
-                {
-                    lows[sample] = block[sample] * scale
-                }
-            }
-
-            for blockIndex in columns * rows
-            {
-                var block: [16]s64
-                if highs.count
-                {
-                    let values = &highs[index].coefficients[component][blockIndex]
-                    for coefficient in 1 until 16
-                    {
-                        block[coefficient] = values[][coefficient]
-                    }
-                }
-
-                block[0] = lows[blockIndex]
-                let samples = inverse4x4(&block)
-                let x       = left + (blockIndex % columns) * 4
-                let y       = top + (blockIndex / columns) * 4
-                for yy in 4
-                {
-                    for xx in 4
-                    {
-                        pixels[(y + yy) * width + x + xx] = samples[yy * 4 + xx]
-                    }
-                }
-            }
-        }
-
-        if stream.overlap
-        {
-            filterPlane!{false}(pixels, stream, mbWidth, mbHeight)
-        }
-    }
-
-    return #move output
-}
-
 internal struct FrameSamples
 {
-    color: [3]Array!{s64}
+    color: [4]Array!{s64}
     alpha: Array!{s64}
 }
 
 internal func reconstructFrame(stream: const *StreamHeader)->FrameSamples fail
 {
-    var color, alpha: PlaneCoefficients
-    try decodeCoefficients(stream, &color, &alpha)
-    var frame: FrameSamples
-    frame.color = reconstructPlane(stream, &stream.primary, &color)
+    let channels = retainedChannels(&stream.primary)
+    if channels > 4
+    {
+        fail UnsupportedFormatError{"unsupported JPEG XR component count"}
+    }
+
+    let count = cast(u64, stream.columns) * stream.rows
+    if count > 524288
+    {
+        fail UnsupportedFormatError{"JPEG XR transform grid exceeds the pixel limit"}
+    }
+
+    var color, alpha: [4]ReconstructedPlane
+    for component in channels
+    {
+        color[component].allocate(stream, &stream.primary, component)
+    }
+
     if stream.alphaPlane
     {
-        var opacity = reconstructPlane(stream, &stream.alpha, &alpha)
-        frame.alpha = #move opacity[0]
+        alpha[0].allocate(stream, &stream.alpha, 0)
+    }
+
+    try decodeTiles(stream, &color, &alpha)
+    var frame: FrameSamples
+    for component in channels
+    {
+        color[component].finish(stream)
+        frame.color[component] = #move color[component].samples
+    }
+
+    if stream.alphaPlane
+    {
+        alpha[0].finish(stream)
+        frame.alpha = #move alpha[0].samples
     }
 
     return #move frame

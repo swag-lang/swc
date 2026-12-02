@@ -828,6 +828,22 @@ impl Decoder
         let chromaSize = 1_s32 << log2ChromaSize
         let chroma422  = sps.chromaFormatIdc == 2
         let subBlocks  = chroma422 ? 2_u32 : 1_u32
+        if not .current!.chromaWidth
+        {
+            // Opacity uses luma alone. Chroma coefficients still advance the CABAC stream.
+            for component in 1 to 2_u32
+            {
+                let flags = component == 1 ? cbfCb : cbfCr
+                for index in subBlocks where (flags & (1_u32 << index)) != 0
+                {
+                    let yChroma = chromaTop + cast(s32, index) * chromaSize
+                    discard try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
+                }
+            }
+
+            return
+        }
+
         for component in 1 to 2_u32
         {
             let flags = component == 1 ? cbfCb : cbfCr

@@ -502,6 +502,10 @@ ships; history lives in Git, not here.
   the 10.48 MP photo in 4:2:0 and 6.44% on the smaller 4:4:4 photo. At
   50.549 dB, Swag takes 35.23 ms CPU versus 27.62 ms for libjpeg-turbo 3.2.1
   on the 10.48 MP photo. Encoded sizes differ by 0.16%.
+  Direct packed transposition reduces 4:2:2 CPU by 2.74% on that photo
+  and 3.48% on a 12.6 MP photo mosaic in 31 paired runs. The 4:2:0
+  controls vary within 1.05%. Across 182 sequential and progressive
+  cases the encoded bytes match the previous Swag encoder.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

@@ -1329,7 +1329,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 #test
 {
     Swag.require(Image.canLoad("in.png"))
-    Swag.require(not Image.canLoad("in.pnm"))
+    Swag.require(not Image.canLoad("in.unknown"))
     Swag.require(Image.canSave("out.png"))
 }
 

@@ -499,10 +499,8 @@ private func sameStrokeStyle(first, second: const *PathStrokeStyle)->bool
            Slice.equals(first.dashPattern.toSlice(), second.dashPattern.toSlice())
 }
 
-private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
+private func appendPathGeometry(result: *String, page: const *Page, outline: const *LinePathList, transform: Transform2)
 {
-    let transform = item.itemTransform()
-    let outline   = unwrap item.pathValue()
     for path in outline.toSlice()
     {
         var needsFlatten = false
@@ -575,7 +573,11 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
             result[] += "h\n"
         }
     }
+}
 
+private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
+{
+    appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform())
     if item.hasFill
     {
         appendColor(result, item.fillColor, false)
@@ -667,42 +669,145 @@ private func appendTextFontSelection(result: *String, slot: u64, cid: bool)
     }
 }
 
+private func appendWriteClip(result: *String, page: const *Page, item: const *Item, ancestors: *Array!{u32})
+{
+    if item.hasClip
+    {
+        let rect = item.clip
+        appendPdfPoint(result, {rect.x, page.height - rect.bottom()}, " ")
+        appendPdfPoint(result, {rect.width, rect.height}, " re W n\n")
+    }
+
+    if item.clipPath == InvalidClipPath
+    {
+        return
+    }
+
+    if item.kind == .Image and item.imageClipReady
+    {
+        // A moved image keeps the effective shape in its own coordinates.
+        let leaf = unwrap page.clipPaths[item.clipPath]
+        appendPathGeometry(result, page, &item.imageClip, item.transform)
+        result[] += leaf.parent == InvalidClipPath and leaf.evenOdd ? "W* n\n" : "W n\n"
+        return
+    }
+
+    ancestors.clear()
+    var index = item.clipPath
+    while index != InvalidClipPath
+    {
+        ancestors.add(index)
+        index = (unwrap page.clipPaths[index]).parent
+    }
+
+    for n in reversed(ancestors.count)
+    {
+        let clip = unwrap page.clipPaths[ancestors[n]]
+        appendPathGeometry(result, page, &clip.path, Transform2.Identity)
+        result[] += clip.evenOdd ? "W* n\n" : "W n\n"
+    }
+}
+
+private func sameWriteClip(first, second: const *Item?)->bool
+{
+    if not first or not second
+    {
+        return first == second
+    }
+
+    return first.clipPath == second.clipPath and first.hasClip == second.hasClip and
+           (not first.hasClip or first.clip == second.clip) and
+           not (first.kind == .Image and first.imageClipReady) and
+           not (second.kind == .Image and second.imageClipReady)
+}
+
 private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
 {
     var result: #returntype
     var imageIndex    = 0_u32
-    var nextTextIndex = Swag.U64.Max
-    var lastTextRgb: u32
+    var textOpen:      bool
+    var lastInvisible: bool
+    var lastTextRgb:   u32
+    var lastFontSlot:  u64
+    var lastFontSize:  f32
+    var lastComposite: bool
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
+    var ancestors: Array!{u32}
+    var activeClip, outerStroke: const *Item?
     for item, index in page.items
     {
+        let clip: const *Item? = item.hasClip or item.clipPath != InvalidClipPath ? item : null
+        if not sameWriteClip(activeClip, clip)
+        {
+            if textOpen
+            {
+                result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                textOpen = false
+            }
+
+            if activeClip
+            {
+                result += "Q\n"
+                previousStroke = outerStroke
+            }
+
+            if clip
+            {
+                result += "q\n"
+                appendWriteClip(&result, page, clip, &ancestors)
+                outerStroke = previousStroke
+            }
+
+            activeClip = clip
+        }
+
+        if textOpen and item.kind != .Text
+        {
+            result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+            textOpen = false
+        }
+
         switch item.kind
         {
         case .Text:
-            // Adjacent text objects share the nonstroking color in the graphics state.
-            let rgb = item.fillColor.argb & 0x00FF_FFFF_u32
-            if index != nextTextIndex or rgb != lastTextRgb
-            {
-                appendColor(&result, item.fillColor, false)
-                lastTextRgb = rgb
-            }
-
-            nextTextIndex = index + 1
+            let rgb       = item.fillColor.argb & 0x00FF_FFFF_u32
             let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
             let cidFont   = cidFontSlot(page, item, cidFonts)
             let composite = cidFont != InvalidCidFont
-            appendTextFontSelection(&result, composite ? cidFont : fontSlot(fonts, item.standardFont), composite)
-
-            appendPdfNumber(&result, item.fontSize)
-            result += " Tf\n"
-            appendPdfMatrix(&result, item.transform)
-            appendPdfPoint(&result, {baseline.x, page.height - baseline.y}, " Tm\n")
-            if item.invisibleText
+            let slot      = composite ? cidFont : fontSlot(fonts, item.standardFont)
+            if not textOpen or rgb != lastTextRgb or item.invisibleText != lastInvisible or
+               slot != lastFontSlot or composite != lastComposite or item.fontSize != lastFontSize
             {
-                result += "3 Tr\n"
+                if textOpen
+                {
+                    result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                }
+
+                if not textOpen or rgb != lastTextRgb
+                {
+                    appendColor(&result, item.fillColor, false)
+                }
+
+                appendTextFontSelection(&result, slot, composite)
+                appendPdfNumber(&result, item.fontSize)
+                result += " Tf\n"
+                if item.invisibleText
+                {
+                    result += "3 Tr\n"
+                }
+
+                textOpen      = true
+                lastInvisible = item.invisibleText
+                lastTextRgb   = rgb
+                lastFontSlot  = slot
+                lastFontSize  = item.fontSize
+                lastComposite = composite
             }
 
+            // Each run supplies its own absolute text matrix, even in a shared text object.
+            appendPdfMatrix(&result, item.transform)
+            appendPdfPoint(&result, {baseline.x, page.height - baseline.y}, " Tm\n")
             if composite
             {
                 appendCidRun(&result, item, cidFonts[cidFont].resource)
@@ -712,8 +817,6 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
                 try appendPdfString(&result, item.text.toString())
                 result += " Tj\n"
             }
-
-            result += item.invisibleText ? "0 Tr\nET\n" : "ET\n"
 
         case .Path:
             appendPath(&result, page, item, previousStroke)
@@ -730,6 +833,16 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
             result.appendFormat("/Im% Do\nQ\n", imageIndex)
             imageIndex += 1
         }
+    }
+
+    if textOpen
+    {
+        result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+    }
+
+    if activeClip
+    {
+        result += "Q\n"
     }
 
     return result

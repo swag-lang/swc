@@ -86,6 +86,20 @@ private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, 
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
 
+// Literal blocks may end at an escape without consuming it or the next row.
+#test
+{
+    const Samples: [42] u8 = [
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x80, 0, 17, 18, 19,
+        21, 22, 23, 24, 0x80, 0, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
+    const Expected: [40] u8 = [
+        21, 22, 23, 24, 128, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 128, 17, 18, 19]
+    let bytes = rasterFile(20, 2, 8, 2, Samples)
+    let image = expect Image.decode("literal-blocks.ras", bytes.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
 // Geometry must fit configured limits, and incomplete or oversized runs must fail without an image.
 #test
 {

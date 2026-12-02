@@ -109,7 +109,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   [Nokia conformance corpus](https://github.com/nokiatech/heif_conformance/tree/6ff1e33481d325296d8a787432453ef3fa91f591)
   The FileSamples mirror adds 640 x 426 WBMP, XBM, PCX, Sun Rasterfile, Netpbm and
   Radiance inputs. Native Release medians for in-memory decode are 0.020 ms WBMP,
-  2.38 ms XBM, 2.05 ms PCX, 0.022 ms Sun Raster RGB and 1.62 ms Radiance on one core.
+  0.73 ms XBM, 2.05 ms PCX, 0.022 ms Sun Raster RGB and 1.10 ms Radiance on one core.
+  A 640 x 426 Sun Raster RLE derivative decodes in 0.107 ms against 0.986 ms for
+  FFmpeg 7.1.5. SGI RLE decodes in 0.57 ms against 0.72 ms for FFmpeg RGB24
+  and 0.58 ms for planar output. XWD decodes in 0.024 ms against 0.021 ms for
+  FFmpeg and 3.60 ms for MagickWand Q16.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or

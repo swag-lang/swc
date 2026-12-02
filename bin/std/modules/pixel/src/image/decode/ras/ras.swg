@@ -220,11 +220,36 @@ private impl RleReader
 {
     mtd readRow(row: [..] u8) fail
     {
+        using Math.Simd
+
+        let escape = splat(Escape)
         var offset: u64
         while offset < row.count
         {
             if not .remaining
             {
+                if .source.count - .cursor >= 16 and row.count - offset >= 16
+                {
+                    let source = .source.buffer + .cursor
+                    let block  = load(source)
+                    let mask   = bitmask(block == escape)
+                    if not mask
+                    {
+                        store(row.buffer + offset, block)
+                        .cursor += 16
+                        offset  += 16
+                        continue
+                    }
+
+                    let prefix = cast(u64, Math.trailingZeros(mask))
+                    if prefix
+                    {
+                        Memory.copy(row.buffer + offset, source, prefix)
+                        .cursor += prefix
+                        offset  += prefix
+                    }
+                }
+
                 if .cursor == .source.count
                 {
                     fail InvalidFormatError{"Sun Rasterfile byte run is truncated"}
@@ -295,13 +320,24 @@ internal impl IImageDecoder for Decoder
         if layout.compressed
         {
             var reader = RleReader{source: layout.encoded}
-            var row: Array!{u8}
-            row.grow(layout.sourceStride)
-            row.count = layout.sourceStride
-            for y in height
+            if layout.sourceStride == rowBytes and (layout.depth == 24 or (layout.depth == 8 and not layout.palette.count))
             {
-                try reader.readRow(row.toSlice())
-                try layout.writeRow(row.storage(), pixels + (height - y - 1) * rowBytes, rowBytes)
+                for y in height
+                {
+                    let target = pixels + (height - y - 1) * rowBytes
+                    try reader.readRow(Swag.makeSlice(target, rowBytes))
+                }
+            }
+            else
+            {
+                var row: Array!{u8}
+                row.grow(layout.sourceStride)
+                row.count = layout.sourceStride
+                for y in height
+                {
+                    try reader.readRow(row.toSlice())
+                    try layout.writeRow(row.storage(), pixels + (height - y - 1) * rowBytes, rowBytes)
+                }
             }
 
             if reader.remaining

@@ -100,7 +100,68 @@ impl Tokens
             fail InvalidFormatError{"XBM declaration or initializer is malformed"}
         }
     }
+
+    mtd readInitializer()->{value: u32, separator: string} fail
+    {
+        try .skipSpacing()
+        if .source.count - .offset >= 5
+        {
+            let at = .source.buffer + .offset
+            if at[0] == '0' and (at[1] | 32) == 'x' and at[4] == ','
+            {
+                let high = HexDigits[at[2]]
+                let low  = HexDigits[at[3]]
+                if (high | low) < 16
+                {
+                    .offset += 5
+                    return {value: (cast(u32, high) << 4) | low, separator: ","}
+                }
+            }
+        }
+
+        return {value: try readNumber(try .next()), separator: try .next()}
+    }
 }
+
+func makeHexDigits()->[256] u8
+{
+    var result: #returntype
+    for byte in 256
+    {
+        let c     = cast(u8, byte)
+        let lower = c | 32
+        var digit = 16_u8
+        if Latin1.isDigit(c)
+        {
+            digit = c - '0'
+        }
+        else if lower >= 'a' and lower <= 'f'
+        {
+            digit = lower - 'a' + 10
+        }
+
+        result[byte] = digit
+    }
+
+    return result
+}
+
+func makePixels()->[256] [8] u8
+{
+    var result: #returntype
+    for value in 256
+    {
+        for bit in 8
+        {
+            result[value][bit] = (value & (1 << bit)) != 0 ? 0 : 255
+        }
+    }
+
+    return result
+}
+
+const HexDigits = #run makeHexDigits()
+const MonoPixels = #run makePixels()
 
 func readNumber(token: string)->u32 fail
 {
@@ -242,20 +303,21 @@ impl IImageDecoder for Decoder
             var target = image.pixels.storage() + cast(u64, (header.height - row - 1)) * header.width
             for index in valuesPerRow
             {
-                let value = try readNumber(try tokens.next())
-                if value > maxValue
+                let item = try tokens.readInitializer()
+                if item.value > maxValue
                 {
                     fail InvalidFormatError{"XBM initializer exceeds its element width"}
                 }
 
                 let count = Math.min(header.valueBits, header.width - index * header.valueBits)
-                for bit in count
+                Memory.copy(target, &MonoPixels[item.value & 255][0], Math.min(count, 8))
+                if count > 8
                 {
-                    target[bit] = (value & (1_u32 << bit)) != 0 ? 0 : 255
+                    Memory.copy(target + 8, &MonoPixels[item.value >> 8][0], count - 8)
                 }
 
                 target += count
-                separator = try tokens.next()
+                separator = item.separator
                 if separator != "," and (row + 1 != header.height or index + 1 != valuesPerRow)
                 {
                     fail InvalidFormatError{"XBM initializer needs a comma between elements"}

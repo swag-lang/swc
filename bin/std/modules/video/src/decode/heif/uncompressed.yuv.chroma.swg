@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-func decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster: const *Layout,
+func(SampleBytes: u64) decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster: const *Layout,
                                      budget: u64)->Image fail
 {
     let layout = &raster.uncompressed
@@ -25,8 +25,8 @@ func decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster
     let chromaWidth  = (width + 1) / 2
     let fullHeight   = layout.sampling == 1
     let chromaHeight = fullHeight ? height : (height + 1) / 2
-    let lumaStride   = alignedUncompressedSize(width * (packed ? 2 : 1), layout.rowAlign)
-    let chromaStride = alignedUncompressedSize(chromaWidth * (interleavedChroma ? 2 : 1), layout.rowAlign)
+    let lumaStride   = alignedUncompressedSize(width * SampleBytes * (packed ? 2 : 1), layout.rowAlign)
+    let chromaStride = alignedUncompressedSize(chromaWidth * SampleBytes * (interleavedChroma ? 2 : 1), layout.rowAlign)
     let chromaPlanes = packed ? 0_u64 : interleavedChroma ? 1_u64 : 2_u64
     if lumaStride > budget / height
     {
@@ -57,6 +57,10 @@ func decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster
     }
 
     let source = input.buffer
+    #static if SampleBytes == 2
+    {
+        return try convertUncompressedYuv16(source, raster, lumaStride, chromaStride, lumaBytes, chromaBytes, interleavedChroma)
+    }
     var planes = YuvPlanarView{luma: source, chromaB: source, chromaR: source,
                                width: raster.width, height: raster.height, chromaShift: 1,
                                fullHeightChroma: fullHeight, lumaStride: lumaStride,
@@ -110,19 +114,8 @@ func decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster
     }
     else
     {
-        let positions = layout.order
-        var offsets: [3] u64
-        offsets[1] = positions[1] > positions[0] ? lumaBytes : 0
-        offsets[2] = positions[2] > positions[0] ? lumaBytes : 0
-        if positions[1] < positions[2]
-        {
-            offsets[2] += chromaBytes
-        }
-        else
-        {
-            offsets[1] += chromaBytes
-        }
-        planes.luma    = source + positions[0] * chromaBytes
+        let offsets = uncompressedPlaneOffsets(layout.order, lumaBytes, chromaBytes)
+        planes.luma    = source + offsets[0]
         planes.chromaB = source + offsets[1]
         planes.chromaR = source + offsets[2]
         planes.chromaStride = chromaStride
@@ -131,6 +124,23 @@ func decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster
     var image: Image
     planes.convertToRgb(&image)
     return #move image
+}
+
+func uncompressedPlaneOffsets(positions: [4] u8, lumaBytes, chromaBytes: u64)->[3] u64
+{
+    var offsets: #returntype
+    offsets[0] = positions[0] * chromaBytes
+    offsets[1] = positions[1] > positions[0] ? lumaBytes : 0
+    offsets[2] = positions[2] > positions[0] ? lumaBytes : 0
+    if positions[1] < positions[2]
+    {
+        offsets[2] += chromaBytes
+    }
+    else
+    {
+        offsets[1] += chromaBytes
+    }
+    return offsets
 }
 
 private func splitUncompressedChroma(even, odd: [*] u8, input: const [*] u8, count: u64)

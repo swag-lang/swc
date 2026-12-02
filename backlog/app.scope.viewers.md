@@ -499,6 +499,18 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
   selection-to-first-content latency under rapid adjacent-file browsing.
+  The native uncompressed HEIF reader preserves YCbCr precision on 16-bit
+  4:2:0, 4:2:2, and 4:4:4, and converts to RGB16. On identical RGB16 pixels,
+  the planar 4:2:0 FileSamples derivative takes 0.66 ms CPU versus 3.47 ms
+  with libheif and the same color conversion. Full HD takes 8.69 versus
+  26.61 ms. The packed 10-bit y210, v210, and v410 cases match independent
+  rasters. Full HD y210 takes 12.79 ms versus 34.14 ms through normalized
+  planes and the same conversion. Alpha can be packed in 8-bit YUVA or be
+  stored in a separate uncompressed grayscale item. An RGB8 plus alpha8
+  Full HD case reads in 1.19 versus 43.81 ms in libheif, with exact samples.
+  The planar YCbCr8 writer preserves CICP and independent Y, Cb, and Cr
+  planes. Full HD 4:2:0 writes in 0.093 ms CPU versus 5.303 ms in libheif
+  on the same samples, with eight fewer bytes in the file.
 - Next: extend the fixture matrix beyond viewer selection and image decoding: map every fixture
   to content assertions, bounded-resource cases, interaction checks and visual states. Start with
   the weakest document readers and then fill behavior gaps in the archive and media variants from

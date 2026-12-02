@@ -10,6 +10,7 @@ private const MonochromeComponent = 0_u16
 private const LumaComponent = 1_u16
 private const ChromaRComponent = 3_u16
 private const RedComponent = 4_u16
+private const AlphaComponent = 7_u16
 
 private enum UncompressedInterleave
 {
@@ -19,6 +20,14 @@ private enum UncompressedInterleave
     Packed422
     Rows
     Tiles
+}
+
+enum UncompressedYuv10
+{
+    None
+    Y210
+    V210
+    V410
 }
 
 struct UncompressedLayout
@@ -34,6 +43,7 @@ struct UncompressedLayout
     littleEndian: bool
     yuv: bool
     sampling: u8
+    compactYuv10: UncompressedYuv10
     compression: UncompressedCompression
 }
 
@@ -76,6 +86,10 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
         case boxType("rgba"): return {channels: 4, order: [0_u8, 1, 2, 3]}
         case boxType("abgr"): return {channels: 4, order: [3_u8, 2, 1, 0]}
         case boxType("v308"): return {channels: 3, order: [1_u8, 2, 0, 0], yuv: true}
+        case boxType("v408"): return {channels: 4, order: [1_u8, 0, 2, 3], yuv: true}
+        case boxType("y210"): return {channels: 3, order: [0_u8, 1, 2, 0], yuv: true, sampleBytes: 2, sampling: 1, compactYuv10: .Y210}
+        case boxType("v210"): return {channels: 3, order: [0_u8, 1, 2, 0], yuv: true, sampleBytes: 2, sampling: 1, compactYuv10: .V210}
+        case boxType("v410"): return {channels: 3, order: [0_u8, 1, 2, 0], yuv: true, sampleBytes: 2, compactYuv10: .V410}
         case boxType("i420"): return {channels: 3, order: [0_u8, 1, 2, 0], yuv: true, sampling: 2, interleave: .Components}
         case boxType("yv20"): return {channels: 3, order: [0_u8, 2, 1, 0], yuv: true, sampling: 2, interleave: .Components}
         case boxType("yu22"): return {channels: 3, order: [0_u8, 1, 2, 0], yuv: true, sampling: 1, interleave: .Components}
@@ -117,7 +131,15 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
 
     var result: UncompressedLayout
     let monochrome = count == 1
-    let yuv = count == 3 and componentTypes[0] >= LumaComponent and componentTypes[0] <= ChromaRComponent
+    var yuv = false
+    if not monochrome
+    {
+        for index in count
+        {
+            let component = componentTypes[index]
+            yuv = yuv or (component >= LumaComponent and component <= ChromaRComponent)
+        }
+    }
     let first = yuv ? LumaComponent : RedComponent
     result.yuv = yuv
     result.channels = cast(u8, count)
@@ -136,15 +158,16 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
         let kind = componentTypes[field]
         let bytes = (depth + 1_u32) / 8
         let validKind = monochrome ? (kind == MonochromeComponent or kind == LumaComponent) :
-                                     (kind >= first and kind < first + count)
-        if not validKind or (depth != 7 and depth != 15) or (yuv and depth != 7) or
+                                     yuv ? ((kind >= LumaComponent and kind <= ChromaRComponent) or (count == 4 and kind == AlphaComponent)) :
+                                           (kind >= first and kind < first + count)
+        if not validKind or (depth != 7 and depth != 15) or
            format or (alignment and alignment != bytes) or (index and result.sampleBytes != bytes)
         {
             fail UnsupportedFormatError{"HEIF uncompressed image requires matching 8- or 16-bit unsigned components"}
         }
         result.sampleBytes = cast(u8, bytes)
 
-        let channel = monochrome ? 0_u32 : cast(u32, kind - first)
+        let channel = monochrome ? 0_u32 : kind == AlphaComponent ? 3_u32 : cast(u32, kind - first)
         let bit = 1_u32 << channel
         if seen & bit
         {
@@ -167,7 +190,8 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
     result.littleEndian = (flags & 0x80) != 0
     result.sampling = sampling
     let subsampled = sampling != 0
-    if (subsampled and (not yuv or sampling > 2 or (interleave != 0 and interleave != 2))) or
+    if (subsampled and (not yuv or count != 3 or sampling > 2 or (interleave != 0 and interleave != 2))) or
+       (yuv and count == 4 and result.sampleBytes == 2) or
        (interleave == 2 and (not subsampled or result.rowAlign)) or
        block or (flags & 0x77) != 0 or (pixel and (interleave != 1 or pixel != count * result.sampleBytes))
     {
@@ -251,12 +275,13 @@ impl Container
             input = try .itemBytes(item, &storage)
         }
         let budget = layout.compression.method ? (maxDecodedBytes ? Math.min(maxDecodedBytes, cast(u64, S64.Max)) : cast(u64, S64.Max)) : input.count
-        #static if SampleBytes == 1
+        if layout.compactYuv10 != .None
         {
-            if layout.sampling
-            {
-                return try decodeUncompressedYuvSubsampled(input, origin, raster, budget)
-            }
+            return try decodeUncompressedCompactYuv10(input, origin, raster, budget)
+        }
+        if layout.sampling
+        {
+            return try decodeUncompressedYuvSubsampled!{SampleBytes}(input, origin, raster, budget)
         }
         let tileWidth  = cast(u64, width) / columns
         let tileHeight = cast(u64, height) / rows
@@ -316,11 +341,15 @@ impl Container
         // rows inside each tile row. Tile layout groups all tiles of each component.
         let lineStride      = byRow ? stride * channels : stride
         let componentStride = byRow ? stride : byComponent ? tileBytes * tileCount : planeBytes
-        #static if SampleBytes == 1
+        if layout.yuv
         {
-            if layout.yuv
+            let tiling = UncompressedYuvTiles{tileWidth, tileHeight, tileBytes, lineStride, componentStride, planar}
+            #static if SampleBytes == 2
             {
-                let tiling = UncompressedYuvTiles{tileWidth, tileHeight, tileBytes, lineStride, componentStride, planar}
+                return try decodeUncompressedYuv444Words(input, raster, &tiling)
+            }
+            else
+            {
                 return try decodeUncompressedYuv444(input, raster, &tiling)
             }
         }
@@ -591,26 +620,13 @@ private func packPlanarUncompressedWords(output: [*] u8, input: const [*] u8, co
     }
     else
     {
-        // Each shuffle places complete words, with the low bit selecting byte order.
-        const Rg0 = cast(U8x16, [0_u8, 1, 2, 3, 128, 128, 4, 5, 6, 7, 128, 128, 8, 9, 10, 11])
-        const Rg1 = cast(U8x16, [128_u8, 128, 0, 1, 2, 3, 128, 128, 4, 5, 6, 7, 128, 128, 8, 9])
-        const Rg2 = cast(U8x16, [6_u8, 7, 128, 128, 8, 9, 10, 11, 128, 128, 12, 13, 14, 15, 128, 128])
-        const B0  = cast(U8x16, [128_u8, 128, 128, 128, 0, 1, 128, 128, 128, 128, 2, 3, 128, 128, 128, 128])
-        const B1  = cast(U8x16, [4_u8, 5, 128, 128, 128, 128, 6, 7, 128, 128, 128, 128, 8, 9, 128, 128])
-        const B2  = cast(U8x16, [128_u8, 128, 10, 11, 128, 128, 128, 128, 12, 13, 128, 128, 128, 128, 14, 15])
         let byteOrder = cast(u8, first)
         while index + 8 <= width
         {
             let r = cast #bit(U16x8, load(red + 2 * index))
             let g = cast #bit(U16x8, load(green + 2 * index))
             let b = load(blue + 2 * index)
-            let rgLow  = cast #bit(U8x16, interleaveLow(r, g))
-            let rgHigh = cast #bit(U8x16, interleaveHigh(r, g))
-            let rgMiddle = align(rgLow, rgHigh, 12)
-            let target   = output + 6 * index
-            store(target,      shuffle(rgLow,    Rg0 ^ byteOrder) | shuffle(b, B0 ^ byteOrder))
-            store(target + 16, shuffle(rgMiddle, Rg1 ^ byteOrder) | shuffle(b, B1 ^ byteOrder))
-            store(target + 32, shuffle(rgHigh,   Rg2 ^ byteOrder) | shuffle(b, B2 ^ byteOrder))
+            storeEightRgbWords(output + 6 * index, r, g, b, byteOrder)
             index += 8
         }
     }
@@ -627,4 +643,24 @@ private func packPlanarUncompressedWords(output: [*] u8, input: const [*] u8, co
             target[toPixel + 1] = source[fromPixel + second]
         }
     }
+}
+
+
+#[Swag.Inline]
+func storeEightRgbWords(target: [*] u8, r, g: Math.Simd.U16x8, b: Math.Simd.U8x16, byteOrder: u8)
+{
+    using Math.Simd
+    // Each shuffle places complete words, with the low bit selecting byte order.
+    const Rg0 = cast(U8x16, [0_u8, 1, 2, 3, 128, 128, 4, 5, 6, 7, 128, 128, 8, 9, 10, 11])
+    const Rg1 = cast(U8x16, [128_u8, 128, 0, 1, 2, 3, 128, 128, 4, 5, 6, 7, 128, 128, 8, 9])
+    const Rg2 = cast(U8x16, [6_u8, 7, 128, 128, 8, 9, 10, 11, 128, 128, 12, 13, 14, 15, 128, 128])
+    const B0  = cast(U8x16, [128_u8, 128, 128, 128, 0, 1, 128, 128, 128, 128, 2, 3, 128, 128, 128, 128])
+    const B1  = cast(U8x16, [4_u8, 5, 128, 128, 128, 128, 6, 7, 128, 128, 128, 128, 8, 9, 128, 128])
+    const B2  = cast(U8x16, [128_u8, 128, 10, 11, 128, 128, 128, 128, 12, 13, 128, 128, 128, 128, 14, 15])
+    let rgLow  = cast #bit(U8x16, interleaveLow(r, g))
+    let rgHigh = cast #bit(U8x16, interleaveHigh(r, g))
+    let rgMiddle = align(rgLow, rgHigh, 12)
+    store(target,      shuffle(rgLow,    Rg0 ^ byteOrder) | shuffle(b, B0 ^ byteOrder))
+    store(target + 16, shuffle(rgMiddle, Rg1 ^ byteOrder) | shuffle(b, B1 ^ byteOrder))
+    store(target + 32, shuffle(rgHigh,   Rg2 ^ byteOrder) | shuffle(b, B2 ^ byteOrder))
 }

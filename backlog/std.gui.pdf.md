@@ -230,6 +230,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The 1200 px Form fixture loads in 19.48 instead of 22.70 ms of CPU time,
   against 34.25 ms for PDFium's load phase. At 2400 px, load drops from 22.09
   to 19.67 ms. Sixteen paired bitmaps and item counts match.
+- Repeated `Do` names share the resolved XObject within a content stream's
+  resources. The 3,000-placement control loads in 2.57 instead of 3.16 ms.
+  The repeated stencil control loads in 2.98 instead of 3.37 ms. Ten rasters
+  and extracted texts match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -426,6 +430,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   fixture loads in 12.73 instead of 49.09 ms of CPU time. The 1200 px page takes
   21.75 ms against PDFium at 26.21 ms. Across the four tint fixtures, mean RGB
   error against PDFium falls to 0.0004 to 0.215 levels.
+- Sampled Separation functions interpolate a bounded Type 0 table into
+  DeviceRGB. The 1.84-megapixel control loads in 2.14 instead of 15.62 ms at
+  1200 px and takes 5.91 ms total, against 12.78 ms in PDFium. Mean RGB error
+  against PDFium falls from 99.325 to 0.022 levels. The controls cover Flate,
+  inversion, color keys and declared encode and decode ranges.
+- DeviceGray alternates use one byte per sample for the same Type 0 tables
+  and for exponential Type 2 functions. The 1.84-megapixel gray control loads
+  in 2.03 instead of 16.33 ms and takes 6.23 ms total at 1200 px, against
+  13.35 ms in PDFium. Mean RGB error against PDFium falls to 0.028 levels.
 - Single-tile 8-bit JPEG 2000 can align independently sampled components
   to the reference grid, including a nonzero origin. A declared DeviceRGB or
   DeviceGray space selects the interpretation. The two-ink DeviceN control
@@ -482,6 +495,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   control with byte-aligned alpha matches PDFium at 1x, 2x, and 4x. On the
   public blend page, cumulative RGB error against the source falls from
   69,463,771 to 267,917 levels at 1x. The opaque controls keep their bytes.
+- The reader applies line caps, joins, miter limits and dash patterns from
+  ExtGState, including partial state changes. On the 5,000-stroke control,
+  page load takes 15.08 instead of 15.66 ms. At 1x, cumulative RGB error
+  against PDFium falls from 10,450,026 to 30,949 levels.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images
@@ -655,7 +672,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   700-placement page saves in about 1.5 instead of 47.25 ms of CPU time. Six
   distinct codestreams and shared resource names reduce the output from 464,995
   to 20,199 bytes. The source and rewritten PDFium rasters match at three scales.
-  The alpha and graphics-mask fallbacks retain their generated PDFs byte for byte.
+  Constant alpha and blend modes can retain the same stencils through ExtGState.
+  The 700-placement transparency control takes 1.43 instead of 32.67 ms to save
+  and falls from 318,577 to 20,894 bytes. Its six Flate streams and the PDFium
+  source raster at three scales match. Graphical soft masks keep their rendered coverage.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -1091,6 +1111,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   interior pixels. The public rotated-image page takes 1.68 instead of 6.21 ms
   at 1200 px and 5.71 instead of 25.25 ms at 2400 px. PDFium takes 3.58 and
   13.03 ms. All 16 paired bitmaps match, including masks and all FileSamples.
+- The nearest CPU image sampler batches affine texels. Axis-aligned rectangles
+  can share the sampled columns and rows when both triangles select the same
+  texels after rounding. With nearest sampling on the inline-image fixture,
+  the rectangle pass takes 28.48 instead of 40.30 ms at 2400 px. The 94 paired
+  rasters match, as do the threshold controls at three scales.
+- Opaque CPU pages use nearest sampling for sufficiently enlarged small RGB
+  or gray images without a true interpolation hint. This brings the public
+  inline-image total from 26.42 to 25.41 ms at 2400 px, against PDFium at 25.54 ms.
+  The mean RGB difference against PDFium falls from 8.93 to 3.72 levels.
+  Saved images preserve explicit true and false hints, including after two saves.
+  That round-trip control matches the original PDFium raster at three scales.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and
@@ -1117,6 +1148,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   preparation. The two paths apply different tessellation and edge coverage.
   PDFium takes 477.51 ms for the whole page in the corresponding one-core
   series. The number of stroke fragments is a major cost before pixel blending.
+- Short fixed dash runs can share one outline across their caps and joins.
+  The 2400 px curves page records 436,932 contours and 2,038,712 vertices,
+  down from 579,290 contours and 2,398,348 vertices in the paired build.
+  Its CPU time goes from 345.05 to 321.88 ms at 1200 px and from 778.73 to
+  748.39 ms at 2400 px. PDFium takes 214.64 and 487.72 ms in these series.
+  At 4800 px, Swag takes 2.23 instead of 2.43 seconds, against 1.22 seconds.
+  At 2400 px, 846 of 4,452,000 pixels differ from the prior Swag raster by
+  one level. Mean RGB error against PDFium remains 3.249 levels. The stroke
+  walk buffers at most four segments before using the individual fragments.
 - RunLength packets write repeated bytes in one bulk operation. The gray test takes
   7.21 instead of 33.63 ms of load and 14.58 ms end to end at 1200 px, against
   PDFium at 24.52 ms. The mixed RGB page loads in 9.41 instead of 31.16 ms,

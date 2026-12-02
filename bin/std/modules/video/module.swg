@@ -187,19 +187,24 @@ The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested ov
 It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 The explicit layouts also preserve unsigned Gray8, Gray16, RGB16, and RGBA16 samples.
-The same explicit layouts support 8-bit YCbCr 4:4:4, as does the compact `v308` profile.
+The same explicit layouts support 8- and 16-bit YCbCr 4:4:4. The compact `v308` profile
+stores 8-bit 4:4:4. The explicit layouts and the compact `v408` profile support 8-bit YCbCr
+4:4:4 with straight alpha.
 One tile can use 8-bit 4:2:0 or 4:2:2 with planar or interleaved chroma, including the compact
 `i420`, `yv20`, `yu22`, `yv22`, `nv12`, and `nv21` profiles. Packed 8-bit 4:2:2 also supports
-`2vuy`, `yuv2`, `yvyu`, and `vyuy`.
+`2vuy`, `yuv2`, `yvyu`, and `vyuy`. Explicit 16-bit 4:2:0 and 4:2:2 items with planar or
+interleaved chroma preserve precision in RGB16 for even subsampled dimensions. Packed `y210`,
+`v210`, and `v410` ten-bit items also decode to RGB16.
 Deflate and zlib can wrap the complete item, individual contiguous tiles, or rows of a single image tile.
 It reads JPEG still items, including those whose header is stored separately.
 JPEG 2000 Part 1 items preserve 8- and 16-bit grayscale, RGB, or straight RGBA.
 They support full-range BT.601 YCbCr and the component roles in the item configuration.
 [[Video.Heif.loadReducedPreview]] reads a smaller native JPEG 2000 level of a whole primary picture
 and preserves its rotations and mirrors.
-The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching HEVC alpha
-auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
-alpha images assembled from a grid. Grid tiles support
+The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching auxiliary image
+can use HEVC, a grid of HEVC tiles, or an uncompressed grayscale item. Color and opacity
+retain their highest 8- or 16-bit precision in RGBA, including straight and premultiplied alpha.
+Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC, JPEG, JPEG 2000, or uncompressed thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
@@ -207,17 +212,21 @@ fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] 
 saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
 [[Video.Heif.UncompressedEncodeOptions]] to store packed Gray8, Gray16, RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
+[[Video.Heif.encodeUncompressedYuv]] writes planar 8-bit YCbCr 4:2:0, 4:2:2, and
+4:4:4, preserving the planes, range, and color matrix.
 
 [[Video.Avif.registerImageEncoder]] enables `.avif` output for untagged Gray8 and
-RGB8 still pictures from 1 to 1024 pixels in either dimension. Gray8 uses an AV1
+RGB8 still pictures up to 4096 pixels per side and 8,912,896 pixels in total. Gray8 uses an AV1
 Main monochrome key image. RGB8 uses AV1 High 4:4:4 with an identity matrix and
 full-range sRGB samples. Blocks with up to eight distinct values are preserved
-exactly. Other blocks are quantized to local palettes.
+exactly. Other blocks are quantized to local palettes. In RGB8, the optional
+compact mode in [[Video.Avif.EncodeOptions]] reduces palette sizes using a shared
+image quality budget.
 
 [[Video.Avif.registerImageDecoder]] reads the corresponding monochrome and RGB
 single-tile still images as well as compatible AVIF files from other encoders.
-The decoder accepts square palette blocks with frozen entropy models and zero
-transform coefficients. It retains full-range samples and observes the Pixel
+The decoder accepts square palette blocks with fixed or adaptive entropy models
+and zero transform coefficients. It retains full-range samples and observes the Pixel
 input and geometry limits.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC

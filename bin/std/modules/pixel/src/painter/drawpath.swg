@@ -7,6 +7,14 @@ public enum DrawPathListMode
     Merge        // Treat compatible paths as one continuous stroke.
 }
 
+private const RoundDashDiagonal = 0.7071067811865476_f32
+private const RoundDashArc: [5] Math.Vector2 = [{1, 0}, {RoundDashDiagonal, RoundDashDiagonal}, {0, 1}, {-RoundDashDiagonal, RoundDashDiagonal}, {-1, 0}]
+
+private struct ScanDashPiece
+{
+    first, last, normal: Math.Vector2
+}
+
 struct Context
 {
     posBuffer: Array!{Math.Vector2}
@@ -27,6 +35,9 @@ struct Context
     firstLine:       bool
     lastLineInvalid: bool
     dashEndRecorded: bool
+    collectDash:     bool
+    firstDashCap:    DashCapStyle
+    dashPieces:      StaticArray!{ScanDashPiece, 4}
     fixedOpenDashes: bool
     normalPrev:      Math.Vector2
     normalFirst:     Math.Vector2
@@ -642,8 +653,258 @@ impl Painter
         }
     }
 
+    // A short monotone dash can share one outline across its joins. Limit the inner
+    // intersections to their two neighboring segments before replacing their quads.
+    private func roundDashSteps(radius, tolerance: f32)->u64
+    {
+        if radius < tolerance
+        {
+            return 1
+        }
+        if radius * 0.2928932188134524 < tolerance
+        {
+            return 2
+        }
+        if radius * 0.0761204674887133 < tolerance
+        {
+            return 4
+        }
+
+        return 0
+    }
+
+    private mtd tryRecordDashOutline(cxt: *Context, pieces: const [..] ScanDashPiece, endCap: DashCapStyle)->bool
+    {
+        if pieces.count < 2 or pieces.count > 4
+        {
+            return false
+        }
+
+        let first = pieces[0]
+        let last  = pieces[pieces.count - 1]
+        let chord = last.last - first.first
+        let reach = chord.length()
+        let radiusSquared = cxt.penSize2 * cxt.penSize2
+        if reach <= 0.01 or radiusSquared <= 0.000001 or not Math.isFinite(reach)
+        {
+            return false
+        }
+
+        let tolerance = LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale
+        let radius = cxt.penSize2
+        let startRound = cxt.firstDashCap == .Round ? roundDashSteps(radius, tolerance) : 1_u64
+        let endRound   = endCap == .Round ? roundDashSteps(radius, tolerance) : 1_u64
+        if not startRound or not endRound
+        {
+            return false
+        }
+
+        var rails:  [2][16] Math.Vector2
+        var counts: [2] u64 = [1_u64, 1]
+        let start = cxt.firstDashCap == .Square ? Math.Vector2{first.normal.y, -first.normal.x} : Math.Vector2.Zero
+        rails[0][0] = first.first + first.normal + start
+        rails[1][0] = first.first - first.normal + start
+
+        var span = (first.last - first.first).length()
+        if span <= 0.01 or (first.last - first.first).dot(chord) <= 0.8 * span * reach
+        {
+            return false
+        }
+
+        for index in 1 until pieces.count
+        {
+            let before = pieces[index - 1]
+            let after  = pieces[index]
+            let delta  = after.last - after.first
+            let next   = delta.length()
+            if before.last != after.first or next <= 0.01 or delta.dot(chord) <= 0.8 * next * reach
+            {
+                return false
+            }
+
+            let normal = before.normal
+            let future = after.normal
+            let turn   = normal.cross(future)
+            let fold   = 1.0 + normal.dot(future) / radiusSquared
+            if fold <= 1.5 or Math.abs(turn) * 2 >= Math.min(span, next) * cxt.penSize2 * fold
+            {
+                return false
+            }
+
+            let center = after.first
+            if normal == future
+            {
+                rails[0][counts[0]] = center + normal
+                rails[1][counts[1]] = center - normal
+                counts[0] += 1
+                counts[1] += 1
+                span = next
+                continue
+            }
+
+            let outer = turn < 0 ? 1_u64 : 0_u64
+            let inner = outer ^ 1
+            let sign  = turn < 0 ? -1.0_f32 : 1.0_f32
+            let a = normal * sign
+            let b = future * sign
+            rails[inner][counts[inner]] = center - (a + b) / fold
+            counts[inner] += 1
+            rails[outer][counts[outer]] = center + a
+            counts[outer] += 1
+            if cxt.pen.joinStyle == .MiterBevel
+            {
+                let sum   = a + b
+                let width = a.length()
+                let length = sum.length()
+                let miter = (2 * width) / length
+                if miter <= cxt.pen.joinMiterLimit
+                {
+                    let point = Math.Vector2{sum.x / length * miter * width, sum.y / length * miter * width}
+                    rails[outer][counts[outer]] = center + point
+                    counts[outer] += 1
+                }
+            }
+
+            if cxt.pen.joinStyle == .Round
+            {
+                let middle = (a + b) * 0.5
+                let measured = middle.length()
+                if radius - measured >= tolerance
+                {
+                    let quarter = Math.sqrt((1.0 + measured / radius) * 0.5)
+                    if radius * (1.0 - quarter) >= tolerance
+                    {
+                        return false
+                    }
+
+                    rails[outer][counts[outer]] = center + middle * (radius / measured)
+                    counts[outer] += 1
+                }
+            }
+
+            rails[outer][counts[outer]] = center + b
+            counts[outer] += 1
+            span = next
+        }
+
+        let shift = endCap == .Square ? Math.Vector2{-last.normal.y, last.normal.x} : Math.Vector2.Zero
+        rails[0][counts[0]] = last.last + last.normal + shift
+        rails[1][counts[1]] = last.last - last.normal + shift
+        counts[0] += 1
+        counts[1] += 1
+        let count = counts[0] + counts[1] + startRound + endRound - 2
+        if count > 16
+        {
+            return false
+        }
+
+        var ring: [16] Math.Vector2
+        var written: u64
+        for i in counts[0]
+        {
+            ring[written] = rails[0][i]
+            written += 1
+        }
+
+        let endOutward = Math.Vector2{-last.normal.y, last.normal.x}
+        for i in 1 until endRound
+        {
+            let unit = RoundDashArc[i * (4 / endRound)]
+            ring[written] = last.last + last.normal * unit.x + endOutward * unit.y
+            written += 1
+        }
+
+        for i in reversed(counts[1])
+        {
+            ring[written] = rails[1][i]
+            written += 1
+        }
+
+        let startOutward = Math.Vector2{first.normal.y, -first.normal.x}
+        for i in 1 until startRound
+        {
+            let unit = RoundDashArc[i * (4 / startRound)]
+            ring[written] = first.first - first.normal * unit.x + startOutward * unit.y
+            written += 1
+        }
+
+        // The interval collector can consume this contour without switching the fill path.
+        var lowest, highest: u64
+        for i in 1 until count
+        {
+            if ring[i].y < ring[lowest].y
+            {
+                lowest = i
+            }
+            if ring[i].y > ring[highest].y
+            {
+                highest = i
+            }
+        }
+
+        var current = lowest
+        var rising = true
+        for count
+        {
+            let next = current + 1 == count ? 0_u64 : current + 1
+            if current == highest
+            {
+                rising = false
+            }
+            if rising ? ring[next].y < ring[current].y : ring[next].y > ring[current].y
+            {
+                return false
+            }
+
+            current = next
+        }
+
+        .recordStrokeContour(ring[until count])
+        return true
+    }
+
+    private mtd flushDashPieces(cxt: *Context, endCap: DashCapStyle, merge = true)
+    {
+        let parts = cxt.dashPieces.toSlice()
+        if not parts.count
+        {
+            return
+        }
+
+        defer cxt.dashPieces.clear()
+        if merge and .tryRecordDashOutline(cxt, parts, endCap)
+        {
+            return
+        }
+
+        let first = parts[0]
+        .drawDashCap(cxt, cxt.firstDashCap, first.first, first.normal, 1.0)
+        for part, index in parts
+        {
+            if index
+            {
+                .drawJoin(cxt, part.first, parts[index - 1].normal, part.normal)
+            }
+
+            let a = part.first
+            let b = part.last
+            let n = part.normal
+            .recordStrokeContour([a - n, b - n, b + n, a + n])
+        }
+
+        let last = parts[parts.count - 1]
+        .drawDashCap(cxt, endCap, last.last, last.normal, -1.0)
+    }
+
     mtd drawDashEndCap(cxt: *Context, posCap, normalCap: Math.Vector2)
     {
+        if cxt.collectDash and cxt.dashPieces.count
+        {
+            let cap = cxt.beginLine or cxt.lastLineInvalid ? DashCapStyle.None : cxt.pen.dashEndCapStyle
+            .flushDashPieces(cxt, cap)
+            return
+        }
+
         if cxt.dashEndRecorded
         {
             cxt.dashEndRecorded = false
@@ -708,9 +969,7 @@ impl Painter
     // A round dash contained in one segment is a convex capsule.
     private mtd recordRoundDash(first, last, normal: Math.Vector2)->bool
     {
-        const Diagonal = 0.7071067811865476_f32
         const Error    = [1.0, 0.2928932188134524, 0.0761204674887133]
-        const Arc: [5] Math.Vector2 = [{1, 0}, {Diagonal, Diagonal}, {0, 1}, {-Diagonal, Diagonal}, {-1, 0}]
         let radius    = cast(f64, normal.length())
         let tolerance = cast(f64, LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale)
         for error, depth in Error
@@ -723,7 +982,7 @@ impl Painter
                 var contour: [10] Math.Vector2
                 for i in steps + 1
                 {
-                    let unit   = Arc[i * stride]
+                    let unit   = RoundDashArc[i * stride]
                     let offset = -normal * unit.x + outward * unit.y
                     contour[i] = first + offset
                     contour[i + steps + 1] = last - offset
@@ -757,6 +1016,33 @@ impl Painter
         cxt.lastLineInvalid = cxt.normal.isZeroEpsilon()
         if cxt.lastLineInvalid
         {
+            return
+        }
+
+        // Long dashes keep the original geometry. A flushed prefix leaves its end
+        // open so this segment can join it in the ordinary stroke walk.
+        if cxt.collectDash and cxt.dashPieces.count == 4
+        {
+            .flushDashPieces(cxt, .None, merge: false)
+        }
+
+        if cxt.collectDash and (not finishDash or not cxt.beginLine) and (cxt.beginLine or cxt.dashPieces.count)
+        {
+            if cxt.beginLine
+            {
+                cxt.firstDashCap = cxt.pen.dashBegCapStyle
+            }
+
+            cxt.dashPieces.add({cxt.prev, newPos, cxt.normal})
+            cxt.dashEndRecorded = false
+            if cxt.firstLine
+            {
+                cxt.normalFirst = cxt.normal
+            }
+
+            cxt.normalPrev = cxt.normal
+            cxt.prev       = newPos
+            cxt.beginLine, cxt.firstLine = false
             return
         }
 
@@ -1540,6 +1826,10 @@ public impl Painter
             .scanStrokeLow  = Math.Vector2.Max
             .scanStrokeHigh = Math.Vector2.Min
             defer .scanStroke = false
+            cxt.collectDash = not path.isClosed and not pen.dashFitPerimeter and pen.dashStyle != .None and not cxt.joinSkipSpanSquared and
+                              (pen.joinStyle == .Bevel or pen.joinStyle == .MiterBevel or pen.joinStyle == .Round) and
+                              pen.dashBegCapStyle != .Triangle and pen.dashEndCapStyle != .Triangle and
+                              .curState.transform.m12 == 0 and .curState.transform.m21 == 0
             .drawPath(&cxt)
             .emitScanFill(first, .scanStrokeLow, .scanStrokeHigh, pen.brush.color, .NonZero, stroke: true)
             return

@@ -513,6 +513,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Packed mask group coverage reads BGRA red, green and blue in their logical order. The
   saturated luminosity fixture differs from PDFium by at most one channel level, down from
   49. The expanded 130-page corpus retains its existing bitmap checksums.
+- Grayscale JPEGs with masks keep one-channel samples until the final packed RGBA write.
+  The 4K fractional-range fixture loads in 54.33 ms of CPU time, down from 85.87 ms.
+  Its 1200 px bitmap takes 79.58 instead of 107.20 ms overall with the same pixels.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

@@ -765,6 +765,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - The CPU surface allocates its stencil on the first clipping region. At 2400 px,
   `sample2.pdf` takes 14.99 instead of 16.08 ms of CPU time and the rotated PDFBox page
   takes 10.31 instead of 11.51 ms. All 151 matched rasters keep their checksums at 1200 px.
+- CPU texture lookups check the expected slot for consecutively allocated handles. The
+  page renderer releases its local textures together. On the 700-stencil page, total
+  CPU time goes from 44.53 to 40.64 ms at 1200 px and from 112.80 to 100.71 ms at 2400 px.
+  The six paired pages at each size keep their bitmap checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -111,6 +111,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   Profile at 2.28× single-threaded FFmpeg 9.1, weighted 720p at 2.09×, textured intra at
   3.16×, and MPEG matrix B pictures at 2.19×. The four clips keep their exact Swag planes;
   their maximum differences from FFmpeg are one to four sample levels.
+- Evidence: clamping the predicted DC and the seven AC coefficients that can change
+  preserves all 456 pictures. The 15-triplet textured intra confirmation reduces paired
+  CPU time by 7.4% with an A/A delta of 1.1%. Across the five clips Swag takes 1.59 to
+  2.64 times the median CPU time of FFmpeg 9.1 on one worker.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.

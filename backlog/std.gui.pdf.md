@@ -934,6 +934,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page from 38.80 to 32.00 ms of CPU time and the 80-column variant from 43.28
   to 34.37 ms. PDFium takes 41.44 and 39.73 ms. Seven paired bitmaps retain their
   checksums, including a narrow-line control and a wrapped JPEG.
+- LZW dictionaries refer to words already written to the decoded output. An RGB
+  page with EarlyChange 0 loads in 25.77 instead of 46.28 ms of CPU time. On
+  the deep-chain fixture, load falls from 29.66 to 2.41 ms and the 1200 px
+  total is 6.96 ms, against PDFium at 36.23 ms. Nine paired bitmaps match.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

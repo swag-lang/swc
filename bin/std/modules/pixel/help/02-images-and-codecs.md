@@ -36,6 +36,10 @@ WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
+images up to 16 bits per component, with explicitly defined straight alpha.
+It supports reversible 5/3 and irreversible 9/7 transforms, LRCP, RLCP and RPCL
+packets, multiple quality layers and a single tile part per tile.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

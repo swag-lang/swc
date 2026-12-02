@@ -1,0 +1,72 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag, Core, Core.Errors
+
+// Fixtures were made with a forward transform in full physical coordinates and mirrored edges.
+// Both tiles use the same samples but their absolute origins give different subband layouts.
+#test
+{
+    const Expected: [15] s32 = [-12, 4, 17, -10, 3, 0, -2, 6, 8, 24, 7, 0, -9, 3, 5]
+    var odd: [15] s32 = [7, 10, -1, 4, 12, 6, -14, -18, 17, -3, 0, -12, 5, -13, -14]
+    var even: [15] s32 = [-5, 21, -3, -2, -7, -8, 10, -27, 7, -13, 10, -10, -13, 6, 12]
+    expect Jp2.inverse53(odd, 5, 3, 3, 1, 2)
+    expect Jp2.inverse53(even, 5, 3, 8, 1, 2)
+    Swag.require(Memory.compare(odd.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Memory.compare(even.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+}
+
+#test
+{
+    const Expected: [15] f32 = [-12, 4, 17, -10, 3, 0, -2, 6, 8, 24, 7, 0, -9, 3, 5]
+    var data: [15] f32 = [3.4062500, -5.5631213, -14.2730951, 17.8207245, 16.7975254,
+                         1.3209512, 3.6720781, 11.1559534, -10.3872147, 7.9525962,
+                         -1.5533712, 11.9283714, 9.3869686, -2.8145552, 7.7421422]
+    expect Jp2.inverse97(data, 5, 3, 5, 6, 2)
+    for i in data.count
+    {
+        Swag.require(Math.abs(data[i] - Expected[i]) <= 0.00005_f32)
+    }
+}
+
+// A one-sample high-pass axis divides by two. Its low-resolution band is empty.
+#test
+{
+    var integer: [1] s32 = [-36]
+    var real: [1] f32 = [10.5]
+    expect Jp2.inverse53(integer, 1, 1, 287, 73, 32)
+    expect Jp2.inverse97(real, 1, 1, 1, 3, 8)
+    Swag.require(integer[0] == -9 and real[0] == 2.625_f32)
+
+    var noDecomposition: [1] s32 = [Swag.S32.Min]
+    expect Jp2.inverse53(noDecomposition, 1, 1, 1, 1, 0)
+    Swag.require(noDecomposition[0] == Swag.S32.Min)
+}
+
+#test
+{
+    var values: [2] s32 = [Swag.S32.Max, Swag.S32.Min]
+    var error: Swag.Error
+    catch { try Jp2.inverse53(values, 3, 1, 0, 0, 1) } as error
+    Swag.require(error.value() is InvalidFormatError)
+    catch { try Jp2.inverse53(values, 2, 1, 0, 0, 33) } as error
+    Swag.require(error.value() is InvalidFormatError)
+    catch { try Jp2.inverse53(values, 2, 1, 0, 0, 1) } as error
+    Swag.require(error.value() is InvalidFormatError)
+}
+
+#test
+{
+    // The high-pass pair sums above s32.Max, while the rounded lifting result fits.
+    var wide: [8] s32 = [0, 0, 0, 0, Swag.S32.Max, Swag.S32.Max, 0, 0]
+    expect Jp2.inverse53(wide, 4, 2, 0, 0, 1)
+    for i in 4
+    {
+        Swag.require(wide[i] == -1073741824 and wide[4 + i] == 1073741823)
+    }
+
+    var overflow: [8] s32 = [Swag.S32.Max, Swag.S32.Max, 0, 0, Swag.S32.Min, Swag.S32.Min, 0, 0]
+    var error: Swag.Error
+    catch { try Jp2.inverse53(overflow, 4, 2, 0, 0, 1) } as error
+    Swag.require(error.value() is InvalidFormatError)
+}

@@ -556,6 +556,12 @@ ms with a maximum per-sample difference of one level.
   (503 vs 502 ms); on a changing full-screen 4K control it was 2.8% slower, within run
   variation. These results are workload-dependent and the encode-only benchmark does not
   establish a capture-cadence gain for a physical display.
+  Advancing the two row pointers directly through the bounded SAD loop lowers CPU time
+  by 5.23% on 1080p camera and 14.27% on the 4K test pattern across seven one-worker
+  A/B/A brackets at QP25. The identical-binary brackets give +3.98% and −6.24%.
+  The 4K camera and desktop controls vary by less than 3%. All 552 regression MP4
+  pictures and reconstructed planes remain identical. Sixty-six encoder and rate
+  control tests pass in native Release.
   BGRA-to-NV12 conversion now reuses its two packed SIMD loads to calculate adjacent 2×2
   chroma blocks together. Two idle paired Release runs reduced conversion time per frame by
   a median 15.5% at 1080p (1,247/1,071 to 1,047/912 µs) and 23.6% at 4K

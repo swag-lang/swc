@@ -37,12 +37,12 @@ func imageLevel(width, height: u32)->u32
     return 5
 }
 
-func sequenceHeader(width, height: u32)->Array!{u8}
+func(Color: bool = false) sequenceHeader(width, height: u32)->Array!{u8}
 {
     var header: HeaderBits
     let widthBits  = Math.max(1_u32, bitWidth(width - 1))
     let heightBits = Math.max(1_u32, bitWidth(height - 1))
-    header.write(0, 3) // Main profile.
+    header.write(Color ? 1 : 0, 3) // High 4:4:4 or Main monochrome.
     header.write(1, 1) // Still picture.
     header.write(1, 1) // Reduced still picture header.
     header.write(imageLevel(width, height), 5)
@@ -52,19 +52,29 @@ func sequenceHeader(width, height: u32)->Array!{u8}
     header.write(height - 1, heightBits)
     header.write(0, 6) // 64×64 superblocks, no intra filters, super-resolution, CDEF or restoration.
     header.write(0, 1) // 8-bit samples.
-    header.write(1, 1) // Monochrome.
+    #static if not Color
+    {
+        header.write(1, 1) // Main profile explicitly signals monochrome.
+    }
     header.write(1, 1) // Explicit SDR color description.
     header.write(ColorPrimaries, 8)
     header.write(TransferCharacteristics, 8)
-    header.write(MatrixCoefficients, 8)
-    header.write(1, 1) // Full range.
+    header.write(Color ? 0 : MatrixCoefficients, 8)
+    #static if Color
+    {
+        header.write(0, 1) // Shared U and V quantizer deltas. Identity implies full range.
+    }
+    else
+    {
+        header.write(1, 1) // Full range.
+    }
     header.write(0, 1) // No film grain.
     header.write(1, 1) // Trailing one bit.
     header.align()
     return #move header.bytes
 }
 
-func frameHeader(width, height: u32)->Array!{u8}
+func(Color: bool = false) frameHeader(width, height: u32)->Array!{u8}
 {
     var header: HeaderBits
     header.write(1, 1) // Disable entropy probability adaptation.
@@ -84,6 +94,10 @@ func frameHeader(width, height: u32)->Array!{u8}
 
     header.write(0, 8) // Base quantizer zero.
     header.write(0, 1) // No luma DC quantizer delta.
+    #static if Color
+    {
+        header.write(0, 2) // No chroma DC or AC quantizer deltas.
+    }
     header.write(0, 1) // No quantization matrices.
     header.write(0, 1) // No segmentation.
     header.write(0, 1) // Full transform set.
@@ -95,6 +109,7 @@ struct TileWriter
 {
     writer:       SymbolWriter
     palettes:     Array!{Palette}
+    chroma:       Array!{Palette}
     pixels:       const [..] u8
     width:        u32
     height:       u32
@@ -105,7 +120,7 @@ struct TileWriter
 
 impl TileWriter
 {
-    mtd readBlock(x, y: u32, result: [*] u8)
+    mtd(Color: bool) readBlock(x, y: u32, result: [*] u8, chromaPairs: [*] u16)
     {
         for row in 8
         {
@@ -113,22 +128,37 @@ impl TileWriter
             let source  = (.bottomUp ? .height - 1 - visible : visible) * .width
             for col in 8
             {
-                result[row * 8 + col] = .pixels[source + Math.min(x + cast(u32, col), .width - 1)]
+                let offset = source + Math.min(x + cast(u32, col), .width - 1)
+                #static if Color
+                {
+                    let rgb = offset * 3
+                    result[row * 8 + col] = .pixels[rgb + 1]
+                    chromaPairs[row * 8 + col] = (cast(u16, .pixels[rgb + 2]) << 8) | .pixels[rgb]
+                }
+                else
+                {
+                    result[row * 8 + col] = .pixels[offset]
+                }
             }
         }
     }
 
-    mtd writeBlock(x, y: u32)
+    mtd(Color: bool) writeBlock(x, y: u32)
     {
         // All neighbouring leaves are 8×8. They do not select a smaller partition.
         .writer.writeSymbol(0, Partition8[0])
         let context = cast(u32, x > 0) + cast(u32, y > 0)
         .writer.writeSymbol(1, SkipCdf[context])
         .writer.writeSymbol(0, DcModeCdf)
+        #static if Color
+        {
+            .writer.writeSymbol(0, DcChromaModeCdf)
+        }
         .writer.writeSymbol(1, PaletteModeCdf[0][context])
 
         var block: [64] u8
-        .readBlock(x, y, block)
+        var chromaPairs: [64] u16
+        .readBlock!{Color}(x, y, block, chromaPairs)
         let palette = makePalette(block)
         .writer.writeSymbol(palette.count - 2, PaletteSizeCdf[0])
 
@@ -144,15 +174,27 @@ impl TileWriter
         {
             left = .palettes[slot - 1]
         }
-        .writer.writePalette(&palette, &above, &left)
+        .writer.writePalette!{false, Color}(&palette, &above, &left)
         .palettes[slot] = palette
+        var chromaMap: [64] u8
+        var chromaCount: u32
+        #static if Color
+        {
+            let chromaPalette = makeChromaPalette(chromaPairs, chromaMap)
+            .writeChromaPalette(chromaPalette, x, y, slot, blocksPerRow)
+            chromaCount = chromaPalette.u.count
+        }
 
         var indexes: [64] u8
         mapPalette(&palette, block, indexes)
         .writer.writePaletteMap(indexes, palette.count)
+        #static if Color
+        {
+            .writer.writePaletteMap!{true}(chromaMap, chromaCount)
+        }
     }
 
-    mtd writePartition(x, y, size: u32)
+    mtd(Color: bool) writePartition(x, y, size: u32)
     {
         if x >= .paddedWidth or y >= .paddedHeight
         {
@@ -160,7 +202,7 @@ impl TileWriter
         }
         if size == 8
         {
-            .writeBlock(x, y)
+            .writeBlock!{Color}(x, y)
             return
         }
 
@@ -180,33 +222,38 @@ impl TileWriter
             .writer.writeSymbol(1, edge)
         }
 
-        .writePartition(x, y, half)
-        .writePartition(x + half, y, half)
-        .writePartition(x, y + half, half)
-        .writePartition(x + half, y + half, half)
+        .writePartition!{Color}(x, y, half)
+        .writePartition!{Color}(x + half, y, half)
+        .writePartition!{Color}(x, y + half, half)
+        .writePartition!{Color}(x + half, y + half, half)
     }
 }
 
-func encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
+func(Color: bool = false) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
 {
-    if not width or not height or width > MaxDimension or height > MaxDimension or pixels.count != width * height
+    if not width or not height or width > MaxDimension or height > MaxDimension or pixels.count != width * height * (Color ? 3 : 1)
     {
-        fail UnsupportedFormatError{"AVIF monochrome encoding requires 1 to 1024 pixels per dimension and a matching buffer"}
+        fail UnsupportedFormatError{"AVIF palette encoding requires 1 to 1024 pixels per dimension and a matching buffer"}
     }
 
     var tile = TileWriter{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
                           paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
-    tile.palettes.resize(tile.paddedWidth / 8 * (tile.paddedHeight / 8))
+    let slots = tile.paddedWidth / 8 * (tile.paddedHeight / 8)
+    tile.palettes.resize(slots)
+    #static if Color
+    {
+        tile.chroma.resize(slots)
+    }
     for var y = 0_u32; y < height; y += 64
     {
         for var x = 0_u32; x < width; x += 64
         {
-            tile.writePartition(x, y, 64)
+            tile.writePartition!{Color}(x, y, 64)
         }
     }
 
-    let sequence = sequenceHeader(width, height)
-    var frame    = frameHeader(width, height)
+    let sequence = sequenceHeader!{Color}(width, height)
+    var frame    = frameHeader!{Color}(width, height)
     let entropy  = tile.writer.finish()
     frame.add(entropy.toSlice())
     var data: Array!{u8}

@@ -4571,7 +4571,7 @@ void X64Encoder::encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, 
     // second source from an integer register, which rides in r/m like any
     // other.
     const bool insert = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
-    const bool wide = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32;
+    const bool wide = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32 || (op == MicroOp::VecClmul && opBits == MicroOpBits::B256);
     SWC_ASSERT(wide || insert || op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecClmul);
     SWC_ASSERT(opBits == (wide ? MicroOpBits::B256 : MicroOpBits::B128));
     SWC_ASSERT(regDst.isFloat() && regSrc1.isFloat() && (insert ? regSrc2.isInt() : regSrc2.isFloat()));

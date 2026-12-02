@@ -186,11 +186,17 @@ declared by the identity color matrix. Overlays preserve canvas transparency and
 The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
 It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
-The explicit layouts also preserve unsigned RGB16 and RGBA16 samples.
+The explicit layouts also preserve unsigned Gray8, Gray16, RGB16, and RGBA16 samples.
+The same explicit layouts support 8-bit YCbCr 4:4:4, as does the compact `v308` profile.
+One tile can use 8-bit 4:2:0 or 4:2:2 with planar or interleaved chroma, including the compact
+`i420`, `yv20`, `yu22`, `yv22`, `nv12`, and `nv21` profiles. Packed 8-bit 4:2:2 also supports
+`2vuy`, `yuv2`, `yvyu`, and `vyuy`.
 Deflate and zlib can wrap the complete item, individual contiguous tiles, or rows of a single image tile.
 It reads JPEG still items, including those whose header is stored separately.
 JPEG 2000 Part 1 items preserve 8- and 16-bit grayscale, RGB, or straight RGBA.
 They support full-range BT.601 YCbCr and the component roles in the item configuration.
+[[Video.Heif.loadReducedPreview]] reads a smaller native JPEG 2000 level of a whole primary picture
+and preserves its rotations and mirrors.
 The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
 alpha images assembled from a grid. Grid tiles support
@@ -200,19 +206,19 @@ without decoding the primary picture. The decoder handles SDR still pictures. Im
 fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
 saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
-[[Video.Heif.UncompressedEncodeOptions]] to store packed RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
+[[Video.Heif.UncompressedEncodeOptions]] to store packed Gray8, Gray16, RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
 
-[[Video.Avif.registerImageEncoder]] enables `.avif` output for untagged Gray8 still
-pictures from 1 to 1024 pixels in either dimension. The AV1 Main monochrome key
-frame carries full-range SDR sRGB samples. An 8×8 block with at most eight values
-is preserved exactly, and other blocks are quantized to a local palette. This
-initial profile provides still encoding for that pixel layout.
+[[Video.Avif.registerImageEncoder]] enables `.avif` output for untagged Gray8 and
+RGB8 still pictures from 1 to 1024 pixels in either dimension. Gray8 uses an AV1
+Main monochrome key image. RGB8 uses AV1 High 4:4:4 with an identity matrix and
+full-range sRGB samples. Blocks with up to eight distinct values are preserved
+exactly. Other blocks are quantized to local palettes.
 
-[[Video.Avif.registerImageDecoder]] reads the corresponding single-tile Gray8
-still images and compatible AVIF files produced by other encoders. This first
-AV1 decode profile accepts square palette blocks with frozen entropy models
-and zero transform coefficients. It retains full-range samples and observes
-the Pixel input and geometry limits.
+[[Video.Avif.registerImageDecoder]] reads the corresponding monochrome and RGB
+single-tile still images as well as compatible AVIF files from other encoders.
+The decoder accepts square palette blocks with frozen entropy models and zero
+transform coefficients. It retains full-range samples and observes the Pixel
+input and geometry limits.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

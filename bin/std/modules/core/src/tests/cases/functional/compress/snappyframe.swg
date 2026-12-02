@@ -157,3 +157,27 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
         Swag.require(crc == Markers[index])
     }
 }
+
+#[Swag.TestTag("stress")]
+#test
+{
+    const Size = 17_u64 * 1024 * 1024 + 211
+    var input = Array!{u8}.createBuffer(Size)
+    var random = 17_u32
+    for index in input.count
+    {
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        input[index] = Math.byteAt(random, 0)
+    }
+
+    let packed = expect SnappyFrame.compress(input.toSlice())
+    Swag.require(packed.count > 16 * 1024 * 1024)
+    let output = expect SnappyFrame.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
+
+    var limited: Swag.Error
+    discard catch SnappyFrame.decompress(packed.toSlice(), input.count - 1) as limited
+    Swag.require(limited.value() is Errors.UnsupportedFormatError)
+}

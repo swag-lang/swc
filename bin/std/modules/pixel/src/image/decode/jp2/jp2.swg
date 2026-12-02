@@ -643,12 +643,14 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
 // `properties` contains JP2 channel and color property boxes supplied by the container.
 // `width` and `height` must match the codestream. Use `sycc` when the container declares
 // full-range YCbCr with the JPEG 2000 sYCC color matrix instead of a `colr` property.
+// A positive `preferredSide` selects a reduced native level, as in [[Pixel.Jp2.loadPreview]].
 public func decodeCodestream(bytes, properties: const [..] u8, width, height: u32,
-                             options: DecodeOptions = {}, sycc = false)->Image fail
+                             options: DecodeOptions = {}, sycc = false, preferredSide = 0_u32)->Image fail
 {
     let embedded = EmbeddedHeader{width, height, properties, sycc}
     let stream = try readStream(bytes, options, embedded: &embedded)
-    return try decodeAtResolution(&stream, options, 0)
+    let reduction = preferredSide ? (try previewReduction(&stream, preferredSide)) : 0_u32
+    return try decodeAtResolution(&stream, options, reduction)
 }
 
 // Decodes the four ink components of a JPEG 2000 image without converting colors.
@@ -674,6 +676,94 @@ public func decodeCmykSamples(bytes: const [..] u8, width, height: s32)->Array!{
     // The four-channel packer preserves the ink components before ownership transfers to the caller.
     var packed = #move try decodeAtResolution(&stream, Options, 0)
     return #move packed.pixels
+}
+
+private func(Sample) reconstructSampledColors(stream: const *Stream, part: const *TileData)->Array!{u8} fail
+{
+    let geometry = &stream.geometry
+    let canvas   = geometry.canvas
+    let width    = canvas.width()
+    let height   = canvas.height()
+    let channels = geometry.count
+    let levels   = stream.coding.levels
+    let tile     = try readTilePackets(stream, 0, part.payload(), levels, part.progression.toSlice())
+    const Scale  = OutputScale{128, 255, 255}
+    var result: Array!{u8}
+    result.reserve(cast(u64, width) * height * channels)
+    result.count = cast(u64, width) * height * channels
+    var samples: Array!{Sample}
+    for c in channels
+    {
+        let bounds = geometry.componentBounds(canvas, c)
+        samples.count = 0
+        samples.resize(cast(u64, bounds.width()) * bounds.height())
+        try reconstructComponent!{Sample}(samples.toSlice(), &tile.components[c], bounds, &stream.coding, levels, true)
+        let dx = geometry.samplingX[c]
+        let dy = geometry.samplingY[c]
+        for y in height
+        {
+            // A nonzero canvas origin may leave a leading pixel before the first stored
+            // sample. Extend the nearest edge sample on the component's reference grid.
+            let sourceY = Math.max(bounds.y0, (canvas.y0 + y) / dy) - bounds.y0
+            let source  = samples.toSlice().buffer + cast(u64, sourceY) * bounds.width()
+            var target  = result.storage() + cast(u64, height - 1 - y) * width * channels + c
+            for x in width
+            {
+                let sourceX = Math.max(bounds.x0, (canvas.x0 + x) / dx) - bounds.x0
+                #static if Sample == s32
+                {
+                    target[0] = cast(u8, Scale.packed(source[sourceX]))
+                }
+                else
+                {
+                    target[0] = cast(u8, try Scale.packedReal(source[sourceX]))
+                }
+
+                target += channels
+            }
+        }
+    }
+
+    return #move result
+}
+
+// Expands the independent color components of a subsampled raw JPEG 2000 codestream.
+//
+// Returns an empty array for containers and full-sampling codestreams. A sampled image
+// must match `width`, `height`, and `components`, and is limited to 16,777,216 pixels.
+// Supports one tile with one to three independent, unsigned eight-bit components and
+// common wavelet settings. Each component may step by one or two pixels per reference
+// grid axis. The result owns interleaved bottom-up samples in
+// codestream order. The caller supplies the color space and any tint transformation.
+public func decodeSubsampledComponents(bytes: const [..] u8, width, height: s32, components: u32)->Array!{u8} fail
+{
+    const Options = DecodeOptions{decodeMetadata: false, maxPixels: 16_777_216}
+    if components < 1 or components > 3
+    {
+        fail UnsupportedFormatError{"JPEG 2000 sampled colors need one to three components"}
+    }
+
+    if not try rawSubsampling(bytes)
+    {
+        return {}
+    }
+
+    let stream = try readStream(bytes, Options, directComponents: components)
+    let canvas = stream.geometry.canvas
+    if width <= 0 or height <= 0 or canvas.width() != cast(u32, width) or canvas.height() != cast(u32, height)
+    {
+        fail InvalidFormatError{"JPEG 2000 dimensions do not match the sampled image"}
+    }
+
+    let format = components == 1 ? PixelFormat.Gray8 : (components == 2 ? PixelFormat.GrayAlpha8 : PixelFormat.RGB8)
+    try Options.checkImage(width, height, format)
+    let parts = try readTileParts(&stream)
+    if stream.coding.reversible
+    {
+        return try reconstructSampledColors!{s32}(&stream, &parts[0])
+    }
+
+    return try reconstructSampledColors!{f32}(&stream, &parts[0])
 }
 
 // Decodes a smaller native JPEG 2000 resolution from borrowed encoded bytes.
@@ -761,6 +851,11 @@ public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOpt
 
     let region = try file.map(0, size)
     let stream = try readStream(region.bytes(), options)
+    return try decodeAtResolution(&stream, options, try previewReduction(&stream, preferredSide))
+}
+
+private func previewReduction(stream: const *Stream, preferredSide: u32)->u32 fail
+{
     var reduction: u32
     var bounds = stream.geometry.canvas
     while Math.max(bounds.width(), bounds.height()) > preferredSide and reduction < stream.coding.levels
@@ -779,7 +874,7 @@ public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOpt
         fail UnsupportedFormatError{"JPEG 2000 has no smaller resolution level for this preview"}
     }
 
-    return try decodeAtResolution(&stream, options, reduction)
+    return reduction
 }
 
 internal impl IImageDecoder for Decoder

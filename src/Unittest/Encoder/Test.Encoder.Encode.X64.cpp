@@ -620,6 +620,7 @@ namespace
         ENCODE_CASE("sha1rounds4phase2", "45 0F 3A CC CA 02", b.emitOpBinaryRegReg(XMM9, XMM10, MicroOp::VecSha1Rounds4Phase2, MicroOpBits::B128););
         ENCODE_CASE("sha1rounds4phase3", "45 0F 3A CC CA 03", b.emitOpBinaryRegReg(XMM9, XMM10, MicroOp::VecSha1Rounds4Phase3, MicroOpBits::B128););
         ENCODE_CASE("vec_clmul_vex", "C4 E3 69 44 CB 11", b.emitOpTernaryRegRegRegImm(XMM1, XMM2, XMM3, 0x11, MicroOp::VecClmul, MicroOpBits::B128););
+        ENCODE_CASE("vec_clmul_vex_256", "C4 43 35 44 D3 10", b.emitOpTernaryRegRegRegImm(XMM10, XMM9, XMM11, 0x10, MicroOp::VecClmul, MicroOpBits::B256););
         ENCODE_CASE("vec_clmul_xor_pair", "C4 C1 7E 6F 02 C4 C1 7E 6F 0C 24 C4 E3 7D 44 D1 11 C4 E3 7D 44 C1 00 C5 FD EF C2 C4 C1 7D EF 01 C4 C1 7E 7F 02 C5 F8 77",
                     b.emitVecClmulXor(R10, R12, R9, 0x00, 0x11, false););
         ENCODE_CASE("vec_clmul_xor_quad", "62 D1 FE 48 6F 02 62 D1 FE 48 6F 0C 24 62 F3 7D 48 44 D1 11 62 F3 7D 48 44 C1 00 62 D3 6D 48 25 01 96 62 D1 FE 48 7F 02 C5 F8 77",

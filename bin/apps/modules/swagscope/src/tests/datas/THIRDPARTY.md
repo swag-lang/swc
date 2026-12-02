@@ -708,3 +708,10 @@ assets and are covered by this repository's licence.
 
 The four pie-chart fixtures use fixed ZIP metadata. Their categories and values are original test
 data; they have no external data or assets and are covered by this repository's licence.
+
+`viewer.heif-j2k.heif` derives from Video's procedural RGBA16 fixture
+`edited-heif-j2k-rgba16.heif`. Changing its single thumbnail-reference box from
+`iref` to `free` removes the thumbnail association while preserving item offsets.
+The JPEG 2000 primary picture and its declared rotation are unchanged. The Scope
+test verifies the exact raster of the smaller native resolution level.
+SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.

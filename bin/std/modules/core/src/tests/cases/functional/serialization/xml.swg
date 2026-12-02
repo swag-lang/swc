@@ -34,7 +34,17 @@ struct XmlPairSequencePayload
     pairs: Array!{XmlPair}
 }
 
+struct XmlSparsePayload
+{
+    leading:  u32
+    first:    u32
+    between:  String
+    second:   s64
+    trailing: u64
+}
+
 const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const XmlSparseInput  = "<root>\n  <first>31</first>\n  <second>-47</second>\n</root>"
 
 // XML writes fields in declaration order, escapes text, and round-trips its supported values.
 #test
@@ -401,6 +411,60 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     var error:   Swag.Error
     discard catch encoder.writeAll(&output, value) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
+}
+
+// Missing fields in a permissive direct read keep their destination values.
+#test
+{
+    var payload = XmlSparsePayload{leading: 13, first: 17, between: "retained", second: -23, trailing: 29}
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start(XmlSparseInput)
+    expect decoder.readTypedContent(&payload, XmlSparsePayload)
+    expect decoder.end()
+    Swag.require(payload.leading == 13 and payload.between == "retained" and payload.trailing == 29)
+    Swag.require(payload.first == 31 and payload.second == -47)
+
+    const UnknownElement = "<root><first>31</first><second>-47</second><unexpected>89</unexpected></root>"
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(&decoder, UnknownElement) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+}
+
+// The same missing fields fail in strict mode.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(&decoder, XmlSparseInput) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+}
+
+// Permissive recovery discards malformed field payloads with matching tags.
+#test
+{
+    struct Record
+    {
+        number: s32
+        text:   String
+        tail:   u32
+    }
+
+    const Input = "<root><number>7rest<inner>discard</inner></number><text>left&unknown;right</text><tail>37</tail></root>"
+    var payload = Record{number: 42, text: "retained", tail: 97}
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    decoder.flags = .IgnoreStructFieldError
+    expect decoder.start(Input)
+    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.end()
+    Swag.require(payload.number == 0)
+    Swag.require(payload.text.isEmpty())
+    Swag.require(payload.tail == 37)
+
+    const Unbalanced = "<root><number>7rest<inner>discard</other></number><text>valid</text><tail>37</tail></root>"
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Record, Serialization.Read.Xml}(&decoder, Unbalanced) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
 // Fields are elements in declaration order, a sequence holds blank-separated values, and text

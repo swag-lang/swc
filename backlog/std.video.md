@@ -22,6 +22,17 @@ chroma option. The default 4:4:4 produced identical bytes on 384 controlled JPEG
 The 4:2:0 and 4:2:2 paths replicate odd edges and preserve the original frame size.
 See std.pixel.image.054 for the matched-quality comparison.
 
+### std.video.044 — Reduce the remaining cost of VP8 inter prediction and reconstruction
+
+- Evidence: on the 720p rotation stream with packed output and one worker, version 0
+  takes 1.577 ms CPU per picture in Swag and 0.995 ms in FFmpeg 9.1. On version 3
+  the in-bounds integral copy confirmation takes 0.688 ms in Swag. FFmpeg measures
+  0.551 ms in the initial triplets. The four 180-picture controls match every plane.
+- Next: profile the version 0 rotation stream after the narrower residual scan and identify
+  the dominant remaining reconstruction kernel.
+- Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
+  the static and rotating controls byte-exact.
+
 ### std.video.041 — Reduce the remaining Y4M subsampled RGB conversion cost
 
 - Evidence: on two workers, row bands reduce paired decode time by 9.8% for
@@ -42,17 +53,6 @@ See std.pixel.image.054 for the matched-quality comparison.
   transitions to compare siting conventions separately from matrix rounding.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures
   match byte for byte or an explicit chroma-siting decision explains every changed fixture.
-
-### std.video.043 — Measure row-band scaling in the Y4M writer
-
-- Evidence: a packed 4:1:1 conversion, including the final twelve RGB24 bytes of each
-  row, keeps the previous Swag bitstreams. On 4K RGB the confirmation measures
-  17.70 ms CPU per picture, versus 27.70 ms for single-threaded FFmpeg 9.1.
-  The three planes differ from FFmpeg by at most one sample level.
-- Next: separately measure conversion and output buffering on the same 1080p and
-  4K input with one and two active workers in 4:2:0, 4:2:2, and 4:4:4.
-- Done when: retained row-band paths lower paired elapsed time with stable
-  serial controls and identical Y4M streams across all four packed layouts.
 
 ### std.video.042 — Narrow the Motion JPEG decoding gap on textured 4:2:2
 
@@ -690,57 +690,6 @@ See std.pixel.image.054 for the matched-quality comparison.
 - Evidence: negative `DiscardPadding` is ignored, and positive padding is subtracted only from the last lace even when it spans earlier audio packets. The audio packet contract exposes only stream-edge trims, so the current video module cannot skip decoded samples at an arbitrary packet edge.
 - Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
 - Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
-
-### std.video.036 — Support invisible VP8 reference pictures
-
-- Evidence: Matroska and WebM decode and seek displayed version 0 VP8 pictures against FFmpeg
-  planes, including split motion, segmentation and all three reference slots. A 180-picture
-  1280×720 version 0 libvpx stream with GOPs of 16 matches all 248,832,000 visible plane bytes
-  from FFmpeg 9.1 with x86 assembly. The three-picture `vp8-intra-neighbor.webm` excerpt
-  covers intra prediction immediately after an inter macroblock, including chroma true motion.
-  On one core, five alternating native runs measure a median 2.368 ms per picture for Swag
-  with packed plane output and 0.807 ms for FFmpeg 9.1 with a borrowed AVFrame, after 30 warmup
-  pictures and over 150 measured pictures per run. A direct reference-plane copy for zero
-  motion preserves every plane byte. Nine interleaved runs measure 2.340 ms per picture
-  before and 1.756 ms after the copy path, with a median paired gain of 22.34%.
-  In the same runs, FFmpeg 9.1 measures 0.822 ms with a borrowed AVFrame and 0.844 ms
-  when copying the visible planes into a reused packed buffer.
-  SIMD six-tap interpolation for 4-, 8- and 16-wide blocks matches FFmpeg 9.1 on
-  the same stream and a second 180-picture 720p stream that rotates the generated source
-  with bilinear subpixel displacement. On one core after the range-decoder change in
-  `1631bb87be`, seven interleaved runs measure 1.821 to 1.180 ms of CPU time per
-  picture on the first clip and 3.214 to 1.577 ms on the rotating clip. Paired gains
-  are 36.02% and 55.84%. FFmpeg 9.1 with packed output takes 0.852 and
-  0.995 ms.
-  Separate 79×53 WebM fixtures cover visible versions 1 to 3 against FFmpeg 9.1.
-  Versions 1 to 3 use bilinear motion compensation. Version 3 clears the chroma
-  fractional phase. The fixtures include simple loop filtering, split motion,
-  all three reference slots and nonmonotone seeks.
-  Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
-  from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
-  picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
-  An in-bounds integral motion block copies its rows directly after one extent check.
-  Four 180-picture 720p streams across versions 0, 1 and 3 match every FFmpeg plane byte.
-  Seven interleaved triplets for the version 3 rotation stream measure 0.778 to 0.714 ms
-  of CPU time per picture, with FFmpeg 9.1 at 0.551 ms for packed output. Nine paired Swag
-  runs confirm a 12.94% median gain and improve in eight pairs. The version 0 static and
-  rotating controls and version 1 rotation also improve in their paired medians.
-  Matroska and WebM keep undisplayed VP8 prediction packets in decode order and count only
-  the displayed pictures. A ten-packet WebM with two ALTREF updates matches all eight
-  displayed pictures and their timestamps after nonmonotone seeks, with 19,200 aligned
-  Opus samples. Derived streams also verify distant rank seeks at rank 2,080 and a final
-  cluster containing only an undisplayed picture.
-- Evidence: two fixtures with undisplayed keys match the planes and normalized PTS of
-  all 13 displayed pictures after nonmonotone file seeks. The fixture with both keys
-  undisplayed keeps 19,200 Opus samples and its original audio timeline. A key retains
-  its packet position in decode order and the following displayed picture gets its rank.
-- Evidence: progressively opened files verify the Segment-level element headers up to
-  the requested cue and reuse that prefix on backward seeks. Two H.264 file previews
-  match FFmpeg 9.1 at file PTS 449.280 s and 179.680 s.
-- Next: use the first displayed VP8 PTS when the initial preview asks for a later group.
-- Done when: the first preview at a nonzero time selects the appropriate group from
-  its cue and keeps the presentation and audio timelines.
-- Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
 

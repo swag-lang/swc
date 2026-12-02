@@ -22,6 +22,119 @@ private struct JsonNumberSpan
     problem: string?
 }
 
+private struct JsonFloatSpan
+{
+    end:   const [*] u8?
+    value: f64
+}
+
+// Parses a bounded decimal whose significand fits in 19 digits and exponent in three digits.
+private func scanJsonFloat(start, end: const [*] u8)->JsonFloatSpan
+{
+    const MaxDigits = 19
+    const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+                                   1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+    var cursor   = start
+    let negative = cursor < end and cursor[] == '-'
+    if negative
+    {
+        cursor += 1
+    }
+
+    if cursor == end or not Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    let integerStart = cursor
+    var mantissa     = cast(u64, cursor[] - '0'_u8)
+    cursor += 1
+    if not mantissa and cursor < end and Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    while cursor < end and Latin1.isDigit(cursor[])
+    {
+        if cursor - integerStart == MaxDigits
+        {
+            return {}
+        }
+
+        mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+        cursor   += 1
+    }
+
+    var fraction = 0_u64
+    if cursor < end and cursor[] == '.'
+    {
+        cursor += 1
+        let fractionStart = cursor
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - integerStart == MaxDigits + 1
+            {
+                return {}
+            }
+
+            mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+            cursor   += 1
+        }
+
+        fraction = cast(u64, cursor - fractionStart)
+        if not fraction
+        {
+            return {}
+        }
+    }
+
+    var exponent    = -cast(s64, fraction)
+    let hasExponent = cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    if hasExponent
+    {
+        cursor += 1
+        let negativeExponent = cursor < end and cursor[] == '-'
+        if negativeExponent or (cursor < end and cursor[] == '+')
+        {
+            cursor += 1
+        }
+
+        let exponentStart = cursor
+        var power         = 0_s64
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - exponentStart == 3
+            {
+                return {}
+            }
+
+            power  = power * 10 + cast(s64, cursor[] - '0'_u8)
+            cursor += 1
+        }
+
+        if cursor == exponentStart
+        {
+            return {}
+        }
+
+        exponent += negativeExponent ? -power : power
+    }
+    else if cursor - integerStart <= (fraction ? 16 : 15)
+    {
+        let value = fraction ? cast(f64, mantissa) / PowersOfTen[fraction] : cast(f64, mantissa)
+        return {end: cursor, value: negative ? -value : value}
+    }
+
+    let exact = StrConv.Atod.exact(negative, mantissa, exponent)
+    if exact.ok
+    {
+        return {end: cursor, value: exact.f}
+    }
+
+    let scaled = StrConv.Atod.eiselLemire64(negative, mantissa, exponent)
+    return scaled.ok ? {end: cursor, value: scaled.f} : {}
+}
+
 #[Swag.Inline]
 private func jsonAsciiEscape(code: u8)->u8
 {
@@ -139,7 +252,7 @@ public impl Json
     internal mtd getError(message: string)->SyntaxError
     {
         var result: #returntype
-        result.message = message
+        result.message = Errors.mkString(message)
         result.seek    = .stream.position()
         result.line    = 1
         result.col     = 1
@@ -641,16 +754,40 @@ public impl Json
 
             #static if Reflection.isFloat(NT)
             {
-                let span   = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
-                let finish = basePosition + cast(u64, next - bytes.buffer) + span.count
-                if span.problem
+                let decimal = scanJsonFloat(next, end)
+                if decimal.end
                 {
-                    .stream.setPosition(finish)
-                    fail .getError(span.problem)
-                }
+                    #static if NT == f32
+                    {
+                        let source = Swag.makeSlice(next, cast(u64, end - next))
+                        if Math.abs(decimal.value) > Swag.F32.Max
+                        {
+                            .stream.setPosition(basePosition + cast(u64, decimal.end - bytes.buffer))
+                            fail .getError(Format.toString("JSON number cannot be represented as [[%]]", (#typeof(NT)).name))
+                        }
 
-                values.add(try .readFloatToken!{NT}(Swag.makeString(next, span.count), finish))
-                next = skipAsciiBlanks(next + span.count, end)
+                        values.add(try StrConv.Atod.roundF32(decimal.value, source, cast(u32, decimal.end - next), {}))
+                    }
+                    else
+                    {
+                        values.add(decimal.value)
+                    }
+
+                    next = skipAsciiBlanks(decimal.end, end)
+                }
+                else
+                {
+                    let span   = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
+                    let finish = basePosition + cast(u64, next - bytes.buffer) + span.count
+                    if span.problem
+                    {
+                        .stream.setPosition(finish)
+                        fail .getError(span.problem)
+                    }
+
+                    values.add(try .readFloatToken!{NT}(Swag.makeString(next, span.count), finish))
+                    next = skipAsciiBlanks(next + span.count, end)
+                }
             }
             else
             {

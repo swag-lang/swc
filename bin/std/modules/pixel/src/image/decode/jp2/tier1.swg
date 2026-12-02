@@ -460,7 +460,7 @@ private func(BLOCK64: bool) decodeSegments(block: *Block, codingStyle: u8, bitPl
             }
         }
 
-        if block.coder.unexpectedMarker
+        if block.coder.unexpectedMarker()
         {
             fail InvalidFormatError{"marker inside JPEG 2000 code block segment"}
         }

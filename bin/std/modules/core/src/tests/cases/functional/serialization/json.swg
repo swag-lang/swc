@@ -528,6 +528,57 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(cast #bit (u32, decoded.values[1]) == 1)
 }
 
+// Short decimals and equivalent scientific forms keep the same bits at both precisions.
+#test
+{
+    const Expected64 = [0x8000_0000_0000_0000_u64,
+                        0xC028_C000_0000_0000, 0xC028_C000_0000_0000,
+                        0x3FF3_C0CA_428C_59DD, 0x3FF3_C0CA_428C_59DD,
+                        0x3FF3_C0CA_428C_59F8, 0x3FF3_C0CA_428C_59F8,
+                        0x40F0_0000_1000_0000, 0x40F0_0000_1000_02AF,
+                        0x3FF0_0000_0000_0000, 0x3FF0_0000_0000_0001,
+                        0x3FF0_0000_1000_0000, 0x3FF0_0000_1000_0000,
+                        0x4073_A28C_59D5_433B, 0x4073_A28C_59D5_433B,
+                        0xBF89_4855_DA27_2863, 0xBF89_4855_DA27_2863]
+    const Expected32 = [0x8000_0000_u32,
+                        0xC146_0000, 0xC146_0000,
+                        0x3F9E_0652, 0x3F9E_0652,
+                        0x3F9E_0652, 0x3F9E_0652,
+                        0x4780_0000, 0x4780_0001,
+                        0x3F80_0000, 0x3F80_0000,
+                        0x3F80_0000, 0x3F80_0001,
+                        0x439D_1463, 0x439D_1463,
+                        0xBC4A_42AF, 0xBC4A_42AF]
+    let input = String.join("[-0.0, -12.375, -12375e-3, ",
+                            "1.23456789012345, 123456789012345E-14, ",
+                            "1.234567890123456, 1234567890123456e-15, ",
+                            "65536.00390625, 65536.00390626, ",
+                            "1.000000000000000111, 1.0000000000000001111, ",
+                            "1.000000059604644775, 1.000000059604644776, ",
+                            "3.141592653589793238e+002, 3.141592653589793238E+0002, ",
+                            "-1.2345E-002, -1.2345e-0002]")
+
+    var decoder:  Serialization.Decoder!{Serialization.Read.Json}
+    var values64: Array!{f64}
+    expect decoder.start(input.toSlice())
+    expect decoder.readTypedContent(&values64, #typeof(values64))
+    expect decoder.end()
+    Swag.require(values64.count == Expected64.count)
+    for value, index in values64
+    {
+        Swag.require(cast #bit (u64, value) == Expected64[index])
+    }
+
+    var values32: [17] f32
+    expect decoder.start(input.toSlice())
+    expect decoder.readTypedContent(&values32, #typeof(values32))
+    expect decoder.end()
+    for value, index in values32
+    {
+        Swag.require(cast #bit (u32, value) == Expected32[index])
+    }
+}
+
 #test
 {
     var payload: JsonStringPayload
@@ -884,7 +935,7 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(cast #bit (u64, dynamic[1]) == 0x8000000000000000_u64)
 
     var fixed: [2] f32 = [6.25, 7.5]
-    for input in ["[0.5,-1e39]", "[0.5,1.25e]", "[0.5,null]", "[0.5]", "[0.5,1.25,4]", "[0.5,1.25"]
+    for input in ["[0.5,1.25e]", "[0.5,null]", "[0.5]", "[0.5,1.25,4]", "[0.5,1.25"]
     {
         expect decoder.start(input)
         var outcome: Swag.Error
@@ -892,6 +943,16 @@ func stripJsonFixtureBlanks(input: string)->String
         Swag.require(outcome.value() is Errors.SyntaxError, input)
         Swag.require(Slice.equals(fixed, [6.25_f32, 7.5]), input)
     }
+
+    expect decoder.start("\r\n  [2.5, -1.25E+039]")
+    var overflow: Swag.Error
+    catch decoder.readTypedContent(&fixed, #typeof(fixed)) as overflow
+    let error = overflow.value()
+    Swag.require(error is Errors.SyntaxError)
+    let position = assume cast(const *Errors.SyntaxError, error)
+    Swag.require(position.seek == 20 and position.line == 2 and position.col == 19)
+    Swag.require(Errors.message(error) == "JSON number cannot be represented as [[f32]]")
+    Swag.require(Slice.equals(fixed, [6.25_f32, 7.5]))
 
     expect decoder.start("[-0e+5,1.25E+2]")
     expect decoder.readTypedContent(&fixed, #typeof(fixed))

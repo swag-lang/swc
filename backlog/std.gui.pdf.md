@@ -353,8 +353,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The public PDF.js `bitmap-mmr.pdf` matches all 159,600 decoded samples in PDFium.
   The 399 by 400 page differs by at most two channel levels on 105 rendered pixels.
   A three-region composition with unaligned offsets matches the reference raster exactly.
-- Next: implement bounded JBIG2 generic/text-region decoding including shared `JBIG2Globals`
-  segments.
+- Generic arithmetic template 0 shares the MQ decoder with JPEG 2000. It decodes packed
+  context windows and batches identical decisions without changing the arithmetic state.
+  Six images match the PDFium source samples. On the 8.4 MP stress file, the optimized
+  1200 px result takes 23.82 ms of CPU time against 49.00 ms for PDFium. The two measured
+  image sizes preserve the Swag bitmap bytes across the MQ change.
+- Next: add the remaining generic templates, stripes, symbol dictionaries, text regions
+  and shared `JBIG2Globals` segments.
 - Done when: the generic region and text region decoding procedures are implemented, including
   the embedded stream form with a shared `/JBIG2Globals` segment.
 - Related: std.gui.pdf.002, std.gui.pdf.015
@@ -802,6 +807,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   page renderer releases its local textures together. On the 700-stencil page, total
   CPU time goes from 44.53 to 40.64 ms at 1200 px and from 112.80 to 100.71 ms at 2400 px.
   The six paired pages at each size keep their bitmap checksums.
+- Setting the opaque output alpha directly replaces a full-page raster draw. At 2400 px,
+  CPU time goes from 34.09 to 31.72 ms on `sample1.pdf`, from 15.22 to 13.62 ms on
+  `sample2.pdf`, and from 102.48 to 95.23 ms on the 700-stencil page. All 153 matched
+  pages at 1200 px and six paired pages at 2400 px keep their bitmap checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

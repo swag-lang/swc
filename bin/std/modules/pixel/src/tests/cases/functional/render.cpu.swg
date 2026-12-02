@@ -887,6 +887,28 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     Swag.require(source.pixelColor(0, 0) == Color.fromRgb(34, 79, 212))
 }
 
+// Removing a texture can move the last entry. Each surviving handle keeps its pixels.
+#test
+{
+    let red   = Image.create(1, 1, .RGBA8, [255_u8, 0, 0, 255])
+    let green = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
+    let blue  = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
+    var cpu: RenderCpu
+    let renderer: IRenderer = &cpu
+    var first  = cpu.addBorrowedImage(&red)
+    let second = cpu.addBorrowedImage(&green)
+    let third  = cpu.addBorrowedImage(&blue)
+    renderer.removeTexture(&first)
+    let fourth = cpu.addBorrowedImage(&red)
+
+    let secondPixels = renderer.readTexturePixels(second, .RGBA8)
+    let thirdPixels  = renderer.readTexturePixels(third, .RGBA8)
+    let fourthPixels = renderer.readTexturePixels(fourth, .RGBA8)
+    Swag.require(Slice.equals(secondPixels.toSlice(), green.pixels.toSlice()))
+    Swag.require(Slice.equals(thirdPixels.toSlice(), blue.pixels.toSlice()))
+    Swag.require(Slice.equals(fourthPixels.toSlice(), red.pixels.toSlice()))
+}
+
 // The grayscale downscaler keeps the same quantized RGB interpolation.
 #test
 {

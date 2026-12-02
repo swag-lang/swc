@@ -371,6 +371,20 @@ private impl RenderCpu
 
     mtd findTexture(handle: TextureHandle)->*CpuTexture?
     {
+        if .textures.count
+        {
+            // Resources created together usually occupy consecutive handles and slots.
+            let first = .textures[0].handle
+            if handle >= first and handle - first < .textures.count
+            {
+                let texture = .textures.storage() + (handle - first)
+                if texture.handle == handle
+                {
+                    return texture
+                }
+            }
+        }
+
         for &texture in .textures where texture.handle == handle
         {
             return texture

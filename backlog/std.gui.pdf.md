@@ -998,6 +998,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
   174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
   The CMYK function shading pages expose a coverage gap in the new controls.
+- Large axis-aligned glyphs use their contours once they exceed 256 device pixels.
+  In the solid-text variant of the Mozilla embedded-font page, total CPU falls
+  from 262.88 to 3.78 ms at 2400 px and from 1045.55 to 16.27 ms at 4800 px.
+  PDFium takes 4.30 and 21.79 ms. At 4800 px, mean RGB error against PDFium
+  falls from 0.311 to 0.024 levels. The original patterns are tracked in
+  std.gui.pdf.005 and std.gui.pdf.006.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

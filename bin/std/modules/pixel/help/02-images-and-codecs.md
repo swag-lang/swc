@@ -8,6 +8,7 @@ the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.
+Image codecs are implemented in Swag. External codecs serve as test and benchmark references.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
@@ -32,10 +33,7 @@ preview using the built-in or stored thread colors.
 Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 Kodak Photo CD (`.pcd`) opens the Base image, applies its rotation and converts
-PhotoYCC into RGB8. JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) opens grayscale and
-RGB images with 1 to 16 bits per component and optional straight alpha. JPEG 2000
-uses OpenJPEG 2.x through `libopenjp2.so.7` on Linux or `openjp2.dll` beside the
-executable on Windows.
+PhotoYCC into RGB8.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

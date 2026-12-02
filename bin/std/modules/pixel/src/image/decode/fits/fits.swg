@@ -1,5 +1,5 @@
-//! Format: Flexible Image Transport System primary and IMAGE extension rasters.
-//! Supported: One- and two-axis monochrome images and conventional three-plane RGB images.
+//! Format: Flexible Image Transport System primary, IMAGE and compressed extension rasters.
+//! Supported: One- and two-axis monochrome and conventional three-plane RGB, including Rice integer and lossless gzip tiles.
 //! Role: Selects image HDUs and decodes native Pixel samples with FITS metadata.
 
 #global namespace Fits
@@ -67,19 +67,45 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
         return result
     }
 
-    let sourceBytes = cast(u64, Math.abs(layout.bitpix) / 8)
-    if layout.samples > (buffer.count - layout.offset) / sourceBytes / cast(u64, layout.planes)
+    if layout.tile.compression != .None
     {
-        fail InvalidFormatError{"FITS image raster is truncated"}
+        let table     = try readTileTable(buffer, layout)
+        let riceWords = format == .Gray16 and layout.tile.compression == .Rice
+        result.allocPixels()
+        if format == .Gray8 or riceWords
+        {
+            try decodeTiles(result.pixels.storage(), table, layout, riceWords)
+        }
+        else
+        {
+            let rawBytes = layout.samples * cast(u64, layout.planes) * cast(u64, Math.abs(layout.bitpix) / 8)
+            var raster: Array!{u8}
+            raster.reserve(rawBytes)
+            try decodeTiles(raster.storage(), table, layout)
+            decodeRaster(&result, raster.storage(), layout)
+        }
+    }
+    else
+    {
+        let sourceBytes = cast(u64, Math.abs(layout.bitpix) / 8)
+        if layout.samples > (buffer.count - layout.offset) / sourceBytes / cast(u64, layout.planes)
+        {
+            fail InvalidFormatError{"FITS image raster is truncated"}
+        }
+
+        result.allocPixels()
+        decodeRaster(&result, buffer.buffer + layout.offset, layout)
     }
 
-    result.allocPixels()
+    return result
+}
 
+private func decodeRaster(result: *Image, source: const [*] u8, layout: const *Layout)
+{
     // FITS axis 2 already grows from the bottom, matching Pixel's row storage.
-    let source = buffer.buffer + layout.offset
     let target = result.pixels.storage()
     let count  = layout.samples
-    switch format
+    switch result.pixelFormat
     {
     case .Gray8:
         Memory.copy(target, source, count)
@@ -120,16 +146,14 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
     default:
         switch layout.bitpix
         {
-        case 8:   decodeFloats!{8}(&result, source, layout)
-        case 16:  decodeFloats!{16}(&result, source, layout)
-        case 32:  decodeFloats!{32}(&result, source, layout)
-        case 64:  decodeFloats!{64}(&result, source, layout)
-        case -32: decodeFloats!{-32}(&result, source, layout)
-        case -64: decodeFloats!{-64}(&result, source, layout)
+        case 8:   decodeFloats!{8}(result, source, layout)
+        case 16:  decodeFloats!{16}(result, source, layout)
+        case 32:  decodeFloats!{32}(result, source, layout)
+        case 64:  decodeFloats!{64}(result, source, layout)
+        case -32: decodeFloats!{-32}(result, source, layout)
+        case -64: decodeFloats!{-64}(result, source, layout)
         }
     }
-
-    return result
 }
 
 private func frameName(hdu: const *Hdu, ordinal: u64)->String
@@ -160,7 +184,7 @@ struct Decoder
 
 impl IImageDecoder for Decoder
 {
-    mtd impl format()->ImageFormat => {"FITS - Flexible Image Transport System", ".fits;.fts;.fit"}
+    mtd impl format()->ImageFormat => {"FITS - Flexible Image Transport System", ".fits;.fts;.fit;.fz"}
 
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {

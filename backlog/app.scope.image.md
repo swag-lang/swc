@@ -153,6 +153,18 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   96.0 versus 154.3 ms warm.
   Native 24 MP Sony α7III ARW2 unpacking takes 5.67 ms with three workers,
   down from 9.15 ms, with identical Bayer samples.
+  DSC-R1 and α7S fallback previews are developed from the sensor when the
+  embedded JPEGs are unavailable. Swag takes 9.92 ms for the 1962 × 1304
+  DSC-R1 and 6.49 ms for the 1392 × 936 α7S. LibRaw takes 86.14 and
+  58.69 ms with its own color pipeline at the same output dimensions.
+  The 54-tile ZV-E1 lossless JPEG kernel takes 49.04 ms versus 61.85 ms,
+  with all 14,155,776 Bayer samples identical.
+  The Nikon Huffman kernel keeps the next bit at a fixed position. On the
+  FileSamples D3 it takes 47.73 ms versus 66.57 ms. Two other Nikon captures
+  improve from 56.45 and 79.43 ms to 38.75 and 56.73 ms. All mosaics match.
+  Through the public Nikon sensor loader, an interleaved D3 benchmark takes
+  49.81 ms versus 67.89 ms before the change and 177.52 ms in LibRaw.
+  The three 12,195,072-sample outputs are byte-identical.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

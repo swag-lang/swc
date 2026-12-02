@@ -114,8 +114,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   FFmpeg 7.1.5. SGI RLE decodes in 0.57 ms against 0.72 ms for FFmpeg RGB24
   and 0.58 ms for planar output. XWD decodes in 0.024 ms against 0.021 ms for
   FFmpeg and 3.60 ms for MagickWand Q16.
-  FITS decodes in 0.13 ms against 0.44 ms for CFITSIO with RGB interleaving. The
-  single-frame MNG decodes in 2.63 ms against 5.31 ms for MagickWand Q16. PES
+  FITS decodes in 0.13 ms against 0.44 ms for CFITSIO with RGB interleaving.
+  On tiled FITS, the NGC 1316 galaxy opens in 0.67 ms versus 0.98 ms in
+  CFITSIO. Rice and GZIP_1 FileSamples RGB derivatives decode in 3.50 and
+  3.72 ms versus 5.70 and 5.51 ms with the same packed RGB output. Fifteen tiled
+  fixtures match the reference samples, including partial tiles and GZIP_2.
+  The single-frame MNG decodes in 2.63 ms against 5.31 ms for MagickWand Q16. PES
   stitch rasterization takes 0.59 ms against 1.17 ms for libembroidery with the same
   rasterizer rules and 21.77 ms for PyEmbroidery with Pillow.
   The PICT v2 raster decodes in 0.51 ms against 1.04 ms for FFmpeg QuickDraw and
@@ -194,6 +198,15 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   bytes on four inputs. A FileSamples photo re-encoded as HEVC GBR takes
   about 11 ms against 14 ms in libheif. Direct GBR packing reduces the
   Full HD case from 29.64 to 28.56 ms against 32.54 ms in libheif.
+  The .heif writer stores native JPEG still items with an opaque canvas.
+  Against libheif 1.23.2 with libjpeg-turbo 3.2.1 using the same quantization
+  tables, two FileSamples images encode in 1.44 and 1.49 ms CPU versus 2.53
+  and 4.93 ms. A Full HD pattern takes 1.98 versus 12.23 ms.
+  The three files are within 0.52% in size and 0.022 dB in RGB PSNR.
+  Native HEVC Main12 4:2:0 stills include grid, alpha, and thumbnail paths.
+  The FileSamples photo and Full HD motif converted from their 12-bit samples
+  agree byte for byte with the FFmpeg-derived RGB8 references. Their CPU
+  medians are 8.47 and 26.00 ms against 15.72 and 51.54 ms in libheif.
   Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
   stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
   The 10-bit normalization into RGB16 differs by at most one level. Ginsu
@@ -556,7 +569,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
-| FITS | `.fits` `.fts` `.fit` | Compatible primary and IMAGE HDU rasters with scale, offset and names | Higher-dimensional data and compressed image tables | [app.scope.viewers.009](app.scope.viewers.md) |
+| FITS | `.fits` `.fts` `.fit` `.fz` | Compatible primary and IMAGE HDU rasters, tiled Rice and lossless GZIP_1 and GZIP_2, scale, offset and names | Higher-dimensional data and quantized floating tiles | [app.scope.viewers.009](app.scope.viewers.md) |
 | MNG and JNG | `.mng` `.jng` | Full-canvas PNG and JNG frames, MNG-LC delays and loops, PNG and JPEG alpha | Object composition, partial frames and JNG with only 12-bit JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
@@ -565,7 +578,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2, 4:4:4 and monochrome stills, grids and identity-derived items, JPEG primary items, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12 4:2:0, and supported intra 4:2:2, 4:4:4 and monochrome stills, grids and identity-derived items, JPEG primary items, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

@@ -1,4 +1,4 @@
-//! Format: A calibrated Sony α7 III or ZV-E1 preview when no rendered image is stored.
+//! Format: Calibrated Sony Bayer previews when no rendered image is stored.
 //! Role: Uses the recorded crop and sensor calibration to render Bayer samples to sRGB.
 
 #global namespace Raw
@@ -15,6 +15,14 @@ private const SonyZvE1D65 = Math.Matrix3x3{m: [[0.6912, -0.4470, -0.0398],
                                             [-0.2127, 1.2175, 0.1478],
                                             [-0.0469, 0.2587, 0.6492]]}
 
+// D65 XYZ-to-camera profiles for the Sony α7S and DSC-R1.
+private const SonyA7sD65 = Math.Matrix3x3{m: [[0.5838, -0.3497, -0.0748],
+                                            [-0.1430, 1.1477, 0.1885],
+                                            [-0.0246, 0.2297, 0.5778]]}
+private const SonyR1D65 = Math.Matrix3x3{m: [[0.8512, -0.8042, -0.1821],
+                                           [-0.2641, 1.5670, 0.2117],
+                                           [-0.0694, 0.2526, 0.7414]]}
+
 internal func hasSonyPreviewProfile(reader: const *Reader, root: const *Directory)->bool fail
 {
     if not try isSonyArw(reader, root)
@@ -22,18 +30,13 @@ internal func hasSonyPreviewProfile(reader: const *Reader, root: const *Director
         return false
     }
     let model = try readTiffRawText(reader, root.model)
-    return model == "ILCE-7M3" or model == "ZV-E1"
+    return model == "ILCE-7M3" or model == "ZV-E1" or model == "ILCE-7S" or model == "DSC-R1"
 }
 
-private func readSonyPreviewCalibration(fields: const *DngSensorIfd, layout: *DngSensorPreview, phase: u32, xyzToCamera: Math.Matrix3x3) fail
+private func applySonyPreviewCalibration(layout: *DngSensorPreview, profile: const *SonyCaptureCalibration,
+                                        phase: u32, xyzToCamera: Math.Matrix3x3) fail
 {
-    let black   = try fields.field(0x7310)
-    let balance = try fields.field(0x7313)
-    let white   = try fields.integer(50717)
-    if black.kind != 3 or black.count != 4 or balance.kind != 8 or balance.count != 4 or not white
-    {
-        fail UnsupportedFormatError{"Sony ARW preview needs black and white levels and camera white balance"}
-    }
+    let white = profile.white
     if white >= 1_u32 << 14
     {
         fail InvalidFormatError{"Sony ARW white level exceeds the calibrated sample range"}
@@ -42,7 +45,7 @@ private func readSonyPreviewCalibration(fields: const *DngSensorIfd, layout: *Dn
     var highest: u32
     for index in 4_u32
     {
-        let level = try black.readInteger(index ^ phase)
+        let level = profile.black[index ^ phase]
         if level >= white
         {
             fail InvalidFormatError{"Sony ARW black level meets or exceeds the white level"}
@@ -52,15 +55,13 @@ private func readSonyPreviewCalibration(fields: const *DngSensorIfd, layout: *Dn
     }
     layout.inverseRange = 1.0 / cast(f32, white - highest)
 
-    let data  = balance.data
-    let red   = cast #bit(s16, cast(u16, balance.reader.read16(data)))
-    let green = cast #bit(s16, cast(u16, balance.reader.read16(data + 2)))
-    let blue  = cast #bit(s16, cast(u16, balance.reader.read16(data + 6)))
-    if red <= 0 or green <= 0 or blue <= 0 or cast #bit(s16, cast(u16, balance.reader.read16(data + 4))) != green
+    let red   = profile.gains[layout.channels[0] ^ phase]
+    let green = profile.gains[layout.channels[1] ^ phase]
+    let blue  = profile.gains[layout.channels[3] ^ phase]
+    if green != profile.gains[layout.channels[2] ^ phase]
     {
-        fail UnsupportedFormatError{"Sony ARW preview needs positive RGB gains and matching greens"}
+        fail UnsupportedFormatError{"Sony ARW preview needs matching green gains"}
     }
-
     let neutral = Math.Vector3{cast(f32, green) / cast(f32, red), 1.0, cast(f32, green) / cast(f32, blue)}
     if Math.min(neutral.x, neutral.z) < 0.001 or Math.max(neutral.x, neutral.z) > 4.0
     {
@@ -102,8 +103,40 @@ private func inspectSonyPreview(reader: const *Reader, sensor: const *SonySensor
                                   width: width / 2, height: height / 2, cropX: x, cropY: y,
                                   orientation: sensor.orientation, littleEndian: true,
                                   channels: [phase, phase ^ 1, phase ^ 2, phase ^ 3]}
-    try readSonyPreviewCalibration(&fields, &result, phase, xyzToCamera)
+    let black = try fields.field(0x7310)
+    let balance = try fields.field(0x7313)
+    let white = try fields.integer(50717)
+    let profile = try readSonyCalibrationValues(black, balance, white)
+    try applySonyPreviewCalibration(&result, &profile, phase, xyzToCamera)
     return #move result
+}
+
+private func inspectSonyLegacyPreview(reader: const *Reader, root: const *Directory,
+                                     sensor: const *SonySensorLayout, r1: bool)->DngSensorPreview fail
+{
+    let border = r1 ? 60_u32 : 32_u32
+    if sensor.width < border + 2 or sensor.height < 2 or (sensor.width | sensor.height) & 1 or
+       sensor.uncompressed != r1 or sensor.tiles.ranges.count or sensor.classic or sensor.srf
+    {
+        fail UnsupportedFormatError{"Sony sensor storage differs from its calibrated preview profile"}
+    }
+    let pattern: [4] u8 = r1 ? [1_u8, 0, 2, 1] : [0_u8, 1, 1, 2]
+    for index in 4
+    {
+        if sensor.cfa[index] != pattern[index]
+        {
+            fail UnsupportedFormatError{"Sony sensor preview needs the camera's CFA order"}
+        }
+    }
+
+    let channels: [4] u32 = r1 ? [1_u32, 0, 3, 2] : [0_u32, 1, 2, 3]
+    var layout = DngSensorPreview{rawWidth: sensor.width, rawHeight: sensor.height, bits: 16, compression: 1,
+                                  width: (sensor.width - border) / 2, height: sensor.height / 2,
+                                  orientation: sensor.orientation, littleEndian: not r1, channels}
+    let profile = try readSonyPrivateCalibration(reader, root, r1)
+    let matrix = r1 ? SonyR1D65 : SonyA7sD65
+    try applySonyPreviewCalibration(&layout, &profile, 0, matrix)
+    return #move layout
 }
 
 private func sonyPreviewSampleCount(width, height: u32, maxDecodedBytes: u64)->u64 fail
@@ -181,12 +214,21 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     let model  = try readTiffRawText(&reader, root.model)
     let zvE1   = model == "ZV-E1"
     let tiled  = sensor.tiles.ranges.count != 0
-    if tiled != zvE1
+    let r1     = model == "DSC-R1"
+    var crop: DngSensorPreview
+    if r1 or model == "ILCE-7S"
     {
-        fail UnsupportedFormatError{"Sony sensor storage differs from its calibrated preview profile"}
+        crop = try inspectSonyLegacyPreview(&reader, &root, &sensor, r1)
     }
-    let matrix = zvE1 ? SonyZvE1D65 : SonyA7IiiD65
-    var crop   = try inspectSonyPreview(&reader, &sensor, matrix)
+    else
+    {
+        if tiled != zvE1
+        {
+            fail UnsupportedFormatError{"Sony sensor storage differs from its calibrated preview profile"}
+        }
+        let matrix = zvE1 ? SonyZvE1D65 : SonyA7IiiD65
+        crop = try inspectSonyPreview(&reader, &sensor, matrix)
+    }
     if tiled
     {
         return {image: try renderSonyLosslessPreview(bytes, &sensor, &crop, options, rasterSide, progress),

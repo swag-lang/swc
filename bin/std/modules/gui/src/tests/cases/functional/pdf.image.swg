@@ -271,6 +271,42 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.pixelColor(4, 0) == Color.fromRgb(0, 0, 255))
 }
 
+// A four-bit Indexed row expands high nibble first and discards odd-width padding.
+#test
+{
+    const Height = 17
+    const RowBytes = 9
+    const Samples = [0_u8, 3, 4, 11, 12, 15]
+    const Indices = [2, 2, 1, 1, 0, 0]
+    const Dictionary = "/Type /XObject /Subtype /Image /Width % /Height 17 /ColorSpace [/Indexed /DeviceRGB 2 <0D253B 475965 6D7F97>] /BitsPerComponent 4 /Decode [2 0]"
+    let palette = [Color.fromRgb(13, 37, 59), Color.fromRgb(71, 89, 101), Color.fromRgb(109, 127, 151)]
+    for width in [17, 18]
+    {
+        var rows: [RowBytes * Height] u8
+        for y in Height
+        {
+            for i in RowBytes
+            {
+                let x = i * 2
+                let high = Samples[(x + y) % Samples.count]
+                let low  = x + 1 < width ? Samples[(x + y + 1) % Samples.count] : 15
+                rows[y * RowBytes + i] = (high << 4) | low
+            }
+        }
+
+        let document = imageDocument(Format.toString(Dictionary, width).toString(), rows)
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        for y in Height
+        {
+            for x in width
+            {
+                let expected = palette[Indices[(x + y) % Indices.count]]
+                Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == expected)
+            }
+        }
+    }
+}
+
 // An indexed image reads its colors from the palette its color space carries.
 #test
 {
@@ -282,6 +318,34 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.pixelColor(1, 0).g == 255 and image.pixelColor(1, 0).r == 0)
     Swag.require(image.pixelColor(2, 0).b == 255)
     Swag.require(image.pixelColor(3, 0).g == 255)
+}
+
+// Wide indexed rows preserve the Decode mapping, including short tails and out-of-palette indices.
+#test
+{
+    const Samples = [0_u8, 42, 43, 127, 128, 212, 213, 255]
+    const Indices = [2, 2, 2, 2, 1, 1, 0, 0]
+    const Dictionary = "/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace [/Indexed /DeviceRGB 2 <0D253B 475965 6D7F97>] /BitsPerComponent 8 /Decode [3 0]"
+    let palette = [Color.fromRgb(13, 37, 59), Color.fromRgb(71, 89, 101), Color.fromRgb(109, 127, 151)]
+    var pixels: [74] u8
+    for width in [1, 4, 5, 15, 16, 17, 37]
+    {
+        for i in width * 2
+        {
+            pixels[i] = Samples[i % Samples.count]
+        }
+
+        let document = imageDocument(Format.toString(Dictionary, width).toString(), pixels[0 until width * 2])
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        for y in 2
+        {
+            for x in width
+            {
+                let expected = palette[Indices[(y * width + x) % Indices.count]]
+                Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == expected)
+            }
+        }
+    }
 }
 
 // The palette mapping honors Decode, while the color key sees the packed sample.

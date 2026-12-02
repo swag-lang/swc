@@ -330,7 +330,7 @@ internal impl FileStream
         return cast(u64, position)
     }
 
-    mtd seekNative(origin: SeekOrigin, offset: u64) fail
+    mtd seekNative(origin: SeekOrigin, offset: u64)->u64 fail
     {
         var whence: s32
         switch #complete origin
@@ -346,5 +346,7 @@ internal impl FileStream
         {
             try Errors.failLinuxError(Linux.errno(), .name)
         }
+
+        return cast(u64, position)
     }
 }

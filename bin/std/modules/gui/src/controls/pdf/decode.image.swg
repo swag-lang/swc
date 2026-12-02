@@ -1044,12 +1044,19 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     case "Separation":
         result.kind       = .Subtractive
         result.components = 1
-        if values.count >= 4 and parser.name(values[2]) == "DeviceRGB"
+        if values.count >= 4
         {
-            let spaces = parser.dict(resourcesId, "ColorSpace")
-            if parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
+            let alternate = parser.name(values[2])
+            if alternate == "DeviceRGB" or alternate == "DeviceGray"
             {
-                result.tintFunction = parser.resolve(values[3])
+                let spaces = parser.dict(resourcesId, "ColorSpace")
+                let gray   = alternate == "DeviceGray"
+                if parser.dictRaw(spaces, gray ? "DefaultGray" : "DefaultRGB") == InvalidNode
+                {
+                    result.tintFunction   = parser.resolve(values[3])
+                    result.baseKind       = gray ? .Gray : .Rgb
+                    result.baseComponents = gray ? 1 : 3
+                }
             }
         }
 
@@ -1257,31 +1264,28 @@ private func readTintNumbers(parser: *PdfParser, id: u32, target: [..] f64)->boo
     return true
 }
 
-// Prepare the alternate DeviceRGB color of each packed tint before expanding the image.
-private func expandExponentialTintRgb(parser: *PdfParser, id: u32, plane: *SamplePlane, data: const [..] u8, depth: u32, rowBytes: u64, low, high: f32)->bool
+private func exponentialTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
 {
-    if parser.integer(parser.dict(id, "FunctionType")) != 2
-    {
-        return false
-    }
-
     let exponent = parser.number(parser.dict(id, "N"), Swag.F64.NaN)
     let rangeId  = parser.dict(id, "Range")
+    let firstId  = parser.dict(id, "C0")
+    let lastId   = parser.dict(id, "C1")
     var domain: [2] f64
-    var first, last: [3] f64
+    var first: [3] f64
+    var last:  [3] f64 = [1, 1, 1]
     var range: [6] f64 = [0, 1, 0, 1, 0, 1]
     if not Math.isFinite(exponent) or
        exponent <= 0 or
        not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
-       not readTintNumbers(parser, parser.dict(id, "C0"), first) or
-       not readTintNumbers(parser, parser.dict(id, "C1"), last) or
-       (rangeId != InvalidNode and not readTintNumbers(parser, rangeId, range)) or
+       ((channels != 1 or firstId != InvalidNode) and not readTintNumbers(parser, firstId, first[until channels])) or
+       ((channels != 1 or lastId != InvalidNode) and not readTintNumbers(parser, lastId, last[until channels])) or
+       (rangeId != InvalidNode and not readTintNumbers(parser, rangeId, range[until channels * 2])) or
        domain[0] < 0 or domain[1] > 1 or domain[0] > domain[1]
     {
         return false
     }
 
-    for channel in 3
+    for channel in channels
     {
         if first[channel] < 0 or first[channel] > 1 or
            last[channel] < 0 or last[channel] > 1 or
@@ -1291,15 +1295,13 @@ private func expandExponentialTintRgb(parser: *PdfParser, id: u32, plane: *Sampl
         }
     }
 
-    let count = 1_u32 << depth
-    let maximum = cast(f32, count - 1)
-    var colors: [256][3] u8
-    for sample in count
+    let maximum = cast(f32, colors.count - 1)
+    for sample in colors.count
     {
         let decoded   = low + cast(f32, sample) * (high - low) / maximum
         let tint      = Math.clamp(cast(f64, decoded), domain[0], domain[1])
         let fraction  = Math.pow(tint, exponent)
-        for channel in 3
+        for channel in channels
         {
             let value = first[channel] + fraction * (last[channel] - first[channel])
             let color = Math.clamp(value, range[channel * 2], range[channel * 2 + 1])
@@ -1307,9 +1309,408 @@ private func expandExponentialTintRgb(parser: *PdfParser, id: u32, plane: *Sampl
         }
     }
 
-    let target = cast([*] [3] u8, plane.colors.storage())
+    return true
+}
+
+private func tintTableSample(data: const [..] u8, index: u64, bits: u32)->u32
+{
+    let start  = index * bits
+    let prefix = start % 8
+    let count  = (prefix + bits + 7) / 8
+    var value: u64
+    for byte in start / 8 until start / 8 + count
+    {
+        value = (value << 8) | data[byte]
+    }
+
+    return cast(u32, (value >> (count * 8 - prefix - bits)) & ((1_u64 << bits) - 1))
+}
+
+private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    let tableSize = parser.dict(id, "Size")
+    if tableSize == InvalidNode or
+       parser.nodes[tableSize].kind != .Array or parser.nodes[tableSize].values.count != 1 or
+       parser.integer(parser.dict(id, "Order"), 1) != 1 or
+       not Math.isFinite(low) or not Math.isFinite(high)
+    {
+        return false
+    }
+
+    let size = parser.integer(parser.nodes[tableSize].values[0])
+    let bits = parser.integer(parser.dict(id, "BitsPerSample"))
+    if size < 1 or size > 4096 or
+       (bits != 1 and bits != 2 and bits != 4 and bits != 8 and
+        bits != 12 and bits != 16 and bits != 24 and bits != 32)
+    {
+        return false
+    }
+
+    var domain: [2] f64
+    var range:  [6] f64
+    let encodeId = parser.dict(id, "Encode")
+    let decodeId = parser.dict(id, "Decode")
+    let end      = cast(f64, size - 1)
+    var encoded: [2] f64 = [0, end]
+    if not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "Range"), range[until channels * 2]) or
+       (encodeId != InvalidNode and not readTintNumbers(parser, encodeId, encoded)) or
+       domain[0] >= domain[1] or not Math.isFinite(domain[1] - domain[0]) or
+       not Math.isFinite(encoded[1] - encoded[0])
+    {
+        return false
+    }
+
+    var decoded = range
+    if decodeId != InvalidNode and not readTintNumbers(parser, decodeId, decoded[until channels * 2])
+    {
+        return false
+    }
+
+    for component in channels
+    {
+        let first = component * 2
+        if range[first] > range[first + 1] or not Math.isFinite(decoded[first + 1] - decoded[first])
+        {
+            return false
+        }
+    }
+
+    let selection = parser.dict(id, "Filter")
+    let filter    = parser.name(selection)
+    let required  = (cast(u64, size) * channels * cast(u64, bits) + 7) / 8
+    var input     = parser.nodes[id].stream
+    var owned: Array!{u8}
+    if selection != InvalidNode
+    {
+        if (filter != "FlateDecode" and filter != "Fl") or parser.dict(id, "DecodeParms") != InvalidNode
+        {
+            return false
+        }
+
+        // This is a one-dimensional table. Its declaration bounds the inflated stream.
+        var zlib: Compress.ZLib
+        owned = #move catch zlib.decompress(input, hintSize: required, maxOutputSize: required) { return false }
+        input = owned.toSlice()
+    }
+
+    if input.count != required
+    {
+        return false
+    }
+
+    let denominator = cast(f64, colors.count - 1)
+    let maximum     = cast(f64, (1_u64 << cast(u32, bits)) - 1)
+    let sampleWidth = cast(u32, bits)
+    for sample in colors.count
+    {
+        let t       = cast(f64, low) + (cast(f64, high) - cast(f64, low)) * (cast(f64, sample) / denominator)
+        let tint    = Math.clamp(t, domain[0], domain[1])
+        let weight  = (tint - domain[0]) / (domain[1] - domain[0])
+        let indexed = Math.clamp(encoded[0] + weight * (encoded[1] - encoded[0]), 0.0, end)
+        let left    = cast(u64, indexed)
+        let right   = Math.min(left + 1, cast(u64, size - 1))
+        let portion = indexed - cast(f64, left)
+        for channel in channels
+        {
+            let lower  = cast(f64, tintTableSample(input, left * channels + channel, sampleWidth))
+            let upper  = cast(f64, tintTableSample(input, right * channels + channel, sampleWidth))
+            let normalized = (lower + portion * (upper - lower)) / maximum
+            let i          = channel * 2
+            let value      = decoded[i] + normalized * (decoded[i + 1] - decoded[i])
+            colors[sample][channel] = componentByte(cast(f32, Math.clamp(value, range[i], range[i + 1])))
+        }
+    }
+
+    return true
+}
+
+private enum TintInstructionKind
+{
+    Literal
+    Duplicate
+    Exchange
+    Drop
+    Add
+    Subtract
+    Multiply
+}
+
+private struct TintInstruction
+{
+    kind: TintInstructionKind
+    literal: f32
+}
+
+private const MaxTintCalculatorBytes = 1024_u64
+private const MaxTintCalculatorStack = 16_u64
+
+// Validate a straight-line arithmetic calculator and its complete stack layout.
+private func tintCalculatorProgram(bytes: const [..] u8, instructions: [..] TintInstruction, count: *u64, outputs: u32)->bool
+{
+    var scanner = PdfParser{bytes: bytes}
+    scanner.skip()
+    if scanner.pos == bytes.count or bytes[scanner.pos] != '{'
+    {
+        return false
+    }
+
+    scanner.pos += 1
+    var height = 1_u64
+    while true
+    {
+        scanner.skip()
+        if scanner.pos == bytes.count
+        {
+            return false
+        }
+
+        if bytes[scanner.pos] == '}'
+        {
+            scanner.pos += 1
+            break
+        }
+
+        if count[] == instructions.count
+        {
+            return false
+        }
+
+        let start = scanner.pos
+        while scanner.pos < bytes.count and not isDelimiter(bytes[scanner.pos])
+        {
+            scanner.pos += 1
+        }
+
+        if scanner.pos == start
+        {
+            return false
+        }
+
+        let word = Swag.makeString(bytes.buffer + start, scanner.pos - start)
+        var instruction: TintInstruction
+        switch word
+        {
+        case "dup": instruction.kind = .Duplicate
+        case "exch": instruction.kind = .Exchange
+        case "pop": instruction.kind = .Drop
+        case "add": instruction.kind = .Add
+        case "sub": instruction.kind = .Subtract
+        case "mul": instruction.kind = .Multiply
+        default:
+            let first = bytes[start]
+            if not (isDigit(first) or first == '.' or first == '+' or first == '-')
+            {
+                return false
+            }
+
+            instruction.kind = .Literal
+            instruction.literal = cast(f32, catch StrConv.toF64(word) { return false })
+            if not Math.isFinite(instruction.literal)
+            {
+                return false
+            }
+        }
+
+        switch instruction.kind
+        {
+        case .Literal, .Duplicate:
+            if height == MaxTintCalculatorStack or (instruction.kind == .Duplicate and not height)
+            {
+                return false
+            }
+
+            height += 1
+        case .Drop:
+            if not height
+            {
+                return false
+            }
+
+            height -= 1
+        case .Exchange, .Add, .Subtract, .Multiply:
+            if height < 2
+            {
+                return false
+            }
+
+            if instruction.kind != .Exchange
+            {
+                height -= 1
+            }
+        }
+
+        instructions[count[]] = instruction
+        count[] += 1
+    }
+
+    scanner.skip()
+    return scanner.pos == bytes.count and height == outputs
+}
+
+private func calculatorTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    var domain: [2] f64
+    var range: [6] f64
+    if not Math.isFinite(high - low) or
+       not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "Range"), range[until channels * 2]) or
+       domain[0] > domain[1] or domain[0] < 0 or domain[1] > 1
+    {
+        return false
+    }
+
+    for channel in channels
+    {
+        if range[channel * 2] > range[channel * 2 + 1]
+        {
+            return false
+        }
+    }
+
+    let filterId = parser.dict(id, "Filter")
+    var input    = parser.nodes[id].stream
+    if input.count > MaxTintCalculatorBytes + 128
+    {
+        return false
+    }
+
+    var owned: Array!{u8}
+    if filterId != InvalidNode
+    {
+        let filter = parser.name(filterId)
+        if (filter != "FlateDecode" and filter != "Fl") or parser.dict(id, "DecodeParms") != InvalidNode
+        {
+            return false
+        }
+
+        var zlib: Compress.ZLib
+        owned = #move catch zlib.decompress(input, maxOutputSize: MaxTintCalculatorBytes) { return false }
+        input = owned.toSlice()
+    }
+
+    var instructions: [64] TintInstruction
+    var count: u64
+    if input.count > MaxTintCalculatorBytes or not tintCalculatorProgram(input, instructions, &count, channels)
+    {
+        return false
+    }
+
+    let maximum = cast(f32, colors.count - 1)
+    for sample in colors.count
+    {
+        let tint = low + cast(f32, sample) * (high - low) / maximum
+        var stack: [MaxTintCalculatorStack] f32
+        var height = 1_u64
+        stack[0] = Math.clamp(tint, cast(f32, domain[0]), cast(f32, domain[1]))
+        for instruction in instructions[until count]
+        {
+            switch instruction.kind
+            {
+            case .Literal:
+                stack[height] = instruction.literal
+                height += 1
+            case .Duplicate:
+                stack[height] = stack[height - 1]
+                height += 1
+            case .Exchange:
+                let top = stack[height - 1]
+                stack[height - 1] = stack[height - 2]
+                stack[height - 2] = top
+            case .Drop:
+                height -= 1
+            case .Add, .Subtract, .Multiply:
+                height -= 1
+                let a = stack[height - 1]
+                let b = stack[height]
+                var value: f32
+                switch instruction.kind
+                {
+                case .Add: value = a + b
+                case .Subtract: value = a - b
+                case .Multiply: value = a * b
+                default: unreachable
+                }
+
+                if not Math.isFinite(value)
+                {
+                    return false
+                }
+
+                stack[height - 1] = value
+            }
+        }
+
+        for channel in channels
+        {
+            let bound = channel * 2
+            let color = Math.clamp(cast(f64, stack[channel]), range[bound], range[bound + 1])
+            colors[sample][channel] = componentByte(cast(f32, color))
+        }
+    }
+
+    return true
+}
+
+// Prepare the alternate DeviceRGB color of each packed tint before expanding the image.
+private func expandTintPlane(parser: *PdfParser, id, channels: u32, plane: *SamplePlane, data: const [..] u8, depth: u32, rowBytes: u64, low, high: f32)->bool
+{
+    let function = parser.integer(parser.dict(id, "FunctionType"), -1)
+    var table: [256][3] u8
+    let colors = table[until 1_u32 << depth]
+    switch function
+    {
+    case 0:
+        if not sampledTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    case 2:
+        if not exponentialTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    case 4:
+        if not calculatorTintTable(parser, id, channels, colors, low, high)
+        {
+            return false
+        }
+
+    default:
+        return false
+    }
+
     let width  = cast(u64, plane.width)
     let height = cast(u64, plane.height)
+    plane.colors.resize(width * height * channels)
+    if channels == 1
+    {
+        plane.grayscale = true
+        let target = plane.colors.storage()
+        if depth == 8
+        {
+            for pixel in width * height
+            {
+                target[pixel] = colors[data[pixel]][0]
+            }
+
+            return true
+        }
+
+        for y in height
+        {
+            for x in width
+            {
+                target[y * width + x] = colors[sampleAt(data, y * rowBytes, x, depth)][0]
+            }
+        }
+
+        return true
+    }
+
+    let target = cast([*] [3] u8, plane.colors.storage())
     if depth == 8
     {
         for pixel in width * height
@@ -1329,6 +1730,77 @@ private func expandExponentialTintRgb(parser: *PdfParser, id: u32, plane: *Sampl
     }
 
     return true
+}
+
+// Looks up natural RGB samples from a complete eight-bit index table.
+private func expandIndexedRgb8(destination: [*] u8, source: const [*] u8, count: u64, colors: const [*] s32)
+{
+    var src  = source
+    var dst  = destination
+    var left = count
+    #static if not Core.BIG_ENDIAN
+    {
+        while left >= 5
+        {
+            let first = cast(u64, colors[src[0]]) | (cast(u64, colors[src[1]]) << 24)
+            let last  = cast(u64, colors[src[2]]) | (cast(u64, colors[src[3]]) << 24)
+
+            // With a fifth pixel left, both overlapping stores stay within the output.
+            cast([*] u64, dst)[0]     = first
+            cast([*] u64, dst + 6)[0] = last
+            src                      += 4
+            dst                      += 12
+            left                     -= 4
+        }
+    }
+
+    for i in left
+    {
+        let color = cast(u32, colors[src[i]])
+        dst[0] = cast(u8, color & 255)
+        dst[1] = cast(u8, (color >> 8) & 255)
+        dst[2] = cast(u8, color >> 16)
+        dst += 3
+    }
+}
+
+// Expands two high-first nibbles per pair, skipping each row's unused low nibble.
+#static if not Core.BIG_ENDIAN
+{
+    #[Swag.NoInline]
+    private func expandIndexedRgb4(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, packedColors: const [..] u64)
+    {
+        var pairs: [256] u64
+        for index in pairs.count
+        {
+            pairs[index] = packedColors[index >> 4] | (packedColors[index & 15] << 24)
+        }
+
+        let fullPairs = (width - 1) / 2
+        let odd       = width & 1 != 0
+        var nextColor = destination
+        for y in height
+        {
+            let row = source + y * rowBytes
+            for i in fullPairs
+            {
+                // The next pixel leaves room for both extra bytes of the store.
+                cast([*] u64, nextColor)[0] = pairs[row[i]]
+                nextColor                  += 6
+            }
+
+            let tail = pairs[row[fullPairs]]
+            cast([*] u16, nextColor)[0] = cast(u16, tail & 0xFFFF)
+            nextColor[2]               = cast(u8, (tail >> 16) & 255)
+            nextColor                  += 3
+            if not odd
+            {
+                cast([*] u16, nextColor)[0] = cast(u16, (tail >> 24) & 0xFFFF)
+                nextColor[2]               = cast(u8, tail >> 40)
+                nextColor                  += 3
+            }
+        }
+    }
 }
 
 // Resolves the palette and Decode mapping before expanding the packed raster.
@@ -1362,27 +1834,45 @@ private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, b
     let limit = cast(s32, space.hival)
     let width = cast(u64, plane.width)
     var dst   = plane.colors.storage()
-    if depth <= 8
+    if depth == 8
+    {
+        var colors: [256] s32
+        for raw in colors.count
+        {
+            let value = low + cast(f32, raw) * span / maxValue
+            let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+            colors[raw] = cast(s32, color.r) | (cast(s32, color.g) << 8) | (cast(s32, color.b) << 16)
+        }
+
+        expandIndexedRgb8(dst, bytes.buffer, width * cast(u64, plane.height), &colors[0])
+        return
+    }
+
+    #static if not Core.BIG_ENDIAN
+    {
+        let height = cast(u64, plane.height)
+        if depth == 4 and width * height >= 256
+        {
+            var colors: [16] u64
+            for raw in colors.count
+            {
+                let value = low + cast(f32, raw) * span / maxValue
+                let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+                colors[raw] = cast(u64, color.r) | (cast(u64, color.g) << 8) | (cast(u64, color.b) << 16)
+            }
+
+            expandIndexedRgb4(dst, bytes.buffer, width, height, rowBytes, colors)
+            return
+        }
+    }
+
+    if depth < 8
     {
         var colors: [256] Color
         for raw in 1_u32 << depth
         {
             let value = low + cast(f32, raw) * span / maxValue
             colors[raw] = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
-        }
-
-        if depth == 8
-        {
-            for raw in bytes[0 until width * cast(u64, plane.height)]
-            {
-                let color = colors[raw]
-                dst[0] = color.r
-                dst[1] = color.g
-                dst[2] = color.b
-                dst    += 3
-            }
-
-            return
         }
 
         for y in cast(u64, plane.height)
@@ -1729,14 +2219,14 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
-    result.colors.resize(pixelCount * 3)
     if space.tintFunction != InvalidNode and depth <= 8 and
-       expandExponentialTintRgb(parser, space.tintFunction, &result, bytes, depth, rowBytes, lowest[0], highest[0])
+       expandTintPlane(parser, space.tintFunction, space.baseComponents, &result, bytes, depth, rowBytes, lowest[0], highest[0])
     {
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
+    result.colors.resize(pixelCount * 3)
     if space.kind == .Indexed
     {
         expandIndexedPlane(&result, &space, bytes, depth, rowBytes, lowest[0], highest[0], maxValue)
@@ -3188,8 +3678,20 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 
 private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, deviceOnly: bool, image: #move Image, encoded: #move EncodedImageStream)->ImageReference
 {
-    let size   = image.byteCount + encoded.byteCount()
-    var result = #move ImageReference.create(#move image, #move encoded)
+    let opaque = image.byteCount <= 256 * 1024 and
+                 (image.pixelFormat == .RGB8 or image.pixelFormat == .BGR8 or image.pixelFormat == .Gray8)
+    var source = #move encoded
+    let record = parser.retainEncodedStreams and not source.interpolatePresent
+    let hint = opaque or record ? parser.dict(nodeId, "Interpolate") : InvalidNode
+    let interpolate = parser.boolean(hint)
+    if record and hint != InvalidNode and parser.nodes[hint].kind == .Boolean
+    {
+        source.interpolate        = interpolate
+        source.interpolatePresent = true
+    }
+
+    let size   = image.byteCount + source.byteCount()
+    var result = #move ImageReference.create(#move image, #move source, opaque and not interpolate)
     if parser.imageCacheBytes + size <= ImageCacheBudget
     {
         parser.imageCacheBytes += size

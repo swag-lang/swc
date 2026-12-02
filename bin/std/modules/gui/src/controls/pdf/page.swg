@@ -78,6 +78,7 @@ struct Page
         type3Paths:     ArrayPtr!{LinePathList}
         type3PathIds:   HashTable!{Type3PathKey, u32}
         type3PathBytes: u64
+        axialShadings: Array!{AxialShading}
         hasVerticalFonts: bool
     }
 }
@@ -263,6 +264,11 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind != .Image, "item has no fill color")
         .items[index].fillColor = color
+        if .items[index].hasAxialShading
+        {
+            .items[index].hasAxialShading = false
+            .items[index].paintResourceIndex = Swag.U32.Max
+        }
     }
 
     // Replaces the stroke color of a path item and enables its stroke.
@@ -310,6 +316,7 @@ impl Page
         .type3Paths.clear()
         .type3PathIds.clear()
         .type3PathBytes = 0
+        .axialShadings.clear()
     }
 
     // Renders the complete page to an owned Pixel image.
@@ -376,6 +383,12 @@ internal impl Page
             result += item.memoryUsage()
         }
 
+        result += .axialShadings.capacity * #sizeof(AxialShading)
+        for &shading in .axialShadings
+        {
+            result += shading.brush.gradientStops.capacity * #sizeof(GradientStop)
+        }
+
         // The authored glyph paths may still be shared by placed items beside the painter's copies.
         result += .type3PathBytes
         for value in .type3Paths
@@ -427,7 +440,8 @@ internal impl Page
     mtd appendItem(item: #move Item)
     {
         item.refreshPaintBounds()
-        if item.hasClip and item.clip.contains(item.paintBounds())
+        // The shading program is still expressed under its original clip on save.
+        if item.hasClip and not item.hasAxialShading and item.clip.contains(item.paintBounds())
         {
             item.hasClip = false
         }

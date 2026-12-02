@@ -272,23 +272,39 @@ public impl ByteStream
     // bytes, so a corrupted or hostile input cannot request a huge allocation.
     mtd readSizedString(maxLength: u64 = Swag.U32.Max)->String fail
     {
-        var result: #returntype
-        let count = cast(u64, (try .readLittleEndian!{u32}()))
+        const PrefixSize = #sizeof(u32)
+        let remaining = .length() - .seek
+        if remaining < PrefixSize
+        {
+            fail OverflowError{"byte stream overflow"}
+        }
+
+        let source = .data() + .seek
+        var length: u32
+        Memory.copy(&length, source, PrefixSize)
+        let count = cast(u64, Math.littleEndianToNative(length))
+        .seek += PrefixSize
         if count > maxLength
         {
             fail OverflowError{"sized string is too long"}
         }
 
-        if count > .remainingBytes().count
+        if count > remaining - PrefixSize
         {
             fail OverflowError{"sized string is longer than the remaining input"}
         }
 
+        var result: #returntype
         result.reserve(count + 1)
         let buffer = unwrap result.buffer
-        try .readBytes(buffer, count)
+        if count
+        {
+            Memory.copy(buffer, source + PrefixSize, count)
+        }
+
         buffer[count] = 0
         result.length = count
+        .seek        += count
         return result
     }
 

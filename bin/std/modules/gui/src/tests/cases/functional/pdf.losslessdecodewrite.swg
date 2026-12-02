@@ -55,7 +55,7 @@ using Core, Pdf
         let hasDecode = i == 1 or i == 2 or i >= 4
         Swag.require(encoded.filter == .Flate and Slice.equals(encoded.bytes.toSlice(), compressed.toSlice()))
         Swag.require(encoded.decodePresent == hasDecode and
-                     encoded.interpolatePresent == hasDecode and
+                     encoded.interpolatePresent and
                      not encoded.interpolate)
         Swag.require(encoded.invertedSamples == (i == 1 or i == 2 ? 5 : 0))
         Swag.require(Slice.equals(item.imageValue()!.pixels.toSlice(), document.pages[0].items[i].imageValue()!.pixels.toSlice()))

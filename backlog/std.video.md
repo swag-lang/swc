@@ -243,6 +243,12 @@ ms with a maximum per-sample difference of one level.
 - Evidence: VLC look-ahead
   reduces the long sequence by 6.7% in paired runs. The median remains 0.135 ms for
   Swag and 0.038 ms for FFmpeg 9.1 on the same 720 pictures.
+- Landed: a 108-byte table unpacks the coefficient and chroma-pattern VLC
+  symbols into their base-three digits. Across 25 balanced one-worker
+  triplets, paired CPU time drops by 3.84% on I/P/B and 1.61% on the weighted
+  clip. Same-binary controls vary by −0.43% and −0.09%. An earlier 17-round
+  comparison stays within control variation. All 5,795 displayed pictures
+  and timestamps match packed FFmpeg 9.1. The 18 native Release tests pass.
 - Next: measure packed deblocking across the independent samples of each edge.
   Use both the extended I/P/B stream and the original short clips.
 - Done when: the same benchmarks show a repeatable reduction and all reference planes
@@ -703,6 +709,16 @@ ms with a maximum per-sample difference of one level.
   interpolated from four fixed QPs and five one-worker runs per point with the
   same NV12 source and four slices. At a shared 17.29 Mbit/s, the 4K luma PSNR
   is 47.28, 47.62, and 49.47 dB in that order.
+- Evidence: the 24 long motion probes protect scrolling desktop detail. Removing
+  them lowers luma PSNR from 39.51 to 37.57 dB at a matched 0.633 Mbit/s. At
+  44.92 dB on the 1080p camera, CPU time drops from 49.81 to 43.82 ms per
+  picture, versus 30.75 ms for x264 veryfast Baseline. On the camera clip
+  upscaled to 4K, times remain near 200 ms at 47.42 dB. A separate prefilter
+  keeps long candidates with a similar center row in the previous source.
+  The desktop loss falls to 0.16 dB, with 4K camera CPU time rising from
+  159.18 to 166.04 ms at equal luma PSNR in that sweep. Both experiments
+  use four quantizers and three one-worker rotations on each of five clips.
+  FFmpeg decodes both Swag variants to the planes reconstructed by their encoders.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

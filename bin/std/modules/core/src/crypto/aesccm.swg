@@ -188,8 +188,26 @@ private func aesCcmStartMac(aes: *Aes, nonce, associatedData: const [..] u8, pla
     try aesCcmMacAssociatedData(aes, state, associatedData)
 }
 
+#[Swag.NoInline]
+private func aesCcmFinishTagHardware(aes: *Aes, counter, state: const *[AesBlockSize] u8, result: *[AesBlockSize] u8)
+{
+    store(&result[][0], load(&state[][0]) ^ aes[].encryptBlockHardware(load(&counter[][0])))
+}
+
 private func aesCcmFinishTag(aes: *Aes, counter, state: const *[AesBlockSize] u8, tagSize: u64)->[AesBlockSize] u8 fail
 {
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow) and
+               not #safety(Swag.SafetyWhat.BoundCheck) and
+               not #safety(Swag.SafetyWhat.Null)
+    {
+        if tagSize == AesBlockSize and aes[].usesHardwareRounds()
+        {
+            var tag: #returntype
+            aesCcmFinishTagHardware(aes, counter, state, &tag)
+            return tag
+        }
+    }
+
     var result = state[]
     var encryptedCounter: [AesBlockSize] u8
     try aes[].encryptBlock(counter[], encryptedCounter)
@@ -405,7 +423,7 @@ func aesCcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
     defer aes.clear()
     var computedTag: [AesBlockSize] u8
     defer Crypto.secureClear(computedTag)
-    if plaintext.count >= 64 and
+    if plaintext.count >= AesBlockSize and
        aes.usesHardwareRounds() and
        (plaintext.count < AesCcmParallelThreshold or Swag.workerCount() <= 1)
     {
@@ -489,7 +507,7 @@ private func aesCcmDecryptAndComputeTag(aes: *Aes, nonce, associatedData, source
 {
     #static if not #safety(Swag.SafetyWhat.ValueBorrow)
     {
-        if source.count >= 64 and
+        if source.count >= AesBlockSize and
            aes[].usesHardwareRounds() and
            (source.count < AesCcmParallelThreshold or Swag.workerCount() <= 1)
         {

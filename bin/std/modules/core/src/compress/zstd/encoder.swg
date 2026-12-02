@@ -411,11 +411,15 @@ private impl BlockEncoder
         let count = cast(u32, .sequences.count)
         let mode  = .encoded.count
         .encoded.add(0)
-        let literal = writeAdaptiveTable!{36}(&.encoded, literalFrequencies, count)
-        let offset  = writeAdaptiveTable!{29}(&.encoded, offsetFrequencies, count)
-        let match   = writeAdaptiveTable!{53}(&.encoded, matchFrequencies, count)
-        .encoded[mode] = (literal.mode << 6) | (offset.mode << 4) | (match.mode << 2)
-        .writeSequenceBits!{true}(&literal.table, &offset.table, &match.table)
+
+        var literalTable: AdaptiveEncodeTable!{36}
+        var offsetTable:  AdaptiveEncodeTable!{29}
+        var matchTable:   AdaptiveEncodeTable!{53}
+        let literal = writeAdaptiveTable!{36}(&.encoded, &literalTable, literalFrequencies, count)
+        let offset  = writeAdaptiveTable!{29}(&.encoded, &offsetTable, offsetFrequencies, count)
+        let match   = writeAdaptiveTable!{53}(&.encoded, &matchTable, matchFrequencies, count)
+        .encoded[mode] = (literal << 6) | (offset << 4) | (match << 2)
+        .writeSequenceBits!{true}(&literalTable, &offsetTable, &matchTable)
     }
 
     // Specialization keeps the predefined tables constant in the default path.

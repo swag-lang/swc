@@ -618,6 +618,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   against the original samples. The eight-bit RGB control loads in 8.74 instead of
   192.04 ms of CPU time. The grayscale-with-mask case loads in 9.14 instead of 105.97 ms.
   Eight rasters and four encoded documents preserve their previous bytes.
+- Unsubsampled CMYK JPEGs with fractional ranges apply the four ink tables before the
+  packed light conversion. The masked control loads in 30.10 instead of 45.88 ms of
+  one-core CPU time. The opaque control loads in 23.42 instead of 39.04 ms. Nine
+  paired pages keep their bitmap checksums, including YCCK and RGB controls.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

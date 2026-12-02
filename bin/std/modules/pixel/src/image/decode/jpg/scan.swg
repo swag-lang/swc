@@ -566,7 +566,7 @@ impl Decoder
                 .maxBlocksPerMcu += .compSampH[component] * .compSampV[component]
             }
 
-            let fastColorMap = not .mapCmyk or (.simpleCmyk and .adobeTransform != 2)
+            let fastColorMap = not .mapCmyk or .adobeTransform != 2
             .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap ? CmykH1V1 : CmykGeneric
             .maxMcuSizeX = maxSamplingH * 8
             .maxMcuSizeY = maxSamplingV * 8

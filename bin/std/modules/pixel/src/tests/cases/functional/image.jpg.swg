@@ -295,6 +295,16 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     assertNearByte(blue[2], 0_u8, 8_u8)
 }
 
+// The four direct ink tables map the unsubsampled Adobe bands before mixing black.
+#test
+{
+    let bytes = expect File.readAllBytes(getTestDataPath("cmyk.jpg"))
+    let image = expect Jpg.decodeCmyk(bytes.toSlice(), [{0.25, 1}, {0.75, 0}, {0.25, 0.75}, {0.95, 0.05}])
+    Swag.require(image.pixelColor(8, 16) == Color.fromRgb(0, 61, 181))
+    Swag.require(image.pixelColor(24, 16) == Color.fromRgb(181, 242, 181))
+    Swag.require(image.pixelColor(40, 16) == Color.fromRgb(181, 61, 61))
+}
+
 // A single padded MCU has 2×2 cyan and black sampling, with constant ink values 20, 80, 140 and 50.
 #test
 {

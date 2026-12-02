@@ -84,3 +84,35 @@ using Core
         Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
     }
 }
+
+// A magnified rectangle can reuse rows and columns beyond the small local buffers.
+#test
+{
+    const Samples = [20_u8, 193, 157, 36, 49, 224, 127, 71, 218, 183, 15, 97]
+    let source = Image.create(4, 3, .Gray8, Samples)
+    let white  = Color.fromArgb(Argb.White)
+    var cpu: RenderCpu
+    cpu.begin(351, 281)
+    let renderer: IRenderer = &cpu
+    var texture = cpu.addBorrowedImage(&source)
+    defer renderer.end()
+    defer renderer.removeTexture(&texture)
+    var outputs: [2] Image
+    for index in outputs.count
+    {
+        var painter = Painter.createScanline(&cpu)
+        painter.begin()
+        painter.clear(white)
+        painter.setColorMaskColor()
+        painter.setInterpolationMode(.Pixel)
+        painter.setTransform(Math.Transform2.createTranslation(9, 11))
+        painter.drawTexture({0, 0, 312, 252}, texture)
+        painter.end()
+        painter.useScanlineFills = index == 0
+        expect renderer.draw(&painter)
+        outputs[index] = cpu.surfaceImage()
+    }
+
+    Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
+    Swag.require(outputs[0].pixelColor(80, 40) != white)
+}

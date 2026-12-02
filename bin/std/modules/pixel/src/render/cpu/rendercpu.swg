@@ -4688,6 +4688,14 @@ private impl RenderCpu
     func(const Format: PixelFormat) drawPointTextureRows(batch: *RasterBatch, source: const *Image, rect: PixelBounds, columns, rows: const [..] s32)
     {
         var colors: [128] u32
+        var wideColors: Array!{u32}
+        var packed = colors[until colors.count]
+        if columns.count > colors.count
+        {
+            wideColors.resize(columns.count)
+            packed = wideColors.toSlice()
+        }
+
         var cachedRow = -1_s32
         for sourceY, index in rows
         {
@@ -4696,7 +4704,7 @@ private impl RenderCpu
                 let pixels = source.pixels.storage() + cast(u64, source.height - 1 - sourceY) * cast(u64, source.rowStride)
                 for sourceX, x in columns
                 {
-                    colors[x] = loadColor8!{Format}(pixels, sourceX)
+                    packed[x] = loadColor8!{Format}(pixels, sourceX)
                 }
 
                 cachedRow = sourceY
@@ -4708,14 +4716,14 @@ private impl RenderCpu
             while columns.count - column >= 4
             {
                 let target = row + column * 4
-                let pixels = Math.Simd.load(cast(const [*] u8, &colors[column]))
+                let pixels = Math.Simd.load(cast(const [*] u8, &packed[column]))
                 Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, pixels, Math.Simd.load(target)))
                 column += 4
             }
 
             for x in column until columns.count
             {
-                writeLinearTexturePixel!{Format}(row + x * 4, Color.fromArgb(colors[x]))
+                writeLinearTexturePixel!{Format}(row + x * 4, Color.fromArgb(packed[x]))
             }
         }
     }
@@ -4737,7 +4745,7 @@ private impl RenderCpu
         let right  = Math.max(a.x, b.x)
         let top    = Math.min(a.y, b.y)
         let bottom = Math.max(a.y, b.y)
-        if width > 128 or height > 128 or paint.x != 0 or paint.y != 0 or
+        if width > 8192 or height > 8192 or paint.x != 0 or paint.y != 0 or
            minX < 0 or minY < 0 or maxX > paint.z or maxY > paint.w or
            right - left < 1 or bottom - top < 1 or source.width > 4096 or source.height > 4096
         {
@@ -4745,8 +4753,22 @@ private impl RenderCpu
         }
 
         var columns, rows: [128] s32
-        let columnIndices = columns[until width]
-        let rowIndices    = rows[until height]
+        var wideColumns: Array!{s32}
+        var columnIndices = columns[until Math.min(width, 128)]
+        if width > 128
+        {
+            wideColumns.resize(cast(u64, width))
+            columnIndices = wideColumns.toSlice()
+        }
+
+        var wideRows: Array!{s32}
+        var rowIndices = rows[until Math.min(height, 128)]
+        if height > 128
+        {
+            wideRows.resize(cast(u64, height))
+            rowIndices = wideRows.toSlice()
+        }
+
         if not pointRectangleIndices(columnIndices, rect.minX, {left, right}, {minX, maxX}, paint.z, source.width) or
            not pointRectangleIndices(rowIndices, rect.minY, {top, bottom}, {minY, maxY}, paint.w, source.height, true)
         {

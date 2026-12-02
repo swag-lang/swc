@@ -504,6 +504,8 @@ func(T) xmlRejectsOverflow(input: string)->bool
 #test
 {
     xmlAssertNative(" 1.5<", 1.5_f32)
+    xmlAssertNative(" 1.000000059604644775390626<", cast #bit (f32, 0x3F800001_u32))
+    xmlAssertNative(" 7.00649232162408536e-46<", cast #bit (f32, 1_u32))
     xmlAssertNative(" -2.5<", -2.5_f64)
     xmlAssertNative(" -7<", -7_s8)
     xmlAssertNative(" -700<", -700_s16)

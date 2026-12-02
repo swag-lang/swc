@@ -1134,8 +1134,53 @@ public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f6
 
     // Slow fallback.
     read.trunc = read.bigtrunc
-    let {b, overflow: ovf} = read.floatBits()
+    let {b, overflow: ovf} = read.floatBits!{f64}()
     result.ovf   = ovf
     result.value = cast #bit (f64, b)
     return result
+}
+
+private func roundF32Midpoint(source: const [..] u8, numberFormat: NumberFormatInfo)->f32 fail
+{
+    var decimal: Decimal
+    discard try decimal.readF64(source, numberFormat)
+    decimal.trunc = decimal.bigtrunc
+    return cast #bit (f32, cast(u32, decimal.floatBits!{f32}().b))
+}
+
+// Resolves binary32 midpoints with the original decimal digits, where a binary64 round can lose the deciding bit.
+#[Swag.Inline]
+internal func roundF32(value: f64, source: const [..] u8, length: u32, numberFormat: NumberFormatInfo)->f32 fail
+{
+    const MinNormalExponent = Swag.F32.Bias + 1
+    const MinHalfExponent   = MinNormalExponent - Swag.F32.MantBits - 1
+    const F64ImplicitBit    = 1_u64 << Swag.F64.MantBits
+    const NormalHalfBit     = 1_u64 << (Swag.F64.MantBits - Swag.F32.MantBits - 1)
+    const MinNormalF64Bits  = cast #bit (u64, cast(f64, Swag.F32.MinNormal))
+    let bits = cast #bit (u64, value)
+    let low  = bits & (2 * NormalHalfBit - 1)
+    if low == NormalHalfBit
+    {
+        return try roundF32Midpoint(source[until length], numberFormat)
+    }
+
+    // Subnormal binary32 values discard more bits than normals. Their midpoint lies on a
+    // higher bit of the binary64 mantissa, leaving the low bits clear.
+    let magnitude = bits & cast(u64, Swag.S64.Max)
+    if not low and magnitude < MinNormalF64Bits
+    {
+        let exponent = cast(s64, (magnitude >> Swag.F64.MantBits)) + Swag.F64.Bias
+        if exponent >= MinHalfExponent
+        {
+            let half     = NormalHalfBit << (MinNormalExponent - exponent)
+            let mantissa = (bits & (F64ImplicitBit - 1)) | F64ImplicitBit
+            if (mantissa & (2 * half - 1)) == half
+            {
+                return try roundF32Midpoint(source[until length], numberFormat)
+            }
+        }
+    }
+
+    #[Swag.Safety(.NaN, false)]
+    return cast(f32, value)
 }

@@ -420,25 +420,15 @@ private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->{ v
 // [[Core.StrConv.parseF64]] treats an `f64`: every `f32` written with enough digits reads back
 // unchanged. A magnitude above `Swag.F32.Max` saturates to that bound and sets `ovf`.
 func parseF32(str: string)->{ value: f32, eat: u32, ovf: bool } fail
-{
-    let {value, eat, ovf} = try parseF64(str)
-    if Math.abs(value) > Swag.F32.Max
-    {
-        if value < 0
-        {
-            return {value: -Swag.F32.Max, eat: eat, ovf: true}
-        }
-
-        return {value: Swag.F32.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(f32, value), eat: eat, ovf: ovf}
-}
+    => try parseF32WithFormat(str, g_CultureInfo.numberFormat)
 
 // Parses an invariant-culture floating-point number as an `f32`.
 public func parseF32Invariant(str: string)->{ value: f32, eat: u32, ovf: bool } fail
+    => try parseF32WithFormat(str, NumberFormatInfo{})
+
+private func parseF32WithFormat(str: string, numberFormat: NumberFormatInfo)->{ value: f32, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseF64Invariant(str)
+    let {value, eat, ovf} = try Atod.parse(str, numberFormat)
     if Math.abs(value) > Swag.F32.Max
     {
         if value < 0
@@ -449,7 +439,7 @@ public func parseF32Invariant(str: string)->{ value: f32, eat: u32, ovf: bool } 
         return {value: Swag.F32.Max, eat: eat, ovf: true}
     }
 
-    return {value: cast(f32, value), eat: eat, ovf: ovf}
+    return {value: try Atod.roundF32(value, str, eat, numberFormat), eat: eat, ovf: ovf}
 }
 
 // Parses the floating-point number at the start of `str`.

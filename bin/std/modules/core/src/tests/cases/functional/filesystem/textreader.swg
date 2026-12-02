@@ -168,15 +168,45 @@ using Swag
     Swag.require(Slice.equals(bytes[suffixStart until bytes.count], Suffix))
 }
 
-// Normalizing line endings turns '\r\n' into '\n' and terminates the last line.
+// Whole-file normalization preserves content, including across the old line reader's refill boundary.
 #test
 {
     let fileName = CoreTests.makeFilesystemTestPath("core_textreader_normalize.tmp")
     defer discard catch File.delete(fileName)
 
-    discard expect File.writeAllText(fileName, "one\r\ntwo")
-    let text = expect File.readAllText(fileName, normalizeEol: true)
-    Swag.require(text == "one\ntwo\n")
+    const Bom      = "\uFEFF"
+    const Boundary = 64 * 1024
+    const Tail     = "\r\nfirst\ra\x00😀\n\nlast"
+    const Expected = "\nfirst\na\x00😀\n\nlast\n"
+    var prefix: [Boundary - Bom.count - 1] u8
+    Memory.set(prefix.buffer, 'a'_u8, prefix.count)
+    var source: String = Bom
+    source.append(cast(string, prefix))
+    source.append(Tail)
+
+    discard expect File.writeAllText(fileName, source)
+    let text  = expect File.readAllText(fileName, normalizeEol: true)
+    let bytes = text.toSlice()
+    Swag.require(bytes.count == prefix.count + Expected.count)
+    Swag.require(Slice.equals(bytes[until prefix.count], prefix))
+    Swag.require(Slice.equals(bytes[prefix.count to], Expected))
+    Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+
+    // A final line ending needs no additional LF, and a bare BOM supplies no line.
+    for ended in ["one\n", "one\r", "one\r\n"]
+    {
+        discard expect File.writeAllText(fileName, ended)
+        Swag.require(expect File.readAllText(fileName, normalizeEol: true) == "one\n")
+    }
+
+    discard expect File.writeAllText(fileName, Bom)
+    Swag.require(expect File.readAllText(fileName, normalizeEol: true).isEmpty())
+
+    const Malformed: [8] u8 = [0xEF, 0xBB, 0xBF, 'o', 'k', '\r', '\n', 0xC3]
+    discard expect File.writeAllBytes(fileName, Malformed)
+    var outcome: Swag.Error
+    discard catch File.readAllText(fileName, normalizeEol: true) as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
 // A reader can be opened again once closed, on another file, and reads that file from its start.

@@ -257,6 +257,54 @@ using Swag
     Swag.require(textError.value() is Errors.InvalidFormatError)
 }
 
+// UTF-8 validation belongs to the line being read, including at delimiter scan boundaries.
+#test
+{
+    const Lengths = [7_u64, 8, 9, 15, 16, 17, 31, 32, 33]
+    const Endings = ["\n", "\r\n"]
+    const Ascii   = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    const Tail    = "\x00\U0001F642"
+    const Malformed: [2] u8 = [0x80, 'x']
+    let fileName = CoreTests.makeFilesystemTestPath("core_textreader_delimiter_lanes.tmp")
+    defer discard catch File.delete(fileName)
+
+    var payload: ConcatBuffer
+    for length in Lengths
+    {
+        for ending in Endings
+        {
+            payload.addBytes(Ascii[until length])
+            payload.addBytes(ending)
+            payload.addBytes(Malformed)
+            payload.addBytes(ending)
+            payload.addBytes(Ascii[until length - Tail.count])
+            payload.addBytes(Tail)
+            payload.addBytes(ending)
+        }
+    }
+
+    discard expect File.writeAllBytes(fileName, payload)
+    var reader: File.TextReader
+    expect reader.open(fileName)
+    defer reader.close()
+
+    var line: String
+    for length in Lengths
+    {
+        let expected = String.join(Ascii[until length - Tail.count], Tail)
+        for Endings.count
+        {
+            Swag.require(expect reader.readLine(&line) and Slice.equals(line.toSlice(), Ascii[until length]))
+            var outcome: Swag.Error
+            discard catch reader.readLine(&line) as outcome
+            Swag.require(outcome.value() is Errors.InvalidFormatError)
+            Swag.require(expect reader.readLine(&line) and Slice.equals(line.toSlice(), expected.toSlice()))
+        }
+    }
+
+    Swag.require(not (expect reader.readLine(&line)) and line.isEmpty())
+}
+
 // An empty file has no line, and both reader operations return empty results at end of file.
 #test
 {

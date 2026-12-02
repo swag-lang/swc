@@ -104,6 +104,8 @@ public impl TextReader
     mtd readLine(result: *String)->bool fail
     {
         result.clear()
+        const HighBytes = 0x8080_8080_8080_8080_u64
+        var seen = 0_u64
 
         if .byteSeek == .buffer.count
         {
@@ -126,16 +128,34 @@ public impl TextReader
             {
                 var word: u64
                 Memory.copy(cast([*] void, &word), cast(const [*] void, cursor), #sizeof(word))
-                if Math.hasByte(word, '\r') or Math.hasByte(word, '\n')
+                const Ones = 0x0101_0101_0101_0101_u64
+                word = Math.nativeToLittleEndian(word)
+                let cr = word ^ 0x0D0D_0D0D_0D0D_0D0D_u64
+                let lf = word ^ 0x0A0A_0A0A_0A0A_0A0A_u64
+
+                // A borrow can only affect bytes after the first matching lane.
+                let lineEnds = (((cr - Ones) & ~cr) | ((lf - Ones) & ~lf)) & HighBytes
+                if lineEnds
+                {
+                    let prefix = Swag.trailingZeros(lineEnds) / 8
+                    seen   |= word & ((1_u64 << (prefix * 8)) - 1)
+                    cursor += prefix
+                    break
+                }
+
+                seen   |= word
+                cursor += 8
+            }
+
+            while cursor != bufferEnd
+            {
+                let byte = cursor[]
+                if byte == '\r' or byte == '\n'
                 {
                     break
                 }
 
-                cursor += 8
-            }
-
-            while cursor != bufferEnd and cursor[] != '\r' and cursor[] != '\n'
-            {
+                seen   |= byte
                 cursor += 1
             }
 
@@ -148,7 +168,11 @@ public impl TextReader
                 try .readBuffer()
                 if .buffer.isEmpty()
                 {
-                    try validateUtf8(result)
+                    if seen & HighBytes
+                    {
+                        try validateUtf8(result)
+                    }
+
                     return true
                 }
 
@@ -181,7 +205,11 @@ public impl TextReader
             break
         }
 
-        try validateUtf8(result)
+        if seen & HighBytes
+        {
+            try validateUtf8(result)
+        }
+
         return true
     }
 

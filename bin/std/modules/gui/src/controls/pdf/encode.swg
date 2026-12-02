@@ -250,32 +250,33 @@ private func appendPdfNumber(result: *String, value: f32)
 
     // Scaling a 24-bit significand by 10,000 is exact in f64. Round ties to even.
     let scaled    = cast(f64, magnitude) * 10000.0
-    var units     = cast(u64, scaled)
-    let remainder = scaled - cast(f64, units)
+    let truncated = cast(s64, scaled)
+    var units     = cast(u64, truncated)
+    let remainder = scaled - cast(f64, truncated)
     if remainder > 0.5 or (remainder == 0.5 and units & 1 != 0)
     {
         units += 1
     }
 
     var digits: [16] u8
-    var start      = cast(u64, digits.count)
-    var fractional = units % 10000
+    var start = cast(u64, digits.count)
+    var end   = start
+    let fractional = units % 10000
     if fractional
     {
-        for 4
+        const Pairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+        let first = fractional / 100 * 2
+        let last  = fractional % 100 * 2
+        start -= 5
+        digits[start]     = '.'_u8
+        digits[start + 1] = Pairs[first]
+        digits[start + 2] = Pairs[first + 1]
+        digits[start + 3] = Pairs[last]
+        digits[start + 4] = Pairs[last + 1]
+        while digits[end - 1] == '0'
         {
-            let digit = fractional % 10
-            if digit or start < digits.count
-            {
-                start         -= 1
-                digits[start] = '0'_u8 + cast(u8, digit)
-            }
-
-            fractional /= 10
+            end -= 1
         }
-
-        start         -= 1
-        digits[start] = '.'_u8
     }
 
     var whole = units / 10000
@@ -296,7 +297,7 @@ private func appendPdfNumber(result: *String, value: f32)
         digits[start] = '-'_u8
     }
 
-    result.append(Swag.makeString(&digits[start], digits.count - start))
+    result.append(Swag.makeString(&digits[start], end - start))
 }
 
 private func pdfNumber(value: f32)->String
@@ -405,14 +406,46 @@ private func appendPdfString(result: *String, text: string) fail
     result[] += ')'
 }
 
+private struct PdfColorToken
+{
+    bytes:  [6] u8
+    length: u8
+}
+
+private func buildPdfColorTokens()->[256] PdfColorToken
+{
+    var result: #returntype
+    for sample in result.count
+    {
+        let text = pdfNumber(cast(f32, sample) / 255.0)
+        let token = &result[sample]
+        Swag.require(text.count <= token.bytes.count)
+        token.length = cast(u8, text.count)
+        Memory.copy(token.bytes.buffer, text.toString().buffer, text.count)
+    }
+
+    return result
+}
+
+private const PdfColorTokens = #run buildPdfColorTokens()
+
 private func appendColor(result: *String, color: Color, stroke: bool)
 {
-    appendPdfNumber(result, color.r / 255.0)
-    result[] += ' '
-    appendPdfNumber(result, color.g / 255.0)
-    result[] += ' '
-    appendPdfNumber(result, color.b / 255.0)
-    result[] += stroke ? " RG\n" : " rg\n"
+    var command: [24] u8
+    var size: u64
+    for sample in [color.r, color.g, color.b]
+    {
+        let token = &PdfColorTokens[sample]
+        Memory.copy(command.buffer + size, token.bytes.buffer, token.bytes.count)
+        size += cast(u64, token.length)
+        command[size] = ' '
+        size += 1
+    }
+
+    command[size]     = stroke ? 'R'_u8 : 'r'_u8
+    command[size + 1] = stroke ? 'G'_u8 : 'g'_u8
+    command[size + 2] = '\n'
+    result[] += Swag.makeString(command.buffer, size + 3)
 }
 
 private func appendStrokeStyle(result: *String, item: const *Item)
@@ -637,7 +670,9 @@ private func appendTextFontSelection(result: *String, slot: u64, cid: bool)
 private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
 {
     var result: #returntype
-    var imageIndex = 0_u32
+    var imageIndex    = 0_u32
+    var nextTextIndex = Swag.U64.Max
+    var lastTextRgb: u32
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
     for item, index in page.items
@@ -645,7 +680,15 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
         switch item.kind
         {
         case .Text:
-            appendColor(&result, item.fillColor, false)
+            // Adjacent text objects share the nonstroking color in the graphics state.
+            let rgb = item.fillColor.argb & 0x00FF_FFFF_u32
+            if index != nextTextIndex or rgb != lastTextRgb
+            {
+                appendColor(&result, item.fillColor, false)
+                lastTextRgb = rgb
+            }
+
+            nextTextIndex = index + 1
             let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
             let cidFont   = cidFontSlot(page, item, cidFonts)
             let composite = cidFont != InvalidCidFont

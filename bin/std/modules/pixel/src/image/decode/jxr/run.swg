@@ -65,20 +65,20 @@ private impl VariableVlc
     }
 
     #[Swag.Inline]
-    mtd(First: bool) write(output: *BitOutput, symbol: u32)
+    mtd(First: bool) write(output: *BitOutput, symbol, sign: u32)
     {
         let down = .table ? .table - 1 : 0_u32
         #static if First
         {
             let up = Math.min(3_u32, .table)
-            output.code(FirstCodes[.table][symbol])
+            output.codeWithSuffix(FirstCodes[.table][symbol], sign, 1)
             .lower += FirstDelta[down][symbol]
             .upper += FirstDelta[up][symbol]
         }
         else
         {
             let up = Math.min(2_u32, .table)
-            output.code(NextCodes[.table][symbol])
+            output.codeWithSuffix(NextCodes[.table][symbol], sign, 1)
             .lower += NextDelta[down][symbol]
             .upper += NextDelta[up][symbol]
         }
@@ -159,8 +159,7 @@ private func writeRun(output: *BitOutput, run, maxRun: u32)
         let size = RunBits[first + symbol]
         if run >= base and run < base + (1_u32 << size)
         {
-            output.code(RunCodes[symbol])
-            output.put(run - base, size)
+            output.codeWithSuffix(RunCodes[symbol], run - base, size)
             return
         }
     }
@@ -266,8 +265,7 @@ internal impl RunLevels
         let large   = value < -1 or value > 1
         let first   = (code << 2) | (large ? 2_u32 : 0_u32) | (current == 1 ? 1_u32 : 0_u32)
         var context = first & code & 1
-        .first[group].write!{true}(output, first)
-        output.bit(value < 0)
+        .first[group].write!{true}(output, first, cast(u32, value < 0))
         if large
         {
             .magnitude[context].writeMagnitude(output, cast(u32, Math.abs(value)))
@@ -293,21 +291,21 @@ internal impl RunLevels
             code = followingCode(current, next)
             let largeNext = value < -1 or value > 1
             let symbol    = (code << 1) | (largeNext ? 1_u32 : 0_u32)
+            let sign      = cast(u32, value < 0)
             if current < 14
             {
-                .next[group][context].write!{false}(output, symbol)
+                .next[group][context].write!{false}(output, symbol, sign)
             }
             else if current == 14
             {
-                output.code(PenultimateCodes[symbol])
+                output.codeWithSuffix(PenultimateCodes[symbol], sign, 1)
             }
             else
             {
-                output.put(symbol, 1)
+                output.put((symbol << 1) | sign, 2)
             }
 
             context &= code
-            output.bit(value < 0)
             if largeNext
             {
                 .magnitude[context].writeMagnitude(output, cast(u32, Math.abs(value)))

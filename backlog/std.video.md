@@ -55,7 +55,13 @@ ms with a maximum per-sample difference of one level.
   rotation uses 5.82–7.75% less CPU than two identical baseline legs. Its medians are
   1.35–1.36 ms per picture for Swag and 0.96–1.02 ms for FFmpeg with equal packed output.
   Version 1 improves 5.39–8.04% across 17 pairs. Camera and version 3 vary between passes.
-- Next: profile the vertical loop filter and reproduce improvements on camera and rotation.
+- Landed: the normal vertical filter skips the stores when no active lane can change
+  after rounding. All 788 planes and timestamps agree with FFmpeg 9.1. Across 34 paired runs
+  the 720p version 0 rotation uses 3.00–5.20% less CPU than two identical baseline legs.
+  The static clip improves 1.90–2.98%. Camera results depend on the comparison leg.
+  CPU medians in the first rotation are 1.34 ms CPU per picture
+  for Swag and 1.08 for FFmpeg with equal packed output.
+- Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
 

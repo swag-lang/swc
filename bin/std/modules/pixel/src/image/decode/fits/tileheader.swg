@@ -43,8 +43,8 @@ internal struct QuantizedTiles
 
 internal struct TiledLayout
 {
-    compression: TileCompression
-    size:        [3] u64
+    compression:              TileCompression
+    size:                     [3] u64
     rowSize, heap, dataBytes: u64
     payload:                  TileReference
     quantized:                QuantizedTiles
@@ -68,6 +68,8 @@ private struct TileHeader
     primary:    bool
     colorAxis           = ""
     quantization        = ""
+    parameterName       = ""
+    parameterValue      = ""
     ditherSeed: u64     = 1
     riceBlock:  u64
     riceBytes:  u64     = 4
@@ -214,10 +216,17 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         case "ZMASKCMP":
             header.masked = true
 
+        case "ZNAME1":
+            header.parameterName = stringValue(card.value())
+
         case "ZVAL1":
             if compression == .Rice
             {
                 header.riceBlock = try nonnegativeInteger(card.value())
+            }
+            else
+            {
+                header.parameterValue = card.value()
             }
 
         case "ZVAL2":
@@ -411,7 +420,16 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
     }
 
     let hasScale = quantized.scale.bytes or quantized.zero.bytes
-    if bitpix < 0 and (hasScale or (header.quantization.count and header.quantization != "NONE"))
+
+    // Astropy records an explicit zero quantization level for lossless gzip images.
+    let lossless = bitpix < 0 and
+                   compression != .Rice and
+                   not hasScale and
+                   header.quantization == "NO_DITHER" and
+                   header.parameterName == "NOISEBIT" and
+                   header.parameterValue.count and
+                   (try real(header.parameterValue)) == 0
+    if bitpix < 0 and (hasScale or (header.quantization.count and header.quantization != "NONE" and not lossless))
     {
         if not quantized.scale.bytes or not quantized.zero.bytes
         {

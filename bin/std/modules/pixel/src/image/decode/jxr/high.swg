@@ -87,10 +87,14 @@ internal impl PatternModel
             mask ^= (1_u32 << blocks) - 1
         }
 
-        let pairs   = mask - ((mask >> 1) & 0x5555)
-        let nibbles = (pairs & 0x3333) + ((pairs >> 2) & 0x3333)
-        let bytes   = (nibbles + (nibbles >> 4)) & 0x0F0F
-        let count   = cast(s32, ((bytes + (bytes >> 8)) & 0x1F) * (16 / blocks))
+        .observe(mask, blocks)
+        return mask
+    }
+
+    #[Swag.Inline]
+    mtd observe(mask, blocks: u32)
+    {
+        let count = cast(s32, Swag.countOnes(mask) * (16 / blocks))
         .ones  = Math.clamp(.ones + count - 3, -16, 15)
         .zeros = Math.clamp(.zeros + 13 - count, -16, 15)
         if .ones < 0
@@ -101,8 +105,6 @@ internal impl PatternModel
         {
             .state = .zeros < 0 ? 2 : 0
         }
-
-        return mask
     }
 }
 

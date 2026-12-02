@@ -27,6 +27,8 @@ struct UncompressedLayout
     interleave: UncompressedInterleave
     sampleBytes: u8 = 1
     littleEndian: bool
+    compression: u32
+    compressedExtent: Extent
 }
 
 impl UncompressedLayout
@@ -180,17 +182,18 @@ private func alignedUncompressedSize(size: u64, alignment: u32)->u64
 
 impl Container
 {
-    mtd const decodeUncompressed(item: const *Item, layout: const *UncompressedLayout, width, height: s32)->Image fail
+    mtd const decodeUncompressed(item: const *Item, layout: const *UncompressedLayout, width, height: s32,
+                                 maxDecodedBytes: u64)->Image fail
     {
         if layout.sampleBytes == 2
         {
-            return try .decodeUncompressedData!{2}(item, layout, width, height)
+            return try .decodeUncompressedData!{2}(item, layout, width, height, maxDecodedBytes)
         }
-        return try .decodeUncompressedData!{1}(item, layout, width, height)
+        return try .decodeUncompressedData!{1}(item, layout, width, height, maxDecodedBytes)
     }
 
     private mtd(SampleBytes: u64) const decodeUncompressedData(item: const *Item, layout: const *UncompressedLayout,
-                                                             width, height: s32)->Image fail
+                                                             width, height: s32, maxDecodedBytes: u64)->Image fail
     {
         let columns = cast(u64, layout.columns)
         let rows    = cast(u64, layout.rows)
@@ -200,7 +203,8 @@ impl Container
         }
 
         var storage: Array!{u8}
-        let input = try .itemBytes(item, &storage)
+        var input = try .itemBytes(item, &storage)
+        let budget = layout.compression ? (maxDecodedBytes ? Math.min(maxDecodedBytes, cast(u64, S64.Max)) : cast(u64, S64.Max)) : input.count
         let tileWidth  = cast(u64, width) / columns
         let tileHeight = cast(u64, height) / rows
         let tileCount  = columns * rows
@@ -211,7 +215,7 @@ impl Container
         let rowBytes   = tileWidth * SampleBytes * (planar ? 1 : channels)
         let stride     = alignedUncompressedSize(rowBytes, layout.rowAlign)
         let unitChannels = planar and not byComponent ? channels : 1_u64
-        if stride > input.count / tileHeight / unitChannels
+        if stride > budget / tileHeight / unitChannels
         {
             fail InvalidFormatError{"HEIF uncompressed tile exceeds its payload"}
         }
@@ -219,7 +223,27 @@ impl Container
         let planeBytes = stride * tileHeight
         let tileBytes  = alignedUncompressedSize(planeBytes * unitChannels, layout.tileAlign)
         let units      = tileCount * (byComponent ? channels : 1)
-        if input.count / units != tileBytes or input.count % units
+        if tileBytes > budget / units
+        {
+            fail InvalidFormatError{"HEIF uncompressed payload exceeds its image or storage limits"}
+        }
+        let size = tileBytes * units
+        var expanded: Array!{u8}
+        if layout.compression
+        {
+            let extent = layout.compressedExtent
+            if extent.size
+            {
+                if extent.offset > input.count or extent.size > input.count - extent.offset
+                {
+                    fail InvalidFormatError{"HEIF compressed extent exceeds its item"}
+                }
+                input = input[extent.offset until extent.offset + extent.size]
+            }
+            try expandUncompressedPayload(&expanded, input, layout.compression, size)
+            input = expanded.toSlice()
+        }
+        if input.count != size
         {
             fail InvalidFormatError{"HEIF uncompressed payload does not match its image geometry"}
         }

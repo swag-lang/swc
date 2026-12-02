@@ -121,6 +121,8 @@ with a padding sample in the integer and floating layouts.
 The JPEG XR writer stores lossless Gray8, Gray16, RGB8, BGR8, RGB16,
 RGBA8, BGRA8, and RGBA16 through the same three extensions. Larger images
 use independent spatial tiles. RGBA output stores a separate lossless alpha plane.
+[[Pixel.Jxr.EncodeOptions]] controls color quantization. The default preserves
+all samples. Writing also retains an ICC profile carried in image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -174,6 +176,10 @@ maker notes and in Ricoh DNG private data.
 Nikon Scan NEFs can reference the stored JPEG from outside the declared maker note.
 [[Pixel.Raw.loadPentaxSensor]] reads the original Huffman-coded 12-bit K10D and 14-bit K-5 Bayer mosaics.
 The K10D and K-5 develop calibrated half-resolution previews when their stored previews are unavailable.
+[[Pixel.Raw.loadCanonSensor]] reads the original 12- or 14-bit Bayer mosaic and CFA from
+supported Canon CR2 lossless JPEG strips, including multi-slice sensor layouts.
+EOS 350D, 5D Mark II, 5D Mark IV and 5DS can develop calibrated half-resolution previews
+when their stored previews are unavailable.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent

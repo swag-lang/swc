@@ -610,6 +610,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
   repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs
   retain their bytes. Equal-size streams with different pixel formats stay separate.
+- Coordinate decimals emit fractional digits in pairs. A vector control saves in
+  13.49 instead of 13.81 ms, and eight PDFs retain their bytes. Preformatted byte
+  color components take the thin-line fixture from 30.66 to 29.61 ms, with
+  all 256 channel values and nine PDFs byte-identical. Adjacent text runs reuse
+  the nonstroking color. In its paired series, `sample3.pdf` saves in 16.43
+  instead of 17.58 ms. Nine PDFium rasters, text and character positions match.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

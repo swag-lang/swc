@@ -15,11 +15,8 @@ private func writeFraction(output: *BitOutput, value: s64, bits: u32)
 {
     let magnitude = cast(u32, Math.abs(value))
     let fraction  = magnitude & ((1_u32 << bits) - 1)
-    output.put(fraction, bits)
-    if fraction and magnitude == fraction
-    {
-        output.bit(value < 0)
-    }
+    let sign      = cast(u32, fraction != 0 and magnitude == fraction)
+    output.put((fraction << sign) | (cast(u32, value < 0) & sign), bits + sign)
 }
 
 internal impl LowContext
@@ -124,7 +121,7 @@ private func invertBlockPrediction(model: *PatternModel, actual, seed: u32)->u32
         pattern ^= 0xFFFF
     }
 
-    discard model.predict(pattern, seed, 16)
+    model.observe(actual, 16)
     return pattern
 }
 
@@ -249,11 +246,22 @@ internal impl HighContext
             {
                 let blockIndex = BlockOrder[encodedIndex]
                 var gain: s64
-                for coefficient in 1 until 16
+                let values     = &highs[][component][blockIndex]
+                if bits
                 {
-                    let value = coarse(highs[][component][blockIndex][coefficient], bits)
-                    integer[component][blockIndex][coefficient] = value
-                    gain |= value
+                    for coefficient in 1 until 16
+                    {
+                        let value = coarse(values[][coefficient], bits)
+                        integer[component][blockIndex][coefficient] = value
+                        gain |= value
+                    }
+                }
+                else
+                {
+                    for coefficient in 1 until 16
+                    {
+                        gain |= values[][coefficient]
+                    }
                 }
 
                 if gain
@@ -279,7 +287,8 @@ internal impl HighContext
                 let blockIndex = BlockOrder[encodedIndex]
                 if mask & (1_u32 << encodedIndex)
                 {
-                    count[group] += .levels.encode(output, group, scan, &integer[component][blockIndex])
+                    let coefficients = bits ? &integer[component][blockIndex] : &highs[][component][blockIndex]
+                    count[group] += .levels.encode(output, group, scan, coefficients)
                 }
 
                 if bits

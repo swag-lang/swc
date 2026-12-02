@@ -49,8 +49,13 @@ ms with a maximum per-sample difference of one level.
   takes 1.577 ms CPU per picture in Swag and 0.995 ms in FFmpeg 9.1. On version 3
   the in-bounds integral copy confirmation takes 0.688 ms in Swag. FFmpeg measures
   0.551 ms in the initial triplets. The four 180-picture controls match every plane.
-- Next: profile the version 0 rotation stream after the narrower residual scan and identify
-  the dominant remaining reconstruction kernel.
+- Landed: packed signed tap pairs halve the multiply count in fractional prediction.
+  The 788 comparison pictures match FFmpeg 9.1 on all planes and timestamps, including
+  invisible key and alternate-reference controls. Across 34 paired runs the version 0
+  rotation uses 5.82–7.75% less CPU than two identical baseline legs. Its medians are
+  1.35–1.36 ms per picture for Swag and 0.96–1.02 ms for FFmpeg with equal packed output.
+  Version 1 improves 5.39–8.04% across 17 pairs. Camera and version 3 vary between passes.
+- Next: profile the vertical loop filter and reproduce improvements on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
 

@@ -172,27 +172,6 @@ private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
 private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
     => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
-// Returns the width of a complete Boolean or null literal in the bounded span.
-#[Swag.Inline]
-private func jsonLiteralWidth(start, end: const [*] u8, includeNull = false)->u64
-{
-    if end - start < 4
-    {
-        return 0
-    }
-
-    var word: u32
-    Memory.copy(&word, start, 4)
-    word = Math.nativeToLittleEndian(word)
-    if word == 0x6575_7274 or (includeNull and word == 0x6C6C_756E)
-    {
-        return 4
-    }
-
-    // The first four bytes of "false" are followed by its final 'e'.
-    return word == 0x736C_6166 and end - start >= 5 and start[4] == 'e' ? 5 : 0
-}
-
 // Consumes a leading run of valid Boolean values and their commas. A nonzero count means
 // the entire array was Boolean; otherwise the ordinary scanner resumes at the next value.
 private func scanBooleanPrefix(start, end: const [*] u8)->{next: const [*] u8, count: u64}
@@ -201,7 +180,7 @@ private func scanBooleanPrefix(start, end: const [*] u8)->{next: const [*] u8, c
     var count = 0_u64
     while true
     {
-        let width = jsonLiteralWidth(next, end)
+        let width = StrConv.booleanLiteralWidth(next, end)
         if not width
         {
             break
@@ -649,7 +628,7 @@ public impl Json
                 let first = next[]
                 if first == 't' or first == 'f' or first == 'n'
                 {
-                    width = jsonLiteralWidth(next, end, includeNull: true)
+                    width = StrConv.booleanLiteralWidth(next, end, includeNull: true)
                 }
                 else if first == '-' or Latin1.isDigit(first)
                 {
@@ -905,7 +884,7 @@ public impl Json
 
             #static if NT == bool
             {
-                let width = jsonLiteralWidth(next, end)
+                let width = StrConv.booleanLiteralWidth(next, end)
                 var value: bool
                 if width
                 {

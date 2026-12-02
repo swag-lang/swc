@@ -398,7 +398,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     Swag.require(decoded.value == "  preserve this  ")
 }
 
-// A numeric array replaces its destination only after its values and closing tag are valid.
+// A native array replaces its destination only after its values and closing tag are valid.
 #test
 {
     const Original: [3] u16 = [42, 43, 44]
@@ -424,6 +424,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     struct Record
     {
         values: Array!{u16}
+        flags:  Array!{bool}
         tail:   u32
     }
 
@@ -432,6 +433,39 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     let record = expect decoder.readAll!{Record}("<r><values>1 65536 2</values><tail>37</tail></r>")
     defer Memory.delete(record)
     Swag.require(record.values.isEmpty() and record.tail == 37)
+
+    const Prefix = "<r><values>7</values><flags>\r\n"
+    var tokens:   String
+    var expected: Array!{bool}
+    for 64
+    {
+        tokens.append("true\tfalse\r\nTrue\tFALSE 1\r0 ")
+        expected.add([true, false, true, false, true, false])
+    }
+
+    expected.add(true)
+    let good = String.join(Prefix, tokens, "true</flags><tail>97</tail></r>")
+    for invalid in ["yes", "no", "truefalse"]
+    {
+        decoder.flags = .None
+        expect decoder.start(good.toSlice())
+        expect decoder.readTypedContent(record, Record)
+        expect decoder.end()
+        Swag.require(Slice.equals(record.flags.toSlice(), expected.toSlice()) and record.tail == 97)
+
+        let input = String.join(Prefix, tokens, invalid, "</flags><tail>113</tail></r>")
+        expect decoder.start(input.toSlice())
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(record, Record) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, invalid)
+        Swag.require(Slice.equals(record.flags.toSlice(), expected.toSlice()) and record.tail == 97)
+
+        decoder.flags = .IgnoreStructFieldError
+        expect decoder.start(input.toSlice())
+        expect decoder.readTypedContent(record, Record)
+        expect decoder.end()
+        Swag.require(record.flags.isEmpty() and record.tail == 113)
+    }
 }
 
 func(T) checkXmlFixedReadFailure(input: string, original: T)

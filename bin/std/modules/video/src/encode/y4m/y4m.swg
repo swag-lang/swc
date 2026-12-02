@@ -370,12 +370,22 @@ impl IEncoder for Encoder
                           (.options.chroma == .Yuv411 ? width / 4 : width / 2)
         let chromaHeight = .options.chroma == .Yuv420 ? height / 2 : height
         let chromaSize   = chromaWidth * chromaHeight
-        if .payload.count != lumaSize + chromaSize * 2
+        let pixelBytes   = lumaSize + chromaSize * 2
+        let headerSize   = FrameMarker.count + 1
+        let reserved     = try sink.reserveMemory(headerSize + pixelBytes)
+        var yPlane: [*] u8
+        if reserved
         {
-            .payload.resize(lumaSize + chromaSize * 2)
+            Memory.copy(reserved, FrameMarker.buffer, FrameMarker.count)
+            reserved[FrameMarker.count] = '\n'
+            yPlane = reserved + headerSize
+        }
+        else
+        {
+            .payload.resize(pixelBytes)
+            yPlane = .payload.storage()
         }
 
-        let yPlane = .payload.storage()
         let uPlane = yPlane + lumaSize
         let vPlane = uPlane + chromaSize
         switch .options.chroma
@@ -386,9 +396,13 @@ impl IEncoder for Encoder
         case .Yuv444: convertPlanes!{1, 1}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
         }
 
-        try sink.writeText(FrameMarker)
-        try sink.writeText("\n")
-        try sink.write(.payload.toSlice())
+        if not reserved
+        {
+            try sink.writeText(FrameMarker)
+            try sink.writeText("\n")
+            try sink.write(.payload.toSlice())
+        }
+
         .hasFrame = true
     }
 

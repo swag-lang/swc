@@ -401,6 +401,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
   Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,
   against PDFium at 3.23 ms in that separate 1200 px series.
+- Single-component Separation images can apply a Type 2 tint function into DeviceRGB.
+  A sample lookup preserves the declared domain, range, and color key. The 3K tint
+  fixture loads in 12.73 instead of 49.09 ms of CPU time. The 1200 px page takes
+  21.75 ms against PDFium at 26.21 ms. Across the four tint fixtures, mean RGB
+  error against PDFium falls to 0.0004 to 0.215 levels.
 - DeviceN, custom ink profiles and other unsupported component layouts remain open.
   Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.
@@ -563,6 +568,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   remains valid. Direct emission lowers thin-line save CPU from 49.24 to 34.98 ms.
   A follow-up against that writer saves in 30.17 instead of 33.48 ms and loads in
   19.57 instead of 24.68 ms. Effective stroke events and eight PDFium rasters match.
+- Sixteen-bit image rows and masks can use PNG Up with their original sample depth.
+  The public RGB16 case takes 40.39 instead of 108.77 ms of save CPU time and
+  shrinks from 1.47 to 1.13 MB with identical decoded samples and PDFium pixels.
+  The writer expands the owned buffer in place for row tags. The large RGB8
+  photograph takes 234.75 instead of 251.24 ms and peak RSS falls from 137 to
+  104 MiB in that comparison. Seven outputs keep their PDF bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -683,6 +694,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   CPU time including page open and bitmap rendering, down from 164.29 ms with the
   gamma table alone. PDFium takes 131.90 ms. Custom ranges take 88.10 instead of
   148.76 ms, against PDFium at 139.94 ms. Six paired rasters keep their checksums.
+- Sixteen-bit RGB tables apply each device decode range during packed conversion.
+  The custom-range case loads in 12.43 instead of 23.44 ms of CPU time. A follow-up
+  SIMD comparison against the native 16-bit color key takes the combined case from
+  17.58 to 12.28 ms of load. At 1200 px it takes 17.60 ms end to end against
+  PDFium at 36.80 ms. Eight paired bitmaps keep their checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

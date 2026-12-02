@@ -94,6 +94,23 @@ private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, assoc
     var position     = 0_u64
     var header: [10] u8
     let headerLength = aesCcmWriteAdLength(associatedData.count, &header)
+
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        if associatedData.count >= 64 and aes[].usesHardwareRounds()
+        {
+            // The encoded length occupies part of the first block. The following bytes are contiguous.
+            let first = AesBlockSize - headerLength
+            Swag.memcpy(&block[0], &header[0], headerLength)
+            Swag.memcpy(&block[headerLength], associatedData.buffer, first)
+            try aesCcmMacBlock(aes, state, &block)
+            Crypto.secureClear(block)
+            Crypto.secureClear(header)
+            aesCcmMacDataHardware(aes, state, associatedData[first until])
+            return
+        }
+    }
+
     try aesCcmMacAppend(aes, state, &block, &position, Swag.makeSlice(&header[0], headerLength))
     try aesCcmMacAppend(aes, state, &block, &position, associatedData)
     if position
@@ -105,26 +122,58 @@ private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, assoc
     Crypto.secureClear(header)
 }
 
+#[Swag.NoInline]
+private func aesCcmMacBlocksHardware(aes: *Aes, state: *[AesBlockSize] u8, data: const [*] u8, blocks: u64)
+{
+    var chained = load(&state[][0])
+    for block in blocks
+    {
+        chained = aes[].encryptBlockHardware(chained ^ load(data + block * AesBlockSize))
+    }
+
+    store(&state[][0], chained)
+}
+
 private func aesCcmMacDataHardware(aes: *Aes, state: *[AesBlockSize] u8, data: const [..] u8)
 {
-    let fullBlockBytes     = data.count & ~15_u64
-    let tailBytes          = data.count - fullBlockBytes
-    var chained: [1] U8x16 = [load(&state[][0])]
-    for block in fullBlockBytes / AesBlockSize
-    {
-        chained[0] = aes[].encryptBlockHardware(chained[0] ^ load(data.buffer + block * AesBlockSize))
-    }
+    let fullBlockBytes = data.count & ~15_u64
+    let tailBytes      = data.count - fullBlockBytes
 
-    if tailBytes
+    // Keep the existing memory-backed path with borrow instrumentation.
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
-        var tail: [AesBlockSize] u8
-        Swag.memcpy(&tail[0], data.buffer + fullBlockBytes, tailBytes)
-        chained[0] = aes[].encryptBlockHardware(chained[0] ^ load(&tail[0]))
-        Crypto.secureClear(tail)
-    }
+        var chained: [1] U8x16 = [load(&state[][0])]
+        for block in fullBlockBytes / AesBlockSize
+        {
+            chained[0] = aes[].encryptBlockHardware(chained[0] ^ load(data.buffer + block * AesBlockSize))
+        }
 
-    store(&state[][0], chained[0])
-    Crypto.secureClear(chained)
+        if tailBytes
+        {
+            var tail: [AesBlockSize] u8
+            Swag.memcpy(&tail[0], data.buffer + fullBlockBytes, tailBytes)
+            chained[0] = aes[].encryptBlockHardware(chained[0] ^ load(&tail[0]))
+            Crypto.secureClear(tail)
+        }
+
+        store(&state[][0], chained[0])
+        Crypto.secureClear(chained)
+    }
+    else
+    {
+        if fullBlockBytes
+        {
+            aesCcmMacBlocksHardware(aes, state, data.buffer, fullBlockBytes / AesBlockSize)
+        }
+
+        if tailBytes
+        {
+            var tail: [AesBlockSize] u8
+            Swag.memcpy(&tail[0], data.buffer + fullBlockBytes, tailBytes)
+            aesCcmMacBlocksHardware(aes, state, &tail[0], 1)
+            Crypto.secureClear(tail)
+        }
+    }
 }
 
 private func aesCcmInitialCounter(nonce: const [..] u8)->[AesBlockSize] u8

@@ -70,3 +70,45 @@ private func checkWidePdfImage(image: Image, hasMask: bool)
     pixels[3] = Coverage
     checkWidePdfImage(image, true)
 }
+
+// Both planes of a smooth wide image use predictors with the native sample depth.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 1001
+    const Height = 1101
+    var image = Image.create(Width, Height, .GrayAlpha16)
+    let words = cast([*] u16, image.pixels.storage())
+    for y in Height
+    {
+        let sourceRow = Height - y - 1
+        for x in Width
+        {
+            let offset = (y * Width + x) * 2
+            words[offset]     = cast #wrap(u16, (x / 3) * 281 + (sourceRow / 5) * 149)
+            words[offset + 1] = cast #wrap(u16, (x / 7) * 613 + (sourceRow / 3) * 271)
+        }
+    }
+
+    var page = Page.create(40, 20)
+    page.addImage(image, 0, 0, 40, 20)
+    var document = Document.create()
+    document.addPage(#move page)
+    let bytes = expect document.encode()
+    let text  = String.from(cast(string, bytes.toSlice()))
+    const Predictor = " /DecodeParms << /Predictor 15 /Colors 1 /Columns 1001 /BitsPerComponent 16 >>"
+    let first = text.indexOf(Predictor)
+    Swag.require(first != Swag.U64.Max)
+    Swag.require(text.indexOf(Predictor, first + Predictor.count) != Swag.U64.Max)
+
+    let decoded = expect Document.decode(bytes.toSlice())
+    let actual  = unwrap decoded.pages[0].items[0].imageValue()
+    Swag.require(actual.width == Width and actual.height == Height)
+    for y in [0, 1, 21, 512, Height - 1]
+    {
+        for x in [0, 7, 8, 127, Width - 1]
+        {
+            Swag.require(actual.pixelColor(x, y) == image.pixelColor(x, y))
+        }
+    }
+}

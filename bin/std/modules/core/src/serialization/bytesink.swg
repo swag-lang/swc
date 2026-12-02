@@ -144,6 +144,31 @@ impl ByteSink
         .written      += count
     }
 
+    // Appends space for `count` bytes and returns their address in a memory sink.
+    //
+    // The destination buffer owns the returned bytes. Fill them before the next sink operation
+    // or before reading the destination. A successful reservation advances `position` by `count`.
+    // An open file sink and a zero-byte reservation return null and preserve the position.
+    // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
+    mtd reserveMemory(count: u64)->[*] u8? fail
+    {
+        try .requireOpen()
+        if .isFile or not count
+        {
+            return null
+        }
+
+        let buffer = unwrap .buffer
+        if count > Swag.U64.Max - .written or count > Swag.U64.Max - buffer.count()
+        {
+            fail OverflowError{"byte sink reservation exceeds the memory position limit"}
+        }
+
+        let reserved = buffer.reserveInPlace(count)
+        .written += count
+        return reserved
+    }
+
     // Appends the bytes of `text` to the stream.
     mtd writeText(text: string) fail
     {

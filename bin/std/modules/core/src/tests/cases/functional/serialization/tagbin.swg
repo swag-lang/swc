@@ -1905,6 +1905,79 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     }
 }
 
+// Rejected raw loads preserve the destination and count while consuming the retained bytes.
+#test
+{
+    func locateRaw(input: const [..] u8, fieldName: string)->{start: u64, body: u64, length: u64}
+    {
+        let field  = findTagBinV1Field(input, fieldName)
+        var stream = ByteStream.openRead(input)
+        stream.setPosition(field.seek)
+        Swag.require((expect stream.readNative!{u32}()) == Serialization.Write.TagBinSignature.Sequence)
+        discard expect stream.readVarint()
+        Swag.require((expect stream.readNative!{u32}()) == Serialization.Write.TagBinSignature.Raw)
+        let length = expect stream.readVarint()
+        return {start: field.seek, body: stream.position(), length: length}
+    }
+
+    func rejectRaw(input: const [..] u8, fieldName: string, elementType: typeinfo, destination: *u8, originalCount, retainedBytes: u64, message: string)
+    {
+        let range = locateRaw(input, fieldName)
+        Swag.require(retainedBytes <= range.length)
+        var reader: Serialization.Read.TagBin
+        expect reader.startRead(input)
+        reader.stream.setPosition(range.start)
+        var count = originalCount
+        var outcome: Swag.Error
+        discard catch reader.beginSequence(elementType, destination, &count) as outcome
+        let error = outcome.value()
+        Swag.require(error is Errors.SerializationError and Errors.message(error) == message)
+        Swag.check(count == originalCount)
+        Swag.check(reader.stream.position() == range.body + retainedBytes)
+    }
+
+    const Initial: [3] bool = [false, true, true]
+    const BooleanError      = "serialized boolean is not 0 or 1"
+    let before = cast(const [*] u8, Initial.buffer)
+    var source: TagBinBooleanPayload
+    source.values.add([true, false])
+    let invalid = corruptTagBinBoolean(encodeTagBin(source), "values")
+    let input   = invalid.toSlice()
+
+    // Compare storage, since a regression puts an invalid bool representation there.
+    var fixed = Initial
+    rejectRaw(input, "values", #typeof(bool), cast(*u8, &fixed[0]), fixed.count, 2 * #sizeof(bool), BooleanError)
+    Swag.check(Memory.compare(cast(const [*] u8, fixed.buffer), before, #sizeof(Initial)) == 0)
+
+    var short: [1] bool = [Initial[0]]
+    rejectRaw(input, "values", #typeof(bool), cast(*u8, &short[0]), short.count, #sizeof(short), BooleanError)
+    Swag.check(Memory.compare(cast(const [*] u8, short.buffer), before, #sizeof(short)) == 0)
+
+    var dynamic: Array!{bool}
+    dynamic.add(Initial)
+    rejectRaw(input, "values", #typeof(dynamic), cast(*u8, &dynamic), dynamic.count, 2 * #sizeof(bool), BooleanError)
+    Swag.require(dynamic.count == Initial.count)
+    Swag.check(Memory.compare(cast(const [*] u8, dynamic.storage()), before, #sizeof(Initial)) == 0)
+
+    const InitialModes: [4] TagBinModeU8 = [.Precise, .Fast, .Off, .Precise]
+    var enumSource: TagBinEnumArrays
+    enumSource.fixed = [.Off, .Fast, .Precise]
+    let encoded = encodeTagBin(enumSource)
+    var invalidEnum: Array!{u8}
+    invalidEnum.add(encoded.toSlice())
+    let enumRange = locateRaw(invalidEnum.toSlice(), "fixed")
+    invalidEnum[enumRange.body + 1] = 0x7F
+    var modes = InitialModes
+    rejectRaw(invalidEnum.toSlice(),
+              "fixed",
+              #typeof(TagBinModeU8),
+              cast(*u8, &modes[0]),
+              modes.count,
+              enumRange.length,
+              "serialized value is not a member of the requested enum")
+    Swag.check(Memory.compare(cast(const [*] u8, modes.buffer), cast(const [*] u8, InitialModes.buffer), #sizeof(InitialModes)) == 0)
+}
+
 // The stream version of a struct is visible from user code during the decode, which is
 // what a deliberate data migration keys on.
 #test

@@ -34,6 +34,36 @@ private const LiteralEncoding = #run prepareEncoding!{36, 64}(LiteralDistributio
 private const OffsetEncoding  = #run prepareEncoding!{29, 32}(OffsetDistribution, 5)
 private const MatchEncoding   = #run prepareEncoding!{53, 64}(MatchDistribution, 6)
 
+private const NextStateBits        = 6_u32
+private const TransitionWidthBits  = 3_u32
+private const TransitionValueShift = NextStateBits + TransitionWidthBits
+private const NextStateMask        = (1_u32 << NextStateBits) - 1
+private const TransitionWidthMask  = (1_u32 << TransitionWidthBits) - 1
+
+// Pack each reachable predefined transition for lookup by symbol and previous state.
+private func(Alphabet: u32, States: u32) packTransitions(encoding: EncodeTable!{Alphabet, States})->[Alphabet, States] u16
+{
+    var result: #returntype
+    for symbol in Alphabet
+    {
+        for previous in States
+        {
+            let state = encoding.inverse[symbol, previous]
+            let entry = encoding.entries[state]
+            if entry.symbol == symbol
+            {
+                let delta = previous - cast(u32, entry.base)
+                result[symbol, previous] = cast(u16, state | (cast(u32, entry.bits) << NextStateBits) | (delta << TransitionValueShift))
+            }
+        }
+    }
+    return result
+}
+
+private const LiteralTransitions = #run packTransitions!{36, 64}(LiteralEncoding)
+private const OffsetTransitions  = #run packTransitions!{29, 32}(OffsetEncoding)
+private const MatchTransitions   = #run packTransitions!{53, 64}(MatchEncoding)
+
 private const SmallLiterals = #run
 {
     var result: [64] u8
@@ -366,20 +396,38 @@ private impl BlockEncoder
             var transition, transitionWidth: u32
             if reverseIndex
             {
-                let newLitState   = (Adaptive ? literalTable!.inverse[litCode, litState] : LiteralEncoding.inverse[litCode, litState])
-                let newOffState   = (Adaptive ? offsetTable!.inverse[offCode, offState] : OffsetEncoding.inverse[offCode, offState])
-                let newMatchState = (Adaptive ? matchTable!.inverse[matchCode, matchState] : MatchEncoding.inverse[matchCode, matchState])
-                let litEntry      = (Adaptive ? literalTable!.entries[newLitState] : LiteralEncoding.entries[newLitState])
-                let offEntry      = (Adaptive ? offsetTable!.entries[newOffState] : OffsetEncoding.entries[newOffState])
-                let matchEntry    = (Adaptive ? matchTable!.entries[newMatchState] : MatchEncoding.entries[newMatchState])
-                let matchAndOffset = cast(u32, offEntry.bits) + matchEntry.bits
-                transitionWidth = matchAndOffset + litEntry.bits
-                transition = (offState - offEntry.base) |
-                             ((matchState - matchEntry.base) << offEntry.bits) |
-                             ((litState - litEntry.base) << matchAndOffset)
-                litState   = newLitState
-                offState   = newOffState
-                matchState = newMatchState
+                #static if Adaptive
+                {
+                    let newLitState   = literalTable!.inverse[litCode, litState]
+                    let newOffState   = offsetTable!.inverse[offCode, offState]
+                    let newMatchState = matchTable!.inverse[matchCode, matchState]
+                    let litEntry      = literalTable!.entries[newLitState]
+                    let offEntry      = offsetTable!.entries[newOffState]
+                    let matchEntry    = matchTable!.entries[newMatchState]
+                    let matchAndOffset = cast(u32, offEntry.bits) + matchEntry.bits
+                    transitionWidth = matchAndOffset + litEntry.bits
+                    transition = (offState - offEntry.base) |
+                                 ((matchState - matchEntry.base) << offEntry.bits) |
+                                 ((litState - litEntry.base) << matchAndOffset)
+                    litState   = newLitState
+                    offState   = newOffState
+                    matchState = newMatchState
+                }
+                else
+                {
+                    let lit      = cast(u32, LiteralTransitions[litCode, litState])
+                    let off      = cast(u32, OffsetTransitions[offCode, offState])
+                    let match    = cast(u32, MatchTransitions[matchCode, matchState])
+                    let offBits  = (off >> NextStateBits) & TransitionWidthMask
+                    let nextBits = offBits + ((match >> NextStateBits) & TransitionWidthMask)
+                    transitionWidth = nextBits + ((lit >> NextStateBits) & TransitionWidthMask)
+                    transition = (off >> TransitionValueShift) |
+                                 ((match >> TransitionValueShift) << offBits) |
+                                 ((lit >> TransitionValueShift) << nextBits)
+                    litState   = lit & NextStateMask
+                    offState   = off & NextStateMask
+                    matchState = match & NextStateMask
+                }
             }
             else
             {

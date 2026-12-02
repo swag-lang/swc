@@ -107,6 +107,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   coded item, reusing that item reduces Swag wall time from 103.4 to 26.5 ms on one
   core and from 54.3 to 19.3 ms on four, with unchanged RGB8.
   [Nokia conformance corpus](https://github.com/nokiatech/heif_conformance/tree/6ff1e33481d325296d8a787432453ef3fa91f591)
+  The FileSamples mirror adds 640 x 426 WBMP, XBM, PCX, Sun Rasterfile, Netpbm and
+  Radiance inputs. Native Release medians for in-memory decode are 0.020 ms WBMP,
+  2.38 ms XBM, 2.05 ms PCX, 0.022 ms Sun Raster RGB and 1.62 ms Radiance on one core.
+  [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
   selection-to-first-content latency under rapid adjacent-file browsing.
@@ -378,10 +382,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.tiff` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
 | Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
-| Simple raster | `.pnm` `.ppm` | none | Pixel codecs | — |
+| Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
+| Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
-| High dynamic range | `.exr` `.hdr` | EXR images and indexed parts | Radiance HDR codec | — |
+| High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
 | Layered | `.psd` `.xcf` | PSD composite and bounded indexed layer selector; XCF signature | — | — |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |

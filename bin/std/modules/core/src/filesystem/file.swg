@@ -232,29 +232,59 @@ func readEachLine(fullName: string, stmt: #code(var line: *String)) fail
     }
 }
 
-// Reads a whole file and returns its bytes.
-func readAllBytes(fullName: string)->Array!{u8} fail
+// Reads `fullName` to the end and returns its bytes.
+//
+// Fails with [[Core.Errors.OverflowError]] if its reported size or the bytes read exceed
+// `maxBytes`. A file with a reported size of zero can still contain data.
+func readAllBytes(fullName: string, maxBytes: u64 = Swag.U64.Max)->Array!{u8} fail
 {
     var stream = try openRead(fullName)
 
     var result: #returntype
     let length = try stream.size()
-    if not length
+    if length > maxBytes
     {
-        return result
+        fail OverflowError{"file size exceeds the byte limit"}
     }
 
-    result.reserve(length)
-    result.count = try stream.read(unwrap result.buffer, length)
+    if length
+    {
+        result.reserve(length)
+        result.count = try stream.read(result.storage(), length)
+    }
+
+    // Probe before growing so a reliable size needs only one allocation.
+    var byte: u8
+    while try stream.read(&byte, 1)
+    {
+        if result.count == maxBytes
+        {
+            fail OverflowError{"file content exceeds the byte limit"}
+        }
+
+        if result.count == result.capacity
+        {
+            let growth = Math.min(maxBytes - result.count, Math.max(4096_u64, result.capacity))
+            result.reserve(result.count + growth)
+        }
+
+        let tail = result.storage() + result.count
+        tail[0] = byte
+        let space = result.capacity - result.count - 1
+        let extra = space ? try stream.read(tail + 1, space) : 0
+        result.count += 1 + extra
+    }
+
     return result
 }
 
-// Creates or replaces a file with `buffer` and returns the number of bytes written.
+// Creates or replaces a file with all of `buffer` and returns the number of bytes written.
 #[Swag.Discardable]
 func writeAllBytes(fullName: string, buffer: const [..] u8)->u64 fail
 {
     var stream = try openWrite(fullName)
-    return try stream.write(buffer)
+    try stream.writeAll(buffer)
+    return buffer.count
 }
 
 // Creates or replaces a file with every chunk of `buffer`, in order, and returns the number of bytes written.
@@ -262,14 +292,8 @@ func writeAllBytes(fullName: string, buffer: const [..] u8)->u64 fail
 func writeAllBytes(fullName: string, buffer: ConcatBuffer)->u64 fail
 {
     var stream = try openWrite(fullName)
-
-    var total = 0_u64
-    for chunk in buffer where chunk.count
-    {
-        total += try stream.write(unwrap chunk.data, chunk.count)
-    }
-
-    return total
+    try stream.writeBuckets(&buffer)
+    return buffer.count()
 }
 
 // Creates or replaces a file with the UTF-8 bytes of `text` and returns the number of bytes written.

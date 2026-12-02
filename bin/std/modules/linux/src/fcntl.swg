@@ -8,6 +8,7 @@ const AT_EMPTY_PATH       = 0x1000_s32
 const F_DUPFD_CLOEXEC     = 1030_s32
 const F_GETFD             = 1_s32
 const F_GETFL             = 3_s32
+const F_GETPIPE_SZ        = 1032_s32
 const F_SETFL             = 4_s32
 const FD_CLOEXEC          = 1_s32
 

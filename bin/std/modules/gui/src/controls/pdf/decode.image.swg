@@ -2620,9 +2620,9 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         var canReuseDecode = false
         var invertedSamples: u8
         let decodeId       = parser.dict(nodeId, "Decode")
-        if deviceOnly and
-           colorName == "DeviceCMYK" and
-           parameters == InvalidNode
+        if colorName == "DeviceCMYK" and
+           parameters == InvalidNode and
+           (deviceOnly or maskId != InvalidNode)
         {
             var ranges: [4] Vector2 = [{0, 1}, {0, 1}, {0, 1}, {0, 1}]
             if decodeId != InvalidNode and

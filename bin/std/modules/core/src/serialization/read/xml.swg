@@ -502,6 +502,53 @@ public impl Xml
         .stream.advance(cast(u64, next - start))
     }
 
+    private mtd(NT) readFloatingSequence(values: *Array!{NT}, length: u64) fail
+    {
+        let origin = .stream.position()
+        let start  = .stream.remainingBytes().buffer
+        let end    = start + length
+        var next   = skipAsciiBlanks(start, end)
+        while next < end
+        {
+            let token  = scanDecimalFloat(next, end)
+            let suffix = token.end
+            if not suffix or (suffix < end and not isAsciiBlank(suffix[]))
+            {
+                // Preserve the scalar parser's additional spellings and its error position.
+                .stream.setPosition(origin + cast(u64, next - start))
+                values.add(try .readFloatingValue!{NT}())
+                next = start + (.stream.position() - origin)
+            }
+            else
+            {
+                #static if NT == f32
+                {
+                    let size   = cast(u32, suffix - next)
+                    let source = Swag.makeSlice(next, cast(u64, size))
+                    if Math.abs(token.value) > Swag.F32.Max
+                    {
+                        .stream.setPosition(origin + cast(u64, next - start))
+                        values.add(try .roundFloatingValue(token.value, source, size))
+                    }
+                    else
+                    {
+                        values.add(try StrConv.Atod.roundF32(token.value, source, size, {}))
+                    }
+                }
+                else
+                {
+                    values.add(token.value)
+                }
+
+                next = suffix
+            }
+
+            next = skipAsciiBlanks(next, end)
+        }
+
+        .stream.setPosition(origin + length)
+    }
+
     private mtd(NT) readNativeSequence(data: *u8, count: *u64) fail
     {
         let start  = .stream.position()
@@ -526,14 +573,21 @@ public impl Xml
         var values: Array!{NT}
         values.allocator = destination.allocator
         values.reserve(Math.min(destination.count, offset / 2 + 1))
-        #static if Reflection.isInteger(NT)
+        #static if Reflection.isFloat(NT)
         {
-            .readDecimalSequence(&values, offset)
+            try .readFloatingSequence(&values, offset)
         }
-
-        while .toNextSequenceElement(count)
+        else
         {
-            values.add(try .readNative!{NT}())
+            #static if Reflection.isInteger(NT)
+            {
+                .readDecimalSequence(&values, offset)
+            }
+
+            while .toNextSequenceElement(count)
+            {
+                values.add(try .readNative!{NT}())
+            }
         }
 
         count[] = values.count

@@ -1355,8 +1355,8 @@ impl Deflate
         }
     }
 
-    // The RLE strategy only needs the preceding byte, so it can skip the match index.
-    mtd compressRle(source: const [..] u8)
+    // Literal-only and distance-one parsing need no match index.
+    mtd(DetectRuns: bool) compressWithoutDictionary(source: const [..] u8)
     {
         let d     = unwrap .state
         let input = source.buffer
@@ -1366,30 +1366,33 @@ impl Deflate
         {
             let lookahead = Math.min(size - origin, MaxMatchLen)
             var run       = 0_u32
-            if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
+            #static if DetectRuns
             {
-                let current = input + origin
-                let pattern = cast(const [*] u32, current - 1)[0]
-                if pattern == (pattern & 255) * 0x01010101
+                if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
                 {
-                    let value    = cast(u8, (pattern & 255))
-                    let repeated = Simd.splat(value)
-                    run = MinMatchLen
-                    while lookahead - run >= 16
+                    let current = input + origin
+                    let pattern = cast(const [*] u32, current - 1)[0]
+                    if pattern == (pattern & 255) * 0x01010101
                     {
-                        let mask = Simd.bitmask(Simd.load(current + run) == repeated)
-                        if mask != 0xFFFF
+                        let value    = cast(u8, (pattern & 255))
+                        let repeated = Simd.splat(value)
+                        run = MinMatchLen
+                        while lookahead - run >= 16
                         {
-                            run += Math.trailingZeros((~mask) & 0xFFFF)
-                            break
+                            let mask = Simd.bitmask(Simd.load(current + run) == repeated)
+                            if mask != 0xFFFF
+                            {
+                                run += Math.trailingZeros((~mask) & 0xFFFF)
+                                break
+                            }
+
+                            run += 16
                         }
 
-                        run += 16
-                    }
-
-                    while run < lookahead and current[run] == value
-                    {
-                        run += 1
+                        while run < lookahead and current[run] == value
+                        {
+                            run += 1
+                        }
                     }
                 }
             }
@@ -1636,7 +1639,11 @@ public impl Deflate
             d.outBufOfs = result.count
             if d.compressFlags & RleMatches
             {
-                .compressRle(source)
+                .compressWithoutDictionary!{true}(source)
+            }
+            else if not (d.compressFlags & MaxProbesMask)
+            {
+                .compressWithoutDictionary!{false}(source)
             }
             else
             {

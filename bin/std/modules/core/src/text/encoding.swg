@@ -3,6 +3,8 @@
 
 using Swag, Core.Errors
 
+internal const Utf8Bom = "\uFEFF"
+
 // Encodings for text files read and written through Core.Text.
 //
 // They cover UTF-8, UTF-16, UTF-32 and Windows code page 1252. `Windows1252` is a superset of
@@ -516,6 +518,15 @@ private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: co
     output.count += #sizeof(Unit) * cast(u64, target - start)
 }
 
+#[Swag.Inline]
+internal func validateEncodeInput(source: const [..] u8) fail
+{
+    if not Utf8.isValid(source)
+    {
+        fail InvalidFormatError{"text is not valid UTF-8"}
+    }
+}
+
 // Encodes valid UTF-8 text into `encoding` and returns an owned byte array.
 //
 // `includeBom` writes the encoding's byte-order mark when it has one; Windows-1252 has no mark.
@@ -525,10 +536,7 @@ private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: co
 func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fail
 {
     let source = cast(const [..] u8, text)
-    if not Utf8.isValid(source)
-    {
-        fail InvalidFormatError{"text is not valid UTF-8"}
-    }
+    try validateEncodeInput(source)
 
     var result: Array!{u8}
     if includeBom
@@ -536,9 +544,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         switch encoding
         {
         case .Utf8:
-            result.add(0xEF)
-            result.add(0xBB)
-            result.add(0xBF)
+            result.add(cast(const [..] u8, Utf8Bom))
 
         case .Utf16Le:
             result.add(0xFF)

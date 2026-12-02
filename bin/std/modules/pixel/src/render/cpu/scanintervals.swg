@@ -130,6 +130,42 @@ private struct IntervalEdge
     x, y, dx, dy: f64
 }
 
+// Projects a quad's four vertices onto the same sample grid as the scalar collector.
+#[Swag.Inline]
+private func projectStrokeQuad(source: const [*] Vector2, transform: const *Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->{valid: bool, low, high: s32, top, bottom: u64}
+{
+    using Math.Simd
+    #assert(#sizeof(Vector2) == 2 * #sizeof(f32))
+    let input = cast(const [*] u32, source)
+    let p01   = load(input)
+    let p23   = load(input + 4)
+    let lo    = Swag.vecInterleaveLo(p01, p23)
+    let hi    = Swag.vecInterleaveHi(p01, p23)
+    let x     = cast #bit(F32x4, Swag.vecInterleaveLo(lo, hi))
+    let y     = cast #bit(F32x4, Swag.vecInterleaveHi(lo, hi))
+    let px    = x * transform.m11 + y * transform.m21 + transform.tx - origin.x
+    let py    = x * transform.m12 + y * transform.m22 + transform.ty - origin.y
+    if not allTrue((Math.abs(px) <= splat(Swag.F32.Max)) & (Math.abs(py) <= splat(Swag.F32.Max)))
+    {
+        return {false, 0, 0, 0, 0}
+    }
+
+    let abscissae = cast #bit(U32x4, px)
+    let ordinates = cast #bit(U32x4, py)
+    let output    = cast([*] u32, points)
+    store(output, Swag.vecInterleaveLo(abscissae, ordinates))
+    store(output + 4, Swag.vecInterleaveHi(abscissae, ordinates))
+
+    let grid = Math.ceil(py * cast(f32, VerticalSamples) - 0.5)
+    let rows = truncateToS32(Math.clamp(grid, splat(cast(f32, start)), splat(cast(f32, end))))
+    store(samples, rows)
+    let low    = minimum(rows)
+    let high   = maximum(rows)
+    let top    = cast(u64, Math.trailingZeros(bitmask(rows == splat(low))))
+    let bottom = cast(u64, Math.trailingZeros(bitmask(rows == splat(high))))
+    return {true, low, high, top, bottom}
+}
+
 // Both chains of a vertically monotone stroke fragment cover the same sample rows.
 // Pair their crossings as they are generated, so the winding resolver sees only intervals.
 internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..] Vector2, transform: const *Transform2, origin: Vector2, forwardRight: bool, firstRow: s32, minX, maxX: f32)->bool
@@ -147,27 +183,43 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
     var low   = end
     var high  = start
     var top, bottom: u64
-    for p, index in source
+    if source.count == 4
     {
-        let point = transform.transformPoint(p) - origin
-        if not point.isFinite()
+        let quad = projectStrokeQuad(source.buffer, transform, origin, start, end, &points[0], &samples[0])
+        if not quad.valid
         {
             return false
         }
 
-        let row = cast(s32, Math.clamp(Math.ceil(point.y * VerticalSamples - 0.5), cast(f32, start), cast(f32, end)))
-        points[index]  = point
-        samples[index] = row
-        if row < low
+        low    = quad.low
+        high   = quad.high
+        top    = quad.top
+        bottom = quad.bottom
+    }
+    else
+    {
+        for p, index in source
         {
-            low = row
-            top = index
-        }
+            let point = transform.transformPoint(p) - origin
+            if not point.isFinite()
+            {
+                return false
+            }
 
-        if row > high
-        {
-            high   = row
-            bottom = index
+            let row = cast(s32, Math.clamp(Math.ceil(point.y * VerticalSamples - 0.5), cast(f32, start), cast(f32, end)))
+            points[index]  = point
+            samples[index] = row
+            if row < low
+            {
+                low = row
+                top = index
+            }
+
+            if row > high
+            {
+                high   = row
+                bottom = index
+            }
         }
     }
 

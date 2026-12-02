@@ -194,6 +194,79 @@ private impl Crc64
     }
 
     #[Swag.Inline]
+    func(Polynomial: u64, Reflected: bool, Blocks: u64) foldSmallBlocks(bytes: const [*] u8, initial: u64)->u64
+    {
+        let seed         = cast(Simd.U64x2, [initial, 0_u64])
+        let initialBlock = readFoldBlock!{Reflected}(bytes) ^ orientBlock!{Reflected}(cast #bit(Simd.U8x16, seed))
+        let first = multiplyShortBlock!{Polynomial, Reflected, 128 * Blocks}(initialBlock)
+        let second = multiplyShortBlock!{Polynomial, Reflected, 128 * (Blocks - 1)}(readFoldBlock!{Reflected}(bytes + 16))
+        var folded = first ^ second
+        #static if Blocks == 3
+        {
+            folded ^= multiplyShortBlock!{Polynomial, Reflected, 128}(readFoldBlock!{Reflected}(bytes + 32))
+        }
+
+        return reduceFolded!{Polynomial, Reflected}(folded)
+    }
+
+    func(Polynomial: u64, Reflected: bool) buildShortPowers()->[16, 3] Simd.U64x2
+    {
+        var powers: #returntype
+        for tail in 16
+        {
+            for block in 3
+            {
+                let bits = 128 * (block + 1) + 8 * tail
+                let low  = Reflected ? bits : bits - 64
+                let high = Reflected ? bits - 64 : bits
+                powers[tail, block] = cast(Simd.U64x2, [foldPower(low, Polynomial, Reflected),
+                                                       foldPower(high, Polynomial, Reflected)])
+            }
+        }
+
+        return powers
+    }
+
+    func buildShortTailMasks()->[16] Simd.U8x16
+    {
+        var masks: #returntype
+        for tail in 16
+        {
+            var bytes: [16] u8
+            for index in 16
+            {
+                bytes[index] = index < 16 - tail ? 0_u8 : 255_u8
+            }
+
+            masks[tail] = cast(Simd.U8x16, bytes)
+        }
+
+        return masks
+    }
+
+    #[Swag.Inline]
+    func(Polynomial: u64, Reflected: bool) foldSmallTail(bytes: const [*] u8, length, initial: u64)->u64
+    {
+        const Powers = #run buildShortPowers!{Polynomial, Reflected}()
+        const Masks  = #run buildShortTailMasks()
+        let blocks   = length / 16
+        let tail     = length & 15
+        let seed     = cast(Simd.U64x2, [initial, 0_u64])
+        let initialBlock = readFoldBlock!{Reflected}(bytes) ^ orientBlock!{Reflected}(cast #bit(Simd.U8x16, seed))
+        let first = multiplyHalves(initialBlock, Powers[tail, blocks - 1])
+        let second = multiplyHalves(readFoldBlock!{Reflected}(bytes + 16), Powers[tail, blocks - 2])
+        var folded = first ^ second
+        if blocks == 3
+        {
+            folded ^= multiplyHalves(readFoldBlock!{Reflected}(bytes + 32), Powers[tail, 0])
+        }
+
+        // The last full-width read overlaps earlier bytes. Clear the overlap before folding the tail.
+        let partial = orientBlock!{Reflected}(Simd.load(bytes + length - 16) & Masks[tail])
+        return reduceFolded!{Polynomial, Reflected}(folded ^ multiplyShortBlock!{Polynomial, Reflected, 128}(partial))
+    }
+
+    #[Swag.Inline]
     func(Polynomial: u64, Reflected: bool) foldFourBlocks(bytes: const [*] u8, initial: u64)->u64
     {
         // Apply each word's final power independently, including the 64 implicit zero bits.
@@ -655,6 +728,21 @@ private impl Crc64
                 return foldFourBlocks!{Polynomial, Reflected}(bytes, initial)
             }
 
+            if length < 64
+            {
+                if length == 32
+                {
+                    return foldSmallBlocks!{Polynomial, Reflected, 2}(bytes, initial)
+                }
+
+                if length == 48
+                {
+                    return foldSmallBlocks!{Polynomial, Reflected, 3}(bytes, initial)
+                }
+
+                return foldSmallTail!{Polynomial, Reflected}(bytes, length, initial)
+            }
+
             return foldBlocks!{Polynomial, Reflected}(bytes, length, initial)
         }
     }
@@ -715,9 +803,9 @@ private impl Crc64
         var bytes = cast(const [*] u8, unwrap data.buffer)
         #static if not BIG_ENDIAN
         {
-            if length >= 64 and Swag.hasCpuFeature(.CarrylessMultiply)
+            if length >= 32 and Swag.hasCpuFeature(.CarrylessMultiply)
             {
-                let folded = length & ~15_u64
+                let folded = length < 64 ? length : length & ~15_u64
                 if folded >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
                 {
                     crc = foldAligned!{true}(bytes, folded, crc, kind)

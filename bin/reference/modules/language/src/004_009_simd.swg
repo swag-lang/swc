@@ -248,7 +248,7 @@ up the four partial products of their halves.
 /**
 # Carry-less Products Across Lanes
 
-The two-lane unsigned multiply-add instructions multiply the low 52 bits of each
+The two- and four-lane unsigned multiply-add instructions multiply the low 52 bits of each
 factor. 'Swag.vecMultiplyAdd52Low' adds the low 52 product bits to each 64-bit
 accumulator lane. 'Swag.vecMultiplyAdd52High' adds the next 52 product bits.
 Guard both with 'Swag.hasCpuFeature(.MultiplyAdd52)'.

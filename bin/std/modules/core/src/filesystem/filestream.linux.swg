@@ -25,6 +25,14 @@ public impl FileStream
 
 internal impl FileStream
 {
+    mtd writePrefixed(prefix, body: const [..] u8) fail
+    {
+        // The C iovec type also serves readv. writev only reads the buffers.
+        var vectors: [2] Linux.iovec = [{iov_base: cast #unconst([*] void?, prefix.buffer), iov_len: prefix.count},
+                                        {iov_base: cast #unconst([*] void?, body.buffer), iov_len: body.count}]
+        try .writeVectors(vectors)
+    }
+
     // Writes the borrowed bucket chain in bounded groups without flattening it.
     mtd writeBuckets(buffer: const *ConcatBuffer) fail
     {

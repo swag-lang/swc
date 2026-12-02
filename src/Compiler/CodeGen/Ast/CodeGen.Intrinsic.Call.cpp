@@ -2724,7 +2724,7 @@ namespace
 
             case TokenId::IntrinsicVecMultiplyAdd52Low:
             case TokenId::IntrinsicVecMultiplyAdd52High:
-                SWC_ASSERT(laneBits == 64 && laneCount == 2 && !floatLanes);
+                SWC_ASSERT(laneBits == 64 && (laneCount == 2 || laneCount == 4) && !floatLanes);
                 op       = tokId == TokenId::IntrinsicVecMultiplyAdd52Low ? MicroOp::VecMultiplyAdd52Low : MicroOp::VecMultiplyAdd52High;
                 isMulAdd = true;
                 break;
@@ -2871,9 +2871,12 @@ namespace
             const MicroReg bReg = loadArg(1);
             const MicroReg cReg = loadArg(2);
             if (tokId == TokenId::IntrinsicMulAdd)
+            {
+                SWC_ASSERT(vectorBits == MicroOpBits::B128);
                 op = laneBits == 32 ? MicroOp::VecMultiplyAddF32 : MicroOp::VecMultiplyAddF64;
-            builder.emitLoadRegReg(resultPayload.reg, aReg, MicroOpBits::B128);
-            builder.emitOpTernaryRegRegReg(resultPayload.reg, bReg, cReg, op, MicroOpBits::B128);
+            }
+            builder.emitLoadRegReg(resultPayload.reg, aReg, vectorBits);
+            builder.emitOpTernaryRegRegReg(resultPayload.reg, bReg, cReg, op, vectorBits);
             outHandled = true;
             return Result::Continue;
         }

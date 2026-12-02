@@ -810,7 +810,12 @@ ms with a maximum per-sample difference of one level.
   while preserving its references. The 96 × 64 fixture shows 8 of 9 pictures at the
   same hashes and seek targets as FFmpeg 9.1. A separate EOS/CRA replay control shows
   67 of 68 pictures and matches FFmpeg when seeking across the restart.
-- Next: cover BLA after an end marker. Extend indexing across parameter changes and AVC
-  picture-order resets while preserving seek setup.
+- Landed: BLA after EOS preserves pending pictures with `no_output_of_prior_pics_flag`
+  clear and discards them with the flag set. FFmpeg 9.1 confirms 70/68 pictures for
+  BLA_W_LP, 14/12 for BLA_W_RADL and 12/10 for BLA_N_LP. Seeks and direct starts at each
+  BLA match the reference pictures. The tests derive these variants from the existing
+  elementary streams and keep their original picture digests.
+- Next: extend indexing across parameter changes and AVC picture-order resets while
+  preserving seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

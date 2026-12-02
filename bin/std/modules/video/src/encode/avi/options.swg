@@ -14,4 +14,7 @@ struct EncodeOptions
     // The default sits below the one a single photograph deserves: a video is a long sequence of
     // similar pictures, so the last few percent of detail costs proportionally far more here.
     public quality = 90_u8
+
+    // Chroma sampling of every frame. 4:4:4 preserves one sample of each component per pixel.
+    public chroma = Pixel.Jpg.EncodeChromaMode.Yuv444
 }

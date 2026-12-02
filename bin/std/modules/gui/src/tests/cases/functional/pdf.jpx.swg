@@ -82,3 +82,23 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
     discard catch Document.decode(bytes.toSlice()) as error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
+
+// JPEG 2000 mode 2 restores straight colors against the declared matte or black.
+#test
+{
+    const Encoded = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAABPanAyaAAAABZpaGRyAAAAAQAAAAIABAcHAAAAAAAPY29scgEAAAAAABAAAAAiY2RlZgAEAAAAAAABAAEAAAACAAIAAAADAAMAAQAAAAAAnmpwMmP/T/9RADIAAAAAAAIAAAABAAAAAAAAAAAAAAACAAAAAQAAAAAAAAAAAAQHAQEHAQEHAQEHAQH/UgAMAAAAAQAABAQAAf9cAARAQP9kACUAAUNyZWF0ZWQgYnkgT3BlbkpQRUcgdmVyc2lvbiAyLjUuNP+QAAoAAAAAACMAAf+T34AQDF/PtAwLFt/fgBAJP9+AEAxf/9k="
+    let source = expect Base64.decode(Encoded)
+    const Black = "/Type /XObject /Subtype /Image /Width 2 /Height 1 /Filter /JPXDecode /SMaskInData 2"
+    const Green = "/Type /XObject /Subtype /Image /Width 2 /Height 1 /Filter /JPXDecode /SMaskInData 2 /Matte [0 1 0]"
+    for properties in [Black, Green]
+    {
+        let bytes    = jpxPage(properties, source.toSlice())
+        let document = expect Document.decode(bytes.toSlice())
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        let restored = image.pixelColor(0, 0)
+        Swag.require(restored.a == 128 and restored.r == 255 and restored.b == 0)
+        Swag.require(restored.g == (properties == Green ? 0 : 253))
+        let transparent = image.pixelColor(1, 0)
+        Swag.require(transparent.argb == Color.fromArgb(0, 255, 255, 255).argb)
+    }
+}

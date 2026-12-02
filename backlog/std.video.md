@@ -13,7 +13,10 @@ The remaining work covers codec and container breadth, decoding cost, and the li
 bounded sound windows.
 
 Motion JPEG decoding in AVI uses Pixel's JPEG decoder. Its generic minimum-coded-unit walker accepts
-the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output.
+4:2:0, 4:2:2, and 4:4:4. The AVI and MP4 writers select these layouts through their shared JPEG
+chroma option. The default 4:4:4 produced identical bytes on 384 controlled JPEG packets.
+The 4:2:0 and 4:2:2 paths replicate odd edges and preserve the original frame size.
+See std.pixel.image.054 for the matched-quality comparison.
 
 ### std.video.041 — Reduce the remaining Y4M subsampled RGB conversion cost
 

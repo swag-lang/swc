@@ -1694,11 +1694,23 @@ private func buildMatteDivisionTable()->[65536] u8
 
 private const MatteDivision = #run buildMatteDivisionTable()
 
-private func(const Black: bool) removeMattePixels(image: *Image, colors: [3] u8)
+private func(const Black, WhiteTransparent: bool) removeMattePixels(image: *Image, colors: [3] u8)
 {
     var pixel = image.pixels.storage()
     for cast(u64, image.width) * cast(u64, image.height)
     {
+        #static if WhiteTransparent
+        {
+            if not pixel[3]
+            {
+                pixel[0] = 255
+                pixel[1] = 255
+                pixel[2] = 255
+                pixel += 4
+                continue
+            }
+        }
+
         // The zero-coverage row leaves hidden RGB unchanged. Once the quotient
         // reaches 255 the final color saturates, even after adding the matte.
         let values = MatteDivision.buffer + (cast(u32, pixel[3]) << 8)
@@ -1724,15 +1736,15 @@ private func(const Black: bool) removeMattePixels(image: *Image, colors: [3] u8)
 }
 
 // Restore straight colors in RGBA8 while leaving the alpha samples alone.
-private func removeMatteRgba8(image: *Image, colors: [3] u8)
+private func(const WhiteTransparent: bool) removeMatteRgba8(image: *Image, colors: [3] u8)
 {
     if colors[0] or colors[1] or colors[2]
     {
-        removeMattePixels!{false}(image, colors)
+        removeMattePixels!{false, WhiteTransparent}(image, colors)
     }
     else
     {
-        removeMattePixels!{true}(image, colors)
+        removeMattePixels!{true, WhiteTransparent}(image, colors)
     }
 }
 
@@ -1758,6 +1770,23 @@ private func readSoftMaskMatte(parser: *PdfParser, id: u32, channels: u8)->SoftM
     }
 
     result.channels = channels
+    return result
+}
+
+private func matteByteColors(matte: SoftMaskMatte)->[3] u8
+{
+    var result: #returntype
+    for channel in matte.channels
+    {
+        result[channel] = componentByte(cast(f32, Math.clamp(matte.values[channel], 0.0, 1.0)))
+    }
+
+    if matte.channels == 1
+    {
+        result[1] = result[0]
+        result[2] = result[0]
+    }
+
     return result
 }
 
@@ -1807,19 +1836,7 @@ private func removeSoftMaskMatte(parser: *PdfParser, maskId: u32, mask: const *S
         return
     }
 
-    var colors: [3] u8
-    for i in channels
-    {
-        colors[i] = componentByte(cast(f32, Math.clamp(matte.values[i], 0.0, 1.0)))
-    }
-
-    if channels == 1
-    {
-        colors[1] = colors[0]
-        colors[2] = colors[0]
-    }
-
-    removeMatteRgba8(image, colors)
+    removeMatteRgba8!{false}(image, matteByteColors(matte))
 }
 
 // Turns a top-down plane into a Pixel image, whose rows run bottom-up.
@@ -2269,7 +2286,7 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, explicitMask: u32, stencil: bool)->Image fail
 {
     let alpha = parser.integer(parser.dict(nodeId, "SMaskInData"))
-    if alpha < 0 or alpha > 1 or (alpha and (maskId != InvalidNode or explicitMask != InvalidNode))
+    if alpha < 0 or alpha > 2 or (alpha and (maskId != InvalidNode or explicitMask != InvalidNode))
     {
         fail UnsupportedFormatError{"PDF JPEG 2000 embedded alpha mode is unsupported"}
     }
@@ -2299,6 +2316,19 @@ private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, exp
     }
 
     image.convertTo(alpha ? .RGBA8 : (gray ? .Gray8 : .RGB8))
+    if alpha == 2
+    {
+        // SMaskInData describes the PDF samples even when the JP2 header marks straight alpha.
+        let matteId = parser.dict(nodeId, "Matte")
+        let matte   = readSoftMaskMatte(parser, matteId, gray ? 1_u8 : 3_u8)
+        if matteId != InvalidNode and not matte.channels
+        {
+            fail InvalidFormatError{"PDF JPEG 2000 matte needs one value per color channel"}
+        }
+
+        removeMatteRgba8!{true}(&image, matteByteColors(matte))
+    }
+
     if maskId == InvalidNode
     {
         return #move image

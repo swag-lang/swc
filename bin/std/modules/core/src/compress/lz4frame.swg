@@ -23,6 +23,22 @@ private
         blockSize: u64
         size:      u64
     }
+
+    struct FrameBlock
+    {
+        field: u32
+        start: u64
+        end:   u64
+        next:  u64
+    }
+
+    struct BlockPlan
+    {
+        packed:   FrameBlock
+        start:    u64
+        capacity: u64
+        decoded:  u64
+    }
 }
 
 // Compresses `buffer` into an owned LZ4 frame with independent 256 KiB blocks.
@@ -116,6 +132,7 @@ private func encodeParallelBlocks(result: *Array!{u8}, buffer: const [..] u8, al
 //
 // Accepts independent, linked, concatenated, and skippable frames, and validates every
 // checksum and decoded size that is present. `maxOutputSize` limits total decoded bytes.
+// Large independent frames with a recorded decoded size can decode blocks concurrently.
 // Malformed frames fail with [[Core.Errors.InvalidFormatError]]. External dictionaries,
 // unsupported frame versions, and output beyond the limit fail with
 // [[Core.Errors.UnsupportedFormatError]].
@@ -238,37 +255,27 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     }
 
     var offset = desc.body
+    if (desc.flags & (Independent | ContentSize)) == (Independent | ContentSize) and
+       desc.size / desc.blockSize >= 8 and Swag.workerCount() > 1
+    {
+        offset = try decodeParallelBlocks(result, frame, desc)
+    }
+
     for
     {
-        if frame.count - offset < 4
-        {
-            fail InvalidFormatError{"truncated LZ4 frame block header"}
-        }
-
-        let field = readU32(frame.buffer + offset)
-        offset += 4
-        if not field
+        let packed = try readBlock(frame, offset, desc)
+        offset = packed.next
+        if not packed.field
         {
             break
         }
 
-        let size = cast(u64, field & ~StoredBlock)
-        if size > desc.blockSize or size > frame.count - offset
-        {
-            fail InvalidFormatError{"LZ4 frame block exceeds its declared or available size"}
-        }
-
-        let block = frame[offset until offset + size]
-        offset += size
-        if desc.flags & BlockChecksum
-        {
-            offset = try checkDigest(frame, offset, block)
-        }
-
+        let block = frame[packed.start until packed.end]
+        let size  = block.count
         let frameOutput = result.count - start
         let permitted   = Math.min(desc.blockSize, desc.size - frameOutput)
         let available   = limit - result.count
-        if field & StoredBlock
+        if packed.field & StoredBlock
         {
             if size > permitted
             {
@@ -284,9 +291,8 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
         }
         else
         {
-            // Each extension byte can add at most 255 decoded bytes. Bound the scratch
-            // span even for a small frame with no advertised size.
-            let blockLimit = Math.min(permitted, size * 255 + 254)
+            // Bound the scratch span even for a small frame with no advertised size.
+            let blockLimit = decodedBlockBound(permitted, size)
             let capacity   = Math.min(available, blockLimit)
             let history    = (desc.flags & Independent) ? 0 : Math.min(frameOutput, cast(u64, Swag.U16.Max))
             result.grow(result.count + capacity)
@@ -303,6 +309,116 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     if desc.flags & ContentChecksum
     {
         offset = try checkDigest(frame, offset, result.toSlice()[start to])
+    }
+
+    return offset
+}
+
+#[Swag.Inline]
+private func readBlock(frame: const [..] u8, offset: u64, desc: FrameDescriptor)->FrameBlock fail
+{
+    if frame.count - offset < 4
+    {
+        fail InvalidFormatError{"truncated LZ4 frame block header"}
+    }
+
+    let field = readU32(frame.buffer + offset)
+    let start = offset + 4
+    let size  = cast(u64, field & ~StoredBlock)
+    if size > desc.blockSize or size > frame.count - start
+    {
+        fail InvalidFormatError{"LZ4 frame block exceeds its declared or available size"}
+    }
+
+    let end = start + size
+    var next = end
+    if field and (desc.flags & BlockChecksum)
+    {
+        next = try checkDigest(frame, end, frame[start until end])
+    }
+
+    return {field: field, start: start, end: end, next: next}
+}
+
+#[Swag.Inline]
+private func decodedBlockBound(blockSize, packedSize: u64)->u64
+{
+    // Each extension byte can add at most 255 decoded bytes.
+    return Math.min(blockSize, packedSize * 255 + 254)
+}
+
+private func decodeParallelBlocks(result: *Array!{u8}, frame: const [..] u8, desc: FrameDescriptor)->u64 fail
+{
+    const BatchSize = 16_u64
+    const MinBlocks = 4_u64
+    let frameStart = result.count
+    var offset     = desc.body
+    for
+    {
+        let remaining = desc.size - (result.count - frameStart)
+        let slots = Math.min(BatchSize, remaining / desc.blockSize)
+        if slots < MinBlocks
+        {
+            break
+        }
+
+        var blocks: [BatchSize] BlockPlan
+        var count    = 0_u64
+        var reserved = 0_u64
+        var next     = offset
+        while count < slots
+        {
+            let packed = try readBlock(frame, next, desc)
+            if not packed.field
+            {
+                break
+            }
+
+            let size     = packed.end - packed.start
+            let capacity = packed.field & StoredBlock ? size : decodedBlockBound(desc.blockSize, size)
+            blocks[count] = {packed: packed, start: reserved, capacity: capacity}
+            count    += 1
+            reserved += capacity
+            next      = packed.next
+        }
+
+        if count < MinBlocks or reserved < 256 * 1024
+        {
+            break
+        }
+
+        // Every slot fits within the remaining declared content and the caller's limit.
+        result.grow(result.count + reserved)
+        let destination = result.storage() + result.count
+        try parallel for |&blocks, destination, frame| index in count
+        {
+            let packed = blocks[index].packed
+            let source = frame[packed.start until packed.end]
+            let output = destination + blocks[index].start
+            if packed.field & StoredBlock
+            {
+                Memory.copy(output, source.buffer, source.count)
+                blocks[index].decoded = source.count
+            }
+            else
+            {
+                blocks[index].decoded = try Lz4.decodeBlock!{false}(Swag.makeSlice(output, blocks[index].capacity), source, 0)
+            }
+        }
+
+        // Short blocks leave gaps. Close them in order so later slots remain readable.
+        for block in blocks[until count]
+        {
+            let source = destination + block.start
+            let target = result.storage() + result.count
+            if source != target
+            {
+                Memory.copyOverlapping(target, source, block.decoded)
+            }
+
+            result.count += block.decoded
+        }
+        offset = next
     }
 
     return offset

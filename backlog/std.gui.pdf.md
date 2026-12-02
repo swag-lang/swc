@@ -342,7 +342,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   the embedded stream form with a shared `/JBIG2Globals` segment.
 - Related: std.gui.pdf.002, std.gui.pdf.015
 
-### std.gui.pdf.015 — JPEG 2000 support needs more color and alpha layouts
+### std.gui.pdf.015 — JPEG 2000 support needs more color layouts
 
 - PDF image XObjects use the native Pixel decoder for grayscale and RGB JPEG 2000. It
   reads boxed and raw codestreams, straight embedded alpha, separate masks, and packets
@@ -351,8 +351,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   4.20 ms against PDFium at 3.97 ms, the PDFBox RGB page takes 9.61 against 16.00 ms,
   and the PDF.js reset-probability page takes 2.98 against 1.98 ms. The decoded PDFBox
   images differ by at most one sample level from OpenJPEG and PDFium.
-- Premultiplied embedded alpha, CMYK, and unequal component sampling still need coverage
-  from the public corpus. A per-item limitation would let the rest of the page render.
+- Embedded alpha mode 2 restores straight colors using the declared matte or black. All
+  eight decoded samples in the PDF.js fixture match PDF.js, and the rendered pixel centers
+  differ by at most one level per channel.
+- CMYK and unequal component sampling remain open. A per-item limitation would let the
+  rest of a page with an unsupported image render.
 - Related: std.gui.pdf.002.
 
 ### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read

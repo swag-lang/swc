@@ -238,8 +238,17 @@ func fillLetters(output: [..] u8)
         expected.add(frame.toSlice())
     }
 
+    var parallelAllocator: Swag.Allocator
+    parallelAllocator.setup()
+    defer parallelAllocator.releaseAll()
+    let parallelBacking: Swag.IAllocator = &parallelAllocator
+    Memory.withAllocator(parallelBacking)
+    {
+        let packedFrames = Zstd.compressParallel(bytes, .Balanced)
+        Swag.require(Slice.equals(packedFrames.toSlice(), expected.toSlice()))
+    }
+
     var packed = Zstd.compressParallel(bytes, .Balanced)
-    Swag.require(Slice.equals(packed.toSlice(), expected.toSlice()))
     let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
     Swag.require(Slice.equals(decoded.toSlice(), bytes))
 

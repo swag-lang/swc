@@ -92,6 +92,31 @@ internal impl ReverseWriter
         }
     }
 
+    // A group holds at most 56 bits. Keep fewer than 32 pending bits after each write.
+    #[Swag.Inline]
+    mtd writeWide(output: *Array!{u8}, value: u64, count: u32)
+    {
+        let combined = .bits | (value << .width)
+        let total    = .width + count
+        if total >= 64
+        {
+            cast([*] u64, output.emplaceAddress(8))[0] = Math.nativeToLittleEndian(combined)
+            .bits  = value >> (64 - .width)
+            .width = total - 64
+        }
+        else if total >= 32
+        {
+            cast([*] u32, output.emplaceAddress(4))[0] = Math.nativeToLittleEndian(cast #wrap (u32, combined))
+            .bits  = combined >> 32
+            .width = total - 32
+        }
+        else
+        {
+            .bits  = combined
+            .width = total
+        }
+    }
+
     mtd finish(output: *Array!{u8})
     {
         .write(output, 1, 1)
@@ -279,6 +304,14 @@ private impl BlockEncoder
             let offCode   = 31 - Math.leadingZeros(offset)
             let matchCode = matchSymbol(sequence.match)
 
+            let litWidth    = cast(u32, LiteralExtra[litCode])
+            let matchWidth  = cast(u32, MatchExtra[matchCode])
+            let lengthWidth = litWidth + matchWidth
+            let extraWidth  = lengthWidth + offCode
+            let extras      = cast(u64, sequence.literals - LiteralBase[litCode]) |
+                              (cast(u64, sequence.match - MatchBase[matchCode]) << litWidth) |
+                              (cast(u64, offset - (1_u32 << offCode)) << lengthWidth)
+            var transition, transitionWidth: u32
             if reverseIndex
             {
                 let newLitState   = (Adaptive ? literalTable!.inverse[litCode, litState] : LiteralEncoding.inverse[litCode, litState])
@@ -287,9 +320,11 @@ private impl BlockEncoder
                 let litEntry      = (Adaptive ? literalTable!.entries[newLitState] : LiteralEncoding.entries[newLitState])
                 let offEntry      = (Adaptive ? offsetTable!.entries[newOffState] : OffsetEncoding.entries[newOffState])
                 let matchEntry    = (Adaptive ? matchTable!.entries[newMatchState] : MatchEncoding.entries[newMatchState])
-                bits.write(&.encoded, offState - offEntry.base, offEntry.bits)
-                bits.write(&.encoded, matchState - matchEntry.base, matchEntry.bits)
-                bits.write(&.encoded, litState - litEntry.base, litEntry.bits)
+                let matchAndOffset = cast(u32, offEntry.bits) + matchEntry.bits
+                transitionWidth = matchAndOffset + litEntry.bits
+                transition = (offState - offEntry.base) |
+                             ((matchState - matchEntry.base) << offEntry.bits) |
+                             ((litState - litEntry.base) << matchAndOffset)
                 litState   = newLitState
                 offState   = newOffState
                 matchState = newMatchState
@@ -301,9 +336,16 @@ private impl BlockEncoder
                 matchState = (Adaptive ? matchTable!.first[matchCode] : MatchEncoding.first[matchCode])
             }
 
-            bits.write(&.encoded, sequence.literals - LiteralBase[litCode], LiteralExtra[litCode])
-            bits.write(&.encoded, sequence.match - MatchBase[matchCode], MatchExtra[matchCode])
-            bits.write(&.encoded, offset - (1_u32 << offCode), offCode)
+            let width = transitionWidth + extraWidth
+            if width <= 56
+            {
+                bits.writeWide(&.encoded, cast(u64, transition) | (extras << transitionWidth), width)
+            }
+            else
+            {
+                bits.write(&.encoded, transition, transitionWidth)
+                bits.writeWide(&.encoded, extras, extraWidth)
+            }
         }
 
         bits.write(&.encoded, matchState, (Adaptive ? matchTable!.log : MatchEncoding.log))

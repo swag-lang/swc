@@ -280,3 +280,32 @@ func fillLetters(output: [..] u8)
     let section = expect decoder.decode(encoded.toSlice(), input.count)
     Swag.require(section.consumed == encoded.count and Slice.equals(section.literals, input.toSlice()))
 }
+
+#test
+{
+    // Compare grouped writes with the same bits written in pieces at every starting width.
+    for prefixBits in 32
+    {
+        let prefix  = cast(u32, prefixBits)
+        let initial = 0x7DF3C9C5_u32 & ((1_u32 << prefix) - 1)
+        for groupBits in 57
+        {
+            let count = cast(u32, groupBits)
+            let value = 0x00F9F37DA4E6C7A5_u64 & ((1_u64 << count) - 1)
+            var split, grouped: Zstd.ReverseWriter
+            var first, second: Array!{u8}
+            split.write(&first, initial, prefix)
+            split.write(&first, cast #wrap (u32, value), Math.min(count, 32_u32))
+            if count > 32
+            {
+                split.write(&first, cast(u32, value >> 32), count - 32)
+            }
+            split.finish(&first)
+
+            grouped.write(&second, initial, prefix)
+            grouped.writeWide(&second, value, count)
+            grouped.finish(&second)
+            Swag.require(Slice.equals(first.toSlice(), second.toSlice()))
+        }
+    }
+}

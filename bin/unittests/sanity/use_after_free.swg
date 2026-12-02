@@ -126,6 +126,115 @@ func rejectFreeGlobal()
 // allocation a global points at is exactly what a global owner is for.
 var gUafOwned: *s32?
 
+// Keep released blocks mapped until the tests finish. The regression must fail at the
+// diagnostic, never by reading memory that the host allocator has already unmapped.
+struct UafRetainedAllocator
+{
+    late base: IAllocator
+    requests: [2] AllocatorRequest
+    count: u64
+}
+
+impl UafRetainedAllocator
+{
+    mtd opDrop()
+    {
+        for index in .count
+        {
+            .base.free(&.requests[index])
+        }
+    }
+}
+
+impl IAllocator for UafRetainedAllocator
+{
+    mtd impl alloc(request: *AllocatorRequest)
+    {
+        .base.alloc(request)
+    }
+
+    mtd impl free(request: *AllocatorRequest)
+    {
+        Swag.assert(.count < .requests.count)
+        .requests[.count] = request[]
+        .count += 1
+    }
+
+    mtd impl realloc(request: *AllocatorRequest) { discard request; Swag.assert(false) }
+    mtd impl freeAll(request: *AllocatorRequest) { discard request; Swag.assert(false) }
+    mtd impl assertAllocated(request: *AllocatorRequest) { discard request; Swag.assert(false) }
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafReleaseGlobal()
+{
+    myFree(unwrap gUafOwned, 4)
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafReleaseAndReplaceGlobal()
+{
+    myFree(unwrap gUafOwned, 4)
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 12
+}
+
+#[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
+func uafReplaceAndReleaseGlobal()
+{
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 12
+    myFree(unwrap gUafOwned, 4)
+    gUafOwned = null
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    let old = unwrap gUafOwned
+    uafReleaseGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    uafReleaseAndReplaceGlobal()
+    Swag.require(gUafOwned![] == 12)
+    myFree(unwrap gUafOwned, 4)
+    gUafOwned = null
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    gUafOwned = cast(*s32, myAlloc(4))
+    gUafOwned![] = 9
+    let old = unwrap gUafOwned
+    uafReplaceAndReleaseGlobal()
+    Swag.require(old[] == 9)
+    myFree(old, 4)
+}
+
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {

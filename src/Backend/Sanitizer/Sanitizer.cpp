@@ -385,6 +385,12 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
     // Resolve call targets up front: checks identify what a call invokes, and the
     // fixpoint needs to know which calls never return.
     callTargets_ = {};
+    globalAddressRelocations_.clear();
+    for (const MicroRelocation& relocation : context_.builder->codeRelocations())
+    {
+        if (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress || relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
+            globalAddressRelocations_.emplace(context_.instructions->ptr(relocation.instructionRef), (static_cast<uint64_t>(relocation.kind) << 32) | relocation.targetAddress);
+    }
     if (hasCall_)
     {
         for (const MicroRelocation& rel : context_.builder->codeRelocations())
@@ -394,7 +400,7 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
             {
                 callTargets_.set(rel.instructionRef, rel.targetSymbol);
                 if (const auto* callee = rel.targetSymbol->safeCast<SymbolFunction>())
-                    needsReleaseProvenance_ |= callee->freesParamsMask() || callee->freesIndirectParamsMask() || !callee->freedParamFields().empty() || !callee->importedFreedParamFields().empty();
+                    needsReleaseProvenance_ |= callee->freesParamsMask() || callee->freesIndirectParamsMask() || !callee->freedParamFields().empty() || !callee->importedFreedParamFields().empty() || !callee->freedGlobals().empty();
             }
         }
     }
@@ -843,6 +849,13 @@ bool Sanitizer::resolveAccessLocation(SanitizerLocation& outLocation, const Sani
     // redefines. A base that is neither names nothing that survives the next access.
     const SanitizerRegInfo* baseInfo = findReg(state, base);
 
+    if (baseInfo && baseInfo->value.kind == SanitizerValueKind::GlobalAddr && baseInfo->value.constant)
+    {
+        outLocation.basePacked = static_cast<uint32_t>(baseInfo->value.constant >> 32);
+        outLocation.slot       = static_cast<uint32_t>(baseInfo->value.constant);
+        return true;
+    }
+
     // An address already formed from an object keeps naming it, offset and all.
     if (baseInfo && baseInfo->hasAddressLocation)
     {
@@ -865,6 +878,16 @@ bool Sanitizer::resolveAccessLocation(SanitizerLocation& outLocation, const Sani
     }
 
     return false;
+}
+
+bool Sanitizer::resolveGlobalRelocationLocation(SanitizerLocation& outLocation, const MicroInstr& inst, const int64_t offset) const
+{
+    const auto global = globalAddressRelocations_.find(&inst);
+    if (global == globalAddressRelocations_.end())
+        return false;
+
+    outLocation = {.basePacked = static_cast<uint32_t>(global->second >> 32), .slot = static_cast<uint32_t>(global->second), .offset = offset};
+    return true;
 }
 
 bool Sanitizer::resolveAccessStackSlot(int64_t& outSlot, const SanitizerState& state, const MicroInstr& inst, const MicroInstrDef& def, const MicroInstrOperand* ops) const
@@ -1399,7 +1422,9 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
         if (!state.aliasPtrLocations.empty())
         {
             SanitizerLocation written;
-            if (def.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && resolveAccessLocation(written, state, ops[def.memBaseOperandIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)))
+            if (def.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) &&
+                (resolveAccessLocation(written, state, ops[def.memBaseOperandIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)) ||
+                 resolveGlobalRelocationLocation(written, inst, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64))))
                 state.aliasPtrLocations.eraseIf([&](const auto& entry) { return entry.second == written; });
             else
             {
@@ -1417,7 +1442,8 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             SanitizerLocation written;
             if (def.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) &&
                 MicroPassHelpers::dereferenceBaseOperandIndex(baseIndex, inst.op, def) &&
-                resolveAccessLocation(written, state, ops[baseIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)))
+                (resolveAccessLocation(written, state, ops[baseIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)) ||
+                 resolveGlobalRelocationLocation(written, inst, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64))))
                 state.freedPtrLocations->erase(written);
             else
                 state.freedPtrLocations.reset();
@@ -1513,8 +1539,12 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             return;
 
         case MicroInstrOpcode::LoadRegPtrReloc:
-            setRegValue(state, ops[0].reg, SanitizerValue::makeGlobalAddr());
+        {
+            const auto global = globalAddressRelocations_.find(&inst);
+            const uint64_t identity = global == globalAddressRelocations_.end() ? 0 : global->second;
+            setRegValue(state, ops[0].reg, SanitizerValue::makeGlobalAddr(identity));
             return;
+        }
 
         case MicroInstrOpcode::LoadRegReg:
         case MicroInstrOpcode::LoadZeroExtRegReg:
@@ -1731,7 +1761,8 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             // it - the codegen reloads that pointer for every access.
             SanitizerRegInfo  locationInfo;
             SanitizerLocation location;
-            if (resolveAccessLocation(location, state, ops[def.memBaseOperandIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)))
+            if (resolveAccessLocation(location, state, ops[def.memBaseOperandIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)) ||
+                resolveGlobalRelocationLocation(location, inst, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)))
             {
                 locationInfo.hasOriginLocation = true;
                 locationInfo.originLocation    = location;
@@ -2071,6 +2102,29 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             };
             applyFieldEffects(calleeFn->freedParamFields());
             applyFieldEffects(calleeFn->importedFreedParamFields());
+
+            for (const SymbolVariable* global : calleeFn->freedGlobals())
+            {
+                if (!global)
+                    continue;
+
+                const uint64_t relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
+                                                    ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
+                                                    : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
+                SanitizerLocation location{.basePacked = static_cast<uint32_t>(relocationKind), .slot = global->offset()};
+                state.regs.forEach([&](uint32_t packed, const SanitizerRegInfo& info) {
+                    if (info.hasOriginLocation && info.originLocation == location)
+                        newlyFreedRegs.push_back(MicroReg::fromPacked(packed));
+                });
+                for (const auto& [slot, origin] : state.aliasPtrLocations)
+                    if (origin == location)
+                        appendAliasClass(newlyFreed, state, slot);
+
+                if (calleeFn->hasWrittenGlobal(*global))
+                    state.aliasPtrLocations.eraseIf([&](const auto& entry) { return entry.second == location; });
+                else
+                    newlyFreedLocations.push_back(location);
+            }
         }
         const auto callMayWriteLocation = [&](const SanitizerLocation& location) {
             if (!calleeFn || !calleeFn->hasCompleteParamFieldWriteSummary() || !ops)

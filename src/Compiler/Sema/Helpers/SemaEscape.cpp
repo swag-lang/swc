@@ -2573,6 +2573,16 @@ namespace
                     check.staticSource = true;
 
                     outCapture.checks.push_back(std::move(check));
+                    if (!indirect && info.borrowedGlobalPointer)
+                    {
+                        SemaEscapeSummaryEdge edge;
+                        edge.caller              = sema.currentFunction();
+                        edge.callee              = summaryFn;
+                        edge.calleeParamIndex    = static_cast<uint32_t>(summaryParam);
+                        edge.callerGlobalPointer = info.borrowedGlobalPointer;
+                        edge.callerGlobalWasWrittenBeforeRelease = edge.caller->hasWrittenGlobal(*info.borrowedGlobalPointer);
+                        outCapture.edges.push_back(edge);
+                    }
                     continue;
                 }
 
@@ -2967,6 +2977,21 @@ namespace
                         info.sourceRef = resolvedRef;
                         info.typeRef   = symVar->typeRef();
                         setParameterOrigin(sema, info, *symVar);
+                        return info;
+                    }
+                }
+
+                if (symVar->hasGlobalStorage() && symVar->typeRef().isValid())
+                {
+                    const TypeInfo& globalType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), symVar->typeRef());
+                    if (globalType.isPointerOrReference())
+                    {
+                        SemaEscapeInfo info;
+                        info.kind                 = SemaEscapeKind::Static;
+                        info.sourceVar            = symVar;
+                        info.sourceRef            = resolvedRef;
+                        info.typeRef              = symVar->typeRef();
+                        info.borrowedGlobalPointer = symVar;
                         return info;
                     }
                 }
@@ -5410,6 +5435,14 @@ namespace SemaEscape
         bool                  wholeVariable = false;
         const SymbolVariable* dstVar        = storageRootVariable(sema, leftRef, true, wholeVariable);
 
+        if (dstVar && dstVar->hasGlobalStorage() && dstVar->typeRef().isValid())
+        {
+            const TypeInfo& globalType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), dstVar->typeRef());
+            if (globalType.isPointerOrReference())
+                if (SymbolFunction* function = sema.currentFunction())
+                    function->addWrittenGlobal(*dstVar);
+        }
+
         SemaEscapeProjection projection;
         bool                 hasProjection = dstVar && storageProjection(sema, leftRef, projection) && projection.root == dstVar && !projection.components.empty();
         if (!hasProjection &&
@@ -6128,6 +6161,17 @@ namespace SemaEscape
                     const uint64_t calleeMask = edge.calleeIndirect ? edge.callee->freesIndirectParamsMask() : edge.callee->freesParamsMask();
                     if ((calleeMask & calleeBit) && edge.caller->isSemaCompleted())
                     {
+                        if (edge.callerGlobalPointer)
+                        {
+                            if (edge.callerGlobalWasWrittenBeforeRelease)
+                                continue;
+                            if (!edge.caller->hasFreedGlobal(*edge.callerGlobalPointer))
+                            {
+                                edge.caller->addFreedGlobal(*edge.callerGlobalPointer);
+                                changed = true;
+                            }
+                            continue;
+                        }
                         const uint64_t callerBit  = 1ULL << edge.callerParamIndex;
                         const uint64_t callerMask = edge.callerIndirect ? edge.caller->freesIndirectParamsMask() : edge.caller->freesParamsMask();
                         if (!(callerMask & callerBit))
@@ -6492,7 +6536,7 @@ namespace SemaEscape
                 return !(source->summary.borrows & bit) || !(source->summary.storage & bit) || (source->summary.payload & bit);
             });
             if (!ineligible)
-                forwardings.push_back({edge.caller, edge.callee, edge.callerParamIndex, edge.calleeParamIndex, edge.callerIndirect, edge.calleeIndirect});
+                forwardings.push_back({edge.caller, edge.callee, edge.callerParamIndex, edge.calleeParamIndex, edge.callerIndirect, edge.calleeIndirect, edge.callerGlobalPointer, edge.callerGlobalWasWrittenBeforeRelease});
         });
 
         applyFreesForwardings(forwardings);

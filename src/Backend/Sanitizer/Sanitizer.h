@@ -57,6 +57,7 @@ public:
     // where its POINTER lives, so two accesses through two registers reloaded from the
     // same variable answer the same location.
     bool                    resolveAccessLocation(SanitizerLocation& outLocation, const SanitizerState& state, MicroReg base, int64_t offset) const;
+    bool                    resolveGlobalRelocationLocation(SanitizerLocation& outLocation, const MicroInstr& inst, int64_t offset) const;
     TaskContext&            ctx() const;
     const MicroPassContext& passContext() const { return context_; }
 
@@ -241,6 +242,7 @@ private:
     MicroInstrRef                                                   currentInstructionRef_ = MicroInstrRef::invalid();
 
     RefPointerMap<MicroInstrRef, const Symbol> callTargets_;
+    std::unordered_map<const MicroInstr*, uint64_t> globalAddressRelocations_;
 };
 
 SWC_END_NAMESPACE();

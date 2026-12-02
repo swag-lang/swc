@@ -114,6 +114,10 @@ struct SemaEscapeInfo
     // independently from the carrier. Keep the field identity for the freesFields summary.
     const SymbolVariable* borrowedParameterField = nullptr;
 
+    // A pointer read from a global pointer slot. Releasing it in a callee is a
+    // function effect on this exact global, independent of the global's lifetime.
+    const SymbolVariable* borrowedGlobalPointer = nullptr;
+
     // This value is the pointer read from a parameter-designated box; indirect
     // origins identify that box exactly. Releasing it frees the contents while
     // leaving the caller's box alive.
@@ -165,6 +169,8 @@ struct SemaEscapeInfo
 
             if (borrowedParameterField != other.borrowedParameterField)
                 borrowedParameterField = nullptr;
+            if (borrowedGlobalPointer != other.borrowedGlobalPointer)
+                borrowedGlobalPointer = nullptr;
 
             return;
         }

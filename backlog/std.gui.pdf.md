@@ -482,6 +482,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
   forms page. All 76 rewritten corpus documents preserve their decompressed operators.
   The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
+- The writer emits single-digit font resource names directly. Save CPU falls from 23.29
+  to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
+  All eight timed documents retain their complete PDF bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

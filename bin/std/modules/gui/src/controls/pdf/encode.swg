@@ -539,6 +539,23 @@ private func fontSlot(fonts: const [..] StandardFont, font: StandardFont)->u64
     return 0
 }
 
+private func appendTextFontSelection(result: *String, slot: u64, cid: bool)
+{
+    if slot < 10
+    {
+        let prefix: [7] u8 = ['B'_u8, 'T'_u8, '\n'_u8, '/'_u8, cid ? 'C'_u8 : 'F'_u8, '0'_u8 + cast(u8, slot), ' '_u8]
+        result[] += Swag.makeString(prefix.buffer, prefix.count)
+    }
+    else if cid
+    {
+        result.appendFormat("BT\n/C% ", slot)
+    }
+    else
+    {
+        result.appendFormat("BT\n/F% ", slot)
+    }
+}
+
 private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
 {
     var result: #returntype
@@ -549,16 +566,10 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
         {
         case .Text:
             appendColor(&result, item.fillColor, false)
-            let baseline = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
-            let cidFont  = cidFontSlot(page, item, cidFonts)
-            if cidFont != InvalidCidFont
-            {
-                result.appendFormat("BT\n/C% ", cidFont)
-            }
-            else
-            {
-                result.appendFormat("BT\n/F% ", fontSlot(fonts, item.standardFont))
-            }
+            let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
+            let cidFont   = cidFontSlot(page, item, cidFonts)
+            let composite = cidFont != InvalidCidFont
+            appendTextFontSelection(&result, composite ? cidFont : fontSlot(fonts, item.standardFont), composite)
 
             appendPdfNumber(&result, item.fontSize)
             result += " Tf\n"
@@ -569,7 +580,7 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
                 result += "3 Tr\n"
             }
 
-            if cidFont != InvalidCidFont
+            if composite
             {
                 appendCidRun(&result, item, cidFonts[cidFont].resource)
             }

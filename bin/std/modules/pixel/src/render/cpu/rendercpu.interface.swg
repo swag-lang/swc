@@ -158,7 +158,7 @@ impl RenderCpu
         var result: #returntype
         result.attach(cast(TextureHandle, .nextHandle), image.pixelFormat, image.width, image.height, .generation)
         .nextHandle += 1
-        var storage = CpuTexture{handle: result.handle, borrowed: image}
+        var storage = CpuTexture{handle: result.handle, borrowed: image, uniformRgb: CpuTexture.borrowedUniformRgb(image)}
         .textures.add(#move storage)
         return result
     }

@@ -1901,8 +1901,21 @@ private func(V) validUtf8Block(block: V)->u64
 internal func validPrefixLength(buffer: const [..] u8)->u64
 {
     alias WideBlock = #simd [32] u8
+    const AsciiBatchSize = 4 * #sizeof(WideBlock)
     var p         = buffer.buffer
     var remaining = buffer.count
+    while remaining >= AsciiBatchSize
+    {
+        let blocks = cast(const [*] WideBlock, p)
+        if Swag.vecMask(blocks[0] | blocks[1] | blocks[2] | blocks[3])
+        {
+            break
+        }
+
+        p         += AsciiBatchSize
+        remaining -= AsciiBatchSize
+    }
+
     while remaining >= #sizeof(WideBlock)
     {
         let valid = validUtf8Block(cast(const [*] WideBlock, p)[0])

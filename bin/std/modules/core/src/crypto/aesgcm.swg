@@ -14,6 +14,7 @@ private const AesGcmParallelThreshold  = 64 * 1024
 private const AesGcmWideGhashThreshold = 3 * 1024
 private const AesGcmWideGhashBytes     = 256
 private const AesGcmWideSealThreshold  = 8 * 1024
+private const AesGcmWideGhashGroupThreshold = 16 * 1024
 
 #[Swag.Inline]
 private func aesGcmReverseBytes(value: U8x16)->U8x16
@@ -270,6 +271,63 @@ private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: const [*] u8
     return wideAccumulator
 }
 
+#[Swag.NoInline]
+private func aesGcmGhashGroupedWideBlocks(accumulator, key: U64x2, source: const [*] u8, byteCount: u64)->U64x2
+{
+    const Reverse      = cast(U8x16, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+    const Zero         = cast(U64x2, [0_u64, 0])
+    const GroupedBytes = AesGcmWideGhashBytes * 2
+    var factors: [64] u64
+    var first, second: [4] u64
+
+    // Each input block is weighted by its distance from the end of the group.
+    var power = key
+    for index in 31
+    {
+        store(&factors[(31 - index) * 2], power)
+        power = aesGcmGhashMultiply(power, key)
+    }
+
+    store(&factors[0], power)
+    let firstFactors    = cast(const *[32] u64, &factors[0])
+    let lastFactors     = cast(const *[32] u64, &factors[32])
+    var wideAccumulator = accumulator
+    var wideOffset      = 0_u64
+    while wideOffset + GroupedBytes <= byteCount
+    {
+        // Evaluate the independent blocks first and reduce both products together.
+        store(&second[0], Zero)
+        Swag.vecCarrylessProductSum16(&second, cast(const *[AesGcmWideGhashBytes] u8, source + wideOffset + AesGcmWideGhashBytes), lastFactors, Reverse)
+        let secondLow  = load(&second[0])
+        let secondHigh = load(&second[2])
+        store(&first[0], wideAccumulator)
+        Swag.vecCarrylessProductSum16(&first, cast(const *[AesGcmWideGhashBytes] u8, source + wideOffset), firstFactors, Reverse)
+        wideAccumulator = aesGcmGhashReduce(load(&first[0]) ^ secondLow, load(&first[2]) ^ secondHigh)
+        wideOffset      += GroupedBytes
+    }
+
+    if wideOffset < byteCount
+    {
+        store(&first[0], wideAccumulator)
+        Swag.vecCarrylessProductSum16(&first, cast(const *[AesGcmWideGhashBytes] u8, source + wideOffset), lastFactors, Reverse)
+        wideAccumulator = aesGcmGhashReduce(load(&first[0]), load(&first[2]))
+    }
+
+    // Clear the aligned scratch words without a call that saves vector registers on the stack.
+    for index in factors.count
+    {
+        Swag.atomicStore(&factors[index], 0)
+    }
+
+    for index in first.count
+    {
+        Swag.atomicStore(&first[index], 0)
+        Swag.atomicStore(&second[index], 0)
+    }
+
+    return wideAccumulator
+}
+
 private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: const [..] u8)
 {
     if data.count == 0
@@ -296,7 +354,9 @@ private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: const [..]
             if fullBlockBytes >= AesGcmWideGhashThreshold and Swag.hasCpuFeature(.CarrylessMultiply512)
             {
                 offset      = fullBlockBytes & ~cast(u64, AesGcmWideGhashBytes - 1)
-                accumulator = aesGcmGhashWideBlocks(accumulator, key, source, offset)
+                accumulator = offset >= AesGcmWideGhashGroupThreshold ?
+                              aesGcmGhashGroupedWideBlocks(accumulator, key, source, offset) :
+                              aesGcmGhashWideBlocks(accumulator, key, source, offset)
             }
 
             if fullBlockBytes - offset >= 128

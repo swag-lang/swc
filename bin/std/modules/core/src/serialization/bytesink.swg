@@ -133,15 +133,26 @@ impl ByteSink
             return
         }
 
+        let destination = try .prepareFileWrite(count)
+        Memory.copy(destination, bytes.buffer, count)
+        .pendingCount += count
+        .written      += count
+    }
+
+    #[Swag.Inline]
+    private mtd prepareFileWrite(count: u64)->[*] u8 fail
+    {
         if .pendingCount + count > WindowSize
         {
             try .flush()
         }
 
-        .pending.reserve(WindowSize)
-        Memory.copy(.pending.storage() + .pendingCount, bytes.buffer, count)
-        .pendingCount += count
-        .written      += count
+        if .pending.capacity < WindowSize
+        {
+            .pending.reserve(WindowSize)
+        }
+
+        return .pending.storage() + .pendingCount
     }
 
     // Appends space for `count` bytes and returns their address in a memory sink.
@@ -178,8 +189,7 @@ impl ByteSink
     // Appends one byte.
     mtd writeByte(value: u8) fail
     {
-        var stored = value
-        try .write(Swag.makeSlice(&stored, 1))
+        try .writeNative(value)
     }
 
     // Appends one value of type `T` laid out as the host stores it.
@@ -189,13 +199,37 @@ impl ByteSink
     // [[Core.ByteSink.writeBigEndian]] for a persisted or transmitted integer.
     mtd(T) writeNative(value: T) fail
     {
-        if not Reflection.isPod(#typeof(T))
+        #static if not Reflection.isPod(T)
         {
             fail BadParameterError{"byte sink native writes require a POD type"}
         }
+        else if #sizeof(T) and #sizeof(T) <= 8
+        {
+            try .requireOpen()
+            const Size = #sizeof(T)
+            if Size > Swag.U64.Max - .written
+            {
+                fail OverflowError{"byte sink write exceeds the stream position limit"}
+            }
 
-        var stored = value
-        try .write(Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(T)))
+            if .isFile
+            {
+                let destination = try .prepareFileWrite(Size)
+                Memory.copy(destination, &value, Size)
+                .pendingCount += Size
+            }
+            else
+            {
+                .buffer!.addNative(value)
+            }
+
+            .written += Size
+        }
+        else
+        {
+            var stored = value
+            try .write(Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(T)))
+        }
     }
 
     // Appends an integer of type `T` in little-endian byte order.

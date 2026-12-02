@@ -385,6 +385,20 @@ private func unpackSonyTiles(bytes: const [..] u8, layout: const *SonySensorLayo
     try tasks.join()
 }
 
+private func unpackSonyRows(source: const [*] u8, target: [*] u16, width: u64, curve: const *SonyCurve,
+                           first, last: u32) fail
+{
+    for row in first until last
+    {
+        if Swag.isCancelled()
+        {
+            fail SonyDecodeCancelledError{"Sony ARW2 decoding was cancelled"}
+        }
+        let at = cast(u64, row) * width
+        try unpackSonyRow(source + at, target + at, width, curve)
+    }
+}
+
 internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
 {
     if layout.srf
@@ -425,18 +439,33 @@ internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLa
         return
     }
 
+    const MinParallelSamples = 8_000_000_u64
+    const MaxWorkers = 4_u32
     let curve = buildSonyCurve(&layout.curveBounds)
-    let first = bytes.buffer + layout.data.offset
-    let width = cast(u64, layout.width)
-    for row in layout.height
+    let profile = &curve
+    let source = bytes.buffer + layout.data.offset
+    let width  = cast(u64, layout.width)
+    let height = layout.height
+    let workers = width * height >= MinParallelSamples ? Math.min(height, Math.min(MaxWorkers, Swag.workerCount())) : 1_u32
+    if workers < 2
     {
-        if Swag.isCancelled()
-        {
-            fail SonyDecodeCancelledError{"Sony ARW2 decoding was cancelled"}
-        }
-        let offset = cast(u64, row) * width
-        try unpackSonyRow(first + offset, target + offset, width, &curve)
+        try unpackSonyRows(source, target, width, profile, 0, height)
+        return
     }
+
+    // The row bands share the read-only curve and write disjoint output ranges.
+    let rows = (height + workers - 1) / workers
+    var tasks: Swag.TaskGroup
+    for lane in (height + rows - 1) / rows
+    {
+        let first = lane * rows
+        let last  = Math.min(height, first + rows)
+        tasks.spawn(func|source, target, width, profile, first, last|() fail
+        {
+            try unpackSonyRows(source, target, width, profile, first, last)
+        })
+    }
+    try tasks.join()
 }
 
 // Collect the central Bayer cells of the reduced raster directly from its packed rows.

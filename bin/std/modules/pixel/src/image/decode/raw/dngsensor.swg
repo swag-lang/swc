@@ -388,7 +388,7 @@ private func makeDngSrgbRamp()->[DngSrgbSteps + 1] u8
 private const DngSrgbRamp = #run makeDngSrgbRamp()
 
 #[Swag.Inline]
-private func dngDisplayChannel(linear: f32)->u8
+internal func dngDisplayChannel(linear: f32)->u8
 {
     let index = cast(u32, Math.saturate(linear) * cast(f32, DngSrgbSteps) + 0.5)
     return DngSrgbRamp[index]

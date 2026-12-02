@@ -146,6 +146,13 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   all 10,054,016 samples and takes 2.27 versus 40.92 ms with one core.
   Sony DSC-R1 SR2 and DSC-F828 SRF unpack in 2.09 and 2.17 ms versus 15.20
   and 10.53 ms in LibRaw. Their full stored mosaics and CFA layouts match.
+  On a 900 × 600 headless Scope surface, the FileSamples D3 paints its
+  color-managed 212 × 320 preview in 10.6 ms versus 67.7 ms for the previous
+  708 × 1064 reduced JPEG. The paired run alternates four batches of six opens.
+  The first open takes 22.3 versus 71.1 ms. The full 2832 × 4256 image takes
+  96.0 versus 154.3 ms warm.
+  Native 24 MP Sony α7III ARW2 unpacking takes 5.67 ms with three workers,
+  down from 9.15 ms, with identical Bayer samples.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

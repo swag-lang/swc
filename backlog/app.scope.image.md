@@ -64,7 +64,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   and finishes in 42 ms with three cores available. The native one-core raster takes 36.8 ms,
   compared with 260.6 ms for LibRaw 0.21.4 at the same crop. The Swag raster is identical to
   the original uncompressed strip layout. Four real iPhone HEIC files first render their
-  embedded previews in 8 to 13 ms in a warm headless run. Cancellation of an in-progress HEIF
+  embedded previews in 8 to 13 ms in a warm headless run. For a JPEG 2000 HEIF
+  primary with no thumbnail, both progressive loading and Explorer can decode a
+  smaller native resolution directly. The rotated RGBA16 test checks the exact
+  7 × 9 level. In Video, a 1920 × 1080 HEIF derivative takes 17.32 ms for the
+  480 × 270 preview and 67.52 ms for the full image. OpenJPEG decodes the same
+  reduced raw codestream in 13.13 ms. Cancellation of an in-progress HEIF
   grid waits for its current tiles to finish. The 48-tile iPhone 13 median cancellation wait
   fell from 600 to 4 ms when requested after 25 ms of work.
 - The Nikon COOLSCAN IV ED NEF opens its 869 x 593 embedded JPEG through Nikon Scan
@@ -164,7 +169,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   improve from 56.45 and 79.43 ms to 38.75 and 56.73 ms. All mosaics match.
   Through the public Nikon sensor loader, an interleaved D3 benchmark takes
   49.81 ms versus 67.89 ms before the change and 177.52 ms in LibRaw.
-  The three 12,195,072-sample outputs are byte-identical.
+  The three 12,195,072-sample outputs are byte-identical. Direct lossless
+  sample storage and padded curve lookup reduce the public sensor decode on
+  D3S from 41.90 to 36.92 ms CPU, versus 184.36 ms in LibRaw. D4 takes
+  53.87 versus 57.60 ms before and 266.02 ms in LibRaw. On the FileSamples
+  D3, the same paired series measures 46.55 versus 48.38 and 194.03 ms.
+  Five independent controls agree with LibRaw on all 69,435,776 samples.
   Sony α7R III uncompressed Bayer develops the recorded crop from a
   JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
   preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.
@@ -201,6 +211,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   1944 × 1296 file matches LibRaw's camera-linear RGB and takes 22.29
   versus 107.61 ms to unpack on one core. Scope can develop it when the
   stored JPEG is unavailable and preserves the recorded orientation.
+  The FileSamples 5DS sensor takes 263.50 ms CPU in Swag and 1244.13 ms
+  in LibRaw. At matched 4344 × 2896 preview geometry, development takes
+  332.72 versus 1650.26 ms. Sharing identical Huffman tables for equal
+  sensor slices reduces the first native 724 × 483 callback from 272.98
+  to 260.65 ms wall. All four mosaics remain exact. The unequal-slice
+  5D Mark II takes 126.18 versus 127.41 ms before the specialization.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

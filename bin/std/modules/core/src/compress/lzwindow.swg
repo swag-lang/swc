@@ -27,10 +27,11 @@ impl LzWindowMatchFinder
     const ShortPositionMask = IndexWord == u64 ? 0xF_FFFF_u32 : Swag.U32.Max
     const ShortTagMask      = ~ShortPositionMask
 
-    mtd init(size: u64)
+    mtd init(size: u64, largerLongIndex = false)
     {
         let shortSlots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size / 2, 256_u64, 16384_u64)))
-        let longSlots  = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size / 2, 256_u64, 32768_u64)))
+        let longLimit  = largerLongIndex ? 131072_u64 : 32768_u64
+        let longSlots  = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size / 2, 256_u64, longLimit)))
         Memory.clear(.shortPositions.emplaceAddress(shortSlots), cast(u64, shortSlots) * #sizeof(u32))
         Memory.clear(.longPositions.emplaceAddress(longSlots), cast(u64, longSlots) * #sizeof(IndexWord))
         .shortShift = Math.leadingZeros(shortSlots) + 1
@@ -153,6 +154,17 @@ impl LzWindowMatchFinder
                         {
                             longPositions[key.slot] = entry
                         }
+                    }
+                }
+
+                #static if IndexWord == u64
+                {
+                    // Reclaim preceding literals when they extend the same match.
+                    let boundary = Math.max(.blockStart + start, cast(u64, distance))
+                    while at > boundary and source[at - 1] == source[at - distance - 1]
+                    {
+                        at -= 1
+                        length += 1
                     }
                 }
 

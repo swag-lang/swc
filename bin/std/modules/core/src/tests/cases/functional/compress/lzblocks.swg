@@ -290,3 +290,34 @@ func checkRoundTrip(input: const [..] u8)
     let packedSmall = expect Snappy.compressCompact(small)
     Swag.require(Slice.equals(fastSmall.toSlice(), packedSmall.toSlice()))
 }
+
+#test
+{
+    const Prefix = "ABCDEFGH"
+    for distance in 2_u64 to 7
+    {
+        for length in [15_u64, 16, 17, 31, 32, 63, 64]
+        {
+            let size = Prefix.count + length
+            var packed: Array!{u8}
+            packed.add(cast(u8, size))
+            packed.add(cast(u8, (Prefix.count - 1) << 2))
+            packed.add(Prefix)
+            packed.add(cast(u8, ((length - 1) << 2) | 2))
+            packed.add(cast(u8, distance))
+            packed.add(0)
+
+            var output: [Prefix.count + 64 + 2] u8
+            output[0] = 0x7B
+            output[size + 1] = 0xDA
+            let bytes = output[1 until size + 1]
+            Swag.require(expect Snappy.decompressInto(bytes, packed.toSlice()) == size)
+            Swag.require(Slice.equals(bytes[until Prefix.count], Prefix))
+            for index in length
+            {
+                Swag.require(bytes[Prefix.count + index] == Prefix[Prefix.count - distance + index % distance])
+            }
+            Swag.require(output[0] == 0x7B and output[size + 1] == 0xDA)
+        }
+    }
+}

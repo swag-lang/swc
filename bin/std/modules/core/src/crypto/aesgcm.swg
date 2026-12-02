@@ -468,6 +468,19 @@ private func aesGcmWriteU64(destination: [*] u8, value: u64)
     }
 }
 
+#[Swag.Inline]
+private func aesGcmLoadNoncePrefix(nonce: const [*] u8)->U64x2
+{
+    let first  = cast(const [*] u64, nonce)[0]
+    var second = cast(u64, cast(const [*] u32, nonce + 8)[0])
+    #static if BIG_ENDIAN
+    {
+        second <<= 32
+    }
+
+    return interleaveLow(splat(first), splat(second))
+}
+
 private func aesGcmDeriveMasks(aes: *Aes, prefix: U64x2, hashKey, tagMask: *[16] u8) fail
 {
     const CounterOne = cast(U8x16, [0_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
@@ -499,51 +512,62 @@ private func aesGcmDeriveMasks(aes: *Aes, prefix: U64x2, hashKey, tagMask: *[16]
     try aes[].encryptBlock(tagCounter, tagMask[])
 }
 
-private func aesGcmInitialHash(hashKey: [16] u8, associatedData: const [..] u8)->[16] u8 fail
+private struct AesGcmAuthenticator
+{
+    hashKey: [16] u8
+    tagMask: [16] u8
+    hash:    [16] u8
+}
+
+private func aesGcmInitialHash(state: *[16] u8, hashKey: [16] u8, associatedData: const [..] u8) fail
 {
     if associatedData.count > Swag.U64.Max / 8
     {
         fail Errors.BadParameterError{"AES-GCM associated data is too large"}
     }
 
-    var state: [16] u8
-    aesGcmGhashData(&state, hashKey, associatedData)
-    return state
+    aesGcmGhashData(state, hashKey, associatedData)
 }
 
-private func(ParallelHash: bool) aesGcmTag(tagMask: const *[16] u8, associatedData: const [..] u8, hashKey, initialHash: [16] u8, ciphertext: const [..] u8)->[AesGcmTagSize] u8 fail
+private func(ParallelHash: bool) aesGcmTag(tagMask: const *[16] u8, associatedData: const [..] u8, hashKey: [16] u8, state: *[16] u8, ciphertext: const [..] u8) fail
 {
     if ciphertext.count > Swag.U64.Max / 8
     {
         fail Errors.BadParameterError{"AES-GCM input is too large"}
     }
 
-    var state = initialHash
-    defer Crypto.secureClear(state)
     #static if ParallelHash
     {
-        aesGcmGhashOpenRecord(&state, hashKey, ciphertext)
+        aesGcmGhashOpenRecord(state, hashKey, ciphertext)
     }
     else
     {
-        aesGcmGhashData(&state, hashKey, ciphertext)
+        aesGcmGhashData(state, hashKey, ciphertext)
     }
 
-    return aesGcmFinishTag(tagMask, associatedData.count, ciphertext.count, hashKey, &state)
+    aesGcmFinishTag(tagMask, associatedData.count, ciphertext.count, hashKey, state)
 }
 
 #[Swag.Inline]
-private func aesGcmFinishTag(tagMask: const *[16] u8, associatedSize, ciphertextSize: u64, hashKey: [16] u8, state: *[16] u8)->[AesGcmTagSize] u8
+private func aesGcmFinishTag(tagMask: const *[16] u8, associatedSize, ciphertextSize: u64, hashKey: [16] u8, state: *[16] u8)
 {
     var lengths: [16] u8
     aesGcmWriteU64(&lengths[0], associatedSize * 8)
     aesGcmWriteU64(&lengths[8], ciphertextSize * 8)
     aesGcmGhashBlock(state, hashKey, &lengths[0])
 
-    var tag: #returntype
-    store(&tag[0], load(&state[][0]) ^ load(&tagMask[][0]))
     Crypto.secureClear(lengths)
-    return tag
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        let output = cast(*[2] u64, state)
+        let mask   = cast(const *[2] u64, tagMask)
+        output[][0] ^= mask[][0]
+        output[][1] ^= mask[][1]
+    }
+    else
+    {
+        store(&state[][0], load(&state[][0]) ^ load(&tagMask[][0]))
+    }
 }
 
 private func aesGcmCryptAndHashHardware(aes: *Aes, prefix: U64x2, source: const [..] u8, destination: [..] u8, hashKey: [16] u8, state: *[16] u8)
@@ -685,6 +709,17 @@ private func aesGcmCrypt(aes: *Aes, prefix: U64x2, source: const [..] u8, destin
     if source.count == 0
     {
         return
+    }
+
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow) and
+               not #safety(Swag.SafetyWhat.BoundCheck) and
+               not #safety(Swag.SafetyWhat.Null)
+    {
+        if source.count <= AesBlockSize and aes[].usesHardwareRounds()
+        {
+            aesXorOneBlockHardware(aes, aesGcmCounterBlock(prefix, 0), source.buffer, destination.buffer, source.count)
+            return
+        }
     }
 
     const BatchBlocks = 1024
@@ -875,26 +910,19 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
     }
 
     var aes = try Aes.create(key)
-    defer aes.clear()
-    var nonceCopy: [AesBlockSize] u8
-    defer Crypto.secureClear(nonceCopy)
-    Swag.memcpy(&nonceCopy[0], nonce.buffer, AesGcmNonceSize)
-    let prefix = cast #bit (U64x2, load(&nonceCopy[0]))
-    var hashKey, tagMask: [16] u8
-    defer Crypto.secureClear(hashKey)
-    defer Crypto.secureClear(tagMask)
-    try aesGcmDeriveMasks(&aes, prefix, &hashKey, &tagMask)
-    var initialHash = try aesGcmInitialHash(hashKey, associatedData)
-    defer Crypto.secureClear(initialHash)
-    var computedTag: [AesGcmTagSize] u8
+    let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
+    var auth: AesGcmAuthenticator
+    defer Crypto.secureClear(Swag.makeSlice(&auth, 1))
+    try aesGcmDeriveMasks(&aes, prefix, &auth.hashKey, &auth.tagMask)
+    try aesGcmInitialHash(&auth.hash, auth.hashKey, associatedData)
     if plaintext.count >= AesGcmSealTileThreshold and
        aes.usesHardwareRounds() and
        Swag.hasCpuFeature(.CarrylessMultiply) and
        Swag.hasCpuFeature(.CarrylessMultiply512) and
        not Swag.jit() and Swag.workerCount() > 1
     {
-        aesGcmCryptAndHashTiles(&aes, prefix, plaintext, ciphertext, hashKey, &initialHash)
-        computedTag = aesGcmFinishTag(&tagMask, associatedData.count, ciphertext.count, hashKey, &initialHash)
+        aesGcmCryptAndHashTiles(&aes, prefix, plaintext, ciphertext, auth.hashKey, &auth.hash)
+        aesGcmFinishTag(&auth.tagMask, associatedData.count, ciphertext.count, auth.hashKey, &auth.hash)
     }
     else if plaintext.count >= 128 and
        aes.usesHardwareRounds() and
@@ -902,17 +930,16 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: const [..] u8, ciphert
        (plaintext.count < AesGcmParallelThreshold or Swag.workerCount() <= 1) and
        (plaintext.count < AesGcmWideSealThreshold or not Swag.hasCpuFeature(.CarrylessMultiply512))
     {
-        aesGcmCryptAndHashHardware(&aes, prefix, plaintext, ciphertext, hashKey, &initialHash)
-        computedTag = aesGcmFinishTag(&tagMask, associatedData.count, ciphertext.count, hashKey, &initialHash)
+        aesGcmCryptAndHashHardware(&aes, prefix, plaintext, ciphertext, auth.hashKey, &auth.hash)
+        aesGcmFinishTag(&auth.tagMask, associatedData.count, ciphertext.count, auth.hashKey, &auth.hash)
     }
     else
     {
         try aesGcmCrypt(&aes, prefix, plaintext, ciphertext)
-        computedTag = try aesGcmTag!{false}(&tagMask, associatedData, hashKey, initialHash, ciphertext)
+        try aesGcmTag!{false}(&auth.tagMask, associatedData, auth.hashKey, &auth.hash, ciphertext)
     }
 
-    Swag.memcpy(tag.buffer, &computedTag[0], AesGcmTagSize)
-    Crypto.secureClear(computedTag)
+    Swag.memcpy(tag.buffer, &auth.hash[0], AesGcmTagSize)
 }
 
 // Authenticates and decrypts AES-GCM ciphertext without exposing plaintext before tag validation.
@@ -935,20 +962,13 @@ func aesGcmDecrypt(key, nonce, associatedData, ciphertext: const [..] u8, tag: c
     }
 
     var aes = try Aes.create(key)
-    defer aes.clear()
-    var nonceCopy: [AesBlockSize] u8
-    defer Crypto.secureClear(nonceCopy)
-    Swag.memcpy(&nonceCopy[0], nonce.buffer, AesGcmNonceSize)
-    let prefix = cast #bit (U64x2, load(&nonceCopy[0]))
-    var hashKey, tagMask: [16] u8
-    defer Crypto.secureClear(hashKey)
-    defer Crypto.secureClear(tagMask)
-    try aesGcmDeriveMasks(&aes, prefix, &hashKey, &tagMask)
-    var initialHash = try aesGcmInitialHash(hashKey, associatedData)
-    defer Crypto.secureClear(initialHash)
-    let computedTag = try aesGcmTag!{true}(&tagMask, associatedData, hashKey, initialHash, ciphertext)
-    defer Crypto.secureClear(computedTag)
-    if not Crypto.constantTimeEqual(computedTag, tag)
+    let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
+    var auth: AesGcmAuthenticator
+    defer Crypto.secureClear(Swag.makeSlice(&auth, 1))
+    try aesGcmDeriveMasks(&aes, prefix, &auth.hashKey, &auth.tagMask)
+    try aesGcmInitialHash(&auth.hash, auth.hashKey, associatedData)
+    try aesGcmTag!{true}(&auth.tagMask, associatedData, auth.hashKey, &auth.hash, ciphertext)
+    if not Crypto.constantTimeEqual(auth.hash, tag)
     {
         fail Errors.BadParameterError{"AES-GCM authentication failed"}
     }

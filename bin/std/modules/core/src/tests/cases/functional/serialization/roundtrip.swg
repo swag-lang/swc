@@ -149,6 +149,65 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
     Swag.require(sameRoundTrip(source, decoded[]))
 }
 
+enum RoundTripLabel: string
+{
+    Plain   = "ready"
+    Escaped = "<x>&\" cliché"
+}
+
+#[Serialization.Final]
+struct RoundTripLabelRecord
+{
+    label: RoundTripLabel = .Plain
+    index: u32
+}
+
+func(Writer, Reader) checkRoundTripStringEnum(expected: string = "")
+{
+    let source = RoundTripLabelRecord{label: .Escaped, index: 11}
+    var buffer: ConcatBuffer
+    var writer: Serialization.Encoder!{Writer}
+    catch writer.writeAll(&buffer, source)
+    {
+        Swag.check(false, Errors.message(Swag.err))
+        return
+    }
+
+    let wire = buffer.toString()
+    if expected.count
+    {
+        Swag.check(wire == expected, wire)
+    }
+
+    var reader: Serialization.Decoder!{Reader}
+    let decoded = catch reader.readAll!{RoundTripLabelRecord}(wire.toSlice())
+    {
+        Swag.check(false, Errors.message(Swag.err))
+        return
+    }
+
+    defer Memory.delete(decoded)
+    Swag.require(decoded.label == .Escaped and decoded.index == 11)
+}
+
+// A string-backed enum uses its declared text value on the wire.
+#test
+{
+    const Expected = #raw """{"label":"<x>&\" cliché","index":11}"""
+    checkRoundTripStringEnum!{Serialization.Write.Json, Serialization.Read.Json}(Expected)
+}
+
+#test
+{
+    const Expected = "<root><label>&lt;x&gt;&amp;&quot; cliché</label><index>11</index></root>"
+    checkRoundTripStringEnum!{Serialization.Write.Xml, Serialization.Read.Xml}(Expected)
+}
+
+#test
+{
+    checkRoundTripStringEnum!{Serialization.Write.TagBin, Serialization.Read.TagBin}()
+}
+
 const RoundTripF32OverflowMidpoint = "340282356779733661637539395458142568448"
 
 func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)

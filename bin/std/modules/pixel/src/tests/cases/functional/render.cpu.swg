@@ -975,7 +975,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     defer renderer.removeTexture(&texture)
     defer renderer.end()
 
-    for mode in [BlendingMode.Multiply, .Luminosity]
+    for mode in [BlendingMode.Multiply, .Screen, .Hue, .Saturation, .Color, .Luminosity]
     {
         var images: [2] Image
         for index in images.count
@@ -995,9 +995,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
             }
             else
             {
-                for var x = 0; x < 47; x += 7
+                for x in 47
                 {
-                    painter.pushClippingRect({cast(f32, x), 0, 7, 29})
+                    painter.pushClippingRect({cast(f32, x), 0, 1, 29})
                     painter.drawTexture(placement, texture)
                     painter.popClippingRect()
                 }

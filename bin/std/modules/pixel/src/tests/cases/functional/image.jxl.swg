@@ -100,7 +100,7 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
 
     let picture = expect Image.decode("image.jxl", container.toSlice())
     Swag.require(Slice.equals(picture.pixels.toSlice(), image.pixels.toSlice()))
-    Swag.require(picture.metadata.count == 1 and picture.metadata[0].isTag("EXIF"))
+    Swag.require(picture.metadata.count == 1 and picture.metadata[0].isTag("Exif"))
     Swag.require(Slice.equals(picture.metadata[0].value.toSlice(), Exif))
     let info = expect Image.decode("image.jxl", container.toSlice(), {decodePixels: false, decodeMetadata: false})
     Swag.require(info.width == 3 and info.height == 5 and not info.pixels.count and not info.metadata.count)
@@ -163,13 +163,120 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     Swag.require(decoded.metadata.count == 2)
     for &record in decoded.metadata
     {
-        if record.isTag("EXIF")
+        if record.isTag("Exif")
         {
             Swag.require(Slice.equals(record.value.toSlice(), Exif))
         }
         else
         {
             Swag.require(record.isTag("gAMA") and Slice.equals(record.value.toSlice(), Gamma))
+        }
+    }
+}
+
+#test
+{
+    let path = getTestDataPath("libjxl-rgba12-orientation6.jxl")
+    let header = expect Image.load(path, {decodeMetadata: false, decodePixels: false})
+    Swag.require(header.width == 5 and header.height == 7 and not header.pixels.count)
+    let picture = expect Image.load(path)
+    Swag.require(picture.width == 5 and picture.height == 7 and picture.pixelFormat == .RGBA16)
+    let pixels = cast(const [*] u16, picture.pixels.storage())
+    for y in 7_u32
+    {
+        for x in 5_u32
+        {
+            let sx = y
+            let sy = 4 - x
+            for c in 4_u32
+            {
+                let value = (737 * sx * sx + 9979 * sy + 11 * sx * sy + 1717 * c + 3921 * c * c) & 4095
+                Swag.require(pixels[((6 - y) * 5 + x) * 4 + c] == (value * 65535 + 2047) / 4095)
+            }
+        }
+    }
+}
+
+#test
+{
+    const ExifOrientation: [26] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0,
+                                         0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+    var image = Image.create(7, 5, .RGB8)
+    for i in image.pixels.count
+    {
+        image.pixels[i] = cast(u8, 21 + i * 19)
+    }
+    var orientation: ImageMetadata
+    orientation.signature = 1
+    orientation.tag = "Exif"
+    orientation.value.add(ExifOrientation)
+    image.metadata.add(#move orientation)
+    Swag.require(Exif.orientationOf(image.metadata.toSlice()) == 6)
+
+    let packet = expect image.encodeToBytes("upright.jxl")
+    let actual = expect Image.decode("upright.jxl", packet.toSlice())
+    let upright = image.oriented(6)
+    Swag.require(actual.width == 5 and actual.height == 7)
+    Swag.require(Slice.equals(actual.pixels.toSlice(), upright.pixels.toSlice()))
+    Swag.require(actual.metadata.count == 1 and Exif.orientationOf(actual.metadata.toSlice()) == 1)
+}
+
+#test
+{
+    let path = getTestDataPath("libjxl-rgb8-icc.jxl")
+    let profile = expect File.readAllBytes(getTestDataPath("libjxl-rgb8-icc.icc"))
+    let image = expect Image.load(path)
+    Swag.require(image.width == 37 and image.height == 23 and image.pixelFormat == .RGB8)
+    Swag.require(image.metadata.count == 1 and image.metadata[0].isTag("ICC"))
+    Swag.require(Slice.equals(image.metadata[0].value.toSlice(), profile.toSlice()))
+    for y in 23_u32
+    {
+        for x in 37_u32
+        {
+            for c in 3_u32
+            {
+                let expected = cast(u8, 27 * x + 31 * y + c * (19 + x))
+                Swag.require(image.pixels[((22 - y) * 37 + x) * 3 + c] == expected)
+            }
+        }
+    }
+
+    let packet = expect image.encodeToBytes("profile.jxl")
+    let restored = expect Image.decode("profile.jxl", packet.toSlice())
+    Swag.require(restored.metadata.count == 1 and restored.metadata[0].isTag("ICC"))
+    Swag.require(Slice.equals(restored.metadata[0].value.toSlice(), profile.toSlice()))
+    Swag.require(Slice.equals(restored.pixels.toSlice(), image.pixels.toSlice()))
+
+    let header = expect Image.load(path, {decodePixels: false})
+    Swag.require(header.width == 37 and header.height == 23 and not header.pixels.count)
+    Swag.require(header.metadata.count == 1 and header.metadata[0].isTag("ICC"))
+    let withoutMetadata = expect Image.load(path, {decodeMetadata: false})
+    Swag.require(not withoutMetadata.metadata.count)
+    Swag.require(Slice.equals(withoutMetadata.pixels.toSlice(), image.pixels.toSlice()))
+}
+
+#test
+{
+    let image = expect Image.load(getTestDataPath("libjxl-indexed-rct.jxl"))
+    Swag.require(image.width == 513 and image.height == 87 and image.pixelFormat == .RGB8)
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x2B358607_u32)
+}
+
+#test
+{
+    const Width  = 263_u32
+    const Height = 97_u32
+    let image = expect Image.load(getTestDataPath("libjxl-rgb8-literal-runs.jxl"))
+    Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let index = ((Height - 1 - y) * Width + x) * 3
+            let base = cast(u32, x + 17 * (y / 4)) & 255
+            Swag.require(image.pixels[index] == base)
+            Swag.require(image.pixels[index + 1] == (base + 3 * y) & 255)
+            Swag.require(image.pixels[index + 2] == (base + 1280 - 5 * y) & 255)
         }
     }
 }

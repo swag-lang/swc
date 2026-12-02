@@ -38,6 +38,7 @@ const OffsetDistribution: [29] s16 = [
 private struct SequenceTable
 {
     entries: [512] u64
+    preset:  const [*] u64? // Static table for predefined and repeated modes.
     log:     u32
     valid:   bool
 }
@@ -92,8 +93,24 @@ private func(Field: SequenceField) packSequenceEntry(entry: FseEntry)->u64
            (cast(u64, entry.bits) << StateBitsShift) | entry.base
 }
 
+private func(Field: SequenceField, Log: u32) buildSequencePreset(distribution: const [..] s16)->[1 << Log] u64
+{
+    var table: FseTable
+    expect table.build(distribution, Log)
+    var result: #returntype
+    for state in result.count
+    {
+        result[state] = packSequenceEntry!{Field}(table.entries[state])
+    }
+    return result
+}
+
+private const LiteralPreset = #run buildSequencePreset!{SequenceField.Literal, 6}(LiteralDistribution)
+private const OffsetPreset  = #run buildSequencePreset!{SequenceField.Offset, 5}(OffsetDistribution)
+private const MatchPreset   = #run buildSequencePreset!{SequenceField.Match, 6}(MatchDistribution)
+
 private func(Field: SequenceField) loadTable(table: *SequenceTable, source: const [..] u8, mode: u8,
-                                            distribution: const [..] s16, defaultLog, maxSymbol, maxLog: u32)->u32 fail
+                                            preset: const [..] u64, defaultLog, maxSymbol, maxLog: u32)->u32 fail
 {
     if mode == 3
     {
@@ -105,33 +122,38 @@ private func(Field: SequenceField) loadTable(table: *SequenceTable, source: cons
         return 0
     }
 
-    var fse: FseTable
-    var used: u32
-    switch mode
+    if not mode
     {
-    case 0:
-        try fse.build(distribution, defaultLog)
+        table.preset = preset.buffer
+        table.log    = defaultLog
+        table.valid  = true
+        return 0
+    }
 
-    case 1:
+    if mode == 1
+    {
         if not source.count or source[0] > maxSymbol
         {
             fail InvalidFormatError{"invalid Zstandard run-length sequence symbol"}
         }
 
-        fse.repeat(source[0])
-        used = 1
-
-    default:
-        used = try fse.read(source, maxSymbol, maxLog)
+        table.entries[0] = packSequenceEntry!{Field}(FseEntry{symbol: source[0]})
+        table.preset = null
+        table.log    = 0
+        table.valid  = true
+        return 1
     }
 
+    var fse: FseTable
+    let used = try fse.read(source, maxSymbol, maxLog)
     for state in 1_u32 << fse.log
     {
         table.entries[state] = packSequenceEntry!{Field}(fse.entries[state])
     }
 
-    table.log   = fse.log
-    table.valid = true
+    table.preset = null
+    table.log    = fse.log
+    table.valid  = true
     return used
 }
 
@@ -244,10 +266,13 @@ impl SequenceDecoder
 
         cursor += 1
 
-        cursor += try loadTable!{SequenceField.Literal}(&.literal, source[cursor to], modes >> 6, LiteralDistribution, 6, 35, 9)
-        cursor += try loadTable!{SequenceField.Offset}(&.offset, source[cursor to], (modes >> 4) & 3, OffsetDistribution, 5, 31, 8)
-        cursor += try loadTable!{SequenceField.Match}(&.match, source[cursor to], (modes >> 2) & 3, MatchDistribution, 6, 52, 9)
+        cursor += try loadTable!{SequenceField.Literal}(&.literal, source[cursor to], modes >> 6, LiteralPreset, 6, 35, 9)
+        cursor += try loadTable!{SequenceField.Offset}(&.offset, source[cursor to], (modes >> 4) & 3, OffsetPreset, 5, 31, 8)
+        cursor += try loadTable!{SequenceField.Match}(&.match, source[cursor to], (modes >> 2) & 3, MatchPreset, 6, 52, 9)
 
+        let litEntries   = .literal.preset orelse .literal.entries.buffer
+        let offEntries   = .offset.preset orelse .offset.entries.buffer
+        let matchEntries = .match.preset orelse .match.entries.buffer
         var bits: ReverseBits
         try bits.init(source[cursor to])
         var litState   = try bits.read(.literal.log)
@@ -257,9 +282,9 @@ impl SequenceDecoder
         var literalAt  = 0_u64
         for index in count
         {
-            let litEntry   = .literal.entries[litState]
-            let offEntry   = .offset.entries[offState]
-            let matchEntry = .match.entries[matchState]
+            let litEntry   = litEntries[litState]
+            let offEntry   = offEntries[offState]
+            let matchEntry = matchEntries[matchState]
             let litBits    = cast(u32, (litEntry >> ExtraBitsShift) & WidthMask)
             let matchBits  = cast(u32, (matchEntry >> ExtraBitsShift) & WidthMask)
             let lengthBits = litBits + matchBits

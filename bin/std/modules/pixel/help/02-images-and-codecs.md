@@ -56,8 +56,9 @@ auxiliary channels. Field-rendered images are unsupported.
 FITS (`.fits`, `.fts`, `.fit`, `.fz`) opens grayscale primary images, IMAGE extensions,
 and tile-compressed image tables. It applies the stored scale and zero offset.
 Three-plane primary images use the planar RGB convention. IMAGE extensions declare
-that convention with `CTYPE3='RGB'`. Tile-compressed images support Rice integer
-and lossless GZIP_1 or GZIP_2 storage. Quantized floating-point tiles support
+that convention with `CTYPE3='RGB'`. The reader supports Rice integer, PLIO_1 mask,
+HCOMPRESS_1 with optional smoothing, and lossless GZIP_1 or GZIP_2 tiles.
+Quantized floating-point tiles support
 native FITS scales and offsets, both subtractive dithering modes, and lossless
 GZIP fallback tiles. An image reader browses compatible image HDUs
 as pages in file order and displays their extension names and versions.
@@ -65,8 +66,9 @@ The `.fits`, `.fit`, and `.fts` writers store a primary grayscale or RGB image
 as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples.
 The `.fz` writer uses Rice for integers and lossless GZIP_1 for floating-point samples.
 Pass [[Pixel.Fits.EncodeOptions]] to select a compression method and the number of
-rows per tile. The available methods are RICE_1 for integers and lossless GZIP_1
-or GZIP_2 for integers and floating-point samples.
+rows per tile. The available methods are RICE_1 and PLIO_1 for integers, and
+lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores
+unsigned grayscale or RGB masks in lossless runs.
 MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
@@ -105,7 +107,8 @@ It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 pack
 orders and changes of packet progression, multiple quality layers, multiple
 tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
-initial preview.
+initial preview. [[Pixel.Jp2.decodeSubsampledComponents]] expands independent
+8-bit samples from a raw codestream when the caller determines their color space.
 [[Pixel.Jp2.EncodeOptions]] writes 8- or 16-bit grayscale and RGB as `.jp2`,
 `.j2k`, `.j2c`, or `.jpc`. The default lossless compression uses the reversible
 5/3 transform and can include straight alpha in `.jp2`. Lossy grayscale and RGB
@@ -115,12 +118,15 @@ expose square tile size and maximum decomposition levels.
 JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
 samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
 files with complete or numbered partial codestreams. The supported color
-signaling covers D65 grayscale and sRGB primaries, including an explicit gamma.
-Container EXIF and transfer gamma are available in image metadata and can
-be written back. The writer produces lossless modular Gray, GrayAlpha, RGB,
+signaling covers D65 grayscale, sRGB primaries, explicit gamma and embedded ICC
+profiles. Container EXIF, gamma and ICC profile bytes are available in image
+metadata and can be written back. The reader applies the codestream orientation to the raster
+and reports upright dimensions when probing. The writer carries a recognized
+EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
-with a shared reversible palette. VarDCT, floating-point, compressed ICC, and animation
-require additional codec support.
+with a shared reversible palette. The reader handles reversible color transforms
+combined with one explicit palette. VarDCT, floating-point samples, squeeze, delta
+palettes and animation require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
@@ -130,12 +136,18 @@ Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
 Fixed-point and RGBE pictures convert to floating-point output.
 Windows Imaging Component layouts include premultiplied RGBA8 and RGB
 with a padding sample in the integer and floating layouts.
-The JPEG XR writer stores lossless Gray8, Gray16, RGB8, BGR8, RGB16,
-RGBA8, BGRA8, and RGBA16 through the same three extensions. Larger images
-use independent spatial tiles. RGBA output stores a separate lossless alpha plane.
-[[Pixel.Jxr.EncodeOptions]] controls color quantization and selects either
-of the two overlap prefilters. The default preserves all samples and leaves
-overlap disabled. Writing retains an ICC profile carried in image metadata.
+The JPEG XR writer accepts unsigned 8- and 16-bit Gray, RGB, or RGBA,
+including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float
+storage. Full floats use the JPEG XR representation with 13 fraction
+bits. Half-float negative zero is stored as zero. Large images use
+independent tiles, and RGBA stores a separate alpha plane.
+[[Pixel.Jxr.EncodeOptions]] controls color quantization, overlap, bilevel
+Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
+groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
+high-frequency color coefficients. Alpha stays exact. The `packing` option
+writes RGB555, RGB565, or RGB101010 from unsigned RGB samples. The default writes
+lossless spatial tiles. Writing retains an ICC
+profile carried in image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

@@ -85,6 +85,19 @@ impl JpxPreviewKey
     }
 }
 
+struct FormCommand
+{
+    offset, size: u32
+    first, count: u32
+}
+
+struct FormSyntax
+{
+    commands: Array!{FormCommand}
+    operands: Array!{ContentOperand}
+    checked: bool
+}
+
 struct PdfParser
 {
     bytes:   const [..] u8 = cast(const [..] u8, "")
@@ -120,6 +133,8 @@ struct PdfParser
     retainEncodedStreams: bool
     imageCache:           HashTable!{u64, ImageReference}
     deviceImageCache:     HashTable!{u32, ImageReference}
+    stencilPlanes:        HashTable!{u32, SamplePlane}
+    tintedStencils:       HashTable!{StencilImageKey, ImageReference}
     imageCacheBytes:      u64
 
     // Reduced resolutions belong to the dimensioned raster call. The native cache remains
@@ -143,6 +158,7 @@ struct PdfParser
     // A form's decoded content is independent of the resources and transform at each use.
     formContentCache: HashTable!{u32, Array!{u8}}
     formContentBytes: u64
+    formSyntaxCache:  HashTable!{u32, FormSyntax}
 
     // Type3 glyphs retain one path per stencil in the current page. Indices keep the objects
     // stable while the hash table grows, and the budgets bound copying and program replay.

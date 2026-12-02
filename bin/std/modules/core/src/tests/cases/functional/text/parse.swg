@@ -354,13 +354,19 @@ func(T) checkCompleteNumberConversion(overflowText: string)
     let prefixed = expect StrConv.parseBool("true,rest")
     Swag.require(prefixed.value and prefixed.eat == 4)
 
-    var invalidOutcome: Swag.Error
-    discard catch StrConv.parseBool("yes") as invalidOutcome
-    Swag.require(invalidOutcome.value() is Errors.SyntaxError)
+    let punctuation    = expect StrConv.parseBool("True_tail")
+    let nonLatin       = expect StrConv.parseBool("1\u0100")
+    let zeroTerminated = expect StrConv.parseBool("FALSE\0tail")
+    Swag.require(punctuation.value and punctuation.eat == 4)
+    Swag.require(nonLatin.value and nonLatin.eat == 1)
+    Swag.require(not zeroTerminated.value and zeroTerminated.eat == 5)
 
-    var nonAsciiSuffixOutcome: Swag.Error
-    discard catch StrConv.parseBool("true\u00E9") as nonAsciiSuffixOutcome
-    Swag.require(nonAsciiSuffixOutcome.value() is Errors.SyntaxError)
+    for word in ["yes", "true\u00E9", "true\u00B2", "truE", "FALSE0"]
+    {
+        var outcome: Swag.Error
+        discard catch StrConv.parseBool(word) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError)
+    }
 }
 
 #test

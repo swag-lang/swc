@@ -24,7 +24,9 @@ impl LzBlockMatchFinder
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd const hash(word: u32)->u32 => (word * 0x9E3779B1_u32) >> .shift
 
-    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    // The block bounds every returned match field to 32 bits.
+    #[Swag.Inline]
+    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
     {
         // A bounded block leaves high bits in each position for a hash tag.
         const PositionMask = cast(u32, (1_u64 << PositionBits) - 1)
@@ -54,7 +56,7 @@ impl LzBlockMatchFinder
                     positions[.hash(preceding)] = (preceding & TagMask) | cast(u32, end - 1)
                 }
 
-                return {at: at, distance: distance, length: length}
+                return {at: cast(u32, at), distance: cast(u32, distance), length: cast(u32, length)}
             }
 
             // Probe sparsely through long literal runs, resuming at full density after a match.
@@ -88,9 +90,31 @@ func matchLength(current, previous: const [*] u8, limit: u64)->u64
     return length
 }
 
+// Repeat the final distance bytes of the previous eight output bytes.
+const ShortMatchMasks = #run
+{
+    var masks: [6] Math.Simd.U8x16
+    for index in 6
+    {
+        let distance = index + 2
+        var lanes: [16] u8
+        for lane in 16
+        {
+            lanes[lane] = cast(u8, (8 - distance + lane % distance))
+        }
+
+        masks[index] = cast(Math.Simd.U8x16, lanes)
+    }
+
+    return masks
+}
+
+// Largest number of whole repetitions that one vector can contain.
+const ShortMatchSteps = [16_u64, 15, 16, 15, 12, 14]
+
 // Copies a validated LZ back-reference, extending a repeated prefix when it overlaps the output.
 #[Swag.Inline]
-func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length: u64)
+func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length: u64, history = 0_u64)
 {
     let from = output - distance
 
@@ -125,6 +149,29 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
     {
         Memory.set(output, from[0], length)
         return
+    }
+
+    #static if not BulkLongMatches
+    {
+        if distance < 8 and length >= 16 and history >= 8
+        {
+            let seed = cast(const [*] u64, output - 8)[0]
+            let bytes = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
+            let pattern = Math.Simd.shuffle(bytes, ShortMatchMasks[distance - 2])
+            let step = ShortMatchSteps[distance - 2]
+            var cursor = 0_u64
+            while length - cursor >= 16
+            {
+                Math.Simd.store(output + cursor, pattern)
+                cursor += step
+            }
+
+            // Both positions have the same phase of the repeated byte pattern.
+            let overlap = 16 - step
+            let decoded = cursor + overlap
+            Memory.copy(output + decoded, output + overlap, length - decoded)
+            return
+        }
     }
 
     var copied = Math.min(distance, length)

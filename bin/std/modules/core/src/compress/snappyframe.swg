@@ -146,10 +146,14 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
         {
             // Reserve a bounded prefix using sizes read from the validated chunk headers.
             // Full chunk decoding still checks the payload and checksum.
-            const MaxReserve = 16_u64 * 1024 * 1024
+            const MinReserve = 16_u64 * 1024 * 1024
+            const MaxReserve = 64_u64 * 1024 * 1024
+            // Increase the budget only in proportion to the packed input.
+            let scaled = Math.min(buffer.count, MaxReserve / 2) * 2
+            let budget = Math.min(limit, Math.max(MinReserve, scaled))
             var scanned = cast(u64, StreamId.count)
             var size = 0_u64
-            while scanned < buffer.count and size < MaxReserve
+            while scanned < buffer.count and size < budget
             {
                 let chunk = try readChunk(buffer, &scanned)
                 if chunk.size > limit - size
@@ -161,7 +165,7 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
 
             if size
             {
-                result.reserve(Math.min(size, MaxReserve))
+                result.reserve(Math.min(size, budget))
             }
         }
     }

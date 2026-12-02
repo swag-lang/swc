@@ -222,6 +222,36 @@ The luma bytes decode exactly to the source with dav1d and libaom. Their
 CRC32 in Pixel's bottom-up storage order is `1c0bc27d`.
 The fixture uses the same license as this repository.
 
+### AV1 RGB still in AVIF
+
+`generated-avif-libaom-rgb-identity-palette.avif` is a synthetic 64×64 RGB
+image. For each pixel, consume `i = rng.randrange(8)` and `j = rng.randrange(8)`
+from Python `random.Random((64 << 24) + (64 << 8) + 8)`. Its red, green, and
+blue values are `43 + i * 165 // 7`, `13 + j * 218 // 7`, and
+`13 + i * 221 // 7`. Write the planes in G, B, R order with rows top-down.
+
+FFmpeg 7.1.5 with libaom 3.12.1 encoded the raw channels with:
+
+```sh
+ffmpeg -v error -threads 1 -f rawvideo -video_size 64x64 -pixel_format gbrp \
+    -i source.gbr -frames:v 1 -threads 1 -c:v libaom-av1 -profile:v high \
+    -cpu-used 6 -still-picture 1 \
+    -aom-params 'lossless=1:tune-content=screen:min-partition-size=8:max-partition-size=8:enable-filter-intra=0:enable-intra-edge-filter=0:cdf-update-mode=0:enable-intrabc=0:sb-size=64' \
+    -color_range pc -color_trc iec61966-2-1 -colorspace rgb -color_primaries bt709 \
+    generated-avif-libaom-rgb-identity-palette.avif
+```
+
+The fixture is 4,631 bytes with SHA-256
+`e3e317fcbb4095f87b3077c4563cf2ad10c5d12613e3d95c778559093d14d232`.
+The RGB bytes decode exactly to the source with dav1d and libaom. Their
+CRC32 in Pixel's packed bottom-up order is `167a8657`. The fixture uses
+this repository's license.
+
+`generated-avif-libaom-rgb-adaptive-palette.avif` uses the same source and
+command with `cdf-update-mode=1`. It has 4,043 bytes and SHA-256
+`cbf702dff8d447c31e16185f91187830a1b75f32d6490be1c7031df6711a6e50`.
+The decoded RGB pixels and the fixture license are the same.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -742,6 +772,27 @@ These fixtures use the same license as this repository.
 | --- | ---: | --- |
 | `ffmpeg-hevc-annexb-renewed-pps.hevc` | 20,787 | `873049b580c53c68b9675ab920daddd2526fbc7ab3e00069d90bf4ab7c845116` |
 | `ffmpeg-hevc-annexb-renewed-pps.sha256` | 576 | `b93fb7434c620dcedc8cb0c09f450839f50672b206154c1b257917977c6b2a6d` |
+
+`ffmpeg-hevc-annexb-cra-pps-tail.hevc` starts at byte 15,894 of the synthetic open-GOP
+stream above. In each following PPS, the output-flag presence bit changes to one.
+FFmpeg's `trace_headers` identifies the end of `slice_type` and the byte-alignment
+marker in each slice. The new `pic_output_flag` equals one. Slice data stays intact
+and the new headers are byte-aligned before applying emulation prevention. The PPS
+before the last CRA (original byte 25,311) is omitted so that CRA inherits the new PPS.
+The VPS and SPS are unchanged. The tail alone decodes to the original ranks 42–71.
+Preceding the tail by the original bytes 0–15,893 and an EOS gives the same 68 FFmpeg
+9.1 picture hashes as the unchanged PPS with EOS. The retained ranks are 0–37 and
+42–71. Opening at the last CRA with the effective PPS gives the same final six hashes.
+The tail uses the same license as the source fixture and reuses its SHA-256 reference.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-cra-pps-tail.hevc` | 11,934 | `f25c9eb43ef2ba879e5b2456ecbdc9d7393e73feb18ee645d7303dff87ea465d` |
+
+A BLA with PPS renewal is derived from the same tail by changing the first CRA NAL
+header byte (offset 88) from `0x2a` to `0x20`, giving BLA_W_LP. With the original prefix
+and EOS, FFmpeg 9.1 preserves ranks 0–39 when `no_output_of_prior_pics_flag` is clear and
+ranks 0–37 when it is set. Both cases retain ranks 42–71 and match a cut at the BLA.
 
 The BLA tests reuse the FFmpeg 9.1 reference hashes above. Changing byte 25,398 of
 `ffmpeg-hevc-annexb-open-gop.hevc` from `0x2a` to `0x20` makes the CRA at displayed
@@ -1649,3 +1700,108 @@ The first frame in `ffmpeg-hevc-main400-12.gray` is the canonical luma.
 
 - `edited-hevc-main400-12-still.heic`: 5,560 bytes, SHA-256 `dcc5f03a42317fae40242188c369d90473c63261366bf93f057a87840d8ba0e6`.
 - License: same as this repository.
+
+### Uncompressed monochrome HEIF items
+
+The 18×10 Gray8 item stores `(17*x+23*y+11) mod 256` in six tiles in
+row order. Each tile has 16-byte rows padded with 0xA7 and a 128-byte
+extent padded with 0xB9. The 17×13 Gray16 item stores
+`(19013*x+577*y+73) mod 65536` as little-endian words in one tile. It identifies its only channel as Y.
+
+- `edited-unci-gray8-tiles.heif`, 1,070 bytes, SHA-256 `273d89bf0a9284233d148eca435121a2292955f71bab506190886603b39f2b92`.
+- `edited-unci-gray16.heif`, 744 bytes, SHA-256 `7952ff5b05146bbf0fa5fabd9a7a180d639dabce83bececfd187d2ed115802f1`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF YCbCr 4:4:4
+
+Both 22×14 images store unsigned, full-range BT.601 samples.
+Y uses `(17*x+23*y+11) mod 256`, Cb uses `90+(13*x+7*y) mod 75`,
+and Cr uses `85+(7*x+11*y) mod 80`. Both place Cr before Y and Cb.
+The explicit item puts each component's 2×2 tiles together, with
+16-byte rows padded by 0xA7 and 128-byte tile extents padded by 0xB9.
+The `v308` item stores the same samples in Cr–Y–Cb pixel order.
+
+- `edited-unci-yuv444-tiles.heif`, 1,854 bytes, SHA-256 `148c0bcc00d039fb5af35618a761081a396c2e7ccad74b8ac296822db7f5d0a5`.
+- `edited-unci-v308.heif`, 1,180 bytes, SHA-256 `bdc560deed40f894a9f513fce53fa83f92f88ec9a37996b0d802b6955ba1674f`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with subsampled chroma
+
+The 34×22 images reuse the unsigned BT.601 coordinate formulas from the
+4:4:4 fixtures. Here each Cb and Cr coordinate is in the chroma grid.
+The 4:2:0 `nv21` item follows luma with interleaved Cr–Cb bytes.
+The 4:2:2 item stores Cr, Y, and Cb planes with 16-byte row alignment
+and a 128-byte tile alignment. Padding uses 0xA7 and 0xB9 respectively.
+
+- `edited-unci-nv21.heif`, 1,378 bytes, SHA-256 `5376097264a8d65a9e7d226ad321d133bc6a774457ce1e6ec0afbf06d89b241e`.
+- `edited-unci-yuv422-aligned.heif`, 2,878 bytes, SHA-256 `fe44997d1ff21a92b44d93e4b28b46d97a1f8096e41f75300a42721f5216c7fb`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with packed 4:2:2
+
+The 34×22 `2vuy` item uses the subsampled chroma fixture's unsigned BT.601
+coordinate formulas. Each group stores Cb, Y0, Cr, and Y1 in that order.
+
+- `edited-unci-2vuy.heif`, 1,752 bytes, SHA-256 `a9a1beb52a069001057c87fab8440082356219133186036389bfacb60e04c550`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with subsampled chroma
+
+The 34×22 unsigned YCbCr samples use `Y = (777 + 909X + 1131Y) mod 65536`,
+`Cb = 8192 + (3867X + 509Y) mod 49152`, and `Cr = 9000 + (293X + 1331Y) mod 48128`.
+Here X and Y are coordinates in each component plane. The 4:2:0 image has
+three big-endian planes. The 4:2:2 image stores interleaved Cr–Cb followed
+by Y as little-endian words. Both use full-range BT.601.
+
+- `edited-unci-yuv16-420.heif`, 2,562 bytes, SHA-256 `b60c33edea83a878c28e360c3b0ac7d49e344cd18467b51fe62ed83336bc05fc`.
+- `edited-unci-yuv16-422.heif`, 3,310 bytes, SHA-256 `057fafcda352236cabfebf289b2d4d2e7c58cfff48e715b4b38e841c9e9d9b0f`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with 4:4:4 chroma
+
+The 34×22 image uses the same component coordinate formulas as the 16-bit
+subsampled fixtures, with a value at every coordinate of each component.
+It stores little-endian Cr, Y, Cb words per pixel and signals studio BT.709.
+
+- `edited-unci-yuv16-444.heif`, 4,826 bytes, SHA-256 `6449ba8d3aeaa88632e270244d2ab5b909d039246344ff257348a2b2b9d33ee9`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with YCbCr 4:4:4 and opacity
+
+The 34×22 images reuse the unsigned BT.601 coordinate formulas from the
+4:4:4 fixtures. Alpha is `(43X + 21Y) mod 256`. The `v408` image stores
+Cb, Y, Cr, A per pixel and the other image stores individual components
+across each of four tiles in A, Cr, Y, Cb order.
+
+- `edited-unci-v408.heif`, 3,249 bytes, SHA-256 `ee6a73bf618b6cb2684c6e999b8d7d2bca0e16de9363caef536f17cd922e7614`.
+- `edited-unci-yuva444-tiles.heif`, 3,318 bytes, SHA-256 `f417d5d480240f11e01e0ecf83bea9c51e4099495fbbe6c54f8120c033b9571c`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with an auxiliary opacity item
+
+Each 34×22 primary image pairs with a grayscale auxiliary image through
+`auxl` and the MIAF alpha type in `auxC`. The RGB8 samples use
+`(11 + 17X + 23Y) mod 256`, `(89 + 13X + 7Y) mod 256`, and
+`(137 + 7X + 11Y) mod 256`. The Gray16 samples use
+`(777 + 909X + 1131Y) mod 65536`. The opacity uses
+`(43X + 21Y) mod 256` for 8 bits or `(388X + 2099Y) mod 65536`
+for 16 bits. The RGB8 image with 16-bit opacity rotates both items by a quarter turn.
+
+- `edited-unci-rgb8-alpha8.heif`, 3,522 bytes, SHA-256 `8a917de179a2651d1cb7f022c1e1efce7e0e317822fdf33d226a7f815275e473`.
+- `edited-unci-rgb8-alpha16.heif`, 4,290 bytes, SHA-256 `1e5162ccc8be0625afae4833db2c1aef0a2395c9d5e6283f05063b740cdea9a6`.
+- `edited-unci-gray16-alpha8.heif`, 2,758 bytes, SHA-256 `150ca9b52f7288790ab4e49f6b4449e6fc4ac22bcfa43f800e7680b43f9f0a1f`.
+- Licensed under the same terms as the repository.
+
+### Ten-bit uncompressed HEIF with compact YCbCr packing
+
+The 34×22 sample coordinates in each plane use `Y = (53 + 59X + 37Y) mod 1024`,
+`Cb = (177 + 31X + 43Y) mod 1024`, and `Cr = (327 + 41X + 29Y) mod 1024`.
+FFmpeg packs the data as raw `y210le`, `v210`, and `v410` respectively.
+The v210 item stores the occupied 32-bit words of each row and has samples
+clamped to 4–1019. The 4:2:2 items signal studio BT.709 and the 4:4:4 item
+signals full-range BT.709.
+
+- `edited-unci-y210.heif`, 3,268 bytes, SHA-256 `f08a564e7f4d9ce390f6f19cc7fc6f81fb7da8aaf24dfb613bc725b2d130ed29`.
+- `edited-unci-v210.heif`, 2,300 bytes, SHA-256 `1a86044db9d41e40a274c269492e48e9a702ce11416daa84eff7f915156e568b`.
+- `edited-unci-v410.heif`, 3,268 bytes, SHA-256 `8baae25bd7ad8447353698ff30e5387f3607d17279d09fdcf5a9254cc3eea0c4`.
+- Licensed under the same terms as the repository.

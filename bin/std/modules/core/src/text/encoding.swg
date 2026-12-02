@@ -701,6 +701,31 @@ private func appendWindows1252(result: *String, bytes: const [..] u8)
     result.length        += written
 }
 
+// Stops at a byte that could begin a valid UTF-8 scalar.
+private func skipInvalidUtf8Blocks(start, end: const [*] u8)->const [*] u8
+{
+    const BlockSize = #sizeof(Math.Simd.U8x16)
+    var next = start
+    while end - next > BlockSize
+    {
+        let block = Math.Simd.load(next)
+        let ascii = 0xFFFF_u32 ^ Math.Simd.bitmask(block)
+        let leads = Math.Simd.bitmask((block >= Math.Simd.splat(0xC2_u8)) &
+                                      (block <= Math.Simd.splat(0xF4_u8)))
+        let following    = Math.Simd.load(next + 1)
+        let continuation = Math.Simd.bitmask((following & Math.Simd.splat(0xC0_u8)) == Math.Simd.splat(0x80_u8))
+        let candidates   = ascii | (leads & continuation)
+        if candidates
+        {
+            return next + Swag.trailingZeros(candidates)
+        }
+
+        next += BlockSize
+    }
+
+    return next
+}
+
 // Reuses the already validated prefix and replaces each malformed byte individually.
 internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
 {
@@ -719,7 +744,8 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
     }
 
     var result: #returntype
-    result.reserve(bytes.count + 1)
+    let slack = bytes.count >= StringSmallSize ? 2 * Math.min(bytes.count - firstInvalid, ReplacementCount) : 0_u64
+    result.reserve(bytes.count + 1 + slack)
     let end    = bytes.buffer + bytes.count
     var cursor = bytes.buffer
     var valid  = firstInvalid
@@ -736,6 +762,11 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
         cursor += 1
         while cursor < end
         {
+            if cursor - invalidStart == 8 and end - cursor > #sizeof(Math.Simd.U8x16)
+            {
+                cursor = skipInvalidUtf8Blocks(cursor, end)
+            }
+
             let first = cursor[]
             if first < 0x80
             {
@@ -754,12 +785,26 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
             cursor += 1
         }
 
-        var count = cast(u64, cursor - invalidStart)
-        while count
+        let count = cast(u64, cursor - invalidStart)
+        if count <= ReplacementCount
         {
-            let chunk = Math.min(count, cast(u64, ReplacementCount))
-            result.append(Swag.makeString(&Replacements[0], chunk * 3))
-            count -= chunk
+            result.append(Swag.makeString(&Replacements[0], count * 3))
+        }
+        else
+        {
+            let newLength = result.length + count * 3
+            result.grow(newLength + 1)
+            let target = result.storage()
+            var output = target + result.length
+            for count / ReplacementCount
+            {
+                Memory.copy(output, &Replacements[0], #sizeof(Replacements))
+                output += #sizeof(Replacements)
+            }
+
+            Memory.copy(output, &Replacements[0], (count % ReplacementCount) * 3)
+            result.length     = newLength
+            target[newLength] = 0
         }
 
         valid = Utf8.validPrefixLength(Swag.makeSlice(cursor, cast(u64, end - cursor)))

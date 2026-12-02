@@ -132,14 +132,19 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 
 #test
 {
-    // Lengths around complete words, vectors, and four-lane checksum groups.
-    const Lengths = [1, 7, 8, 15, 16, 17, 31, 32, 63, 64, 65, 66, 79, 80, 81, 127, 128, 255, 256]
+    // Lengths around word, vector, and carry-less folding boundaries.
+    const Lengths = [1, 7, 8, 15, 16, 17, 31, 32, 63, 64, 65, 66, 79, 80, 81,
+                     127, 128, 159, 160, 161, 255, 256, 767, 768, 769, 1023, 1024, 1025, 2047, 2048,
+                     2049, 65535, 65536]
     const Markers = [
         0x49258FD2_u32, 0x3D09A506, 0x55C3118E, 0xCEE63AB3, 0x0D7AE630,
         0xF76EFFF7, 0x929B910C, 0x7E2A6FF2, 0xE53860AE, 0x0BE83DE5,
         0xC7D47F89, 0x14BA346E, 0x94CD3C0E, 0xC674CD0F, 0xF92E8FBB,
-        0x2891707A, 0x5DCA047A, 0x1C41FEB3, 0xEAE17A48]
-    var input: [256] u8
+        0x2891707A, 0x5DCA047A, 0xA7CE64DE, 0x401FBCDC, 0xCF288008,
+        0x1C41FEB3, 0xEAE17A48, 0xD87B7F9A, 0x8952590F, 0xFB15F6D8,
+        0xDE618849, 0xBCB69687, 0xE8925C3D, 0x67DB599F, 0xA92EF5BF,
+        0xDE5536D0, 0xFE6485C5, 0xA8B71EB7]
+    var input: [65536] u8
     for index in input.count
     {
         input[index] = cast(u8, (index * 37 + (index >> 3)) & 255)
@@ -151,4 +156,28 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
         let crc  = Math.littleEndianToNative(cast(const [*] u32, wire.storage() + Identifier.count + 4)[0])
         Swag.require(crc == Markers[index])
     }
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    const Size = 17_u64 * 1024 * 1024 + 211
+    var input = Array!{u8}.createBuffer(Size)
+    var random = 17_u32
+    for index in input.count
+    {
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        input[index] = Math.byteAt(random, 0)
+    }
+
+    let packed = expect SnappyFrame.compress(input.toSlice())
+    Swag.require(packed.count > 16 * 1024 * 1024)
+    let output = expect SnappyFrame.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
+
+    var limited: Swag.Error
+    discard catch SnappyFrame.decompress(packed.toSlice(), input.count - 1) as limited
+    Swag.require(limited.value() is Errors.UnsupportedFormatError)
 }

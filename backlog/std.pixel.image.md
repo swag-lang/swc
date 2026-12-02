@@ -286,6 +286,22 @@ ships; history lives in Git, not here.
   index selection preserve all 23 tested files and reduce the 1024-square encode
   from 40.39 to 33.64 ms, versus 282.94 ms in general AV1 lossless mode.
   The 511 × 369 photo takes 6.72 versus 53.24 ms on equally quantized pixels.
+  Native RGB8 uses AV1 High 4:4:4 identity color and a local palette. Swag, libaom
+  and dav1d reproduce the same quantized raster on 14 cases. Eight independently
+  muxed libaom files verify the reader. Twenty-three Gray8 packets remain identical.
+  On three RGB photos at matched PSNR, Swag takes 1.17, 8.96 and 16.37 ms CPU versus
+  2.39, 8.94 and 18.37 ms with libaom. Their file sizes are 11.7, 82.8 and 164.5 kB
+  versus 9.3, 25.3 and 48.2 kB. For the 64 × 64 screen case, exact output takes
+  0.174 versus 4.585 ms with libaom's palette setting and 4572 versus 4619 bytes.
+  Swag reads the same RGB screen stream in 0.175 versus 0.224 ms with
+  libavif and dav1d. Adaptation of the palette entropy models reduces the two
+  large photo payloads by 6.65% and 8.24% on identical pixels. At 35.33 and
+  39.00 dB, optional compact mode writes 59,261 and 120,979 bytes versus
+  25,300 and 48,200 in libaom. Its encodes take 11.76 and 23.91 ms CPU,
+  versus 9.62 and 18.25 ms in libaom. The default takes 8.42 and 17.56 ms.
+  The single-tile writer reaches 4096 pixels per side and 8,912,896 pixels.
+  UHD RGB8 and the exact Gray8 area limit round-trip through the public writer
+  and decoder, dav1d, and libaom without changing the source samples.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
@@ -306,9 +322,23 @@ ships; history lives in Git, not here.
   alpha case from 141,729 to 21,989 bytes, against 30,999 in libjxl. It encodes in
   0.63 ms versus 0.87 ms and both read the same packet exactly. The 257-color case
   takes 95,857 versus 126,164 bytes and 3.14 versus 1.30 ms. The writer now also
-  preserves EXIF and explicit transfer gamma.
+  preserves EXIF and explicit transfer gamma. Using the modular stream ID
+  for group-specific prediction contexts also reproduces the libjxl effort-9
+  FileSamples packet exactly. All eight independent orientation cases match
+  FFmpeg's pixel output, including the 12-bit alpha fixture. Three independent
+  high-effort RGB inputs with an explicit palette and a subsequent reversible
+  color transform reproduce all source samples. Embedded ICC is read and written in
+  Swag. Three procedural 37 × 23 cases with RGB ICC v2 and v4 profiles round-trip
+  with exact pixels and original profile bytes in both Swag and libjxl 0.11.1.
+  A sparse codebook reduces encoding from 0.22 to 0.09 ms CPU, versus 2.80–2.84 ms
+  for libjxl effort 1 on those inputs. The same source packets decode in 0.11–0.12
+  versus 0.13–0.15 ms. The Swag packets are 2008–2011 versus 2641–2654 bytes.
+  A shared lookup combines short gradient residual tokens with their suffix bits.
+  In 15 paired runs, the same libjxl effort-1 FileSamples packet reads in
+  7.64 ms CPU versus 12.05 ms before and 11.67 ms with libjxl. The RGBA
+  control reads in 1.42 versus 1.91 and 2.36 ms. Both produce identical pixels.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
-  and implement VarDCT, compressed ICC, animation, and JPEG reconstruction in Swag.
+  and implement VarDCT, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
   encode, color metadata reaches std.pixel.001, and unsupported animation/layer features fail
   explicitly.
@@ -501,13 +531,34 @@ ships; history lives in Git, not here.
   turbo. At 49.06 dB, Swag takes 9.04 ms and turbo takes 7.43 ms, with 2.6% fewer
   Swag bytes. FFmpeg reaches 45.37 dB in the setup used for the comparison.
 - Evidence: opt-in 4:2:0 and 4:2:2 use a box filter over converted chroma.
-  On twelve 1080p camera pictures at 42.80 dB RGB PSNR in 4:2:0, the retained
-  Swag encoder takes 6.09 ms CPU per picture, FFmpeg 9.1 takes 15.94 ms, and
-  libjpeg-turbo 3.2.1 takes 6.61 ms. The two references interpolate settings
-  at that quality and write 70,148 and 75,355 bytes per picture versus 74,343
-  for Swag. The one-core medians are from three runs and include RGB conversion
-  and packet output. The 4:2:2 run at 43.18 dB measured 9.07, 17.36, and 6.00 ms
-  respectively, with 13.2% more bytes than FFmpeg and 1.3% fewer than turbo.
+  On twelve 1080p camera pictures at 42.80 dB RGB PSNR in 4:2:0, Swag takes
+  6.05 ms CPU per picture, FFmpeg 9.1 takes 16.94 ms, and libjpeg-turbo 3.2.1
+  takes 6.04 ms. The two references interpolate settings at that quality and
+  write 70,148 and 75,355 bytes per picture versus 74,343 for Swag. Five
+  one-core runs include RGB conversion and packet output. The 4:2:2 run at
+  43.18 dB measured 9.07, 17.36, and 6.00 ms respectively, with 13.2% more bytes
+  than FFmpeg and 1.3% fewer than turbo.
+- Evidence: the 4:2:0 camera sweep on the same twelve 1080p pictures gives
+  43.65 dB RGB PSNR and 165,332 bytes per picture with FFmpeg 9.1 Q1 and an
+  explicit minimum quantizer of 1. Its default minimum gives the same packets
+  at Q1 and Q2, at 43.32 dB and 99,978 bytes per picture. Five one-worker runs
+  reproduce the prior Q2, Q3, and Q5 packets. The explicit Q1 point leaves
+  gaps of 2.56 and 3.72 dB to Swag Q80 and Q95 with these conversion settings.
+- Evidence: a planar input replay reproduces the inline FFmpeg 9.1 Q1/Q2
+  packet hashes. With the same JPEG encoder and Swag's precomputed YCbCr
+  samples, Q1 rises from 43.65 to 45.98 dB RGB PSNR on those twelve pictures.
+  The remaining gap to Swag Q80 is 0.23 dB. Changing just Cb and Cr to Swag's
+  samples gives 45.94 dB. Adding one, with saturation, to both FFmpeg chroma
+  planes gives 45.75 dB. With accurate rounding enabled, area and bicubic
+  conversion differ by 0.013 dB. These controls identify the conversion's
+  chroma values as the main source of the original gap. Libjpeg-turbo 3.2.1
+  with those same Swag samples and Q80 quantization tables gives 46.14 dB
+  compared with Swag's 46.21 dB.
+- Landed: folding the luma offset into the fixed-point rounding term removes
+  one packed subtraction per eight samples. The 1080p 4:2:0 Q20 case uses 3.62%
+  and 8.09% less paired CPU time in two runs. The identical-binary brackets
+  vary by −0.39% and −2.41%. The 960 JPEG packets and 32 AVI and MP4 cases
+  remain byte-identical. All 54 native JPEG tests pass in Release.
 - Evidence: a dedicated loader for complete 4:2:2 coding units reduces CPU and wall
   time by 6.8% and 6.9% on 1080p Q80 BGRA and by 6.6% and 6.7% on a 640×360
   Q80 desktop clip in a 21-pair confirmation. The matched 650×370 partial-block and
@@ -573,7 +624,17 @@ ships; history lives in Git, not here.
   packet. Libwebp takes 7.30 ms with fresh allocation and 6.11 ms with a
   reused output buffer. The crop improves 48.52%. Twenty texture and
   alpha outputs are pixel-exact, with the existing uniform-index shortcuts
-  retained for their specialized streams.
+  retained for their specialized streams. On libwebp's multi-group packet
+  of the same texture, Swag takes 4.66 ms after direct palette expansion
+  versus 7.96 ms before and 8.28/7.95 ms in libwebp with fresh/reused output.
+  The second Swag run measures 7.76 to 4.57 ms and a 40.50% gain on the odd crop.
+  On the same group-coded noise raster, the native path takes 1.08 ms after
+  sharing equivalent byte codebooks, versus 2.70 ms before and 2.04 ms in libwebp
+  with reusable output. SIMD writing of direct literals keeps the same packets.
+  In the integrated comparison, it reduces grass-texture encoding from 7.39 to
+  4.63 ms and RGBA noise from 0.63 to 0.53 ms, versus 4.50 ms for libwebp on
+  noise with a 0.26% smaller file. The native grass packet holds 4.29 MB versus
+  3.28 MB in libwebp.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

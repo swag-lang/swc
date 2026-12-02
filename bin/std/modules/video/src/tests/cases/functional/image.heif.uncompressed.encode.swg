@@ -34,7 +34,7 @@ using Swag, Core, Core.Errors, Pixel
         }
     }
 
-    let gray = Image.create(9, 7, .Gray8)
+    let gray = Image.create(9, 7, .GrayAlpha8)
     var error: Swag.Error
     discard catch gray.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{}) as error
     Swag.require(error.value() is UnsupportedFormatError)
@@ -87,6 +87,29 @@ using Swag, Core, Core.Errors, Pixel
             Swag.require(bytes.count < image.byteCount / 3)
             let decoded = expect Image.decode("picture.heif", bytes.toSlice())
             Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == image.pixelFormat)
+            Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+        }
+    }
+}
+
+
+#test
+{
+    Heif.registerImageEncoder()
+    Heif.registerImageDecoder()
+    for format in [PixelFormat.Gray8, .Gray16]
+    {
+        var image = Image.create(43, 21, format)
+        for index in image.byteCount
+        {
+            image.pixels[index] = cast(u8, (index % 87) * 3)
+        }
+
+        for method in [Heif.UncompressedCompressionMode.None, .Deflate, .Zlib]
+        {
+            let bytes = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{compression: method})
+            let decoded = expect Image.decode("picture.heif", bytes.toSlice())
+            Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == format)
             Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
         }
     }

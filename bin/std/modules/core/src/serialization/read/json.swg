@@ -12,8 +12,9 @@ internal struct JsonObject
 
 internal struct JsonValueRange
 {
-    start: u64
-    end:   u64
+    start:        u64
+    end:          u64
+    booleanCount: u64     // Nonzero only for arrays of Boolean literals.
 }
 
 private struct JsonNumberSpan
@@ -171,25 +172,47 @@ private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
 private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
     => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
-// Returns the width of a complete Boolean or null literal in the bounded span.
-#[Swag.Inline]
-private func jsonLiteralWidth(start, end: const [*] u8, includeNull = false)->u64
+// Consumes a leading run of valid Boolean values and their commas. A nonzero count means
+// the entire array was Boolean; otherwise the ordinary scanner resumes at the next value.
+private func scanBooleanPrefix(start, end: const [*] u8)->{next: const [*] u8, count: u64}
 {
-    if end - start < 4
+    var next  = start
+    var count = 0_u64
+    while true
     {
-        return 0
+        let width = StrConv.booleanLiteralWidth(next, end)
+        if not width
+        {
+            break
+        }
+
+        let afterValue = skipAsciiBlanks(next + width, end)
+        if afterValue == end
+        {
+            break
+        }
+
+        if afterValue[] == ']'
+        {
+            return {next: afterValue, count: count + 1}
+        }
+
+        if afterValue[] != ','
+        {
+            break
+        }
+
+        let afterComma = skipAsciiBlanks(afterValue + 1, end)
+        if afterComma < end and afterComma[] == ']'
+        {
+            break
+        }
+
+        count += 1
+        next  = afterComma
     }
 
-    var word: u32
-    Memory.copy(&word, start, 4)
-    word = Math.nativeToLittleEndian(word)
-    if word == 0x6575_7274 or (includeNull and word == 0x6C6C_756E)
-    {
-        return 4
-    }
-
-    // The first four bytes of "false" are followed by its final 'e'.
-    return word == 0x736C_6166 and end - start >= 5 and start[4] == 'e' ? 5 : 0
+    return {next: next, count: 0_u64}
 }
 
 // Reads declaration-driven JSON objects independently of property order.
@@ -337,7 +360,7 @@ public impl Json
         }
 
         let indexed = not .objects.isEmpty()
-        let end     = indexed ? cachedValueEnd(&.stringRanges, start) : 0_u64
+        let end     = indexed ? cachedValueRange(&.stringRanges, start).end : 0_u64
         if end
         {
             if result
@@ -508,7 +531,7 @@ public impl Json
         }
     }
 
-    private func cachedValueEnd(ranges: const *Array!{JsonValueRange}, start: u64)->u64
+    private func cachedValueRange(ranges: const *Array!{JsonValueRange}, start: u64)->JsonValueRange
     {
         var lower = 0_u64
         var upper = ranges.count
@@ -518,7 +541,7 @@ public impl Json
             let range  = ranges[middle]
             if range.start == start
             {
-                return range.end
+                return range
             }
 
             if range.start < start
@@ -531,7 +554,7 @@ public impl Json
             }
         }
 
-        return 0
+        return {}
     }
 
     private mtd skipContainer(opening: u8, depth: u32) fail
@@ -540,7 +563,7 @@ public impl Json
         let record = .objects.isEmpty()
         if not record
         {
-            let end = cachedValueEnd(&.containerRanges, start)
+            let end = cachedValueRange(&.containerRanges, start).end
             if end
             {
                 .stream.setPosition(end)
@@ -555,6 +578,7 @@ public impl Json
             .containerRanges.add({start: start})
         }
 
+        var booleanCount: u64
         .stream.advance()
         if opening == '{'
         {
@@ -563,16 +587,17 @@ public impl Json
         }
         else
         {
-            try .scanArray(depth)
+            booleanCount = try .scanArray(depth)
         }
 
         if record
         {
             .containerRanges[index].end = .stream.position()
+            .containerRanges[index].booleanCount = booleanCount
         }
     }
 
-    private mtd scanArray(depth: u32) fail
+    private mtd scanArray(depth: u32)->u64 fail
     {
         let origin = .stream.position()
         let bytes  = .stream.remainingBytes()
@@ -581,7 +606,18 @@ public impl Json
         if next < end and next[] == ']'
         {
             .stream.advance(cast(u64, next - bytes.buffer) + 1)
-            return
+            return 0
+        }
+
+        if depth < 64 and next < end and (next[] == 't' or next[] == 'f')
+        {
+            let booleans = scanBooleanPrefix(next, end)
+            next = booleans.next
+            if booleans.count
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer) + 1)
+                return booleans.count
+            }
         }
 
         while true
@@ -592,7 +628,7 @@ public impl Json
                 let first = next[]
                 if first == 't' or first == 'f' or first == 'n'
                 {
-                    width = jsonLiteralWidth(next, end, includeNull: true)
+                    width = StrConv.booleanLiteralWidth(next, end, includeNull: true)
                 }
                 else if first == '-' or Latin1.isDigit(first)
                 {
@@ -625,7 +661,7 @@ public impl Json
                 .stream.setPosition(origin + cast(u64, next - bytes.buffer) + (next < end ? 1 : 0))
                 if next < end and next[] == ']'
                 {
-                    return
+                    return 0
                 }
 
                 fail .getError("JSON array needs a comma between values")
@@ -750,8 +786,72 @@ public impl Json
         }
     }
 
+    // A validated Boolean-only array contains exactly one t or f per element.
+    private mtd readCachedBooleanSequence(data: *u8, count: *u64, dynamic: bool)->bool
+    {
+        let origin = .stream.position()
+        let range  = cachedValueRange(&.containerRanges, origin - 1)
+        const MinCachedCount = 32
+        if range.booleanCount < MinCachedCount or (not dynamic and range.booleanCount != count[])
+        {
+            return false
+        }
+
+        var target = cast([*] bool, data)
+        if dynamic
+        {
+            let values = cast(*Array!{bool}, data)
+            values.grow(range.booleanCount)
+            values.count = range.booleanCount
+            target       = values.storage()
+            count[]      = range.booleanCount
+        }
+
+        let input = .stream.data()
+        let end   = input + range.end - 1
+        var next  = input + origin
+        const BlockSize = #sizeof(Math.Simd.U8x16)
+        while end - next >= BlockSize
+        {
+            let block     = Math.Simd.load(next)
+            let trueLanes = Math.Simd.bitmask(block == Math.Simd.splat('t'_u8))
+            var lanes     = trueLanes | Math.Simd.bitmask(block == Math.Simd.splat('f'_u8))
+            while lanes
+            {
+                target[] = (trueLanes & (1_u32 << Swag.trailingZeros(lanes))) != 0
+                target   += 1
+                lanes    &= lanes - 1
+            }
+
+            next += BlockSize
+        }
+
+        while next < end
+        {
+            let byte = next[]
+            if byte == 't' or byte == 'f'
+            {
+                target[] = byte == 't'
+                target   += 1
+            }
+
+            next += 1
+        }
+
+        .stream.setPosition(range.end - 1)
+        return true
+    }
+
     private mtd(NT) readPrimitiveSequence(data: *u8, count: *u64, dynamic: bool) fail
     {
+        #static if NT == bool
+        {
+            if .readCachedBooleanSequence(data, count, dynamic)
+            {
+                return
+            }
+        }
+
         var values:      Array!{NT}
         var destination: *Array!{NT}?
         let basePosition = .stream.position()
@@ -784,7 +884,7 @@ public impl Json
 
             #static if NT == bool
             {
-                let width = jsonLiteralWidth(next, end)
+                let width = StrConv.booleanLiteralWidth(next, end)
                 var value: bool
                 if width
                 {

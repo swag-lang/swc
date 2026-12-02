@@ -444,6 +444,11 @@ func atomicStore(addr: *u64, value: u64)
     // CRC folding is made of.
     func vecCarrylessMul(value1, value2: #simd [2] u64, selector: u8)->#simd [2] u64
 
+    // Computes one 128-bit product in each 16-byte half of the two vectors.
+    // The constant selector chooses the 64-bit halves in both lanes.
+    // Call only when [[hasCpuFeature]] reports `.WideCarrylessMultiply`.
+    func vecCarrylessMul(value1, value2: #simd [4] u64, selector: u8)->#simd [4] u64
+
     // Updates each 128-bit lane of `value` with two carry-less products XORed with `addend`.
     //
     // The two constant selectors choose halves of `value` and `factor` as in [[vecCarrylessMul]].

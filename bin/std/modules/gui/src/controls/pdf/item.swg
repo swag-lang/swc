@@ -110,7 +110,7 @@ struct Item
         // An unclipped Type3 stencil shares immutable glyph geometry. The page separately
         // owns the mutable outline caches used by its painter.
         type3Outline:   Type3Outline
-        type3Path:      u32        = Swag.U32.Max
+        paintResourceIndex: u32 = Swag.U32.Max // The page-owned outline or axial shading.
         type3Placement: Transform2 = Transform2.Identity
 
         fillColor:    Color        = Color.fromArgb(Argb.Black)
@@ -121,6 +121,7 @@ struct Item
         hasFill:      bool
         hasStroke:    bool
         evenOddFill:  bool
+        hasAxialShading: bool
         fontIndex:    u32          = Swag.U32.Max
         standardFont: StandardFont = StandardFont.Helvetica
 

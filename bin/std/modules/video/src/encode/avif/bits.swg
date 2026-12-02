@@ -48,6 +48,7 @@ struct SymbolWriter
 
 impl SymbolWriter
 {
+    #[Swag.Inline]
     mtd normalize(low, width: u32)
     {
         let shift = cast(s32, Math.leadingZeros(width)) - 16
@@ -66,21 +67,26 @@ impl SymbolWriter
         .pendingBits = bits + shift
     }
 
+    #[Swag.Inline]
     mtd writeSymbol(value: u32, cdf: const [..] u16)
     {
         let last = cast(u32, cdf.count - 1)
         let unit = .width >> 8
         let lower = ((unit * ((32768 - cast(u32, cdf[value])) >> 6)) >> 1) + 4 * (last - value)
-        let upper = value == 0 ? .width : ((unit * ((32768 - cast(u32, cdf[value - 1])) >> 6)) >> 1) + 4 * (last + 1 - value)
+        let upper = value == 0 ? .width : ((unit * ((32768 - cast(u32, cdf[Math.max(value, 1_u32) - 1])) >> 6)) >> 1) + 4 * (last + 1 - value)
         .normalize(.low + .width - upper, upper - lower)
     }
 
     mtd writeLiteral(value, count: u32)
     {
-        const Half = [16384_u16, 32768]
         for index in count
         {
-            .writeSymbol((value >> (count - 1 - index)) & 1, Half)
+            let bit   = (value >> (count - 1 - index)) & 1
+            // Equal probabilities use inverse CDF 16384, giving this split.
+            let split = ((.width >> 8) << 7) + 4
+            let lowWidth = .width - split
+            let lower = .low + (bit ? lowWidth : 0)
+            .normalize(lower, bit ? split : lowWidth)
         }
     }
 

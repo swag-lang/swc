@@ -161,3 +161,43 @@ using Swag, Core, Core.Errors
                  decoded.pixelFormat == image.pixelFormat)
     Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
 }
+
+#test
+{
+    const Options = Fits.EncodeOptions{.Plio, 1}
+    var mask  = Image.create(4109, 3, .Gray16)
+    let words = cast([*] u16, mask.pixels.storage())
+    Memory.clear(words, mask.byteCount)
+    words[4095] = 65535
+    words[4100] = 32768
+    for index in 4109 until 8218
+    {
+        words[index] = 49152
+    }
+
+    let file    = expect mask.encodeToBytes("mask.fz", Options)
+    let decoded = expect Image.decode("mask.fz", file.toSlice())
+    Swag.require(decoded.width == mask.width and decoded.height == mask.height and decoded.pixelFormat == .Gray16)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), mask.pixels.toSlice()))
+
+    // An empty final row needs only the seven-word PLIO header.
+    let entries = cast(const [*] u32, file.storage() + 2 * 2880)
+    Swag.require(Math.bigEndianToNative(entries[4]) == 7)
+
+    const Colors: [12] u8 = [19, 0, 7, 4, 17, 0, 27, 38, 13, 144, 125, 6]
+    let bgr     = Image.create(2, 2, .BGR8, Colors)
+    let rgbFile = expect bgr.encodeToBytes("color.fits", Options)
+    let rgb     = expect Image.decode("color.fits", rgbFile.toSlice())
+    Swag.require(rgb.pixelFormat == .RGB8)
+    for index in 4
+    {
+        Swag.require(rgb.pixels[index * 3] == Colors[index * 3 + 2])
+        Swag.require(rgb.pixels[index * 3 + 1] == Colors[index * 3 + 1])
+        Swag.require(rgb.pixels[index * 3 + 2] == Colors[index * 3])
+    }
+
+    let real = Image.create(2, 2, .GrayF32)
+    var outcome: Swag.Error
+    discard catch real.encodeToBytes("invalid.fz", Options) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}

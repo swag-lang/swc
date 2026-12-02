@@ -1905,6 +1905,340 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     }
 }
 
+func locateTagBinRawSequence(input: const [..] u8, fieldName: string)->{start: u64, body: u64, length: u64}
+{
+    let field  = findTagBinV1Field(input, fieldName)
+    var stream = ByteStream.openRead(input)
+    stream.setPosition(field.seek)
+    Swag.require((expect stream.readNative!{u32}()) == Serialization.Write.TagBinSignature.Sequence)
+    discard expect stream.readVarint()
+    Swag.require((expect stream.readNative!{u32}()) == Serialization.Write.TagBinSignature.Raw)
+    let length = expect stream.readVarint()
+    return {start: field.seek, body: stream.position(), length: length}
+}
+
+func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: typeinfo, destination: *u8, originalCount, retainedBytes: u64, message: string)
+{
+    let range = locateTagBinRawSequence(input, fieldName)
+    Swag.require(retainedBytes <= range.length)
+    var reader: Serialization.Read.TagBin
+    expect reader.startRead(input)
+    reader.stream.setPosition(range.start)
+    var count = originalCount
+    var outcome: Swag.Error
+    discard catch reader.beginSequence(elementType, destination, &count) as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SerializationError and Errors.message(error) == message)
+    Swag.check(count == originalCount)
+    Swag.check(reader.stream.position() == range.body + retainedBytes)
+}
+
+// Rejected raw loads preserve the destination and count while consuming the retained bytes.
+#test
+{
+    const Initial: [3] bool = [false, true, true]
+    const BooleanError      = "serialized boolean is not 0 or 1"
+    let before = cast(const [*] u8, Initial.buffer)
+    var source: TagBinBooleanPayload
+    source.values.add([true, false])
+    let invalid = corruptTagBinBoolean(encodeTagBin(source), "values")
+    let input   = invalid.toSlice()
+
+    // Compare storage, since a regression puts an invalid bool representation there.
+    var fixed = Initial
+    rejectTagBinRawLoad(input, "values", #typeof(bool), cast(*u8, &fixed[0]), fixed.count, 2 * #sizeof(bool), BooleanError)
+    Swag.check(Memory.compare(cast(const [*] u8, fixed.buffer), before, #sizeof(Initial)) == 0)
+
+    var short: [1] bool = [Initial[0]]
+    rejectTagBinRawLoad(input, "values", #typeof(bool), cast(*u8, &short[0]), short.count, #sizeof(short), BooleanError)
+    Swag.check(Memory.compare(cast(const [*] u8, short.buffer), before, #sizeof(short)) == 0)
+
+    var dynamic: Array!{bool}
+    dynamic.add(Initial)
+    rejectTagBinRawLoad(input, "values", #typeof(dynamic), cast(*u8, &dynamic), dynamic.count, 2 * #sizeof(bool), BooleanError)
+    Swag.require(dynamic.count == Initial.count)
+    Swag.check(Memory.compare(cast(const [*] u8, dynamic.storage()), before, #sizeof(Initial)) == 0)
+
+    const InitialModes: [4] TagBinModeU8 = [.Precise, .Fast, .Off, .Precise]
+    var enumSource: TagBinEnumArrays
+    enumSource.fixed = [.Off, .Fast, .Precise]
+    let encoded = encodeTagBin(enumSource)
+    var invalidEnum: Array!{u8}
+    invalidEnum.add(encoded.toSlice())
+    let enumRange = locateTagBinRawSequence(invalidEnum.toSlice(), "fixed")
+    invalidEnum[enumRange.body + 1] = 0x7F
+    var modes = InitialModes
+    rejectTagBinRawLoad(invalidEnum.toSlice(),
+                        "fixed",
+                        #typeof(TagBinModeU8),
+                        cast(*u8, &modes[0]),
+                        modes.count,
+                        enumRange.length,
+                        "serialized value is not a member of the requested enum")
+    Swag.check(Memory.compare(cast(const [*] u8, modes.buffer), cast(const [*] u8, InitialModes.buffer), #sizeof(InitialModes)) == 0)
+}
+
+enum TagBinByteEnumRange: u8
+{
+    First  = 17
+    Second = 18
+    Third  = 19
+    Last   = 20
+    Alias  = 19
+}
+
+enum TagBinByteEnumSmallSet: u8
+{
+    Zero     = 0
+    Forward  = 64
+    Backward = 128
+    Last     = 255
+}
+
+enum TagBinByteEnumLargeSet: u8
+{
+    Zero = 0
+    A    = 63
+    B    = 64
+    C    = 127
+    D    = 128
+    E    = 191
+    F    = 192
+    Last = 255
+}
+
+struct(E) TagBinByteEnumSequence
+{
+    values: Array!{E}
+}
+
+func(E) checkTagBinByteEnumSequence(cases: const [..] E, invalid: u8)
+{
+    for length in [31_u64, 32, 33, 65]
+    {
+        var source: TagBinByteEnumSequence!{E}
+        for index in length
+        {
+            source.values.add(cases[index % cases.count])
+        }
+
+        let input   = encodeTagBin(source)
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        let decoded = expect decoder.readAll!{TagBinByteEnumSequence!{E}}(input.toSlice())
+        Swag.require(Slice.equals(decoded.values.toSlice(), source.values.toSlice()))
+        Memory.delete(decoded)
+
+        let range = locateTagBinRawSequence(input.toSlice(), "values")
+        for invalidIndex in [15_u64, length - 1]
+        {
+            var patched: Array!{u8}
+            patched.add(input.toSlice())
+            patched[range.body + invalidIndex] = invalid
+            var error: Swag.Error
+            discard catch CoreTests.readAndDelete!{TagBinByteEnumSequence!{E}, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as error
+            Swag.require(error.value() is Errors.SerializationError)
+            Swag.require(Errors.message(error.value()) == "serialized value is not a member of the requested enum")
+        }
+    }
+}
+
+// Closed byte enums validate exact membership around vector and scalar boundaries.
+#test
+{
+    checkTagBinByteEnumSequence!{TagBinByteEnumRange}([.First, .Second, .Third, .Last, .Alias], 16)
+    checkTagBinByteEnumSequence!{TagBinByteEnumSmallSet}([.Zero, .Forward, .Backward, .Last], 63)
+    checkTagBinByteEnumSequence!{TagBinByteEnumLargeSet}([.Zero, .A, .B, .C, .D, .E, .F, .Last], 65)
+}
+
+#[Serialization.Final]
+struct TagBinByteEnumRecord
+{
+    stamp: u64
+    mode:  TagBinByteEnumSmallSet = .Zero
+}
+
+// A byte enum in a record uses the record's stride for membership validation.
+#test
+{
+    struct Payload
+    {
+        rows: [33] TagBinByteEnumRecord
+    }
+
+    var source: Payload
+    for &row, index in source.rows
+    {
+        row.stamp = index * 257
+        row.mode  = index & 1 ? .Forward : .Last
+    }
+
+    let input   = encodeTagBin(source)
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{Payload}(input.toSlice())
+    Swag.require(decoded.rows[32].stamp == 32 * 257 and decoded.rows[32].mode == .Last)
+    Memory.delete(decoded)
+
+    let range = locateTagBinRawSequence(input.toSlice(), "rows")
+    var invalid: Array!{u8}
+    invalid.add(input.toSlice())
+    invalid[range.body + 32 * #sizeof(TagBinByteEnumRecord) + #offsetof(TagBinByteEnumRecord.mode)] = 127
+    var error: Swag.Error
+    discard catch CoreTests.readAndDelete!{Payload, Serialization.Read.TagBin}(&decoder, invalid.toSlice()) as error
+    Swag.require(error.value() is Errors.SerializationError)
+    Swag.require(Errors.message(error.value()) == "serialized value is not a member of the requested enum")
+}
+
+enum TagBinTextLabel: string
+{
+    Ready = "ready"
+    Done  = "done & checked"
+}
+
+#[Serialization.Final]
+struct TagBinFinalLabel
+{
+    id:    u64
+    label: TagBinTextLabel = .Ready
+}
+
+// A final record with a text enum writes its values through the structured array layout.
+#test
+{
+    struct Payload
+    {
+        rows: Array!{TagBinFinalLabel}
+        tail: u32
+    }
+
+    var source = Payload{tail: 77}
+    source.rows.add([TagBinFinalLabel{12, .Done}, TagBinFinalLabel{23, .Ready}])
+    let encoded = encodeTagBin(source)
+    let input   = encoded.toSlice()
+    let field   = findTagBinV1Field(input, "rows")
+    var frame   = ByteStream.openRead(input)
+    frame.setPosition(field.seek)
+    Swag.require((expect frame.readNative!{u32}()) == Serialization.Write.TagBinSignature.Sequence)
+    Swag.require((expect frame.readVarint()) == 2)
+    Swag.require((expect frame.readNative!{u32}()) == Serialization.Write.TagBinSignature.UnRaw)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{Payload}(input)
+    defer Memory.delete(decoded)
+    Swag.require(decoded.rows.count == 2 and decoded.tail == 77)
+    Swag.require(decoded.rows[0].id == 12 and decoded.rows[0].label == .Done)
+    Swag.require(decoded.rows[1].id == 23 and decoded.rows[1].label == .Ready)
+
+    // A numeric raw sequence cannot be used to populate a struct with a text enum.
+    var numeric: TagBinRawArrayPayload
+    numeric.values.add([1_u32, 2, 3])
+    let archive = encodeTagBin(numeric)
+    let raw     = locateTagBinRawSequence(archive.toSlice(), "values")
+    var direct: Serialization.Read.TagBin
+    expect direct.startRead(archive.toSlice())
+    direct.stream.setPosition(raw.start)
+    var requested = 1_u64
+    var target    = TagBinFinalLabel{91, .Done}
+    var outcome: Swag.Error
+    discard catch direct.beginSequence(#typeof(TagBinFinalLabel), cast(*u8, &target), &requested) as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SerializationError)
+    Swag.require(Errors.message(error) == "raw array element has no self-contained byte layout")
+    Swag.require(requested == 1 and target.id == 91 and target.label == .Done)
+}
+
+struct TagBinRawNestedFields
+{
+    flags: [2][9] bool
+    modes: [2][2] TagBinModeU8
+}
+
+#[Serialization.Final]
+struct TagBinRawNestedRecord
+{
+    serial: u32
+    fields: TagBinRawNestedFields
+    marker: u64
+}
+
+// Nested raw arrays keep their bounds when the surrounding records have a wider stride.
+#test
+{
+    struct Payload
+    {
+        records: [3] TagBinRawNestedRecord
+        tail:    u32
+    }
+
+    var source: Payload
+    for &record, index in source.records
+    {
+        record.serial = cast(u32, 71 + index)
+        record.marker = 0xDEAD_BEEF_F00D_9870_u64 + index
+        for row in record.fields.flags.count
+        {
+            for column in record.fields.flags[row].count
+            {
+                record.fields.flags[row][column] = ((index + row + column) & 1) != 0
+            }
+
+            record.fields.modes[row][0] = row ? .Precise : .Off
+            record.fields.modes[row][1] = index ? .Off : .Fast
+        }
+    }
+
+    source.tail = 97
+    let encoded = encodeTagBin(source)
+    let range   = locateTagBinRawSequence(encoded.toSlice(), "records")
+    Swag.require(range.length == #sizeof(source.records))
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{Payload}(encoded.toSlice())
+    defer Memory.delete(decoded)
+    for &record, index in source.records
+    {
+        let actual = &decoded.records[index]
+        Swag.require(actual.serial == record.serial and actual.marker == record.marker)
+        for row in record.fields.flags.count
+        {
+            Swag.require(Slice.equals(actual.fields.flags[row], record.fields.flags[row]))
+            Swag.require(Slice.equals(actual.fields.modes[row], record.fields.modes[row]))
+        }
+    }
+
+    Swag.require(decoded.tail == 97)
+
+    struct Corruption
+    {
+        offset:  u64
+        value:   u8
+        message: string
+    }
+
+    // Both corruptions are in the third record, in the second row of their nested array.
+    const LastFields  = 2 * #sizeof(TagBinRawNestedRecord) + #offsetof(TagBinRawNestedRecord.fields)
+    const BadFlag     = LastFields + #offsetof(TagBinRawNestedFields.flags) + 15 * #sizeof(bool)
+    const BadMode     = LastFields + #offsetof(TagBinRawNestedFields.modes) + 3 * #sizeof(TagBinModeU8)
+    const Corruptions = [Corruption{BadFlag, 2, "serialized boolean is not 0 or 1"},
+                         Corruption{BadMode, 0x7F, "serialized value is not a member of the requested enum"}]
+    var destination = source.records
+    let storage     = Swag.makeSlice(cast(const [*] u8, destination.buffer), #sizeof(destination))
+    var snapshot: Array!{u8}
+    snapshot.add(storage)
+    for item in Corruptions
+    {
+        var invalid: Array!{u8}
+        invalid.add(encoded.toSlice())
+        invalid[range.body + item.offset] = item.value
+        rejectTagBinRawLoad(invalid.toSlice(),
+                            "records",
+                            #typeof(TagBinRawNestedRecord),
+                            cast(*u8, &destination[0]),
+                            destination.count,
+                            range.length,
+                            item.message)
+        Swag.require(Slice.equals(storage, snapshot.toSlice()))
+    }
+}
+
 // The stream version of a struct is visible from user code during the decode, which is
 // what a deliberate data migration keys on.
 #test

@@ -40,6 +40,25 @@ public func registerImageDecoder()
 // propagates file access or decoding errors when none of the available thumbnails can be read.
 public func loadThumbnail(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0)->Image fail
 {
+    return try loadMappedPreview(fileName, options, preferredSide, reduced: false)
+}
+
+// Reads a reduced native JPEG 2000 level of the HEIF primary picture.
+//
+// Chooses the first level whose longer side fits `preferredSide`, or the smallest level
+// if none fits. Preserves declared mirrors and rotations. Clean apertures and separate
+// alpha items require the full image decoder. Fails if no smaller level can be decoded.
+public func loadReducedPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+{
+    if not preferredSide
+    {
+        fail BadParameterError{"HEIF preview side must be positive"}
+    }
+    return try loadMappedPreview(fileName, options, preferredSide, reduced: true)
+}
+
+private func loadMappedPreview(fileName: string, options: DecodeOptions, preferredSide: u32, reduced: bool)->Image fail
+{
     if not matchesFileName(fileName)
     {
         fail UnsupportedFormatError{"no matching HEIF thumbnail decoder"}
@@ -54,7 +73,8 @@ public func loadThumbnail(fileName: string, options: DecodeOptions = {}, preferr
 
     let region    = try file.map(0, size)
     let container = try openContainer(region.bytes())
-    return try container.decodeThumbnail(preferredSide, options)
+    return reduced ? (try container.decodeReducedPreview(preferredSide, options)) :
+                      (try container.decodeThumbnail(preferredSide, options))
 }
 
 private struct Decoder {}
@@ -159,37 +179,43 @@ impl Container
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
         let hasIntrinsicAlpha = overlay.transparent or source.uncompressed.channels == 4
-        if isUncompressed and resolved.alpha.item and (hasIntrinsicAlpha or source.uncompressed.sampleBytes == 2)
+        var alpha = ResolvedImage{source: item}
+        var alphaFormat = PixelFormat.Gray8
+        if resolved.alpha.item
         {
-            fail UnsupportedFormatError{"HEIF uncompressed alpha auxiliary requires an eight-bit RGB source"}
+            if hasIntrinsicAlpha
+            {
+                fail UnsupportedFormatError{"HEIF image already stores intrinsic alpha"}
+            }
+            alpha = try .resolveAlpha(resolved.alpha.item, resolved.alphaSize)
+            if alpha.source.kind == UncompressedId
+            {
+                alphaFormat = alpha.sourceLayout.uncompressed.pixelFormat()
+            }
         }
 
         var jpeg2000: Image
         if isJpeg2000
         {
-            if resolved.alpha.item
-            {
-                try checkGeometry(size.width, size.height, options, .RGBA8)
-            }
             jpeg2000 = #move try .decodeJpeg2000(item, source, options, layout.icc.count != 0)
-            if resolved.alpha.item and jpeg2000.pixelFormat != .RGB8
-            {
-                fail UnsupportedFormatError{"HEIF JPEG 2000 alpha auxiliary requires an eight-bit RGB source"}
-            }
         }
 
         let sourceFormat = isUncompressed ? source.uncompressed.pixelFormat() :
                            isJpeg2000 ? jpeg2000.pixelFormat :
                            hasIntrinsicAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
-        let pixelFormat = resolved.alpha.item ? PixelFormat.RGBA8 : sourceFormat
+        var pixelFormat = sourceFormat
+        if resolved.alpha.item
+        {
+            switch sourceFormat
+            {
+            case .RGB16, .Gray16: pixelFormat = .RGBA16
+            case .RGB8, .Gray8:   pixelFormat = alphaFormat == .Gray16 ? .RGBA16 : .RGBA8
+            default: fail UnsupportedFormatError{"HEIF alpha auxiliary requires monochrome or RGB color samples"}
+            }
+        }
         if not options.decodePixels
         {
             try checkGeometry(size.width, size.height, options, pixelFormat)
-            if resolved.alpha.item
-            {
-                discard try .resolveAlpha(resolved.alpha.item, resolved.alphaSize)
-            }
-
             var result = Image.describe(size.width, size.height, pixelFormat, alphaMode: resolved.alpha.mode)
             if options.decodeMetadata
             {
@@ -205,19 +231,19 @@ impl Container
 
         var format = sourceFormat
         try source.checkTransformGeometry(options, format)
-        try source.checkAlphaGeometry(options)
+        try source.checkAlphaGeometry(options, pixelFormat)
         if source.alpha.item
         {
-            format = .RGBA8
+            format = pixelFormat
         }
 
         for &step in resolved.transforms
         {
             try step.checkTransformGeometry(options, format)
-            try step.checkAlphaGeometry(options)
+            try step.checkAlphaGeometry(options, pixelFormat)
             if step.alpha.item
             {
-                format = .RGBA8
+                format = pixelFormat
             }
         }
 
@@ -225,7 +251,7 @@ impl Container
         if isUncompressed
         {
             try checkGeometry(source.width, source.height, options, sourceFormat)
-            result = #move try .decodeUncompressed(item, &source.uncompressed, source.width, source.height, options.maxDecodedBytes)
+            result = #move try .decodeUncompressed(item, source, options.maxDecodedBytes)
         }
         else if isOverlay
         {
@@ -311,7 +337,7 @@ impl Container
         source.transform(&result)
         if source.alpha.item
         {
-            try .attachAlpha(&result, source.alpha, options)
+            try .attachAlpha(&result, &alpha, source.alpha.mode, alphaFormat, pixelFormat, options)
         }
 
         for &step in resolved.transforms
@@ -319,7 +345,7 @@ impl Container
             step.transform(&result)
             if step.alpha.item
             {
-                try .attachAlpha(&result, step.alpha, options)
+                try .attachAlpha(&result, &alpha, step.alpha.mode, alphaFormat, pixelFormat, options)
             }
         }
 
@@ -339,9 +365,16 @@ impl Container
             fail InvalidFormatError{"HEIF alpha auxiliary image has another alpha image"}
         }
 
-        if mask.source.kind != Hvc1Id and mask.source.kind != Hev1Id and mask.source.kind != GridId
+        switch mask.source.kind
         {
-            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires coded HEVC or a grid of HEVC tiles"}
+        case Hvc1Id, Hev1Id, GridId: break
+        case UncompressedId:
+            if mask.sourceLayout.uncompressed.channels != 1
+            {
+                fail UnsupportedFormatError{"HEIF uncompressed alpha auxiliary requires one opacity plane"}
+            }
+        default:
+            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires HEVC or uncompressed samples"}
         }
 
         let dimensions = mask.outputLayout().displaySize()
@@ -353,27 +386,36 @@ impl Container
         return #move mask
     }
 
-    mtd const attachAlpha(image: *Image, association: AlphaAssociation, options: DecodeOptions) fail
+    mtd const attachAlpha(image: *Image, alpha: const *ResolvedImage, mode: AlphaMode,
+                          alphaFormat, pixelFormat: PixelFormat, options: DecodeOptions) fail
     {
-        let alpha = try .resolveAlpha(association.item, {width: image.width, height: image.height})
         let layout = &alpha.sourceLayout
-        try layout.checkTransformGeometry(options, .Gray8)
+        try layout.checkTransformGeometry(options, alphaFormat)
         for &step in alpha.transforms
         {
-            try step.checkTransformGeometry(options, .Gray8)
+            try step.checkTransformGeometry(options, alphaFormat)
         }
 
         try checkDecodeCancellation()
-        var mask = Image.create(layout.width, layout.height, .Gray8)
-        if alpha.source.kind == GridId
+        var mask: Image
+        if alpha.source.kind == UncompressedId
         {
-            discard try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
+            try checkGeometry(layout.width, layout.height, options, alphaFormat)
+            mask = #move try .decodeUncompressed(alpha.source, layout, options.maxDecodedBytes)
         }
         else
         {
-            var decoder: ItemDecoder = {}
-            let frame = try decoder.decode(me, alpha.source, layout, options, opacity: true)
-            frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
+            mask = Image.create(layout.width, layout.height, .Gray8)
+            if alpha.source.kind == GridId
+            {
+                discard try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
+            }
+            else
+            {
+                var decoder: ItemDecoder = {}
+                let frame = try decoder.decode(me, alpha.source, layout, options, opacity: true)
+                frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
+            }
         }
         layout.transform(&mask)
         for &step in alpha.transforms
@@ -381,7 +423,27 @@ impl Container
             step.transform(&mask)
         }
 
-        var packed = Image.create(image.width, image.height, .RGBA8, alphaMode: association.mode)
+        if pixelFormat == .RGBA16
+        {
+            image.convertTo(.RGB16)
+            mask.convertTo(.Gray16)
+            var packed = Image.create(image.width, image.height, .RGBA16, alphaMode: mode)
+            let pixels = cast(const [*] u16, image.pixels.storage())
+            let samples = cast(const [*] u16, mask.pixels.storage())
+            let output = cast([*] u16, packed.pixels.storage())
+            for i in mask.pixels.count / 2
+            {
+                output[4 * i]     = pixels[3 * i]
+                output[4 * i + 1] = pixels[3 * i + 1]
+                output[4 * i + 2] = pixels[3 * i + 2]
+                output[4 * i + 3] = samples[i]
+            }
+            packed.metadata = #move image.metadata
+            image[] = #move packed
+            return
+        }
+        image.convertTo(.RGB8)
+        var packed = Image.create(image.width, image.height, .RGBA8, alphaMode: mode)
         let pixels = image.pixels.storage()
         let samples = mask.pixels.storage()
         let output = packed.pixels.storage()
@@ -397,7 +459,7 @@ impl Container
         {
             let source = pixels + 3 * index
             let destination = output + 4 * index
-            let alpha = Math.Simd.load(samples + index)
+            let opacity = Math.Simd.load(samples + index)
             let first = Math.Simd.load(source)
             let middle = Math.Simd.load(source + 16)
             let last = Math.Simd.load(source + 32)
@@ -405,10 +467,10 @@ impl Container
             let rgb1 = Math.Simd.shuffle(Math.Simd.align(first, middle, 12), RgbOrder)
             let rgb2 = Math.Simd.shuffle(Math.Simd.align(middle, last, 8), RgbOrder)
             let rgb3 = Math.Simd.shuffle(Math.Simd.align(last, last, 4), RgbOrder)
-            Math.Simd.store(destination,      rgb0 | Math.Simd.shuffle(alpha, Alpha0))
-            Math.Simd.store(destination + 16, rgb1 | Math.Simd.shuffle(alpha, Alpha1))
-            Math.Simd.store(destination + 32, rgb2 | Math.Simd.shuffle(alpha, Alpha2))
-            Math.Simd.store(destination + 48, rgb3 | Math.Simd.shuffle(alpha, Alpha3))
+            Math.Simd.store(destination,      rgb0 | Math.Simd.shuffle(opacity, Alpha0))
+            Math.Simd.store(destination + 16, rgb1 | Math.Simd.shuffle(opacity, Alpha1))
+            Math.Simd.store(destination + 32, rgb2 | Math.Simd.shuffle(opacity, Alpha2))
+            Math.Simd.store(destination + 48, rgb3 | Math.Simd.shuffle(opacity, Alpha3))
             index += 16
         }
         while index < count
@@ -570,12 +632,12 @@ impl Layout
         }
     }
 
-    mtd const checkAlphaGeometry(options: DecodeOptions) fail
+    mtd const checkAlphaGeometry(options: DecodeOptions, format: PixelFormat) fail
     {
         if .alpha.item
         {
             let size = .displaySize()
-            try checkGeometry(size.width, size.height, options, .RGBA8)
+            try checkGeometry(size.width, size.height, options, format)
         }
     }
 

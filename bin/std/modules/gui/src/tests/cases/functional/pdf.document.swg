@@ -139,6 +139,31 @@ private func sampleDocument()->Document
     Swag.require(editedImageTransform.tx == 152 and editedImageTransform.ty == 56)
 }
 
+// Stream indexes are opt-in and address every object in both writer entry points.
+#test
+{
+    let source  = sampleDocument()
+    let classic = expect source.encode()
+    let table   = expect source.encode(.ClassicTable)
+    Swag.require(Slice.equals(classic.toSlice(), table.toSlice()))
+    Swag.require(Utf8.indexOf(cast(string, classic.toSlice()), "/Type /XRef") == Swag.U64.Max)
+
+    let bytes = expect source.encode(.Stream)
+    Swag.require(Utf8.indexOf(cast(string, bytes.toSlice()), "/Type /XRef") != Swag.U64.Max)
+    let decoded = expect Document.decode(bytes.toSlice())
+    Swag.require(decoded.metadata.title == "PDF round trip")
+    Swag.require(decoded.pages.count == 1 and decoded.pages[0].items.count == 3)
+    Swag.require(decoded.pages[0].items[0].textValue() == "Hello PDF")
+
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-xref-%{X016}.pdf", Guid64.random()).toString())
+    defer discard catch File.delete(fileName)
+    expect source.save(fileName, .Stream)
+    let saved = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(saved.toSlice(), bytes.toSlice()))
+    let loaded = expect Document.load(fileName)
+    Swag.require(loaded.pages.count == 1 and loaded.pages[0].items.count == 3)
+}
+
 // The file entry points use a mapped input and produce the same editable model.
 #test
 {

@@ -747,10 +747,50 @@ internal func wireTypeCrc(type: typeinfo?)->u32
     return getTypeInfoCrc(resolved)
 }
 
+// Raw sequence elements must be self-contained even across process lifetimes.
+internal func hasRawSequenceLayout(type: typeinfo)->bool
+{
+    let resolved = Reflection.resolveAliases(type)
+    if Reflection.isNative(resolved)
+    {
+        return Reflection.isInteger(resolved) or
+               Reflection.isFloat(resolved) or
+               Reflection.isBool(resolved) or
+               Reflection.isRune(resolved)
+    }
+
+    if Reflection.isEnum(resolved)
+    {
+        return hasRawSequenceLayout(Reflection.enumUnderlyingType(resolved))
+    }
+
+    if Reflection.isStruct(resolved)
+    {
+        let shape = assume cast(const *Swag.TypeInfoStruct, resolved)
+        for &field in shape.fields
+        {
+            if not field.pointedType or not hasRawSequenceLayout(field.pointedType)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    if Reflection.isStaticArray(resolved)
+    {
+        let array = assume cast(const *Swag.TypeInfoArray, resolved)
+        return not array.count or hasRawSequenceLayout(array.pointedType)
+    }
+
+    return false
+}
+
 // Returns whether values of `type` serialize as a raw copy of their bytes, with their size in bytes.
 //
-// Integers, floats, Booleans, runes, and enums backed by those types do, as does a
-// plain-data struct marked [[Core.Serialization.Final]]. Other types return false and zero.
+// Integers, floats, Booleans, runes, and enums backed by those types do. A plain-data struct
+// marked [[Core.Serialization.Final]] also qualifies when its fields have a self-contained byte layout.
 public func isPodFinal(type: typeinfo?)->{ raw: bool, sizeof: u64 }
 {
     if type
@@ -781,7 +821,7 @@ public func isPodFinal(type: typeinfo?)->{ raw: bool, sizeof: u64 }
             return {raw: false, sizeof: 0}
         }
 
-        if Reflection.hasAttribute(type, Serialization.Final)
+        if Reflection.hasAttribute(type, Serialization.Final) and hasRawSequenceLayout(type)
         {
             return {raw: true, sizeof: type.sizeof}
         }

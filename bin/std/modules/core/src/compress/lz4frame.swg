@@ -418,6 +418,7 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
         var blocks: [BatchSize] BlockPlan
         var count    = 0_u64
         var reserved = 0_u64
+        var allStored = Staged
         var next     = offset
         while count < slots
         {
@@ -428,7 +429,12 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
             }
 
             let size     = packed.end - packed.start
-            let capacity = packed.field & StoredBlock ? size : decodedBlockBound(desc.blockSize, size)
+            let stored   = (packed.field & StoredBlock) != 0
+            let capacity = stored ? size : decodedBlockBound(desc.blockSize, size)
+            #static if Staged
+            {
+                allStored = allStored and stored
+            }
             blocks[count] = {packed: packed, start: reserved, capacity: capacity}
             count    += 1
             reserved += capacity
@@ -440,9 +446,10 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
             break
         }
 
-        // Every slot fits within the output limit. Stage frames without a size when
-        // writing into a caller buffer so short blocks leave its unused tail intact.
-        #static if Staged
+        // Stored blocks have exact sizes. Unknown compressed sizes need staging
+        // before writing into a caller buffer so short blocks leave its tail intact.
+        let requiresStaging = Staged and not allStored
+        if requiresStaging
         {
             workspace.reserve(reserved)
         }
@@ -450,7 +457,7 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
         {
             result.grow(result.count + reserved)
         }
-        let destination = Staged ? workspace.storage() : result.storage() + result.count
+        let destination = requiresStaging ? workspace.storage() : result.storage() + result.count
         // The layout pass checks that each digest exists. Workers verify the bytes before decoding.
         let verifyBlocks = (desc.flags & BlockChecksum) != 0
         try parallel for |&blocks, destination, frame, verifyBlocks| index in count
@@ -474,7 +481,11 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
             }
         }
 
-        #static if Staged
+        if allStored
+        {
+            result.count += reserved
+        }
+        else if requiresStaging
         {
             for block in blocks[until count]
             {

@@ -75,6 +75,9 @@ ms with a maximum per-sample difference of one level.
   after control correction are 13.87% and 15.86%. Rotation is within 1% in that pass.
   All 788 planes and timestamps agree with FFmpeg 9.1. The native tests also check
   exhausted coefficient refills and recovery at the next key picture.
+- Evidence: a packed-output replay with Release compiler `e5e32c3bae` matches
+  all 180 pictures of the 720p rotation stream. The medians of seven one-worker
+  pairs are 1.31 ms CPU per picture for Swag and 1.15 for FFmpeg 9.1.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
@@ -129,6 +132,10 @@ ms with a maximum per-sample difference of one level.
   9.1. High takes 1.67×. The Baseline profile attributes about a fifth of samples to CAVLC
   residuals and VLC lookup. A coefficient mask cuts paired time by 19.0% on the textured Baseline fixture, which still takes 2.28× the
   FFmpeg time. High's CABAC residual loop remains the largest sampled kernel.
+- Evidence: a packed-output comparison with Release compiler `e5e32c3bae` keeps
+  all 240 displayed pictures exact. Across seven one-worker pairs, Swag and
+  FFmpeg 9.1 take 5.44 and 2.54 ms CPU per 1080p Baseline picture and 8.21 and
+  5.07 ms per 1080p High picture.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and
@@ -160,6 +167,11 @@ ms with a maximum per-sample difference of one level.
   The identical binary control varies by +4.24%. The matched packed 8-bit
   comparison takes 18.28 ms CPU per picture for Swag and 20.62 ms for FFmpeg 9.1.
   The 8-bit and 10-bit controls remain within their observed run dispersion.
+- Evidence: seven one-worker pairs with Release compiler `e5e32c3bae` and the
+  same packed 8-bit output give Swag and FFmpeg 9.1 medians of 60.93 and
+  32.55 ms CPU per Main10 4K picture, 22.02 and 22.47 ms on Main12 1080p
+  all-intra, and 11.32 and 14.60 ms on Main12 1080p monochrome. The 114
+  pictures match, including neutral chroma for the monochrome comparison.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -231,6 +243,12 @@ ms with a maximum per-sample difference of one level.
 - Evidence: VLC look-ahead
   reduces the long sequence by 6.7% in paired runs. The median remains 0.135 ms for
   Swag and 0.038 ms for FFmpeg 9.1 on the same 720 pictures.
+- Landed: a 108-byte table unpacks the coefficient and chroma-pattern VLC
+  symbols into their base-three digits. Across 25 balanced one-worker
+  triplets, paired CPU time drops by 3.84% on I/P/B and 1.61% on the weighted
+  clip. Same-binary controls vary by −0.43% and −0.09%. An earlier 17-round
+  comparison stays within control variation. All 5,795 displayed pictures
+  and timestamps match packed FFmpeg 9.1. The 18 native Release tests pass.
 - Next: measure packed deblocking across the independent samples of each edge.
   Use both the extended I/P/B stream and the original short clips.
 - Done when: the same benchmarks show a repeatable reduction and all reference planes
@@ -323,6 +341,15 @@ ms with a maximum per-sample difference of one level.
   three tested streams stayed within 5.2% and all picture planes matched.
   The FFmpeg 9.1 comparison
   puts the first 48 4K pictures at 12.34 ms for Swag and 4.96 ms for FFmpeg at four lanes.
+- Evidence: seven one-worker pairs with the same packed 8-bit output give
+  Swag and FFmpeg 9.1 medians of 30.88 and 18.25 ms CPU on a 4K pattern,
+  69.88 and 24.39 ms on the camera clip upscaled to 4K, and 62.55 and 28.97 ms
+  on a native-size fractal. All three are six-slice High and their 132 pictures
+  match. A separate concurrent CABAC prototype built with `236d93b96d`
+  reuses slice buffers and remains exact across 582 pictures on four workers. Its
+  paired elapsed time drops 33.24% on the 4K pattern versus +3.16% for a
+  same-binary control. Deltas are −0.62% versus −5.19% on the camera and
+  −4.85% versus −1.88% on the fractal. The experiment stays outside production.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,
@@ -562,6 +589,12 @@ ms with a maximum per-sample difference of one level.
   The 4K camera and desktop controls vary by less than 3%. All 552 regression MP4
   pictures and reconstructed planes remain identical. Sixty-six encoder and rate
   control tests pass in native Release.
+  After a motion search step that fits the reference bounds, three hexagon vertices
+  have already been tested. Testing the other three reduces paired CPU time by 12.22%
+  on 1080p camera and 9.09% on the 4K pattern in nine one-worker QP25 brackets.
+  The identical-binary brackets give +13.90% and +3.04%. A first 4K camera pass
+  improves by 10.56%, while the confirmation varies within the control spread.
+  All 552 regression MP4 pictures and reconstructed planes remain identical.
   BGRA-to-NV12 conversion now reuses its two packed SIMD loads to calculate adjacent 2×2
   chroma blocks together. Two idle paired Release runs reduced conversion time per frame by
   a median 15.5% at 1080p (1,247/1,071 to 1,047/912 µs) and 23.6% at 4K
@@ -654,6 +687,38 @@ ms with a maximum per-sample difference of one level.
   The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
   3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
   pictures retain their Swag MP4 bytes and three plane hashes.
+- Landed: the QP-0 chroma exactness check uses the packed inverse 4x4 transform
+  when the coefficients bound both passes to signed 16-bit lanes. Larger
+  coefficients keep the wide check. Seven single-worker brackets reduce paired
+  CPU time by 11.55% on 1080p camera, 12.15% on the 4K pattern, and 5.29% on
+  the camera clip upscaled to 4K. Same-binary controls vary by +5.60%, −4.63%,
+  and +3.54% respectively. All 552 regression packets and reconstructed
+  pictures remain exact, and the 66 focused native Release tests pass.
+- Evidence: a follow-up lossless comparison with Release compiler `e5e32c3bae` uses
+  seven paired runs on one worker, four slices, and identical NV12 inputs. Swag
+  and x264 veryfast preserve every 4:2:0 sample. On twelve 1080p camera pictures,
+  Swag encodes in 23.63 ms CPU per picture and x264 in 71.52 ms, with 37.22 and
+  4.72 MB of packets. On eight pictures from the same camera clip upscaled to
+  4K, times are 115.42 and 239.61 ms and packet sizes total 97.43 and 8.11 MB.
+  The lossless speed advantage leaves a substantial lossless compression gap.
+- Evidence: on twelve 1080p camera pictures at a matched 44.92 dB luma PSNR,
+  Swag encodes in 43.63 ms CPU per picture, x264 veryfast Baseline in 27.29 ms,
+  and x264 veryfast High in 51.88 ms. The corresponding bitrates are 7.79, 7.03,
+  and 4.91 Mbit/s. At 47.42 dB on eight camera pictures upscaled to 4K, times are
+  169.51, 104.37, and 191.71 ms at 18.04, 17.28, and 13.85 Mbit/s. These are
+  interpolated from four fixed QPs and five one-worker runs per point with the
+  same NV12 source and four slices. At a shared 17.29 Mbit/s, the 4K luma PSNR
+  is 47.28, 47.62, and 49.47 dB in that order.
+- Evidence: the 24 long motion probes protect scrolling desktop detail. Removing
+  them lowers luma PSNR from 39.51 to 37.57 dB at a matched 0.633 Mbit/s. At
+  44.92 dB on the 1080p camera, CPU time drops from 49.81 to 43.82 ms per
+  picture, versus 30.75 ms for x264 veryfast Baseline. On the camera clip
+  upscaled to 4K, times remain near 200 ms at 47.42 dB. A separate prefilter
+  keeps long candidates with a similar center row in the previous source.
+  The desktop loss falls to 0.16 dB, with 4K camera CPU time rising from
+  159.18 to 166.04 ms at equal luma PSNR in that sweep. Both experiments
+  use four quantizers and three one-worker rotations on each of five clips.
+  FFmpeg decodes both Swag variants to the planes reconstructed by their encoders.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the
@@ -813,8 +878,9 @@ ms with a maximum per-sample difference of one level.
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
   and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
-  Before an IDR, HEVC accepts a replacement of the same PPS identifier. Later IDRs
-  can inherit the replacement on direct seek.
+  HEVC accepts replacement of the same PPS identifier before IDR and before CRA or BLA
+  following EOS.
+  Later access points can inherit that replacement on direct seek.
   Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons

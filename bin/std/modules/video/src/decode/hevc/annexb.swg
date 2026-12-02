@@ -1,5 +1,5 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
-//! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and PPS renewal at IDR.
+//! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and PPS renewal at IDR or at CRA and BLA after EOS.
 //! Not supported: Changes to VPS, SPS, or the PPS identifier, and PPS renewal at other pictures.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
@@ -284,12 +284,10 @@ impl AnnexIndex
                 fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
             }
 
-            try .probe.readParameterSet(kind, nal[2 until nal.count])
             .renewedPps.clear()
             .renewedPps.add(nal)
             .ppsChanges.add({unit.payload, cast(u32, .frames.count), cast(u16, unit.size)})
             .ppsPending = true
-            .usesWavefront = .usesWavefront or .probe.pps[.probe.renewablePpsId].entropyCodingSync
             return
         }
 
@@ -305,18 +303,7 @@ impl AnnexIndex
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
     {
-        let idr = isIdrNal(kind)
-        if .ppsPending
-        {
-            if not idr
-            {
-                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
-            }
-
-            // This IDR starts a new sequence so the output replay stays within one PPS epoch.
-            .ppsPending = false
-        }
-
+        let idr        = isIdrNal(kind)
         let bla        = isBlaNal(kind)
         let afterEos   = .endMarker == NalEos
         let craRestart = afterEos and kind == NalCraNut
@@ -336,6 +323,35 @@ impl AnnexIndex
         if not .videoSet.count or not .sequence.count or not .pictureSet.count
         {
             fail InvalidFormatError{"H.265 Annex B picture requires VPS, SPS and PPS before its slices"}
+        }
+
+        let renewPps = .ppsPending
+        if renewPps
+        {
+            if not (idr or craRestart or blaRestart)
+            {
+                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
+            }
+
+            var discardPrior = craRestart
+            if blaRestart
+            {
+                // An IRAP slice carries no_output_of_prior_pics_flag immediately after
+                // first_slice_segment_in_pic_flag, before any PPS-dependent fields.
+                let header = try source.peek(1)
+                discardPrior = (header[0] & 0x40) != 0
+            }
+            if discardPrior
+            {
+                // The PPS prefix closed the preceding picture. Replay its sequence with
+                // the old syntax before installing the PPS for this access point.
+                try .suppressPendingOutput(source)
+                try source.seek(unit.payload + 2)
+            }
+
+            try .probe.readParameterSet(NalPps, .renewedPps.toSlice()[2 to])
+            .usesWavefront = .usesWavefront or .probe.pps[.probe.renewablePpsId].entropyCodingSync
+            .ppsPending = false
         }
 
         let size  = Math.min(unit.size - 2, MaxAnnexPictureHeader)
@@ -405,7 +421,7 @@ impl AnnexIndex
             .rate = try nominalFrameRate(sps)
         }
 
-        if craRestart or (blaRestart and noPrior)
+        if (craRestart or (blaRestart and noPrior)) and not renewPps
         {
             try .suppressPendingOutput(source)
         }

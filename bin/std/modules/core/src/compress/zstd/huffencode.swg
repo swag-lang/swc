@@ -30,15 +30,41 @@ private func takeNode(nodes: const [*] u32, leaves, count: u32, leafAt, branchAt
     return index
 }
 
+private func countLiterals(counts: [*] u32, input: const [..] u8)
+{
+    var cursor = 0_u64
+    if input.count >= 2048
+    {
+        // Separate the counters for neighboring bytes.
+        var lanes: [3, 256] u32
+        let end = input.count & ~3_u64
+        while cursor < end
+        {
+            counts[input[cursor]] += 1
+            lanes[0, input[cursor + 1]] += 1
+            lanes[1, input[cursor + 2]] += 1
+            lanes[2, input[cursor + 3]] += 1
+            cursor += 4
+        }
+
+        for symbol in 256
+        {
+            counts[symbol] += lanes[0, symbol] + lanes[1, symbol] + lanes[2, symbol]
+        }
+    }
+
+    for index in cursor until input.count
+    {
+        counts[input[index]] += 1
+    }
+}
+
 impl HuffmanEncoder
 {
     private mtd makeCodes(input: const [..] u8)->{ width: u32, lastSymbol: u32 }
     {
         var counts: [256] u32
-        for byte in input
-        {
-            counts[byte] += 1
-        }
+        countLiterals(counts.buffer, input)
 
         var nodes: [511] u32
         var leaves     = 0_u32
@@ -133,17 +159,21 @@ impl HuffmanEncoder
             return {width: 0, lastSymbol: 0}
         }
 
+        // Compute the first canonical code of each width.
+        var codes: [MaxBits + 1] u32
         var slot = 0_u32
-        for bitsInCode in 1 to width
+        for index in width
         {
-            let bits  = width + 1 - bitsInCode
-            let shift = bitsInCode - 1
-            for symbol in lastSymbol + 1 where .lengths[symbol] == bits
-            {
-                // Use the upper bits to carry the length with each code.
-                .entries[symbol] = cast(u16, (slot >> shift) | (bits << MaxBits))
-                slot += 1_u32 << shift
-            }
+            let bits  = width - index
+            codes[bits] = slot >> index
+            slot += countsByLength[bits] << index
+        }
+
+        for symbol in lastSymbol + 1 where .lengths[symbol]
+        {
+            let bits = .lengths[symbol]
+            .entries[symbol] = cast(u16, codes[bits] | (cast(u32, bits) << MaxBits))
+            codes[bits] += 1
         }
 
         return {width: width, lastSymbol: lastSymbol}

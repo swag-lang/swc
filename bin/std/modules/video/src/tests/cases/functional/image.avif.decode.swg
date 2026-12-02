@@ -42,8 +42,35 @@ using Swag, Core, Core.Errors, Pixel
 
     let container = expect Heif.openContainer(bytes.toSlice())
     let item = expect container.requireItem(container.primary)
-    bytes[item.extents[0].offset + 2] |= 0x20 // Change the sequence header to AV1 High profile.
+    bytes[item.extents[0].offset + 2] |= 0x40 // Change the sequence header to AV1 Professional profile.
     var profile: Swag.Error
     discard catch Image.decode(path, bytes.toSlice()) as profile
     Swag.require(profile.value() is UnsupportedFormatError)
+}
+
+#test
+{
+    Avif.registerImageEncoder()
+    Avif.registerImageDecoder()
+    Swag.require(Avif.supportsPicture(4096, 2176))
+    Swag.require(not Avif.supportsPicture(4096, 2177))
+
+    var image = Image.create(4096, 5, .Gray8)
+    for index in image.pixels.count
+    {
+        image.pixels[index] = cast(u8, (index % 8) * 32)
+    }
+    let file    = expect image.encodeToBytes("wide.avif")
+    let decoded = expect Image.decode("wide.avif", file.toSlice())
+    Swag.require(decoded.width == image.width and decoded.height == image.height)
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+
+    let container = expect Heif.openContainer(file.toSlice())
+    for property in container.properties where property.kind == Heif.boxType("av1C")
+    {
+        let expected: [4] u8 = [0x81, 4, 0x1C, 0]
+        Swag.require(Slice.equals(file[property.data until property.end], expected))
+        return
+    }
+    Swag.require(false)
 }

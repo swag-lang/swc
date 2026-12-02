@@ -326,6 +326,48 @@ func requireWholeFileText(value: const *String, expected: string)
     Swag.require(not stream.isOpen())
 }
 
+// Positioned live reads follow the path while maintaining their absolute byte offset.
+#test
+{
+    let fileName    = CoreTests.makeFilesystemTestPath("core_file_live_exact_at.tmp")
+    let replacement = CoreTests.makeFilesystemTestPath("core_file_live_exact_at_replacement.tmp")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(replacement)
+    discard expect File.writeAllBytes(fileName, cast(const [..] u8, "0123456789"))
+    var stream = expect File.openReadLive(fileName)
+
+    var bytes: [3] u8
+    Swag.require(expect stream.readExactAt(6, bytes))
+    Swag.require(cast(string, bytes) == "678" and expect stream.position() == 9)
+    Swag.require(expect stream.readExactAt(1, bytes))
+    Swag.require(cast(string, bytes) == "123" and expect stream.position() == 4)
+
+    expect stream.seek(.Begin, 6)
+    Swag.require(expect stream.position() == 6)
+    expect stream.seek(.Current, cast #bit (u64, -2_s64))
+    Swag.require(expect stream.position() == 4)
+    expect stream.seek(.End, cast #bit (u64, -3_s64))
+    Swag.require(expect stream.position() == 7)
+
+    var failure: Swag.Error
+    catch stream.seek(.Current, cast #bit (u64, -8_s64)) as failure
+    Swag.require(failure.value() != null and expect stream.position() == 7)
+
+    bytes = [0xA5, 0xA5, 0xA5]
+    Swag.require(not (expect stream.readExactAt(8, bytes)))
+    Swag.require(Slice.equals(bytes, ['8'_u8, '9'_u8, 0xA5_u8]))
+    Swag.require(expect stream.position() == 10)
+    Swag.require(expect stream.readExactAt(2, bytes[until 0]))
+    Swag.require(expect stream.position() == 2)
+
+    discard expect File.writeAllBytes(replacement, cast(const [..] u8, "abcdefghijk"))
+    expect File.move(fileName, replacement)
+    Swag.require(expect stream.readExact(bytes))
+    Swag.require(cast(string, bytes) == "cde" and expect stream.position() == 5)
+    Swag.require(expect stream.readExactAt(0, bytes))
+    Swag.require(cast(string, bytes) == "abc" and expect stream.position() == 3)
+}
+
 #test
 {
     let fileName = CoreTests.makeFilesystemTestPath("core_file_append_existing.tmp")

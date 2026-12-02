@@ -32,8 +32,8 @@ internal func xmlCanWrite(type: typeinfo?)->bool
     var resolved = Reflection.resolveAliases(type)
     if Reflection.isEnum(resolved)
     {
-        resolved = Reflection.enumUnderlyingType(resolved)
-        return xmlCanWrite(resolved)
+        let underlying = Reflection.enumUnderlyingType(resolved)
+        return Reflection.isString(underlying) or xmlCanWrite(underlying)
     }
 
     if Reflection.isNative(resolved)

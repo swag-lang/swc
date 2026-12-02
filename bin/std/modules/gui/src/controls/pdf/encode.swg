@@ -13,6 +13,7 @@ private struct ImageObject
     number:      u32
     firstUse:    bool
     stencilTint: u32
+    aliasIndex:  u32
 }
 
 private struct ImageSource
@@ -52,6 +53,12 @@ private struct EncodedImage
     isGray:  bool
 }
 
+private struct PaintStates
+{
+    values: Array!{u32}
+    slots:  HashTable!{u32, u32}
+}
+
 private struct PendingStream
 {
     bufferOffset: u64
@@ -75,6 +82,8 @@ private struct Writer
 {
     fontPrograms:      HashTable!{String, WrittenFontProgram}
     shareFontPrograms: bool
+    shareStandardFonts: bool
+    standardFontObject: u32
     bytes:             Array!{u8}
     offsets:           Array!{u64}
     streams:           Array!{PendingStream}
@@ -82,6 +91,8 @@ private struct Writer
     flushed:           u64
     zlib:              Compress.ZLib
     borrowStreams:     bool
+    mediaSize:         Math.Point
+    mediaBox:          String
 }
 
 #[Swag.Inline]
@@ -579,7 +590,8 @@ private func appendPathGeometry(result: *String, page: const *Page, outline: con
 private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
 {
     appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform())
-    if item.hasFill
+    let fill = item.hasFill and not item.hasAxialShading
+    if fill
     {
         appendColor(result, item.fillColor, false)
     }
@@ -604,11 +616,11 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
         }
     }
 
-    if item.hasFill and item.hasStroke
+    if fill and item.hasStroke
     {
         result[] += item.evenOddFill ? "B*\n" : "B\n"
     }
-    else if item.hasFill
+    else if fill
     {
         result[] += item.evenOddFill ? "f*\n" : "f\n"
     }
@@ -732,8 +744,8 @@ private var g_UnencodedImageSource: EncodedImageStream
 private func imageWriteSource(item: const *Item)->const *EncodedImageStream
 {
     let encoded = item.image.encoded()
-    // A group can still attenuate an image after it was decoded.
-    if encoded.stencilTint and (item.fillColor.a != 255 or item.hasMask or item.blend != .Alpha)
+    // A rasterized graphics mask must stay in the image samples.
+    if encoded.stencilTint and item.hasMask
     {
         return &g_UnencodedImageSource
     }
@@ -741,7 +753,276 @@ private func imageWriteSource(item: const *Item)->const *EncodedImageStream
     return encoded
 }
 
-private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
+private func appendImageOperator(result: *String, number: u32, stencil: bool)
+{
+    const Suffix = " Do\nQ\n"
+    var command: [19] u8
+    let end    = command.buffer + 13
+    let digits = writePdfUnsigned(end, number)
+    let start  = digits - (stencil ? 2 : 3)
+    start[0]   = '/'
+    start[1]   = stencil ? 'S'_u8 : 'I'_u8
+    if not stencil
+    {
+        start[2] = 'm'
+    }
+
+    Memory.copy(end, Suffix.buffer, Suffix.count)
+    result.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
+}
+
+private const DefaultPaint = 0xFFFF_u32 | (cast(u32, BlendingMode.Alpha) << 16)
+
+#[Swag.Inline]
+private func itemPaint(item: const *Item)->u32
+{
+    let fill   = item.kind == .Path and not item.hasFill ? 255_u32 : cast(u32, item.fillColor.a)
+    let stroke = item.hasStroke ? cast(u32, item.strokeColor.a) : 255_u32
+    return fill | (stroke << 8) | (cast(u32, item.blend) << 16)
+}
+
+private func appendPaintState(content: *String, paints: *PaintStates, paint: u32)
+{
+    let slot = paints.slots.findOrAdd(paint)
+    if not slot.value
+    {
+        paints.values.add(paint)
+        slot.value = cast(u32, paints.values.count)
+    }
+
+    const Suffix = " gs\n"
+    var command: [17] u8
+    let end    = command.buffer + 13
+    let digits = writePdfUnsigned(end, slot.value - 1)
+    let start  = digits - 3
+    start[0]   = '/'
+    start[1]   = 'G'
+    start[2]   = 'S'
+    Memory.copy(end, Suffix.buffer, Suffix.count)
+    content.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
+}
+
+private func pdfBlendName(blend: u32)->string
+{
+    switch blend
+    {
+    case cast(u32, BlendingMode.Multiply):   return "Multiply"
+    case cast(u32, BlendingMode.Screen):     return "Screen"
+    case cast(u32, BlendingMode.Overlay):    return "Overlay"
+    case cast(u32, BlendingMode.Darken):     return "Darken"
+    case cast(u32, BlendingMode.Lighten):    return "Lighten"
+    case cast(u32, BlendingMode.ColorDodge): return "ColorDodge"
+    case cast(u32, BlendingMode.ColorBurn):  return "ColorBurn"
+    case cast(u32, BlendingMode.HardLight):  return "HardLight"
+    case cast(u32, BlendingMode.SoftLight):  return "SoftLight"
+    case cast(u32, BlendingMode.Difference): return "Difference"
+    case cast(u32, BlendingMode.Exclusion):  return "Exclusion"
+    case cast(u32, BlendingMode.Hue):        return "Hue"
+    case cast(u32, BlendingMode.Saturation): return "Saturation"
+    case cast(u32, BlendingMode.Color):      return "Color"
+    case cast(u32, BlendingMode.Luminosity): return "Luminosity"
+    }
+
+    return "Normal"
+}
+
+private func appendShadingNumbers(result: *ConcatBuffer, values: const [..] f64)
+{
+    for value, index in values
+    {
+        if index
+        {
+            result.addBytes(" ")
+        }
+
+        // The PDF parser handles whole numbers outside the signed range as real tokens.
+        let precision = Math.abs(value) >= 9223372036854775808.0 ? 1_s32 : -1
+        StrConv.Dtoa.appendInvariant(result, value, 'f'_u8, precision, false)
+    }
+}
+
+private func appendAxialMark(result: *String, page: const *Page, item: const *Item) fail
+{
+    if item.hasMask
+    {
+        fail UnsupportedFormatError{"PDF writing needs support for axial shading under a soft mask"}
+    }
+
+    let shading = &page.axialShadings[item.paintResourceIndex]
+    let changed = not item.transform.isIdentity() or shading.pageSize != Point{page.width, page.height}
+    var ctm = shading.ctm
+    if changed
+    {
+        // Item edits are in the page's top-left coordinates. Compose them between the two
+        // changes of vertical direction, using the retained height for the original placement.
+        ctm = {ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, shading.pageSize.y - ctm.ty}
+        ctm.multiply(item.transform)
+        ctm = {ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, page.height - ctm.ty}
+    }
+
+    let matrix: [6] f64 = [cast(f64, ctm.m11), cast(f64, ctm.m12), cast(f64, ctm.m21), cast(f64, ctm.m22),
+                           cast(f64, ctm.tx), cast(f64, ctm.ty)]
+    for value in matrix where not Math.isFinite(value)
+    {
+        fail UnsupportedFormatError{"PDF shading transform is not finite"}
+    }
+
+    if matrix[0] * matrix[3] == matrix[1] * matrix[2]
+    {
+        return
+    }
+
+    result[] += "q\n"
+    if changed
+    {
+        // Moving the mark also moves the support already cut from the original page.
+        appendPathGeometry(result, page, &item.path, item.transform)
+        result[] += "W n\n"
+    }
+
+    if not ctm.isIdentity()
+    {
+        var numbers: ConcatBuffer
+        appendShadingNumbers(&numbers, matrix)
+        result[] += numbers.toString()
+        result[] += " cm\n"
+    }
+
+    result.appendFormat("/Sh% sh\nQ\n", item.paintResourceIndex)
+}
+
+#[Swag.Inline]
+private func standardTextSpacing(item: const *Item, byte: u8, index: u64)->f32
+{
+    let nominal = item.standardFont.glyphWidth(cast(rune, byte)) * item.fontSize
+    return item.textAdvances[index] - nominal
+}
+
+// Uniform character and word spacing keep the complete run in a single string.
+private func appendStandardSpacing(result: *String, text: string, character, word: f32) fail
+{
+    if character
+    {
+        appendPdfNumber(result, character)
+        result[] += " Tc\n"
+    }
+
+    if word
+    {
+        appendPdfNumber(result, word)
+        result[] += " Tw\n"
+    }
+
+    try appendPdfString(result, text)
+    result[] += " Tj\n"
+    if character
+    {
+        result[] += "0 Tc\n"
+    }
+
+    if word
+    {
+        result[] += "0 Tw\n"
+    }
+}
+
+// Retains advances when both the source and output use a standard simple face.
+private func appendPositionedStandardText(result: *String, font: const *FontResource, item: const *Item)->bool fail
+{
+    let count = item.textCodes.count
+    let text = item.text.toString()
+    if count != item.textAdvances.count or item.fontSize <= 0 or not Math.isFinite(item.fontSize) or
+       font.codeBytes != 1 or not font.unicode.isEmpty() or font.cidMap.isActive() or text.count != count
+    {
+        return false
+    }
+
+    let scale = 1000 / item.fontSize
+    if not Math.isFinite(scale)
+    {
+        return false
+    }
+
+    // Smaller adjustments round down to zero in the PDF number writer.
+    const MinAdjustment = 0.0001_f32
+    const UniformTolerance = 0.00002_f32
+    let last = count - 1
+    var first = last
+    var spacing: [2] f32
+    var seen: [2] bool
+    var uniform = true
+    for i in count
+    {
+        let byte = text[i]
+        if byte < 32 or byte > 126
+        {
+            return false
+        }
+
+        let extra = standardTextSpacing(item, byte, i)
+        let adjustment = -extra * scale
+        if not Math.isFinite(adjustment)
+        {
+            return false
+        }
+
+        if i < first and Math.abs(adjustment) >= MinAdjustment
+        {
+            first = i
+        }
+
+        if uniform
+        {
+            let kind = cast(u64, byte == ' ')
+            if seen[kind]
+            {
+                uniform = Math.abs(extra - spacing[kind]) <= UniformTolerance
+            }
+            else
+            {
+                spacing[kind] = extra
+                seen[kind] = true
+            }
+        }
+    }
+
+    if first == last
+    {
+        return false
+    }
+
+    if uniform
+    {
+        let character = Math.round((seen[0] ? spacing[0] : spacing[1]) * 10000) / 10000
+        let word = seen[0] and seen[1] ? Math.round((spacing[1] - spacing[0]) * 10000) / 10000 : 0
+        if Math.isFinite(character) and Math.isFinite(word)
+        {
+            try appendStandardSpacing(result, text, character, word)
+            return true
+        }
+    }
+
+    result[] += '['
+    var start: u64
+    for i in first until last
+    {
+        let adjustment = -standardTextSpacing(item, text[i], i) * scale
+        if Math.abs(adjustment) >= MinAdjustment
+        {
+            try appendPdfString(result, text[start until i + 1])
+            result[] += ' '
+            appendPdfNumber(result, adjustment)
+            result[] += ' '
+            start = i + 1
+        }
+    }
+
+    try appendPdfString(result, text[start until])
+    result[] += "] TJ\n"
+    return true
+}
+
+private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse}, paints: *PaintStates)->String fail
 {
     var result: #returntype
     var imageIndex    = 0_u32
@@ -753,6 +1034,8 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
     var lastComposite: bool
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
+    var previousPaint = DefaultPaint
+    var outerPaint    = DefaultPaint
     var ancestors: Array!{u32}
     var activeClip, outerStroke: const *Item?
     for item, index in page.items
@@ -770,6 +1053,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             {
                 result += "Q\n"
                 previousStroke = outerStroke
+                previousPaint  = outerPaint
             }
 
             if clip
@@ -777,15 +1061,23 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
                 result += "q\n"
                 appendWriteClip(&result, page, clip, &ancestors)
                 outerStroke = previousStroke
+                outerPaint  = previousPaint
             }
 
             activeClip = clip
         }
 
-        if textOpen and item.kind != .Text
+        let paint = item.invisibleText ? previousPaint : itemPaint(item)
+        if textOpen and (item.kind != .Text or paint != previousPaint)
         {
             result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
             textOpen = false
+        }
+
+        if paint != previousPaint
+        {
+            appendPaintState(&result, paints, paint)
+            previousPaint = paint
         }
 
         switch item.kind
@@ -834,11 +1126,24 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             }
             else
             {
-                try appendPdfString(&result, item.text.toString())
-                result += " Tj\n"
+                let font = item.fontIndex < page.fonts.count ? &page.fonts[item.fontIndex] : null
+                if item.textCodes.count < 2 or not font or not font.hasStandard or not try appendPositionedStandardText(&result, font, item)
+                {
+                    try appendPdfString(&result, item.text.toString())
+                    result += " Tj\n"
+                }
             }
 
         case .Path:
+            if item.hasAxialShading
+            {
+                try appendAxialMark(&result, page, item)
+                if not item.hasStroke
+                {
+                    break
+                }
+            }
+
             appendPath(&result, page, item, previousStroke)
             if item.hasStroke
             {
@@ -857,14 +1162,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
 
             appendPdfMatrix(&result, tr)
             appendPdfPoint(&result, {tr.tx + tr.m21, page.height - tr.ty - tr.m22}, " cm\n")
-            if tint
-            {
-                result.appendFormat("/S% Do\nQ\n", image.number)
-            }
-            else
-            {
-                result.appendFormat("/Im% Do\nQ\n", imageIndex)
-            }
+            appendImageOperator(&result, tint ? image.number : image.aliasIndex, tint != 0)
 
             imageIndex += 1
         }
@@ -1981,7 +2279,7 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
        encoded.decodePresent or
        encoded.invertedSamples or
        encoded.stencilTint or
-       ((encoded.filter == .Jpx or encoded.filter == .Jbig2) and encoded.interpolatePresent) or
+       encoded.interpolate or encoded.interpolatePresent or
        mask
     {
         // Resource dictionaries can give equal streams different sample interpretations.
@@ -2037,7 +2335,9 @@ private func imageSourcesEqual(first, second: const *ImageSource)->bool
 {
     return (first.encoded.bytes.count or second.encoded.bytes.count) ?
            sameEncodedImage(first.encoded, second.encoded, first.image, second.image) :
-           sameImageSource(first.image, second.image)
+           (first.encoded.interpolatePresent == second.encoded.interpolatePresent and
+            first.encoded.interpolate == second.encoded.interpolate and
+            sameImageSource(first.image, second.image))
 }
 
 private func matchingImageSource(sources: *ImageSources, current: const *ImageSource)->u32
@@ -2161,11 +2461,23 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
 
     objects.content = nextObject[]
     nextObject[]    += 1
+    var mayRepeat: bool
     for item in page.items where item.kind == .Image
     {
         var image = allocateImageObject(item, nextObject, sources)
         image.stencilTint = imageWriteSource(item).stencilTint
+        image.aliasIndex  = cast(u32, objects.images.count)
+        mayRepeat = mayRepeat or not image.firstUse
         objects.images.add(image)
+    }
+
+    if mayRepeat and objects.images.count > 1
+    {
+        var aliases: HashTable!{u32, u32}
+        for &image in objects.images
+        {
+            image.aliasIndex = aliases.add(image.number, image.aliasIndex, updateValue: false).value
+        }
     }
 
     return objects
@@ -2237,7 +2549,7 @@ private func pageLabelDictionary(document: const *Document)->String fail
 
 private impl Writer
 {
-    mtd writeHeader(uriBase: string = "", pageLabels: string = "", outlineObject = 0_u32)
+    mtd writeHeader(uriBase: string = "", pageLabels: string = "", outlineObject = 0_u32, xmpObject = 0_u32)
     {
         .append("%PDF-1.7\n")
         .bytes.add([0x25_u8, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A])
@@ -2256,6 +2568,12 @@ private impl Writer
         {
             .append(" /Outlines ")
             .appendReference(outlineObject)
+        }
+
+        if xmpObject
+        {
+            .append(" /Metadata ")
+            .appendReference(xmpObject)
         }
 
         .append(" >>\n")
@@ -2292,6 +2610,44 @@ private impl Writer
 
         .append(Format.toString("trailer\n<< /Size % /Root % 0 R /Info % 0 R >>\nstartxref\n%\n", nextObject, CatalogObject, InfoObject, xref).toString())
         .append("%%EOF\n")
+    }
+
+    mtd writeXrefStream(nextObject: u32)
+    {
+        let xref = .position()
+        // The stream also indexes its own indirect object.
+        let count      = cast(u64, nextObject) + 1
+        let offsetBits = 64 - Math.leadingZeros(xref)
+        let width      = (offsetBits + 7) / 8
+        let entryBytes = 1 + width + 2
+        let dataBytes  = count * entryBytes
+        let dictionary = Format.toString("/Type /XRef /Size % /Root % 0 R /Info % 0 R /W [1 % 2]", count, CatalogObject, InfoObject, width)
+        .beginStream(nextObject, dataBytes, dictionary.toString())
+
+        let bufferOffset = .bytes.count
+        .bytes.resize(bufferOffset + dataBytes)
+        let data = .bytes.storage() + bufferOffset
+        // Object zero starts the free list and has the reserved generation.
+        data[entryBytes - 2] = 255
+        data[entryBytes - 1] = 255
+
+        var row = data + entryBytes
+        for number in 1_u64 until count
+        {
+            let offset = .offsets[number]
+            row[0] = 1
+            for byte in width
+            {
+                row[width - byte] = cast(u8, offset >> (8 * byte))
+            }
+
+            row += entryBytes
+        }
+
+        .endStream()
+        .append("startxref\n")
+        .appendUnsigned(xref)
+        .append("\n%%EOF\n")
     }
 
     mtd writePageLinks(page: const *Page, document: const *Document, layout: const [..] PageObjects, nextObject: *u32)->Array!{u32} fail
@@ -2366,47 +2722,166 @@ private impl Writer
         }
     }
 
+    mtd appendMediaBox(page: const *Page)
+    {
+        let size = Math.Point{page.width, page.height}
+        if .mediaSize != size
+        {
+            .mediaBox.clear()
+            appendPdfPoint(&.mediaBox, size, "]")
+            .mediaSize = size
+        }
+
+        .append(.mediaBox.toString())
+    }
+
     mtd writeEmptyPage(page: const *Page, pageObject: u32, annotations: const [..] u32 = [])
     {
         .beginObject(pageObject)
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
-        var dimensions: String
-        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources << >>")
-        .append(dimensions.toString())
+        .appendMediaBox(page)
+        .append(" /Resources << >>")
         .appendPageAnnotations(annotations)
         .append(" >>\n")
         .endObject()
     }
 
+    mtd appendPaintStates(paints: const [..] u32)
+    {
+        .append(" /ExtGState <<")
+        for paint, index in paints
+        {
+            let fill   = &PdfColorTokens[paint & 255]
+            let stroke = &PdfColorTokens[(paint >> 8) & 255]
+            let blend  = paint >> 16
+            .append(" /GS")
+            .appendUnsigned(index)
+            .append(" << /Type /ExtGState /ca ")
+            .append(Swag.makeString(fill.bytes.buffer, fill.length))
+            .append(" /CA ")
+            .append(Swag.makeString(stroke.bytes.buffer, stroke.length))
+            .append(" /BM /")
+            .append(pdfBlendName(blend))
+            .append(" >>")
+        }
+
+        .append(" >>")
+    }
+
+    mtd appendAxialShadings(page: const *Page)
+    {
+        var began: bool
+        var definition: ConcatBuffer
+        for &item in page.items where item.hasAxialShading
+        {
+            if not began
+            {
+                .append(" /Shading <<")
+                began = true
+            }
+
+            let shading = &page.axialShadings[item.paintResourceIndex]
+            let source = &shading.source
+            .append(" /Sh")
+            .appendUnsigned(item.paintResourceIndex)
+            definition.clear()
+            definition.addBytes(" << /ShadingType 2 /ColorSpace ")
+            definition.addBytes(source.channels == 1 ? "/DeviceGray /Coords [" : "/DeviceRGB /Coords [")
+            appendShadingNumbers(&definition, shading.coords)
+            definition.addBytes("] /Domain [")
+            appendShadingNumbers(&definition, shading.domain)
+            definition.addBytes("] /Extend [")
+            definition.addBytes(shading.extend[0] ? "true " : "false ")
+            definition.addBytes(shading.extend[1] ? "true]" : "false]")
+            if shading.hasBBox
+            {
+                definition.addBytes(" /BBox [")
+                appendShadingNumbers(&definition, shading.bbox)
+                definition.addBytes("]")
+            }
+
+            if shading.antialias
+            {
+                definition.addBytes(" /AntiAlias true")
+            }
+
+            definition.addBytes(" /Function << /FunctionType 2 /N 1 /Domain [")
+            appendShadingNumbers(&definition, source.domain)
+            definition.addBytes("] /C0 [")
+            appendShadingNumbers(&definition, source.start[until source.channels])
+            definition.addBytes("] /C1 [")
+            appendShadingNumbers(&definition, source.last[until source.channels])
+            if source.hasRange
+            {
+                definition.addBytes("] /Range [")
+                appendShadingNumbers(&definition, source.range[until source.channels * 2])
+            }
+
+            definition.addBytes("] >> >>")
+            .append(definition.toString())
+        }
+
+        if began
+        {
+            .append(" >>")
+        }
+    }
+
+    mtd appendStandardFontReferences(fontObjects: const [..] u32)
+    {
+        for object, index in fontObjects
+        {
+            .append(" /F")
+            .appendUnsigned(index)
+            .append(" ")
+            .appendReference(object)
+        }
+    }
+
+    mtd standardFontReference(fontObjects: const [..] u32, nextObject: *u32)->u32
+    {
+        if not .standardFontObject
+        {
+            .standardFontObject = nextObject[]
+            nextObject[] += 1
+            .beginObject(.standardFontObject)
+            .append("<<")
+            .appendStandardFontReferences(fontObjects)
+            .append(" >>\n")
+            .endObject()
+        }
+
+        return .standardFontObject
+    }
+
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
-        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts)
+        var paints: PaintStates
+        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts, &paints)
         for &font in cidFonts
         {
             font.object = try .writeCidFont(font.resource, nextObject)
         }
 
+        let fontReference = .shareStandardFonts and fontObjects.count and cidFonts.isEmpty() ? .standardFontReference(fontObjects, nextObject) : 0_u32
         .beginObject(objects.page)
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
-        var dimensions: String
-        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources <<")
-        .append(dimensions.toString())
-        if fontObjects.count or cidFonts.count
+        .appendMediaBox(page)
+        .append(" /Resources <<")
+        if fontReference
+        {
+            .append(" /Font ")
+            .appendReference(fontReference)
+        }
+        else if fontObjects.count or cidFonts.count
         {
             .append(" /Font <<")
-            for fontObject, fontIndex in fontObjects
-            {
-                .append(" /F")
-                .appendUnsigned(fontIndex)
-                .append(" ")
-                .appendReference(fontObject)
-            }
-
+            .appendStandardFontReferences(fontObjects)
             for font, fontIndex in cidFonts
             {
                 .append(" /C")
@@ -2421,24 +2896,17 @@ private impl Writer
         if objects.images.count
         {
             .append(" /XObject <<")
-            var stencils: HashTable!{u32, bool}
-            for imageObject, imageIndex in objects.images
+            for imageObject, imageIndex in objects.images where imageObject.aliasIndex == imageIndex
             {
                 if imageObject.stencilTint
                 {
-                    if stencils.contains(imageObject.number)
-                    {
-                        continue
-                    }
-
-                    stencils[imageObject.number] = true
                     .append(" /S")
                     .appendUnsigned(imageObject.number)
                 }
                 else
                 {
                     .append(" /Im")
-                    .appendUnsigned(imageIndex)
+                    .appendUnsigned(imageObject.aliasIndex)
                 }
 
                 .append(" ")
@@ -2446,6 +2914,16 @@ private impl Writer
             }
 
             .append(" >>")
+        }
+
+        if paints.values.count
+        {
+            .appendPaintStates(paints.values.toSlice())
+        }
+
+        if page.axialShadings.count
+        {
+            .appendAxialShadings(page)
         }
 
         .append(" >> /Contents ")
@@ -2660,6 +3138,11 @@ private impl Writer
                 dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /FlateDecode", image.width, image.height, encoded.isGray ? "Gray" : "RGB", encoded.bitsPerComponent)
             }
 
+            if source.interpolate or source.interpolatePresent
+            {
+                dictionary += source.interpolate ? " /Interpolate true" : " /Interpolate false"
+            }
+
             if maskObject
             {
                 dictionary.appendFormat(" /SMask % 0 R", maskObject)
@@ -2738,7 +3221,7 @@ internal func writeGeneratedDocument(file: *File.FileStream, count: u64, source:
     try writer.flush(file)
 }
 
-private func prepareDocumentWriter(document: const *Document, borrowStreams: bool)->Writer fail
+private func prepareDocumentWriter(document: const *Document, borrowStreams: bool, format: CrossReferenceFormat)->Writer fail
 {
     if not document.pages.count
     {
@@ -2746,6 +3229,12 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     }
 
     var nextObject = 4_u32
+    var xmpObject: u32
+    if document.xmpPacket.count
+    {
+        xmpObject = nextObject
+        nextObject += 1
+    }
 
     let fonts = try documentFonts(document)
     var fontObjects: Array!{u32}
@@ -2756,16 +3245,18 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     }
 
     var layout: Array!{PageObjects}
+    var contentPages: u32
     var hasLabels = false
     var imageSources = ImageSources{borrowStreams: borrowStreams}
     for page in document.pages
     {
         let objects = #move try allocatePageObjects(page, &nextObject, &imageSources)
+        contentPages += cast(u32, objects.content != 0)
         layout.add(#move objects)
         hasLabels = hasLabels or page.label.style != .Automatic
     }
 
-    var writer = Writer{borrowStreams: borrowStreams, shareFontPrograms: true}
+    var writer = Writer{borrowStreams: borrowStreams, shareFontPrograms: true, shareStandardFonts: contentPages > 1}
 
     // Reserve the copied streams plus room for their dictionaries and the page tree.
     if imageSources.encodedBytes >= 65536
@@ -2793,7 +3284,13 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
         labels = #move try pageLabelDictionary(document)
     }
 
-    writer.writeHeader(document.uriBase.toString(), labels.toString(), outlineObject)
+    writer.writeHeader(document.uriBase.toString(), labels.toString(), outlineObject, xmpObject)
+    if xmpObject
+    {
+        let packet = document.xmpPacket.toSlice()
+        writer.streamObject(xmpObject, packet, "/Type /Metadata /Subtype /XML", borrowStreams and packet.count >= MinBorrowedStreamSize)
+    }
+
     if outlineObject
     {
         try writer.writeOutline(document, layout.toSlice(), outlineObject)
@@ -2842,20 +3339,28 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
         }
     }
 
-    writer.writeTrailer(nextObject)
+    if format == .Stream
+    {
+        writer.writeXrefStream(nextObject)
+    }
+    else
+    {
+        writer.writeTrailer(nextObject)
+    }
+
     return #move writer
 }
 
-func encodeDocument(document: const *Document)->Array!{u8} fail
+func encodeDocument(document: const *Document, format: CrossReferenceFormat)->Array!{u8} fail
 {
-    let writer = #move try prepareDocumentWriter(document, borrowStreams: false)
+    let writer = #move try prepareDocumentWriter(document, borrowStreams: false, format: format)
     return #move writer.bytes
 }
 
-internal func saveDocument(document: const *Document, fileName: string) fail
+internal func saveDocument(document: const *Document, fileName: string, format: CrossReferenceFormat) fail
 {
     // Finish encoding all fallible content before opening the destination.
-    var writer = #move try prepareDocumentWriter(document, borrowStreams: true)
+    var writer = #move try prepareDocumentWriter(document, borrowStreams: true, format: format)
     if writer.streams.isEmpty()
     {
         discard try File.writeAllBytes(fileName, writer.bytes.toSlice())

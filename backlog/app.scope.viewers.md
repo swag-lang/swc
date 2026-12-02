@@ -169,7 +169,26 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   raster from 14.52 to 8.25 ms CPU, versus 34.39 ms in CFITSIO, with RSS
   falling from 40.93 to 19.92 MiB. Bounded unshuffling lowers a separate
   one-tile case from 17.64 to 9.98 ms, against 46.47 ms in CFITSIO, and
-  reduces peak RSS from 60.82 to 38.32 MiB.
+  reduces peak RSS from 60.82 to 38.32 MiB. The RGBF64 FileSamples derivative
+  reduces peak RSS from 102.09 to 47.64 MiB with the same displayed samples.
+  It takes 130.36 versus 212.67 ms CPU in CFITSIO with packed output.
+  The native HCOMPRESS reader matches Astropy and CFITSIO on integer, quantized
+  floating-point, and smoothed tiles. The HorseHead rectangles read in 18.90 versus
+  30.17 ms CPU and its smoothed derivative in 20.79 versus 32.83 ms. The PLIO_1
+  mask reader opens the HorseHead Gray8 derivative in 0.39 versus 1.14 ms. On the
+  Galactic Center unsigned 16-bit mask it takes 0.075 versus 0.128 ms for P
+  descriptors and 0.130 versus 0.185 ms for Q descriptors. CFITSIO reproduces
+  the same unsigned values, including the format's scale/zero convention.
+  Two workers reduce HCOMPRESS wall time from 16.76 to 9.13 ms on HorseHead
+  rectangles, compared with 29.97 ms in CFITSIO. On the 2047 × 1439 case
+  the times are 70.94, 38.61 and 118.59 ms. For a grayscale PLIO mask that size,
+  direct projection reduces CPU time from 13.48 to 8.01 ms, versus 9.55 ms
+  in CFITSIO 4.6.4. The PLIO writer stores the exact HorseHead Gray8 mask in
+  0.49 ms CPU versus 1.41 ms in CFITSIO and 5.47 ms in Astropy, at 57,600 bytes.
+  Direct F32 reconstruction reduces peak RSS from 42.73 to 20.48 MiB on the
+  quantized Galactic Center F64 HCOMPRESS case while preserving all values.
+  Identity float64 storage preserves signed zeros and NaNs when rendered
+  to float32, verified by 36 values in primary, GZIP_1 and GZIP_2 files.
   PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes
   in 1.61 ms CPU versus 1.64 in FFmpeg and 5.05 in ImageMagick, with
   identical 861,288-byte files. Its decoded pixels stay exact after batched
@@ -242,7 +261,17 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Direct stores for large grayscale images cut peak RSS for the 8.19 MP
   Gray16 Bayer control from 99.67 to 43.38 MiB. On that run Swag took
   117.91 ms versus 118.77 ms in jxrlib, down from 193.74 ms before.
-  The 255 paired rasters remain exact.
+  The 255 paired rasters remain exact. Direct RGB stores reduce peak RSS
+  for the lossless 3.15 MP photo from 94.20 to 30.13 MiB. The same run
+  takes 143.69 versus 136.55 ms in jxrlib.
+  The half- and full-float writers reproduce the FileSamples EXR derivatives
+  with the same pixels as jxrlib, taking 27.33 versus 33.19 ms in RGBF16
+  and 16.56 versus 18.54 ms in RGBF32. The PBM-derived bilevel case takes
+  2.43 versus 3.33 ms. The RGB and RGBA integer writers also support 4:2:0
+  and 4:2:2. The photo takes 72.73 versus 75.91 ms in 4:2:0 and 79.68
+  versus 83.87 ms in 4:2:2 at the same quantizer and tiles. SIMD chroma
+  preparation reduces the 4:2:2 overlap-level-2 case from 99.00 to 86.85 ms
+  CPU versus 94.26 ms in jxrlib, with the encoded Swag bytes unchanged.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -470,6 +499,18 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
   selection-to-first-content latency under rapid adjacent-file browsing.
+  The native uncompressed HEIF reader preserves YCbCr precision on 16-bit
+  4:2:0, 4:2:2, and 4:4:4, and converts to RGB16. On identical RGB16 pixels,
+  the planar 4:2:0 FileSamples derivative takes 0.66 ms CPU versus 3.47 ms
+  with libheif and the same color conversion. Full HD takes 8.69 versus
+  26.61 ms. The packed 10-bit y210, v210, and v410 cases match independent
+  rasters. Full HD y210 takes 12.79 ms versus 34.14 ms through normalized
+  planes and the same conversion. Alpha can be packed in 8-bit YUVA or be
+  stored in a separate uncompressed grayscale item. An RGB8 plus alpha8
+  Full HD case reads in 1.19 versus 43.81 ms in libheif, with exact samples.
+  The planar YCbCr8 writer preserves CICP and independent Y, Cb, and Cr
+  planes. Full HD 4:2:0 writes in 0.093 ms CPU versus 5.303 ms in libheif
+  on the same samples, with eight fewer bytes in the file.
 - Next: extend the fixture matrix beyond viewer selection and image decoding: map every fixture
   to content assertions, bounded-resource cases, interaction checks and visual states. Start with
   the weakest document readers and then fill behavior gaps in the archive and media variants from
@@ -741,13 +782,13 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, PCX monochrome and RGB or gray writing, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
-| FITS | `.fits` `.fts` `.fit` `.fz` | Compatible primary and IMAGE HDU rasters, tiled Rice and GZIP_1 or GZIP_2, quantized floats, scale, offset and names, primary and tiled writing | Higher-dimensional data | [app.scope.viewers.009](app.scope.viewers.md) |
+| FITS | `.fits` `.fts` `.fit` `.fz` | Compatible primary and IMAGE HDU rasters, tiled Rice, GZIP, HCOMPRESS and PLIO, quantized floats, scale, offset and names, primary and tiled writing | Higher-dimensional data | [app.scope.viewers.009](app.scope.viewers.md) |
 | MNG and JNG | `.mng` `.jng` | Full-canvas PNG and JNG frames, MNG-LC delays and loops, PNG and JPEG alpha, native MNG-LC and JNG writing | Object composition, partial frames and JNG with only 12-bit JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, lossless and quantized 8- and 16-bit Gray, RGB, and RGBA writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, integer, floating, and bilevel writing with 4:2:2 and 4:2:0, optional frequency packets and flexbit trimming | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |

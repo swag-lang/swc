@@ -450,6 +450,37 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         Swag.require(Slice.equals(bytes[prefixSize to], expected.toSlice()))
         Swag.require(decoded.capacity > decoded.length and decoded.storage()[decoded.length] == 0)
     }
+
+    var invalid: [65] u8
+    for &byte, index in invalid
+    {
+        byte[] = index % 2 ? 0x80 : 0xFF
+    }
+
+    // Keep at least one full vector after each restart, including at the first scan boundary.
+    let trailing = ascii[until 32]
+    for count in [7_u64, 8, 9, 23, 24, 25, 63, 64, 65]
+    {
+        var wire, wanted: Array!{u8}
+        appendInvalid(&wire, &wanted, invalid[until count])
+        let replacementBytes = wanted.count
+        let terminal         = Text.decode(wire.toSlice(), .Utf8)
+        Swag.require(Slice.equals(terminal.toSlice(), wanted.toSlice()))
+        Swag.require(terminal.capacity > terminal.length and terminal.storage()[terminal.length] == 0)
+
+        for restart in ["Z", "\u00E9", "\u20AC", "\U0001F600"]
+        {
+            let valid = cast(const [..] u8, restart)
+            wire.resize(count)
+            wanted.resize(replacementBytes)
+            wire.add(valid)
+            wanted.add(valid)
+            wire.add(trailing)
+            wanted.add(trailing)
+            let decoded = Text.decode(wire.toSlice(), .Utf8)
+            Swag.require(Slice.equals(decoded.toSlice(), wanted.toSlice()))
+        }
+    }
 }
 
 // Endian conversion processes complete vectors and scalar tails identically for UTF-16 and

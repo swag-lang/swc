@@ -58,14 +58,26 @@ private func hasNativeFloats(layout: const *Layout)->bool
 }
 
 #[Swag.Safety(.NaN, false)]
-internal func decodeGrayDoubleSamples(target: [*] u8, source: const [*] u8, count: u64, scale, zero: f64)
+internal func(Stride: u64) decodeDoubleSamples(target: [*] u8, source: const [*] u8, count: u64, scale, zero: f64)
 {
     let input  = cast(const [*] u64, source)
     let output = cast([*] f32, target)
+    if scale == 1 and zero == 0
+    {
+        // Preserve the sign of a stored zero when there is no physical rescaling.
+        for index in count
+        {
+            let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
+            output[index * Stride] = cast(f32, value)
+        }
+
+        return
+    }
+
     for index in count
     {
         let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
-        output[index] = cast(f32, value * scale + zero)
+        output[index * Stride] = cast(f32, value * scale + zero)
     }
 }
 
@@ -86,15 +98,23 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
 
     if layout.tile.compression != .None
     {
-        let table        = try readTileTable(buffer, layout)
-        let riceWords    = format == .Gray16 and layout.tile.compression == .Rice
-        let nativeFloats = format == .GrayF32 and hasNativeFloats(layout) and layout.tile.quantized.mode == .None
-        let grayDoubles  = format == .GrayF32 and layout.bitpix == -64 and layout.tile.quantized.mode == .None
+        let table           = try readTileTable(buffer, layout)
+        let nativeWords     = format == .Gray16 and (layout.tile.compression == .Rice or layout.tile.compression == .Plio)
+        let quantizedFloats = format == .GrayF32 and layout.tile.quantized.mode != .None
+        let nativeFloats    = format == .GrayF32 and hasNativeFloats(layout) and not quantizedFloats
+        let doubleTiles     = (format == .GrayF32 or format == .RGBF32) and
+                              layout.bitpix == -64 and
+                              layout.tile.quantized.mode == .None
         result.allocPixels()
-        if format == .Gray8 or riceWords or nativeFloats or grayDoubles
+        if format == .Gray8 or
+           nativeWords or
+           nativeFloats or
+           doubleTiles or
+           quantizedFloats or
+           nativePlioFloats(layout)
         {
             let pixels = result.pixels.storage()
-            try decodeTiles(pixels, table, layout, riceWords, grayDoubles)
+            try decodeTiles(pixels, table, layout, nativeWords, doubleTiles)
             if nativeFloats and not BIG_ENDIAN
             {
                 Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
@@ -248,13 +268,16 @@ private func decodeRaster(result: *Image, source: const [*] u8, layout: const *L
             }
 
         case -64:
-            if result.pixelFormat == .GrayF32
+            if layout.planes == 1
             {
-                decodeGrayDoubleSamples(target, source, count, layout.scale, layout.zero)
+                decodeDoubleSamples!{1}(target, source, count, layout.scale, layout.zero)
             }
             else
             {
-                decodeFloats!{-64}(result, source, layout)
+                for plane in 3
+                {
+                    decodeDoubleSamples!{3}(target + plane * 4, source + plane * count * 8, count, layout.scale, layout.zero)
+                }
             }
         }
     }

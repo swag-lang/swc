@@ -626,8 +626,35 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
 
     Memory.copy(data.storage() + Period, data.storage(), Period)
     Memory.copy(data.storage() + 2 * Period, data.storage(), 37)
-    let packed = Zstd.compress(data.toSlice(), .Compact)
-    Swag.require(packed.count < Period + 128 * 1024)
+    for level in [Zstd.CompressionLevel.Compact, .BestCompression]
+    {
+        let packed = Zstd.compress(data.toSlice(), level)
+        Swag.require(packed.count < Period + 128 * 1024)
+        let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+        Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+    }
+
+    let packed = Zstd.compressParallel(data.toSlice(), .BestCompression)
     let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+}
+
+#test
+{
+    const Block = "ABCDabcdefghijklmnop"
+    const Anchor = 4_u64
+    var input: Array!{u8}
+    input.add(Block)
+    input.add(Block)
+
+    // Index only the longer prefix after the first four bytes.
+    for start in [0_u64, 2, Anchor]
+    {
+        var finder: Zstd.FrameMatchFinder
+        finder.init(input.count)
+        discard finder.find(input.storage(), Anchor, Anchor, Block.count)
+        finder.blockStart = Block.count
+        let match = finder.find(input.storage() + Block.count, start, Anchor, Block.count)
+        Swag.require(match.at == start and match.distance == Block.count and match.length == Block.count - start)
+    }
 }

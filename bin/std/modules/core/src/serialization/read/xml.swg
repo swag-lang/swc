@@ -442,6 +442,36 @@ public impl Xml
         .stream.advance(cast(u64, next - start))
     }
 
+    private mtd readBooleanSequence(values: *Array!{bool}, length: u64) fail
+    {
+        let origin = .stream.position()
+        let start  = .stream.remainingBytes().buffer
+        let end    = start + length
+        var next   = skipAsciiBlanks(start, end)
+        while next < end
+        {
+            let width = StrConv.booleanLiteralWidth(next, end, legacy: true)
+
+            let suffix = next + width
+            if width and (suffix == end or isAsciiBlank(suffix[]))
+            {
+                values.add(width == 4 or (width == 1 and next[] == '1'))
+                next = suffix
+            }
+            else
+            {
+                // The scalar parser retains the legacy spellings and exact malformed-token errors.
+                .stream.setPosition(origin + cast(u64, next - start))
+                values.add(try .readNative!{bool}())
+                next = start + (.stream.position() - origin)
+            }
+
+            next = skipAsciiBlanks(next, end)
+        }
+
+        .stream.setPosition(origin + length)
+    }
+
     private mtd(NT) readFloatingSequence(values: *Array!{NT}, length: u64) fail
     {
         let origin = .stream.position()
@@ -558,7 +588,11 @@ public impl Xml
         var values: Array!{NT}
         values.allocator = destination.allocator
         values.reserve(Math.min(destination.count, offset / 2 + 1))
-        #static if Reflection.isFloat(NT)
+        #static if NT == bool
+        {
+            try .readBooleanSequence(&values, offset)
+        }
+        else if Reflection.isFloat(NT)
         {
             try .readFloatingSequence(&values, offset)
         }
@@ -625,11 +659,66 @@ public impl Xml
         return true
     }
 
+    #[Swag.Inline]
+    private func isValueDelimiter(next, end: const [*] u8)->bool
+        => next == end or next[] == '<' or isAsciiBlank(next[])
+
+    #[Swag.Inline]
+    private func scanSignedDecimal(start, end: const [*] u8)->DecimalIntegerSpan
+    {
+        let negative = start < end and start[] == '-'
+        let digits   = negative ? start + 1 : start
+        var next     = digits
+        var value    = 0_u64
+        for 3
+        {
+            if next == end or not Latin1.isDigit(next[])
+            {
+                break
+            }
+
+            value = value * 10 + next[] - '0'_u8
+            next  += 1
+        }
+
+        if next == digits
+        {
+            return {}
+        }
+
+        if isValueDelimiter(next, end)
+        {
+            return {end: next, value, negative}
+        }
+
+        if not Latin1.isDigit(next[])
+        {
+            return {}
+        }
+
+        let parsed = scanDecimalInteger(start, end, cast(u64, Swag.S64.Max), 1_u64 << 63, false)
+        return parsed.end and isValueDelimiter(parsed.end, end) ? parsed : {}
+    }
+
     // Implementation entry point for the published generic native reader.
     #[Swag.NoDoc]
     mtd readSignedInteger(minimum, maximum: s64)->s64 fail
     {
         .zapBlanks()
+        let bytes   = .stream.remainingBytes()
+        let end     = bytes.buffer + bytes.count
+        let decimal = scanSignedDecimal(bytes.buffer, end)
+        let suffix  = decimal.end
+        if suffix
+        {
+            let value = signedDecimalValue(decimal.value, decimal.negative)
+            if value >= minimum and value <= maximum
+            {
+                .stream.advance(cast(u64, suffix - bytes.buffer))
+                return value
+            }
+        }
+
         let parsed = try StrConv.parseS64ForXml(.stream.remainingString())
         if parsed.ovf or parsed.value < minimum or parsed.value > maximum
         {

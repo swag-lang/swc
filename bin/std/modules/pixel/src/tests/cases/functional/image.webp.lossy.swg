@@ -123,11 +123,19 @@ using Swag, Core, Core.Errors
 // Opaque input selects the same VP8 bitstream regardless of RGB channel order.
 #test
 {
-    let choices  = Webp.EncodeOptions{compression: .Lossy, quality: 100}
-    let rgb      = Image.create(1, 1, .RGB8, [219_u8, 41, 79])
-    let bgr      = Image.create(1, 1, .BGR8, [79_u8, 41, 219])
-    let rgba     = Image.create(1, 1, .RGBA8, [219_u8, 41, 79, 255])
-    let bgra     = Image.create(1, 1, .BGRA8, [79_u8, 41, 219, 255])
+    const Width  = 17
+    const Height = 3
+    let choices = Webp.EncodeOptions{compression: .Lossy, quality: 100}
+    var rgb     = Image.create(Width, Height, .RGB8)
+    for i in rgb.byteCount
+    {
+        rgb.pixels[i] = cast(u8, ((71 * i + 55) & 255))
+    }
+
+    // One full-width macroblock and one cropped edge exercise both conversion paths.
+    let bgr      = rgb.convertedTo(.BGR8)
+    let rgba     = rgb.convertedTo(.RGBA8)
+    let bgra     = rgb.convertedTo(.BGRA8)
     let expected = expect rgb.encodeToBytes("opaque.webp", choices)
     for image in [&bgr, &rgba, &bgra]
     {

@@ -156,6 +156,15 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   GrayF32 samples per tile preserves the file bytes and reduces a large
   single tile from 15.65 to 11.97 ms CPU, versus 38.85 ms for CFITSIO.
   Peak RSS falls from 51.43 to 40.31 MiB.
+  Independent GZIP tile decoding uses bounded workers and preserves the
+  sequential error for an invalid tile CRC. On the same four-core affinity,
+  GZIP_1 takes 43.03, 22.81 and 25.33 ms with one, two and four Swag workers,
+  against 55.46 ms in CFITSIO. A rectangular GZIP_2 case takes 34.98, 17.94
+  and 17.04 ms versus 39.65 ms in CFITSIO. Four workers add 0.65 MiB peak RSS
+  on that raster.
+  SIMD unshuffling of 64-bit FITS samples takes the large GZIP_2 strips
+  from 30.45 to 14.27 ms CPU, versus 38.01 ms in CFITSIO, with exact
+  displayed samples in three Astropy float64 fixtures.
   PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes
   in 1.61 ms CPU versus 1.64 in FFmpeg and 5.05 in ImageMagick, with
   identical 861,288-byte files. Its decoded pixels stay exact after batched
@@ -220,7 +229,15 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   At matching quantizer 44, the 3.15 MP FileSamples photo takes 53.54 ms
   versus 93.55 ms in jxrlib. Both give 37.66 dB RGB PSNR with 33 bytes
   of file-size difference. The 264 quantized test outputs match jxrlib
-  sample for sample, including 16-bit and alpha layouts.
+  sample for sample, including 16-bit and alpha layouts. Both overlap
+  prefilters are available when writing. At quantizer 44 with the same
+  3×3 grid, overlap level 1 takes 72.35 versus 121.82 ms at 37.30 dB and
+  level 2 takes 74.87 versus 110.62 ms at 37.18 dB in jxrlib. The sizes
+  differ by 33 bytes in both comparisons.
+  Direct stores for large grayscale images cut peak RSS for the 8.19 MP
+  Gray16 Bayer control from 99.67 to 43.38 MiB. On that run Swag took
+  117.91 ms versus 118.77 ms in jxrlib, down from 193.74 ms before.
+  The 255 paired rasters remain exact.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -719,7 +736,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed 8- and 16-bit RGB and alpha layouts, Deflate and zlib tiles or rows, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
-| AVIF | `.avif` | Gray8 SDR palette still writing through Video | Reading, color, wider samples, alpha, HDR and sequences | std.pixel.image.026 |
+| AVIF | `.avif` | Gray8 SDR single-tile palette still reading and writing through Video, with Scope registration | General AV1 blocks, color, wider samples, alpha, HDR and sequences | std.pixel.image.026 |
 | JPEG XL | `.jxl` | — | Pixel codec | std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

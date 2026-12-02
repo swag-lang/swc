@@ -369,6 +369,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
                  pictures[2] == "a.png" and pictures[3] == "scan.DCR" and pictures[4] == "phone.HEIC")
     let image = registry.choices("capture.IIQ")[0].pluginIndex
     Swag.require(registry.offersViewer("B.JPG", image) and not registry.offersViewer("b.wav", image))
+    Swag.require(registry.offersViewer("palette.AVIF", image))
 
     let unknown = registry.filesSharingViewer("x.foo", files.toSlice())
     Swag.require(unknown.count == 2 and unknown[0] == "y.FOO" and unknown[1] == "x.foo")

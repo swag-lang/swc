@@ -28,29 +28,31 @@ internal impl ReconstructedPlane
 
     mtd write(left, top: u64, lows: const *[16]s64, highs: const *[16][16]s32, active: u32)
     {
-        let width          = .width
-        let columns        = cast(u64, .columns)
-        let rows           = cast(u64, .rows)
-        let x              = left * columns
-        let y              = top * rows
-        let samples        = .samples.storage()
-        let deferTransform = .lowpass.count != 0
-        if deferTransform
+        let width   = .width
+        let columns = cast(u64, .columns)
+        let rows    = cast(u64, .rows)
+        let x       = left * columns
+        let y       = top * rows
+        let samples = .samples.storage()
+        let start   = samples + (y * width + x) * 4
+        if not .lowpass.count
         {
-            let lowWidth = width / 4
-            let low      = .lowpass.storage() + y * lowWidth + x
-            for row in rows
-            {
-                Memory.copy(low + row * lowWidth, lows[].buffer + row * columns, columns * #sizeof(s64))
-            }
-
-            if not active
-            {
-                return
-            }
+            writeSpatialMacroblock(start, width, columns, rows, lows, highs, active)
+            return
         }
 
-        let start = samples + (y * width + x) * 4
+        let lowWidth = width / 4
+        let low      = .lowpass.storage() + y * lowWidth + x
+        for row in rows
+        {
+            Memory.copy(low + row * lowWidth, lows[].buffer + row * columns, columns * #sizeof(s64))
+        }
+
+        if not active
+        {
+            return
+        }
+
         for row in rows
         {
             for col in columns
@@ -59,39 +61,20 @@ internal impl ReconstructedPlane
                 let dst   = start + (row * width + col) * 4
                 if not ((active >> index) & 1)
                 {
-                    if not deferTransform
-                    {
-                        writeDcBlock(dst, width, lows[][index])
-                    }
-
                     continue
                 }
 
                 let high = &highs[][index]
-                if deferTransform
+                for blockY in 4
                 {
-                    for blockY in 4
+                    for blockX in 4
                     {
-                        for blockX in 4
-                        {
-                            dst[blockY * width + blockX] = high[][blockY * 4 + blockX]
-                        }
+                        dst[blockY * width + blockX] = high[][blockY * 4 + blockX]
                     }
-
-                    // This slot is replaced by the filtered lowpass value at projection.
-                    dst[0] = 1
                 }
-                else
-                {
-                    var block: [16]s64
-                    for sample in 1 until 16
-                    {
-                        block[sample] = high[][sample]
-                    }
 
-                    block[0] = lows[][index]
-                    writeBlock(dst, width, &block)
-                }
+                // This slot is replaced by the filtered lowpass value at projection.
+                dst[0] = 1
             }
         }
     }
@@ -119,6 +102,34 @@ internal impl ReconstructedPlane
         if stream.overlap
         {
             filterPlane!{false}(.samples.toSlice(), stream, .columns * 4, .rows * 4)
+        }
+    }
+}
+
+#[Swag.Inline]
+internal func writeSpatialMacroblock(start: [*]s64, width, columns, rows: u64, lows: const *[16]s64, highs: const *[16][16]s32, active: u32)
+{
+    for row in rows
+    {
+        for col in columns
+        {
+            let index  = row * columns + col
+            let target = start + (row * width + col) * 4
+            if not ((active >> index) & 1)
+            {
+                writeDcBlock(target, width, lows[][index])
+                continue
+            }
+
+            var block: [16]s64
+            let high = &highs[][index]
+            for sample in 1 until 16
+            {
+                block[sample] = high[][sample]
+            }
+
+            block[0] = lows[][index]
+            writeBlock(target, width, &block)
         }
     }
 }

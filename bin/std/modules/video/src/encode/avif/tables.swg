@@ -2,7 +2,7 @@
 #global internal
 
 // Default cumulative frequencies for the AV1 fixed still-image subset.
-// Values are from the AV1 specification, section 10.4.
+// Values are from the Default CDF Tables in the AV1 specification.
 const Partition8: [4][4] u16 = [
     [19132, 25510, 30392, 32768],
     [13928, 19855, 28540, 32768],
@@ -38,8 +38,24 @@ const SkipCdf: [3][2] u16 = [
 ]
 
 const DcModeCdf: [13] u16 = [15588, 17027, 19338, 20218, 20682, 21110, 21825, 23244, 24189, 28165, 29093, 30466, 32768]
-const PaletteModeCdf: [3][2] u16 = [[31676, 32768], [3419, 32768], [1261, 32768]]
-const PaletteSizeCdf: [7] u16 = [7952, 13000, 18149, 21478, 25527, 29241, 32768]
+const PaletteModeCdf: [7][3][2] u16 = [
+    [[31676, 32768], [3419, 32768], [1261, 32768]],
+    [[31912, 32768], [2859, 32768], [980, 32768]],
+    [[31823, 32768], [3400, 32768], [781, 32768]],
+    [[32030, 32768], [3561, 32768], [904, 32768]],
+    [[32309, 32768], [7337, 32768], [1462, 32768]],
+    [[32265, 32768], [4015, 32768], [1521, 32768]],
+    [[32450, 32768], [7946, 32768], [129, 32768]],
+]
+const PaletteSizeCdf: [7][7] u16 = [
+    [7952, 13000, 18149, 21478, 25527, 29241, 32768],
+    [7139, 11421, 16195, 19544, 23666, 28073, 32768],
+    [7788, 12741, 17325, 20500, 24315, 28530, 32768],
+    [8271, 14064, 18246, 21564, 25071, 28533, 32768],
+    [12725, 19180, 21863, 24839, 27535, 30120, 32768],
+    [9711, 14888, 16923, 21052, 25661, 27875, 32768],
+    [14940, 20797, 21678, 24186, 27033, 28999, 32768],
+]
 const PaletteContexts: [9] s8 = [-1, -1, 0, -1, -1, 4, 3, 2, 1]
 
 const PaletteColorCdf: [7][5][8] u16 = [
@@ -93,3 +109,17 @@ const PaletteColorCdf: [7][5][8] u16 = [
         [31028, 31270, 31504, 31705, 31927, 32153, 32392, 32768],
     ],
 ]
+
+// Fold the infeasible rectangular partitions into the binary split model at a frame edge.
+func splitEdgeCdf(cdf: const [..] u16, columns: bool)->[2] u16
+{
+    const Vertical   = [2, 3, 4, 6, 7, 9]
+    const Horizontal = [1, 3, 4, 5, 6, 8]
+    let merged = columns ? Vertical : Horizontal
+    var probability: u32
+    for index in merged
+    {
+        probability += cast(u32, cdf[index] - cdf[index - 1])
+    }
+    return [cast(u16, 32768 - probability), 32768]
+}

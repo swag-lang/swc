@@ -1008,6 +1008,18 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text
   fixture takes 4.63 instead of 6.44 ms with the lighter text index. The ordered
   text matches on eleven controls. The selection index keeps character geometry.
+- Native module interfaces carry the copy, move, and drop hooks needed by hidden
+  fields in public types. Releasing a loaded PDF page now releases its image
+  reference. After seven renders of the 40,000 × 512 JPEG, RSS falls from
+  432,280 to 70,872 KiB at 1200 px and from 436,504 to 74,904 KiB at 2400 px.
+  The 1200 px load takes 12.18 instead of 31.02 ms in one paired series.
+  At 2400 px the two load medians are both around 28.5 ms. Ten paired bitmaps
+  and decoded object counts match. A two-module test checks copy, move and drop.
+- A content stream can reuse the decoded image when its inline JPEG dictionary
+  and bytes repeat. At 1200 px, the 900-image fixture loads in 3.53 instead
+  of 7.79 ms and takes 21.14 ms total, against PDFium at 13.68 ms. At 2400 px
+  it takes 41.59 instead of 46.12 ms total, against PDFium at 27.01 ms.
+  Twelve paired bitmaps and object counts match, including all FileSamples.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

@@ -248,6 +248,70 @@ private func(Scaled: bool) packBytes(stream, alpha: const *StreamHeader, planes:
     }
 }
 
+private func(Channels: u32, Scaled: bool) packWordRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaScaled, bottomUp: bool)
+{
+    let stride       = cast(u64, stream.columns) * 16
+    let alphaStride  = cast(u64, alpha.columns) * 16
+    let width        = cast(u64, stream.width)
+    let height       = cast(u64, stream.height)
+    let packedStride = width * Channels
+    for y in height
+    {
+        let at     = (stream.top + y) * stride + stream.left
+        let luma   = planes[][0].storage() + at
+        let target = cast([*]u16, output.buffer) + (bottomUp ? height - 1 - y : y) * packedStride
+        #static if Channels == 1
+        {
+            for x in width
+            {
+                target[x] = sampleWord(luma[x], 0, Scaled)
+            }
+        }
+        else
+        {
+            let first  = planes[][1].storage() + at
+            let second = planes[][2].storage() + at
+            let a      = Channels == 4 ? alphaSamples.buffer + (alpha.top + y) * alphaStride + alpha.left : luma
+            for x in width
+            {
+                let c1    = first[x]
+                let c2    = second[x]
+                let green = luma[x] - ((-c1) >> 1)
+                let red   = green - c1 - ((c2 + 1) >> 1)
+                let dst   = target + x * Channels
+                dst[0] = sampleWord(red, 0, Scaled)
+                dst[1] = sampleWord(green, 0, Scaled)
+                dst[2] = sampleWord(red + c2, 0, Scaled)
+                #static if Channels == 4
+                {
+                    dst[3] = sampleWord(a[x], 0, alphaScaled)
+                }
+                else
+                {
+                    discard a
+                    discard alphaScaled
+                }
+            }
+        }
+    }
+}
+
+private func(Scaled: bool) packWords(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaScaled, bottomUp: bool)
+{
+    if stream.outputModel == 0
+    {
+        packWordRows!{1, Scaled}(stream, alpha, planes, alphaSamples, output, alphaScaled, bottomUp)
+    }
+    else if alphaSamples.count
+    {
+        packWordRows!{4, Scaled}(stream, alpha, planes, alphaSamples, output, alphaScaled, bottomUp)
+    }
+    else
+    {
+        packWordRows!{3, Scaled}(stream, alpha, planes, alphaSamples, output, alphaScaled, bottomUp)
+    }
+}
+
 #[Swag.Inline]
 private func(Scaled: bool) writeRgbByte(dst: [*]u8, luma, first, second: s64)
 {
@@ -414,6 +478,19 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
         fail InvalidFormatError{"inconsistent JPEG XR alpha plane declarations"}
     }
 
+    if not stream.overlap and
+       not stream.left and
+       not stream.top and
+       not container.orientation and
+       not container.hasAlpha and
+       container.channels == 1 and
+       cast(u64, stream.width) * stream.height >= 1_000_000 and
+       (container.depth == .Byte or (container.depth == .Word and not stream.primary.sampleShift))
+    {
+        try projectGrayFrame(stream, output, bottomUp)
+        return
+    }
+
     var frame = try reconstructFrame(stream)
     var separate: StreamHeader
     if container.hasAlpha and not stream.alphaPlane
@@ -470,6 +547,24 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
         else
         {
             packSubsampledBytes!{false}(stream, alphaGeometry, planes, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+        }
+
+        return
+    }
+
+    if container.depth == .Word and
+       container.orientation == 0 and
+       not stream.primary.sampleShift and
+       not alphaPlane.sampleShift and
+       (container.channels == 1 or stream.primary.model == .Yuv444)
+    {
+        if stream.primary.scaled
+        {
+            packWords!{true}(stream, alphaGeometry, planes, alphaSamples, output, alphaScaled, bottomUp)
+        }
+        else
+        {
+            packWords!{false}(stream, alphaGeometry, planes, alphaSamples, output, alphaScaled, bottomUp)
         }
 
         return

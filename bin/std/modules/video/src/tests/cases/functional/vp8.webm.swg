@@ -345,6 +345,26 @@ const InterReference: [8] [3] u32 = [
     Swag.require(Slice.equals(second.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
     checkPicture(&reader, &picture, 1, Crcs[1], Times[1])
 
+    var previewer = expect Reader.open(path, pictureOnly: true)
+    let fresh = expect previewer.decodeKeyPicture(0.18)
+    Swag.require(Slice.equals(fresh.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
+    checkPicture(&previewer, &picture, 0, Crcs[0], Times[0])
+
+    var source = expect ByteSource.openFile(path.toString())
+    var decoder: Matroska.Decoder
+    let pictures: IPictureOnlyDecoder = &decoder
+    let video: IDecoder = &decoder
+    let key: IKeyPictureDecoder = &decoder
+    let planes: IPlanarDecoder = &decoder
+    pictures.skipOtherTracks()
+    discard expect video.open(&source)
+    Swag.require(expect key.seekKeyPicture(&source, 0.18))
+    Swag.require(decoder.keyWindow and decoder.presentationOrigin == 40_000_000)
+    expect planes.decodeFramePlanes(&source, &picture)
+    Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == Crcs[3][0])
+    Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == Crcs[3][1])
+    Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == Crcs[3][2])
+
     var tries = 0
     while reader.audioTrackCount() == 0 and tries < 1000
     {
@@ -357,4 +377,34 @@ const InterReference: [8] [3] u32 = [
     Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
     Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200)
     Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
+}
+
+
+// Retrying a preview after the index completed with zero displayed pictures reports a format error.
+#test
+{
+    let fixture = videoFixturePath("vp8-hidden-keys.webm")
+    var reader = expect Reader.open(fixture, pictureOnly: true)
+    discard expect reader.decodeKeyPicture(0.18)
+    reader.close()
+
+    // These are the six displayed VP8 frame-tag positions in the fixture's SimpleBlocks.
+    const DisplayTags = [3714_u64, 5442, 6518, 9975, 11443, 12392]
+    var bytes = expect File.readAllBytes(fixture)
+    for offset in DisplayTags
+    {
+        Swag.require((bytes[offset] & 0x11) == 0x11)
+        bytes[offset] &= 0xEF
+    }
+
+    let path = videoTempPath("vp8-no-displayed-pictures", "webm")
+    defer catch File.delete(path)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    reader = expect Reader.open(path, pictureOnly: true)
+    for 2
+    {
+        var outcome: Swag.Error
+        discard catch reader.decodeKeyPicture(0.18) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
 }

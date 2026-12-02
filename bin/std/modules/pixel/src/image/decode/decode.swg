@@ -326,6 +326,7 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Jng.Decoder), true)
     Image.registerDecoderEntry(#typeof(Dpx.Decoder), true)
     Image.registerDecoderEntry(#typeof(Cineon.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Rla.Decoder), true)
     Image.registerDecoderEntry(#typeof(Xpm.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pes.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pict.Decoder), true)

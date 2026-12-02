@@ -462,6 +462,11 @@ ships; history lives in Git, not here.
   samples in all four packed layouts.
   At 46.63 dB RGB PSNR on one core, the new 4:2:2 path measures 8.55 ms CPU per
   picture versus 8.42 ms for libjpeg-turbo 3.2.1, with 7.4% fewer bytes.
+- Evidence: complete interior coding units now use the same direct loaders
+  in odd and even images. In 17 paired CPU runs, FileSamples and camera
+  4:2:0 improve by 9–10% and 4:2:2 by 5–6%. All 360 tested packets in four
+  layouts, three sampling modes and three qualities match the prior encoder.
+  Pixel and both Motion JPEG container test suites pass.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

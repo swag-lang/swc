@@ -27,6 +27,6 @@ using Core
         {
             Swag.require(decoder.read(symbol >> 1) == (symbol & 1))
         }
-        Swag.require(not decoder.unexpectedMarker)
+        Swag.require(not decoder.unexpectedMarker())
     }
 }

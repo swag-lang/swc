@@ -185,13 +185,23 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64)->Array!
             }
 
             remainingPixels -= pixels
-            if not (body.readU8() & 1)
+            let coding = body.readU8()
+            var region: Array!{u8}
+            if coding & 1
             {
-                fail UnsupportedFormatError{"JBIG2 arithmetic-coded generic regions are unsupported"}
+                region = #move try decodeMmrRows(body.remainingBytes(), regionWidth, regionHeight)
+            }
+            else
+            {
+                if coding & 0xF6
+                {
+                    fail UnsupportedFormatError{"JBIG2 arithmetic generic regions need template zero"}
+                }
+
+                region = #move try Jbig2.decodeTemplate0(body.remainingBytes(), regionWidth, regionHeight, prediction: (coding & 8) != 0)
             }
 
-            let region = #move try decodeMmrRows(body.remainingBytes(), regionWidth, regionHeight)
-            let op     = pageFlags & 64 ? regionOp : (pageFlags >> 3) & 3
+            let op = pageFlags & 64 ? regionOp : (pageFlags >> 3) & 3
             placeJbig2Region(bitmap.storage(), stride, region.toSlice(), x, y, regionWidth, regionHeight, op)
 
         case 49:     // End of page, omitted by conforming PDF writers.

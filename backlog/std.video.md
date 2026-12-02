@@ -82,6 +82,12 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.039 — Reduce the measured serial cost of MPEG-4 Part 2 decoding
 
+- Evidence: the inverse transform accumulates two output rows in one pass through
+  the frequencies and preserves the accumulation order of each row. Five fixtures
+  keep all 456 Swag pictures sample-exact. Maximum differences from FFmpeg remain
+  one to four sample levels. The 1080p camera confirmation reduces paired time
+  by 4.6%, to 6.07 ms per picture versus 2.82 ms for FFmpeg 9.1 on one worker.
+  The textured intra clip improves by 1.4% to 7.1% over three runs.
 - Evidence: with complete coefficient lookahead, the confirmation run puts 720p Simple
   Profile at 2.28× single-threaded FFmpeg 9.1, weighted 720p at 2.09×, textured intra at
   3.16×, and MPEG matrix B pictures at 2.19×. The four clips keep their exact Swag planes;

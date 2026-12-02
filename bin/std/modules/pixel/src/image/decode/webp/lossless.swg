@@ -448,7 +448,7 @@ impl LosslessHuffmanTree
                 var consumed = 0_u32
                 while consumed < width and .nodes[child].children > 0
                 {
-                    child = cast(u32, .nodes[child].children) + ((key >> consumed) & 1)
+                    child    = cast(u32, .nodes[child].children) + ((key >> consumed) & 1)
                     consumed += 1
                 }
 
@@ -469,14 +469,21 @@ impl LosslessHuffmanTree
         Memory.clear(cast([*] void, .nodes.storage()), .nodes.count * #sizeof(LosslessHuffmanNode))
         Memory.clear(&.lut[0], #sizeof(.lut))
 
+        // Both symbols have width one, so the smaller symbol has code zero.
+        var ordered = symbols
+        if symbolCount == 2 and ordered[1] < ordered[0]
+        {
+            swap(&ordered[0], &ordered[1])
+        }
+
         for i in symbolCount
         {
-            if symbols[i] >= alphabetSize
+            if ordered[i] >= alphabetSize
             {
                 try losslessTreeError()
             }
 
-            try .insert(symbols[i], i, symbolCount - 1)
+            try .insert(ordered[i], i, symbolCount - 1)
         }
     }
 

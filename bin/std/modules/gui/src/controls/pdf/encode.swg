@@ -93,7 +93,11 @@ private impl Writer
         var offset: u64
         for &stream in .streams
         {
-            try file.writeAll(buffered[offset until stream.bufferOffset])
+            if offset < stream.bufferOffset
+            {
+                try file.writeAll(buffered[offset until stream.bufferOffset])
+            }
+
             try file.writeAll(stream.bytes)
             offset = stream.bufferOffset
         }
@@ -121,7 +125,7 @@ private impl Writer
         .append("endobj\n")
     }
 
-    mtd streamObject(number: u32, data: const [..] u8, dictionary: string, borrow = false)
+    mtd beginStream(number: u32, count: u64, dictionary: string)
     {
         .beginObject(number)
         .append("<< ")
@@ -131,7 +135,11 @@ private impl Writer
             .append(" ")
         }
 
-        .append(Format.toString("/Length % >>\nstream\n", data.count).toString())
+        .append(Format.toString("/Length % >>\nstream\n", count).toString())
+    }
+
+    mtd appendStreamPart(data: const [..] u8, borrow: bool)
+    {
         if borrow
         {
             .streams.add({bufferOffset: .bytes.count, bytes: data})
@@ -141,20 +149,43 @@ private impl Writer
         {
             .bytes.add(data)
         }
+    }
 
+    mtd endStream()
+    {
         .append("\nendstream\n")
         .endObject()
     }
 
-    mtd streamObject(number: u32, data: *Array!{u8}, dictionary: string)
+    mtd streamObject(number: u32, data: const [..] u8, dictionary: string, borrow = false)
     {
-        let deferStream = .borrowStreams and data.count >= MinBorrowedStreamSize
-        .streamObject(number, data.toSlice(), dictionary, deferStream)
-        if deferStream
+        .beginStream(number, data.count, dictionary)
+        .appendStreamPart(data, borrow)
+        .endStream()
+    }
+
+    mtd streamObject(number: u32, chunks: *Compress.ZLibChunks, dictionary: string)
+    {
+        let count = chunks.byteCount()
+        .beginStream(number, count, dictionary)
+        if not .borrowStreams and chunks.count() > 1
         {
-            // The writer owns newly compressed data until the pending stream is flushed.
-            .streams[.streams.count - 1].owned = #move data[]
+            // The contiguous result can reserve space for all the chunks at once.
+            .bytes.grow(.bytes.count + count + 32)
         }
+
+        for index in chunks.count()
+        {
+            var bytes       = #move chunks.movePart(index)
+            let deferStream = .borrowStreams and bytes.count >= MinBorrowedStreamSize
+            .appendStreamPart(bytes.toSlice(), deferStream)
+            if deferStream
+            {
+                .streams[.streams.count - 1].owned = #move bytes
+            }
+        }
+
+        .endStream()
     }
 }
 
@@ -1001,7 +1032,7 @@ private func preferUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, wid
     return predicted.count * 32 < baseline.count * 31
 }
 
-private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Array!{u8}, predicted: bool} fail
+private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Compress.ZLibChunks, predicted: bool} fail
 {
     var result:    #returntype
     let rowBytes = width * components
@@ -1029,7 +1060,7 @@ private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, 
 
     // Prediction lowers entropy enough for a short greedy match search to save space.
     const SubLevel = cast(Compress.Deflate.CompressionLevel, 2)
-    result.bytes = #move try zlib.compress(input, up ? .BestSpeed : (sub ? SubLevel : .Default))
+    result.bytes = #move try zlib.compressParallelChunks(input, up ? .BestSpeed : (sub ? SubLevel : .Default))
     return result
 }
 

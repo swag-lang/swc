@@ -74,3 +74,19 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
         Swag.require(Math.abs(difference) <= 1)
     }
 }
+
+#test
+{
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pixel-jpeg2000-preview-%.jp2", Guid128.random()))
+    defer discard catch File.delete(path)
+    let bytes = expect Base64.decode(Jp2Rgb8)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    let preview = expect Jp2.loadPreview(path, 12, {maxPixels: 20})
+    Swag.require(preview.width == 10 and preview.height == 2 and preview.pixelFormat == .RGB8)
+    Swag.require(preview.pixels.count == 60)
+    let probe = expect Jp2.loadPreview(path, 12, {decodePixels: false})
+    Swag.require(probe.width == 10 and probe.height == 2 and probe.pixels.isEmpty())
+    var error: Swag.Error
+    discard catch Jp2.loadPreview(path, 19) as error
+    Swag.require(error.value() is UnsupportedFormatError)
+}

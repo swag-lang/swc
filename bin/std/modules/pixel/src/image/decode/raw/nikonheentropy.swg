@@ -182,26 +182,7 @@ private func heBuildReplications()->[16] HeReplicatedBits
 
 private const HeReplications = #run heBuildReplications()
 
-#[Swag.Inline]
-private func heMagnitude(base, planes, level: s32, uniform: bool)->s32
-{
-    if not level or not base
-    {
-        return base << level
-    }
-
-    if not uniform
-    {
-        return (base << level) | (1_s32 << (level - 1))
-    }
-
-    // Successive copies contain one separating zero. Multiplying by the repeated
-    // bits places every copy without carries, and the final shift truncates the tail.
-    let copies = HeReplications[planes]
-    return cast(s32, (cast(u64, base) * copies.multiplier) >> (copies.highest - level))
-}
-
-private func readNikonHeCoefficients(content, signs: *NikonHeBits, target: [*] s32, groups: const [*] u8,
+private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits, target: [*] s32, groups: const [*] u8,
                                     band: const *NikonHeBand, level: s32, layout: const *NikonHeLayout) fail
 {
     for group in band.groups
@@ -223,10 +204,29 @@ private func readNikonHeCoefficients(content, signs: *NikonHeBits, target: [*] s
         }
 
         let word = heSeparateCoefficients(try content.read(cast(u32, planes * 4)))
+        #static if Uniform
+        {
+            // Every copy is separated by a zero, so multiplication cannot carry into its neighbour.
+            let copies = HeReplications[planes]
+            let scale  = copies.highest - level
+        }
+        else
+        {
+            let bias = level ? 1_s32 << (level - 1) : 0_s32
+        }
+
         for coefficient in width
         {
-            let base      = cast(s32, (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64)
-            let magnitude = heMagnitude(base, planes, level, layout.uniform) << layout.fracBits
+            let base = (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64
+            #static if Uniform
+            {
+                let value = cast(s32, (base * copies.multiplier) >> scale)
+            }
+            else
+            {
+                let value = base ? (cast(s32, base) << level) | bias : 0_s32
+            }
+            let magnitude = value << layout.fracBits
             output[coefficient] = magnitude and try signs.bit() ? -magnitude : magnitude
         }
 
@@ -286,21 +286,23 @@ private func unpackNikonHePacket(input: const [..] u8, layout: const *NikonHeLay
     let component = packetIndex & 3
     let second    = packetIndex >= 4
     let hasAbove  = hasPrevious or (second and component == 2)
-    for index in first until last
-    {
-        let band = &layout.bands[index]
-        let level = state.levels[index]
-        try readNikonHeGroups(&flags, &codes, state.groups + band.groupOffset, band.groups,
-                              state.modes[index], level, state.previous[index], hasAbove, raw, layout)
-        state.previous[index] = level
-    }
-
     let row = planes + (cast(u64, component) * layout.height + state.row + (packetIndex >> 2)) * layout.width
     for index in first until last
     {
-        let band = &layout.bands[index]
-        try readNikonHeCoefficients(&content, &signs, row + band.column, state.groups + band.groupOffset,
-                                    band, state.levels[index], layout)
+        let band   = &layout.bands[index]
+        let level  = state.levels[index]
+        let groups = state.groups + band.groupOffset
+        try readNikonHeGroups(&flags, &codes, groups, band.groups,
+                              state.modes[index], level, state.previous[index], hasAbove, raw, layout)
+        state.previous[index] = level
+        if layout.uniform
+        {
+            try readNikonHeCoefficients!{true}(&content, &signs, row + band.column, groups, band, level, layout)
+        }
+        else
+        {
+            try readNikonHeCoefficients!{false}(&content, &signs, row + band.column, groups, band, level, layout)
+        }
     }
 
     return end

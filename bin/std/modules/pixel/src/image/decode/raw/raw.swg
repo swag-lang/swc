@@ -54,7 +54,8 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
 // Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
-// is rendered at half resolution.
+// is rendered at half resolution. A Nikon Z6III HE/HE★ SDR file with complete camera calibration
+// and a COOLPIX P1000 NRW can develop the Bayer image when no usable stored preview exists.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
 // can still reach that size. It also lets a supported DNG develop a smaller image.
 // The integer step for developed DNG data is the full preview's longer side divided by
@@ -165,6 +166,7 @@ internal struct Candidate
     tiffRgb:     TiffRgbPreview
     repairJpegStart: bool
     dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
+    nikonSensor: bool
     dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
@@ -1177,6 +1179,11 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
             return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first, dngLinear: reader.dngSensorLinear}
         }
 
+        if reader.nikon and hasNikonPreviewProfile(try nikonTiffText(&reader, root.model))
+        {
+            return {orientation: reader.orientation, nikonSensor: true}
+        }
+
         if reader.invalidJpeg or reader.invalidTiffRgb
         {
             fail InvalidFormatError{"camera RAW declares a malformed embedded preview"}
@@ -1270,6 +1277,11 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         {
             try sensorError.raise()
         }
+    }
+
+    if selected.nikonSensor
+    {
+        return try developNikonPreview(bytes, options, rasterSide, progress)
     }
 
     if selected.dngSensorDirectory

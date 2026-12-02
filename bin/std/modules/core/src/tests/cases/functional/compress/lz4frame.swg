@@ -106,3 +106,44 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     let decoded = expect Lz4Frame.decompress(packed.toSlice(), maxOutputSize: data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }
+
+#test
+{
+    const BlockSize = 256_u64 * 1024
+    var data: Array!{u8}
+    data.resize(8 * BlockSize + 19)
+    var random = 17_u32
+    for block in 9
+    {
+        let start = BlockSize * block
+        let count = Math.min(BlockSize, data.count - start)
+        if block & 1
+        {
+            for index in start until start + count
+            {
+                random ^= random << 13
+                random ^= random >> 17
+                random ^= random << 5
+                data[index] = Math.byteAt(random, 0)
+            }
+        }
+        else
+        {
+            Memory.set(data.storage() + start, cast(u8, block), count)
+        }
+    }
+
+    let packed = expect Lz4Frame.compress(data.toSlice())
+    var scratch: Swag.ScratchAllocator
+    scratch.setCapacity(1024 * 1024, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: Swag.IAllocator = &scratch
+    Memory.withAllocator(allocator)
+    {
+        let serial = expect Lz4Frame.compress(data.toSlice())
+        Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()))
+    }
+
+    let decoded = expect Lz4Frame.decompress(packed.toSlice(), maxOutputSize: data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+}

@@ -141,7 +141,7 @@ private func forwardDngToXyz(forward: Math.Matrix3x3, neutral: Math.Vector3)->Ma
     return result
 }
 
-private func adaptDngColorMatrixToD50(xyzToCamera: Math.Matrix3x3, neutral: Math.Vector3)->Math.Matrix3x3 fail
+internal func adaptDngColorMatrixToD50(xyzToCamera: Math.Matrix3x3, neutral: Math.Vector3)->Math.Matrix3x3 fail
 {
     if Math.abs(xyzToCamera.determinant()) < 0.00001
     {
@@ -321,6 +321,11 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd, adjusted: *DngColorP
 
     let gain = Math.exp2(exposure)
     try prepareDngColorProfile(profile, adjusted, cameraToXyz, XyzD50ToSrgb, neutral, fraction, gain, dual)
+    return cameraXyzToSrgb(cameraToXyz, gain)
+}
+
+internal func cameraXyzToSrgb(cameraToXyz: Math.Matrix3x3, gain: f32)->Math.Matrix3x3
+{
     var result = cameraToXyz.multiplied(XyzD50ToSrgb)
     for row in 3
     {

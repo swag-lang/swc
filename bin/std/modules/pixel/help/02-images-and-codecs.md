@@ -28,8 +28,8 @@ FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensio
 and applies the stored scale and zero offset. Three-plane primary images use the
 planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
 An image reader browses compatible image HDUs as pages in file order and displays
-their extension names and versions. MNG (`.mng`) opens a single full-canvas
-PNG frame. X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11
+their extension names and versions. MNG (`.mng`) opens full-canvas PNG frames and
+simple MNG-LC animation with framing delays, alpha and loops. X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11
 colors and transparent pixels.
 Brother PES and PEC (`.pes`, `.pec`) rasterize the stitch paths as a transparent RGBA8
 preview using the built-in or stored thread colors.
@@ -43,6 +43,8 @@ JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
 images up to 16 bits per component, with explicitly defined straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, LRCP, RLCP and RPCL
 packets, multiple quality layers and a single tile part per tile.
+[[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
+initial preview.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -55,6 +57,10 @@ only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
 packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
 with their CFA pattern and orientation.
+Nikon Z6III High Efficiency SDR and COOLPIX P1000 can develop a Bayer preview
+when their embedded previews are absent and the camera calibration is available.
+[[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
+R-D1 ERF files.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

@@ -55,11 +55,11 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeAmplitude(code: u32, value: s32, category: u8)
+    func withAmplitude(code: u32, value: s32, category: u8)->u32
     {
         let mask      = (1_u32 << category) - 1
         let amplitude = cast #bit(u32, (value + (value >> 31))) & mask
-        .appendEntropyBits(code >> PackedLengthShift, (code & PackedBitsMask) | amplitude)
+        return code | amplitude
     }
 
     #[Swag.Inline]

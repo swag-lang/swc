@@ -53,7 +53,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Kodak DCR files also supply supported rendered RGB and YCbCr previews.
 // Kodak KDC accepts stored JPEG and reduced uncompressed TIFF RGB previews.
 // Epson R-D1 can develop a half-resolution preview using the camera calibration when its stored previews are absent.
-// Fujifilm XF10 RAF can develop a half-resolution preview when no stored JPEG is usable.
+// Fujifilm XF10 RAF and Sony α7 III ARW2 can develop half-resolution previews when no stored JPEG is usable.
 // Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
 // is rendered at half resolution. Calibrated Nikon Bayer development also covers Z6III HE/HE★ SDR,
@@ -170,7 +170,7 @@ internal struct Candidate
     repairJpegStart: bool
     epsonSensor: bool
     dngSensorDirectory, dngProfileDirectory, orfSensorDirectory: u32
-    nikonSensor, rafSensor: bool
+    nikonSensor, rafSensor, sonySensor: bool
     dngLinear: bool
     kodakPreview: KodakPreview
     kodakCalibration: KodakCalibration
@@ -1192,6 +1192,11 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
             return {orientation: reader.orientation, nikonSensor: true}
         }
 
+        if try hasSonyPreviewProfile(&reader, &root)
+        {
+            return {orientation: reader.orientation, sonySensor: true}
+        }
+
         if reader.epson and try hasEpsonPreviewProfile(&reader, root.model)
         {
             return {orientation: reader.orientation, epsonSensor: true}
@@ -1300,6 +1305,11 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
     if selected.nikonSensor
     {
         return try developNikonPreview(bytes, options, rasterSide, progress)
+    }
+
+    if selected.sonySensor
+    {
+        return try developSonyPreview(bytes, options, rasterSide, progress)
     }
 
     if selected.epsonSensor

@@ -387,3 +387,37 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         }
     }
 }
+
+#test
+{
+    const Primary:    [5] string  = ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"]
+    const Compressed: [22] string = [
+        "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 2",
+        "PCOUNT  = 56", "GCOUNT  = 1", "TFIELDS = 1", "ZIMAGE  = T", "ZBITPIX = -32",
+        "ZNAXIS  = 2", "ZNAXIS1 = 2", "ZNAXIS2 = 2", "ZTILE1  = 2", "ZTILE2  = 1",
+        "ZCMPTYPE= 'GZIP_1'", "ZNAME1  = 'NOISEBIT'", "ZVAL1   = 0", "ZQUANTIZ= 'NO_DITHER'",
+        "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB(28)'", "END"]
+
+    // Astropy 7.2 wrote these two binary32 tiles using quantize_level=0.
+    const Table: [72] u8 = [
+        0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x1C,
+        0x1F, 0x8B, 0x08, 0x00, 0x16, 0x1F, 0x10, 0x6B, 0x02, 0xFF, 0xB3, 0x5F, 0xC0, 0xC0, 0x70, 0x40,
+        0x81, 0x81, 0x01, 0x00, 0x30, 0xE5, 0x64, 0x30, 0x08, 0x00, 0x00, 0x00,
+        0x1F, 0x8B, 0x08, 0x00, 0x16, 0x1F, 0x10, 0x6B, 0x02, 0xFF, 0x73, 0x28, 0x60, 0x60, 0x70, 0x68,
+        0x60, 0x60, 0x00, 0x00, 0x12, 0x8E, 0xF6, 0xDA, 0x08, 0x00, 0x00, 0x00]
+    const Pixels: [4] f32 = [1.25, -2.5, 3.75, 4.0]
+    var file: Array!{u8}
+    addFitsHdu(&file, Primary, "")
+    addFitsHdu(&file, Compressed, Table)
+
+    let image = expect Image.decode("lossless.fz", file.toSlice())
+    Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .GrayF32)
+    let oracle = Swag.makeSlice(cast(const [*] u8, Pixels.buffer), Pixels.count * 4)
+    Swag.require(Slice.equals(image.pixels.toSlice(), oracle))
+
+    // A nonzero quantization level requires both row scalars.
+    file[2880 + 17 * 80 + 10] = '1'
+    var outcome: Swag.Error
+    discard catch Image.decode("missing-scales.fz", file.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}

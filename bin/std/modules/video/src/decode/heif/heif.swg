@@ -1,4 +1,4 @@
-//! Format: HEIF/HEIC still pictures containing HEVC, JPEG, or packed uncompressed pixels.
+//! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
 //! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, overlays, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
@@ -205,7 +205,7 @@ impl Container
         if isUncompressed
         {
             try checkGeometry(source.width, source.height, options, sourceFormat)
-            result = #move try .decodeUncompressed(item, &source.uncompressed, source.width, source.height)
+            result = #move try .decodeUncompressed(item, &source.uncompressed, source.width, source.height, options.maxDecodedBytes)
         }
         else if isOverlay
         {
@@ -707,6 +707,9 @@ impl Container
         var apertureBytes: const [..] u8 = ""
         var uncompressed: const [..] u8 = ""
         var components: const [..] u8 = ""
+        var compression: u32
+        var compressedExtent: Extent
+        var legacyCompressedRanges = false
         for association in item.associations
         {
             let index = cast(u32, association & 0x7FFF)
@@ -754,8 +757,37 @@ impl Container
                 }
 
                 components = stream.remainingBytes()
-            case ItemCompressionId, CompressedExtentId:
-                fail UnsupportedFormatError{"HEIF uncompressed item uses compressed data"}
+            case ItemCompressionId:
+                if item.kind != UncompressedId
+                {
+                    fail UnsupportedFormatError{"HEIF compression requires an uncompressed image item"}
+                }
+                if compression
+                {
+                    fail InvalidFormatError{"HEIF image item repeats its compression configuration"}
+                }
+                compression = try readUncompressedCompression(&stream)
+            case CompressedExtentId:
+                if item.kind != UncompressedId
+                {
+                    fail UnsupportedFormatError{"HEIF compression requires an uncompressed image item"}
+                }
+                if compressedExtent.size
+                {
+                    fail InvalidFormatError{"HEIF image item repeats its compressed extent"}
+                }
+                compressedExtent = try readUncompressedExtent(&stream)
+            case LegacyCompressedRangesId:
+                if item.kind != UncompressedId
+                {
+                    fail UnsupportedFormatError{"HEIF compression requires an uncompressed image item"}
+                }
+                if legacyCompressedRanges
+                {
+                    fail InvalidFormatError{"HEIF image item repeats its compressed ranges"}
+                }
+                try readWholeItemLegacyRanges(&stream)
+                legacyCompressedRanges = true
             case ColorId:
                 try result.readColor(&stream)
             case RotationId:
@@ -794,7 +826,17 @@ impl Container
 
         if item.kind == UncompressedId
         {
+            if (compressedExtent.size or legacyCompressedRanges) and not compression
+            {
+                fail InvalidFormatError{"HEIF compressed extent has no compression configuration"}
+            }
+            if compressedExtent.size and legacyCompressedRanges
+            {
+                fail InvalidFormatError{"HEIF image has both modern and legacy compressed extents"}
+            }
             result.uncompressed = try readUncompressedLayout(uncompressed, components)
+            result.uncompressed.compression = compression
+            result.uncompressed.compressedExtent = compressedExtent
         }
 
         if inheritedWidth

@@ -185,6 +185,13 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   LibRaw. Without usable JPEG data, matched-crop development takes
   52.84 and 101.73 ms versus 252.79 and 417.47 ms, with fully developed
   RGB checked against equivalent DNGs.
+  Canon EOS 350D, 5D Mark II, 5D Mark IV, and 5DS now expose their
+  lossless JPEG Bayer strips and develop previews when the stored JPEG
+  is unavailable. All 114,145,056 sensor samples agree with LibRaw,
+  including the 52.66 MP FileSamples 5DS mosaic and unequal slice widths.
+  Twenty preview rasters match equivalent uncompressed DNGs byte for byte.
+  On the 350D Swag takes 30.08 ms CPU to unpack and 43.18 ms to develop,
+  versus 165.90 and 216.17 ms in LibRaw at matched geometry.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

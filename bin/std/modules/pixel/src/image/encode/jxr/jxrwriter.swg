@@ -1,10 +1,48 @@
 //! Format: JPEG XR and Windows Media Photo.
-//! Supported: lossless 8- and 16-bit Gray, RGB, and RGBA with spatial tile packets.
+//! Supported: lossless and quantized 8- and 16-bit Gray, RGB, and RGBA, spatial tile packets, and ICC profiles.
 #global namespace Jxr
 
 using Swag, Core, Core.Errors
 
 internal struct Encoder {}
+
+// Lossless by default. Larger JPEG XR quantizer indices reduce color precision.
+// The index is shared by the DC, lowpass, and highpass bands. Opacity is lossless.
+public struct EncodeOptions
+{
+    quantizer: u8
+}
+
+private struct WriteQuantizer
+{
+    step, reciprocal, dcBias, acBias: u64
+}
+
+private func makeQuantizer(index: u8)->WriteQuantizer
+{
+    let step = cast(u64, dequantizationStep(index, false, 0))
+    return {step, ((1_u64 << 32) + step - 1) / step, step / 2, (step * 3 + 1) / 8}
+}
+
+#[Swag.Inline]
+private func quantizeForWriting(value: s64, quantizer: const *WriteQuantizer, bias: u64)->s64
+{
+    let dividend = cast(u64, Math.abs(value)) + bias
+
+    // Lifting unsigned 16-bit samples bounds the dividend below 2^32.
+    // The rounded-up reciprocal can overestimate the quotient by one.
+    let quotient = (dividend * quantizer.reciprocal) >> 32
+    let exact    = cast(s64, quotient - cast(u64, quotient * quantizer.step > dividend))
+    return value < 0 ? -exact : exact
+}
+
+private func quantizeAcBlock(values: *[16]s64, quantizer: const *WriteQuantizer)
+{
+    for index in 1 until 16
+    {
+        values[][index] = quantizeForWriting(values[][index], quantizer, quantizer.acBias)
+    }
+}
 
 private struct TileLayout
 {
@@ -46,12 +84,15 @@ private func reserveDirectoryValue(output: *ConcatBuffer, tag: u16)->ConcatBuffe
     return value
 }
 
-private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, wide, alpha: bool)->DirectoryFields
+private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, wide, alpha: bool, profile: const [..]u8)->DirectoryFields
 {
     const DirectoryOffset  = 24_u32
     const Signature: [4]u8 = [0x49, 0x49, 0xBC, 1]
-    let entries      = alpha ? 8_u16 : 6_u16
-    let streamOffset = DirectoryOffset + 2 + cast(u32, entries) * 12 + 4
+    let entries        = (alpha ? 8_u16 : 6_u16) + (profile.count ? 1_u16 : 0_u16)
+    let directoryEnd   = DirectoryOffset + 2 + cast(u32, entries) * 12 + 4
+    let profilePadding = cast(u32, profile.count & 1)
+    let profileStorage = profile.count > 4 ? cast(u32, profile.count) + profilePadding : 0_u32
+    let streamOffset   = directoryEnd + profileStorage
     output.addBytes(Signature)
     output.addNative(Math.nativeToLittleEndian(DirectoryOffset))
     if alpha and not wide
@@ -67,6 +108,21 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, wi
 
     output.addNative(Math.nativeToLittleEndian(entries))
 
+    if profile.count
+    {
+        var value = directoryEnd
+        if not profileStorage
+        {
+            value = 0
+            for byte, index in profile
+            {
+                value |= cast(u32, byte) << (index * 8)
+            }
+        }
+
+        putDirectoryEntry(output, 0x8773, 7, cast(u32, profile.count), value)
+    }
+
     putDirectoryEntry(output, 0xBC01, 1, 16, 8)     // Pixel-format GUID
     putDirectoryEntry(output, 0xBC02, 4, 1, 0)      // Identity orientation
     putDirectoryEntry(output, 0xBC80, 4, 1, width)
@@ -81,10 +137,19 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, wi
     }
 
     output.addNative(0_u32)     // No subsequent directory.
+    if profileStorage
+    {
+        output.addBytes(profile, false)
+        if profilePadding
+        {
+            output.addNative(0_u8)
+        }
+    }
+
     return fields
 }
 
-private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wide: bool, tiles: TileLayout)
+private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wide: bool, tiles: TileLayout, quantizer: u8)
 {
     let short = tiles.columns <= 255 and tiles.rows <= 255
     let size  = short ? 16_u32 : 32_u32
@@ -141,7 +206,7 @@ private func writeStreamHeader(output: *BitOutput, width, height: u32, gray, wid
             output.put(0, 2)     // One quantizer shared by all components.
         }
 
-        output.put(0, 8)     // Unit quantization.
+        output.put(quantizer, 8)
     }
 
     output.align()
@@ -168,7 +233,7 @@ private func writeTileOffset(output: *BitOutput, offset: u32)
     }
 }
 
-private func(Channel, Color: bool) transformMacroblock(image: const *Image, left, top: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, opacity: bool)
+private func(Channel, Color: bool) transformMacroblock(image: const *Image, left, top: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, opacity: bool, quantizer: const *WriteQuantizer)
 {
     const Bias = 1_s64 << (#sizeof(Channel) * 8 - 1)
     let width           = cast(u64, image.width)
@@ -215,6 +280,10 @@ private func(Channel, Color: bool) transformMacroblock(image: const *Image, left
             {
                 highs[][component][block] = forward4x4(&samples[component])
                 lows.coefficients[component][block] = highs[][component][block][0]
+                if quantizer.step > 1
+                {
+                    quantizeAcBlock(&highs[][component][block], quantizer)
+                }
             }
         }
     }
@@ -222,7 +291,13 @@ private func(Channel, Color: bool) transformMacroblock(image: const *Image, left
     for component in (Color ? 3 : 1)
     {
         let coefficients = &lows.coefficients[component]
-        coefficients[]     = forward4x4(coefficients)
+        coefficients[] = forward4x4(coefficients)
+        if quantizer.step > 1
+        {
+            coefficients[][0] = quantizeForWriting(coefficients[][0], quantizer, quantizer.dcBias)
+            quantizeAcBlock(coefficients, quantizer)
+        }
+
         lows.dc[component] = coefficients[][0]
     }
 }
@@ -257,7 +332,7 @@ private func subtractHighPrediction(highs: *[3][16][16]s64, prediction: HighPred
     }
 }
 
-private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *Image, tileId, leftEdge, topEdge, columns, rows: u32, opacity: bool)
+private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *Image, tileId, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer)
 {
     output.put(0x100 | ((tileId & 31) << 3), 32)
     let plane = PlaneHeader{model: Color ? .Yuv444 : .Gray, channels: Color ? 3 : 1}
@@ -279,7 +354,7 @@ private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *I
         {
             var block: LowMacroblock
             var highs: [3][16][16]s64
-            transformMacroblock!{Channel, Color}(image, (leftEdge + x) * 16, (topEdge + y) * 16, &block, &highs, opacity)
+            transformMacroblock!{Channel, Color}(image, (leftEdge + x) * 16, (topEdge + y) * 16, &block, &highs, opacity, quantizer)
 
             let left   = x ? &previous[x - 1] : &edge
             let above  = y ? &previous[x] : &edge
@@ -322,10 +397,11 @@ private func(Channel, Color: bool) writeTile(output: *BitOutput, image: const *I
 
 private struct TileWriteWork
 {
-    image:   const *Image
-    layout:  TileLayout
-    packets: [..]ConcatBuffer
-    opacity: bool
+    image:     const *Image
+    layout:    TileLayout
+    packets:   [..]ConcatBuffer
+    opacity:   bool
+    quantizer: WriteQuantizer
 }
 
 private func(Channel, Color: bool) writeTileLane(work: const *TileWriteWork, lane, lanes: u32)
@@ -342,7 +418,7 @@ private func(Channel, Color: bool) writeTileLane(work: const *TileWriteWork, lan
         let right  = (x + 1) * tiles.columns / tiles.across
         let bottom = (y + 1) * tiles.rows / tiles.down
         var bits   = BitOutput{output: &work.packets[index]}
-        writeTile!{Channel, Color}(&bits, work.image, index, left, top, right - left, bottom - top, work.opacity)
+        writeTile!{Channel, Color}(&bits, work.image, index, left, top, right - left, bottom - top, work.opacity, &work.quantizer)
         bits.finish()
         index += lanes
     }
@@ -375,22 +451,23 @@ private func(Channel, Color: bool) writeTilePackets(work: const *TileWriteWork)
     writeTileLane!{Channel, Color}(work, 0, lanes)
 }
 
-private func(Channel, Color: bool) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, opacity: bool)
+private func(Channel, Color: bool) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, opacity: bool, quantizer: u8)
 {
-    var bits = BitOutput{output}
-    writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), not Color, #sizeof(Channel) == 2, tiles)
+    var bits         = BitOutput{output}
+    let quantization = makeQuantizer(quantizer)
+    writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), not Color, #sizeof(Channel) == 2, tiles, quantizer)
     let count = tiles.across * tiles.down
     if count == 1
     {
         writeProfile(&bits)
-        writeTile!{Channel, Color}(&bits, image, 0, 0, 0, tiles.columns, tiles.rows, opacity)
+        writeTile!{Channel, Color}(&bits, image, 0, 0, 0, tiles.columns, tiles.rows, opacity, &quantization)
         bits.finish()
         return
     }
 
     var packets: Array!{ConcatBuffer}
     packets.resize(count)
-    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity}
+    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization}
     writeTilePackets!{Channel, Color}(&work)
     bits.put(1, 16)     // Index table marker.
     var offset: u32
@@ -420,7 +497,17 @@ internal impl IImageEncoder for Encoder
 
     mtd impl encode(buf: *ConcatBuffer, img: Image, opt: any?) fail
     {
-        discard opt
+        var settings: EncodeOptions
+        if opt
+        {
+            if Swag.kindOf(opt) != EncodeOptions
+            {
+                fail BadParameterError{"JPEG XR encoder options must be Jxr.EncodeOptions"}
+            }
+
+            settings = cast(const *EncodeOptions, opt.buffer)[]
+        }
+
         let format = img.pixelFormat
         let gray   = format == .Gray8 or format == .Gray16
         let alpha  = format == .RGBA8 or format == .BGRA8 or format == .RGBA16
@@ -438,27 +525,41 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"JPEG XR transform grid exceeds the pixel limit"}
         }
 
+        var profile: const [..]u8 = []
+        for &record in img.metadata where record.value.count and record.isTag("ICC")
+        {
+            profile = record.value.toSlice()
+            break
+        }
+
+        // All directory offsets are stored in 32 bits.
+        const MaximumDirectoryEnd = 24_u32 + 2 + 9 * 12 + 4
+        if profile.count > Swag.U32.Max - MaximumDirectoryEnd - 1
+        {
+            fail UnsupportedFormatError{"JPEG XR color profile exceeds the directory range"}
+        }
+
         let begin  = buf.count()
-        let fields = writeFileHeader(buf, width, height, gray, wide, alpha)
+        let fields = writeFileHeader(buf, width, height, gray, wide, alpha, profile)
         let start  = buf.count()
         if wide
         {
             if gray
             {
-                writeImageStream!{u16, false}(buf, &img, tiles, false)
+                writeImageStream!{u16, false}(buf, &img, tiles, false, settings.quantizer)
             }
             else
             {
-                writeImageStream!{u16, true}(buf, &img, tiles, false)
+                writeImageStream!{u16, true}(buf, &img, tiles, false, settings.quantizer)
             }
         }
         else if gray
         {
-            writeImageStream!{u8, false}(buf, &img, tiles, false)
+            writeImageStream!{u8, false}(buf, &img, tiles, false, settings.quantizer)
         }
         else
         {
-            writeImageStream!{u8, true}(buf, &img, tiles, false)
+            writeImageStream!{u8, true}(buf, &img, tiles, false, settings.quantizer)
         }
 
         let alphaStart = buf.count()
@@ -466,12 +567,17 @@ internal impl IImageEncoder for Encoder
         {
             if wide
             {
-                writeImageStream!{u16, false}(buf, &img, tiles, true)
+                writeImageStream!{u16, false}(buf, &img, tiles, true, 0)
             }
             else
             {
-                writeImageStream!{u8, false}(buf, &img, tiles, true)
+                writeImageStream!{u8, false}(buf, &img, tiles, true, 0)
             }
+        }
+
+        if buf.count() - begin > Swag.U32.Max
+        {
+            fail UnsupportedFormatError{"JPEG XR stream exceeds the directory range"}
         }
 
         let end       = buf.position()

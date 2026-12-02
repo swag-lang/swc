@@ -64,6 +64,22 @@ private const DcPatternCodes: [8] VlcCode = [{bits: 2, size: 2}, {bits: 1, size:
 private const MagnitudeLookup = #run compileVlcSet!{6, 2, 7}(MagnitudeCodes)
 private const DcPatternLookup = #run compileVlc!{5}(DcPatternCodes)
 
+private func magnitudeSymbolMap()->[18]u8
+{
+    var result: #returntype
+    for base, symbol in MagnitudeBase
+    {
+        for value in base until base + (1_u32 << MagnitudeBits[symbol])
+        {
+            result[value] = cast(u8, symbol)
+        }
+    }
+
+    return result
+}
+
+private const MagnitudeSymbols = #run magnitudeSymbolMap()
+
 internal struct BinaryVlc
 {
     table: u32
@@ -109,24 +125,16 @@ internal impl BinaryVlc
 
     mtd writeMagnitude(output: *BitOutput, value: u32)
     {
-        var symbol = 6_u32
-        for index in MagnitudeBase.count
-        {
-            if value < MagnitudeBase[index] + (1_u32 << MagnitudeBits[index])
-            {
-                symbol = cast(u32, index)
-                break
-            }
-        }
-
-        output.code(MagnitudeCodes[.table][symbol])
+        let symbol = value < MagnitudeSymbols.count ? MagnitudeSymbols[value] : 6_u8
+        let code   = MagnitudeCodes[.table][symbol]
         .score += MagnitudeDelta[symbol]
         if symbol < 6
         {
-            output.put(value - MagnitudeBase[symbol], MagnitudeBits[symbol])
+            output.codeWithSuffix(code, value - MagnitudeBase[symbol], MagnitudeBits[symbol])
             return
         }
 
+        output.code(code)
         let bits = 31 - Swag.leadingZeros(value - 2)
         output.put(Math.min(bits - 4, 15_u32), 4)
         if bits >= 19

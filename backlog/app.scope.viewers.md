@@ -177,7 +177,8 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   15.6, 18.6, and 18.9 ms in Swag against 90.5, 233.7, and 237.1 ms in GIMP.
   Fourteen additional isolated or pass-through group projections differ by
   at most one level. Their CPU times are 0.24–2.00 ms against 5.68–16.79 ms
-  for GIMP.
+  for GIMP. Fifteen additional legacy blend projections match exactly and
+  take 0.40–0.47 ms with Swag versus 3.90–5.35 ms with GIMP.
   Two Nuke DPX fixtures with packed 10-bit RGB or RGBA decode in 221 and
   280 µs with Swag. FFmpeg takes 467 and 659 µs in its native pixel layouts,
   or 607 and 834 µs for matching RGB16 and RGBA16 output. The matched pixels
@@ -191,7 +192,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   in 11.85 µs with Swag, 135.85 µs with OpenImageIO, and 140.58 µs with
   ImageMagick. A 1080p big-endian RGB10 control takes 1.91 ms in Swag and
   18.48/21.86 ms in the two references. A shared packed normalization then
-  reduces a paired Swag run from 1.72 to 1.32 ms with exact codes.
+  reduces a paired Swag run from 1.72 to 1.32 ms with exact codes. Direct
+  packed shuffles bring the 1080p control to 0.89 ms versus 17.61 ms for
+  OpenImageIO and 21.30 ms for ImageMagick in a separate CPU1 run. Nuke
+  Cineon 160 × 90 takes 5.69 µs versus 138.40 and 133.16 µs respectively.
+  The DPX Nuke RGB10 takes 126 µs versus 561 µs in FFmpeg native layout
+  or 870 µs at matching RGB16. The stored codes remain exact.
   [Nuke DPX fixtures](https://github.com/OpenImageIO/oiio-images/tree/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/dpx)
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest

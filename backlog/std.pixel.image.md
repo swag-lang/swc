@@ -435,6 +435,12 @@ ships; history lives in Git, not here.
   66.76 ms in a 21-pair comparison, with libwebp at 56.15 ms and unchanged RGBA output.
   An instrumented Release build attributes 33.6 ms of FileSamples and 50.4 ms of the
   detailed VP8 photo to residual parsing.
+  Bounded secondary Huffman tables and direct LZ77 extra-bit reads reduce lossless
+  Image.load medians from 34.47 to 33.58 ms on the alpha photo, 25.38 to 24.39 ms on
+  the square photo, and 2.63 to 2.46 ms on odd-width RGBA noise. Libwebp takes 29.63,
+  21.80 and 2.36 ms respectively. Fifteen decoded fixtures match libwebp and the
+  previous decoder. The 2,600-group fixture adds 516 KiB of median peak RSS. The
+  two large photos and RGBA noise also improve through ImageReader.
 - Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
   VP8L noisy RGBA fixture and rerun the original Windows comparison.
 - Evidence: SIMD matte readback

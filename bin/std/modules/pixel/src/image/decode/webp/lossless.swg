@@ -133,6 +133,7 @@ struct LosslessHuffmanTree
     nodeCount: u32
     maxLength: u32
     lut:       [1 << LOSSLESS_LUT_BITS] u16
+    tails:     Array!{u16}
 }
 
 struct LosslessHuffmanGroup
@@ -325,9 +326,15 @@ impl LosslessHuffmanTree
             if jump
             {
                 jump -= 1
-                if jump == 0 and .lut[baseCode] == 0
+                if not jump and remaining
                 {
-                    .lut[baseCode] = cast(u16, LOSSLESS_LUT_NODE_BASE + node)
+                    if not .lut[baseCode]
+                    {
+                        .lut[baseCode] = cast(u16, LOSSLESS_LUT_NODE_BASE + node)
+                    }
+
+                    // A long prefix shares one branch. Track the width of its longest suffix.
+                    .nodes[node].symbol = Math.max(.nodes[node].symbol, remaining)
                 }
             }
         }
@@ -366,6 +373,7 @@ impl LosslessHuffmanTree
         }
 
         .maxLength = symbolCount == 1 ? 0 : maxLength
+        .tails.clear()
         .nodes.resize(2 * symbolCount - 1)
         .nodeCount = 1
         Memory.clear(cast([*] void, .nodes.storage()), .nodes.count * #sizeof(LosslessHuffmanNode))
@@ -408,11 +416,54 @@ impl LosslessHuffmanTree
             nextCodes[length] += 1
             try .insert(cast(u32, symbol), code, length)
         }
+
+        if maxLength > LOSSLESS_LUT_BITS
+        {
+            .buildTails()
+        }
+    }
+
+    // Only long prefixes use these tables. Keep the extra storage bounded per tree.
+    private mtd buildTails()
+    {
+        const MaxEntries = 256_u64
+        for entry in .lut where entry >= LOSSLESS_LUT_NODE_BASE
+        {
+            let node  = entry - LOSSLESS_LUT_NODE_BASE
+            let width = .nodes[node].symbol
+            let base  = .tails.count
+            let count = 1_u32 << width
+            if not width or base + count > MaxEntries
+            {
+                .nodes[node].symbol = 0
+                continue
+            }
+
+            // Turn the branch width into a table descriptor. Leaves still store symbols.
+            .nodes[node].symbol = (width << 16) | cast(u32, base)
+            .tails.resize(base + count)
+            for key in count
+            {
+                var child    = cast(u32, node)
+                var consumed = 0_u32
+                while consumed < width and .nodes[child].children > 0
+                {
+                    child = cast(u32, .nodes[child].children) + ((key >> consumed) & 1)
+                    consumed += 1
+                }
+
+                if .nodes[child].children == LOSSLESS_LEAF_NODE
+                {
+                    .tails[base + key] = cast(u16, ((consumed + 1) << LOSSLESS_LUT_SYMBOL_BITS) | .nodes[child].symbol)
+                }
+            }
+        }
     }
 
     mtd buildSimple(symbolCount: u32, symbols: [2] u32, alphabetSize: u32) fail
     {
         .maxLength = symbolCount - 1
+        .tails.clear()
         .nodes.resize(2 * symbolCount - 1)
         .nodeCount = 1
         Memory.clear(cast([*] void, .nodes.storage()), .nodes.count * #sizeof(LosslessHuffmanNode))
@@ -432,7 +483,6 @@ impl LosslessHuffmanTree
     #[Swag.Inline]
     mtd next(reader: *LosslessBitReader)->u32 fail
     {
-        var node: u32
         if reader.nBits < LOSSLESS_LUT_BITS and reader.ptr < reader.last
         {
             reader.refill()
@@ -449,9 +499,33 @@ impl LosslessHuffmanTree
                 return entry & LOSSLESS_LUT_SYMBOL_MASK
             }
 
-            node         = entry ? entry - LOSSLESS_LUT_NODE_BASE : 0
             reader.bits  >>= LOSSLESS_LUT_BITS
             reader.nBits -= LOSSLESS_LUT_BITS
+            if entry
+            {
+                return try .nextTail(reader, entry - LOSSLESS_LUT_NODE_BASE)
+            }
+        }
+
+        return try .nextNode(reader, 0)
+    }
+
+    #[Swag.NoInline]
+    private mtd nextTail(reader: *LosslessBitReader, node: u32)->u32 fail
+    {
+        let table = .nodes[node].symbol
+        let width = table >> 16
+        if width and reader.nBits >= width
+        {
+            let key   = (table & 65535) + (reader.bits & ((1_u32 << width) - 1))
+            let entry = .tails[key]
+            if entry
+            {
+                let consumed = (entry >> LOSSLESS_LUT_SYMBOL_BITS) - 1
+                reader.bits  >>= consumed
+                reader.nBits -= consumed
+                return entry & LOSSLESS_LUT_SYMBOL_MASK
+            }
         }
 
         return try .nextNode(reader, node)
@@ -492,6 +566,7 @@ impl LosslessHuffmanTree
     }
 }
 
+#[Swag.Inline]
 func losslessDistance(width: s32, code: u32)->s32
 {
     if code > LOSSLESS_DISTANCE_MAP.count
@@ -631,6 +706,7 @@ func losslessDecodeHeader(reader: *LosslessBitReader, source: const [..] u8, wid
     }
 }
 
+#[Swag.Inline]
 func losslessLz77Parameter(reader: *LosslessBitReader, symbol: u32)->u32 fail
 {
     if symbol < 4
@@ -640,6 +716,14 @@ func losslessLz77Parameter(reader: *LosslessBitReader, symbol: u32)->u32 fail
 
     let extraBits = (symbol - 2) >> 1
     let offset    = (2 + (symbol & 1)) << extraBits
+    if reader.nBits >= extraBits
+    {
+        let value = cast(u32, reader.bits) & ((1_u32 << extraBits) - 1)
+        reader.bits  >>= extraBits
+        reader.nBits -= extraBits
+        return offset + value + 1
+    }
+
     return offset + (try reader.read(extraBits)) + 1
 }
 

@@ -402,7 +402,7 @@ impl Slice
                 dc[cast(u64, Zigzag4[scan])] = residual.lumaDc[scan]
             }
 
-            addBypassResidual!{16, 4, true}(luma, frame.strideLuma, residual.lumaAc.buffer, mb.i16Mode, dc.buffer)
+            addBypassResidual!{16, 4, true}(luma, frame.strideLuma, residual.lumaCoeffs.buffer, mb.i16Mode, dc.buffer)
             return
         }
 
@@ -411,7 +411,7 @@ impl Slice
             for quad in 4_u64 where mb.cbpLuma & (1_u32 << cast(u32, quad))
             {
                 let offset = (quad >> 1) * 8 * frame.strideLuma + (quad & 1) * 8
-                addBypassResidual!{8, 8, false}(luma + offset, frame.strideLuma, residual.luma8.buffer + quad * 64, IntraDc)
+                addBypassResidual!{8, 8, false}(luma + offset, frame.strideLuma, residual.lumaCoeffs.buffer + quad * 64, IntraDc)
             }
 
             return
@@ -420,7 +420,7 @@ impl Slice
         for block in 16_u64 where mb.nzLuma[block]
         {
             let offset = (block >> 2) * 4 * frame.strideLuma + (block & 3) * 4
-            addBypassResidual!{4, 4, false}(luma + offset, frame.strideLuma, residual.lumaAc.buffer + block * 16, IntraDc)
+            addBypassResidual!{4, 4, false}(luma + offset, frame.strideLuma, residual.lumaCoeffs.buffer + block * 16, IntraDc)
         }
     }
 

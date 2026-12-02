@@ -85,12 +85,17 @@ private func aesCcmWriteAdLength(length: u64, header: *[10] u8)->u64
 
 private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, associatedData: const [..] u8) fail
 {
-    if not associatedData.count
+    var block: [AesBlockSize] u8
+    if associatedData.count <= AesBlockSize - 2
     {
+        // The two-byte length, data and padding form one authentication block.
+        block[1] = cast(u8, associatedData.count)
+        Swag.memcpy(&block[2], associatedData.buffer, associatedData.count)
+        defer Crypto.secureClear(block)
+        try aesCcmMacBlock(aes, state, &block)
         return
     }
 
-    var block:  [AesBlockSize] u8
     var position     = 0_u64
     var header: [10] u8
     let headerLength = aesCcmWriteAdLength(associatedData.count, &header)
@@ -164,9 +169,26 @@ private func aesCcmMacDataHardware(aes: *Aes, state: *[AesBlockSize] u8, data: c
     }
 }
 
+// Packs exactly twelve nonce bytes and a validated three-byte CCM length field.
+#[Swag.NoInline]
+private func aesCcmPackNonce12(nonce: const [*] u8, flags: u8, lengthWord: u64, result: *[AesBlockSize] u8)
+{
+    let first  = cast(const [*] u64, nonce)[0]
+    let second = cast(u64, cast(const [*] u32, nonce + 8)[0])
+    let low    = (first << 8) | cast(u64, flags)
+    let high   = (first >> 56) | (second << 8) | lengthWord
+    store(&result[][0], cast #bit (U8x16, interleaveLow(splat(low), splat(high))))
+}
+
 private func aesCcmInitialCounter(nonce: const [..] u8)->[AesBlockSize] u8
 {
     var result: #returntype
+    if nonce.count == 12 and not BIG_ENDIAN
+    {
+        aesCcmPackNonce12(nonce.buffer, 2, 0, &result)
+        return result
+    }
+
     result[0] = cast(u8, 14 - nonce.count)
     Swag.memcpy(&result[1], nonce.buffer, nonce.count)
     return result
@@ -176,16 +198,27 @@ private func aesCcmStartMac(aes: *Aes, nonce, associatedData: const [..] u8, pla
 {
     let lengthBytes = 15 - nonce.count
     var block: [AesBlockSize] u8
-    block[0] = cast(u8, (cast(u64, associatedData.count != 0) << 6) | (((tagSize - 2) / 2) << 3) | (lengthBytes - 1))
-    Swag.memcpy(&block[1], nonce.buffer, nonce.count)
-    for index in lengthBytes
+    let flags = cast(u8, (cast(u64, associatedData.count != 0) << 6) | (((tagSize - 2) / 2) << 3) | (lengthBytes - 1))
+    if nonce.count == 12 and not BIG_ENDIAN
     {
-        block[15 - index] = cast(u8, (plaintextSize >> cast(u32, index * 8)) & 0xFF)
+        aesCcmPackNonce12(nonce.buffer, flags, Swag.byteSwap(plaintextSize), &block)
+    }
+    else
+    {
+        block[0] = flags
+        Swag.memcpy(&block[1], nonce.buffer, nonce.count)
+        for index in lengthBytes
+        {
+            block[15 - index] = cast(u8, (plaintextSize >> cast(u32, index * 8)) & 0xFF)
+        }
     }
 
     defer Crypto.secureClear(block)
     try aesCcmMacBlock(aes, state, &block)
-    try aesCcmMacAssociatedData(aes, state, associatedData)
+    if associatedData.count
+    {
+        try aesCcmMacAssociatedData(aes, state, associatedData)
+    }
 }
 
 #[Swag.NoInline]

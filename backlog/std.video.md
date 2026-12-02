@@ -172,6 +172,13 @@ ms with a maximum per-sample difference of one level.
   32.55 ms CPU per Main10 4K picture, 22.02 and 22.47 ms on Main12 1080p
   all-intra, and 11.32 and 14.60 ms on Main12 1080p monochrome. The 114
   pictures match, including neutral chroma for the monochrome comparison.
+- Evidence: a one-worker replay without other benchmark load on the camera
+  clip upscaled to 4K and encoded as Main10 gives 41.10 ms CPU per picture
+  for Swag and 29.24 ms for FFmpeg 9.1. The packed 8-bit planes agree.
+  Comparing within a coding tree block by Morton order preserves the output
+  across 258 pictures including the WPP and all-intra controls. On the
+  camera clip its CPU delta is +0.73% across thirteen brackets, versus
+  +2.07% for the same-binary control. The experiment stays outside production.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -350,6 +357,16 @@ ms with a maximum per-sample difference of one level.
   paired elapsed time drops 33.24% on the 4K pattern versus +3.16% for a
   same-binary control. Deltas are −0.62% versus −5.19% on the camera and
   −4.85% versus −1.88% on the fractal. The experiment stays outside production.
+- Landed: the mutually exclusive luma 4x4 and 8x8 modes share one coefficient
+  array per macroblock. The residual record shrinks from 1,328 to 816 bytes.
+  The 4K camera clip uses 10.76% less paired CPU time in thirteen one-worker
+  brackets and 15.56 MiB less peak resident memory. The fractal's resident
+  memory falls by 15.75 MiB. The isolated 1080p camera changes by −0.44% CPU
+  versus −0.49% in the same-binary control. At four physical workers, the
+  camera clip's wall medians are 28.16 ms before the change, 20.76 ms after
+  it, and 7.41 ms for packed-output FFmpeg 9.1. All 558 comparison pictures
+  and timestamps match at one and four workers. The 128 native H.264 Release
+  tests also cover the separate-colour-plane reference against JM.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,
@@ -709,6 +726,16 @@ ms with a maximum per-sample difference of one level.
   interpolated from four fixed QPs and five one-worker runs per point with the
   same NV12 source and four slices. At a shared 17.29 Mbit/s, the 4K luma PSNR
   is 47.28, 47.62, and 49.47 dB in that order.
+- Evidence: a dedicated four-core replay uses four slices and the same NV12
+  input in both encoders. In seven lossless pairs, Swag and x264 veryfast
+  High 4:4:4 Predictive give wall medians of 10.80 and 22.66 ms per 1080p
+  camera picture and 50.08 and 79.52 ms when the camera clip is upscaled
+  to 4K. The decoded samples are exact and the packet sizes retain the
+  one-worker compression gap. Taking five runs at each of four fixed QPs,
+  the 44.92 dB luma 1080p point gives wall times of 18.77, 10.41 and 22.12 ms
+  for Swag, x264 veryfast Baseline and x264 veryfast High respectively.
+  At 47.42 dB on the 4K camera clip the times are 56.25, 34.97 and 92.67 ms
+  with bitrates of 18.04, 17.28 and 13.85 Mbit/s.
 - Evidence: the 24 long motion probes protect scrolling desktop detail. Removing
   them lowers luma PSNR from 39.51 to 37.57 dB at a matched 0.633 Mbit/s. At
   44.92 dB on the 1080p camera, CPU time drops from 49.81 to 43.82 ms per

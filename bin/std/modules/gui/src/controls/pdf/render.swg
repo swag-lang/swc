@@ -499,12 +499,13 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
         index               = cast(u32, page.fonts.count) + face
     }
 
+    // At high zoom, large transformed glyphs can keep their curved outlines.
     let preferOutline = fonts.scanText and
                         item.blend == .Alpha and
                         not item.hasMask and
                         (base.m12 or base.m21) and
                         effectiveSize >= 12 and
-                        effectiveSize <= 128
+                        effectiveSize <= 512
 
     if resource.programBytes().count
     {

@@ -851,6 +851,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   At 2400 px, the PDFBox JPEG 2000 gray page takes 3.47 instead of 8.82 ms of CPU time
   against PDFium at 4.41 ms. Swag render CPU drops from 7.32 to 1.95 ms. Twelve paired
   rasters match, including polygon, stacked rectangle, interpolation, and mask controls.
+- Affine glyph outlines now scan-convert up to 512 device pixels. In a one-core 4800 px
+  series, `sample1.pdf` goes from 150.78 to 68.44 ms of CPU time against PDFium at 83.80 ms,
+  and `sample3.pdf` goes from 128.72 to 56.51 ms against 37.71 ms. The transformed text
+  stress page goes from 10.49 s to 530.20 ms against 427.58 ms. At 1200 px, 158 matched
+  bitmaps keep their checksums. At 4800 px, the two FileSamples include changed glyph
+  edges and their mean RGB errors against PDFium rise by less than 0.003 levels. The
+  stress page mean error falls from 17.54 to 17.49 levels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -100,21 +100,24 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     let text     = "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
     var document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, text), objects.toSlice()).toSlice())
     var page     = document.pages[0]
-    let image    = expect page.render()
-    for glyph in 2
+    for scale in [1_s32, 8]
     {
-        let top = 20 + 24 * cast(s32, glyph)
-        var ink: u32
-        for y in top until top + 24
+        let image = expect page.render({scale: cast(f32, scale)})
+        for glyph in 2
         {
-            for x in 40 until 64 where image.pixelColor(x, y).r < 128
+            let top = 20 + 24 * cast(s32, glyph)
+            var ink: u32
+            for y in top * scale until (top + 24) * scale
             {
-                ink += 1
+                for x in 40 * scale until 64 * scale where image.pixelColor(x, y).r < 128
+                {
+                    ink += 1
+                }
             }
-        }
 
-        Swag.require(ink > 30)
-        Swag.require(image.pixelColor(49, top + 9).r == 255)
+            Swag.require(ink > cast(u32, 30 * scale * scale))
+            Swag.require(image.pixelColor(49 * scale, (top + 9) * scale).r == 255)
+        }
     }
 }
 

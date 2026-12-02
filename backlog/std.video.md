@@ -709,7 +709,11 @@ See std.pixel.image.054 for the matched-quality comparison.
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons
   cover 72 pictures through a POC wrap, three CRA entry points and an IDR with RADL.
-- Next: add BLA and handle an HEVC CRA after an explicit end-of-sequence marker.
+- Landed: BLA opens a new POC range and clears preceding references. The index keeps
+  permitted RADL pictures and skips BLA-associated RASL. FFmpeg 9.1 comparisons
+  cover all three BLA variants and their seeks on stable parameter sets.
+- Next: handle a CRA after an explicit end-of-sequence marker. Its preceding pictures
+  still awaiting output must be distinguished from pictures already displayed.
   Extend indexing across parameter changes and AVC picture-order resets without
   losing seek setup.
 - Done when: these access points and configuration changes preserve stable

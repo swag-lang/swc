@@ -235,6 +235,12 @@ impl Decoder
     // Adds a newly started picture to the lane's decoded-picture buffer.
     mtd holdReference(frame: *Frame, marking: FrameMarking) fail
     {
+        // An access point with NoRaslOutputFlag clears the old references, clause 8.3.2.
+        if frame.noRaslOutput
+        {
+            .releaseReferenceState()
+        }
+
         if .referenceCount >= MaxDpbFrames
         {
             fail InvalidFormatError{"HEVC decoded picture buffer holds too many pictures"}

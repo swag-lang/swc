@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, stable parameter sets, multiple slices, IDR and CRA seeks, and leading pictures.
-//! Not supported: BLA pictures, explicit picture output suppression, and parameter-set changes.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, stable parameter sets, multiple slices, IDR, BLA and CRA seeks, and leading pictures.
+//! Not supported: CRA or BLA after an end marker, explicit picture output suppression, and parameter-set changes.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
 #global namespace Hevc
@@ -134,8 +134,9 @@ impl AnnexIndex
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
     {
-        let idr  = isIdrNal(kind)
-        let irap = idr or kind == NalCraNut
+        let idr   = isIdrNal(kind)
+        let reset = idr or isBlaNal(kind)
+        let irap  = reset or kind == NalCraNut
         if kind > NalRaslR and not irap
         {
             fail UnsupportedFormatError{"H.265 Annex B stream carries an unsupported coded picture type"}
@@ -182,7 +183,7 @@ impl AnnexIndex
 
         if not .pictures and not irap
         {
-            fail UnsupportedFormatError{"H.265 Annex B stream needs an initial IDR or CRA picture"}
+            fail UnsupportedFormatError{"H.265 Annex B stream needs an initial IDR, BLA or CRA picture"}
         }
 
         if .endedSequence and not idr
@@ -190,9 +191,9 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.265 Annex B sequence after an end marker needs an IDR picture"}
         }
 
-        if .pictures and idr and noPrior
+        if .pictures and reset and noPrior
         {
-            fail UnsupportedFormatError{"H.265 Annex B IDR suppresses earlier pictures"}
+            fail UnsupportedFormatError{"H.265 Annex B access point suppresses earlier pictures"}
         }
 
         let pps    = &.probe.pps[ppsId]
@@ -218,7 +219,7 @@ impl AnnexIndex
             .rate = try nominalFrameRate(sps)
         }
 
-        if idr and .pictures
+        if reset and .pictures
         {
             .group += 1
         }
@@ -231,7 +232,7 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.265 Annex B stream suppresses a picture"}
         }
 
-        // An IDR starts a new POC range, including any negative POC of its RADL
+        // IDR and BLA start a new POC range, including the POCs of their RADL
         // pictures. An internal CRA keeps the same range as its preceding pictures.
         .order         = .group * (1_s64 << 32) + cast(s64, .probe.pocValue)
         .nalType       = kind
@@ -250,7 +251,9 @@ impl AnnexIndex
         }
         else if isLeadingNal(kind)
         {
-            let permitted = isRaslNal(kind) ? .irapType == NalCraNut : .irapType != NalIdrNLp
+            let allowsRasl = .irapType == NalCraNut or .irapType == NalBlaWLp
+            let allowsRadl = .irapType != NalIdrNLp and .irapType != NalBlaNLp
+            let permitted  = isRaslNal(kind) ? allowsRasl : allowsRadl
             if not permitted or poc >= .irapPoc
             {
                 fail InvalidFormatError{"H.265 Annex B leading picture is outside its random access group"}

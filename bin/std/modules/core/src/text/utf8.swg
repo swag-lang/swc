@@ -1682,53 +1682,42 @@ func visitRunes(buffer: const [..] u8, stmt: #code(c: rune, charIdx: u64, byteId
     }
 }
 
-// Returns whether `buffer` is well-formed UTF-8.
-func isValid(buffer: const [..] u8)->bool
+// Returns the first invalid or incomplete rune's byte offset, or the full byte count.
+internal func validPrefixLength(buffer: const [..] u8)->u64
 {
-    var p       = buffer.buffer
-    var countof = buffer.count
-    if not countof
+    const VectorSize = #sizeof(Simd.U8x16)
+    var p         = buffer.buffer
+    var remaining = buffer.count
+    while remaining
     {
-        return true
-    }
-
-    // Quick zap ascii characters
-    while countof >= 8
-    {
-        var first64: u64
-        Memory.copy(&first64, p, #sizeof(u64))
-        if first64 & 0x80808080_80808080
+        let first = p[]
+        if first < 0x80
         {
-            break
-        }
+            var bytes = 1_u64
+            if remaining >= VectorSize
+            {
+                let nonAscii = Simd.bitmask(Simd.load(p))
+                bytes = nonAscii ? cast(u64, Math.trailingZeros(nonAscii)) : VectorSize
+            }
 
-        p       += 8
-        countof -= 8
-    }
-
-    while countof
-    {
-        let p0 = cast(rune, p[])
-        if (p0 & 0x80) == 0
-        {
-            p       += 1
-            countof -= 1
+            p         += bytes
+            remaining -= bytes
             continue
         }
 
         // Invalid first byte
-        let x = First[cast(u8, p0)]
+        let x = First[first]
         if x == XX
         {
-            return false
+            return buffer.count - remaining
         }
 
         // Be sure input buffer is large enough to hold the requested
         // encoded size
         let sz = x & 7
-        if countof < sz
+        if remaining < sz
         {
-            return false
+            return buffer.count - remaining
         }
 
         let accept = AcceptRanges[x >> 4]
@@ -1736,41 +1725,44 @@ func isValid(buffer: const [..] u8)->bool
         let b1 = p[1]
         if not (accept.lo <= b1 and b1 <= accept.hi)
         {
-            return false
+            return buffer.count - remaining
         }
 
         if sz <= 2
         {
-            p       += 2
-            countof -= 2
+            p         += 2
+            remaining -= 2
             continue
         }
 
         let b2 = p[2]
         if not (LoCB <= b2 and b2 <= HiCB)
         {
-            return false
+            return buffer.count - remaining
         }
 
         if sz <= 3
         {
-            p       += 3
-            countof -= 3
+            p         += 3
+            remaining -= 3
             continue
         }
 
         let b3 = p[3]
         if not (LoCB <= b3 and b3 <= HiCB)
         {
-            return false
+            return buffer.count - remaining
         }
 
-        p       += 4
-        countof -= 4
+        p         += 4
+        remaining -= 4
     }
 
-    return true
+    return buffer.count
 }
+
+// Returns whether `buffer` is well-formed UTF-8.
+func isValid(buffer: const [..] u8)->bool => validPrefixLength(buffer) == buffer.count
 
 // Returns a camel-case identifier as capitalized, space-separated words for display.
 //

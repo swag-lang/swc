@@ -1020,6 +1020,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   of 7.79 ms and takes 21.14 ms total, against PDFium at 13.68 ms. At 2400 px
   it takes 41.59 instead of 46.12 ms total, against PDFium at 27.01 ms.
   Twelve paired bitmaps and object counts match, including all FileSamples.
+- The CPU renderer shares one bilinear sampling pass for the two interior triangles
+  of a small axis-aligned texture rectangle. At 2400 px, render takes 31.61
+  instead of 40.70 ms on the inline-image page and 62.61 instead of 92.29 ms
+  on the stencil page. Twelve paired bitmaps match. The raster test also covers
+  five source formats, fractional transforms, clipping and translucent texels.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

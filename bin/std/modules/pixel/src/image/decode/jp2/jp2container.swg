@@ -127,6 +127,8 @@ internal enum PacketOrder: u8
     LRCP
     RLCP
     RPCL
+    PCRL
+    CPRL
 }
 
 internal struct Coding
@@ -373,7 +375,7 @@ private func readCoding(bytes: const [..] u8)->Coding fail
         fail InvalidFormatError{"JPEG 2000 coding style is invalid"}
     }
 
-    if (flags & 0xF8) or (style & 0xC0) or order > 2
+    if (flags & 0xF8) or (style & 0xC0)
     {
         fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented packet or code block mode"}
     }
@@ -385,7 +387,7 @@ private func readCoding(bytes: const [..] u8)->Coding fail
         fail InvalidFormatError{"JPEG 2000 resolution precinct table has an invalid length"}
     }
 
-    const Orders: [3] PacketOrder = [.LRCP, .RLCP, .RPCL]
+    const Orders: [5] PacketOrder = [.LRCP, .RLCP, .RPCL, .PCRL, .CPRL]
     var result = Coding{order: Orders[order], layers: layers,
                         multipleComponent: mct != 0, sop: (flags & 2) != 0, eph: (flags & 4) != 0,
                         reversible: wavelet != 0, levels: levels, blockX: cast(u8, blockX),
@@ -455,11 +457,10 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
     var quantization: [4] const [..] u8 = ["", "", "", ""]
     while true
     {
-        let markerStart = data.offset
         let marker = try data.marker()
         if marker == 0xFF90
         {
-            result.tilesOffset = markerStart
+            result.tilesOffset = data.offset - 2
             break
         }
 
@@ -520,31 +521,43 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
 
 internal struct TilePart
 {
-    index: u32
-    data: const [..] u8 = ""
+    index, number, total: u32
+    data: const [..] u8
 }
 
 internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail
 {
-    let start  = input.offset
-    if (try input.marker()) != 0xFF90 or (try input.word()) != 10
+    if (try input.marker()) != 0xFF90
     {
         fail InvalidFormatError{"JPEG 2000 tile-part start marker is invalid"}
     }
 
-    let index = try input.word()
-    let size  = try input.long()
-    let part  = try input.byte()
-    let total = try input.byte()
-    if index >= stream.geometry.tilesX * stream.geometry.tilesY or size < 14 or
-       size > input.bytes.count - start
+    let start = input.offset - 2
+    if (try input.word()) != 10
     {
-        fail InvalidFormatError{"JPEG 2000 tile-part index or size is invalid"}
+        fail InvalidFormatError{"JPEG 2000 tile-part header length is invalid"}
     }
 
-    if part or total > 1
+    let index = try input.word()
+    var size  = cast(u64, (try input.long()))
+    let part  = try input.byte()
+    let total = try input.byte()
+    if not size
     {
-        fail UnsupportedFormatError{"JPEG 2000 needs a single tile part per tile"}
+        // Psot zero is permitted on the final tile part, which ends at EOC.
+        let end = input.bytes.count
+        if input.remaining() < 4 or input.bytes[end - 2] != 0xFF or input.bytes[end - 1] != 0xD9
+        {
+            fail InvalidFormatError{"JPEG 2000 final tile part has no codestream end marker"}
+        }
+
+        size = end - start - 2
+    }
+
+    if index >= stream.geometry.tilesX * stream.geometry.tilesY or (total and part >= total) or
+       size < 14 or size > input.bytes.count - start
+    {
+        fail InvalidFormatError{"JPEG 2000 tile-part index or size is invalid"}
     }
 
     var tile = Cursor{try input.take(size - 12)}
@@ -553,7 +566,7 @@ internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail
         let marker = try tile.marker()
         if marker == 0xFF93
         {
-            return {index, tile.bytes[tile.offset to]}
+            return {index, part, total, tile.bytes[tile.offset to]}
         }
 
         if marker != 0xFF58 and marker != 0xFF64

@@ -2,6 +2,18 @@
 
 using Core, Core.Errors
 
+private func imageCodecForFilter(filter: string)->string
+{
+    switch filter
+    {
+    case "DCTDecode":   return "DCTDecode"
+    case "DCT":         return "DCT"
+    case "JPXDecode":   return "JPXDecode"
+    case "JBIG2Decode": return "JBIG2Decode"
+    default:            return ""
+    }
+}
+
 impl PdfParser
 {
     mtd skip()
@@ -1544,25 +1556,36 @@ impl PdfParser
         return .resolve(.nodes[parametersId].values[index])
     }
 
-    // Returns the name of the trailing image codec of a stream, or an empty string.
-    //
-    // These codecs carry their own container, so they are handed to the image decoder
-    // whole instead of being expanded into samples by decodeStream.
-    mtd imageCodec(nodeId: u32)->String
+    // Finds the trailing image codec without building a copy of the filter chain.
+    mtd imageCodec(nodeId: u32)->string
     {
-        var result: #returntype
-        let filters = #move .streamFilters(nodeId)
-        if not filters.count
+        let filter = .dict(nodeId, "Filter")
+        if filter == InvalidNode
         {
-            return result
+            return ""
         }
 
-        switch filters.back().toString()
+        switch .nodes[filter].kind
         {
-        case "DCTDecode", "DCT", "JPXDecode", "JBIG2Decode": result = filters.back()
+        case .Name:
+            return imageCodecForFilter(.nodes[filter].text.toString())
+
+        case .Array:
+            let filters = .nodes[filter].values.toSlice()
+            for i in filters.count
+            {
+                let name = .name(filters[filters.count - i - 1])
+                if name.count
+                {
+                    return imageCodecForFilter(name)
+                }
+            }
+
+        default:
+            break
         }
 
-        return result
+        return ""
     }
 
     // Expands a stream through its filter chain.
@@ -1579,7 +1602,7 @@ impl PdfParser
 
         let filters = #move .streamFilters(id)
         var count   = filters.count
-        if stopAtImageCodec and count and .imageCodec(id).count
+        if stopAtImageCodec and count and imageCodecForFilter(filters.back().toString()).count
         {
             count -= 1
         }

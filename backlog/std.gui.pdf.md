@@ -532,6 +532,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Grayscale JPEGs with masks keep one-channel samples until the final packed RGBA write.
   The 4K fractional-range fixture loads in 54.33 ms of CPU time, down from 85.87 ms.
   Its 1200 px bitmap takes 79.58 instead of 107.20 ms overall with the same pixels.
+- A direct DCT filter can borrow the parser stream during page load. Loading 400 short JPEGs
+  takes 5.40 instead of 5.57 ms of CPU time and removes four reallocations per image. The
+  eight compared Swag rasters and three rewritten documents keep their previous bytes.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

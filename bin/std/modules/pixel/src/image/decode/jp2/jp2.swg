@@ -81,9 +81,9 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
     }
 }
 
-private func(Sample) reconstructTile(image: *Image, stream: const *Stream, part: const *TilePart, reduction: u32) fail
+private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index: u32, bytes: const [..] u8, reduction: u32) fail
 {
-    let tileBounds = stream.geometry.tileBounds(part.index)
+    let tileBounds = stream.geometry.tileBounds(index)
     let bounds = resolutionBounds(tileBounds, reduction)
     let width  = bounds.width()
     let height = bounds.height()
@@ -93,7 +93,7 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, part:
     }
 
     let levels = stream.coding.levels - reduction
-    let tile = try readTilePackets(stream, part, levels)
+    let tile = try readTilePackets(stream, index, bytes, levels)
     let count  = stream.geometry.count
     var samples: [4] Array!{Sample}
     var planes: [4] OutputPlane
@@ -120,44 +120,99 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, part:
     try writeReconstructedTile(image, planes[until count], transform, left, top, width, height)
 }
 
-private func reconstructPart(image: *Image, stream: const *Stream, part: const *TilePart, reduction: u32) fail
+private func reconstructPart(image: *Image, stream: const *Stream, index: u32, bytes: const [..] u8, reduction: u32) fail
 {
     if stream.coding.reversible
     {
-        try reconstructTile!{s32}(image, stream, part, reduction)
+        try reconstructTile!{s32}(image, stream, index, bytes, reduction)
     }
     else
     {
-        try reconstructTile!{f32}(image, stream, part, reduction)
+        try reconstructTile!{f32}(image, stream, index, bytes, reduction)
     }
 }
 
-private func readTileParts(stream: const *Stream)->Array!{TilePart} fail
+private struct TileData
+{
+    first: const [..] u8 = ""
+    joined: Array!{u8}
+    seen, expected: u32
+}
+
+private impl TileData
+{
+    mtd const payload()->const [..] u8
+    {
+        return .joined.count ? .joined.toSlice() : .first
+    }
+
+    mtd append(part: const *TilePart) fail
+    {
+        if part.number != .seen or (.expected and part.number >= .expected) or
+           (part.total and .expected and part.total != .expected)
+        {
+            fail InvalidFormatError{"JPEG 2000 tile parts are out of sequence"}
+        }
+
+        if part.total
+        {
+            .expected = part.total
+        }
+
+        if not .seen
+        {
+            .first = part.data
+        }
+        else if part.data.count
+        {
+            if not .joined.count
+            {
+                .joined.add(.first)
+            }
+
+            .joined.add(part.data)
+        }
+
+        .seen += 1
+    }
+}
+
+private func readTileParts(stream: const *Stream)->Array!{TileData} fail
 {
     var input = Cursor{stream.bytes, stream.tilesOffset}
     let count = stream.geometry.tilesX * stream.geometry.tilesY
-    var parts: Array!{TilePart}
-    parts.resize(count)
-    for count
+    var tiles: Array!{TileData}
+    tiles.resize(count)
+    while true
     {
-        let part = try readTilePart(&input, stream)
-        if not part.data.count or parts[part.index].data.count
+        let start = input.offset
+        if (try input.marker()) == 0xFFD9
         {
-            fail InvalidFormatError{"JPEG 2000 tile is duplicated or empty"}
+            break
         }
 
-        parts[part.index] = part
+        input.offset = start
+        let part = try readTilePart(&input, stream)
+        try tiles[part.index].append(&part)
     }
 
-    if (try input.marker()) != 0xFFD9 or input.remaining()
+    if input.remaining()
     {
-        fail InvalidFormatError{"JPEG 2000 codestream end marker is invalid"}
+        fail InvalidFormatError{"JPEG 2000 codestream has data after its end marker"}
     }
 
-    return #move parts
+    for &tile in tiles
+    {
+        if not tile.payload().count or (tile.expected and tile.expected != tile.seen)
+        {
+            fail InvalidFormatError{"JPEG 2000 tile parts are missing or empty"}
+        }
+    }
+
+    return #move tiles
 }
 
-private func reconstructTiles(image: *Image, stream: const *Stream, parts: const [..] TilePart, reduction: u32) fail
+private func reconstructTiles(image: *Image, stream: const *Stream, parts: const [..] TileData, reduction: u32) fail
 {
     const MinParallelPixels = 2_000_000_u64
     const MaxWorkers = 4_u64
@@ -176,9 +231,9 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
     let allocatorType: typeinfo = Swag.Allocator
     if reduction or pixels < MinParallelPixels or workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
     {
-        for &part in parts
+        for &part, index in parts
         {
-            try reconstructPart(image, stream, part, reduction)
+            try reconstructPart(image, stream, cast(u32, index), part.payload(), reduction)
         }
 
         return
@@ -195,7 +250,7 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
                 var index = lane
                 while index < parts.count
                 {
-                    try reconstructPart(image, stream, &parts[index], 0)
+                    try reconstructPart(image, stream, cast(u32, index), parts[index].payload(), 0)
                     index += workers
                 }
             }

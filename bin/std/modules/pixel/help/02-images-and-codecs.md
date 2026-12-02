@@ -36,13 +36,16 @@ preview using the built-in or stored thread colors.
 Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
+GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
+versions 0 through 11, including supported masks, offsets, opacity, and blend modes.
+Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
 JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
 images up to 16 bits per component, with explicitly defined straight alpha.
-It supports reversible 5/3 and irreversible 9/7 transforms, LRCP, RLCP and RPCL
-packets, multiple quality layers and a single tile part per tile.
+It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
+orders, multiple quality layers and multiple tile parts.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
 

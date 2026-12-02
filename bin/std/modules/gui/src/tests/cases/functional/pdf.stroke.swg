@@ -40,6 +40,44 @@ private func strokedPath(y: f32)->LinePathList
     Swag.require(image.pixelColor(45, 15).r < 32)
 }
 
+// Writer reuse follows changes to stroke color, width and patterns across other item types.
+#test
+{
+    var style = PathStrokeStyle{cap: .Round, join: .Bevel, miterLimit: 7, dashPhase: 1}
+    style.dashPattern.add(6)
+    style.dashPattern.add(4)
+    var changed = style
+    changed.dashPattern[1] = 9
+
+    let red  = Color.fromRgb(255, 0, 0)
+    let blue = Color.fromRgb(0, 0, 255)
+    var page = Page.create(100, 75)
+    page.addPath(strokedPath(15), fill: false, stroke: true, strokeColor: red, strokeWidth: 3, strokeStyle: style)
+    page.addText("Between", 10, 5, 8)
+    page.addImage(Image.create(1, 1, .Gray8, [128_u8]), 22, 24, 5, 5)
+    page.addPath(strokedPath(35), fill: false, stroke: true, strokeColor: red, strokeWidth: 3, strokeStyle: style)
+    page.addPath(strokedPath(50), fill: false, stroke: true, strokeColor: blue, strokeWidth: 5, strokeStyle: style)
+    page.addPath(strokedPath(65), fill: false, stroke: true, strokeColor: blue, strokeWidth: 5, strokeStyle: changed)
+    var document = Document.create()
+    document.addPage(#move page)
+
+    let encoded = expect document.encode()
+    let decoded = expect Document.decode(encoded.toSlice())
+    let items = decoded.pages[0].items.toSlice()
+    Swag.require(items.count == 6 and items[1].kind == .Text and items[2].kind == .Image)
+    for index in [0_u64, 3, 4, 5]
+    {
+        let item = &items[index]
+        Swag.require(item.kind == .Path and item.hasStroke)
+        Swag.require(item.strokeWidth == (index < 4 ? 3 : 5))
+        Swag.require(item.strokeColor == (index < 4 ? red : blue))
+        let actual = item.pathStrokeStyle()
+        Swag.require(actual.cap == .Round and actual.join == .Bevel and actual.miterLimit == 7)
+        Swag.require(actual.dashPhase == 1 and actual.dashPattern.count == 2)
+        Swag.require(actual.dashPattern[0] == 6 and actual.dashPattern[1] == (index == 5 ? 9 : 4))
+    }
+}
+
 // The graphics-state stack restores the complete stroke style, including its owned dash array.
 #test
 {

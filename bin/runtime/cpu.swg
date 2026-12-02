@@ -11,6 +11,7 @@ public enum CpuFeature: u32
     MultiplyAdd52         = 32     // Packed 52-bit unsigned integer multiply-add.
     WideAes               = 64     // AES rounds across two independent 128-bit lanes.
     CarrylessMultiplyShuffle512 = 128 // 512-bit carry-less multiplication and lane-local byte shuffles.
+    PackedRotate          = 256    // Packed 32-bit and 64-bit lane rotates.
 }
 
 private
@@ -68,6 +69,11 @@ private
             if wideAesSupported and (xcr0 & AvxState) == AvxState
             {
                 bits |= cast(u32, CpuFeature.WideAes)
+            }
+
+            if avx512Enabled and (ebx & (1_u32 << 31)) != 0
+            {
+                bits |= cast(u32, CpuFeature.PackedRotate)
             }
 
             const MultiplyAddFeatures = (1_u32 << 21) | (1_u32 << 31)

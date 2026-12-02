@@ -4253,6 +4253,17 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state[<span class="SNum">3</span>, <span class="SNum">6</span>] == (<span class="SNum">6</span> ^ <span class="SNum">19</span>))
     }
 }</span></div>
+<p><span class="code-inline">Swag.vecRotateRight</span> rotates every lane by the same constant count, reduced modulo 32 or 64 for the lane type. It supports both 16-byte and 32-byte unsigned vectors. Guard the call with <span class="code-inline">.PackedRotate</span>. <span class="code-inline">Swag.ror</span> also accepts runtime counts on systems without that feature.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> input: <span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span> = [<span class="SNum">1_</span><span class="STpe">u32</span>, <span class="SNum">2</span>, <span class="SNum">4</span>, <span class="SNum">8</span>, <span class="SNum">3</span>, <span class="SNum">5</span>, <span class="SNum">7</span>, <span class="SNum">9</span>]
+    <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">PackedRotate</span>)
+    {
+        <span class="SKwd">let</span> rotated = <span class="SNsp">Swag</span>.<span class="SFct">vecRotateRight</span>(input, <span class="SNum">33</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(rotated[<span class="SNum">0</span>] == <span class="SNum">0x80000000_</span><span class="STpe">u32</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(rotated[<span class="SNum">7</span>] == <span class="SNum">0x80000004_</span><span class="STpe">u32</span>)
+    }
+}</span></div>
 <p><span class="code-inline">Swag.vecCarrylessProductSum16</span> multiplies sixteen pairs of 128-bit polynomials and XORs their full products into one 256-bit value. For each 16-byte input lane, the low four bits of each shuffle byte select an input byte and its high bit selects zero. The first shuffled lane is XORed with the low two words of the destination before multiplication. Input, factor, and result ranges may overlap. Guard it with <span class="code-inline">.CarrylessMultiply512</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {

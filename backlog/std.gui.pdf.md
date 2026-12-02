@@ -340,6 +340,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   colour spaces.
 - Related: std.gui.pdf.002
 
+- DeviceCMYK JPEGs apply the same ink mapping with a soft or stencil mask as without
+  one. The external-mask identity case reduces mean RGB error against PDFium from
+  59.36 to 4.63 byte levels. The fractional-range case reduces error from 26.32 to 7.71
+  while keeping its original mask coverage. Four unrelated rasters retain their checksums.
+
 ### std.gui.pdf.014 — JBIG2 images are refused
 
 - Intent: `JBIG2Decode` is the modern successor to CCITT for scanned text, and is what recent

@@ -684,10 +684,14 @@ See std.pixel.image.054 for the matched-quality comparison.
   Rotating 720p streams for versions 1 and 3 each match 248,832,000 visible plane bytes
   from FFmpeg 9.1. Seven interleaved runs on one core measure 1.446 and 0.867 ms per
   picture for Swag versus 0.746 and 0.613 ms for FFmpeg with packed output.
-- Next: keep invisible reference pictures in the VP8 decode order without adding them to the
-  presentation timeline.
-- Done when: visible and invisible-reference streams seek with exact reference planes and aligned
-  audio, including each supported interpolation profile.
+  Matroska and WebM keep undisplayed VP8 prediction packets in decode order and count only
+  the displayed pictures. A ten-packet WebM with two ALTREF updates matches all eight
+  displayed pictures and their timestamps after nonmonotone seeks, with 19,200 aligned
+  Opus samples. Derived streams also verify distant rank seeks at rank 2,080 and a final
+  cluster containing only an undisplayed picture.
+- Next: handle undisplayed key pictures as GOP access points.
+- Done when: seeks that must begin at an undisplayed key picture match the reference
+  planes and keep the same presentation and audio timelines.
 - Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes

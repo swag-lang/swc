@@ -3,7 +3,7 @@
 
 using Core, Core.Errors
 
-// Decodes displayed VP8 pictures of versions 0 through 3 to planar 8-bit YUV 4:2:0.
+// Decodes VP8 pictures of versions 0 through 3 to planar 8-bit YUV 4:2:0.
 //
 // Submit the packets in decode order beginning at a key picture. A later key picture
 // restarts prediction. The decoder owns the current picture and the codec references.
@@ -33,6 +33,18 @@ impl Decoder
     // [[Core.Errors.UnsupportedFormatError]]. Malformed or out-of-sequence packets fail
     // with [[Core.Errors.InvalidFormatError]]. A decode error requires a fresh key picture.
     mtd decodeFrame(source: const [..] u8, width, height: s32)->YuvPlanarView fail
+        => try .decodePacket(source, width, height, true)
+
+    // Decodes one VP8 packet in order and updates the decoder's references.
+    //
+    // The packet may be an undisplayed predicted picture. `width` and `height` have the same requirements
+    // as in [[Pixel.Vp8.Decoder.decodeFrame]]. A decode error requires a fresh key picture.
+    mtd advanceFrame(source: const [..] u8, width, height: s32) fail
+    {
+        discard try .decodePacket(source, width, height, false)
+    }
+
+    private mtd decodePacket(source: const [..] u8, width, height: s32, displayedOnly: bool)->YuvPlanarView fail
     {
         defer #fail .prediction.haveKey = false
 
@@ -55,7 +67,7 @@ impl Decoder
             fail UnsupportedFormatError{"VP8 frame uses a reserved version"}
         }
 
-        if not (tag & 0x10)
+        if displayedOnly and not (tag & 0x10)
         {
             fail UnsupportedFormatError{"VP8 video needs a displayed picture"}
         }

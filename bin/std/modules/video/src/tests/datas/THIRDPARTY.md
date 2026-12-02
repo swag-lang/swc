@@ -527,6 +527,17 @@ decoder must discard before sampling.
   FFmpeg 9.1 decodes 63,470 YUV420p bytes with SHA-256
   `265da2223913b6e203d2cf3353b6728e78585ff4ebea0194ac4560f48820d563`.
 
+`vp8-hidden.webm` uses the ten VP8 packets from `vp8-references.webm` with the
+show bit cleared in coded packets 2 and 7, counted from zero. Both packets refresh
+ALTREF, and later displayed pictures depend on those references. FFmpeg 7.1.5
+stream-copies the packets from IVF and encodes a 0.4-second 733 Hz mono tone at
+48 kHz using `-c:a libopus -b:a 24k -threads:a 1 -fflags +bitexact -flags:a
++bitexact -cluster_time_limit 80 -write_crc32 0`. Its 13,218 bytes have SHA-256
+`2fbc4cc92766d2a6bcae68db7295e93b6b84afe2764dfdcd17b108a150e5c31b`.
+FFmpeg 9.1 decodes eight visible pictures at 0, 40, 120, 160, 200, 240, 320,
+and 360 milliseconds. The 50,776 packed YUV420p bytes have SHA-256
+`365e9c51348d4cbca9d24f393e15cdde3842da778eaf23c5086e04743c66777f`.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

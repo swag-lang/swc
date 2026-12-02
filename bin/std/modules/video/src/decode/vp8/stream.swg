@@ -3,13 +3,14 @@
 
 using Core, Core.Errors, Pixel
 
-// Indexed VP8 pictures in presentation order. Sequential decoding keeps its references.
+// Indexed VP8 packets in decode order and the displayed ranks that select them.
 // A seek reuses them when it stays within the decoded group and otherwise starts at a key.
 #[Swag.NoCopy]
 struct Stream
 {
     decoder:        Pixel.Vp8.Decoder
     samples:        Array!{SampleEntry}
+    displayed:      Array!{u64}
     prefix:         Array!{u8}
     payload:        Array!{u8}
     next:           u64
@@ -20,37 +21,41 @@ struct Stream
 
 impl Stream
 {
-    mtd open(frames: Array!{SampleEntry}, prefix: const [..] u8, width, height: s32) fail
+    mtd open(frames: Array!{SampleEntry}, prefix: const [..] u8, width, height: s32, undisplayed: const [..] SampleEntry) fail
     {
         .width  = width
         .height = height
         .prefix.clear()
         .prefix.add(prefix)
-        try .replaceFrames(#move frames)
+        try .replaceFrames(#move frames, undisplayed)
     }
 
-    mtd replaceFrames(frames: Array!{SampleEntry}) fail
+    mtd replaceFrames(frames: Array!{SampleEntry}, undisplayed: const [..] SampleEntry) fail
     {
         if frames.isEmpty()
         {
-            fail InvalidFormatError{"Matroska VP8 track has no pictures"}
+            fail InvalidFormatError{"Matroska VP8 track has no displayed pictures"}
         }
 
-        try checkOrder(frames.toSlice(), frames.front().presentationTime)
-        .samples        = #move frames
+        let pictures = frames.toSlice()
+        try checkIndex(pictures, undisplayed.count, frames.front().presentationTime)
+        .samples.clear()
+        .displayed.clear()
+        .appendIndex(pictures, undisplayed)
         .next           = 0
         .decodedThrough = Swag.U64.Max
     }
 
-    mtd appendFrames(frames: const [..] SampleEntry) fail
+    mtd appendFrames(frames, undisplayed: const [..] SampleEntry) fail
     {
-        try checkOrder(frames, .samples.back().presentationTime)
-        .samples.add(frames)
+        try checkIndex(frames, undisplayed.count, .samples[.displayed.back()].presentationTime)
+        .appendIndex(frames, undisplayed)
     }
 
-    private func checkOrder(frames: const [..] SampleEntry, startingTime: s64) fail
+    private func checkIndex(frames: const [..] SampleEntry, undisplayedCount: u64, startingTime: s64) fail
     {
-        var previous = startingTime
+        var previous  = startingTime
+        var remaining = undisplayedCount
         for frame in frames
         {
             if frame.presentationTime < previous
@@ -58,22 +63,47 @@ impl Stream
                 fail InvalidFormatError{"Matroska VP8 pictures are out of presentation order"}
             }
 
-            previous = frame.presentationTime
+            let count = cast(u64, frame.undisplayedBefore)
+            if count > remaining
+            {
+                fail InvalidFormatError{"Matroska VP8 packet index omits an undisplayed picture"}
+            }
+
+            previous   = frame.presentationTime
+            remaining -= count
+        }
+
+        if remaining
+        {
+            fail InvalidFormatError{"Matroska VP8 packet index has an unattached reference picture"}
+        }
+    }
+
+    private mtd appendIndex(frames, undisplayed: const [..] SampleEntry)
+    {
+        var preceding = 0_u64
+        for frame in frames
+        {
+            let end = preceding + cast(u64, frame.undisplayedBefore)
+            .samples.add(undisplayed[preceding until end])
+            .displayed.add(.samples.count)
+            .samples.add(frame)
+            preceding = end
         }
     }
 
     mtd const presentationTimeAtRank(rank: u64)->s64
-        => rank < .samples.count ? .samples[rank].presentationTime : 0
+        => rank < .displayed.count ? .samples[.displayed[rank]].presentationTime : 0
 
     mtd const syncRankAt(rank: u64)->u64
     {
         var at = rank
-        while at < .samples.count and not .samples[at].isSync
+        while at < .displayed.count and not .samples[.displayed[at]].isSync
         {
             at += 1
         }
 
-        return Math.min(at, .samples.count)
+        return Math.min(at, .displayed.count)
     }
 
     mtd seekTo(rank: u64)
@@ -83,13 +113,14 @@ impl Stream
 
     private mtd decodePicture(source: *ByteSource)->YuvPlanarView fail
     {
-        if .next >= .samples.count
+        if .next >= .displayed.count
         {
             fail InvalidFormatError{"VP8 stream has no picture at the requested position"}
         }
 
-        var first = .next
-        if .decodedThrough == Swag.U64.Max or .next != .decodedThrough + 1
+        let wanted = .displayed[.next]
+        var first  = wanted
+        if .decodedThrough == Swag.U64.Max or wanted != .decodedThrough + 1
         {
             while first and not .samples[first].isSync
             {
@@ -101,25 +132,27 @@ impl Stream
                 fail InvalidFormatError{"VP8 seek has no preceding key picture"}
             }
 
-            if .decodedThrough != Swag.U64.Max and .decodedThrough >= first and .decodedThrough < .next
+            if .decodedThrough != Swag.U64.Max and .decodedThrough >= first and .decodedThrough < wanted
             {
                 first = .decodedThrough + 1
             }
         }
 
         defer #fail .decodedThrough = Swag.U64.Max
-        for index in first until .next
+        for index in first until wanted
         {
-            discard try .readPicture(source, .samples[index])
+            let data = try .readPacket(source, .samples[index])
+            try .decoder.advanceFrame(data, .width, .height)
         }
 
-        let picture = try .readPicture(source, .samples[.next])
-        .decodedThrough = .next
+        let data    = try .readPacket(source, .samples[wanted])
+        let picture = try .decoder.decodeFrame(data, .width, .height)
+        .decodedThrough = wanted
         .next += 1
         return picture
     }
 
-    private mtd readPicture(source: *ByteSource, sample: SampleEntry)->YuvPlanarView fail
+    private mtd readPacket(source: *ByteSource, sample: SampleEntry)->const [..] u8 fail
     {
         let options = DecodeOptions{}
         if .prefix.count > options.maxInputBytes or sample.size > options.maxInputBytes - .prefix.count
@@ -140,7 +173,7 @@ impl Stream
             data = .payload.toSlice()
         }
 
-        return try .decoder.decodeFrame(data, .width, .height)
+        return data
     }
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail

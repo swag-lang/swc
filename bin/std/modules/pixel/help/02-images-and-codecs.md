@@ -152,9 +152,10 @@ Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
 groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
 high-frequency color coefficients. Band selection can write DC, low frequency,
 and high frequency independently of the optional refinement bits. Alpha stays exact. The `packing` option
-writes RGB555, RGB565, or RGB101010 from unsigned RGB samples. The default writes
-lossless spatial tiles. Writing retains an ICC
-profile carried in image metadata.
+writes RGB555, RGB565, or RGB101010 from unsigned RGB samples, or RGBE from
+RGBF32. The `fixedPoint` option writes signed 16- or 32-bit fixed-point samples
+from floating-point input. The default writes lossless spatial tiles. The reader
+and writer preserve ICC and XMP image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

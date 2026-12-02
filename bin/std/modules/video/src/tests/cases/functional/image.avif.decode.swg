@@ -89,3 +89,14 @@ using Swag, Core, Core.Errors, Pixel
     Swag.require(probe.width == image.width and probe.height == image.height)
     Swag.require(probe.pixelFormat == .Gray16 and not probe.pixels.count)
 }
+
+
+#test
+{
+    Avif.registerImageDecoder()
+    let path = videoFixturePath("generated-avif-libaom-gray12-adaptive.avif")
+    let image = expect Image.load(path)
+    Swag.require(image.width == 64 and image.height == 64 and image.pixelFormat == .Gray16)
+    let checksum = Core.BIG_ENDIAN ? 0x7B6C47BC_u32 : 0x7A1706F1_u32
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == checksum)
+}

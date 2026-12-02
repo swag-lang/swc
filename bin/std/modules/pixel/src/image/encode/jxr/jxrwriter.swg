@@ -1,5 +1,5 @@
 //! Format: JPEG XR and Windows Media Photo.
-//! Supported: lossless and quantized integer and floating-point Gray, RGB, and RGBA, spatial tile packets, and ICC profiles.
+//! Supported: lossless and quantized integer and floating-point Gray, RGB, and RGBA, spatial tile packets, and ICC or XMP metadata.
 #global namespace Jxr
 
 using Swag, Core, Core.Errors
@@ -166,15 +166,48 @@ private func reserveDirectoryValue(output: *ConcatBuffer, tag: u16)->ConcatBuffe
     return value
 }
 
-private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, alpha, separateAlpha, associated: bool, depth: ComponentDepth, profile: const [..]u8)->DirectoryFields
+private func metadataStorage(payload: const [..]u8)->u32 => payload.count > 4 ? cast(u32, (payload.count + 1) & ~1_u64) : 0_u32
+
+private func putMetadataEntry(output: *ConcatBuffer, tag, typeId: u16, payload: const [..]u8, offset: u32)
+{
+    if not payload.count
+    {
+        return
+    }
+
+    var value = offset
+    if payload.count <= 4
+    {
+        value = 0
+        for byte, index in payload
+        {
+            value |= cast(u32, byte) << (index * 8)
+        }
+    }
+
+    putDirectoryEntry(output, tag, typeId, cast(u32, payload.count), value)
+}
+
+private func putMetadataPayload(output: *ConcatBuffer, payload: const [..]u8)
+{
+    if payload.count > 4
+    {
+        output.addBytes(payload, false)
+        if payload.count & 1
+        {
+            output.addNative(0_u8)
+        }
+    }
+}
+
+private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, alpha, separateAlpha, associated: bool, depth: ComponentDepth, profile, xmp: const [..]u8)->DirectoryFields
 {
     const DirectoryOffset  = 24_u32
     const Signature: [4]u8 = [0x49, 0x49, 0xBC, 1]
-    let entries        = (separateAlpha ? 8_u16 : 6_u16) + (profile.count ? 1_u16 : 0_u16)
-    let directoryEnd   = DirectoryOffset + 2 + cast(u32, entries) * 12 + 4
-    let profilePadding = cast(u32, profile.count & 1)
-    let profileStorage = profile.count > 4 ? cast(u32, profile.count) + profilePadding : 0_u32
-    let streamOffset   = directoryEnd + profileStorage
+    let entries       = (separateAlpha ? 8_u16 : 6_u16) + cast(u16, profile.count != 0) + cast(u16, xmp.count != 0)
+    let directoryEnd  = DirectoryOffset + 2 + cast(u32, entries) * 12 + 4
+    let profileOffset = directoryEnd + metadataStorage(xmp)
+    let streamOffset  = profileOffset + metadataStorage(profile)
     output.addBytes(Signature)
     output.addNative(Math.nativeToLittleEndian(DirectoryOffset))
     if alpha and depth == .Byte
@@ -209,21 +242,8 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, al
 
     output.addNative(Math.nativeToLittleEndian(entries))
 
-    if profile.count
-    {
-        var value = directoryEnd
-        if not profileStorage
-        {
-            value = 0
-            for byte, index in profile
-            {
-                value |= cast(u32, byte) << (index * 8)
-            }
-        }
-
-        putDirectoryEntry(output, 0x8773, 7, cast(u32, profile.count), value)
-    }
-
+    putMetadataEntry(output, 0x02BC, 1, xmp, directoryEnd)
+    putMetadataEntry(output, 0x8773, 7, profile, profileOffset)
     putDirectoryEntry(output, 0xBC01, 1, 16, 8)     // Pixel-format GUID
     putDirectoryEntry(output, 0xBC02, 4, 1, 0)      // Identity orientation
     putDirectoryEntry(output, 0xBC80, 4, 1, width)
@@ -238,14 +258,8 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, al
     }
 
     output.addNative(0_u32)     // No subsequent directory.
-    if profileStorage
-    {
-        output.addBytes(profile, false)
-        if profilePadding
-        {
-            output.addNative(0_u8)
-        }
-    }
+    putMetadataPayload(output, xmp)
+    putMetadataPayload(output, profile)
 
     return fields
 }
@@ -1568,18 +1582,25 @@ internal impl IImageEncoder for Encoder
             fail BadParameterError{"JPEG XR subsampled lowpass overlap requires two macroblock columns"}
         }
 
-        var profile: const [..]u8 = []
-        for &record in img.metadata where record.value.count and record.isTag("ICC")
+        var profile, xmp: const [..]u8 = []
+        for &record in img.metadata where record.value.count
         {
-            profile = record.value.toSlice()
-            break
+            if not profile.count and record.isTag("ICC")
+            {
+                profile = record.value.toSlice()
+            }
+            else if not xmp.count and record.isTag("XMP")
+            {
+                xmp = record.value.toSlice()
+            }
         }
 
-        // All directory offsets are stored in 32 bits.
-        const MaximumDirectoryEnd = 24_u32 + 2 + 9 * 12 + 4
-        if profile.count > Swag.U32.Max - MaximumDirectoryEnd - 1
+        // The metadata payloads and their padding precede the image's 32-bit file offset.
+        const MaximumDirectoryEnd = 24_u32 + 2 + 10 * 12 + 4 + 2
+        const MaximumPayload      = cast(u64, Swag.U32.Max - MaximumDirectoryEnd)
+        if profile.count > MaximumPayload or xmp.count > MaximumPayload - profile.count
         {
-            fail UnsupportedFormatError{"JPEG XR color profile exceeds the directory range"}
+            fail UnsupportedFormatError{"JPEG XR metadata exceeds the directory range"}
         }
 
         // Annex A defines straight half-float opacity and associated integer/full-float formats.
@@ -1616,7 +1637,7 @@ internal impl IImageEncoder for Encoder
         let source        = packed or fixed ? &prepared : samples
         let begin         = buf.count()
         let separateAlpha = alpha and not settings.interleavedAlpha
-        let fields        = writeFileHeader(buf, width, height, gray and not alpha, alpha, separateAlpha, source.alphaMode == .Premultiplied, depth, profile)
+        let fields        = writeFileHeader(buf, width, height, gray and not alpha, alpha, separateAlpha, source.alphaMode == .Premultiplied, depth, profile, xmp)
         let start         = buf.count()
         var alphaStart: u64
         switch depth

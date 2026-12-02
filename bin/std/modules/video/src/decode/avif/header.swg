@@ -85,9 +85,9 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     let profile = try bits.read(3)
     let still   = try bits.read(1)
     let reduced = try bits.read(1)
-    if profile > 1 or not still or not reduced
+    if profile > 2 or not still or not reduced
     {
-        fail UnsupportedFormatError{"AVIF decoding requires a reduced AV1 Main or High still picture"}
+        fail UnsupportedFormatError{"AVIF decoding requires a reduced AV1 still picture"}
     }
 
     let level      = try bits.read(5)
@@ -109,12 +109,13 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     let superRes = try bits.read(1) != 0
     // Lossless frames bypass CDEF and loop restoration.
     discard try bits.read(2)
-    let highDepth = try bits.read(1)
+    let highDepth = (try bits.read(1)) != 0
+    let twelveBit = profile == 2 and highDepth and (try bits.read(1)) != 0
     let color     = profile == 1
     let mono      = not color and (try bits.read(1)) != 0
-    if (highDepth and color) or (not color and not mono)
+    if (highDepth and color) or (not color and not mono) or (profile == 2 and not twelveBit)
     {
-        fail UnsupportedFormatError{"AVIF decoding supports 8- or 10-bit Main monochrome or 8-bit High identity samples"}
+        fail UnsupportedFormatError{"AVIF decoding requires supported monochrome or 8-bit High identity samples"}
     }
 
     var primaries, transfer, matrix = 2_u32
@@ -143,7 +144,7 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
         fail UnsupportedFormatError{"AVIF palette decoding does not support film grain"}
     }
     try bits.readTrailingBits()
-    return {width, height, cast(u8, level), superRes, color, separateUv, highDepth ? 10_u8 : 8_u8}
+    return {width, height, cast(u8, level), superRes, color, separateUv, twelveBit ? 12_u8 : highDepth ? 10_u8 : 8_u8}
 }
 
 func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->DecodePacket fail

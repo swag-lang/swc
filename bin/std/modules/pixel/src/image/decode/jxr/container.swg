@@ -36,6 +36,7 @@ internal struct Container
     data:            const [..] u8 = []
     alpha:           const [..] u8 = []
     icc:             const [..] u8 = []
+    xmp:             const [..] u8 = []
     width:           u32           = 0
     height:          u32           = 0
     orientation:     u8
@@ -265,6 +266,13 @@ internal func readContainer(bytes: const [..] u8)->Container fail
         case 0xBCC3:
             hasAlphaLength = true
             alphaLength    = try tagValue(entry)
+
+        case 0x02BC:
+            if little16(entry + 2) == 1
+            {
+                let size = little32(entry + 4)
+                result.xmp = size <= 4 ? Swag.makeSlice(entry + 8, size) : try imageData(bytes, little32(entry + 8), size)
+            }
 
         case 0x8773:
             if little16(entry + 2) == 7

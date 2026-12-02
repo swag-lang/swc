@@ -18,6 +18,45 @@ func(T) roundHDetail(value, unit: T)->T
     return (value + (value >= 0 ? unit / 2 : 0)) & -unit
 }
 
+#[Swag.Inline]
+func roundHInitialDetail(values: Math.Simd.S32x4)->Math.Simd.S32x4
+{
+    using Math.Simd
+    let positive = cast #bit(S32x4, values >= splat(0_s32))
+    return (values + (positive & 1_s32)) & -2_s32
+}
+
+func forwardHWordBlocks(top, bottom: const [*] u16, mean, detail: [*] s32, blocks, lowWidth: u64)->u64
+{
+    using Math.Simd
+    const Even: U8x16 = [0, 1, 128, 128, 4, 5, 128, 128, 8, 9, 128, 128, 12, 13, 128, 128]
+    const Odd:  U8x16 = [2, 3, 128, 128, 6, 7, 128, 128, 10, 11, 128, 128, 14, 15, 128, 128]
+    var column: u64
+    while blocks - column >= 4
+    {
+        let upper = cast #bit(U8x16, load(top + column * 2))
+        let lower = cast #bit(U8x16, load(bottom + column * 2))
+        let a = cast #bit(S32x4, shuffle(upper, Even))
+        let b = cast #bit(S32x4, shuffle(upper, Odd))
+        let c = cast #bit(S32x4, shuffle(lower, Even))
+        let d = cast #bit(S32x4, shuffle(lower, Odd))
+        let topSum    = a + b
+        let bottomSum = c + d
+        let across    = b - a
+        let cross     = d - c
+        // BZERO changes the sum of four samples and cancels in each difference.
+        let total     = topSum + bottomSum - 131072_s32
+        let negative  = cast #bit(S32x4, total < splat(0_s32))
+        store(mean + column, (total + 2_s32 - (negative & 1_s32)) & -4_s32)
+        store(mean + column + lowWidth, roundHInitialDetail(across + cross))
+        store(detail + column, roundHInitialDetail(bottomSum - topSum))
+        store(detail + column + lowWidth, cross - across)
+        column += 4
+    }
+
+    return column
+}
+
 func(Coefficient, Sample, Step: u64, Bias: s64) forwardHLevel(input: const [*] Sample, sourcePitch: u64, output: [*] Coefficient, pitch: u64, size: HSize, unit: s64, shift: u32)
 {
     let rounding   = cast(Coefficient, unit)
@@ -32,7 +71,13 @@ func(Coefficient, Sample, Step: u64, Bias: s64) forwardHLevel(input: const [*] S
         let bottom = top + sourcePitch
         let mean   = output + row * pitch
         let detail = mean + lowHeight * pitch
-        for column in fullWidth
+        var first: u64
+        #static if Coefficient == s32 and Sample == u16 and Step == 1 and Bias == -32768 and not BIG_ENDIAN
+        {
+            first = forwardHWordBlocks(top, bottom, mean, detail, fullWidth, lowWidth)
+        }
+
+        for column in first until fullWidth
         {
             let x      = column * 2 * Step
             let a      = cast(Coefficient, top[x]) + bias
@@ -444,9 +489,83 @@ func collectHWordSigns(signs: *TileBitWriter, words: [*] s32, count: u64)->s32
     return result
 }
 
+const HPacketHeader = 25_u64
+
+func writeHHeader(raw: [*] u8, width, height: u64, dc: s64, depths: const [*] u32)
+{
+    raw[0] = 0xDD
+    raw[1] = 0x99
+    let header = cast([*] u32, raw + 2)
+    header[0] = Math.nativeToBigEndian(cast(u32, height))
+    header[1] = Math.nativeToBigEndian(cast(u32, width))
+    header[2] = 0
+    cast([*] u64, raw + 14)[0] = Math.nativeToBigEndian(cast #bit(u64, dc))
+    for group in 3
+    {
+        raw[22 + group] = cast(u8, depths[group])
+    }
+}
+
+func(Sample) hGrayIsConstant(input: const [*] Sample, count: u64)->bool
+{
+    using Math.Simd
+    const Lanes = 16 / #sizeof(Sample)
+    let value = input[0]
+    if input[count - 1] != value
+    {
+        return false
+    }
+
+    let same = splat(value)
+    var index: u64
+    while count - index >= Lanes
+    {
+        if bitmask(load(input + index) != same)
+        {
+            return false
+        }
+
+        index += Lanes
+    }
+
+    for tail in index until count
+    {
+        if input[tail] != value
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s64)->const [..] u8 fail
+{
+    // The H transform mirrors its odd edges, so a constant tile has only a DC coefficient.
+    var axis = Math.max(width, height)
+    var dc   = 4 * sample
+    while axis > 2
+    {
+        axis = (axis + 1) / 2
+        dc *= 2
+    }
+
+    if dc < S32.Min or dc > S32.Max
+    {
+        fail UnsupportedFormatError{"FITS HCOMPRESS DC exceeds the integer wire range"}
+    }
+
+    codec.packet.reserve(HPacketHeader + 1)
+    let raw = codec.packet.storage()
+    const EmptyDepths: [3] u32 = [0, 0, 0]
+    writeHHeader(raw, width, height, dc, EmptyDepths.buffer)
+    raw[HPacketHeader] = 0
+    codec.packet.count = HPacketHeader + 1
+    return codec.packet.toSlice()
+}
+
 func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
 {
-    const HeaderSize = 25
     let count = width * height
     codec.coefficients.reserve((count * #sizeof(Coefficient) + #sizeof(s64) - 1) / #sizeof(s64))
     let coefficients = cast([*] Coefficient, codec.coefficients.storage())
@@ -540,21 +659,10 @@ func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const
     let hh      = HSize{hl.width, lh.height}
     let maxBits = hPlaneBitBudget(ll, depths[0]) + hPlaneBitBudget(hl, depths[1]) +
                   hPlaneBitBudget(lh, depths[1]) + hPlaneBitBudget(hh, depths[2]) + 4
-    codec.packet.reserve(HeaderSize + (maxBits + 7) / 8 + signBytes)
+    codec.packet.reserve(HPacketHeader + (maxBits + 7) / 8 + signBytes)
     let raw = codec.packet.storage()
-    raw[0] = 0xDD
-    raw[1] = 0x99
-    let header = cast([*] u32, raw + 2)
-    header[0] = Math.nativeToBigEndian(cast(u32, height))
-    header[1] = Math.nativeToBigEndian(cast(u32, width))
-    header[2] = 0
-    cast([*] u64, raw + 14)[0] = Math.nativeToBigEndian(cast #bit(u64, dc))
-    for group in 3
-    {
-        raw[22 + group] = cast(u8, depths[group])
-    }
-
-    var writer = TileBitWriter{raw + HeaderSize}
+    writeHHeader(raw, width, height, dc, depths.buffer)
+    var writer = TileBitWriter{raw + HPacketHeader}
     let lower  = magnitudes + lowHeight * width
     writeHPlanes(codec, &writer, magnitudes, ll, width, depths[0])
     writeHPlanes(codec, &writer, magnitudes + lowWidth, hl, width, depths[1])
@@ -569,10 +677,30 @@ func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const
 
 internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
 {
+    let count = width * height
+    if planes == 1 and count >= 4096
+    {
+        if bytes == 1
+        {
+            if hGrayIsConstant(input, count)
+            {
+                return try encodeHConstant(codec, width, height, input[0])
+            }
+        }
+        else
+        {
+            let words = cast(const [*] u16, input)
+            if hGrayIsConstant(words, count)
+            {
+                return try encodeHConstant(codec, width, height, cast(s64, words[0]) - 32768)
+            }
+        }
+    }
+
     // The first level can quadruple a sample and subsequent levels at most double it.
     // These axis bounds keep even the intermediate sums in signed 32-bit range.
     let bound = bytes == 1 ? 1_u64 << 20 : 1_u64 << 13
-    if width <= bound and height <= bound and width * height >= 512 * 1024
+    if width <= bound and height <= bound and count >= 512 * 1024
     {
         return try encodeHCompressWords!{s32}(codec, input, width, height, planes, bytes)
     }

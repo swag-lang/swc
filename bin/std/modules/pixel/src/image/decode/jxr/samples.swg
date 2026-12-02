@@ -19,10 +19,12 @@ internal impl ReconstructedPlane
         .rows    = blockRows(plane.model, component)
         .width   = cast(u64, stream.columns) * .columns * 4
         .height  = cast(u64, stream.rows) * .rows * 4
-        .samples.resize(.width * .height)
+
+        // Tile reconstruction initializes every block, with the grid bounded by reconstructFrame.
+        discard .samples.emplaceAddress(cast(u32, .width * .height))
         if stream.overlap == 2
         {
-            .lowpass.resize(.width * .height / 16)
+            discard .lowpass.emplaceAddress(cast(u32, .width * .height / 16))
         }
     }
 
@@ -48,11 +50,6 @@ internal impl ReconstructedPlane
             Memory.copy(low + row * lowWidth, lows[].buffer + row * columns, columns * #sizeof(s64))
         }
 
-        if not active
-        {
-            return
-        }
-
         for row in rows
         {
             for col in columns
@@ -61,6 +58,8 @@ internal impl ReconstructedPlane
                 let dst   = start + (row * width + col) * 4
                 if not ((active >> index) & 1)
                 {
+                    // The remaining slots are initialized together by writeDcBlock.
+                    dst[0] = 0
                     continue
                 }
 

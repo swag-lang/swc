@@ -132,6 +132,9 @@ private func panasonicCalibration(reader: *Reader, directory: u32)->PanasonicPre
 
     switch try readTiffRawText(reader, root.model)
     {
+    case "DC-S9":
+        return {6016, 4016, 8, 8, 6008, 4008, 8, 4095,
+                Math.Matrix3x3{m: [[0.9983, -0.4180, -0.0249], [-0.3890, 1.2164, 0.1139], [-0.0841, 0.2263, 0.5766]]}}
     case "DC-S5":
         return {6048, 4016, 12, 8, 6012, 4008, 7, 16380,
                 Math.Matrix3x3{m: [[0.9744, -0.4899, -0.0798], [-0.3905, 1.2807, 0.1630], [-0.0779, 0.2324, 0.5827]]}}
@@ -280,14 +283,9 @@ private func developPanasonicReduced(bytes: const [..] u8, layout: const *DngSen
     return try developPanasonicPredictiveReduced!{6, false}(bytes, layout, options, step)
 }
 
-internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32,
-                                      progress: SensorPreviewProgress)->Preview fail
+private func preparePanasonicRaster(fields: const *DngSensorIfd, sensor: const *PanasonicSensorLayout,
+                                      calibration: const *PanasonicPreviewCalibration)->DngSensorPreview fail
 {
-    let root = try readRw2Root(bytes)
-    var reader = Reader{bytes: bytes, littleEndian: true, headerBytes: Rw2HeaderSize}
-    let sensor = try readPanasonicSensorLayout(&reader, root)
-    let fields = try DngSensorIfd.open(&reader, sensor.directory)
-    let calibration = try panasonicCalibration(&reader, sensor.directory)
     let left = try fields.integer(0x0005)
     let top = try fields.integer(0x0004)
     let right = try fields.integer(0x0007)
@@ -317,13 +315,28 @@ internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptio
         fail InvalidFormatError{"Panasonic preview white balance is out of range"}
     }
     let cameraToXyz = try adaptDngColorMatrixToD50(calibration.xyzToCamera, neutral)
-    var layout = DngSensorPreview{rawWidth: sensor.width, rawHeight: sensor.height, bits: 16, compression: 1,
+    return DngSensorPreview{rawWidth: sensor.width, rawHeight: sensor.height, bits: 16, compression: 1,
                                   activeWidth: sensor.width, activeHeight: sensor.height,
                                   width: (right - left) / 2, height: (bottom - top) / 2, cropX: left, cropY: top,
                                   black: [cast(f32, blackR), cast(f32, blackG), cast(f32, blackG), cast(f32, blackB)],
                                   channels: [0, 1, 2, 3], inverseRange: 1.0 / cast(f32, calibration.white - black),
                                   toSrgb: cameraXyzToSrgb(cameraToXyz, 1.0), orientation: sensor.orientation,
                                   littleEndian: Math.littleEndianToNative(1_u16) == 1}
+}
+
+internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32,
+                                      progress: SensorPreviewProgress)->Preview fail
+{
+    let root = try readRw2Root(bytes)
+    var reader = Reader{bytes: bytes, littleEndian: true, headerBytes: Rw2HeaderSize}
+    let fields = try DngSensorIfd.open(&reader, root.directory)
+    let calibration = try panasonicCalibration(&reader, root.directory)
+    if calibration.mode == 8
+    {
+        return try developPanasonicC8Preview(bytes, &fields, root.orientation, &calibration, options, rasterSide, progress)
+    }
+    let sensor = try readPanasonicSensorLayout(&reader, root)
+    var layout = try preparePanasonicRaster(&fields, &sensor, &calibration)
     let longest = Math.max(layout.width, layout.height)
     let packed = sensor.mode == 7
     layout.panasonicPacked = packed
@@ -390,4 +403,33 @@ internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptio
     layout.data = {0, words.count}
     var image = try decodeDngSensorPreview(words, &layout, options, rasterSide)
     return {image: #move image, orientation: layout.orientation, encodedBytes: sensor.data.length, format: .Developed}
+}
+
+private func developPanasonicC8Preview(bytes: const [..] u8, fields: const *DngSensorIfd, orientation: u32,
+                                        calibration: const *PanasonicPreviewCalibration, options: DecodeOptions,
+                                        rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+{
+    var headerOptions = options
+    headerOptions.decodePixels = false
+    headerOptions.maxPixels = 0
+    headerOptions.maxDecodedBytes = 0
+    var encoded: u64
+    let header = try loadPanasonicC8Sensor(bytes, fields, orientation, headerOptions, &encoded)
+    let geometry = PanasonicSensorLayout{width: cast(u32, header.width), height: cast(u32, header.height),
+                                          bits: header.bits, cfa: header.cfa, mode: 8, orientation: header.orientation}
+    var layout = try preparePanasonicRaster(fields, &geometry, calibration)
+    var probeOptions = options
+    probeOptions.decodePixels = false
+    var image = try decodeDngSensorPreview([], &layout, probeOptions, rasterSide)
+    if options.decodePixels
+    {
+        var sensorOptions = options
+        sensorOptions.maxPixels = 0
+        let mosaic = try loadPanasonicC8Sensor(bytes, fields, orientation, sensorOptions)
+        let values = mosaic.samples.toSlice()
+        let words = Swag.makeSlice(cast(const [*] u8, values.buffer), values.count * 2)
+        layout.data.length = words.count
+        image = try decodeDngSensorPreview(words, &layout, options, rasterSide, progress)
+    }
+    return {image: #move image, orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
 }

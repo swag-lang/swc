@@ -41,7 +41,7 @@ impl HeaderBits
 struct SymbolWriter
 {
     pending: Array!{u16}
-    low:     u32
+    low:     u64
     width:   u32 = 32768
     pendingBits: s32 = -9
 }
@@ -49,22 +49,33 @@ struct SymbolWriter
 impl SymbolWriter
 {
     #[Swag.Inline]
-    mtd normalize(low, width: u32)
+    mtd normalize(low: u64, width: u32)
     {
         let shift = cast(s32, Math.leadingZeros(width)) - 16
-        var bits  = .pendingBits
+        var bits  = .pendingBits + shift
         var value = low
-        while bits + shift >= 0
+        // The 64-bit accumulator can hold several completed bytes.
+        // A symbol consumes at most 13 bits since the minimum interval is
+        // four. At this threshold, the five bytes and their carry fit.
+        if bits >= 32
         {
-            let byteShift = bits + 16
-            .pending.add(cast(u16, (value >> byteShift)))
-            value &= (1_u32 << byteShift) - 1
-            bits  -= 8
+            let keep = .pendingBits - 16
+            let chunk = value >> keep
+            let words: [5] u16 = [
+                cast(u16, chunk >> 32),
+                cast(u16, chunk >> 24) & 255,
+                cast(u16, chunk >> 16) & 255,
+                cast(u16, chunk >> 8) & 255,
+                cast(u16, chunk) & 255,
+            ]
+            .pending.add(words[0 until 5])
+            value &= (1_u64 << keep) - 1
+            bits -= 40
         }
 
         .low         = value << shift
         .width       = width << shift
-        .pendingBits = bits + shift
+        .pendingBits = bits
     }
 
     #[Swag.Inline]
@@ -82,7 +93,6 @@ impl SymbolWriter
         for index in count
         {
             let bit   = (value >> (count - 1 - index)) & 1
-            // Equal probabilities use inverse CDF 16384, giving this split.
             let split = ((.width >> 8) << 7) + 4
             let lowWidth = .width - split
             let lower = .low + (bit ? lowWidth : 0)
@@ -94,14 +104,14 @@ impl SymbolWriter
     {
         // The odd multiple of 2^14 at or above the lower bound is inside
         // the normalized interval and terminates with the required one bit.
-        const Unit = 1_u32 << 14
+        const Unit = 1_u64 << 14
         var finalValue = ((((.low + Unit - 1) >> 14) | 1) << 14)
         var remaining  = .pendingBits + 10
         var shift      = .pendingBits + 16
         while remaining > 0
         {
             .pending.add(cast(u16, (finalValue >> shift)))
-            finalValue &= (1_u32 << shift) - 1
+            finalValue &= (1_u64 << shift) - 1
             shift      -= 8
             remaining  -= 8
         }

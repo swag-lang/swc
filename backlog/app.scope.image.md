@@ -198,6 +198,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   18.47 ms on GH5M2, with the same final pixels. The DC-S9 C8 decoder
   matches all 24,160,256 sensor samples. The native kernel takes 89.13 ms
   versus 316.10 ms in LibRaw with its C8 implementation.
+  Two workers reduce the isolated C8 kernel from 86.84 to 47.77 ms wall time.
+  The public API returns the same 24,160,256 samples with either worker count.
+  With the embedded JPEG removed, the calibrated DC-S9 preview matches five
+  developments of the reference mosaic. The first 750 × 500 Pixel callback
+  takes 69.83 ms wall time with two workers versus 91.56 ms with one. The final
+  3000 × 2000 render takes 87.63 versus 118.00 ms.
   Sony α7R III uncompressed Bayer develops the recorded crop from a
   JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
   preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.

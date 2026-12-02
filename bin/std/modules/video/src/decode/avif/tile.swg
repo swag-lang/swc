@@ -49,7 +49,7 @@ struct(Sample) DecodedBlock
     skip:    bool
 }
 
-struct(Sample) TileReader
+struct(Sample, Depth: u32) TileReader
 {
     reader:       SymbolReader
     models:       TileCdfs
@@ -67,9 +67,8 @@ struct(Sample) TileReader
 
 impl SymbolReader
 {
-    mtd(Sample, Chroma: bool = false) readPalette(count: u32, above, left: const *SamplePalette!{Sample})->SamplePalette!{Sample} fail
+    mtd(Sample, Chroma: bool = false, Depth: u32 = 8) readPalette(count: u32, above, left: const *SamplePalette!{Sample})->SamplePalette!{Sample} fail
     {
-        const Depth = #sizeof(Sample) == 1 ? 8_u32 : 10_u32
         const Range = 1_u32 << Depth
         let cache = paletteCache(above, left)
         var result = SamplePalette!{Sample}{count: count}
@@ -193,7 +192,7 @@ impl TileReader
         {
             left = .blocks[slot - 1].palette
         }
-        let palette = try .reader.readPalette(count, &above, &left)
+        let palette = try .reader.readPalette!{Sample, false, Depth}(count, &above, &left)
         var chromaPalette: ChromaPalette
         #static if Color
         {
@@ -246,6 +245,16 @@ impl TileReader
                 }
             }
         }
+        // A coded palette can reuse each sample throughout the block.
+        var normalized: [8] u16
+        #static if not Color and #sizeof(Sample) == 2
+        {
+            for index in palette.count
+            {
+                const Maximum = (1_u32 << Depth) - 1
+                normalized[index] = cast(u16, (cast(u32, palette.samples[index]) * 65535 + Maximum / 2) / Maximum)
+            }
+        }
         for row in Math.min(size, .height - y)
         {
             let visible = y + cast(u32, row)
@@ -265,7 +274,7 @@ impl TileReader
                     #static if #sizeof(Sample) == 2
                     {
                         let words = cast([*] u16, .pixels.buffer)
-                        words[target + bit] = cast(u16, (cast(u32, luma) * 65535 + 511) / 1023)
+                        words[target + bit] = normalized[.indexes[row * columns + bit]]
                     }
                     else
                     {
@@ -342,7 +351,7 @@ impl TileReader
     }
 }
 
-func(Color: bool = false, Adaptive: bool = false, Sample = u8) decodeTile(packet: DecodePacket, pixels: [..] u8, bottomUp = false) fail
+func(Color: bool = false, Adaptive: bool = false, Sample = u8, Depth: u32 = 8) decodeTile(packet: DecodePacket, pixels: [..] u8, bottomUp = false) fail
 {
     let width  = packet.sequence.width
     let height = packet.sequence.height
@@ -351,7 +360,7 @@ func(Color: bool = false, Adaptive: bool = false, Sample = u8) decodeTile(packet
         fail InvalidFormatError{"AV1 output buffer size does not match the picture"}
     }
 
-    var tile = TileReader!{Sample}{reader: try startSymbols(packet.tile), pixels: pixels, bottomUp: bottomUp,
+    var tile = TileReader!{Sample, Depth}{reader: try startSymbols(packet.tile), pixels: pixels, bottomUp: bottomUp,
                           width: width, height: height, paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
     #static if Adaptive
     {

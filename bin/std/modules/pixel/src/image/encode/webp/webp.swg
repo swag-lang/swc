@@ -1,6 +1,6 @@
 //! Format: WebP still-image encoder component.
 //! Supported: VP8L and VP8 from 8-bit RGB, BGR and grayscale with optional alpha.
-//! Not supported: Animation and metadata chunks.
+//! Not supported: Metadata chunk writing. Animations use [[Pixel.Webp.AnimationWriter]].
 //! Role: This file owns shared RIFF chunk emission, VP8L payloads, and encoder dispatch.
 //
 #global namespace Webp

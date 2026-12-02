@@ -130,6 +130,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   173 and 147 ms for pcdtojpeg, which applies a different RGB transfer.
   PFM with a nonunit scale decodes 640 x 426 RGB in 0.19 ms in both byte orders,
   down from 0.75 to 0.82 ms with bit-identical float samples.
+  Native JPEG XR opens thirteen public imagecodecs samples and reproduces
+  jxrlib output on 97 gray and RGB cases, 84 subsampled cases, and 24 alpha
+  cases. On the small RGB8 fixture it takes 0.051 versus 0.055 ms CPU.
+  The 513 × 357 lossless fixture takes 15.70 versus 12.19 ms.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -575,6 +579,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, integer and floating samples | CMYK, N-component color, image sequences and encoding | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |

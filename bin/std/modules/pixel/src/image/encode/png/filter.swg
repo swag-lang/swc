@@ -89,10 +89,7 @@ func filterSubRow(source: const [*] u8, destination: [*] u8, count, bytesPerPixe
     }
 }
 
-// Writes PNG Sub residuals from packed scanlines into separate storage, with one filter
-// byte before each output row. `pixelBytes` is the byte distance to the previous pixel.
-// Returns false without writing if the row geometry or slice lengths are inconsistent.
-public func filterSubPredictorRows(input: const [..] u8, output: [..] u8, rowBytes, pixelBytes: u64)->bool
+private func(Up: bool) filterPredictorRows(input: const [..] u8, output: [..] u8, rowBytes, pixelBytes: u64)->bool
 {
     if not rowBytes or rowBytes == Swag.U64.Max or not pixelBytes or pixelBytes > rowBytes
     {
@@ -108,12 +105,46 @@ public func filterSubPredictorRows(input: const [..] u8, output: [..] u8, rowByt
 
     for row in count
     {
+        let source      = input.buffer + row * rowBytes
         let destination = output.buffer + row * stride
-        destination[0] = 1
-        filterSubRow(input.buffer + row * rowBytes, destination + 1, rowBytes, pixelBytes)
+        #static if Up
+        {
+            destination[0] = 2
+            if row
+            {
+                filterUpRow(source, source - rowBytes, destination + 1, rowBytes)
+            }
+            else
+            {
+                Memory.copy(destination + 1, source, rowBytes)
+            }
+        }
+        else
+        {
+            destination[0] = 1
+            filterSubRow(source, destination + 1, rowBytes, pixelBytes)
+        }
     }
 
     return true
+}
+
+// Writes PNG Sub residuals from packed scanlines into separate storage, with one filter
+// byte before each output row. `pixelBytes` is the byte distance to the previous pixel.
+// Returns false without writing if the row geometry or slice lengths are inconsistent.
+public func filterSubPredictorRows(input: const [..] u8, output: [..] u8, rowBytes, pixelBytes: u64)->bool
+{
+    return filterPredictorRows!{false}(input, output, rowBytes, pixelBytes)
+}
+
+// Writes PNG Up residuals from packed scanlines into separate storage.
+//
+// Each output row starts with filter byte 2, followed by differences from the previous
+// input row. The first row uses a zero predictor. `input` and `output` must be disjoint.
+// Returns false without writing if the row size or slice lengths are inconsistent.
+public func filterUpPredictorRows(input: const [..] u8, output: [..] u8, rowBytes: u64)->bool
+{
+    return filterPredictorRows!{true}(input, output, rowBytes, 1)
 }
 
 // Scores the None filter, or the Up filter when 'up' is set.

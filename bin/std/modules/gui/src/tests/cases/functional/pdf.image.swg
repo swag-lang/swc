@@ -833,6 +833,52 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 }
 
+// An authored image with vertical correlation selects Up rows and keeps its exact colors.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width    = 769
+    const Height   = 1031
+    const RowBytes = Width * 3
+    var columns: [RowBytes] u8
+    var random = 0x254A75F1_u32
+    for i in columns.count
+    {
+        random     = (random * #wrap 1664525_u32) + #wrap 1013904223_u32
+        columns[i] = cast(u8, random >> 24)
+    }
+
+    var source = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for column in RowBytes
+        {
+            source.pixels[y * RowBytes + column] = cast(u8, (columns[column] + y * (1 + column % 3 * 2)) & 255)
+        }
+    }
+
+    var document = Document.create()
+    var page     = Page.create(64, 64)
+    page.addImage(source, 0, 0, 64, 64)
+    document.addPage(#move page)
+    let encoded = expect document.encode()
+    let decoded = expect Document.decode(encoded.toSlice())
+    let item    = onlyItem(decoded.pages[0], .Image)
+    let stream  = item.image.encoded()
+    Swag.require(stream.predictor == 15 and stream.channels == 3 and stream.bits == 8)
+    var zlib: Compress.ZLib
+    let rows = expect zlib.decompress(stream.bytes.toSlice())
+    Swag.require(rows.count == Height * (RowBytes + 1))
+    for y in Height
+    {
+        Swag.require(rows[y * (RowBytes + 1)] == 2)
+    }
+
+    let samples = unwrap item.imageValue()
+    Swag.require(samples.pixelFormat == .RGB8)
+    Swag.require(Slice.equals(source.pixels.toSlice(), samples.pixels.toSlice()))
+}
+
 // A cached bitmap stays alive in both pages after the reader releases its own reference.
 #test
 {

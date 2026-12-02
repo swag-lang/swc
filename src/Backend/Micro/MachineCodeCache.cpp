@@ -43,6 +43,20 @@ namespace
         out.append(text);
     }
 
+    void appendGlobalEffects(ByteArray& out, std::span<const SymbolVariable* const> globals)
+    {
+        std::vector<const SymbolVariable*> ordered(globals.begin(), globals.end());
+        std::ranges::sort(ordered, [](const SymbolVariable* left, const SymbolVariable* right) {
+            return std::tuple{left->globalStorageKind(), left->offset()} < std::tuple{right->globalStorageKind(), right->offset()};
+        });
+        out.appendLe32(static_cast<uint32_t>(ordered.size()));
+        for (const SymbolVariable* global : ordered)
+        {
+            out.appendLe32(static_cast<uint32_t>(global->globalStorageKind()));
+            out.appendLe32(global->offset());
+        }
+    }
+
     template<typename T>
     void writeIdentityField(std::byte*& cursor, T value)
     {
@@ -167,6 +181,8 @@ namespace
         // signature are unchanged after a callee body edit.
         out.appendLe64(function.freesParamsMask());
         out.appendLe64(function.freesIndirectParamsMask());
+        appendGlobalEffects(out, function.freedGlobals());
+        appendGlobalEffects(out, function.writtenGlobals());
         // Runtime type identity deliberately ignores nullability. The static
         // sanitizer consumes it, so the emitted-code identity keeps it here.
         appendTypeQualifiers(out, ctx, function.returnTypeRef(), ABITypeNormalize::Usage::Return, function.callConvKind());

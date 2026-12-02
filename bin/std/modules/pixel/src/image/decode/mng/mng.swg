@@ -1,6 +1,6 @@
 //! Format: Multiple-image Network Graphics.
-//! Supported: Full-canvas PNG frames with simple MNG-LC framing, delays, looping and palette inheritance.
-//! Role: Indexes the animation envelope and passes PNG datastreams to the native PNG decoder.
+//! Supported: Full-canvas PNG and JNG frames with simple MNG-LC framing, delays, looping and PNG palette inheritance.
+//! Role: Indexes the animation envelope and passes embedded datastreams to the native decoders.
 //
 
 #global namespace Mng
@@ -12,6 +12,7 @@ const Magic: [8] u8 = [0x8A, 'M', 'N', 'G', 13, 10, 26, 10]
 const MainHeader = 0x4D48_4452_u32
 const MainEnd    = 0x4D45_4E44_u32
 const ImageHeader = 0x4948_4452_u32
+const JngHeader   = 0x4A48_4452_u32
 const ImageEnd    = 0x4945_4E44_u32
 const Palette     = 0x504C_5445_u32
 const Transparency = 0x7452_4E53_u32
@@ -26,7 +27,8 @@ const MaximumTick = 0x7FFF_FFFF_u32
 
 struct Frame
 {
-    png:                const [..] u8
+    stream:             const [..] u8
+    jng:                bool
     palette:            const [..] u8?
     transparency:       const [..] u8?
     emptyPaletteOffset: u64
@@ -233,16 +235,17 @@ func checkDefinition(data: const [..] u8, header: const *Header) fail
 
 func readFrame(bytes: const [..] u8, offset: u64, first: Chunk, header: const *Header, globalPalette: const *GlobalPalette)->Frame fail
 {
-    if first.body.count != 13
+    let jng = first.kind == JngHeader
+    if first.body.count != (jng ? 16 : 13)
     {
-        fail InvalidFormatError{"MNG embedded PNG header has an invalid size"}
+        fail InvalidFormatError{"MNG embedded image header has an invalid size"}
     }
     if read32(first.body.buffer) != cast(u32, header.width) or read32(first.body.buffer + 4) != cast(u32, header.height)
     {
-        fail UnsupportedFormatError{"MNG embedded PNG does not cover its canvas"}
+        fail UnsupportedFormatError{"MNG embedded image does not cover its canvas"}
     }
 
-    var result = Frame{png: bytes[offset to]}
+    var result = Frame{stream: bytes[offset to], jng: jng}
     var cursor = first.end
     var hasLocalTransparency: bool
     while true
@@ -253,16 +256,16 @@ func readFrame(bytes: const [..] u8, offset: u64, first: Chunk, header: const *H
         case ImageEnd:
             if chunk.body.count
             {
-                fail InvalidFormatError{"MNG embedded PNG end chunk has extra data"}
+                fail InvalidFormatError{"MNG embedded image end chunk has extra data"}
             }
-            result.png = bytes[offset until chunk.end]
+            result.stream = bytes[offset until chunk.end]
             if result.emptyPaletteOffset and not hasLocalTransparency
             {
                 result.transparency = globalPalette.transparency
             }
             return result
         case Palette:
-            if not chunk.body.count
+            if not jng and not chunk.body.count
             {
                 if result.emptyPaletteOffset or not globalPalette.palette
                 {
@@ -274,8 +277,8 @@ func readFrame(bytes: const [..] u8, offset: u64, first: Chunk, header: const *H
             }
         case Transparency:
             hasLocalTransparency = true
-        case MainEnd, ImageHeader:
-            fail InvalidFormatError{"MNG embedded PNG has no end chunk"}
+        case MainEnd, ImageHeader, JngHeader:
+            fail InvalidFormatError{"MNG embedded image has no end chunk"}
         case AnimationCtl, FrameCtl, FrameData:
             fail UnsupportedFormatError{"APNG controls inside an MNG frame are unsupported"}
         }
@@ -287,23 +290,27 @@ impl Frame
 {
     mtd const decode(options: DecodeOptions)->Image fail
     {
+        if .jng
+        {
+            return try Jng.decodeDatastream(.stream, options)
+        }
         if not .emptyPaletteOffset
         {
-            return try Png.decodeDatastream(.png, options)
+            return try Png.decodeDatastream(.stream, options)
         }
 
         let palette = unwrap .palette
         let alpha   = .transparency
         let at      = .emptyPaletteOffset
         var stream: Array!{u8}
-        stream.reserve(.png.count - 12 + palette.count + alpha.count)
-        stream.add(.png[until at])
+        stream.reserve(.stream.count - 12 + palette.count + alpha.count)
+        stream.add(.stream[until at])
         stream.add(palette)
         if alpha
         {
             stream.add(alpha)
         }
-        stream.add(.png[at + 12 to])
+        stream.add(.stream[at + 12 to])
         return try Png.decodeDatastream(stream.toSlice(), options)
     }
 }
@@ -324,11 +331,11 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
     while true
     {
         let chunk = try readChunk(bytes, cursor)
-        if chunk.kind == ImageHeader
+        if chunk.kind == ImageHeader or chunk.kind == JngHeader
         {
             if (controls.mode == 2 or controls.mode == 4) and controls.hasLayer
             {
-                fail UnsupportedFormatError{"MNG subframes containing several PNG layers are unsupported"}
+                fail UnsupportedFormatError{"MNG subframes containing several image layers are unsupported"}
             }
             if result.frames.count and not result.frames[result.frames.count - 1].delay
             {
@@ -339,7 +346,7 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
             var frame = try readFrame(bytes, cursor, chunk, &result.header, &palette)
             frame.delay = controls.delay
             frame.resetBackground = controls.mode >= 3
-            cursor += frame.png.count
+            cursor += frame.stream.count
             result.frames.add(frame)
             controls.hasLayer = true
             controls.delay = controls.defaultDelay

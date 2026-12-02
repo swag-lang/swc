@@ -597,16 +597,36 @@ impl Writer
         try output.writeAll(prefix.toSlice())
         try output.writeBuckets(&headerBytes)
 
-        var position = finalHeaderEnd
+        var spans: [File.WriteSpanBatchSize] File.WriteSpan
+        var spanCount = 0_u64
+        var position  = finalHeaderEnd
         for &chunk in .chunks where chunk.bytes.count
         {
             if position < chunk.info.offset
             {
+                if spanCount
+                {
+                    try output.writeSpans(spans[until spanCount])
+                    spanCount = 0
+                }
+
                 try output.padNewFile(position, chunk.info.offset, final: false)
             }
 
-            try output.writeAll(chunk.bytes.toSlice())
+            spans[spanCount] = chunk.bytes.toSlice()
+            spanCount        += 1
+            if spanCount == spans.count
+            {
+                try output.writeSpans(spans)
+                spanCount = 0
+            }
+
             position = chunk.info.offset + chunk.bytes.count
+        }
+
+        if spanCount
+        {
+            try output.writeSpans(spans[until spanCount])
         }
 
         if position < .header.declaredFileSize

@@ -555,6 +555,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   photograph from 0.642 to 0.008 levels of mean channel error against PDFium. A lookup
   table preserves exact integer rounding and saves about 22 ms of CPU over scalar
   division on a three-megapixel image. Four pages without a matte keep their checksums.
+- Grayscale 1- and 8-bit image samples stay in one channel until the final packed write.
+  On 4K fixtures, grayscale loads take 28.22 instead of 36.01 ms of CPU with a Flate
+  soft mask and 23.69 instead of 29.97 ms with one-bit color samples. The eight-bit
+  fixture requests about 38 MB less reallocation. All ten rasters are identical.
+- TIFF prediction restores whole samples in place, including packed 1-, 2- and 4-bit
+  rows and 16-bit carries. Seven Flate, LZW and wrapped streams match their unpredicted
+  controls. The 3K RGB fixture loads in 22.83 instead of 28.06 ms of CPU time and needs
+  about 19 MB less reallocation. PNG and six control rasters keep their checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

@@ -118,9 +118,10 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
     var planes: [4] OutputPlane
     for c in count
     {
+        let source = stream.channels[c]
         samples[c].resize(cast(u64, width) * height)
-        try reconstructComponent!{Sample}(samples[c].toSlice(), &tile.components[c], bounds, &stream.coding, levels)
-        planes[c].precision = stream.geometry.precisions[c]
+        try reconstructComponent!{Sample}(samples[c].toSlice(), &tile.components[source], bounds, &stream.coding, levels)
+        planes[c].precision = stream.geometry.precisions[source]
         #static if Sample == s32
         {
             planes[c].samples53 = samples[c].toSlice()
@@ -279,6 +280,76 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
     try tasks.join()
 }
 
+private func(Sample) reconstructSycc(image: *Image, stream: const *Stream, parts: const [..] TileData,
+                                     reduction: u32) fail
+{
+    // Chroma samples can straddle a tile boundary on the reference grid. Assemble the
+    // component planes before color conversion so that subsampled tiles share those samples.
+    let geometry = &stream.geometry
+    let levels   = stream.coding.levels - reduction
+    var samples: [4] Array!{Sample}
+    var planes: [4] SyccPlane
+    for channel in geometry.count
+    {
+        let component = stream.channels[channel]
+        let bounds    = resolutionBounds(geometry.componentBounds(geometry.canvas, component), reduction)
+        let width     = bounds.width()
+        let height    = bounds.height()
+        samples[channel].resize(cast(u64, width) * height)
+        let plane = &planes[channel]
+        plane.x0     = bounds.x0
+        plane.y0     = bounds.y0
+        plane.width  = width
+        plane.height = height
+        plane.dx     = geometry.samplingX[component]
+        plane.dy     = geometry.samplingY[component]
+        plane.plane.precision = geometry.precisions[component]
+        #static if Sample == s32
+        {
+            plane.plane.samples53 = samples[channel].toSlice()
+        }
+        else
+        {
+            plane.plane.samples97 = samples[channel].toSlice()
+        }
+    }
+
+    var scratch: Array!{Sample}
+    for &part, index in parts
+    {
+        let tile = try readTilePackets(stream, cast(u32, index), part.payload(), levels)
+        for channel in geometry.count
+        {
+            let component = stream.channels[channel]
+            let bounds    = resolutionBounds(geometry.componentBounds(tile.bounds, component), reduction)
+            let width     = bounds.width()
+            let height    = bounds.height()
+            if not width or not height
+            {
+                continue
+            }
+
+            scratch.count = 0
+            scratch.resize(cast(u64, width) * height)
+            try reconstructComponent!{Sample}(scratch.toSlice(), &tile.components[component], bounds,
+                                              &stream.coding, levels)
+            let plane = &planes[channel]
+            let stride = cast(u64, plane.width)
+            let left = bounds.x0 - plane.x0
+            let top  = bounds.y0 - plane.y0
+            let output = cast([*] Sample, samples[channel].storage())
+            for y in height
+            {
+                Memory.copy(output + (cast(u64, top) + y) * stride + left, scratch.toSlice().buffer + cast(u64, y) * width,
+                            cast(u64, width) * #sizeof(Sample))
+            }
+        }
+    }
+
+    let canvas = resolutionBounds(geometry.canvas, reduction)
+    try writeSyccImage(image, planes[until geometry.count], canvas.x0, canvas.y0)
+}
+
 private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, reduction: u32)->Image fail
 {
     let canvas = resolutionBounds(stream.geometry.canvas, reduction)
@@ -287,7 +358,7 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
     var planes: [4] OutputPlane
     for c in stream.geometry.count
     {
-        planes[c].precision = stream.geometry.precisions[c]
+        planes[c].precision = stream.geometry.precisions[stream.channels[c]]
     }
 
     let format = try outputFormat(planes[until stream.geometry.count])
@@ -313,7 +384,22 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
 
     let parts = try readTileParts(stream)
     image.allocPixels()
-    try reconstructTiles(&image, stream, parts.toSlice(), reduction)
+    if stream.sycc
+    {
+        if stream.coding.reversible
+        {
+            try reconstructSycc!{s32}(&image, stream, parts.toSlice(), reduction)
+        }
+        else
+        {
+            try reconstructSycc!{f32}(&image, stream, parts.toSlice(), reduction)
+        }
+    }
+    else
+    {
+        try reconstructTiles(&image, stream, parts.toSlice(), reduction)
+    }
+
     return #move image
 }
 

@@ -25,6 +25,7 @@ internal struct Layout
     compression:   Compression = .Raw
     linearSamples: bool
     offsetBytes:   u64
+    hasEffectList: bool
     layerTable:    u64
     colors:        u32
     palette:       [256] [3] u8
@@ -37,12 +38,14 @@ internal struct Layer
     kind:          u32
     mode:          u32
     compSpace:     s32
+    blendSpace:    s32
     compMode:      s32
     opacity:       f32  = 1
     visible:       bool = true
     applyMask:     bool = true
     showMask:      bool
     hasFloatAlpha: bool
+    hasEffects:    bool
     unsupported:   bool
     group:         bool
     itemPath:      const [..] u8?
@@ -167,7 +170,7 @@ private impl Layout
         var input: Input = {bytes: bytes}
         let header       = Swag.makeSlice(try input.take(26), 26)
         let version      = try readVersion(header)
-        if version > 13 or read32(header.buffer + 22) > 2
+        if version > 23 or read32(header.buffer + 22) > 2
         {
             fail UnsupportedFormatError{"unsupported XCF version or base color model"}
         }
@@ -180,7 +183,8 @@ private impl Layout
             fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
         }
 
-        result.offsetBytes = version >= 11 ? 8 : 4
+        result.offsetBytes   = version >= 11 ? 8 : 4
+        result.hasEffectList = version >= 20
         if version >= 4
         {
             let precision = try input.word()
@@ -230,7 +234,7 @@ private impl Layout
 
 private impl Layer
 {
-    func read(bytes: const [..] u8, offset, offsetBytes: u64)->Layer fail
+    func read(bytes: const [..] u8, offset: u64, layout: const *Layout)->Layer fail
     {
         var input:  Input = {bytes, offset}
         var result: Layer
@@ -303,11 +307,19 @@ private impl Layer
 
             case 36:
                 result.compSpace = cast #bit(s32, try propertyWord(property.data))
+
+            case 37:
+                result.blendSpace = cast #bit(s32, try propertyWord(property.data))
             }
         }
 
-        result.hierarchy = try input.offset(offsetBytes)
-        result.mask      = try input.offset(offsetBytes)
+        result.hierarchy = try input.offset(layout.offsetBytes)
+        result.mask      = try input.offset(layout.offsetBytes)
+        if layout.hasEffectList
+        {
+            result.hasEffects = (try input.offset(layout.offsetBytes)) != 0
+        }
+
         return result
     }
 }
@@ -388,7 +400,7 @@ internal impl IImageDecoder for Decoder
             }
 
             try options.checkFrameCount(layers.count + 1)
-            let layer = try Layer.read(buffer, offset, layout.offsetBytes)
+            let layer = try Layer.read(buffer, offset, &layout)
             if layer.unsupported
             {
                 fail UnsupportedFormatError{"XCF floating selections are unsupported"}

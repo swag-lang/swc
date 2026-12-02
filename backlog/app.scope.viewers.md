@@ -134,14 +134,24 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   340 x 463 preview. Full-resolution display follows after 326 ms, down from
   358 ms before the preview and direct still-image path. These are medians of ten
   warm opens per version, with the same two cores in alternating order.
+  JP2 sYCC color conversion alone takes 1.69 ms on 1920 × 1080 4:2:0 versus
+  15.28 ms for OpenJPEG's converter and RGB8 packing. Full one-core decoding
+  takes 397 vs 322 ms. Two ITU conformance images decode in 85 vs 66 ms and
+  46 vs 37 ms, respectively. All three packed images match exactly. Profiling
+  continues on packet and coefficient decoding for these codestreams.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one
-  RGB8 level of difference.
+  RGB8 level of difference. Two-frame MNG JNG animations open in 161–175 µs
+  with Swag versus 470–477 µs with libmng. Twelve authentic JNG samples and
+  four synthetic cases match PNG alpha exactly and JPEG alpha within one level.
   Eight XCF projections match the RGBA export of GIMP 3.0.4. The 48-layer
   GIMP fixture renders in 0.42 ms versus 13.22 ms, using a warm GIMP process.
   Five nested, masked, offset, or pass-through group projections also match exactly.
   They render in 1.47–5.80 ms with Swag and 18.96–30.43 ms with warm GIMP.
+  Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
+  and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
+  17 color components differ by one level.
   Two authentic SFW94 scans decode in 0.75 and 1.22 ms against 1.06 and 1.39 ms
   for Lipman with libjpeg-turbo 2.1.5. Both paths use in-memory input and nearest
   JPEG chroma, with at most three RGB8 levels of difference.
@@ -421,18 +431,18 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
 | SGI and X Window Dump | `.sgi` `.rgb` `.rgba` `.bw` `.xwd` | SGI raw and RLE grayscale, RGB and RGBA; XWD indexed and packed RGB ZPixmap | XWD XY pixmaps and DirectColor ramps | [app.scope.viewers.009](app.scope.viewers.md) |
 | FITS | `.fits` `.fts` `.fit` | Compatible primary and IMAGE HDU rasters with scale, offset and names | Higher-dimensional data and compressed image tables | [app.scope.viewers.009](app.scope.viewers.md) |
-| MNG | `.mng` | Full-canvas PNG frames, MNG-LC delays and loops, alpha and global palettes | Object composition, partial frames and JNG | [app.scope.viewers.009](app.scope.viewers.md) |
+| MNG and JNG | `.mng` `.jng` | Full-canvas PNG and JNG frames, MNG-LC delays and loops, PNG and JPEG alpha | Object composition, partial frames and JNG with only 12-bit JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray and RGB with straight alpha, all packet orders, tile parts and 5/3 or 9/7 | Part 2, HTJ2K, subsampling, palette and progression changes | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, all packet orders, tile parts and 5/3 or 9/7 | Part 2, HTJ2K, palette and progression changes | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
-| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v13 projection with nested groups and masks | Floating selections, higher bit depths and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
+| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection with nested groups, masks and supported modern blends | Floating selections, higher bit depths, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 

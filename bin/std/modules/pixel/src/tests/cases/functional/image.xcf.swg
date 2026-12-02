@@ -27,16 +27,16 @@ private func xcfProperties(data: *Array!{u8}, kind: u32, values: const [..] u32)
     }
 }
 
-private func xcfHeader(width, height: u32, compression: u8, wide = false)->Array!{u8}
+private func xcfHeader(width, height: u32, compression: u8, wide = false, extended = false)->Array!{u8}
 {
     var result: Array!{u8}
     result.add(cast(const [..] u8, "gimp xcf "))
-    result.add(cast(const [..] u8, (wide ? "v011" : "file")))
+    result.add(cast(const [..] u8, (extended ? "v023" : (wide ? "v011" : "file"))))
     result.add(0)
     addXcfWord(&result, width)
     addXcfWord(&result, height)
     addXcfWord(&result, 0)
-    if wide
+    if wide or extended
     {
         addXcfWord(&result, 150)
     }
@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -99,10 +99,21 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfProperties(data, 30, path)
     }
 
+    if compMode
+    {
+        xcfProperties(data, 35, [compMode])
+    }
+
     addXcfWord(data, 0)
     addXcfWord(data, 0)
     let hierarchy   = xcfOffset(data, wide)
     let maskPointer = xcfOffset(data, wide)
+    if extended
+    {
+        addXcfWord(data, 0)
+        addXcfWord(data, effects)
+    }
+
     xcfWord(data.toSlice(), hierarchy, cast(u32, data.count))
     xcfHierarchy(data, width, height, channels, wide, bytes)
     if mask
@@ -226,4 +237,35 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     var outcome: Swag.Error
     catch { discard try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}) } as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+// Overlay blends in encoded RGB and composites in linear light. Union includes source-only pixels.
+#test
+{
+    const Above:   [12] u8 = [180, 80, 40, 164, 45, 230, 110, 178, 180, 80, 40, 164]
+    const Below:   [12] u8 = [60, 120, 190, 128, 0, 0, 0, 0, 60, 120, 190, 255]
+    const Clipped: [12] u8 = [77, 94, 163, 128, 0, 0, 0, 0, 77, 94, 163, 255]
+    const Union:   [12] u8 = [130, 89, 132, 210, 45, 230, 110, 178, 77, 94, 163, 255]
+    for compMode in 2
+    {
+        var data   = xcfHeader(3, 1, 0, extended: true)
+        let top    = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, compMode: cast(u32, compMode), extended: true)
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Below, wide: true, mode: 28, extended: true)
+        let image  = expect Image.decode("overlay.xcf", data.toSlice())
+        let pixels = compMode ? Union.buffer : Clipped.buffer
+        Swag.require(Memory.compare(image.pixels.storage(), pixels, Union.count) == 0)
+
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
+        var outcome: Swag.Error
+        catch { discard try Image.decode("effect.xcf", data.toSlice()) } as outcome
+        Swag.require(outcome.value() is UnsupportedFormatError)
+    }
 }

@@ -1,0 +1,308 @@
+//! Format: JPEG 2000 enumerated sYCC color space.
+//! Role: Expands chroma on the reference grid and packs RGB or RGBA pixels.
+
+#global namespace Jp2
+
+using Core, Core.Errors
+
+internal struct SyccPlane
+{
+    plane: OutputPlane
+    x0, y0, width, height, dx, dy: u32
+}
+
+private func checkSyccPlane(plane: const *SyccPlane, imageX0, imageY0, width, height: u32) fail
+{
+    let x0 = (cast(u64, imageX0) + plane.dx - 1) / plane.dx
+    let y0 = (cast(u64, imageY0) + plane.dy - 1) / plane.dy
+    let x1 = (cast(u64, imageX0) + width + plane.dx - 1) / plane.dx
+    let y1 = (cast(u64, imageY0) + height + plane.dy - 1) / plane.dy
+    if plane.x0 != x0 or plane.y0 != y0 or plane.width != x1 - x0 or plane.height != y1 - y0
+    {
+        fail InvalidFormatError{"JPEG 2000 sYCC plane does not match the reference grid"}
+    }
+
+    let area = cast(u64, plane.width) * plane.height
+    let ints = plane.plane.samples53
+    let real = plane.plane.samples97
+    let good = ints ? (not real and ints.count == area) : (real ? real.count == area : not area)
+    if not good
+    {
+        fail InvalidFormatError{"JPEG 2000 sYCC plane has the wrong sample count"}
+    }
+}
+
+#[Swag.Inline]
+private func syccSample(plane: const *OutputPlane, at: u64, scale: OutputScale)->s32 fail
+{
+    if let ints = plane.samples53
+    {
+        let bias = cast(s32, scale.midpoint)
+        return Math.clamp(ints.buffer[at], -bias, bias - 1)
+    }
+
+    return cast(s32, try scale.roundedReal((unwrap plane.samples97).buffer[at]))
+}
+
+#[Swag.Inline]
+private func syccOffsets(cb, cr: s32)->[3] s32
+{
+    // IEC 61966-2-1 sYCC uses full-range Y and centered color differences.
+    // Integer division keeps exact truncation for sums on a code-value boundary.
+    return [1402 * cr / 1000, -(344 * cb + 714 * cr) / 1000, 1772 * cb / 1000]
+}
+
+#[Swag.Inline]
+private func(T) storeSyccColor(target: [*] T, intensity: s32, offsets: [3] s32, scale: OutputScale)
+{
+    target[0] = cast(T, scale.packed(intensity + offsets[0]))
+    target[1] = cast(T, scale.packed(intensity + offsets[1]))
+    target[2] = cast(T, scale.packed(intensity + offsets[2]))
+}
+
+#[Swag.Inline]
+private func(Sample) syccRgb8Samples(source: const [*] Sample)->Math.Simd.S32x4 fail
+{
+    using Math.Simd
+    #static if Sample == s32
+    {
+        return Math.clamp(load(source), splat(-128_s32), splat(127_s32))
+    }
+    else
+    {
+        return (try roundCentered8(load(source))) - splat(128_s32)
+    }
+}
+
+#[Swag.Inline]
+private func syccFloat8(samples: Math.Simd.S32x4)->Math.Simd.F32x4
+{
+    using Math.Simd
+
+    // At 1.5 × 2^23, consecutive f32 bit patterns represent consecutive integers.
+    return cast #bit(F32x4, samples + splat(0x4B40_0000_s32)) - splat(12_582_912.0_f32)
+}
+
+#[Swag.Inline]
+private func syccChromaOffsets8(cb, cr: Math.Simd.S32x4)->[3] Math.Simd.S32x4
+{
+    using Math.Simd
+    let uf   = syccFloat8(cb)
+    let vf   = syccFloat8(cr)
+    let term = uf * splat(0.344_f32) + vf * splat(0.714_f32)
+
+    // The exact green term changes in steps of 1/500. This bias exceeds the
+    // f32 error of the 8-bit expression and leaves every other truncation intact.
+    let bias = Math.copysign(splat(1.0_f32 / 16_384.0_f32), term)
+    return [truncateToS32(vf * splat(1.402_f32)),
+            -truncateToS32(term + bias),
+            truncateToS32(uf * splat(1.772_f32))]
+}
+
+private func(Sample, ChromaShift: u32) writeSyccRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] Sample)->u32 fail
+{
+    using Math.Simd
+
+    const First = cast(U32x4, [0_u32, 0, 1, 1])
+    const Last  = cast(U32x4, [2_u32, 2, 3, 3])
+    let columns = width & ~15_u32
+    for block in columns / 16
+    {
+        let x = block * 16
+        var red, green, blue: [4] S32x4
+        #static if ChromaShift == 0
+        {
+            for group in 4
+            {
+                let at      = x + group * 4
+                let y       = try syccRgb8Samples(luma + at) + splat(128_s32)
+                let offsets = syccChromaOffsets8(try syccRgb8Samples(cb + at), try syccRgb8Samples(cr + at))
+                red[group]   = y + offsets[0]
+                green[group] = y + offsets[1]
+                blue[group]  = y + offsets[2]
+            }
+        }
+        else
+        {
+            for group in 2
+            {
+                let at      = x / 2 + group * 4
+                let offsets = syccChromaOffsets8(try syccRgb8Samples(cb + at), try syccRgb8Samples(cr + at))
+                let first   = try syccRgb8Samples(luma + at * 2) + splat(128_s32)
+                let last    = try syccRgb8Samples(luma + at * 2 + 4) + splat(128_s32)
+                let index   = group * 2
+                red[index]       = first + permute(offsets[0], First)
+                red[index + 1]   = last + permute(offsets[0], Last)
+                green[index]     = first + permute(offsets[1], First)
+                green[index + 1] = last + permute(offsets[1], Last)
+                blue[index]      = first + permute(offsets[2], First)
+                blue[index + 1]  = last + permute(offsets[2], Last)
+            }
+        }
+
+        PackedPixel.storeTriplets16(target + x * 3,
+                                    packUnsigned(packSigned(red[0], red[1]), packSigned(red[2], red[3])),
+                                    packUnsigned(packSigned(green[0], green[1]), packSigned(green[2], green[3])),
+                                    packUnsigned(packSigned(blue[0], blue[1]), packSigned(blue[2], blue[3])))
+    }
+
+    return columns
+}
+
+#[Swag.Inline]
+private func(Sample) writeSyccRgb8Prefix(target: [*] u8, width, dx: u32, luma, cb, cr: const [*] Sample)->u32 fail
+{
+    if dx == 1
+    {
+        return try writeSyccRgb8!{Sample, 0}(target, width, luma, cb, cr)
+    }
+
+    return try writeSyccRgb8!{Sample, 1}(target, width, luma, cb, cr)
+}
+
+private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
+{
+    const TargetMax = (1_u32 << (#sizeof(T) * 8)) - 1
+    let width  = cast(u32, image.width)
+    let height = cast(u32, image.height)
+    let luma   = &planes[0].plane
+    let cb     = &planes[1]
+    let cr     = &planes[2].plane
+    let scale  = OutputScale{1_s64 << (luma.precision - 1), (1_u32 << luma.precision) - 1, TargetMax}
+    let dx     = cb.dx
+    let dy     = cb.dy
+    let padX   = imageX0 % dx
+    let padY   = imageY0 % dy
+
+    // No chroma sample covers the leading edge before the first reference-grid point.
+    // Use sample value zero there, then extend each transmitted point to its following pixels.
+    let zero    = -cast(s32, scale.midpoint)
+    let missing = syccOffsets(zero, zero)
+    var alphaScale: OutputScale
+    if planes.count == 4
+    {
+        let precision = planes[3].plane.precision
+        alphaScale = {1_s64 << (precision - 1), (1_u32 << precision) - 1, TargetMax}
+    }
+
+    let stride = planes.count
+    for y in height
+    {
+        try Jpg.checkDecodeCancellation()
+        let target   = cast([*] T, image.pixels.storage() + cast(u64, height - 1 - y) * cast(u64, image.rowStride))
+        let rowStart = cast(u64, y) * width
+        var pixel    = target
+        let lead     = y < padY ? width : padX
+        for x in lead
+        {
+            let intensity = try syccSample(luma, rowStart + x, scale)
+            storeSyccColor!{T}(pixel, intensity, missing, scale)
+            pixel += stride
+        }
+
+        if lead < width
+        {
+            let chromaStart = cast(u64, (y - padY) / dy) * cb.width
+            var prefix: u32
+            #static if T == u8
+            {
+                if stride == 3 and scale.range == 255
+                {
+                    if luma.samples53 and cb.plane.samples53 and cr.samples53
+                    {
+                        let ySamples = (unwrap luma.samples53).buffer + rowStart + lead
+                        let uSamples = (unwrap cb.plane.samples53).buffer + chromaStart
+                        let vSamples = (unwrap cr.samples53).buffer + chromaStart
+                        prefix = try writeSyccRgb8Prefix(pixel, width - lead, dx, ySamples, uSamples, vSamples)
+                    }
+                    else if luma.samples97 and cb.plane.samples97 and cr.samples97
+                    {
+                        let ySamples = (unwrap luma.samples97).buffer + rowStart + lead
+                        let uSamples = (unwrap cb.plane.samples97).buffer + chromaStart
+                        let vSamples = (unwrap cr.samples97).buffer + chromaStart
+                        prefix = try writeSyccRgb8Prefix(pixel, width - lead, dx, ySamples, uSamples, vSamples)
+                    }
+
+                    pixel += cast(u64, prefix) * stride
+                }
+            }
+
+            var x = lead + prefix
+            for c in prefix / dx until cb.width
+            {
+                let u       = try syccSample(&cb.plane, chromaStart + c, scale)
+                let v       = try syccSample(cr, chromaStart + c, scale)
+                let offsets = syccOffsets(u, v)
+                let end     = Math.min(x + dx, width)
+                while x < end
+                {
+                    let intensity = try syccSample(luma, rowStart + x, scale)
+                    storeSyccColor!{T}(pixel, intensity, offsets, scale)
+                    pixel += stride
+                    x     += 1
+                }
+            }
+        }
+
+        if stride == 4
+        {
+            try writePlaneRow!{T}(target + 3, rowStart, width, stride, &planes[3].plane, alphaScale)
+        }
+    }
+}
+
+// The caller orders the components Y, Cb, Cr and, if present, full-resolution alpha.
+// Output plane geometry is in component units, while image origin is on the reference grid.
+internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
+{
+    if planes.count < 3 or planes.count > 4
+    {
+        fail UnsupportedFormatError{"JPEG 2000 sYCC requires three color planes and optional alpha"}
+    }
+
+    let cb = &planes[1]
+    let cr = &planes[2]
+    if (cb.dx != 1 and cb.dx != 2) or
+       (cb.dy != 1 and cb.dy != 2) or
+       (cb.dx == 1 and cb.dy != 1) or
+       cb.dx != cr.dx or
+       cb.dy != cr.dy
+    {
+        fail UnsupportedFormatError{"JPEG 2000 sYCC supports 4:4:4, 4:2:2 and 4:2:0 sampling"}
+    }
+
+    var formats: [4] OutputPlane
+    for &plane, channel in planes
+    {
+        formats[channel].precision = plane.plane.precision
+        if channel < 3 and plane.plane.precision != planes[0].plane.precision
+        {
+            fail UnsupportedFormatError{"JPEG 2000 sYCC needs matching color precision"}
+        }
+
+        if (channel == 0 or channel == 3) and (plane.dx != 1 or plane.dy != 1)
+        {
+            fail UnsupportedFormatError{"JPEG 2000 sYCC needs full-resolution luma and alpha"}
+        }
+    }
+
+    let format = try outputFormat(formats[until planes.count])
+    if not image.isValid() or image.pixelFormat != format
+    {
+        fail InvalidFormatError{"JPEG 2000 sYCC output has invalid pixel storage"}
+    }
+
+    for &plane in planes
+    {
+        try checkSyccPlane(plane, imageX0, imageY0, cast(u32, image.width), cast(u32, image.height))
+    }
+
+    if format.bitsPerPixel() / planes.count == 8
+    {
+        try writeSyccRows!{u8}(image, planes, imageX0, imageY0)
+    }
+    else
+    {
+        try writeSyccRows!{u16}(image, planes, imageX0, imageY0)
+    }
+}

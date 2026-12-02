@@ -14,6 +14,57 @@ private func imageCodecForFilter(filter: string)->string
     }
 }
 
+// TIFF prediction works on samples, including those packed together in a byte.
+private func(const Bits: u64) restorePackedTiffRow(row: [*] u8, components, samples: u64)
+{
+    const Mask = cast(u8, (1 << Bits) - 1)
+    for i in components until samples
+    {
+        let target   = i * Bits
+        let previous = (i - components) * Bits
+        let shift    = 8 - Bits - (target & 7)
+        let before   = 8 - Bits - (previous & 7)
+        let delta    = (row[target / 8] >> shift) & Mask
+        let left     = (row[previous / 8] >> before) & Mask
+        let value    = (delta + left) & Mask
+        row[target / 8] = (row[target / 8] & ~(Mask << shift)) | (value << shift)
+    }
+}
+
+private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, depth: u64)
+{
+    for y in data.count / rowBytes
+    {
+        let row = data.buffer + y * rowBytes
+        switch depth
+        {
+        case 1:
+            restorePackedTiffRow!{1}(row, components, samples)
+
+        case 2:
+            restorePackedTiffRow!{2}(row, components, samples)
+
+        case 4:
+            restorePackedTiffRow!{4}(row, components, samples)
+
+        case 8:
+            for i in components until samples
+            {
+                row[i] += #wrap row[i - components]
+            }
+
+        case 16:
+            let words = cast([*] u16, row)
+            for i in components until samples
+            {
+                let left  = Math.bigEndianToNative(words[i - components])
+                let value = Math.bigEndianToNative(words[i]) + #wrap left
+                words[i] = Math.nativeToBigEndian(value)
+            }
+        }
+    }
+}
+
 impl PdfParser
 {
     mtd skip()
@@ -1633,9 +1684,7 @@ impl PdfParser
                 result = #move decoded
                 if parameters != InvalidNode
                 {
-                    var predicted = #move try .applyPredictor(result.toSlice(), parameters)
-                    result.free()
-                    result = #move predicted
+                    try .applyPredictor(&result, parameters)
                 }
 
             case "LZWDecode", "LZW":
@@ -1645,9 +1694,7 @@ impl PdfParser
                 result = #move decoded
                 if parameters != InvalidNode
                 {
-                    var predicted = #move try .applyPredictor(result.toSlice(), parameters)
-                    result.free()
-                    result = #move predicted
+                    try .applyPredictor(&result, parameters)
                 }
 
             case "ASCIIHexDecode", "AHx":
@@ -1687,13 +1734,12 @@ impl PdfParser
         return result
     }
 
-    mtd applyPredictor(data: const [..] u8, parametersId: u32)->Array!{u8} fail
+    mtd applyPredictor(data: *Array!{u8}, parametersId: u32) fail
     {
         let predictor = .integer(.dict(parametersId, "Predictor"), 1)
         if predictor <= 1
         {
-            var result: #returntype = data
-            return result
+            return
         }
 
         let colors  = .integer(.dict(parametersId, "Colors"), 1)
@@ -1709,36 +1755,26 @@ impl PdfParser
             fail UnsupportedFormatError{"PDF predictor bit depth is not supported"}
         }
 
-        let sampleBits    = cast(u64, colors) * cast(u64, bits)
-        let bytesPerPixel = Math.max(1_u64, (sampleBits + 7) / 8)
-        let rowBytes      = (sampleBits * cast(u64, columns) + 7) / 8
+        let components = cast(u64, colors)
+        let width      = cast(u64, columns)
+        let depth      = cast(u64, bits)
+        if components > ((Swag.U64.Max - 7) / depth) / width
+        {
+            fail InvalidFormatError{"PDF predictor row dimensions are too large"}
+        }
 
+        let samples       = components * width
+        let rowBytes      = (samples * depth + 7) / 8
+        let bytesPerPixel = Math.max(1_u64, (components * depth + 7) / 8)
         if predictor == 2
         {
-            // The TIFF predictor accumulates per component, so a sample must be a whole
-            // number of bytes for the sum to stay inside one component.
-            if bits != 8 and bits != 16
-            {
-                fail UnsupportedFormatError{"PDF TIFF predictor bit depth is not supported"}
-            }
-
             if data.count % rowBytes
             {
                 fail InvalidFormatError{"PDF TIFF predictor rows are truncated"}
             }
 
-            var result: #returntype = data
-            let stride = cast(u64, colors) * cast(u64, (bits / 8))
-            for row in data.count / rowBytes
-            {
-                let base = row * rowBytes
-                for x in stride until rowBytes
-                {
-                    result[base + x] += #wrap result[base + x - stride]
-                }
-            }
-
-            return result
+            restoreTiffPredictor(data.toSlice(), rowBytes, components, samples, depth)
+            return
         }
 
         if predictor < 10 or predictor > 15
@@ -1752,13 +1788,14 @@ impl PdfParser
             fail InvalidFormatError{"PDF PNG predictor rows are truncated"}
         }
 
-        var result: #returntype
+        var result: Array!{u8}
         result.resize(data.count / encodedRow * rowBytes)
-        if not Pixel.Png.restorePredictorRows(data, result.toSlice(), rowBytes, bytesPerPixel)
+        if not Pixel.Png.restorePredictorRows(data.toSlice(), result.toSlice(), rowBytes, bytesPerPixel)
         {
             fail InvalidFormatError{"PDF PNG predictor has an invalid filter"}
         }
 
-        return result
+        data.free()
+        data[] = #move result
     }
 }

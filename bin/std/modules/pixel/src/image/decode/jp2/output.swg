@@ -44,13 +44,13 @@ internal func outputFormat(planes: const [..] OutputPlane)->PixelFormat fail
     fail UnsupportedFormatError{"JPEG 2000 needs one to four display components"}
 }
 
-private struct OutputScale
+internal struct OutputScale
 {
     midpoint:         s64
     range, targetMax: u32
 }
 
-private impl OutputScale
+internal impl OutputScale
 {
     #[Swag.Inline]
     mtd const packed(sample: s64)->u32
@@ -62,7 +62,7 @@ private impl OutputScale
     }
 
     #[Swag.Inline]
-    mtd const packedReal(sample: f32)->u32 fail
+    mtd const roundedReal(sample: f32)->s64 fail
     {
         if not Math.isFinite(sample)
         {
@@ -80,11 +80,17 @@ private impl OutputScale
             rounded += 1
         }
 
-        return .packed(rounded)
+        return rounded
+    }
+
+    #[Swag.Inline]
+    mtd const packedReal(sample: f32)->u32 fail
+    {
+        return .packed(try .roundedReal(sample))
     }
 }
 
-private func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u64, plane: const *OutputPlane, scale: OutputScale) fail
+internal func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u64, plane: const *OutputPlane, scale: OutputScale) fail
 {
     var pixel = target
     if let samples = plane.samples53
@@ -176,7 +182,7 @@ private func(T) writeRctRow(target: [*] T, start: u64, width: u32, planes: const
 }
 
 #[Swag.Inline]
-private func roundIct8(samples: Math.Simd.F32x4)->Math.Simd.S32x4 fail
+internal func roundCentered8(samples: Math.Simd.F32x4)->Math.Simd.S32x4 fail
 {
     using Math.Simd
     let bits     = cast #bit(U32x4, samples)
@@ -208,9 +214,9 @@ private func writeIctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] f3
             let y  = load(luma + at)
             let u  = load(cb + at)
             let v  = load(cr + at)
-            red[group]   = try roundIct8(Math.mulAdd(v, splat(1.402_f32), y))
-            green[group] = try roundIct8(Math.mulAdd(v, splat(-0.71414_f32), Math.mulAdd(u, splat(-0.34413_f32), y)))
-            blue[group]  = try roundIct8(Math.mulAdd(u, splat(1.772_f32), y))
+            red[group]   = try roundCentered8(Math.mulAdd(v, splat(1.402_f32), y))
+            green[group] = try roundCentered8(Math.mulAdd(v, splat(-0.71414_f32), Math.mulAdd(u, splat(-0.34413_f32), y)))
+            blue[group]  = try roundCentered8(Math.mulAdd(u, splat(1.772_f32), y))
         }
 
         PackedPixel.storeTriplets16(target + x * 3,

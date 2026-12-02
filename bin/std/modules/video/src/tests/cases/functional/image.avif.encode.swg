@@ -45,8 +45,8 @@ using Swag, Core, Core.Errors, Pixel
 {
     Avif.registerImageEncoder()
     var error: Swag.Error
-    let rgb = Image.create(8, 8, .RGB8)
-    discard catch rgb.encodeToBytes("rgb.avif") as error
+    let rgb16 = Image.create(8, 8, .RGB16)
+    discard catch rgb16.encodeToBytes("rgb16.avif") as error
     Swag.require(error.value() is UnsupportedFormatError)
     let alpha = Image.create(8, 8, .RGBA8)
     discard catch alpha.encodeToBytes("alpha.avif") as error

@@ -77,3 +77,21 @@ using Swag, Core, Core.Errors, Pixel
         }
     }
 }
+
+
+#test
+{
+    let path = videoFixturePath("edited-heif-j2k-rgba16.heif")
+    let preview = expect Heif.loadReducedPreview(path, 10)
+    let probe = expect Heif.loadReducedPreview(path, 10, DecodeOptions{decodePixels: false})
+    Swag.require(preview.width == 7 and preview.height == 9 and preview.pixelFormat == .RGBA16)
+    Swag.require(probe.width == preview.width and probe.height == preview.height and probe.pixelFormat == .RGBA16 and not probe.pixels.count)
+    // FFmpeg decoded the first reduced level as RGBA64LE before the item rotation.
+    Swag.require(Hash.Crc32.compute(preview.pixels.toSlice()) == 0x88AFB650)
+
+    var error: Swag.Error
+    discard catch Heif.loadReducedPreview(path, 17) as error
+    Swag.require(error.value() is UnsupportedFormatError)
+    discard catch Heif.loadReducedPreview(path, 0) as error
+    Swag.require(error.value() is BadParameterError)
+}

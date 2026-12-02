@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 // Invert and truncate the normative cumulative frequencies once. The vector
 // reader shifts the factors seven more bits for unsigned high-half multiply.
-private func(Shift: u32) buildPaletteFactors()->[7][5][8] u16
+private func(Shift: u32, Chroma: bool = false) buildPaletteFactors()->[7][5][8] u16
 {
     var result: [7][5][8] u16
     for colors in 7
@@ -14,7 +14,7 @@ private func(Shift: u32) buildPaletteFactors()->[7][5][8] u16
         {
             for symbol in colors + 2
             {
-                let cumulative = PaletteColorCdf[colors][context][symbol]
+                let cumulative = Chroma ? PaletteChromaColorCdf[colors][context][symbol] : PaletteColorCdf[colors][context][symbol]
                 result[colors][context][symbol] = cast(u16, ((32768 - cast(u32, cumulative)) >> 6) << Shift)
             }
         }
@@ -24,6 +24,8 @@ private func(Shift: u32) buildPaletteFactors()->[7][5][8] u16
 
 private const PaletteFactors       = #run buildPaletteFactors!{0}()
 private const PaletteVectorFactors = #run buildPaletteFactors!{7}()
+private const ChromaFactors = #run buildPaletteFactors!{0, true}()
+private const ChromaVectorFactors = #run buildPaletteFactors!{7, true}()
 
 private func buildPaletteOffsets()->[7][8] u16
 {
@@ -52,6 +54,8 @@ struct TileReader
     reader:       SymbolReader
     pixels:       [..] u8
     blocks:       Array!{DecodedBlock}
+    chroma:       Array!{Palette}
+    chromaIndexes: [64 * 64] u8
     indexes:      [64 * 64] u8
     width:        u32
     height:       u32
@@ -62,7 +66,7 @@ struct TileReader
 
 impl SymbolReader
 {
-    mtd readPalette(count: u32, above, left: const *Palette)->Palette fail
+    mtd(Chroma: bool = false) readPalette(count: u32, above, left: const *Palette)->Palette fail
     {
         let cache = paletteCache(above, left)
         var result = Palette{count: count}
@@ -89,9 +93,10 @@ impl SymbolReader
                 var bits = 5 + (try .readLiteral(2))
                 for index in position until count
                 {
-                    previous = Math.min(255_u32, previous + 1 + (try .readLiteral(bits)))
+                    let bias = Chroma ? 0_u32 : 1_u32
+                    previous = Math.min(255_u32, previous + bias + (try .readLiteral(bits)))
                     result.samples[index] = cast(u8, previous)
-                    let margin = 255 - previous
+                    let margin = 256 - previous - bias
                     bits = Math.min(bits, margin > 1 ? bitWidth(margin - 1) : 0)
                 }
             }
@@ -111,7 +116,7 @@ impl SymbolReader
         return result
     }
 
-    mtd(Vector: bool) readPaletteMap(indexes: [*] u8, columns, rows, count: u32) fail
+    mtd(Vector: bool, Chroma: bool = false) readPaletteMap(indexes: [*] u8, columns, rows, count: u32) fail
     {
         indexes[0] = cast(u8, (try .readUniform(count)))
         for diagonal in 1 until columns + rows - 1
@@ -127,12 +132,12 @@ impl SymbolReader
                 var paletteSymbol: u32
                 #static if Vector
                 {
-                    let factors = &PaletteVectorFactors[count - 2][order.context]
+                    let factors = Chroma ? &ChromaVectorFactors[count - 2][order.context] : &PaletteVectorFactors[count - 2][order.context]
                     paletteSymbol = try .readPaletteSymbol(factors, &PaletteOffsets[count - 2])
                 }
                 else
                 {
-                    let factors = PaletteFactors[count - 2][order.context]
+                    let factors = Chroma ? ChromaFactors[count - 2][order.context] : PaletteFactors[count - 2][order.context]
                     paletteSymbol = try .readSymbol!{true}(factors[0 until count])
                 }
                 indexes[row * columns + col] = order.indexes[paletteSymbol]
@@ -146,7 +151,7 @@ impl TileReader
     mtd blocksPerRow()->u32 => .paddedWidth / 8
     mtd blockSlot(x, y: u32)->u32 => (y / 8) * .blocksPerRow() + x / 8
 
-    mtd readBlock(x, y, size: u32) fail
+    mtd(Color: bool) readBlock(x, y, size: u32) fail
     {
         let slot      = .blockSlot(x, y)
         let aboveSkip = y > 0 and .blocks[slot - .blocksPerRow()].skip
@@ -155,14 +160,21 @@ impl TileReader
         let skip      = try .reader.readSymbol(SkipCdf[skipCtx]) != 0
         if try .reader.readSymbol(DcModeCdf)
         {
-            fail UnsupportedFormatError{"AVIF monochrome decoding requires palette intra prediction"}
+            fail UnsupportedFormatError{"AVIF palette decoding requires palette intra prediction"}
+        }
+        #static if Color
+        {
+            if try .reader.readSymbol(DcChromaModeCdf)
+            {
+                fail UnsupportedFormatError{"AVIF High palette decoding requires DC chroma prediction"}
+            }
         }
         let context = cast(u32, x > 0) + cast(u32, y > 0)
 
         let sizeContext = 2 * (bitWidth(size) - 4)
         if (try .reader.readSymbol(PaletteModeCdf[sizeContext][context])) != 1
         {
-            fail UnsupportedFormatError{"AVIF monochrome block does not use a palette"}
+            fail UnsupportedFormatError{"AVIF block does not use a palette"}
         }
         let count = (try .reader.readSymbol(PaletteSizeCdf[sizeContext])) + 2
         var above, left: Palette
@@ -175,6 +187,11 @@ impl TileReader
             left = .blocks[slot - 1].palette
         }
         let palette = try .reader.readPalette(count, &above, &left)
+        var chromaPalette: ChromaPalette
+        #static if Color
+        {
+            chromaPalette = try .readChromaPalette(x, y, slot, sizeContext)
+        }
         let columns = Math.min(size, .paddedWidth - x)
         let rows    = Math.min(size, .paddedHeight - y)
         if palette.count >= 5
@@ -185,6 +202,17 @@ impl TileReader
         {
             try .reader.readPaletteMap!{false}(.indexes, columns, rows, palette.count)
         }
+        #static if Color
+        {
+            if chromaPalette.u.count >= 5
+            {
+                try .reader.readPaletteMap!{true, true}(.chromaIndexes, columns, rows, chromaPalette.u.count)
+            }
+            else
+            {
+                try .reader.readPaletteMap!{false, true}(.chromaIndexes, columns, rows, chromaPalette.u.count)
+            }
+        }
         if not skip
         {
             // Lossless mode uses 4×4 transforms. The supported blocks are larger,
@@ -194,30 +222,60 @@ impl TileReader
             {
                 if (try .reader.readSymbol(ZeroTransform)) != 1
                 {
-                    fail UnsupportedFormatError{"AVIF monochrome decoding does not support nonzero transform residuals"}
+                    fail UnsupportedFormatError{"AVIF palette decoding does not support nonzero transform residuals"}
                 }
             }
         }
 
+        #static if Color
+        {
+            if not skip
+            {
+                const ChromaZeroTransform = [9961_u16, 32768]
+                for 2 * (columns / 4) * (rows / 4)
+                {
+                    if (try .reader.readSymbol(ChromaZeroTransform)) != 1
+                    {
+                        fail UnsupportedFormatError{"AVIF High palette decoding does not support nonzero chroma residuals"}
+                    }
+                }
+            }
+        }
         for row in Math.min(size, .height - y)
         {
             let visible = y + cast(u32, row)
             let target  = (.bottomUp ? .height - 1 - visible : visible) * .width + x
             for bit in Math.min(size, .width - x)
             {
-                .pixels[target + bit] = palette.samples[.indexes[row * columns + bit]]
+                let luma = palette.samples[.indexes[row * columns + bit]]
+                #static if Color
+                {
+                    let index = .chromaIndexes[row * columns + bit]
+                    .pixels[(target + bit) * 3]     = chromaPalette.v[index]
+                    .pixels[(target + bit) * 3 + 1] = luma
+                    .pixels[(target + bit) * 3 + 2] = chromaPalette.u.samples[index]
+                }
+                else
+                {
+                    .pixels[target + bit] = luma
+                }
             }
         }
         for row in rows / 8
         {
             for col in columns / 8
             {
-                .blocks[slot + row * .blocksPerRow() + col] = DecodedBlock{palette, size, skip}
+                let item = slot + row * .blocksPerRow() + col
+                .blocks[item] = DecodedBlock{palette, size, skip}
+                #static if Color
+                {
+                    .chroma[item] = chromaPalette.u
+                }
             }
         }
     }
 
-    mtd readPartition(x, y, size: u32) fail
+    mtd(Color: bool) readPartition(x, y, size: u32) fail
     {
         if x >= .paddedWidth or y >= .paddedHeight
         {
@@ -231,9 +289,9 @@ impl TileReader
         {
             if try .reader.readSymbol(Partition8[context])
             {
-                fail UnsupportedFormatError{"AVIF monochrome decoding requires partitions of at least 8 pixels"}
+                fail UnsupportedFormatError{"AVIF palette decoding requires partitions of at least 8 pixels"}
             }
-            try .readBlock(x, y, size)
+            try .readBlock!{Color}(x, y, size)
             return
         }
 
@@ -246,12 +304,12 @@ impl TileReader
             let partition = try .reader.readSymbol(cdf)
             if partition == 0
             {
-                try .readBlock(x, y, size)
+                try .readBlock!{Color}(x, y, size)
                 return
             }
             if partition != 3
             {
-                fail UnsupportedFormatError{"AVIF monochrome decoding requires square partitions"}
+                fail UnsupportedFormatError{"AVIF palette decoding requires square partitions"}
             }
         }
         else if rows or columns
@@ -259,34 +317,39 @@ impl TileReader
             let edge = splitEdgeCdf(cdf, columns)
             if (try .reader.readSymbol(edge)) != 1
             {
-                fail UnsupportedFormatError{"AVIF monochrome decoding requires a square partition at the picture edge"}
+                fail UnsupportedFormatError{"AVIF palette decoding requires a square partition at the picture edge"}
             }
         }
 
-        try .readPartition(x, y, half)
-        try .readPartition(x + half, y, half)
-        try .readPartition(x, y + half, half)
-        try .readPartition(x + half, y + half, half)
+        try .readPartition!{Color}(x, y, half)
+        try .readPartition!{Color}(x + half, y, half)
+        try .readPartition!{Color}(x, y + half, half)
+        try .readPartition!{Color}(x + half, y + half, half)
     }
 }
 
-func decodeTile(packet: DecodePacket, pixels: [..] u8, bottomUp = false) fail
+func(Color: bool = false) decodeTile(packet: DecodePacket, pixels: [..] u8, bottomUp = false) fail
 {
     let width  = packet.sequence.width
     let height = packet.sequence.height
-    if pixels.count != width * height
+    if pixels.count != width * height * (Color ? 3 : 1)
     {
         fail InvalidFormatError{"AV1 output buffer size does not match the picture"}
     }
 
     var tile = TileReader{reader: try startSymbols(packet.tile), pixels: pixels, bottomUp: bottomUp,
                           width: width, height: height, paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
-    tile.blocks.resize(tile.blocksPerRow() * (tile.paddedHeight / 8))
+    let slots = tile.blocksPerRow() * (tile.paddedHeight / 8)
+    tile.blocks.resize(slots)
+    #static if Color
+    {
+        tile.chroma.resize(slots)
+    }
     for var y = 0_u32; y < height; y += 64
     {
         for var x = 0_u32; x < width; x += 64
         {
-            try tile.readPartition(x, y, 64)
+            try tile.readPartition!{Color}(x, y, 64)
         }
     }
     try tile.reader.finish()

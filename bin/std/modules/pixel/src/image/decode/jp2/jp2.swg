@@ -643,12 +643,14 @@ private func decodeAtResolution(stream: const *Stream, options: DecodeOptions, r
 // `properties` contains JP2 channel and color property boxes supplied by the container.
 // `width` and `height` must match the codestream. Use `sycc` when the container declares
 // full-range YCbCr with the JPEG 2000 sYCC color matrix instead of a `colr` property.
+// A positive `preferredSide` selects a reduced native level, as in [[Pixel.Jp2.loadPreview]].
 public func decodeCodestream(bytes, properties: const [..] u8, width, height: u32,
-                             options: DecodeOptions = {}, sycc = false)->Image fail
+                             options: DecodeOptions = {}, sycc = false, preferredSide = 0_u32)->Image fail
 {
     let embedded = EmbeddedHeader{width, height, properties, sycc}
     let stream = try readStream(bytes, options, embedded: &embedded)
-    return try decodeAtResolution(&stream, options, 0)
+    let reduction = preferredSide ? (try previewReduction(&stream, preferredSide)) : 0_u32
+    return try decodeAtResolution(&stream, options, reduction)
 }
 
 // Decodes the four ink components of a JPEG 2000 image without converting colors.
@@ -761,6 +763,11 @@ public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOpt
 
     let region = try file.map(0, size)
     let stream = try readStream(region.bytes(), options)
+    return try decodeAtResolution(&stream, options, try previewReduction(&stream, preferredSide))
+}
+
+private func previewReduction(stream: const *Stream, preferredSide: u32)->u32 fail
+{
     var reduction: u32
     var bounds = stream.geometry.canvas
     while Math.max(bounds.width(), bounds.height()) > preferredSide and reduction < stream.coding.levels
@@ -779,7 +786,7 @@ public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOpt
         fail UnsupportedFormatError{"JPEG 2000 has no smaller resolution level for this preview"}
     }
 
-    return try decodeAtResolution(&stream, options, reduction)
+    return reduction
 }
 
 internal impl IImageDecoder for Decoder

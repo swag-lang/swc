@@ -218,7 +218,7 @@ impl SymbolWriter
         }
     }
 
-    mtd writePalette(palette, above, left: const *Palette)
+    mtd(Chroma: bool = false, Compact: bool = false) writePalette(palette, above, left: const *Palette)
     {
         let cache = paletteCache(above, left)
         var cached: [8] bool
@@ -246,8 +246,31 @@ impl SymbolWriter
             return
         }
 
-        var emitted, previous: u32
+        let bias = Chroma ? 0_u32 : 1_u32
         var bits = 8_u32
+        #static if Compact
+        {
+            // A narrow palette always fits the minimum delta width. Sparse
+            // cached samples can leave larger gaps in the remaining values.
+            let span = cast(u32, palette.samples[palette.count - 1]) - palette.samples[0]
+            bits = 5
+            if span > 31 + bias
+            {
+                var largest: u32
+                var last: s32 = -1
+                for index in palette.count where not cached[index]
+                {
+                    let sample = cast(s32, palette.samples[index])
+                    if last >= 0
+                    {
+                        largest = Math.max(largest, cast(u32, sample - last) - bias)
+                    }
+                    last = sample
+                }
+                bits = Math.max(5_u32, bitWidth(largest))
+            }
+        }
+        var emitted, previous: u32
         for index in palette.count where not cached[index]
         {
             let sample = cast(u32, palette.samples[index])
@@ -256,13 +279,13 @@ impl SymbolWriter
                 .writeLiteral(sample, 8)
                 if remaining > 1
                 {
-                    .writeLiteral(3, 2) // Start with 8 bits per delta.
+                    .writeLiteral(bits - 5, 2)
                 }
             }
             else
             {
-                .writeLiteral(sample - previous - 1, bits)
-                let margin = 255 - sample
+                .writeLiteral(sample - previous - bias, bits)
+                let margin = 256 - sample - bias
                 bits = Math.min(bits, margin > 1 ? bitWidth(margin - 1) : 0)
             }
 
@@ -271,7 +294,7 @@ impl SymbolWriter
         }
     }
 
-    mtd writePaletteMap(indexes: const [*] u8, count: u32)
+    mtd(Chroma: bool = false) writePaletteMap(indexes: const [*] u8, count: u32)
     {
         .writeUniform(indexes[0], count)
         for diagonal in 1 until 15
@@ -283,7 +306,7 @@ impl SymbolWriter
             {
                 let offset  = (d - x) * 8 + x
                 let order   = paletteOrder(indexes, 8, cast(u32, x), cast(u32, d - x))
-                let row     = PaletteColorCdf[count - 2][order.context]
+                let row     = Chroma ? PaletteChromaColorCdf[count - 2][order.context] : PaletteColorCdf[count - 2][order.context]
                 let sample  = indexes[offset]
                 var symbol: u32
                 while order.indexes[symbol] != sample

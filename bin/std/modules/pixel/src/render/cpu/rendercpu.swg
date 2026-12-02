@@ -117,12 +117,55 @@ internal struct CpuTexture
         borrowed: const *Image?
         stencil:  CpuStencil
         planar:   CpuPlanarTexture
+        uniformRgb: u32              // Verified constant RGB in BGRA order, with a nonzero marker in the high byte.
     }
 }
 
 internal impl CpuTexture
 {
     mtd const sourceImage()->const *Image => .borrowed ? .borrowed : &.image
+
+    func borrowedUniformRgb(image: const *Image)->u32
+    {
+        #static if Core.BIG_ENDIAN
+        {
+            return 0
+        }
+
+        if (image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8) or
+           image.byteCount > 16 * 1024
+        {
+            return 0
+        }
+
+        // The borrowed-image contract keeps these straight texels stable until removal.
+        let input  = image.pixels.storage()
+        let count  = image.byteCount / 4
+        let rgb    = cast(const [*] u32, input)[0] & 0x00FF_FFFF_u32
+        let wanted = Math.Simd.splat(rgb)
+        var i = 0_u64
+        while count - i >= 4
+        {
+            let group = cast #bit(Math.Simd.U32x4, Math.Simd.load(input + i * 4)) & 0x00FF_FFFF_u32
+            if not Math.Simd.allTrue(group == wanted)
+            {
+                return 0
+            }
+
+            i += 4
+        }
+
+        for index in i until count
+        {
+            if (cast(const [*] u32, input)[index] & 0x00FF_FFFF_u32) != rgb
+            {
+                return 0
+            }
+        }
+
+        let bgra = image.pixelFormat == .RGBA8 ? (rgb & 0x0000_FF00_u32) | ((rgb & 255) << 16) | (rgb >> 16) : rgb
+        return bgra | 0xFF00_0000_u32
+    }
 }
 
 // CPU-owned copies of the source planes, sampled before RGB conversion like the GPU shader.
@@ -249,6 +292,7 @@ private struct RasterBatch
     paintStops:        const [..] GradientStop = []
     orderedPaintStops: bool
     paintImage:        const *Image?          // Storage of a bound texture paint, resolved once.
+    uniformRgb:       u32
     paintPlanar:       *CpuPlanarTexture?     // Source planes for video textures.
     atlas:             const *GlyphAtlas?     // Glyph atlas of the bound font, resolved once.
     subRect:           SubRectSampler
@@ -3626,6 +3670,15 @@ private impl RenderCpu
     }
 
     #[Swag.Inline]
+    func gatherAlphaRow4(row: const [*] u8, group: const *LinearSamples4)->Math.Simd.S32x4
+    {
+        let source = cast(const [*] s32, row)
+        let low    = cast #bit(Math.Simd.U32x4, Math.Simd.gather(source, group.low)) >> 24
+        let high   = cast #bit(Math.Simd.U32x4, Math.Simd.gather(source, group.high)) >> 24
+        return lerpGray4(cast #bit(Math.Simd.S32x4, low), cast #bit(Math.Simd.S32x4, high), group.weights)
+    }
+
+    #[Swag.Inline]
     func linearSample(coordinate: f32, size: s32)->LinearSample
     {
         let whole = Math.floor(coordinate)
@@ -3654,7 +3707,7 @@ private impl RenderCpu
         colors:  Array!{u32}
     }
 
-    func(const Format: PixelFormat) filterTextureRow(cached: *FilteredTextureRow, pixels: const [*] u8, samples: const [..] LinearSample, groups: const [..] LinearSamples4, sourceY: s32)
+    func(const Format: PixelFormat) filterTextureRow(cached: *FilteredTextureRow, pixels: const [*] u8, samples: const [..] LinearSample, groups: const [..] LinearSamples4, sourceY: s32, uniformRgb = 0_u32)
     {
         if sourceY == cached.sourceY
         {
@@ -3685,6 +3738,20 @@ private impl RenderCpu
 
                 Math.Simd.store(cast([*] u8, cached.colors.storage() + packedColumns), ink)
                 packedColumns += 4
+            }
+        }
+
+        #static if Format == .RGBA8 or Format == .BGRA8
+        {
+            if uniformRgb
+            {
+                let rgb = uniformRgb & 0x00FF_FFFF_u32
+                for &group in groups
+                {
+                    let alpha = cast #bit(Math.Simd.U32x4, gatherAlphaRow4(pixels, group)) << 24
+                    Math.Simd.store(cast([*] u32, cached.colors.storage()) + packedColumns, alpha | rgb)
+                    packedColumns += 4
+                }
             }
         }
 
@@ -3886,7 +3953,8 @@ private impl RenderCpu
             }
         }
 
-        let cacheRows = columns.count and Math.abs(deviceH) >= 1.25 * source.height
+        let cacheRows  = columns.count and Math.abs(deviceH) >= 1.25 * source.height
+        let uniformRgb = Geometry == .Rectangle and (Format == .RGBA8 or Format == .BGRA8) ? batch.uniformRgb : 0_u32
         var groups: Array!{LinearSamples4}
         #static if Format == .Gray8 or
                    Format == .BGRA8 or
@@ -3894,7 +3962,7 @@ private impl RenderCpu
                    (not Core.BIG_ENDIAN and (Format == .BGR8 or Format == .RGB8))
         {
             const PackedOpaque = Format == .Gray8 or Format == .BGR8 or Format == .RGB8
-            if (PackedOpaque or not cacheRows) and columns.count >= 16
+            if (PackedOpaque or not cacheRows or uniformRgb) and columns.count >= 16
             {
                 groups = #move packLinearSamples(columns)
             }
@@ -3942,10 +4010,10 @@ private impl RenderCpu
                         swap(&filteredTop, &filteredBottom)
                     }
 
-                    filterTextureRow!{Format}(&filteredTop, top, columns, groups.toSlice(), sampleY.low)
+                    filterTextureRow!{Format}(&filteredTop, top, columns, groups.toSlice(), sampleY.low, uniformRgb)
                     if twoRows
                     {
-                        filterTextureRow!{Format}(&filteredBottom, bottom, columns, groups.toSlice(), sampleY.high)
+                        filterTextureRow!{Format}(&filteredBottom, bottom, columns, groups.toSlice(), sampleY.high, uniformRgb)
                     }
 
                     let first  = cast(u64, x0 - triangle.bounds.minX)
@@ -4031,17 +4099,32 @@ private impl RenderCpu
                             }
                             else
                             {
-                                var ink = gatherLinearSamples!{Format}(top, group)
-                                if twoRows
+                                var ink: Math.Simd.U8x16
+                                if uniformRgb
                                 {
-                                    let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
-                                    ink = lerpBgra8x4(ink, gatherLinearSamples!{Format}(bottom, group), weight, sampleY.weight >= 32768)
-                                }
+                                    var coverage = gatherAlphaRow4(top, group)
+                                    if twoRows
+                                    {
+                                        coverage = lerpGray4(coverage, gatherAlphaRow4(bottom, group), Math.Simd.splat(sampleY.weight))
+                                    }
 
-                                #static if Format == .RGBA8 or Format == .RGB8
+                                    let alpha = cast #bit(Math.Simd.U32x4, coverage) << 24
+                                    ink = cast #bit(Math.Simd.U8x16, alpha | (uniformRgb & 0x00FF_FFFF_u32))
+                                }
+                                else
                                 {
-                                    const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
-                                    ink = Math.Simd.shuffle(ink, SwapRGB)
+                                    ink = gatherLinearSamples!{Format}(top, group)
+                                    if twoRows
+                                    {
+                                        let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
+                                        ink = lerpBgra8x4(ink, gatherLinearSamples!{Format}(bottom, group), weight, sampleY.weight >= 32768)
+                                    }
+
+                                    #static if Format == .RGBA8 or Format == .RGB8
+                                    {
+                                        const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+                                        ink = Math.Simd.shuffle(ink, SwapRGB)
+                                    }
                                 }
 
                                 let target = row + cast(u64, x) * 4
@@ -4109,21 +4192,42 @@ private impl RenderCpu
                         }
                         if lanes
                         {
-                            var fxs, fys: [4] f32
-                            for lane in 4
+                            // Keep the existing barycentric sampling order in four adjacent lanes.
+                            var texelU, texelV: Math.Simd.F32x4
+                            if Advanced and x1 < 8_388_608
                             {
-                                let center = cast(f32, first + cast(s32, lane)) + 0.5
-                                let bary0  = Math.mulAdd(-dy[0], center - origin[0].x, c0) * invArea
-                                let bary1  = Math.mulAdd(-dy[1], center - origin[1].x, c1) * invArea
-                                let bary2  = Math.mulAdd(-dy[2], center - origin[2].x, c2) * invArea
-                                let local  = p0 * bary0 + p1 * bary1 + p2 * bary2
-                                let localU = (local.x - paintRect.x) / paintWidth
-                                let localV = 1.0 - (local.y - paintRect.y) / paintHeight
-                                fxs[lane] = Math.saturate(localU) * source.width - 0.5
-                                fys[lane] = (1.0 - Math.saturate(localV)) * source.height - 0.5
+                                let centers = Math.Simd.splat(cast(f32, first)) + cast(Math.Simd.F32x4, [0.5_f32, 1.5, 2.5, 3.5])
+                                let w0 = Math.mulAdd(Math.Simd.splat(-dy[0]), centers - origin[0].x, Math.Simd.splat(c0)) * invArea
+                                let w1 = Math.mulAdd(Math.Simd.splat(-dy[1]), centers - origin[1].x, Math.Simd.splat(c1)) * invArea
+                                let w2 = Math.mulAdd(Math.Simd.splat(-dy[2]), centers - origin[2].x, Math.Simd.splat(c2)) * invArea
+                                let px = Math.mulAdd(w2, Math.Simd.splat(p2.x), Math.mulAdd(w1, Math.Simd.splat(p1.x), w0 * p0.x))
+                                let py = Math.mulAdd(w2, Math.Simd.splat(p2.y), Math.mulAdd(w1, Math.Simd.splat(p1.y), w0 * p0.y))
+                                let u  = (px - paintRect.x) / paintWidth
+                                let v  = Math.Simd.splat(1.0_f32) - (py - paintRect.y) / paintHeight
+                                texelU = Math.saturate(u) * cast(f32, source.width) - 0.5
+                                texelV = (Math.Simd.splat(1.0_f32) - Math.saturate(v)) * cast(f32, source.height) - 0.5
+                            }
+                            else
+                            {
+                                var fxs, fys: [4] f32
+                                for lane in 4
+                                {
+                                    let center = cast(f32, first + cast(s32, lane)) + 0.5
+                                    let bary0  = Math.mulAdd(-dy[0], center - origin[0].x, c0) * invArea
+                                    let bary1  = Math.mulAdd(-dy[1], center - origin[1].x, c1) * invArea
+                                    let bary2  = Math.mulAdd(-dy[2], center - origin[2].x, c2) * invArea
+                                    let local  = p0 * bary0 + p1 * bary1 + p2 * bary2
+                                    let localU = (local.x - paintRect.x) / paintWidth
+                                    let localV = 1.0 - (local.y - paintRect.y) / paintHeight
+                                    fxs[lane] = Math.saturate(localU) * source.width - 0.5
+                                    fys[lane] = (1.0 - Math.saturate(localV)) * source.height - 0.5
+                                }
+
+                                texelU = Math.Simd.load(fxs.buffer)
+                                texelV = Math.Simd.load(fys.buffer)
                             }
 
-                            var ink = sampleBilinearTexels4(source, Math.Simd.load(fxs.buffer), Math.Simd.load(fys.buffer))
+                            var ink = sampleBilinearTexels4(source, texelU, texelV)
                             #static if Format == .RGBA8
                             {
                                 const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
@@ -4956,6 +5060,7 @@ private impl RenderCpu
         }
 
         batch.paintImage      = null
+        batch.uniformRgb      = 0
         batch.paintPlanar     = null
         batch.blurTaps        = null
         batch.blurTapCount    = 0
@@ -4967,6 +5072,7 @@ private impl RenderCpu
             if storage
             {
                 batch.paintImage = storage.sourceImage()
+                batch.uniformRgb = storage.uniformRgb
                 if storage.planar.width > 0
                 {
                     batch.paintPlanar = &storage.planar

@@ -1049,6 +1049,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   2400 px, the blend chart takes 206.46 instead of 285.80 ms and the knockout
   page takes 18.46 instead of 44.48 ms. PDFium takes 241.91 and 34.71 ms.
   All 220 supported Swag bitmaps and item counts match at 1200 and 2400 px.
+- Advanced CPU textures evaluate the four adjacent texture coordinates in SIMD.
+  In paired runs, `blendmode.pdf` takes 12.51 instead of 19.75 ms at 1200 px
+  and 41.67 instead of 68.76 ms at 2400 px. PDFium takes 17.77 and 36.44 ms.
+  All 220 supported Swag bitmaps and item counts match at each size.
 - The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
   pages render in both engines. The vertical-text fixture now draws two runs and
   extracts `Hello World!`. At 1200 px, render dominates the total times of the
@@ -1111,6 +1115,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   interior pixels. The public rotated-image page takes 1.68 instead of 6.21 ms
   at 1200 px and 5.71 instead of 25.25 ms at 2400 px. PDFium takes 3.58 and
   13.03 ms. All 16 paired bitmaps match, including masks and all FileSamples.
+- Small borrowed textures with uniform RGB can interpolate their alpha alone.
+  The 2400 px stencil page takes 55.57 instead of 58.48 ms to render, against
+  52.56 ms in PDFium. Twelve paired bitmaps and item counts match.
 - The nearest CPU image sampler batches affine texels. Axis-aligned rectangles
   can share the sampled columns and rows when both triangles select the same
   texels after rounding. With nearest sampling on the inline-image fixture,

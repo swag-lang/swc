@@ -628,13 +628,23 @@ private func(Chunks: u64) blake3HashCompleteTreeDigest(input: const [*] u8, dest
 
 private const Blake3SubtreeChunks = 2 * Blake3ChunksPerBatch
 
-private func blake3EightChunkSubtreeCv(children: const [*] u32, key: [8] u32, flags: u32)->[8] u32
+private func(Root: bool = false) blake3EightChunkSubtreeCv(children: const [*] u32, key: [8] u32, flags: u32)->[8] u32
 {
     let parents     = blake3BatchCvs!{true, Blake3ChunksPerBatch}(cast(const [*] u8, children), 0, key, flags)
     let leftParent  = blake3ParentOutput(key, parents[0], parents[1], flags)
     let rightParent = blake3ParentOutput(key, parents[2], parents[3], flags)
     let parent      = blake3ParentOutput(key, blake3OutputCv(&leftParent), blake3OutputCv(&rightParent), flags)
-    return blake3OutputCv(&parent)
+    #static if Root
+    {
+        var digest: #returntype
+        blake3CompressTo!{8, true}(parent.inputCv.buffer, parent.block.buffer, 0, parent.blockSize,
+                                  parent.flags | Blake3Root, digest.buffer)
+        return digest
+    }
+    else
+    {
+        return blake3OutputCv(&parent)
+    }
 }
 
 private alias Blake3WideVector = #simd [8] u32
@@ -788,12 +798,12 @@ private func(PackedRotate: bool, RetainLast: bool = false) blake3WideChunkCvs(in
     blake3TransposeWide(scratch.cv[0], scratch.cv[1], scratch.cv[2], scratch.cv[3], scratch.cv[4], scratch.cv[5], scratch.cv[6], scratch.cv[7], output)
 }
 
-private func blake3HashCompleteSubtree(input: const [*] u8, firstChunk: u64, key: [8] u32, flags: u32)->[8] u32
+private func(Root: bool = false) blake3HashCompleteSubtree(input: const [*] u8, firstChunk: u64, key: [8] u32, flags: u32)->[8] u32
 {
     #static if not BIG_ENDIAN
     {
         var scratch: Blake3WideScratch
-        if Swag.hasCpuFeature(.PackedRotate)
+        if Root or Swag.hasCpuFeature(.PackedRotate)
         {
             blake3WideChunkCvs!{true}(input, firstChunk, &key, flags, &scratch)
         }
@@ -801,9 +811,9 @@ private func blake3HashCompleteSubtree(input: const [*] u8, firstChunk: u64, key
         {
             blake3WideChunkCvs!{false}(input, firstChunk, &key, flags, &scratch)
         }
-        let result = blake3EightChunkSubtreeCv(&scratch.leaves[0][0], key, flags)
+        let result = blake3EightChunkSubtreeCv!{Root}(&scratch.leaves[0][0], key, flags)
         // The fold has consumed the leaves and their temporary keyed state.
-        if flags
+        if Root or flags
         {
             Crypto.secureClear(Swag.makeSlice(&scratch, 1))
         }
@@ -821,7 +831,7 @@ private func blake3HashCompleteSubtree(input: const [*] u8, firstChunk: u64, key
             Swag.memcpy(&leaves[batch * Blake3ChunksPerBatch][0], &cvs[0][0], #sizeof(cvs))
         }
 
-        return blake3EightChunkSubtreeCv(&leaves[0][0], key, flags)
+        return blake3EightChunkSubtreeCv!{Root}(&leaves[0][0], key, flags)
     }
 }
 
@@ -1089,6 +1099,13 @@ public impl Blake3
             else if data.count == 4 * Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
             {
                 blake3HashCompleteTreeDigest!{4}(data.buffer, cast([*] u32, destination.buffer))
+                return
+            }
+            else if data.count == 8 * Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32) and
+                    Swag.hasCpuFeature(.PackedRotate)
+            {
+                let digest = blake3HashCompleteSubtree!{true}(data.buffer, 0, Blake3Iv, 0)
+                Swag.memcpy(destination.buffer, digest.buffer, #sizeof(digest))
                 return
             }
         }

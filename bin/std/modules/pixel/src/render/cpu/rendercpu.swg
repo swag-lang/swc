@@ -4301,7 +4301,7 @@ private impl RenderCpu
         {
             let sourceY   = srcY + y - dstY
             let sourceX   = srcX + left - dstX
-            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
+            let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * cast(u64, sourceBytes)
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
             if copy

@@ -428,23 +428,75 @@ impl Decoder
 
     private mtd predictAngular12(main: const [*] u16, size: u32, angle: s32, vertical: bool)
     {
-        for line in size
+        let destination = cast([*] u16, &.predSamples[0])
+        if vertical
         {
-            let position = (cast(s32, line) + 1) * angle
-            let start    = (position >> 5) + 1
-            let fraction = cast(u32, (position & 31))
-            for column in size
+            for y in size
             {
-                let a = cast(u32, main[start + cast(s32, column)])
-                var value = a
-                if fraction
+                let step   = cast(s32, (y + 1)) * angle
+                let source = main + cast(s64, ((step >> 5) + 1))
+                let blend  = step & 31
+                let out    = destination + y * size
+                if size == 4
                 {
-                    let b = cast(u32, main[start + cast(s32, column) + 1])
-                    value = (((32 - fraction) * a + fraction * b + 16) >> 5)
+                    cast([*] u64, out)[0] = cast #bit(Simd.U64x2, angularSamples12(source, blend))[0]
+                    continue
                 }
-                let index = vertical ? line * size + column : column * size + line
-                .predSamples[index] = cast(u16, value)
+
+                var x = 0_u32
+                while x < size
+                {
+                    Simd.store(out + x, angularSamples12(source + x, blend))
+                    x += 8
+                }
             }
+
+            return
+        }
+
+        if size == 4
+        {
+            let c0 = angularColumn12(main, 0, angle)
+            let c1 = angularColumn12(main, 1, angle)
+            let c2 = angularColumn12(main, 2, angle)
+            let c3 = angularColumn12(main, 3, angle)
+            let p0 = cast #bit(Simd.U32x4, Simd.interleaveLow(c0, c1))
+            let p1 = cast #bit(Simd.U32x4, Simd.interleaveLow(c2, c3))
+            Simd.store(destination, cast #bit(Simd.U16x8, Simd.interleaveLow(p0, p1)))
+            Simd.store(destination + 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(p0, p1)))
+            return
+        }
+
+        var y = 0_u32
+        while y < size
+        {
+            var x = 0_u32
+            while x < size
+            {
+                let source = main + y
+                var columns = [
+                    angularColumn12(source, x, angle),
+                    angularColumn12(source, x + 1, angle),
+                    angularColumn12(source, x + 2, angle),
+                    angularColumn12(source, x + 3, angle),
+                    angularColumn12(source, x + 4, angle),
+                    angularColumn12(source, x + 5, angle),
+                    angularColumn12(source, x + 6, angle),
+                    angularColumn12(source, x + 7, angle)
+                ]
+                Simd.transpose8x8(&columns)
+                Simd.store(destination + y * size + x, columns[0])
+                Simd.store(destination + (y + 1) * size + x, columns[1])
+                Simd.store(destination + (y + 2) * size + x, columns[2])
+                Simd.store(destination + (y + 3) * size + x, columns[3])
+                Simd.store(destination + (y + 4) * size + x, columns[4])
+                Simd.store(destination + (y + 5) * size + x, columns[5])
+                Simd.store(destination + (y + 6) * size + x, columns[6])
+                Simd.store(destination + (y + 7) * size + x, columns[7])
+                x += 8
+            }
+
+            y += 8
         }
     }
 
@@ -859,4 +911,30 @@ impl Decoder
             blendAngularTopEdge(reference, &.predSamples[0], size, maximum)
         }
     }
+}
+
+// The high half of (end - start) * 4 times (blend << 10) is the
+// difference weighted by blend / 16 and rounded down. Then round its
+// division by two. The four-times difference fits a signed 16-bit lane.
+#[Swag.Inline]
+private func angularSamples12(source: const [*] u16, blend: s32)->Simd.U16x8
+{
+    let samples = Simd.load(source)
+    if not blend
+    {
+        return samples
+    }
+
+    let start  = cast #bit(Simd.S16x8, samples)
+    let end    = cast #bit(Simd.S16x8, Simd.load(source + 1))
+    let weight = Simd.splat(cast(s16, (blend << 10)))
+    let half   = Simd.mulHigh((end - start) << 2, weight)
+    return cast #bit(Simd.U16x8, (start + ((half + Simd.splat(1_s16)) >> 1)))
+}
+
+#[Swag.Inline]
+private func angularColumn12(main: const [*] u16, position: u32, angle: s32)->Simd.U16x8
+{
+    let step = cast(s32, (position + 1)) * angle
+    return angularSamples12(main + cast(s64, ((step >> 5) + 1)), step & 31)
 }

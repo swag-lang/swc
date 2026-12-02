@@ -608,6 +608,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The writer also defers image checksums until distinct owners need comparison.
   The large fractional-range JPEG takes 0.21 instead of 0.31 ms to save. Five
   JPEG files retain their bytes and PDFium rasters.
+- Gray Flate soft masks also retain native 1-, 2-, 4- and 16-bit streams. The
+  wide PNG-predicted case saves in 0.045 instead of 18.57 ms and shrinks
+  from 184,703 to 104,026 bytes. A JPEG paired with a wide mask saves in
+  0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
+  including `/Matte`. The retained two- and four-bit examples stay near
+  their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -744,6 +750,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   loads in 7.09 instead of 10.68 ms. Opaque eight-bit device rows can also
   reuse the decoded allocation. The public gray image loads in 11.75 instead
   of 13.48 ms and uses about 8 MiB less peak RSS. The paired rasters match.
+- Packed two- and four-bit mask expansion and wide quantization use SIMD before
+  alpha composition. A retained 2573 by 1561 wide mask loads in 32.28 instead
+  of 42.83 ms. The two-bit case takes 11.77 instead of 23.75 ms and the
+  four-bit case takes 12.88 instead of 24.94 ms. The compared rasters match.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

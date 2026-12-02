@@ -2356,33 +2356,71 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     result.height = cast(s32, height)
     let normal   = lowest == 0.0 and highest == 1.0
     let inverted = lowest == 1.0 and highest == 0.0
-    if depth == 8 and (normal or inverted)
+    if encoded and not stencil and (normal or inverted) and canRetainSoftMask(parser, nodeId)
     {
-        if encoded and not stencil and canRetainSoftMask(parser, nodeId)
+        let filter = parser.name(parser.dict(nodeId, "Filter"))
+        if filter == "FlateDecode" or filter == "Fl"
         {
-            let filter = parser.name(parser.dict(nodeId, "Filter"))
-            if filter == "FlateDecode" or filter == "Fl"
+            let raw       = parser.nodes[nodeId].stream
+            let predictor = retainedFlatePredictor(parser, parser.dict(nodeId, "DecodeParms"), width, bits, 1)
+            if predictor and
+               raw.count and
+               raw.count < byteCount and
+               (decodeId == InvalidNode or readDeviceDecodeRanges(parser, decodeId, 1).canonical)
             {
-                let raw       = parser.nodes[nodeId].stream
-                let predictor = retainedFlatePredictor(parser, parser.dict(nodeId, "DecodeParms"), width, bits, 1)
-                if predictor and
-                   raw.count and
-                   raw.count < byteCount and
-                   (decodeId == InvalidNode or readDeviceDecodeRanges(parser, decodeId, 1).canonical)
-                {
-                    encoded[]         = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
-                    encoded.filter    = .Flate
-                    encoded.predictor = predictor
-                    encoded.bytes.add(raw)
-                }
+                encoded[]         = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
+                encoded.filter    = .Flate
+                encoded.bits      = cast(u8, depth)
+                encoded.predictor = predictor
+                encoded.bytes.add(raw)
             }
         }
+    }
 
+    if depth == 8 and (normal or inverted)
+    {
         result.alpha = #move takeImageSamples(&owned, bytes, byteCount, inverted)
         return result
     }
 
-    result.alpha.resize(cast(u64, width) * cast(u64, height))
+    let columns = cast(u64, width)
+    let rows    = cast(u64, height)
+    let pixels  = columns * rows
+    if depth == 8 and pixels >= 256
+    {
+        result.alpha = #move takeMappedImageSamples8!{1}(&owned, bytes, pixels, [lowest], [highest])
+        return result
+    }
+
+    result.alpha.reserve(pixels)
+    result.alpha.count = pixels
+    if normal or inverted
+    {
+        switch depth
+        {
+        case 2:
+            expandPackedGray!{2}(result.alpha.storage(), bytes.buffer, columns, rows, rowBytes, inverted)
+            return result
+
+        case 4:
+            expandPackedGray!{4}(result.alpha.storage(), bytes.buffer, columns, rows, rowBytes, inverted)
+            return result
+
+        case 16:
+            quantizeSamples16(result.alpha.storage(), bytes.buffer, pixels)
+            if inverted
+            {
+                invertSamples8(result.alpha.storage(), result.alpha.storage(), pixels)
+            }
+
+            return result
+        }
+    }
+    else if depth == 16 and pixels >= 65536
+    {
+        remapGray16(result.alpha.storage(), bytes.buffer, pixels, lowest, highest)
+        return result
+    }
     if depth == 1 and width >= 8 and inverted
     {
         expandMask1!{true}(result.alpha.storage(), bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)

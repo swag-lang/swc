@@ -253,6 +253,56 @@ private func(HAS_ALPHA: bool) writePlanarRow(tile: const *Tile, pixel, width: u6
     }
 }
 
+private func normalizeBytes()->[256] f32
+{
+    var result: #returntype
+    for i in result.count
+    {
+        result[i] = cast(f32, i) / 255.0
+    }
+
+    return result
+}
+
+private const ByteSamples = #run normalizeBytes()
+
+private func(HAS_ALPHA: bool) writeNormalPlanarFloatRow(tile: const *Tile, pixel, width: u64, output: [*] [4] f32, first, linear: bool)
+{
+    let red     = tile.data.buffer + pixel
+    let green   = red + tile.planeStride
+    let blue    = green + tile.planeStride
+    let alpha   = blue + tile.planeStride
+    let samples = linear ? SrgbToLinear.buffer : ByteSamples.buffer
+    for x in width
+    {
+        let coverage = HAS_ALPHA ? alpha[x] : 255_u8
+        if not coverage
+        {
+            continue
+        }
+
+        let r = samples[red[x]]
+        let g = samples[green[x]]
+        let b = samples[blue[x]]
+        let a = ByteSamples[coverage]
+        if first or coverage == 255 or not output[x][3]
+        {
+            output[x] = [r, g, b, a]
+        }
+        else
+        {
+            let below     = output[x][3]
+            let combined  = a + below - a * below
+            let weight    = a / combined
+            let remaining = 1 - weight
+            output[x][0] = r * weight + output[x][0] * remaining
+            output[x][1] = g * weight + output[x][1] * remaining
+            output[x][2] = b * weight + output[x][2] * remaining
+            output[x][3] = combined
+        }
+    }
+}
+
 private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layout, layer: const *Layer, canvas: *Canvas, first: bool, options: DecodeOptions, zlib: *Compress.ZLib?) fail
 {
     const Channels: [6] u64 = [3, 4, 1, 2, 1, 2]
@@ -383,6 +433,28 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
                 else
                 {
                     let output = canvas.pixels.storage() + dest
+                    if layer.kind <= 1 and
+                       not layout.linearSamples and
+                       not hasMask and
+                       layer.opacity == 1 and
+                       layout.compression == .Rle and
+                       not paint.blend and
+                       not paint.clipBackdrop
+                    {
+                        let sample = source + cast(u64, minX - tileLeft)
+                        let width  = cast(u64, maxX - minX)
+                        if layer.kind == 1
+                        {
+                            writeNormalPlanarFloatRow!{true}(&tile, sample, width, output, first, canvas.linear)
+                        }
+                        else
+                        {
+                            writeNormalPlanarFloatRow!{false}(&tile, sample, width, output, first, canvas.linear)
+                        }
+
+                        continue
+                    }
+
                     for x in minX until maxX
                     {
                         let sample = source + cast(u64, x - tileLeft)

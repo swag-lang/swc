@@ -654,10 +654,9 @@ private func checkComponentSampling(stream: const *Stream) fail
         fail UnsupportedFormatError{"JPEG 2000 sYCC requires 4:4:4, 4:2:2, or 4:2:0 sampling"}
     }
 
-    if geometry.signedSamples[y] or geometry.signedSamples[cb] or geometry.signedSamples[cr] or
-       geometry.precisions[y] != geometry.precisions[cb] or geometry.precisions[y] != geometry.precisions[cr]
+    if geometry.signedSamples[y] or geometry.signedSamples[cb] or geometry.signedSamples[cr]
     {
-        fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned components of equal precision"}
+        fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned components"}
     }
 
     if geometry.count == 4

@@ -685,7 +685,7 @@ private func(PixelBytes: u8) encodeIndexedPixels(image: const *Image, swapRedBlu
     }
 
     // Keep a smooth, high-color gradient eligible for the existing RGB Sub predictor.
-    if result.palette.count > 16 * 3 and preferSubPredictor(image.pixels.toSlice(), width * PixelBytes, 3, PixelBytes)
+    if result.palette.count > 16 * 3 and hasSmallPredictorResiduals!{false}(image.pixels.toSlice(), width * PixelBytes, 3, PixelBytes)
     {
         return {}
     }
@@ -875,7 +875,7 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
 
 // Samples adjacent pixels at several positions. Smooth channels become a narrow residual
 // distribution, which gives Deflate more matches and cheaper literals.
-private func preferSubPredictor(samples: const [..] u8, rowBytes, components: u64, pixelStride = 0_u64)->bool
+private func(Vertical: bool) hasSmallPredictorResiduals(samples: const [..] u8, rowBytes, components: u64, pixelStride = 0_u64)->bool
 {
     let stride = pixelStride ? pixelStride : components
     if samples.count < 256 * 1024 or rowBytes < stride * 16
@@ -890,14 +890,20 @@ private func preferSubPredictor(samples: const [..] u8, rowBytes, components: u6
     }
 
     let rows = samples.count / rowBytes
+    if Vertical and rows < 2
+    {
+        return false
+    }
+
     var sourceTotal, residualTotal: s32
     for y in 8
     {
-        let row = samples.buffer + (y * rows / 8) * rowBytes
+        let rowIndex = Vertical ? 1 + y * (rows - 1) / 8 : y * rows / 8
+        let row      = samples.buffer + rowIndex * rowBytes
         for x in 8
         {
             let pixel    = row + (1 + x * (rowBytes / stride - 1) / 8) * stride
-            let previous = pixel - stride
+            let previous = pixel - (Vertical ? rowBytes : stride)
             for c in components
             {
                 let value = cast(s32, pixel[c])
@@ -910,23 +916,102 @@ private func preferSubPredictor(samples: const [..] u8, rowBytes, components: u6
     return sourceTotal and residualTotal * 4 < sourceTotal
 }
 
-private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, bits = 8_u8)->{bytes: Array!{u8}, predicted: bool} fail
+// A small set of rectangles preserves consecutive pixels and their vertical neighbors.
+// Compare the compressed samples because small residuals alone miss repeated sequences.
+private func preferUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, sub: bool)->bool fail
+{
+    const PatchCount  = 4_u64
+    const PatchBudget = 24 * 1024_u64
+    if samples.count < 2 * 1024 * 1024 or width < 16
+    {
+        return false
+    }
+
+    let rowBytes = width * components
+    if not hasSmallPredictorResiduals!{true}(samples, rowBytes, components)
+    {
+        return false
+    }
+
+    let rows       = samples.count / rowBytes
+    let patchWidth = Math.min(width, 4096 / components)
+    let patchBytes = patchWidth * components
+    let patchRows  = Math.min(32_u64, PatchBudget / patchBytes)
+    if rows <= patchRows
+    {
+        return false
+    }
+
+    let tagged = patchBytes + 1
+    var sourcePatch, subPatch, upPatch: Array!{u8}
+    sourcePatch.resize((patchRows + 1) * patchBytes)
+    if sub
+    {
+        subPatch.resize(patchRows * tagged)
+    }
+
+    upPatch.resize((patchRows + 1) * tagged)
+    var current, vertical: Array!{u8}
+    current.reserve(PatchCount * patchRows * tagged)
+    vertical.reserve(PatchCount * patchRows * tagged)
+    for i in PatchCount
+    {
+        let y      = i * (rows - patchRows - 1) / (PatchCount - 1)
+        let x      = ((i * 3) % PatchCount) * (width - patchWidth) / (PatchCount - 1)
+        let corner = samples.buffer + y * rowBytes + x * components
+        for row in patchRows + 1
+        {
+            Memory.copy(sourcePatch.storage() + row * patchBytes, corner + row * rowBytes, patchBytes)
+        }
+
+        // The extra first row supplies the predictor for the sampled Up rows.
+        Swag.require(Pixel.Png.filterUpPredictorRows(sourcePatch.toSlice(), upPatch.toSlice(), patchBytes))
+        vertical.add(upPatch[tagged until upPatch.count])
+        let pixels = sourcePatch[patchBytes until sourcePatch.count]
+        if sub
+        {
+            Swag.require(Pixel.Png.filterSubPredictorRows(pixels, subPatch.toSlice(), patchBytes, components))
+            current.add(subPatch.toSlice())
+        }
+        else
+        {
+            current.add(pixels)
+        }
+    }
+
+    const SubLevel = cast(Compress.Deflate.CompressionLevel, 2)
+    let baseline  = #move try zlib.compress(current.toSlice(), sub ? SubLevel : .Default)
+    let predicted = #move try zlib.compress(vertical.toSlice(), .BestSpeed)
+    return predicted.count * 32 < baseline.count * 31
+}
+
+private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Array!{u8}, predicted: bool} fail
 {
     var result:    #returntype
     let rowBytes = width * components
     var residuals: Array!{u8}
     var input    = samples
-    if bits == 8 and preferSubPredictor(samples, rowBytes, components)
+    let sub      = bits == 8 and hasSmallPredictorResiduals!{false}(samples, rowBytes, components)
+    let up       = bits == 8 and allowUp and (try preferUpPredictor(zlib, samples, width, components, sub))
+    if up or sub
     {
         residuals.resize(samples.count + samples.count / rowBytes)
-        Swag.require(Pixel.Png.filterSubPredictorRows(samples, residuals.toSlice(), rowBytes, components))
+        if up
+        {
+            Swag.require(Pixel.Png.filterUpPredictorRows(samples, residuals.toSlice(), rowBytes))
+        }
+        else
+        {
+            Swag.require(Pixel.Png.filterSubPredictorRows(samples, residuals.toSlice(), rowBytes, components))
+        }
+
         result.predicted = true
         input = residuals.toSlice()
     }
 
-    // The predictor lowers entropy enough that a short greedy match search still saves space.
-    const PredictorLevel = cast(Compress.Deflate.CompressionLevel, 2)
-    result.bytes = #move try zlib.compress(input, result.predicted ? PredictorLevel : .Default)
+    // Prediction lowers entropy enough for a short greedy match search to save space.
+    const SubLevel = cast(Compress.Deflate.CompressionLevel, 2)
+    result.bytes = #move try zlib.compress(input, up ? .BestSpeed : (sub ? SubLevel : .Default))
     return result
 }
 
@@ -1260,7 +1345,7 @@ private impl Writer
             let encoded    = encodeImagePixels(image)
             let width      = cast(u64, image.width)
             let components = encoded.isGray or encoded.palette.count ? 1_u64 : 3_u64
-            var samples    = #move try compressImageSamples(&.zlib, encoded.samples.toSlice(), width, components, encoded.bitsPerComponent)
+            var samples    = #move try compressImageSamples(&.zlib, encoded.samples.toSlice(), width, components, encoded.bitsPerComponent, not encoded.palette.count)
             var maskObject: u32
             if encoded.alpha.count
             {

@@ -429,6 +429,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - The writer transfers large newly compressed images and masks to the file flush. The large
   authored photo takes 364 ms of save CPU time, down from 377 ms in an interleaved tmpfs series.
   The seven measured PDFs have identical bytes.
+- Sampling compressed rows can choose the Up predictor for images with vertically repeated
+  samples. The large photo takes 322 ms of save CPU time, down from 377 ms, and its PDF shrinks
+  from 11.95 to 11.41 MB. The column fixture takes 8.02 instead of 82.88 ms. The twelve
+  compared files retain their PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

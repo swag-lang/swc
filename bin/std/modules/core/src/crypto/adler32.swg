@@ -45,42 +45,59 @@ private func updateAdlerBlocks16(input: const [*] u8, count: u64, byteSum, weigh
     byteSum[] += cast(u32, Simd.sum(sum))
 }
 
+private alias AdlerWideBytes = #simd [32] u8
+private alias AdlerWideCoefficients = #simd [32] s8
+private alias AdlerWidePairs = #simd [16] s16
+private alias AdlerWideSums = #simd [4] u64
+private alias AdlerWideDot = #simd [8] s32
+
+#[Swag.Inline]
+private func adlerWideByteSums(first, second: AdlerWideBytes)->AdlerWideSums
+{
+    const Zero = cast(AdlerWideBytes, [0_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    return Swag.vecSumAbsDiff(first, Zero) + Swag.vecSumAbsDiff(second, Zero)
+}
+
+#[Swag.Inline]
+private func adlerWideProducts(first, second: AdlerWideBytes)->AdlerWideDot
+{
+    const Weights32 = cast(AdlerWideCoefficients, [32_s8, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17,
+                                           16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+    const Weights0  = cast(AdlerWideCoefficients, [0_s8, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -15,
+                                          -16, -17, -18, -19, -20, -21, -22, -23, -24, -25, -26, -27, -28, -29, -30, -31])
+    const Ones = cast(AdlerWidePairs, [1_s16, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+    // Center the weights so each pair sum fits in signed 16 bits.
+    let products = Swag.vecMulAddPairsSat(first, Weights32) + Swag.vecMulAddPairsSat(second, Weights0)
+    return Swag.vecMulAddPairs(products, Ones)
+}
+
 private func updateAdlerBlocks64(input: const [*] u8, count: u64, byteSum, weightedSum: *u32)
 {
-    // Center the byte weights so four partial pair sums fit in signed 16 bits.
-    const Weights32      = cast(Simd.S8x16, [32_s8, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17])
-    const Weights0       = cast(Simd.S8x16, [0_s8, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -15])
-    const WeightsMinus16 = cast(Simd.S8x16, [-16_s8, -17, -18, -19, -20, -21, -22, -23, -24, -25, -26, -27, -28, -29, -30, -31])
-    let zero = Simd.splat(0_u8)
-    let ones = Simd.splat(1_s16)
-    var sum, prefixes: Simd.U64x2
-    var weighted:      Simd.S32x4
-
-    // Keep block sums and their prefixes packed until the end of the reduction period.
-    for block in count
+    const ZeroSums = cast(AdlerWideSums, [0_u64, 0, 0, 0])
+    let source = cast(const [*] AdlerWideBytes, input)
+    let end    = source + count * 2
+    let initialFirst  = source[0]
+    let initialSecond = source[1]
+    var sum = adlerWideByteSums(initialFirst, initialSecond)
+    var weighted = adlerWideProducts(initialFirst, initialSecond)
+    var prefixes = ZeroSums
+    var bytes = source + 2
+    while bytes != end
     {
-        let bytes  = input + block * 64
-        let first  = Simd.load(bytes)
-        let second = Simd.load(bytes + 16)
-        let third  = Simd.load(bytes + 32)
-        let fourth = Simd.load(bytes + 48)
-
+        let first  = bytes[0]
+        let second = bytes[1]
         prefixes += sum
-        sum      += Simd.absoluteDifferences(first, zero) + Simd.absoluteDifferences(second, zero) +
-                    Simd.absoluteDifferences(third, zero) + Simd.absoluteDifferences(fourth, zero)
-
-        // Each signed pair total lies between -22,950 and 23,970.
-        let highPairs = Simd.mulAddPairs(first, Weights32) + Simd.mulAddPairs(second, AdlerWeights16)
-        let lowPairs  = Simd.mulAddPairs(third, Weights0) + Simd.mulAddPairs(fourth, WeightsMinus16)
-        weighted += Simd.mulAddPairs(highPairs + lowPairs, ones)
+        sum      += adlerWideByteSums(first, second)
+        weighted += adlerWideProducts(first, second)
+        bytes    += 2
     }
 
-    let blockBytes = cast(u32, Simd.sum(sum))
+    let blockBytes = cast(u32, Swag.vecReduceAdd(sum))
+    let blockPrefixes = cast(u32, Swag.vecReduceAdd(prefixes))
+    let blockWeights = Swag.vecReduceAdd(weighted) + cast(s32, 32 * blockBytes)
 
-    // Restore the 32 removed from each byte's weight.
-    let blockWeights = Simd.sum(weighted) + cast(s32, 32 * blockBytes)
-    weightedSum[] += 64 * (cast(u32, count) * byteSum[] + cast(u32, Simd.sum(prefixes))) +
-                     cast(u32, blockWeights)
+    weightedSum[] += 64 * (cast(u32, count) * byteSum[] + blockPrefixes) + cast(u32, blockWeights)
     byteSum[] += blockBytes
 }
 

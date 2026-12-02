@@ -37,6 +37,51 @@ private func jsonAsciiEscape(code: u8)->u8
     }
 }
 
+// Returns four ASCII hexadecimal digits, or a value above 0xFFFF if a lane is invalid.
+#[Swag.Inline]
+private func jsonHexQuad(source: const [*] u8)->u32
+{
+    const High = 0x8080_8080_u32
+    var word: u32
+    Memory.copy(&word, source, #sizeof(word))
+    word = Math.nativeToLittleEndian(word)
+    if word & High
+    {
+        return Swag.U32.Max
+    }
+
+    // Setting each lane's high bit prevents a borrow from crossing to another lane.
+    let lower   = word | 0x2020_2020_u32
+    let digits  = ((word | High) - 0x3030_3030_u32) & (0xB9B9_B9B9_u32 - word)
+    let letters = ((lower | High) - 0x6161_6161_u32) & (0xE6E6_E6E6_u32 - lower) & High
+    if ((digits | letters) & High) != High
+    {
+        return Swag.U32.Max
+    }
+
+    // 'a' - '0' is 39 above the nibble 10. Only the letter lanes need adjusting.
+    let nibbles = lower - 0x3030_3030_u32 - (letters >> 7) * 39
+    return ((nibbles & 0xF) << 12) | (nibbles & 0xF00) | ((nibbles >> 12) & 0xF0) | (nibbles >> 24)
+}
+
+// Returns zero when the pair is malformed; the scalar reader reports the exact error.
+#[Swag.Inline]
+private func jsonSurrogatePair(upper: u32, source: const [*] u8, count: u64)->rune
+{
+    if upper < 0xD800 or upper >= 0xDC00 or count < 10 or source[4] != '\\' or source[5] != 'u'
+    {
+        return 0
+    }
+
+    let lower = jsonHexQuad(source + 6)
+    if lower < 0xDC00 or lower > 0xDFFF
+    {
+        return 0
+    }
+
+    return cast(rune, 0x10000 + ((upper - 0xD800) << 10) + lower - 0xDC00)
+}
+
 #[Swag.Inline]
 private func skipJsonDigits(bytes: const [..] u8, start: u64)->u64
 {
@@ -368,20 +413,41 @@ public impl Json
                     result.append(ascii)
                 }
             }
-            else
+            else if code == 'u'
             {
-                .stream.setPosition(start + next)
-                if code != 'u'
+                let remaining = bytes.count - next
+                let source    = bytes.buffer + next
+                let unit      = remaining >= 4 ? jsonHexQuad(source) : Swag.U32.Max
+                var escaped: rune
+                if unit <= 0xFFFF and (unit < 0xD800 or unit > 0xDFFF)
                 {
-                    fail .getError("JSON string contains an unknown escape sequence")
+                    escaped = cast(rune, unit)
+                    next    += 4
+                }
+                else
+                {
+                    escaped = jsonSurrogatePair(unit, source, remaining)
+                    if escaped
+                    {
+                        next += 10
+                    }
+                    else
+                    {
+                        .stream.setPosition(start + next)
+                        escaped = cast(rune, (try .readUnicodeEscape()))
+                        next    = .stream.position() - start
+                    }
                 }
 
-                let escaped = cast(rune, (try .readUnicodeEscape()))
-                next = .stream.position() - start
                 if result
                 {
                     result.append(escaped)
                 }
+            }
+            else
+            {
+                .stream.setPosition(start + next)
+                fail .getError("JSON string contains an unknown escape sequence")
             }
 
             if next == bytes.count

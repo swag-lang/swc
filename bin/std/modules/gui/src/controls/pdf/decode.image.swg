@@ -1421,6 +1421,20 @@ private func simpleJpegFilter(parser: *PdfParser, nodeId: u32)->bool
     return filter == "DCTDecode" or filter == "DCT"
 }
 
+// A page read for display decodes its JPEG from parser storage. Editable documents
+// can transfer the owned stream to the image descriptor.
+private func jpegStreamBytes(parser: *PdfParser, nodeId: u32, owned: *Array!{u8})->const [..] u8 fail
+{
+    if not parser.retainEncodedStreams and simpleJpegFilter(parser, nodeId)
+    {
+        let id = parser.resolve(nodeId)
+        return parser.nodes[id].stream.toSlice()
+    }
+
+    owned[] = #move try parser.decodeStream(nodeId, true)
+    return owned.toSlice()
+}
+
 private func validJpegIntent(parser: *PdfParser, intent: u32)->bool
 {
     if intent == InvalidNode
@@ -1440,17 +1454,18 @@ private func validJpegIntent(parser: *PdfParser, intent: u32)->bool
 private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, encoded: *EncodedJpegMask? = null)->SamplePlane fail
 {
     var result: #returntype
-    let codec = #move parser.imageCodec(nodeId)
+    let codec = parser.imageCodec(nodeId)
     if codec == "DCTDecode" or codec == "DCT"
     {
-        var raw     = #move try parser.decodeStream(nodeId, true)
-        var decoded = #move try Image.decode(".jpg", raw.toSlice(), {keepJpegGrayscale: true})
+        var owned: Array!{u8}
+        let raw     = try jpegStreamBytes(parser, nodeId, &owned)
+        var decoded = #move try Image.decode(".jpg", raw, {keepJpegGrayscale: true})
         result.width  = decoded.width
         result.height = decoded.height
         if decoded.pixelFormat == .Gray8
         {
             let decodeId  = stencil ? InvalidNode : parser.dict(nodeId, "Decode")
-            let inversion = decodeId != InvalidNode ? applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 1) : 0
+            let inversion = decodeId != InvalidNode ? applyJpegDecode(parser, decodeId, raw, &decoded, 1) : 0
             if encoded and
                not stencil and
                inversion >= 0 and
@@ -1463,7 +1478,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
                not parser.boolean(parser.dict(nodeId, "ImageMask")) and
                simpleJpegFilter(parser, nodeId) and
                sameJpegDeclaration(parser, nodeId, &decoded) and
-               matchesJpegFrame(raw.toSlice(), decoded.width, decoded.height, 1)
+               matchesJpegFrame(raw, decoded.width, decoded.height, 1)
             {
                 let intent = parser.dict(nodeId, "Intent")
                 if validJpegIntent(parser, intent)
@@ -1476,7 +1491,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
                     encoded.interpolate        = parser.boolean(interpolate)
                     encoded.interpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
                     encoded.intent             = String.from(parser.name(intent))
-                    encoded.bytes              = #move raw
+                    encoded.bytes              = #move owned
                 }
             }
 
@@ -2043,11 +2058,11 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     let literalDevice  = colorName == "DeviceRGB" or colorName == "DeviceGray" or colorName == "DeviceCMYK"
     let unmasked       = maskId == InvalidNode and explicitMask == InvalidNode
     let deviceOnly     = unmasked and literalDevice
-    let codec          = #move parser.imageCodec(nodeId)
+    let codec          = parser.imageCodec(nodeId)
     let deviceChannels = colorName == "DeviceGray" ? 1_u8 : (colorName == "DeviceCMYK" ? 4_u8 : 3_u8)
     var indexedSource: EncodedImageStream
     var plane, mask:   SamplePlane
-    if not codec.isEmpty()
+    if codec != ""
     {
         if codec != "DCTDecode" and codec != "DCT"
         {
@@ -2079,7 +2094,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             }
         }
 
-        var raw     = #move try parser.decodeStream(nodeId, true)
+        var owned: Array!{u8}
+        let raw     = try jpegStreamBytes(parser, nodeId, &owned)
         let options = DecodeOptions{keepJpegGrayscale: jpegColor == "DeviceGray",
                                     keepJpegRgbSamples: colorTransform == 0}
         var decoded:         Image
@@ -2131,13 +2147,13 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 }
             }
 
-            decoded = #move try Jpg.decodeCmyk(raw.toSlice(), ranges)
+            decoded = #move try Jpg.decodeCmyk(raw, ranges)
         }
         else
         {
-            decoded = #move try Image.decode(".jpg", raw.toSlice(), options)
+            decoded = #move try Image.decode(".jpg", raw, options)
             if (keyComponents == 1 and decoded.pixelFormat == .Gray8) or
-               (keyComponents == 3 and matchesJpegFrame(raw.toSlice(), decoded.width, decoded.height, 3))
+               (keyComponents == 3 and matchesJpegFrame(raw, decoded.width, decoded.height, 3))
             {
                 let ranges   = readJpegDecodeRanges(parser, decodeId, keyComponents)
                 let colorKey = try readJpegColorKey(parser, explicitMask, keyComponents)
@@ -2151,7 +2167,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 {
                     var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, keyComponents, ranges.inverted, retainedTransform)
                     encoded.colorKey.add(colorKey.bounds[0 until cast(u64, keyComponents) * 2])
-                    encoded.bytes = #move raw
+                    encoded.bytes = #move owned
                     return cacheDecodedImage(parser, nodeId, resourcesId, false, #move keyed, #move encoded)
                 }
 
@@ -2163,8 +2179,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 var directions = -1_s32
                 switch jpegColor
                 {
-                case "DeviceGray": directions = applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 1)
-                case "DeviceRGB" where supportedRgbDecode: directions = applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 3)
+                case "DeviceGray": directions = applyJpegDecode(parser, decodeId, raw, &decoded, 1)
+                case "DeviceRGB" where supportedRgbDecode: directions = applyJpegDecode(parser, decodeId, raw, &decoded, 3)
                 }
 
                 if directions >= 0
@@ -2196,11 +2212,11 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             let canKeepSamples = unmasked and
                                  (decodeId == InvalidNode or canReuseDecode) and
                                  (parameters == InvalidNode or (retainedTransform >= 0 and sameJpegDeclaration(parser, nodeId, &result)))
-            let channels = retainedJpegChannels(parser, jpegColor, raw.toSlice(), &result, canKeepSamples)
+            let channels = retainedJpegChannels(parser, jpegColor, raw, &result, canKeepSamples)
             if channels
             {
                 var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, channels, invertedSamples, retainedTransform)
-                encoded.bytes = #move raw
+                encoded.bytes = #move owned
                 return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
             }
 
@@ -2225,7 +2241,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                parser.dictRaw(spaces, "DefaultGray") == InvalidNode and
                (jpegColor == "DeviceGray" or parser.dictRaw(spaces, "DefaultRGB") == InvalidNode)
             {
-                pairChannels = retainedJpegChannels(parser, jpegColor, raw.toSlice(), &decoded, true)
+                pairChannels = retainedJpegChannels(parser, jpegColor, raw, &decoded, true)
             }
         }
 
@@ -2248,7 +2264,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                     var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, invertedSamples, retainedTransform, preserveOptional: true)
                     retainedMask.imageIntent = String.from(parser.name(primaryIntent))
                     encoded.retainMask(#move retainedMask)
-                    encoded.bytes = #move raw
+                    encoded.bytes = #move owned
                     return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move composed, #move encoded)
                 }
 

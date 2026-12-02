@@ -22,68 +22,6 @@ public struct Xml
     }
 }
 
-// Non-ASCII XML 1.0 NameStartChar (Fifth Edition).
-private func isXmlNameStartChar(c: rune)->bool
-{
-    return (0xC0 <= c and c <= 0xD6) or
-           (0xD8 <= c and c <= 0xF6) or
-           (0xF8 <= c and c <= 0x2FF) or
-           (0x370 <= c and c <= 0x37D) or
-           (0x37F <= c and c <= 0x1FFF) or
-           (0x200C <= c and c <= 0x200D) or
-           (0x2070 <= c and c <= 0x218F) or
-           (0x2C00 <= c and c <= 0x2FEF) or
-           (0x3001 <= c and c <= 0xD7FF) or
-           (0xF900 <= c and c <= 0xFDCF) or
-           (0xFDF0 <= c and c <= 0xFFFD) or
-           (0x10000 <= c and c <= 0xEFFFF)
-}
-
-// Non-ASCII XML 1.0 NameChar (Fifth Edition).
-private func isXmlNameChar(c: rune)->bool
-{
-    return isXmlNameStartChar(c) or
-           c == 0xB7 or
-           (0x300 <= c and c <= 0x36F) or
-           (0x203F <= c and c <= 0x2040)
-}
-
-private func isXmlName(value: string)->bool
-{
-    if value.count == 0
-    {
-        return false
-    }
-
-    var offset = 0_u64
-    while offset < value.count
-    {
-        let byte = value[offset]
-        if byte < 0x80
-        {
-            let lower   = byte | 0x20
-            let initial = lower >= 'a' and lower <= 'z' or byte == '_' or byte == ':'
-            if not initial and (not offset or (byte != '-' and byte != '.' and not Latin1.isDigit(byte)))
-            {
-                return false
-            }
-
-            offset += 1
-            continue
-        }
-
-        let {c, eat} = Utf8.decodeRune(value[offset to])
-        if not eat or (offset == 0 ? not isXmlNameStartChar(c) : not isXmlNameChar(c))
-        {
-            return false
-        }
-
-        offset += eat
-    }
-
-    return true
-}
-
 public impl Xml
 {
     // Returns zero because XML has no stream-level schema version.
@@ -124,7 +62,7 @@ public impl Xml
         }
 
         let name = tag.count and tag[0] == '/' ? tag[1 to] : tag
-        if not isXmlName(name)
+        if not xmlIsName(name)
         {
             fail .getError("XML tag name needs to match the XML 1.0 Name production")
         }

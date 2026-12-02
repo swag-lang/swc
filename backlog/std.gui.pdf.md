@@ -225,6 +225,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   Resources, transforms, and painting run for every placement. The 4,310-placement
   fixture loads in 21.07 instead of 33.90 ms of CPU time. At 1200 px, total time goes
   from 128.27 to 120.88 ms, against PDFium at 124.64 ms. Thirteen paired rasters match.
+- Repeated small numeric Forms can also reuse their tokenized operators. The
+  compact cache keeps each placement's graphics state and resource lookups.
+  The 1200 px Form fixture loads in 19.48 instead of 22.70 ms of CPU time,
+  against 34.25 ms for PDFium's load phase. At 2400 px, load drops from 22.09
+  to 19.67 ms. Sixteen paired bitmaps and item counts match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).

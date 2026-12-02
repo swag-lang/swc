@@ -167,6 +167,24 @@ internal func appendDecimal(output: *ConcatBuffer, value: s64)
     appendDecimal(output, decimalMagnitude(value), value < 0)
 }
 
+// Returns the encoded width of an unsigned LEB128 value.
+#[Swag.Inline]
+internal func leb128Length(value: u64)->u64 => value < 128 ? 1_u64 : (70 - Math.leadingZeros(value)) / 7
+
+// Writes a complete unsigned LEB128 value into a span of its known length.
+#[Swag.Inline]
+internal func writeLeb128(destination: [*] u8, value, length: u64)
+{
+    var bits = value
+    for byteIndex in length - 1
+    {
+        destination[byteIndex] = cast(u8, (bits & 0x7F) | 0x80)
+        bits >>= 7
+    }
+
+    destination[length - 1] = cast(u8, bits)
+}
+
 // Returns the canonical wire key of a field. Explicit keys survive source renames;
 // unannotated fields retain the source name as their wire key.
 internal func wireFieldKey(val: Swag.TypeValue)->string

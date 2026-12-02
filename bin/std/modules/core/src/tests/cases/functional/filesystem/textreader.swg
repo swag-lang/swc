@@ -84,6 +84,40 @@ using Swag
     Swag.require(expect File.readAllText(fileName).isEmpty())
 }
 
+// Writing lines preserves their bytes across the buffered prefix, direct write, and final flush.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_textwriter_long_lines.tmp")
+    defer discard catch File.delete(fileName)
+
+    var longLine: Array!{u8}
+    longLine.resize(ByteSink.WindowSize + 11)
+    for &value, index in longLine
+    {
+        value[] = cast(u8, ('a'_u64 + index % 26))
+    }
+
+    longLine[ByteSink.WindowSize - 1] = '\r'
+    longLine[ByteSink.WindowSize]     = '\n'
+    longLine[ByteSink.WindowSize + 1] = 0
+
+    let longText = Swag.makeString(longLine.storage(), longLine.count)
+    var lines: Array!{string}
+    lines.add(["", "first\r\n\x00go", "", longText, "", "last\x00\r", ""])
+    let written = expect File.writeAllLines(fileName, lines)
+    let actual  = expect File.readAllBytes(fileName)
+
+    const Prefix = "\nfirst\r\n\x00go\n\n"
+    const Suffix = "\n\nlast\x00\r\n\n"
+    let suffixStart   = Prefix.count + longLine.count
+    let expectedCount = suffixStart + Suffix.count
+    Swag.require(written == expectedCount and actual.count == expectedCount)
+    let bytes = actual.toSlice()
+    Swag.require(Slice.equals(bytes[until Prefix.count], Prefix))
+    Swag.require(Slice.equals(bytes[Prefix.count until suffixStart], longLine.toSlice()))
+    Swag.require(Slice.equals(bytes[suffixStart until bytes.count], Suffix))
+}
+
 // Normalizing line endings turns '\r\n' into '\n' and terminates the last line.
 #test
 {

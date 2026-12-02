@@ -270,6 +270,42 @@ const XmlAsciiFixture = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
     Swag.require(decoded.value == "  preserve this  ")
 }
 
+// A numeric array replaces its destination only after its values and closing tag are valid.
+#test
+{
+    const Original: [3] u16 = [42, 43, 44]
+    const Invalid = ["<values>1 2 bad</values>", "<values>1 2", "<values>1 2</other>"]
+    var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+    var values:  Array!{u16}
+    values.add(Original)
+
+    for input in Invalid
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(values.toSlice(), Original), input)
+    }
+
+    expect decoder.start("<values>\t3\r\n65535 </values>")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    Swag.require(Slice.equals(values.toSlice(), [3_u16, 65535]))
+
+    struct Record
+    {
+        values: Array!{u16}
+        tail:   u32
+    }
+
+    // A permissive field error must leave the following field readable.
+    decoder.flags = .IgnoreStructFieldError
+    let record = expect decoder.readAll!{Record}("<r><values>1 65536 2</values><tail>37</tail></r>")
+    defer Memory.delete(record)
+    Swag.require(record.values.isEmpty() and record.tail == 37)
+}
+
 // Unsupported dynamic sequences fail explicitly instead of returning incomplete XML.
 #test
 {

@@ -237,5 +237,9 @@ limits and requested output behavior belong in [[Pixel.DecodeOptions]] when load
 untrusted or unusually large files.
 
 ```swag
-try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80})
+try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80, chroma: .Yuv420})
 ```
+
+[[Pixel.Jpg.EncodeOptions]] defaults to 4:4:4, with one sample of each component per pixel.
+4:2:2 averages chroma over horizontal pairs and 4:2:0 averages over 2×2 groups.
+A group at the edge repeats the last column or row when the image side is odd.

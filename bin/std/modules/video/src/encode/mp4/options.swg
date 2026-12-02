@@ -17,4 +17,7 @@ struct EncodeOptions
 
     // Optional pixel aspect ratio denominator; this is not the displayed frame width.
     public pixelAspectHeight = 0_u32
+
+    // Chroma sampling of every frame. 4:4:4 preserves one sample of each component per pixel.
+    public chroma = Pixel.Jpg.EncodeChromaMode.Yuv444
 }

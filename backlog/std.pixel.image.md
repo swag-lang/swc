@@ -431,6 +431,12 @@ ships; history lives in Git, not here.
   reference settings. Swag emits 7.1% more bytes than FFmpeg and 3.4% fewer than
   turbo. At 49.06 dB, Swag takes 9.04 ms and turbo takes 7.43 ms, with 2.6% fewer
   Swag bytes. FFmpeg reaches 45.37 dB in the setup used for the comparison.
+- Evidence: opt-in 4:2:0 and 4:2:2 use a box filter over converted chroma. On the 1080p
+  camera clip at matched 42.80 and 43.18 dB RGB PSNR, Swag spends 7.20 and 9.07 ms CPU
+  per picture. FFmpeg 9.1 spends 15.35 and 17.36 ms, and libjpeg-turbo 3.2.1 spends
+  5.21 and 6.00 ms at the interpolated reference settings. Swag packets are 6.0%
+  and 13.2% larger than FFmpeg and about 1.3% smaller than turbo.
+  The one-core measurements include RGB conversion and writing packets.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

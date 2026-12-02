@@ -301,8 +301,16 @@ impl Xml
         .structDepth -= 1
     }
 
-    // Returns false, so the encoder writes sequence values in order.
-    mtd beginSequence(type: typeinfo?, _: const *void?, count: u64)->bool
+    private mtd(NT) writeNativeSequence(data: const [*] NT, count: u64)
+    {
+        for index in count
+        {
+            .writeNative(data[index])
+        }
+    }
+
+    // Begins a sequence and returns whether it wrote all native values.
+    mtd beginSequence(type: typeinfo?, data: const *void?, count: u64)->bool
     {
         let dynamicElementType = Reflection.dynamicArrayElementType(type)
         let elementType        = dynamicElementType orelse type
@@ -316,7 +324,36 @@ impl Xml
 
         .sequenceCounts.add(0)
         .sequenceStructDepths.add(.structDepth)
-        return false
+        if not data or not count or not elementType
+        {
+            return false
+        }
+
+        let resolved = Reflection.resolveAliases(elementType)
+        if not Reflection.isNative(resolved)
+        {
+            return false
+        }
+
+        let nativeType = assume cast(const *TypeInfoNative, resolved)
+        let source     = dynamicElementType ? (cast(const *Array!{u8}, data)).storage() : cast(const [*] u8, data)
+        switch nativeType.nativeKind
+        {
+        case .Bool:       .writeNativeSequence(cast(const [*] bool, source), count)
+        case .S8:         .writeNativeSequence(cast(const [*] s8, source), count)
+        case .S16:        .writeNativeSequence(cast(const [*] s16, source), count)
+        case .S32:        .writeNativeSequence(cast(const [*] s32, source), count)
+        case .S64:        .writeNativeSequence(cast(const [*] s64, source), count)
+        case .U8:         .writeNativeSequence(source, count)
+        case .U16:        .writeNativeSequence(cast(const [*] u16, source), count)
+        case .U32, .Rune: .writeNativeSequence(cast(const [*] u32, source), count)
+        case .U64:        .writeNativeSequence(cast(const [*] u64, source), count)
+        case .F32:        .writeNativeSequence(cast(const [*] f32, source), count)
+        case .F64:        .writeNativeSequence(cast(const [*] f64, source), count)
+        default:          return false
+        }
+
+        return true
     }
 
     // Closes the current sequence.

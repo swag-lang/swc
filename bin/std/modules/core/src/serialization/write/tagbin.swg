@@ -313,14 +313,16 @@ impl TagBin
     // Writes `value` as LEB128 to `output`.
     mtd writeVarintTo(output: *ConcatBuffer, value: u64)
     {
-        var v = value
-        while v >= 0x80
+        if value < 128
         {
-            output.addNative(cast(u8, ((v & 0x7F) | 0x80)))
-            v >>= 7
+            output.addNative(cast(u8, value))
+            return
         }
 
-        output.addNative(cast(u8, v))
+        var bytes: [10] u8
+        let width = leb128Length(value)
+        writeLeb128(cast([*] u8, &bytes[0]), value, width)
+        output.addBytes(bytes[until width], contiguous: false)
     }
 
     // Writes an unsigned value as LEB128, the framing encoding of a version 1 stream.

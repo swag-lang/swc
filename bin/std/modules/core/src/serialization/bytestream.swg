@@ -191,19 +191,12 @@ public impl ByteStream
     // continuation. Values below 128 take a single byte.
     mtd writeVarint(value: u64)
     {
-        let width = value < 128 ? 1_u64 : (70 - Math.leadingZeros(value)) / 7
+        let width = Serialization.leb128Length(value)
         let end   = .seek + width
         let bytes = unwrap .writeBuffer
         bytes.grow(end)
         let destination = bytes.storage() + .seek
-        var remaining   = value
-        for index in width - 1
-        {
-            destination[index] = cast(u8, (remaining & 0x7F) | 0x80)
-            remaining >>= 7
-        }
-
-        destination[width - 1] = cast(u8, remaining)
+        Serialization.writeLeb128(destination, value, width)
         .seek       = end
         bytes.count = Math.max(bytes.count, end)
     }
@@ -219,10 +212,17 @@ public impl ByteStream
             fail OverflowError{"byte stream overflow"}
         }
 
-        let source   = .data() + .seek
+        let source = .data() + .seek
+        let first  = source[0]
+        if first < 0x80
+        {
+            .seek += 1
+            return first
+        }
+
         let ordinary = Math.min(bytes, 9_u64)
-        var result   = 0_u64
-        for index in ordinary
+        var result   = cast(u64, first & 0x7F)
+        for index in 1 until ordinary
         {
             let byte = source[index]
             result |= cast(u64, byte & 0x7F) << (index * 7)

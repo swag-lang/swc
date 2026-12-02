@@ -96,6 +96,10 @@ ms with a maximum per-sample difference of one level.
   improve 14.60% and 18.49%. With both readers opening the camera clip from a file, Swag
   uses 7.39 ms per picture and FFmpeg 9.1 libswscale 5.40 ms, with a maximum RGB difference
   of three levels. A two-worker memory decode also matches the previous RGB.
+  When both readers consume the same bytes from memory and produce reusable RGB24
+  at one worker, seven pairs give CPU medians of 4.67 versus 5.77 ms on the 4K camera
+  clip, 4.92 versus 5.01 ms on the 4K test pattern, and 1.02 versus 0.92 ms at 1080p
+  for Swag and FFmpeg 9.1 respectively. The maximum RGB difference is three levels.
 - Evidence: isolating Cb and Cr edges gives the same positions at 8 × 6 for 4:2:0 JPEG,
   MPEG-2 and PAL-DV. At 9 × 7, Swag and FFmpeg agree on JPEG. FFmpeg moves the Cb edge one
   pixel earlier on MPEG-2 and PAL-DV and the Cr edge one row earlier on PAL-DV.

@@ -176,6 +176,14 @@ internal struct Header
     chunks:           Array!{ChunkInfo}
 }
 
+// Records the payload positions of one uncompressed field in a shaped section.
+internal struct HeaderFieldCapture
+{
+    plan:      const *Plan?
+    index:     u64
+    positions: Array!{ConcatBufferPosition}
+}
+
 internal struct PendingChunk
 {
     info:      ChunkInfo
@@ -497,6 +505,20 @@ impl Writer
         .chunks.add(#move pending)
     }
 
+    private func prepareHeaderCapture(capture: *HeaderFieldCapture, type: typeinfo, key: string, count: u64) fail
+    {
+        let plan  = try Serialization.planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        let field = plan.keyToIndex.tryFind(key)
+        if field and
+           not plan.fields[field.value].compressed and
+           plan.fields[field.value].value.pointedType == u64
+        {
+            capture.plan  = plan
+            capture.index = field.value
+            capture.positions.reserve(count)
+        }
+    }
+
     // Writes the complete container to a temporary peer and atomically replaces `fileName`.
     //
     // Fails if the container identity is null or its generation is zero.
@@ -525,9 +547,32 @@ impl Writer
         try validateManifest(&.header.manifest, &.chunkIndices)
 
         var headerBytes: ConcatBuffer
+        var patches:     [2] HeaderFieldCapture
         var encoder:     Encoder!{Write.TagBin}
+        try prepareHeaderCapture(&patches[0], Header, "declaredFileSize", 1)
+        if .chunks.count
+        {
+            try prepareHeaderCapture(&patches[1], ChunkInfo, "offset", .chunks.count)
+        }
+
         headerBytes.setBucketSize(16 * 1024)
-        try encoder.writeAll(&headerBytes, .header)
+        scope
+        {
+            encoder.serializer.setU64FieldPositionCallback(func|&patches|(plan: const *Plan, field: u64, position: ConcatBufferPosition)
+            {
+                for &capture in patches
+                {
+                    if capture.plan == plan and capture.index == field
+                    {
+                        capture.positions.add(position)
+                        break
+                    }
+                }
+            })
+            defer encoder.serializer.setU64FieldPositionCallback(null)
+            try encoder.writeAll(&headerBytes, .header)
+        }
+
         let firstHeaderSize = headerBytes.count()
         if firstHeaderSize > Swag.U64.Max - PrefixSize
         {
@@ -551,8 +596,26 @@ impl Writer
 
         .header.declaredFileSize = dataOffset
 
-        headerBytes.clear()
-        try encoder.writeAll(&headerBytes, .header)
+        // The size and offsets are fixed-width u64s, so replacing them keeps the encoded layout.
+        if patches[0].positions.count == 1 and patches[1].positions.count == .chunks.count
+        {
+            let end = headerBytes.position()
+            headerBytes.setPosition(patches[0].positions[0])
+            headerBytes.addNative(.header.declaredFileSize)
+            for position, index in patches[1].positions
+            {
+                headerBytes.setPosition(position)
+                headerBytes.addNative(.chunks[index].info.offset)
+            }
+
+            headerBytes.setPosition(end)
+        }
+        else
+        {
+            headerBytes.clear()
+            try encoder.writeAll(&headerBytes, .header)
+        }
+
         let headerSize = headerBytes.count()
         if headerSize > Swag.U64.Max - PrefixSize
         {

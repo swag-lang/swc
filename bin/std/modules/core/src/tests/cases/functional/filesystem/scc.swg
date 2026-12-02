@@ -278,12 +278,31 @@ namespace Scc
 // Every bucket of a large header contributes to its size, checksum, and metadata.
 #test
 {
-    func propertyByte(index, offset: u64)->u8 => cast(u8, ((index + (index >> 8) * 3 + offset * 7) & 0xFF))
+    func propertyByte(index, offset: u64)->u8
+    {
+        return cast(u8, (index + (index >> 8) * 3 + offset * 7 + (offset >> 8) * 11) & 0xFF)
+    }
+
+    func addProperty(manifest: *Scc.Manifest, index, length: u64)
+    {
+        var property: Scc.Property
+        property.name       = Format.toString("test.property.%", index)
+        property.value.kind = .Bytes
+        property.value.bytesValue.resize(length)
+        for &byte, offset in property.value.bytesValue
+        {
+            byte[] = propertyByte(index, offset)
+        }
+
+        manifest.properties.add(#move property)
+    }
 
     const PropertyCount    = 257_u64
     const PropertyBytes    = 256_u64
+    const GrowthBytes      = 16 * 1024 + 17_u64
+    const ChunkAlignment   = 4096_u32
     const HeaderSizeOffset = 16_u64
-    const Payloads         = ["preview", "notes", "main data", "revision payload"]
+    const Payloads         = ["preview", "notes", "", "revision payload"]
     let path = CoreTests.makeFilesystemTestPath("core_scc_header_buckets.tmp")
     defer discard catch File.delete(path)
 
@@ -293,25 +312,17 @@ namespace Scc
     let manifest = writer.manifest()
     for index in PropertyCount
     {
-        var property: Scc.Property
-        property.name       = Format.toString("test.property.%", index)
-        property.value.kind = .Bytes
-        property.value.bytesValue.resize(PropertyBytes)
-        for &byte, offset in property.value.bytesValue
-        {
-            byte[] = propertyByte(index, offset)
-        }
-
-        manifest.properties.add(#move property)
+        addProperty(manifest, index, PropertyBytes)
     }
 
     var chunkIds: Array!{Guid128}
-    for payload in Payloads[until 3]
+    for payload, index in Payloads[until 3]
     {
-        chunkIds.add(expect writer.addChunk(payload, {}))
+        let alignment = index ? ChunkAlignment : 8_u32
+        chunkIds.add(expect writer.addChunk(payload, {alignment: alignment}))
     }
 
-    var previousSize = 0_u64
+    var previousSize, previousFirst, previousEmpty: u64
     for generation in [1_u64, 2]
     {
         let name = generation == 1 ? "Large header" : "Large header with one more chunk"
@@ -319,6 +330,7 @@ namespace Scc
         writer.setIdentity(identity, generation)
         if generation == 2
         {
+            addProperty(manifest, PropertyCount, GrowthBytes)
             chunkIds.add(expect writer.addChunk(Payloads[3], {}))
         }
 
@@ -331,7 +343,7 @@ namespace Scc
         let headerSize = expect prefix.readLittleEndian!{u64}()
         let headerCrc  = expect prefix.readLittleEndian!{u32}()
         Swag.require(headerSize > 64 * 1024 and headerSize <= wire.count - Scc.PrefixSize)
-        Swag.require(headerSize > previousSize)
+        Swag.require(headerSize > previousSize + 16 * 1024)
         previousSize = headerSize
         let headerEnd = Scc.PrefixSize + headerSize
         Swag.require(headerCrc == Hash.Crc32.compute(wire[Scc.PrefixSize until headerEnd]))
@@ -340,12 +352,14 @@ namespace Scc
         expect reader.initialize(path)
         defer reader.close()
         Swag.require(reader.id() == identity and reader.generation() == generation)
-        Swag.require(reader.manifest().name == name and reader.manifest().properties.count == PropertyCount)
-        for index in [0_u64, PropertyCount / 2, PropertyCount - 1]
+        let propertyCount = PropertyCount + generation - 1
+        Swag.require(reader.manifest().name == name and reader.manifest().properties.count == propertyCount)
+        for index in [0_u64, PropertyCount / 2, propertyCount - 1]
         {
             let property = &reader.manifest().properties[index]
+            let length   = index < PropertyCount ? PropertyBytes : GrowthBytes
             Swag.require(property.name == Format.toString("test.property.%", index))
-            Swag.require(property.value.kind == .Bytes and property.value.bytesValue.count == PropertyBytes)
+            Swag.require(property.value.kind == .Bytes and property.value.bytesValue.count == length)
             for byte, offset in property.value.bytesValue
             {
                 Swag.require(byte == propertyByte(index, offset))
@@ -353,12 +367,25 @@ namespace Scc
         }
 
         Swag.require(reader.chunks().count == chunkIds.count)
-        Swag.require(reader.findChunk(chunkIds[0])!.offset == ((headerEnd + 7) & ~7_u64))
+        let first = reader.findChunk(chunkIds[0])!.offset
+        let empty = reader.findChunk(chunkIds[2])!.offset
+        Swag.require(first > previousFirst and empty > previousEmpty)
+        previousFirst = first
+        previousEmpty = empty
+
+        var offset = headerEnd
         for id, index in chunkIds
         {
+            let alignment = (index == 1 or index == 2) ? cast(u64, ChunkAlignment) : 8_u64
+            offset = (offset + alignment - 1) & ~(alignment - 1)
+            let info = unwrap reader.findChunk(id)
+            Swag.require(info.offset == offset and info.storedSize == Payloads[index].count)
             let payload = expect reader.readChunk(id)
             Swag.require(Slice.equals(payload.toSlice(), Payloads[index]))
+            offset += info.storedSize
         }
+
+        Swag.require(wire.count == offset)
     }
 }
 

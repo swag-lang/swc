@@ -28,17 +28,21 @@ FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensio
 and applies the stored scale and zero offset. Three-plane primary images use the
 planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
 An image reader browses compatible image HDUs as pages in file order and displays
-their extension names and versions. MNG (`.mng`) opens full-canvas PNG frames and
-simple MNG-LC animation with framing delays, alpha and loops. X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11
-colors and transparent pixels.
+their extension names and versions. MNG (`.mng`) opens full-canvas PNG and JNG frames
+and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
+sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
+JNG uses its 8-bit JPEG stream.
+X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11 colors
+and transparent pixels.
 Brother PES and PEC (`.pes`, `.pec`) rasterize the stitch paths as a transparent RGBA8
 preview using the built-in or stored thread colors.
 Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
-versions 0 through 13, including nested groups, group masks, normal pass-through,
-offsets, opacity, and supported blend modes.
+versions 0 through 23, including nested groups, group masks, normal pass-through,
+offsets, opacity, and supported legacy and modern blend modes. Versions with
+non-destructive filters require those filters to be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base

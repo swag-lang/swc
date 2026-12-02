@@ -15,6 +15,8 @@ private struct Canvas
 private struct Paint
 {
     blend:        u32
+    modern:       bool
+    linearBlend:  bool
     clipBackdrop: bool
     opacity:      f32
 }
@@ -156,9 +158,143 @@ private func readColor(tile: const *Tile, pixel: u64, kind: u32, layout: const *
     }
 }
 
+// These are the separable RGB blend modes in the XCF layer mode registry.
+private const BlendOverlay    = 23_u32
+private const BlendMultiply   = 30_u32
+private const BlendScreen     = 31_u32
+private const BlendDifference = 32_u32
+private const BlendAddition   = 33_u32
+private const BlendSubtract   = 34_u32
+private const BlendDarken     = 35_u32
+private const BlendLighten    = 36_u32
+private const BlendHardLight  = 44_u32
+private const BlendSoftLight  = 45_u32
+
+private func isModernBlend(mode: u32)->bool
+{
+    switch mode
+    {
+    case BlendOverlay, BlendMultiply, BlendScreen, BlendDifference, BlendAddition,
+         BlendSubtract, BlendDarken, BlendLighten, BlendHardLight, BlendSoftLight:
+        return true
+    }
+
+    return false
+}
+
+private func isRgbSpace(space: s32)->bool
+{
+    return space >= -4 and space <= 4 and space != 3 and space != -3
+}
+
+private func isLinearSpace(space: s32)->bool
+{
+    return space >= -1 and space <= 1
+}
+
+private func isLinearBlend(mode: u32, space: s32, linearComposite: bool)->bool
+{
+    if space
+    {
+        return space == 1 or space == -1
+    }
+
+    switch mode
+    {
+    case BlendMultiply, BlendAddition, BlendSubtract: return true
+    case BlendDarken, BlendLighten: return linearComposite
+    }
+
+    return false
+}
+
+private func screen(below, source: f32)->f32 => 1 - (1 - below) * (1 - source)
+
+private func overlay(below, source: f32)->f32
+{
+    return below < 0.5 ? 2 * below * source : 1 - 2 * (1 - below) * (1 - source)
+}
+
+private func blendColor(mode: u32, below, source: f32)->f32
+{
+    switch mode
+    {
+    case BlendOverlay:    return overlay(below, source)
+    case BlendMultiply:   return below * source
+    case BlendScreen:     return screen(below, source)
+    case BlendDifference: return Math.abs(below - source)
+    case BlendAddition:   return below + source
+    case BlendSubtract:   return below - source
+    case BlendDarken:     return Math.min(below, source)
+    case BlendLighten:    return Math.max(below, source)
+    case BlendHardLight:  return Math.min(1.0, overlay(source, below))
+    case BlendSoftLight:  return (1 - below) * below * source + below * screen(below, source)
+    }
+
+    return source
+}
+
+private func blendModernPixel(target: *[4] f32, values: [4] u8, alpha: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
+{
+    let backdrop = target[][3]
+    if not backdrop and paint.clipBackdrop
+    {
+        return
+    }
+
+    let combined = paint.clipBackdrop ? backdrop : alpha + backdrop * (1 - alpha)
+    let ratio    = paint.clipBackdrop ? alpha : alpha / combined
+    for channel in 3
+    {
+        let source = sampleColor(values[channel], sourceLinear, targetLinear)
+        if not backdrop
+        {
+            target[][channel] = source
+            continue
+        }
+
+        let below = target[][channel]
+        var result: f32
+        if paint.linearBlend == targetLinear
+        {
+            result = blendColor(paint.blend, below, source)
+        }
+        else
+        {
+            let blendBelow = paint.linearBlend ? toLinear(below) : toEncoded(below)
+            let blendAbove = sampleColor(values[channel], sourceLinear, paint.linearBlend)
+            let blended    = blendColor(paint.blend, blendBelow, blendAbove)
+            result = targetLinear ? toLinear(blended) : toEncoded(blended)
+        }
+
+        if paint.clipBackdrop
+        {
+            target[][channel] = result * ratio + below * (1 - ratio)
+        }
+        else
+        {
+            let overlap = source + backdrop * (result - source)
+            target[][channel] = below + ratio * (overlap - below)
+        }
+    }
+
+    target[][3] = combined
+}
+
 private func blendPixel(target: *[4] f32, values: [4] u8, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
     let coverage = normalize(values[3])
+    if paint.modern
+    {
+        let alpha = coverage * paint.opacity * mask
+        if alpha
+        {
+            blendModernPixel(target, values, alpha, paint, sourceLinear, targetLinear)
+        }
+
+        return
+    }
+
     let backdrop = target[][3]
     var weight, combined: f32
     if paint.blend
@@ -312,7 +448,19 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
         fail UnsupportedFormatError{"unsupported XCF layer color model"}
     }
 
-    if layer.mode != 0 and layer.mode != 28 and layer.mode != 3 and layer.mode != 7 and layer.mode != 8
+    if layer.hasEffects
+    {
+        fail UnsupportedFormatError{"XCF layer effects are unsupported"}
+    }
+
+    let mode   = layer.mode
+    let modern = isModernBlend(mode)
+    if not modern and
+       layer.mode != 0 and
+       layer.mode != 28 and
+       layer.mode != 3 and
+       layer.mode != 7 and
+       layer.mode != 8
     {
         fail UnsupportedFormatError{"unsupported XCF layer blend mode"}
     }
@@ -325,12 +473,15 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
 
     let space       = layer.compSpace
     let compositing = layer.compMode
-    if space < -2 or space > 2 or compositing < -2 or compositing > 2
+    if not isRgbSpace(space) or
+       compositing < -2 or
+       compositing > 2 or
+       (modern and not isRgbSpace(layer.blendSpace))
     {
         fail UnsupportedFormatError{"unsupported XCF layer compositing space or mode"}
     }
 
-    let linear = layer.mode == 28 and (space != -2 and space != 2)
+    let linear = (modern or mode == 28) and isLinearSpace(space)
     #static if not SINGLE
     {
         if first
@@ -354,7 +505,13 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
     }
 
     let blend        = first or layer.mode == 28 ? 0_u32 : layer.mode
-    let paint: Paint = {blend: blend, clipBackdrop: not first and (compositing == 2 or compositing == -2), opacity: layer.opacity}
+    let clip         = compositing == 2 or compositing == -2 or (modern and not compositing)
+    let paint: Paint = {
+        blend: blend,
+        clipBackdrop: not first and clip,
+        modern: modern and not first,
+        linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
+        opacity: layer.opacity}
     var tile, maskTile: Tile
     for tileY in level.rows
     {
@@ -533,8 +690,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
 
     if (layer.mode != 0 and layer.mode != 28) or
        layer.showMask or
-       layer.compSpace < -2 or
-       layer.compSpace > 2 or
+       not isRgbSpace(layer.compSpace) or
        layer.compMode < -2 or
        layer.compMode > 2
     {
@@ -546,7 +702,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     defer workBytes[] -= allocation
     discard try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, layer.depth + 1, &group, options, zlib, workBytes)
 
-    let linear = layer.mode == 28 and layer.compSpace != -2 and layer.compSpace != 2
+    let linear = layer.mode == 28 and isLinearSpace(layer.compSpace)
     if first
     {
         canvas.linear = linear
@@ -624,6 +780,11 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
 
         if layer.group
         {
+            if layer.hasEffects
+            {
+                fail UnsupportedFormatError{"XCF layer group effects are unsupported"}
+            }
+
             if layer.mode == 61
             {
                 if layer.opacity != 1 or

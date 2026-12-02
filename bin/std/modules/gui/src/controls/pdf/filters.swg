@@ -292,10 +292,8 @@ internal func decodeRunLength(data: const [..] u8)->Array!{u8} fail
 
         let value = data[pos]
         pos += 1
-        for cast(u64, (257 - cast(u32, length)))
-        {
-            result.add(value)
-        }
+        let count = 257_u32 - cast(u32, length)
+        Memory.set(result.emplaceAddress(count), value, count)
     }
 
     return result

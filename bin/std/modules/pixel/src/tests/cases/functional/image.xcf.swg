@@ -561,3 +561,25 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         Swag.require(image.pixels[3] == Alpha[index])
     }
 }
+
+// Legacy component transfer affects hue, saturation, lightness, and value in encoded RGB.
+#test
+{
+    const Above:    [3] u8     = [0, 255, 0]
+    const Below:    [3] u8     = [128, 64, 32]
+    const Expected: [4] [4] u8 = [[32, 128, 32, 255], [128, 43, 0, 255], [0, 160, 0, 255], [255, 128, 64, 255]]
+    for index in Expected.count
+    {
+        var data   = xcfHeader(1, 1, 0)
+        let top    = xcfOffset(&data, false)
+        let bottom = xcfOffset(&data, false)
+        discard xcfOffset(&data, false)
+        discard xcfOffset(&data, false)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, Above, mode: 11 + cast(u32, index))
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, Below)
+        let image = expect Image.decode("legacy-component-blend.xcf", data.toSlice())
+        Swag.require(Memory.compare(image.pixels.storage(), Expected[index].buffer, 4) == 0)
+    }
+}

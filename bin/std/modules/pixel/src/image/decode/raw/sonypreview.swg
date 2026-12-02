@@ -148,6 +148,10 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
     let sensor = try inspectSonySensor(&reader, &root)
+    if sensor.tiles.ranges.count
+    {
+        fail UnsupportedFormatError{"Sony α7 III preview needs the camera's packed Bayer sensor"}
+    }
     let crop   = try inspectSonyPreview(&reader, &sensor)
     let longest = Math.max(crop.width, crop.height)
     let step = rasterSide ? Math.max(longest / rasterSide, 1_u32) : 1_u32

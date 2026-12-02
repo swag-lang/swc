@@ -121,6 +121,9 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   processing. Seven preview sizes match a reference DNG built from LibRaw's
   sensor samples with the same calibration. Scope first displays 750 × 500
   in 27.3 ms and the full preview in 130.2 ms across warm headless opens.
+  The Sony ZV-E1's 54 lossless JPEG Bayer tiles have 14,155,776 exact samples
+  against LibRaw. In an interleaved one-core run, sensor unpacking takes
+  55.23 ms in Swag versus 223.13 ms in LibRaw.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

@@ -1,5 +1,5 @@
-//! Format: Sony ARW2 sensor mosaics in TIFF strips.
-//! Role: Expands alternating-color packets and applies the camera's linearization curve.
+//! Format: Sony camera sensor mosaics in TIFF strips and tiles.
+//! Role: Reconstructs ARW2 packets and lossless JPEG Bayer tiles.
 
 #global namespace Raw
 
@@ -18,17 +18,18 @@ public struct SonySensor
     }
 }
 
-// Loads a packed ARW2 Bayer mosaic from a Sony ARW file and applies its recorded tone curve.
+// Loads a packed ARW2 or tiled lossless Bayer mosaic from a Sony ARW file.
+// The result applies the recorded tone curve to ARW2 samples.
 // A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
 // File and image limits in [[Pixel.DecodeOptions]] apply.
 // Fails with a file access error, `InvalidFormatError` for malformed data, or
 // `UnsupportedFormatError` for unsupported storage or limits.
 public func loadSonySensor(fileName: string, options: DecodeOptions = {})->SonySensor fail
 {
-    const Format: ImageFormat = {"Sony ARW2 sensor", ".arw"}
+    const Format: ImageFormat = {"Sony ARW sensor", ".arw"}
     if not Format.matches(fileName)
     {
-        fail UnsupportedFormatError{"no matching Sony ARW2 sensor decoder"}
+        fail UnsupportedFormatError{"no matching Sony ARW sensor decoder"}
     }
 
     var file = try File.MappedFile.open(fileName)
@@ -46,6 +47,7 @@ private struct SonyDecodeCancelledError
 internal struct SonySensorLayout
 {
     data:        ByteRange
+    tiles:       DngSensorBlocks
     width, height, bits, orientation, directory: u32
     cfa:         [4] u8
     curveBounds: [4] u32
@@ -58,8 +60,12 @@ internal func isSonyArw(reader: const *Reader, root: const *Directory)->bool fai
 
 private func isSonyCfa(reader: const *Reader, directory: const *Directory)->bool fail
 {
-    return try reader.scalar(directory.photometric) == 32803 and
-           try reader.scalar(directory.compression) == 32767 and not try reader.scalar(directory.subfileType)
+    if try reader.scalar(directory.photometric) != 32803 or try reader.scalar(directory.subfileType)
+    {
+        return false
+    }
+    let compression = try reader.scalar(directory.compression)
+    return compression == 32767 or compression == 7
 }
 
 private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
@@ -72,7 +78,7 @@ private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
     let offsets = try reader.values(root.subDirectories)
     if offsets.count > 1024
     {
-        fail UnsupportedFormatError{"Sony ARW2 SubIFDs exceed the reader limit"}
+        fail UnsupportedFormatError{"Sony ARW SubIFDs exceed the reader limit"}
     }
     var selected: u32
     for index in offsets.count
@@ -87,14 +93,14 @@ private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
         {
             if selected
             {
-                fail UnsupportedFormatError{"Sony ARW2 has multiple full-resolution mosaics"}
+                fail UnsupportedFormatError{"Sony ARW has multiple full-resolution mosaics"}
             }
             selected = address
         }
     }
     if not selected
     {
-        fail UnsupportedFormatError{"Sony ARW2 has no supported Bayer sensor directory"}
+        fail UnsupportedFormatError{"Sony ARW has no supported Bayer sensor directory"}
     }
     return selected
 }
@@ -103,7 +109,7 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
 {
     if not reader.littleEndian or not try isSonyArw(reader, root)
     {
-        fail UnsupportedFormatError{"Sony ARW2 sensor decoder needs a little-endian ARW file"}
+        fail UnsupportedFormatError{"Sony ARW sensor decoder needs a little-endian ARW file"}
     }
 
     let directory = try findSonyCfa(reader, root)
@@ -111,19 +117,42 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
     let width  = try fields.integer(256)
     let height = try fields.integer(257)
     let bits   = try fields.integer(258)
-    if width < 32 or width > Swag.S32.Max / 2 or not height or height > Swag.S32.Max
+    let compression = try fields.integer(259)
+    if width < 2 or width > Swag.S32.Max / 2 or not height or height > Swag.S32.Max
     {
-        fail InvalidFormatError{"Sony ARW2 sensor dimensions are out of range"}
+        fail InvalidFormatError{"Sony ARW sensor dimensions are out of range"}
     }
-    if width & 31 or bits != 14 or try fields.integer(277, 1) != 1 or
+    if bits != 14 or try fields.integer(277, 1) != 1 or
        try fields.integer(284, 1) != 1 or try fields.integer(317, 1) != 1 or try fields.integer(339, 1) != 1
     {
-        fail UnsupportedFormatError{"Sony ARW2 needs complete packed Bayer rows"}
+        fail UnsupportedFormatError{"Sony ARW needs unsigned 14-bit Bayer samples"}
+    }
+
+    var result = SonySensorLayout{width, height, bits, directory, cfa: try readTiffBayerPattern(&fields)}
+    result.orientation = try reader.orientationOf(root[])
+    if not result.orientation
+    {
+        let orientation = try fields.integer(274, 1)
+        result.orientation = orientation >= 1 and orientation <= 8 ? orientation : 1
+    }
+
+    if compression == 7
+    {
+        let offsets = try fields.field(324)
+        let lengths = try fields.field(325)
+        result.tiles = try readDngSensorTiles(reader, &fields, offsets, lengths, width, height, compression, bits)
+        let tileWidth = result.tiles.tileWidth
+        let tileHeight = result.tiles.rows
+        if (tileWidth | tileHeight) & 1 or width % tileWidth or height % tileHeight
+        {
+            fail UnsupportedFormatError{"Sony lossless ARW needs complete tiles of Bayer cells"}
+        }
+        return #move result
     }
 
     let offset = try fields.integer(273)
     let length = try fields.integer(279)
-    if length != cast(u64, width) * height
+    if width & 31 or length != cast(u64, width) * height
     {
         fail UnsupportedFormatError{"Sony ARW2 strip does not use 32-sample packets"}
     }
@@ -132,9 +161,8 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
         fail InvalidFormatError{"Sony ARW2 needs a valid full-height sensor strip"}
     }
     discard try reader.checkedRange(offset, length)
+    result.data = {offset, length}
 
-    var result = SonySensorLayout{data: {offset, length}, width, height, bits, directory,
-                                  cfa: try readTiffBayerPattern(&fields)}
     let curve = try fields.field(0x7010)
     if curve.kind != 3 or curve.count != 4
     {
@@ -152,13 +180,7 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
         previous = knot
     }
 
-    result.orientation = try reader.orientationOf(root[])
-    if not result.orientation
-    {
-        let orientation = try fields.integer(274, 1)
-        result.orientation = orientation >= 1 and orientation <= 8 ? orientation : 1
-    }
-    return result
+    return #move result
 }
 
 private struct SonyCurve
@@ -275,6 +297,20 @@ private func unpackSonyRow(source: const [*] u8, target: [*] u16, width: u64, cu
 
 internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
 {
+    if layout.tiles.ranges.count
+    {
+        let tiles = &layout.tiles
+        for range, index in tiles.ranges
+        {
+            let row = index / tiles.tilesAcross * tiles.rows
+            let col = index % tiles.tilesAcross * tiles.tileWidth
+            let source = bytes[range.offset until range.offset + range.length]
+            let position = row * layout.width + col
+            try decodeSonyLosslessTile(target + position, source, layout.width, layout.bits, tiles.tileWidth, tiles.rows)
+        }
+        return
+    }
+
     let curve = buildSonyCurve(&layout.curveBounds)
     let first = bytes.buffer + layout.data.offset
     let width = cast(u64, layout.width)

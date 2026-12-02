@@ -300,11 +300,12 @@ ships; history lives in Git, not here.
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066
 
-### std.pixel.image.047 — WebP encoding is lossless-only
+### std.pixel.image.047 — Extend lossy WebP encoding and measure compression tradeoffs
 
-- Evidence: WebP decode covers VP8 and VP8L, but the encoder writes only VP8L. A caller cannot make
-  the ordinary quality/size tradeoff for photographic WebP output despite the module already
-  understanding the lossy bitstream on input.
+- Evidence: the opaque RGB8 VP8 path exposes a quality setting and keeps VP8L
+  as the default. Both Swag and libwebp decode its test images. On the 4275 × 2451
+  FileSamples photo at 37.66 versus 37.64 dB RGB PSNR, Swag spends 140.22 ms CPU
+  versus 156.63 ms for libwebp 1.6 method 0 and writes 804,094 versus 757,430 bytes.
   For a 64-color VP8L input, specializing palette collection and packed rows brings
   Linux Release encoding from 5.23 to 3.74 ms with an identical 4,832-byte bitstream.
   Libwebp 1.6 preset 0 takes 22.72 ms and writes 4,282 bytes with the same pixels.
@@ -333,8 +334,7 @@ ships; history lives in Git, not here.
   in 30.16 ms versus 438.58 ms for libwebp preset 0, with 18.5% fewer bytes.
   The 16.1 MP GrayAlpha8 case goes from 50.10 to 34.20 ms wall time on
   three workers. Process CPU rises by 11.8% and peak RSS by 972 KiB.
-- Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
-  implement a VP8 still encoder in Swag independently of animation.
+- Next: add alpha to VP8 still-image output and measure size and speed at matched distortion.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001
@@ -467,6 +467,11 @@ ships; history lives in Git, not here.
   4:2:0 improve by 9–10% and 4:2:2 by 5–6%. All 360 tested packets in four
   layouts, three sampling modes and three qualities match the prior encoder.
   Pixel and both Motion JPEG container test suites pass.
+- Evidence: sampling activity once on large subsampled images enables skipping
+  the transform on flat coding units. A BGRA desktop image takes 1.27 ms in
+  4:2:0 and 1.46 ms in 4:2:2, against 5.38 and 6.43 ms for libjpeg-turbo at the
+  same PSNR. Paired CPU time falls by 77–81%. Photo and noise controls range
+  from a 3.24% gain to 0.31% higher time. All 396 test packets remain identical.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

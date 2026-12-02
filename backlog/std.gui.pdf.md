@@ -627,6 +627,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
   including `/Matte`. The retained two- and four-bit examples stay near
   their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
+- The writer reuses formatted media boxes across consecutive pages. Saving
+  50,000 pages takes 11.92 instead of 16.33 ms. The 2,200-page controls take
+  0.42 instead of 0.59 ms for one size and 0.48 instead of 0.60 ms for
+  alternating sizes. The six output files keep their bytes.
+- Repeated image placements share one XObject name per page and write their
+  `Do` instructions directly. On the repeated-image control, 3,000 draws
+  target the same images, save takes 2.87 instead of 4.14 ms, and output
+  falls from 55,839 to 31,955 bytes with the same PDFium raster.
 - Image deduplication groups candidates by payload size before computing checksums.
   An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
   repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs

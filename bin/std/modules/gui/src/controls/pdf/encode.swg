@@ -13,6 +13,7 @@ private struct ImageObject
     number:      u32
     firstUse:    bool
     stencilTint: u32
+    aliasIndex:  u32
 }
 
 private struct ImageSource
@@ -82,6 +83,8 @@ private struct Writer
     flushed:           u64
     zlib:              Compress.ZLib
     borrowStreams:     bool
+    mediaSize:         Math.Point
+    mediaBox:          String
 }
 
 #[Swag.Inline]
@@ -741,6 +744,24 @@ private func imageWriteSource(item: const *Item)->const *EncodedImageStream
     return encoded
 }
 
+private func appendImageOperator(result: *String, number: u32, stencil: bool)
+{
+    const Suffix = " Do\nQ\n"
+    var command: [19] u8
+    let end    = command.buffer + 13
+    let digits = writePdfUnsigned(end, number)
+    let start  = digits - (stencil ? 2 : 3)
+    start[0]   = '/'
+    start[1]   = stencil ? 'S'_u8 : 'I'_u8
+    if not stencil
+    {
+        start[2] = 'm'
+    }
+
+    Memory.copy(end, Suffix.buffer, Suffix.count)
+    result.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
+}
+
 private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
 {
     var result: #returntype
@@ -857,14 +878,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
 
             appendPdfMatrix(&result, tr)
             appendPdfPoint(&result, {tr.tx + tr.m21, page.height - tr.ty - tr.m22}, " cm\n")
-            if tint
-            {
-                result.appendFormat("/S% Do\nQ\n", image.number)
-            }
-            else
-            {
-                result.appendFormat("/Im% Do\nQ\n", imageIndex)
-            }
+            appendImageOperator(&result, tint ? image.number : image.aliasIndex, tint != 0)
 
             imageIndex += 1
         }
@@ -2161,11 +2175,23 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
 
     objects.content = nextObject[]
     nextObject[]    += 1
+    var mayRepeat: bool
     for item in page.items where item.kind == .Image
     {
         var image = allocateImageObject(item, nextObject, sources)
         image.stencilTint = imageWriteSource(item).stencilTint
+        image.aliasIndex  = cast(u32, objects.images.count)
+        mayRepeat = mayRepeat or not image.firstUse
         objects.images.add(image)
+    }
+
+    if mayRepeat and objects.images.count > 1
+    {
+        var aliases: HashTable!{u32, u32}
+        for &image in objects.images
+        {
+            image.aliasIndex = aliases.add(image.number, image.aliasIndex, updateValue: false).value
+        }
     }
 
     return objects
@@ -2366,15 +2392,27 @@ private impl Writer
         }
     }
 
+    mtd appendMediaBox(page: const *Page)
+    {
+        let size = Math.Point{page.width, page.height}
+        if .mediaSize != size
+        {
+            .mediaBox.clear()
+            appendPdfPoint(&.mediaBox, size, "]")
+            .mediaSize = size
+        }
+
+        .append(.mediaBox.toString())
+    }
+
     mtd writeEmptyPage(page: const *Page, pageObject: u32, annotations: const [..] u32 = [])
     {
         .beginObject(pageObject)
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
-        var dimensions: String
-        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources << >>")
-        .append(dimensions.toString())
+        .appendMediaBox(page)
+        .append(" /Resources << >>")
         .appendPageAnnotations(annotations)
         .append(" >>\n")
         .endObject()
@@ -2393,9 +2431,8 @@ private impl Writer
         .append("<< /Type /Page /Parent ")
         .appendReference(PagesObject)
         .append(" /MediaBox [0 0 ")
-        var dimensions: String
-        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources <<")
-        .append(dimensions.toString())
+        .appendMediaBox(page)
+        .append(" /Resources <<")
         if fontObjects.count or cidFonts.count
         {
             .append(" /Font <<")
@@ -2421,24 +2458,17 @@ private impl Writer
         if objects.images.count
         {
             .append(" /XObject <<")
-            var stencils: HashTable!{u32, bool}
-            for imageObject, imageIndex in objects.images
+            for imageObject, imageIndex in objects.images where imageObject.aliasIndex == imageIndex
             {
                 if imageObject.stencilTint
                 {
-                    if stencils.contains(imageObject.number)
-                    {
-                        continue
-                    }
-
-                    stencils[imageObject.number] = true
                     .append(" /S")
                     .appendUnsigned(imageObject.number)
                 }
                 else
                 {
                     .append(" /Im")
-                    .appendUnsigned(imageIndex)
+                    .appendUnsigned(imageObject.aliasIndex)
                 }
 
                 .append(" ")

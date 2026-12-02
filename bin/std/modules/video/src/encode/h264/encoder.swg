@@ -989,7 +989,9 @@ private impl Encoder
                 }
 
                 scaled[base] = cast(s16, inverse[block] * 5)
-                var reconstructed: [16] u8
+
+                // The packed inverse reads a full vector from each row.
+                var reconstructed: [32] u8
                 for row in 4_u64
                 {
                     let offset = (blockY + row) * width + blockX
@@ -999,7 +1001,24 @@ private impl Encoder
                     }
                 }
 
-                addIdct4x4Scalar(reconstructed.buffer, 4, scaled.buffer + base)
+                let blockCoefficients = scaled.buffer + base
+                let lower   = Simd.load(blockCoefficients)
+                let upper   = Simd.load(blockCoefficients + 8)
+                let maximum = Simd.splat(2_048_s16)
+                let minimum = Simd.splat(-2_048_s16)
+
+                // Each pass has an absolute gain of at most 3.5. With the rounding bias the
+                // two passes stay within 25,200, so the packed inverse matches the wide one.
+                let outside = (lower < minimum) | (lower > maximum) | (upper < minimum) | (upper > maximum)
+                if Simd.anyTrue(outside)
+                {
+                    addIdct4x4Scalar(reconstructed.buffer, 4, blockCoefficients)
+                }
+                else
+                {
+                    addIdct4x4(reconstructed.buffer, 4, blockCoefficients)
+                }
+
                 for row in 4_u64
                 {
                     let offset = (blockY + row) * width + blockX

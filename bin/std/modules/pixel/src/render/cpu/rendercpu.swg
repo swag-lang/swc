@@ -1142,6 +1142,221 @@ private impl RenderCpu
         target[2] = color.r
     }
 
+    #[Swag.Inline]
+    func blendSeparableLanes(source, target: Math.Simd.F32x4, mode: BlendingMode)->Math.Simd.F32x4
+    {
+        using Math.Simd
+        let zero = splat(0.0_f32)
+        let one  = splat(1.0_f32)
+        switch mode
+        {
+        case .Multiply:   return source * target
+        case .Screen:     return source + target - source * target
+        case .Darken:     return Math.min(source, target)
+        case .Lighten:    return Math.max(source, target)
+        case .Difference: return Math.abs(target - source)
+        case .Overlay, .HardLight:
+            let axis = mode == .Overlay ? target : source
+            let low  = 2.0 * source * target
+            let high = one - 2.0 * (one - source) * (one - target)
+            return select(axis <= splat(0.5_f32), low, high)
+
+        case .ColorDodge:
+            let ratio = Math.min(one, target / (one - source))
+            return select(target == zero, zero, select(source == one, one, ratio))
+
+        case .ColorBurn:
+            let ratio = one - Math.min(one, (one - target) / source)
+            return select(target == one, one, select(source == zero, zero, ratio))
+
+        default: return source
+        }
+    }
+
+    #[Swag.Inline]
+    func blendQuantizationRisk(scaled: Math.Simd.F32x4)->Math.Simd.U32x4
+    {
+        // Scalar and vector instructions may contract in a different order. Recompute
+        // pixels near an integer so their truncation uses the scalar result.
+        const Margin = 0.02_f32
+        let fraction = scaled - Math.floor(scaled)
+        return (fraction < Math.Simd.splat(Margin)) | (fraction > Math.Simd.splat(1.0_f32 - Margin))
+    }
+
+    #[Swag.Inline]
+    func finishAdvancedGroup(destination: [*] u8, source, target, alpha: Math.Simd.U32x4, red, green, blue: Math.Simd.F32x4, mode: BlendingMode, span: bool)
+    {
+        using Math.Simd
+        let b = cast #bit(U32x4, truncateToS32(blue))
+        let g = cast #bit(U32x4, truncateToS32(green)) << 8
+        let r = cast #bit(U32x4, truncateToS32(red)) << 16
+        let mixed = (target & 0xFF00_0000_u32) | r | g | b
+        let risks = blendQuantizationRisk(red) | blendQuantizationRisk(green) | blendQuantizationRisk(blue)
+        let riskyLanes = bitmask(risks & (alpha != splat(0_u32)))
+        let packed = select(alpha == splat(0_u32), target, mixed)
+        if not riskyLanes
+        {
+            store(destination, cast #bit(U8x16, packed))
+            return
+        }
+
+        var pixels = cast #bit([4] u32, packed)
+        let samples = cast #bit([4] u32, source)
+        let previous = cast #bit([4] u32, target)
+        for blendLane in 4 where riskyLanes & (1_u32 << blendLane)
+        {
+            pixels[blendLane] = previous[blendLane]
+            let dest = cast([*] u8, &pixels[blendLane])
+            let ink  = Color.fromArgb(samples[blendLane])
+            if span
+            {
+                let fg = Math.Vector3{cast(f32, ink.r) / 255.0, cast(f32, ink.g) / 255.0, cast(f32, ink.b) / 255.0}
+                let bg = Math.Vector3{cast(f32, dest[2]) / 255.0, cast(f32, dest[1]) / 255.0, cast(f32, dest[0]) / 255.0}
+                let coverage = cast(f32, ink.a) / 255.0
+                let value = blendRgb(fg, bg, mode) * coverage + bg * (1.0 - coverage)
+                let color = Color.fromArgbF32(0, value.x, value.y, value.z)
+                dest[0] = color.b
+                dest[1] = color.g
+                dest[2] = color.r
+            }
+            else
+            {
+                blendAdvancedBgra8(dest, ink, mode)
+            }
+        }
+
+        store(destination, cast #bit(U8x16, pixels))
+    }
+
+    #[Swag.Inline]
+    func(const Shift: u32) blendSeparableByteLanes(source, target: Math.Simd.U32x4, opacity, remaining: Math.Simd.F32x4, mode: BlendingMode)->Math.Simd.F32x4
+    {
+        using Math.Simd
+        let mask = splat(255_u32)
+        let fg   = normalizedByteLanes((source >> Shift) & mask)
+        let bg   = normalizedByteLanes((target >> Shift) & mask)
+        let mix  = blendSeparableLanes(fg, bg, mode) * opacity + fg * opacity * 0.0 + bg * remaining
+        return Math.saturate(mix) * 255.0
+    }
+
+    #[Swag.Inline]
+    func blendSeparableBgra8x4(destination: [*] u8, sample: Math.Simd.U8x16, mode: BlendingMode, span = false)
+    {
+        using Math.Simd
+        let source    = cast #bit(U32x4, sample)
+        let target    = cast #bit(U32x4, load(destination))
+        let alpha     = source >> 24
+        let opacity   = normalizedByteLanes(alpha)
+        let remaining = 1.0 - opacity
+        let b = blendSeparableByteLanes!{0}(source, target, opacity, remaining, mode)
+        let g = blendSeparableByteLanes!{8}(source, target, opacity, remaining, mode)
+        let r = blendSeparableByteLanes!{16}(source, target, opacity, remaining, mode)
+        finishAdvancedGroup(destination, source, target, alpha, r, g, b, mode, span)
+    }
+
+    struct BlendRgbLanes
+    {
+        r, g, b: Math.Simd.F32x4
+    }
+
+    #[Swag.Inline]
+    func blendRgbLanes(pixels: Math.Simd.U32x4)->BlendRgbLanes
+    {
+        return {normalizedByteLanes((pixels >> 16) & 255_u32),
+                normalizedByteLanes((pixels >> 8) & 255_u32),
+                normalizedByteLanes(pixels & 255_u32)}
+    }
+
+    #[Swag.Inline]
+    func blendLuminance4(color: BlendRgbLanes)->Math.Simd.F32x4 => 0.3 * color.r + 0.59 * color.g + 0.11 * color.b
+
+    #[Swag.Inline]
+    func blendSaturation4(color: BlendRgbLanes)->Math.Simd.F32x4 =>
+        Math.max(Math.max(color.r, color.g), color.b) - Math.min(Math.min(color.r, color.g), color.b)
+
+    #[Swag.Inline]
+    func blendSatChannel4(value, smallest, desired, saturation: Math.Simd.F32x4)->Math.Simd.F32x4
+    {
+        using Math.Simd
+        let empty = saturation == splat(0.0_f32)
+        return select(empty, splat(0.0_f32), (value - smallest) * desired / saturation)
+    }
+
+    #[Swag.Inline]
+    func setBlendSaturation4(color: BlendRgbLanes, desired: Math.Simd.F32x4)->BlendRgbLanes
+    {
+        let smallest = Math.min(Math.min(color.r, color.g), color.b)
+        let current  = Math.max(Math.max(color.r, color.g), color.b) - smallest
+        return {blendSatChannel4(color.r, smallest, desired, current),
+                blendSatChannel4(color.g, smallest, desired, current),
+                blendSatChannel4(color.b, smallest, desired, current)}
+    }
+
+    #[Swag.Inline]
+    func clipBlendChannel4(value, luminosity, minimum, maximum: Math.Simd.F32x4)->Math.Simd.F32x4
+    {
+        using Math.Simd
+        let one = splat(1.0_f32)
+        let adjustedLow = select(minimum < splat(0.0_f32),
+                           luminosity + (value - luminosity) * luminosity / (luminosity - minimum), value)
+        return select(maximum > one,
+                      luminosity + (adjustedLow - luminosity) * (one - luminosity) / (maximum - luminosity), adjustedLow)
+    }
+
+    #[Swag.Inline]
+    func setBlendLuminosity4(color: BlendRgbLanes, change: Math.Simd.F32x4)->BlendRgbLanes
+    {
+        let prior = blendLuminance4(color)
+        let r = color.r + change - prior
+        let g = color.g + change - prior
+        let b = color.b + change - prior
+        let luminance = blendLuminance4({r, g, b})
+        let low  = Math.min(Math.min(r, g), b)
+        let high = Math.max(Math.max(r, g), b)
+        return {clipBlendChannel4(r, luminance, low, high),
+                clipBlendChannel4(g, luminance, low, high),
+                clipBlendChannel4(b, luminance, low, high)}
+    }
+
+    #[Swag.Inline]
+    func blendHsl4(source, target: BlendRgbLanes, mode: BlendingMode)->BlendRgbLanes
+    {
+        switch mode
+        {
+        case .Hue:        return setBlendLuminosity4(setBlendSaturation4(source, blendSaturation4(target)), blendLuminance4(target))
+        case .Saturation: return setBlendLuminosity4(setBlendSaturation4(target, blendSaturation4(source)), blendLuminance4(target))
+        case .Color:      return setBlendLuminosity4(source, blendLuminance4(target))
+        case .Luminosity: return setBlendLuminosity4(target, blendLuminance4(source))
+        default:          return source
+        }
+    }
+
+    #[Swag.Inline]
+    func compositeAdvancedChannel4(source, behind, mixed, opacity, remaining: Math.Simd.F32x4)->Math.Simd.F32x4
+    {
+        using Math.Simd
+        let value = mixed * opacity + source * opacity * 0.0 + behind * remaining
+        return Math.saturate(value) * 255.0
+    }
+
+    #[Swag.Inline]
+    func blendHslBgra8x4(destination: [*] u8, sample: Math.Simd.U8x16, mode: BlendingMode, span = false)
+    {
+        using Math.Simd
+        let source    = cast #bit(U32x4, sample)
+        let target    = cast #bit(U32x4, load(destination))
+        let alpha     = source >> 24
+        let opacity   = normalizedByteLanes(alpha)
+        let remaining = 1.0 - opacity
+        let fg = blendRgbLanes(source)
+        let bg = blendRgbLanes(target)
+        let hsl = blendHsl4(fg, bg, mode)
+        let r = compositeAdvancedChannel4(fg.r, bg.r, hsl.r, opacity, remaining)
+        let g = compositeAdvancedChannel4(fg.g, bg.g, hsl.g, opacity, remaining)
+        let b = compositeAdvancedChannel4(fg.b, bg.b, hsl.b, opacity, remaining)
+        finishAdvancedGroup(destination, source, target, alpha, r, g, b, mode, span)
+    }
+
     mtd blendPixel(image: *Image, x, y: s32, src: Color)
     {
         // A zero-alpha source is coverage, not ink: the OpenGL shader discards it under
@@ -3844,14 +4059,25 @@ private impl RenderCpu
 
                             #static if Advanced
                             {
-                                let colors = cast #bit([4] u32, ink)
                                 let target = row + cast(u64, first) * 4
-                                for lane in 4
+                                if not blend.isSeparable() and blend != .Hue
                                 {
-                                    let color = Color.fromArgb(colors[lane])
-                                    if color.a
+                                    blendHslBgra8x4(target, ink, blend)
+                                }
+                                else if blend.isSeparable() and blend != .SoftLight and blend != .Exclusion
+                                {
+                                    blendSeparableBgra8x4(target, ink, blend)
+                                }
+                                else
+                                {
+                                    let colors = cast #bit([4] u32, ink)
+                                    for lane in 4
                                     {
-                                        blendAdvancedBgra8(target + lane * 4, color, blend)
+                                        let color = Color.fromArgb(colors[lane])
+                                        if color.a
+                                        {
+                                            blendAdvancedBgra8(target + lane * 4, color, blend)
+                                        }
                                     }
                                 }
                             }
@@ -5516,7 +5742,65 @@ private impl RenderCpu
                 let offset = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
                 let pixels = image.pixels.storage() + offset
                 let source = Math.Vector3{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0}
-                for column in firstX until endX where coverage[column] > 0
+                var column = firstX
+                let separated = mode.isSeparable()
+                if not Core.BIG_ENDIAN and (not separated or (mode != .SoftLight and mode != .Exclusion))
+                {
+                    let rgb = Math.Simd.splat(color.argb & 0x00FF_FFFF)
+                    while endX - column >= 4
+                    {
+                        let area = coverage[column]
+                        let target = pixels + column * 4
+                        let backdrop = cast(const [*] u32, target)[0]
+                        if Math.Simd.allTrue(Math.Simd.load(coverage + column) == Math.Simd.splat(area)) and
+                           (not maskRow or cast(const [*] u32, maskRow + column)[0] == cast(u32, maskRow[column]) * 0x0101_0101_u32) and
+                           Math.Simd.allTrue(cast #bit(Math.Simd.U32x4, Math.Simd.load(target)) == Math.Simd.splat(backdrop))
+                        {
+                            var inkAlpha = coverageAlpha(color.a, area / VerticalSamples)
+                            if maskRow
+                            {
+                                inkAlpha = cast(u8, (cast(u32, inkAlpha) * maskRow[column]) / 255)
+                            }
+
+                            if inkAlpha
+                            {
+                                let bg = Math.Vector3{cast(f32, target[2]) / 255.0, cast(f32, target[1]) / 255.0, cast(f32, target[0]) / 255.0}
+                                let weight = cast(f32, inkAlpha) / 255.0
+                                let output = blendRgb(source, bg, mode) * weight + bg * (1.0 - weight)
+                                let pixel = Color.fromArgbF32(0, output.x, output.y, output.z)
+                                let uniform = (backdrop & 0xFF00_0000_u32) | (pixel.argb & 0x00FF_FFFF_u32)
+                                Math.Simd.store(target, cast #bit(Math.Simd.U8x16, Math.Simd.splat(uniform)))
+                            }
+
+                            column += 4
+                            continue
+                        }
+
+                        var alpha = scanAlpha4(coverage + column, alphaScale)
+                        if maskRow
+                        {
+                            let clip = cast(Math.Simd.U32x4, [cast(u32, maskRow[column]), cast(u32, maskRow[column + 1]),
+                                                              cast(u32, maskRow[column + 2]), cast(u32, maskRow[column + 3])])
+                            let product = alpha * clip + 1_u32
+                            alpha = (product + (product >> 8)) >> 8
+                        }
+
+                        let ink = cast #bit(Math.Simd.U8x16, rgb | (alpha << 24))
+                        if separated
+                        {
+                            blendSeparableBgra8x4(pixels + column * 4, ink, mode, true)
+                        }
+                        else
+                        {
+                            blendHslBgra8x4(pixels + column * 4, ink, mode, true)
+                        }
+
+                        column += 4
+                    }
+                }
+
+                let startColumn = column
+                for column in startColumn until endX where coverage[column] > 0
                 {
                     var alpha = coverageAlpha(color.a, coverage[column] / VerticalSamples)
                     if maskRow

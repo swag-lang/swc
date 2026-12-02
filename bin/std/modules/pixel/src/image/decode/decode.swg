@@ -318,6 +318,8 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Qoi.Decoder), true)
     Image.registerDecoderEntry(#typeof(Wbmp.Decoder), true)
     Image.registerDecoderEntry(#typeof(Xbm.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Sgi.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Xwd.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pnm.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pcx.Decoder), true)
     Image.registerDecoderEntry(#typeof(Ras.Decoder), true)

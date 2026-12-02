@@ -21,6 +21,8 @@ PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
 Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
 and true-color images with raw or byte-run storage.
 Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32.
+SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
+RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

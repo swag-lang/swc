@@ -560,9 +560,10 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
         try decodeFonts(parser, page, resources, decode)
     }
 
-    let bytes = #move try parser.decodeStream(formId)
+    var owned: Array!{u8}
+    let bytes = try parser.decodeStreamView(formId, &owned)
     let first = page.items.count
-    try parseContent(parser, page, resources, bytes.toSlice(), decode, &formState, depth + 1)
+    try parseContent(parser, page, resources, bytes, decode, &formState, depth + 1)
     if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)
     {
         applyGroupTransparency(parser, page, first, &outerMask, outerAlpha, depth)
@@ -1841,20 +1842,23 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
     let contents = parser.dict(pageId, "Contents")
     if contents != InvalidNode
     {
-        var contentBytes: Array!{u8}
+        var owned: Array!{u8}
+        var contentBytes: const [..] u8
         if parser.nodes[contents].kind == .Array
         {
             for value in parser.nodes[contents].values
             {
-                let stream = #move try parser.decodeStream(value)
-                contentBytes.add(stream.toSlice())
-                contentBytes.add('\n')
+                var decoded: Array!{u8}
+                let stream = try parser.decodeStreamView(value, &decoded)
+                owned.add(stream)
+                owned.add('\n')
             }
+
+            contentBytes = owned.toSlice()
         }
         else
         {
-            let stream = #move try parser.decodeStream(contents)
-            contentBytes = #move stream
+            contentBytes = try parser.decodeStreamView(contents, &owned)
         }
 
         var pageState: GraphicsState
@@ -1867,7 +1871,7 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
         default:  break
         }
 
-        try parseContent(parser, &result, resources, contentBytes.toSlice(), decode, &pageState)
+        try parseContent(parser, &result, resources, contentBytes, decode, &pageState)
     }
 
     return result

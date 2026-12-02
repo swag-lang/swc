@@ -920,6 +920,26 @@ private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, rowBytes: 
     }
 }
 
+// Transfers decoded samples when possible and copies borrowed samples only when retained.
+private func takeImageSamples(owned: *Array!{u8}, samples: const [..] u8, count: u64, invert: bool)->Array!{u8}
+{
+    if owned.count
+    {
+        owned.resize(count)
+    }
+    else
+    {
+        owned.add(samples[until count])
+    }
+
+    if invert
+    {
+        invertSamples8(owned.storage(), owned.storage(), count)
+    }
+
+    return #move owned[]
+}
+
 private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direct: *Image?, encodedSource: *EncodedImageStream?)->SamplePlane fail
 {
     var result: #returntype
@@ -945,7 +965,8 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     let pixelCount = cast(u64, width) * cast(u64, height)
     let rowBytes   = (cast(u64, space.components) * cast(u64, depth) * cast(u64, width) + 7) / 8
     let byteCount  = rowBytes * cast(u64, height)
-    var bytes      = #move try parser.decodeStream(nodeId, outputHint: byteCount)
+    var owned: Array!{u8}
+    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount)
     if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image stream is truncated"}
@@ -1005,7 +1026,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
           (space.kind == .Rgb and space.components == 3 and (depth == 8 or depth == 16)) or
           (space.kind == .Cmyk and depth == 8 and space.components == 4))))
     {
-        decodeOpaqueSamples(direct, bytes.toSlice(), rowBytes, &result, space.kind, depth, lowest[0] == 1)
+        decodeOpaqueSamples(direct, bytes, rowBytes, &result, space.kind, depth, lowest[0] == 1)
         return result
     }
 
@@ -1014,30 +1035,18 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
        space.components == 3 and
        (decodeId == InvalidNode or invertRgb8)
     {
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
-        bytes.resize(byteCount)
-        if invertRgb8
-        {
-            invertSamples8(bytes.storage(), bytes.storage(), byteCount)
-        }
-
-        result.colors = #move bytes
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertRgb8)
         return result
     }
 
     if canonicalGray and (depth == 8 or depth == 1)
     {
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         result.grayscale = true
         if depth == 8
         {
-            bytes.resize(byteCount)
-            if invertGray
-            {
-                invertSamples8(bytes.storage(), bytes.storage(), byteCount)
-            }
-
-            result.colors = #move bytes
+            result.colors = #move takeImageSamples(&owned, bytes, byteCount, invertGray)
         }
         else
         {
@@ -1045,11 +1054,11 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
             let target = result.colors.storage()
             if invertGray
             {
-                expandMask1!{true}(target, bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+                expandMask1!{true}(target, bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
             }
             else
             {
-                expandMask1!{false}(target, bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+                expandMask1!{false}(target, bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
             }
         }
 
@@ -1059,8 +1068,8 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     result.colors.resize(pixelCount * 3)
     if space.kind == .Indexed
     {
-        expandIndexedPlane(&result, &space, bytes.toSlice(), depth, rowBytes, lowest[0], highest[0], maxValue)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        expandIndexedPlane(&result, &space, bytes, depth, rowBytes, lowest[0], highest[0], maxValue)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         if encodedSource and space.indexedDeviceBase and depth <= 8 and decodeId == InvalidNode
         {
             let paletteBytes = cast(u64, space.hival + 1) * space.baseComponents
@@ -1080,15 +1089,15 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
 
     if depth == 16 and decodeId == InvalidNode and space.kind == .Rgb and space.components == 3
     {
-        quantizeRgb16(result.colors.storage(), bytes.storage(), result.colors.count)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        quantizeRgb16(result.colors.storage(), bytes.buffer, result.colors.count)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
     if depth == 8 and decodeId == InvalidNode and space.kind == .Cmyk and space.components == 4
     {
-        expandCmyk8(result.colors.storage(), bytes.storage(), pixelCount)
-        try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+        expandCmyk8(result.colors.storage(), bytes.buffer, pixelCount)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
 
@@ -1101,7 +1110,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         {
             for i in count
             {
-                let raw = sampleAt(bytes.toSlice(), rowBase, x * cast(u64, space.components) + i, depth)
+                let raw = sampleAt(bytes, rowBase, x * cast(u64, space.components) + i, depth)
                 components[i] = lowest[i] + cast(f32, raw) * (highest[i] - lowest[i]) / maxValue
             }
 
@@ -1113,7 +1122,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         }
     }
 
-    try applyColorKeyMask(parser, nodeId, &result, bytes.toSlice(), space, depth, rowBytes)
+    try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
     return result
 }
 
@@ -1424,10 +1433,15 @@ private func simpleJpegFilter(parser: *PdfParser, nodeId: u32)->bool
 // can transfer the owned stream to the image descriptor.
 private func jpegStreamBytes(parser: *PdfParser, nodeId: u32, owned: *Array!{u8})->const [..] u8 fail
 {
-    if not parser.retainEncodedStreams and simpleJpegFilter(parser, nodeId)
+    if not parser.retainEncodedStreams
     {
-        let id = parser.resolve(nodeId)
-        return parser.nodes[id].stream
+        if simpleJpegFilter(parser, nodeId)
+        {
+            let id = parser.resolve(nodeId)
+            return parser.nodes[id].stream
+        }
+
+        return try parser.decodeStreamView(nodeId, owned, true)
     }
 
     owned[] = #move try parser.decodeStream(nodeId, true)
@@ -1452,8 +1466,9 @@ private func validImageIntent(parser: *PdfParser, intent: u32)->bool
 // The codestream supplies its component precision. The PDF dimensions still define the XObject.
 private func readJpxImage(parser: *PdfParser, nodeId: u32)->Image fail
 {
-    let raw = #move try parser.decodeStream(nodeId, true)
-    var image = #move try Image.decode(".jp2", raw.toSlice(), {decodeMetadata: false})
+    var owned: Array!{u8}
+    let raw   = try parser.decodeStreamView(nodeId, &owned, true)
+    var image = #move try Image.decode(".jp2", raw, {decodeMetadata: false})
     if parser.integer(parser.dict(nodeId, "Width")) != image.width or
        parser.integer(parser.dict(nodeId, "Height")) != image.height
     {
@@ -1588,7 +1603,8 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     let depth     = cast(u32, bits)
     let rowBytes  = (cast(u64, depth) * cast(u64, width) + 7) / 8
     let byteCount = rowBytes * cast(u64, height)
-    var bytes     = #move try parser.decodeStream(nodeId, outputHint: byteCount)
+    var owned: Array!{u8}
+    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount)
     if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image mask stream is truncated"}
@@ -1636,26 +1652,20 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
             }
         }
 
-        bytes.resize(byteCount)
-        if inverted
-        {
-            invertSamples8(bytes.storage(), bytes.storage(), byteCount)
-        }
-
-        result.alpha = #move bytes
+        result.alpha = #move takeImageSamples(&owned, bytes, byteCount, inverted)
         return result
     }
 
     result.alpha.resize(cast(u64, width) * cast(u64, height))
     if depth == 1 and width >= 8 and inverted
     {
-        expandMask1!{true}(result.alpha.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+        expandMask1!{true}(result.alpha.storage(), bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
         return result
     }
 
     if depth == 1 and width >= 8 and normal
     {
-        expandMask1!{false}(result.alpha.storage(), bytes.storage(), cast(u64, width), cast(u64, height), rowBytes)
+        expandMask1!{false}(result.alpha.storage(), bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)
         return result
     }
 
@@ -1664,7 +1674,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
         let rowBase = y * rowBytes
         for x in cast(u64, width)
         {
-            let raw = sampleAt(bytes.toSlice(), rowBase, x, depth)
+            let raw = sampleAt(bytes, rowBase, x, depth)
             result.alpha[y * cast(u64, width) + x] = componentByte(lowest + cast(f32, raw) * (highest - lowest) / maxValue)
         }
     }

@@ -210,6 +210,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   borrow only during decoding. The wide JPEG requests 1.43 MB less reallocation during load,
   and 900 inline images avoid 901 reallocations. Twelve rasters and five saved PDFs keep their
   bytes. Reader and editable-document lifetime tests overwrite their original inputs.
+- Image, form and page consumers use a borrowed stream view when they need no owned
+  buffer. The 3200 by 2200 unfiltered RGB control skips a 21.12 MB copy. Load CPU
+  drops from 12.65 to 7.56 ms and total CPU from 26.60 to 20.45 ms, with identical
+  pixels. PDFium takes 36.93 ms in the same one-core series.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).

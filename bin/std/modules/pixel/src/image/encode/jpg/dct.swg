@@ -241,7 +241,7 @@ impl Encoder
         finishHorizontal!{true}(biasedDc, biased4, biased13, biasedMix, biased10, biased11, biased12, biased7, left + 4, right + 4)
     }
 
-    // Expands a row's eight occupancy bits to the corresponding entropy-order positions.
+    // Expands a row's inverted occupancy bits to the corresponding entropy-order positions.
     func makeZigzagOccupancyMasks()->[8 * 256] u64
     {
         var result: #returntype
@@ -250,7 +250,7 @@ impl Encoder
             for bits in 256
             {
                 var mask: u64
-                for col in 8 where bits & (1 << col)
+                for col in 8 where not (bits & (1 << col))
                 {
                     mask |= 1_u64 << ZigZag[row * 8 + col]
                 }
@@ -296,7 +296,7 @@ impl Encoder
             let high   = Math.mulAdd(right[row], Math.Simd.load(fdtbl + offset + 4), rounding)
             let values = Math.Simd.packSigned(Math.Simd.truncateToS32(low) - 16384,
                                               Math.Simd.truncateToS32(high) - 16384)
-            let rowMask = Math.Simd.bitmask(values != zero)
+            let rowMask = Math.Simd.bitmask(values == zero)
             Math.Simd.store(outData + offset, values)
             occupied |= ZigzagOccupancyMasks[row * 256 + rowMask]
         }

@@ -407,6 +407,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.054 — Reduce the remaining JPEG encode cost on textured photographs
 
+- Evidence: using equality masks before the zigzag shift cuts paired CPU time
+  by 10.2% on 1080p BGRA camera input at quality 95, across 21 runs with one
+  worker. Wall time falls by 6.8%. Other RGB and BGRA inputs range from a 0.9%
+  gain to a 1.8% CPU increase. All 640 controlled JPEG packets remain identical.
+  The shared path also writes Motion JPEG in AVI and MP4.
 - Evidence: the forward transform and quantization use packed lanes. Packed channel
   differences reduce the camera clip's CPU time by 1.3–7.8% in the confirmation run.
   At 45.60 dB RGB PSNR, Swag spends 1.46× libjpeg-turbo 3.2.1's process CPU time

@@ -316,10 +316,11 @@ private func aesCtrCryptBlocksParallel(aes: *Aes, initialCounter: [AesCtrCounter
     }
 }
 
+// The caller supplies one validated counter and 1 to 16 accessible bytes.
 #[Swag.NoInline]
-private func aesCtrXorOneBlockHardware(aes: *Aes, counter, source: const [*] u8, destination: [*] u8, count: u64)
+internal func aesXorOneBlockHardware(aes: *Aes, counter: U8x16, source: const [*] u8, destination: [*] u8, count: u64)
 {
-    let stream = aes[].encryptBlockHardware(load(counter))
+    let stream = aes[].encryptBlockHardware(counter)
     if count == AesBlockSize
     {
         store(destination, stream ^ load(source))
@@ -381,7 +382,7 @@ func aesCtrCrypt(key, initialCounter, input: const [..] u8, output: [..] u8) fai
     {
         if blockCount == 1 and aes.usesHardwareRounds()
         {
-            aesCtrXorOneBlockHardware(&aes, counter.buffer, input.buffer, output.buffer, input.count)
+            aesXorOneBlockHardware(&aes, load(&counter[0]), input.buffer, output.buffer, input.count)
             Crypto.secureClear(counter)
             return
         }

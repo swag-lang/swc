@@ -43,6 +43,7 @@ private
 
 private impl Crc64
 {
+    alias FoldBytesPair = #simd [32] u8
     alias ChecksumRow   = [256] u64
     alias ChecksumTable = [8] ChecksumRow
 
@@ -152,6 +153,14 @@ private impl Crc64
         => orientBlock!{Reflected}(Simd.load(source))
 
     #[Swag.Inline]
+    func readFoldPair(source: const [*] u8)->FoldBytesPair
+    {
+        const ReverseBlocks = cast(FoldBytesPair, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+                                                   15,    14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+        return Swag.vecPermute(cast(const [*] FoldBytesPair, source)[0], ReverseBlocks)
+    }
+
+    #[Swag.Inline]
     func multiplyHalves(value, powers: Simd.U64x2)->Simd.U64x2
         => Simd.clmulLowLow(value, powers) ^ Simd.clmulHighHigh(value, powers)
 
@@ -233,22 +242,50 @@ private impl Crc64
         return reduceFolded!{Polynomial, Reflected}(multiplyHalves(value, FinalPowers))
     }
 
-    // Fold eight 128-bit lanes in pairs using the reflected representation.
-    func(Polynomial: u64) foldWideBlocks(bytes: const [*] u8, length, initial: u64)->u64
+    #[Swag.Inline]
+    func prepareWideBlocks(target: [*] u64, source: const [*] u8)
     {
-        const LowPower  = #run foldPower(1088, Polynomial, reflected: true)
-        const HighPower = #run foldPower(1024, Polynomial, reflected: true)
+        let output = cast([*] FoldBytesPair, target)
+        output[0] = readFoldPair(source)
+        output[1] = readFoldPair(source + 32)
+        output[2] = readFoldPair(source + 64)
+        output[3] = readFoldPair(source + 96)
+    }
+
+    // Fold eight 128-bit lanes in pairs.
+    func(Polynomial: u64, Reflected: bool) foldWideBlocks(bytes: const [*] u8, length, initial: u64)->u64
+    {
+        const LowDegree  = Reflected ? 64_u64 : 0_u64
+        const HighDegree = 64 - LowDegree
+        const LowPower   = #run foldPower(1024 + LowDegree, Polynomial, Reflected)
+        const HighPower  = #run foldPower(1024 + HighDegree, Polynomial, Reflected)
         let powers: [4] u64 = [LowPower, HighPower, LowPower, HighPower]
 
         alias Pair = [4] u64
         var lanes: [4] Pair
-        Memory.copy(cast([*] void, &lanes), cast(const [*] void, bytes), #sizeof(lanes))
-        lanes[0, 0] ^= initial
+        var prepared: [16] u64
+        #static if Reflected
+        {
+            discard prepared
+            Memory.copy(cast([*] void, &lanes), cast(const [*] void, bytes), #sizeof(lanes))
+            lanes[0, 0] ^= initial
+        }
+        else
+        {
+            prepareWideBlocks(cast([*] u64, &lanes), bytes)
+            lanes[0, 1] ^= Swag.byteSwap(initial)
+        }
 
         var offset = 128_u64
         while length - offset >= 128
         {
-            let next = bytes + offset
+            var next = bytes + offset
+            #static if not Reflected
+            {
+                prepareWideBlocks(prepared.buffer, next)
+                next = cast(const [*] u8, prepared.buffer)
+            }
+
             Swag.vecCarrylessMul2XorPair(&lanes[0], &powers, cast(const *Pair, next), 0x00, 0x11)
             Swag.vecCarrylessMul2XorPair(&lanes[1], &powers, cast(const *Pair, next + 32), 0x00, 0x11)
             Swag.vecCarrylessMul2XorPair(&lanes[2], &powers, cast(const *Pair, next + 64), 0x00, 0x11)
@@ -256,8 +293,8 @@ private impl Crc64
             offset += 128
         }
 
-        let value = collapseEightLanes!{Polynomial, true}(cast(const [*] u64, &lanes))
-        return finishWideFold!{Polynomial, true}(value, bytes, length, offset)
+        let value = collapseEightLanes!{Polynomial, Reflected}(cast(const [*] u64, &lanes))
+        return finishWideFold!{Polynomial, Reflected}(value, bytes, length, offset)
     }
 
     // Treat the existing state as the first lane, followed by at least three
@@ -457,7 +494,7 @@ private impl Crc64
 
                 if Swag.hasCpuFeature(.WideCarrylessMultiply)
                 {
-                    return foldWideBlocks!{Polynomial}(bytes, length, initial)
+                    return foldWideBlocks!{Polynomial, true}(bytes, length, initial)
                 }
             }
         }
@@ -475,6 +512,11 @@ private impl Crc64
                 {
                     return foldQuadBlocks!{Polynomial, false}(bytes, length, initial)
                 }
+            }
+
+            if length >= 1024 and Swag.hasCpuFeature(.WideCarrylessMultiply)
+            {
+                return foldWideBlocks!{Polynomial, false}(bytes, length, initial)
             }
         }
 

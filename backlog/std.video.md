@@ -230,6 +230,17 @@ ms with a maximum per-sample difference of one level.
   limits. Two nine-picture I/P/B fixtures match all 351,477 native samples against
   FFmpeg. MP4, Matroska and Annex B preserve the decoded geometry, rounded planes
   and seeks across IDR groups.
+- Measurement: two 24-picture camera runs in 1080p 12-bit 4:2:2 and 4:4:4 match FFmpeg
+  across 248,832,000 native samples. At the same packed eight-bit output and one worker,
+  median CPU time is 20.51 versus 23.43 ms per picture for 4:2:2 and 24.24 versus
+  29.40 ms for 4:4:4 on seven pairs per format.
+- Landed: progressive 8-bit and 10-bit monochrome I/P/B video in MP4, Matroska and
+  Annex B. The readers keep native luma for reconstruction and provide neutral
+  4:2:0 chroma for planar output. Two odd-sized fixtures match all 140,598 native
+  luma samples against FFmpeg 9.1 and exercise thirty seeks. A full-range camera clip
+  matches all 99,532,800 native luma samples across 48 pictures and verifies public
+  output and seeks in all three containers. With one worker and the same packed
+  eight-bit output, Swag takes 13.08 ms CPU per camera picture and FFmpeg 7.45 ms.
 - Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.

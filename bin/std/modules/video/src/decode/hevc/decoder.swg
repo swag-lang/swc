@@ -103,7 +103,7 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
-    allowMonochrome:      bool  // A monochrome picture is accepted only as an independently coded still.
+    monochromeStillOnly:  bool  // HEIF items accept monochrome as an independently coded still.
     lumaOnly:             bool  // An independently coded opacity item only needs its luma samples.
     allowIdentityMatrix:  bool  // The HEIF output can interpret GBR planes without YCbCr conversion.
 
@@ -279,7 +279,7 @@ impl Decoder
             // The identifier sits after the profile structure, so the set is parsed into a
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
-            try parsed.read(&reader, allowMonochrome: .allowMonochrome, allowIdentityMatrix: .allowIdentityMatrix)
+            try parsed.read(&reader, allowIdentityMatrix: .allowIdentityMatrix)
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)
@@ -794,6 +794,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC predicted slice has no reference picture available"}
         }
 
+        let monochrome = not .activeSps!.chromaArrayType
         for list in (header.sliceType == SliceTypeB ? 2_u32 : 1_u32)
         {
             let needed = Math.max(header.numRefIdx[list], totalCurr)
@@ -861,6 +862,11 @@ impl Decoder
                 if not frame
                 {
                     fail InvalidFormatError{"HEVC slice refers to a picture that was never decoded"}
+                }
+
+                if (not frame.chromaWidth) != monochrome
+                {
+                    fail UnsupportedFormatError{"HEVC reference picture has different color components"}
                 }
 
                 .refList.frames[list, index]   = frame

@@ -18,6 +18,11 @@ struct RenderOptions
         // rectangle renders the complete page. A viewer zooming into one part of a page renders
         // that part alone, so the cost of a deep zoom is the visible region, never the page.
         sourceRect: Math.Rectangle
+
+        // [[Gui.Pdf.Reader.renderPage]] may decode suitable JPEG 2000 images at the smallest
+        // native level that supplies the requested raster scale. The result can differ from
+        // sampling the full-resolution image. [[Gui.Pdf.Page.render]] uses its owned pixels.
+        reduceJpeg2000Images = false
     }
 }
 
@@ -923,7 +928,13 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     }
 }
 
-internal func renderPage(page: *Page, options: RenderOptions)->Image fail
+internal struct RasterBounds
+{
+    region: Math.Rectangle
+    width, height: s32
+}
+
+internal func checkRasterBounds(pageWidth, pageHeight: f32, options: RenderOptions)->RasterBounds fail
 {
     if options.scale <= 0 or not Math.isFinite(options.scale)
     {
@@ -935,7 +946,7 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
         fail Errors.BadParameterError{}
     }
 
-    var region = Math.Rectangle{0, 0, page.width, page.height}
+    var region = Math.Rectangle{0, 0, pageWidth, pageHeight}
     if options.sourceRect.width > 0 and options.sourceRect.height > 0
     {
         if not Math.isFinite(options.sourceRect.x) or
@@ -953,8 +964,8 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     let scaledHeight = Math.ceil(region.height * options.scale)
     if not Math.isFinite(scaledWidth) or
        not Math.isFinite(scaledHeight) or
-       scaledWidth > cast(f32, options.maxDimension) or
-       scaledHeight > cast(f32, options.maxDimension)
+       cast(f64, scaledWidth) > cast(f64, options.maxDimension) or
+       cast(f64, scaledHeight) > cast(f64, options.maxDimension)
     {
         fail Errors.UnsupportedFormatError{"rendered PDF page exceeds the configured dimension limit"}
     }
@@ -966,6 +977,20 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
         fail Errors.UnsupportedFormatError{"rendered PDF page exceeds the configured pixel limit"}
     }
 
+    return {region, width, height}
+}
+
+internal func renderPage(page: *Page, options: RenderOptions)->Image fail
+{
+    let bounds = try checkRasterBounds(page.width, page.height, options)
+    return try renderPageRaster(page, options, bounds)
+}
+
+internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: RasterBounds)->Image fail
+{
+    let region = bounds.region
+    let width  = bounds.width
+    let height = bounds.height
     var cpu:      RenderCpu
     let renderer: IRenderer = &cpu
     var context = #move try renderer.createContext(null, width, height)

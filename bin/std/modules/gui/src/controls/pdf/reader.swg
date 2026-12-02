@@ -1,7 +1,7 @@
 #global public
 #global namespace Pdf
 
-using Core
+using Core, Pixel
 
 internal struct PageSource
 {
@@ -145,6 +145,23 @@ impl Reader
         let source = .sources[index]
         let region = try pageBox(&.parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
         return decodePageLinks(&.parser, source.objectId, region, .sources.toSlice(), &.destinations)
+    }
+
+    // Renders the page at zero-based `index` directly to an owned CPU image.
+    //
+    // Checks the raster limits in `options` before decoding the page content. Enable
+    // [[Gui.Pdf.RenderOptions.reduceJpeg2000Images]] to decode suitable JPEG 2000 images at
+    // the native resolution level required by the raster. The reader keeps these previews
+    // in a separate, bounded cache. When working with editable pages, call [[Gui.Pdf.Reader.loadPage]].
+    mtd renderPage(index: u64, options: RenderOptions = {})->Image fail
+    {
+        let size     = try .pageSize(index)
+        let bounds   = try checkRasterBounds(size.x, size.y, options)
+        let previous = .parser.jpxPreviewScale
+        .parser.jpxPreviewScale = options.reduceJpeg2000Images ? options.scale : 0_f32
+        defer .parser.jpxPreviewScale = previous
+        var page = #move try .loadPage(index)
+        return try renderPageRaster(&page, options, bounds)
     }
 
     // Returns the size of the page at zero-based `index`, in PDF points, without decoding it.

@@ -37,8 +37,9 @@ consistent when comparing reports.
 
 The manifest has pinned URLs and SHA-256 digests for 128 public PDFs. The three FileSamples
 PDFs are optional. Add their directory with `prepare --filesamples /absolute/path`.
-The manifest also recognizes four optional generated controls from the experiments. Use
-`prepare --local-fixtures /absolute/path` when those fixture files are available.
+The manifest also recognizes six optional generated controls. Recreate the two JPEG
+2000 PDFs with `python3 tools/pdf-benchmark/prepare_jpx_fixtures.py /absolute/path`,
+then use `prepare --local-fixtures /absolute/path` to add them to the corpus.
 
 The report contains medians, raw phase durations in nanoseconds, bitmap dimensions and
 checksums. The report flags differences in the presence of ink on a 32 by 32 sample grid.

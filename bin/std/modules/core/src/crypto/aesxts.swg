@@ -319,9 +319,7 @@ func aesXtsCrypt(key, dataUnitNumber, input: const [..] u8, output: [..] u8, dec
 
     let keySize = key.count / 2
     var dataAes = try Aes.create(key[0 until keySize])
-    defer dataAes.clear()
     var tweakAes = try Aes.create(key[keySize until key.count])
-    defer tweakAes.clear()
 
     var tweak: [AesXtsTweakSize] u8
     try tweakAes.encryptBlock(dataUnitNumber, tweak)

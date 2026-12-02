@@ -3278,6 +3278,99 @@ private func retainOpaqueJpxImage(parser: *PdfParser, nodeId, resourcesId: u32, 
     return result
 }
 
+// Separate byte and entry limits bound both decoded pixels and hash-table storage.
+private const MaxJpxPreviewBytes = 16 * 1024 * 1024_u64
+private const MaxJpxPreviews     = 256_u64
+
+// A reduced image is shared by placements that select the same dimensions.
+internal func decodeJpxRasterPreview(parser: *PdfParser, nodeId, resourcesId: u32, transform: Transform2)->ImageReference
+{
+    if parser.name(parser.dict(nodeId, "Filter")) != "JPXDecode" or
+       parser.dictRaw(nodeId, "ImageMask") != InvalidNode or
+       parser.dictRaw(nodeId, "SMask") != InvalidNode or
+       parser.dictRaw(nodeId, "Mask") != InvalidNode or
+       parser.dictRaw(nodeId, "SMaskInData") != InvalidNode or
+       parser.dictRaw(nodeId, "Matte") != InvalidNode or
+       parser.dictRaw(nodeId, "Decode") != InvalidNode or
+       parser.dictRaw(nodeId, "DecodeParms") != InvalidNode
+    {
+        return {}
+    }
+
+    let diagonal = transform.m12 == 0 and transform.m21 == 0
+    if not diagonal and (transform.m11 != 0 or transform.m22 != 0)
+    {
+        return {}
+    }
+
+    let sourceWidth  = parser.integer(parser.dict(nodeId, "Width"))
+    let sourceHeight = parser.integer(parser.dict(nodeId, "Height"))
+    let targetWidth  = Math.ceil(Math.abs(diagonal ? transform.m11 : transform.m12) * parser.jpxPreviewScale)
+    let targetHeight = Math.ceil(Math.abs(diagonal ? transform.m22 : transform.m21) * parser.jpxPreviewScale)
+    if sourceWidth <= 0 or sourceWidth > Swag.S32.Max or
+       sourceHeight <= 0 or sourceHeight > Swag.S32.Max or
+       targetWidth <= 0 or targetHeight <= 0 or
+       not Math.isFinite(targetWidth) or not Math.isFinite(targetHeight) or
+       targetWidth > cast(f32, sourceWidth / 2) or targetHeight > cast(f32, sourceHeight / 2)
+    {
+        return {}
+    }
+
+    let colorId = parser.dictRaw(nodeId, "ColorSpace")
+    let color   = parser.name(colorId)
+    if colorId != InvalidNode and color != "DeviceGray" and color != "DeviceRGB"
+    {
+        return {}
+    }
+
+    let spaces = parser.dict(resourcesId, "ColorSpace")
+    if parser.dictRaw(spaces, "DefaultGray") != InvalidNode or
+       parser.dictRaw(spaces, "DefaultRGB") != InvalidNode
+    {
+        return {}
+    }
+
+    let bytes  = parser.nodes[nodeId].stream
+    let width  = cast(s32, sourceWidth)
+    let height = cast(s32, sourceHeight)
+    let minimumWidth  = cast(u32, targetWidth)
+    let minimumHeight = cast(u32, targetHeight)
+    var preview = #move catch Jp2.loadPreview(bytes, width, height, minimumWidth, minimumHeight,
+                                             {decodePixels: false, decodeMetadata: false}) orelse Image{}
+    if not preview.width or preview.byteCount > MaxJpxPreviewBytes or
+       (color == "DeviceGray" and preview.pixelFormat != .Gray8) or
+       (color == "DeviceRGB" and preview.pixelFormat != .RGB8)
+    {
+        return {}
+    }
+
+    let key = JpxPreviewKey{imageCacheKey(nodeId, resourcesId), preview.width, preview.height}
+    if let cached = parser.jpxPreviewCache.tryFind(key)
+    {
+        var result: #returntype = cached.value
+        return result
+    }
+
+    preview = #move catch Jp2.loadPreview(bytes, width, height, minimumWidth, minimumHeight,
+                                         {decodeMetadata: false}) orelse Image{}
+    if not preview.width
+    {
+        return {}
+    }
+
+    let size = preview.byteCount
+    if parser.jpxPreviewCacheBytes + size > MaxJpxPreviewBytes or parser.jpxPreviewCache.count >= MaxJpxPreviews
+    {
+        parser.jpxPreviewCache.clear()
+        parser.jpxPreviewCacheBytes = 0
+    }
+
+    var result = #move ImageReference.create(#move preview)
+    parser.jpxPreviewCache[key] = result
+    parser.jpxPreviewCacheBytes += size
+    return #move result
+}
+
 internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColor: Color)->ImageReference fail
 {
     if parser.boolean(parser.dict(nodeId, "ImageMask"))

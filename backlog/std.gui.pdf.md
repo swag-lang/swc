@@ -420,6 +420,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.
 
+- `Reader.renderPage` can opt in to reduced JPEG 2000 previews. The reader chooses
+  the native resolution level from the placement's two device axes and caches up
+  to 16 MiB and 256 previews. Ordinary page loading retains the original pixels.
+  At 1200 px, `zoo1` takes 392.63 instead of 919.18 ms cold, against PDFium at
+  345.88 ms. The same image placed four times takes 147.08 instead of 969.46 ms,
+  against PDFium at 352.38 ms. PDFBox native controls and all three FileSamples
+  keep their rasters with the new API. The benchmark generator pins the input.
+
 ### std.gui.pdf.018 — Expose XMP metadata
 
 - `Document` reads page labels and preserves the Info values of `/CreationDate` and `/ModDate`

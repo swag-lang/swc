@@ -664,6 +664,62 @@ public func decodeCmykSamples(bytes: const [..] u8, width, height: s32)->Array!{
     return #move packed.pixels
 }
 
+// Decodes a smaller native JPEG 2000 resolution from borrowed encoded bytes.
+//
+// Uses the smallest native level that supplies at least `minimumWidth` by `minimumHeight`.
+// The encoded source must match `width` and `height`. Returns an empty image when the
+// dimensions, number of levels, or color layout exclude a preview. This overload covers
+// opaque, unsigned eight-bit grayscale, RGB and sYCC at the origin.
+// Set [[Pixel.DecodeOptions.decodePixels]] to false to obtain the selected dimensions and
+// pixel format without reconstructing the pixels.
+public func loadPreview(bytes: const [..] u8, width, height: s32, minimumWidth, minimumHeight: u32, options: DecodeOptions = {})->Image fail
+{
+    let stream = try readStream(bytes, options)
+    let canvas = stream.geometry.canvas
+    if width <= 0 or height <= 0 or
+       not minimumWidth or not minimumHeight or
+       canvas.x0 != 0 or canvas.y0 != 0 or
+       canvas.width() != cast(u32, width) or canvas.height() != cast(u32, height) or
+       stream.icc.count or stream.palette.entries or
+       (stream.channelCount != 1 and stream.channelCount != 3) or
+       stream.channelCount != stream.geometry.count
+    {
+        return {}
+    }
+
+    for component in stream.geometry.count
+    {
+        if stream.geometry.precisions[component] != 8 or stream.geometry.signedSamples[component]
+        {
+            return {}
+        }
+    }
+
+    let format = stream.channelCount == 1 ? PixelFormat.Gray8 : PixelFormat.RGB8
+    if width > Swag.S32.Max / cast(s32, format.channels())
+    {
+        return {}
+    }
+    try options.checkImage(width, height, format)
+
+    var reduction: u32
+    var levelWidth  = cast(u32, width) / 2
+    var levelHeight = cast(u32, height) / 2
+    while reduction < stream.coding.levels and levelWidth >= minimumWidth and levelHeight >= minimumHeight
+    {
+        reduction   += 1
+        levelWidth  /= 2
+        levelHeight /= 2
+    }
+
+    if not reduction
+    {
+        return {}
+    }
+
+    return try decodeAtResolution(&stream, options, reduction)
+}
+
 // Reports whether the file extension selects a JPEG 2000 decoder.
 public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fileName)
 

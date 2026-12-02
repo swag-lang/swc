@@ -98,6 +98,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   The earlier Release comparison covered the decoder APIs for images, sound, video, PDFs and
   fonts. Application first-content latency and document and text transformations remain open.
   The Nokia HEIF conformance image C013 decodes to its 300 x 300 clean aperture.
+  Native HEIF sequence reading matches 85 displayed frames from eight Nokia
+  conformance files. It retains reference-only samples, applies normal-rate
+  edits and exposes the first visible frame through the Pixel image registry.
+  Limiting prefetch reduces C026 first-frame CPU time from 50.50 to 27.29 ms,
+  versus 23.95 ms in FFmpeg. C041 takes 36.69 ms versus 29.75 ms.
   Linux Release RGB8 decode takes 26.1 to 26.8 ms CPU for Swag and 36.0 to 37.3 ms
   for libheif 1.19.8 with its default chroma policy on the same pinned core. Scope draws
   the cropped picture after 33.2 ms in the median of three warm opens. The 300 x 300
@@ -197,6 +202,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   pipeline writes HorseHead in 7.01 ms versus 21.87 and 34.94 ms. Two
   workers reduce Swag wall time on the large fixture from 32.18 to
   18.11 ms while preserving the stream.
+  A uniform 1029 × 1021 tile takes 0.114 ms CPU, down from 2.12 ms,
+  versus 5.30 ms in CFITSIO and 11.97 ms in Astropy. A vectorized first
+  stage reduces M13 from 9.07 to 7.84 ms in a separate series, versus
+  31.04 ms in CFITSIO. Thirty-one native tile packets remain identical.
   Identity float64 storage preserves signed zeros and NaNs when rendered
   to float32, verified by 36 values in primary, GZIP_1 and GZIP_2 files.
   PCX writes monochrome, Gray8 and RGB8 RLE. The FileSamples photo writes
@@ -802,9 +811,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` `.hej2k` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 primary items, uncompressed 8- and 16-bit RGB and alpha layouts, Deflate and zlib tiles or rows, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
-| AVIF | `.avif` | Gray8 SDR single-tile palette still reading and writing through Video, with Scope registration | General AV1 blocks, color, wider samples, alpha, HDR and sequences | std.pixel.image.026 |
-| JPEG XL | `.jxl` | Native unsigned modular grayscale and RGB stills with alpha, lossless palette or direct writing, EXIF and gamma | VarDCT, float, ICC, extended modular tools and animation | std.pixel.image.027 |
+| HEIF | `.heic` `.heif` `.hif` `.hej2k` `.heics` `.heifs` | Native HEVC stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 items, 8- and 16-bit uncompressed gray, RGB and YCbCr with alpha, Deflate and zlib, thumbnails, whole-pixel apertures, rotation and mirroring. The image registry opens the first displayable image of supported HEVC sequences, and Video reads the track | HDR transfer, fractional apertures, rotated grid tiles and HEVC writing | [app.scope.viewers.009](app.scope.viewers.md) |
+| AVIF | `.avif` | Single-tile SDR palettes through Video and Scope. Gray8, Gray10 and Gray12 reading, Gray8, Gray10 and RGB8 writing, and full-range RGB8 identity color | General AV1 blocks, other sampling, alpha, HDR and sequences | std.pixel.image.026 |
+| JPEG XL | `.jxl` | Native unsigned modular gray and RGB stills with alpha, lossless palette or direct writing, EXIF, ICC and gamma, and single-group squeeze and predicted palettes | VarDCT, float, multi-group squeeze, global predicted palettes and animation | std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |

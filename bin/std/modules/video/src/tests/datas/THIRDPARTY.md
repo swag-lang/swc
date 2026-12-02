@@ -266,6 +266,14 @@ Its 10-bit luma is exact in dav1d and libaom. Its normalized 16-bit
 little-endian Pixel buffer has CRC32 `ef878343`. The fixture
 uses the same license as this repository.
 
+`generated-avif-libaom-gray12-adaptive.avif` uses the same dimensions, generator,
+and encoding settings as the 10-bit fixture. Its input code values are
+`[0, 13, 257, 1027, 4095]`, with `-pixel_format gray12le` and
+`-profile:v professional`. The AVIF contains 1,582 bytes and has SHA-256
+`c9606d56824b339a6351acdf544a47b58a071e347b0f14d65f4ced6ff7456018`. It decodes to the original 12-bit
+luma in dav1d and libaom. Its normalized 16-bit little-endian Pixel buffer
+has CRC32 `7a1706f1`. The fixture uses this repository's license.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -1829,4 +1837,38 @@ monochrome and opacity words in four tiles grouped by component.
 
 - `edited-unci-gray-alpha8.heif`, 2,070 bytes, SHA-256 `bb775949d097cae438fd0e1c4c8bb97ab96364c38299d901c88a46650718b8fc`.
 - `edited-unci-gray-alpha16.heif`, 3,302 bytes, SHA-256 `113765914a9db5609443cea008aba9f1b579183ec108d4e9ee76ffdab4df7ba3`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with YCbCr and embedded opacity
+
+The 34×22 images reuse the 16-bit 4:4:4 sample formulas, with opacity
+`(388X + 2099Y) mod 65536`. Both store components in A, Cr, Y, Cb order.
+The packed image uses little-endian words and studio BT.2020. The image
+with four component-grouped tiles uses big-endian words and full-range BT.2020.
+
+- `edited-unci-yuva16-packed.heif`, 6,330 bytes, SHA-256 `bbe47e30a3892ed4055c00eeea036d1c10747ad0b60586749e9d53f56033f3a4`.
+- `edited-unci-yuva16-tiled.heif`, 6,330 bytes, SHA-256 `9a45bfe18af4bb5b42ddde264d1a5d953ccc92c0fd1d615260c27556a7207e38`.
+- Licensed under the same terms as the repository.
+
+### HEIF sequence with a reference-only first picture
+
+FFmpeg generates four 96×64 frames with `testsrc2=size=96x64:rate=3` and
+encodes them as lossless `yuv420p` HEVC using `libx265`, four-frame GOPs,
+no B frames, one frame thread, and the `hvc1` sample entry. The HEIF
+wrapper signals `msf1`, `hevc`, and `iso8` brands with a `pict` handler.
+A version 1 `ctts` box gives the first picture offset −2147483648 and
+the remaining three offset zero. The first picture supplies a reference
+to the decoder and the next three appear in the display sequence.
+
+- `edited-heif-sequence.heics`, 13,876 bytes, SHA-256 `93ed878ad29565f91d735777a4019e03214f5f8a6fe18e067a22d121f832c709`.
+- Licensed under the same terms as the repository.
+
+### HEIF sequence with repeated pictures and an initial delay
+
+This version uses the same samples as `edited-heif-sequence.heics`. Its
+`elst` has a 200 ms empty segment, a 500 ms segment starting at media tick
+4096, and a 1000 ms segment at the same tick. The media clock is 12,288 Hz.
+The two nonempty segments show two and three pictures, respectively.
+
+- `edited-heif-sequence-edits.heics`, 13,900 bytes, SHA-256 `253581bbc3dfedb747eb251aa884ca2d6cc711b976f7cc215801315f902fc1a3`.
 - Licensed under the same terms as the repository.

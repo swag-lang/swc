@@ -267,3 +267,26 @@ using Swag, Core, Core.Errors
     let roundtrip = expect Image.decode("large-words.fz", file.toSlice())
     Swag.require(roundtrip.pixelFormat == .Gray16 and Slice.equals(image.pixels.toSlice(), roundtrip.pixels.toSlice()))
 }
+
+#test
+{
+    const Options = Fits.EncodeOptions{.HCompress, 95}
+    var image  = Image.create(97, 95, .Gray16)
+    let source = cast([*] u16, image.pixels.storage())
+    let count  = image.byteCount / 2
+    for index in count
+    {
+        source[index] = 32767
+    }
+
+    let constant = expect image.encodeToBytes("constant.fz", Options)
+    let tile     = cast(const [*] u32, constant.storage() + 2 * 2880)
+    Swag.require(Math.bigEndianToNative(tile[0]) == 26)
+    let decoded = expect Image.decode("constant.fz", constant.toSlice())
+    Swag.require(decoded.pixelFormat == .Gray16 and Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+
+    source[count - 1] = 32768
+    let changed = expect image.encodeToBytes("changed.fz", Options)
+    let after   = expect Image.decode("changed.fz", changed.toSlice())
+    Swag.require(Slice.equals(image.pixels.toSlice(), after.pixels.toSlice()))
+}

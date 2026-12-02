@@ -89,7 +89,7 @@ private func readPanasonicC8Tiles(fields: const *DngSensorIfd, tiles: [..] Panas
 }
 
 internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSensorIfd, orientation: u32,
-                                   options: DecodeOptions)->PanasonicSensor fail
+                                   options: DecodeOptions, encodedBytes: *u64? = null)->PanasonicSensor fail
 {
     let width  = try fields.integer(0x0002)
     let height = try fields.integer(0x0003)
@@ -152,6 +152,14 @@ internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSens
 
     var tiles: [12] PanasonicC8Tile
     let tileCount = try readPanasonicC8Tiles(fields, tiles, width, height)
+    if let encoded = encodedBytes
+    {
+        encoded[] = 0
+        for &tile in tiles[until tileCount]
+        {
+            encoded[] += (tile.bits + 7) / 8
+        }
+    }
 
     let w = cast(s32, width)
     let h = cast(s32, height)
@@ -162,10 +170,7 @@ internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSens
         let count = cast(u64, width) * height
         result.samples.reserve(count)
         result.samples.count = count
-        for &tile in tiles[until tileCount]
-        {
-            try decodePanasonicC8Tile(result.samples.toSlice(), bytes, width, height, tile, &lookup, &seeds, cast(u16, maximum))
-        }
+        try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], &lookup, &seeds, cast(u16, maximum))
     }
     return #move result
 }

@@ -191,7 +191,6 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
     result.sampling = sampling
     let subsampled = sampling != 0
     if (subsampled and (not yuv or count != 3 or sampling > 2 or (interleave != 0 and interleave != 2))) or
-       (yuv and count == 4 and result.sampleBytes == 2) or
        (interleave == 2 and (not subsampled or result.rowAlign)) or
        block or (flags & 0x77) != 0 or (pixel and (interleave != 1 or pixel != count * result.sampleBytes))
     {

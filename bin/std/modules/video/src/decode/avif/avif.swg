@@ -17,8 +17,8 @@ private const Av1Config = Heif.boxType("av1C")
 //
 // Reads single-item files with one reduced still-picture tile and dimensions
 // up to 4096 pixels per axis and 8,912,896 pixels. It accepts full-range AV1
-// Main monochrome at 8 or 10 bits and 8-bit High 4:4:4 identity sRGB samples.
-// Monochrome 10-bit samples expand to Gray16. Blocks use square palettes with
+// Main monochrome at 8 or 10 bits, Professional monochrome at 12 bits, and
+// 8-bit High 4:4:4 identity sRGB samples. Higher precision expands to Gray16. Blocks use square palettes with
 // frozen or adaptive entropy probabilities and zero transform coefficients.
 // Call during startup before decoding from worker threads. Registration is idempotent.
 public func registerImageDecoder()
@@ -50,7 +50,7 @@ internal impl IImageDecoder for Decoder
         let packet = try readAv1(try container.itemBytes(item, &storage))
         let width  = cast(s32, packet.sequence.width)
         let height = cast(s32, packet.sequence.height)
-        let format = packet.sequence.color ? PixelFormat.RGB8 : packet.sequence.depth == 10 ? PixelFormat.Gray16 : PixelFormat.Gray8
+        let format = packet.sequence.color ? PixelFormat.RGB8 : packet.sequence.depth > 8 ? PixelFormat.Gray16 : PixelFormat.Gray8
         try options.checkImage(width, height, format)
         try checkItemProperties(&container, item, packet.sequence)
         if not options.decodePixels
@@ -71,15 +71,26 @@ internal impl IImageDecoder for Decoder
                 try decodeTile!{true}(packet, pixels, bottomUp: true)
             }
         }
+        else if packet.sequence.depth == 12
+        {
+            if packet.adaptive
+            {
+                try decodeTile!{false, true, u16, 12}(packet, pixels, bottomUp: true)
+            }
+            else
+            {
+                try decodeTile!{false, false, u16, 12}(packet, pixels, bottomUp: true)
+            }
+        }
         else if packet.sequence.depth == 10
         {
             if packet.adaptive
             {
-                try decodeTile!{false, true, u16}(packet, pixels, bottomUp: true)
+                try decodeTile!{false, true, u16, 10}(packet, pixels, bottomUp: true)
             }
             else
             {
-                try decodeTile!{false, false, u16}(packet, pixels, bottomUp: true)
+                try decodeTile!{false, false, u16, 10}(packet, pixels, bottomUp: true)
             }
         }
         else if packet.adaptive
@@ -168,8 +179,9 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
             haveExtents = true
 
         case Av1Config:
-            let profileAndLevel = (sequence.color ? 0x20_u8 : 0_u8) | sequence.level
-            let samplingFlags   = sequence.color ? 0x00_u8 : sequence.depth == 10 ? 0x5C_u8 : 0x1C_u8
+            let profile         = sequence.color ? 0x20_u8 : sequence.depth == 12 ? 0x40_u8 : 0_u8
+            let profileAndLevel = profile | sequence.level
+            let samplingFlags   = sequence.color ? 0x00_u8 : sequence.depth == 12 ? 0x7C_u8 : sequence.depth == 10 ? 0x5C_u8 : 0x1C_u8
             if haveConfig or (try source.readNative!{u8}()) != 0x81 or
                (try source.readNative!{u8}()) != profileAndLevel or
                (try source.readNative!{u8}()) != samplingFlags or (try source.readNative!{u8}())

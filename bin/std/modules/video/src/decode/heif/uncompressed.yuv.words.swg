@@ -206,23 +206,30 @@ func decodeUncompressedYuv444Words(input: const [..] u8, raster: const *Layout, 
         fail UnsupportedFormatError{"HEIF YCbCr uncompressed items require a non-identity color matrix"}
     }
 
-    return raster.uncompressed.littleEndian ? (try decodeYuv444WordTiles!{true}(input, raster, tiling)) :
-                                              (try decodeYuv444WordTiles!{false}(input, raster, tiling))
+    if raster.uncompressed.channels == 4
+    {
+        return raster.uncompressed.littleEndian ? (try decodeYuv444WordTiles!{true, true}(input, raster, tiling)) :
+                                                  (try decodeYuv444WordTiles!{false, true}(input, raster, tiling))
+    }
+    return raster.uncompressed.littleEndian ? (try decodeYuv444WordTiles!{true, false}(input, raster, tiling)) :
+                                              (try decodeYuv444WordTiles!{false, false}(input, raster, tiling))
 }
 
-private func(Little: bool) decodeYuv444WordTiles(input: const [..] u8, raster: const *Layout,
+private func(Little: bool, Alpha: bool) decodeYuv444WordTiles(input: const [..] u8, raster: const *Layout,
                                                 tiling: const *UncompressedYuvTiles)->Image fail
 {
     let layout = &raster.uncompressed
     let factors = yuvWordFactors(raster.matrix, raster.hasColor and not raster.fullRange)
-    let step = tiling.planar ? 2_u64 : 6_u64
+    let channels = Alpha ? 4_u64 : 3_u64
+    let step = tiling.planar ? 2_u64 : 2 * channels
     let component = tiling.planar ? tiling.componentStride : 2_u64
     let yOffset  = layout.order[0] * component
     let cbOffset = layout.order[1] * component
     let crOffset = layout.order[2] * component
+    let alphaOffset = layout.order[3] * component
     let vectorFactors = makeYuvWordVectorFactors(&factors)
     let height = cast(u64, raster.height)
-    var result = Image.create(raster.width, raster.height, .RGB16)
+    var result = Image.create(raster.width, raster.height, Alpha ? .RGBA16 : .RGB16)
     let stride = cast(u64, result.rowStride)
     for tileY in cast(u64, layout.rows)
     {
@@ -230,7 +237,7 @@ private func(Little: bool) decodeYuv444WordTiles(input: const [..] u8, raster: c
         {
             try checkDecodeCancellation()
             let sourceTile = input.buffer + (tileY * layout.columns + tileX) * tiling.bytes
-            let xOffset = tileX * tiling.width * 6
+            let xOffset = tileX * tiling.width * 2 * channels
             for row in tiling.height
             {
                 let source = sourceTile + row * tiling.lineStride
@@ -245,7 +252,15 @@ private func(Little: bool) decodeYuv444WordTiles(input: const [..] u8, raster: c
                         let y  = loadYuvWords!{Little}(at + yOffset)
                         let cb = loadYuvWords!{Little}(at + cbOffset)
                         let cr = loadYuvWords!{Little}(at + crOffset)
-                        convertEightYuvWords(cast([*] u8, output + 3 * column), y, cb, cr, &vectorFactors)
+                        #static if Alpha
+                        {
+                            let a = loadYuvWords!{Little}(at + alphaOffset)
+                            convertEightYuvaWords(output + 4 * column, y, cb, cr, a, &vectorFactors)
+                        }
+                        else
+                        {
+                            convertEightYuvWords(cast([*] u8, output + 3 * column), y, cb, cr, &vectorFactors)
+                        }
                         column += 8
                     }
                 }
@@ -255,7 +270,12 @@ private func(Little: bool) decodeYuv444WordTiles(input: const [..] u8, raster: c
                     let y  = readYuvWord!{Little}(at + yOffset)
                     let cb = cast(s64, readYuvWord!{Little}(at + cbOffset)) - 32768
                     let cr = cast(s64, readYuvWord!{Little}(at + crOffset)) - 32768
-                    writeYuvWordPixel(output + 3 * column, y, cb, cr, &factors)
+                    let target = output + channels * column
+                    writeYuvWordPixel(target, y, cb, cr, &factors)
+                    #static if Alpha
+                    {
+                        target[3] = cast(u16, readYuvWord!{Little}(at + alphaOffset))
+                    }
                     column += 1
                 }
             }
@@ -337,4 +357,26 @@ private func convertEightYuvWords(output: [*] u8, y, cb, cr: Math.Simd.U16x8, fa
     let g = packUnsigned(low.g, high.g)
     let b = cast #bit(U8x16, packUnsigned(low.b, high.b))
     storeEightRgbWords(output, r, g, b, 0)
+}
+
+
+#[Swag.Inline]
+private func convertEightYuvaWords(output: [*] u16, y, cb, cr, alpha: Math.Simd.U16x8,
+                                   factors: const *YuvWordVectorFactors)
+{
+    using Math.Simd
+    let low  = convertFourYuvWords(widenLow(y),  widenLow(cb),  widenLow(cr), factors)
+    let high = convertFourYuvWords(widenHigh(y), widenHigh(cb), widenHigh(cr), factors)
+    let r = packUnsigned(low.r, high.r)
+    let g = packUnsigned(low.g, high.g)
+    let b = packUnsigned(low.b, high.b)
+    let rg0 = cast #bit(U32x4, interleaveLow(r, g))
+    let rg1 = cast #bit(U32x4, interleaveHigh(r, g))
+    let ba0 = cast #bit(U32x4, interleaveLow(b, alpha))
+    let ba1 = cast #bit(U32x4, interleaveHigh(b, alpha))
+    let pixels = cast([*] u32, output)
+    store(pixels,      interleaveLow(rg0, ba0))
+    store(pixels + 4,  interleaveHigh(rg0, ba0))
+    store(pixels + 8,  interleaveLow(rg1, ba1))
+    store(pixels + 12, interleaveHigh(rg1, ba1))
 }

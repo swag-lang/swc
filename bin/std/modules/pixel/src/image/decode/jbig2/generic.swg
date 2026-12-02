@@ -15,13 +15,14 @@ private const Templates: [4] TemplateLayout =
      {3, 1, 5, 2, 2, 0x00E5},
      {0, 0, 6, 2, 4, 0x0195}]
 
+internal const StandardAdaptive: [4][8] u8 =
+    [[3, 255, 253, 255, 2, 254, 254, 254], [3, 255, 0, 0, 0, 0, 0, 0],
+     [2, 255, 0, 0, 0, 0, 0, 0],
+     [2, 255, 0, 0, 0, 0, 0, 0]]
+
 private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, width, height: u32, prediction: bool)->Array!{u8} fail
 {
     const Layout = Templates[Template]
-    const StandardAdaptive: [4][8] u8 =
-        [[3, 255, 253, 255, 2, 254, 254, 254], [3, 255, 0, 0, 0, 0, 0, 0],
-         [2, 255, 0, 0, 0, 0, 0, 0],
-         [2, 255, 0, 0, 0, 0, 0, 0]]
     const AdaptiveCount = Template == 0 ? 8 : 2
     if region.count < AdaptiveCount + 3 or
        region[region.count - 2] != 0xFF or
@@ -40,6 +41,19 @@ private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, 
     var contexts: Array!{Mq.Context}
     contexts.resize(1_u32 << (Layout.olderWidth + Layout.previousWidth + Layout.leftWidth))
 
+    var result = #move decodeStandardBitmap!{Template}(&coder, contexts.toSlice(), width, height, prediction)
+    if coder.hasUnexpectedMarker()
+    {
+        fail InvalidFormatError{"JBIG2 arithmetic region contains an early marker"}
+    }
+
+    return #move result
+}
+
+// A symbol dictionary decodes multiple bitmaps with the same entropy state and contexts.
+internal func(const Template: u32) decodeStandardBitmap(coder: *Mq.Decoder, contexts: [..] Mq.Context, width, height: u32, prediction: bool)->Array!{u8}
+{
+    const Layout = Templates[Template]
     let columns = cast(u64, width)
     let stride  = (columns + 7) / 8
     let tail    = cast(u32, columns & 7)
@@ -94,7 +108,7 @@ private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, 
             var packed: u8
             for bits
             {
-                let bit = coder.read(&contexts.storage()[context])
+                let bit = coder.read(&contexts.buffer[context])
                 packed = (packed << 1) | cast(u8, bit)
                 let upperBit  = (cast(u32, upper) >> (15 - OlderShift)) & OlderBit
                 let middleBit = (cast(u32, middle) >> (15 - Layout.leftWidth)) & PreviousBit
@@ -105,11 +119,6 @@ private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, 
 
             row[column] = packed << (8 - bits)
         }
-    }
-
-    if coder.hasUnexpectedMarker()
-    {
-        fail InvalidFormatError{"JBIG2 arithmetic region contains an early marker"}
     }
 
     return #move result

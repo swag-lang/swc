@@ -288,7 +288,15 @@ impl HashSet
     #[Inline]
     private func hashKey(key: K)->u32
     {
-        let hashVal = Hash.hash32(key)
+        #static if Reflection.isInteger(K)
+        {
+            let hashVal = Hash.hashInteger32(key)
+        }
+        else
+        {
+            let hashVal = Hash.hash32(key)
+        }
+
         return hashVal < HashSet.HASH_FIRST ? HashSet.HASH_FIRST : hashVal
     }
 

@@ -216,6 +216,16 @@ func dcSample(coefficient: s32)->u8
     return DcSamples[cast(u64, index)]
 }
 
+#[Swag.Inline]
+private func storeTransformRow(target: [*] s16, lo, hi: Simd.F32x4)
+{
+    let half    = Simd.splat(0.5_f32)
+    let low     = Simd.truncateToS32(Math.round(lo * half))
+    let high    = Simd.truncateToS32(Math.round(hi * half))
+    let samples = Math.clamp(Simd.packSigned(low, high), Simd.splat(-512_s16), Simd.splat(511_s16))
+    Simd.store(target, samples)
+}
+
 // The inverse transform of one block, clause 7.4.5.
 //
 // Each SIMD lane evaluates an independent output column, keeping the coefficient sum in
@@ -255,29 +265,36 @@ func inverseTransform(block: const *[64] s32, output: *[64] s16)
     }
 
     // Without vertical AC, each output row has the same samples.
-    let rows = activeRows == 0 or (activeRows == 1 and frequencies[0] == 0) ? 1_u64 : 8_u64
-    for y in rows
+    if activeRows == 0 or (activeRows == 1 and frequencies[0] == 0)
     {
-        var lo, hi: Simd.F32x4
-        for v in activeRows
-        {
-            let coefficient = Simd.splat(g_Cosines[frequencies[v], y])
-            lo += left[v] * coefficient
-            hi += right[v] * coefficient
-        }
-
-        let low     = Simd.truncateToS32(Math.round(lo * half))
-        let high    = Simd.truncateToS32(Math.round(hi * half))
-        let samples = Math.clamp(Simd.packSigned(low, high), Simd.splat(-512_s16), Simd.splat(511_s16))
-        Simd.store(&output[][y * 8], samples)
-    }
-
-    if rows == 1
-    {
+        let basis = Simd.splat(g_Cosines[0, 0])
+        let lo    = activeRows ? left[0] * basis : Simd.splat(0.0_f32)
+        let hi    = activeRows ? right[0] * basis : Simd.splat(0.0_f32)
+        storeTransformRow(&output[][0], lo, hi)
         let samples = Simd.load(&output[][0])
         for y in 1_u64 until 8_u64
         {
             Simd.store(&output[][y * 8], samples)
         }
+
+        return
+    }
+
+    for y in 4_u64
+    {
+        var lo, hi, mirrorLo, mirrorHi: Simd.F32x4
+        for v in activeRows
+        {
+            let frequency = frequencies[v]
+            let nearBasis = Simd.splat(g_Cosines[frequency, y])
+            let farBasis  = Simd.splat(g_Cosines[frequency, 7 - y])
+            lo       += left[v] * nearBasis
+            hi       += right[v] * nearBasis
+            mirrorLo += left[v] * farBasis
+            mirrorHi += right[v] * farBasis
+        }
+
+        storeTransformRow(&output[][y * 8], lo, hi)
+        storeTransformRow(&output[][(7 - y) * 8], mirrorLo, mirrorHi)
     }
 }

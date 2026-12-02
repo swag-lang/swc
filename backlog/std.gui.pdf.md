@@ -230,6 +230,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The 1200 px Form fixture loads in 19.48 instead of 22.70 ms of CPU time,
   against 34.25 ms for PDFium's load phase. At 2400 px, load drops from 22.09
   to 19.67 ms. Sixteen paired bitmaps and item counts match.
+- Repeated `Do` names share the resolved XObject within a content stream's
+  resources. The 3,000-placement control loads in 2.57 instead of 3.16 ms.
+  The repeated stencil control loads in 2.98 instead of 3.37 ms. Ten rasters
+  and extracted texts match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -487,6 +491,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   control with byte-aligned alpha matches PDFium at 1x, 2x, and 4x. On the
   public blend page, cumulative RGB error against the source falls from
   69,463,771 to 267,917 levels at 1x. The opaque controls keep their bytes.
+- The reader applies line caps, joins, miter limits and dash patterns from
+  ExtGState, including partial state changes. On the 5,000-stroke control,
+  page load takes 15.08 instead of 15.66 ms. At 1x, cumulative RGB error
+  against PDFium falls from 10,450,026 to 30,949 levels.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images

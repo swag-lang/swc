@@ -734,8 +734,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   all 13 displayed pictures after nonmonotone file seeks. The fixture with both keys
   undisplayed keeps 19,200 Opus samples and its original audio timeline. A key retains
   its packet position in decode order and the following displayed picture gets its rank.
-- Next: restore cue discovery on progressively opened files and use the first displayed
-  PTS when the first preview request asks for a later group.
+- Evidence: progressively opened files verify the Segment-level element headers up to
+  the requested cue and reuse that prefix on backward seeks. Two H.264 file previews
+  match FFmpeg 9.1 at file PTS 449.280 s and 179.680 s.
+- Next: use the first displayed VP8 PTS when the initial preview asks for a later group.
 - Done when: the first preview at a nonzero time selects the appropriate group from
   its cue and keeps the presentation and audio timelines.
 - Related: std.video.010, std.video.011

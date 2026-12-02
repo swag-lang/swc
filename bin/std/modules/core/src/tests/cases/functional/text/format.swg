@@ -49,6 +49,40 @@ func formatReferencedString(value: String)->String => Format.toString("%", value
     Swag.require(assertFormatString(forcedNegative, "-007"))
 }
 
+struct ShortestFloatCase
+{
+    value:    f64
+    expected: string
+}
+
+// Exact integers, signed zero, and near integers keep the shortest form and signs.
+#test
+{
+    let culture  = Globalization.currentCulture()
+    let previous = culture.numberFormat
+    defer culture.numberFormat = previous
+    culture.numberFormat.decimalSeparator = ','
+    culture.numberFormat.negativeSign     = '~'
+    culture.numberFormat.positiveSign     = '!'
+
+    let cases = [
+        ShortestFloatCase{0.0, "!0"},
+        ShortestFloatCase{cast #bit (f64, 0x8000_0000_0000_0000_u64), "~0"},
+        ShortestFloatCase{-999999.0, "~999999"},
+        ShortestFloatCase{999999.0, "!999999"},
+        ShortestFloatCase{1.5, "!1,5"},
+        ShortestFloatCase{999999.5, "!999999,5"},
+        ShortestFloatCase{1000000.0, "!1E+06"}]
+    var buffer: ConcatBuffer
+    buffer.setBucketSize(5)
+    for sample in cases
+    {
+        buffer.clear()
+        StrConv.Dtoa.append(&buffer, sample.value, 'G', -1, true)
+        Swag.require(buffer.toString() == sample.expected)
+    }
+}
+
 #test
 {
     let minimumBinary = Format.toString("%{B}", Swag.S64.Min)

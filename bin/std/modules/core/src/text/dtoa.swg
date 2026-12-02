@@ -529,6 +529,32 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
     let shortest = prec < 0
     if shortest
     {
+        // Shortest g/G uses fixed notation below 10^6. Such exact integers occupy
+        // at most 20 significant bits, so nonzero low mantissa bits rule them out.
+        const MaxFixedExponent = 19
+        const FractionMask     = (1_u64 << (Swag.F64.MantBits - MaxFixedExponent)) - 1
+        if not (bits & FractionMask) and
+           (fmt == 'g' or fmt == 'G') and
+           (not mant or (exp >= 0 and exp <= MaxFixedExponent))
+        {
+            let shift   = mant ? cast(u32, Swag.F64.MantBits - exp) : 0_u32
+            let integer = mant >> shift
+            if integer < 1_000_000 and integer << shift == mant
+            {
+                var digits: [8] u8
+                let end   = cast([*] u8, &digits[0]) + digits.count
+                var start = StrConv.writeAsciiDecimal(end, integer, false)
+                if neg or forceSign
+                {
+                    start   -= 1
+                    start[] = neg ? numberFormat.negativeSign : numberFormat.positiveSign
+                }
+
+                buf.addBytes(Swag.makeSlice(start, cast(u64, end - start)), contiguous: false)
+                return
+            }
+        }
+
         // Try Grisu3 algorithm.
         var f:    FloatExt
         var {lower, upper} = f.assignComputeBounds(mant, exp, neg)

@@ -758,6 +758,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   same comparisons. At 1200 px, 129 of 130 rasters are identical, and the dense curves
   page differs by one level on 37 pixels. At 2400 px, the curves page differs by one
   level on 89 pixels.
+- The CPU surface allocates its stencil on the first clipping region. At 2400 px,
+  `sample2.pdf` takes 14.99 instead of 16.08 ms of CPU time and the rotated PDFBox page
+  takes 10.31 instead of 11.51 ms. All 151 matched rasters keep their checksums at 1200 px.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

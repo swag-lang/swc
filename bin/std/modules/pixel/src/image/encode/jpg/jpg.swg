@@ -355,21 +355,22 @@ impl Encoder
         let ones = splat(1_s16)
         for row in ChromaRows
         {
-            let samples   = source + row * 8 * LumaBlocksHigh
-            var chromaSum = mulAddPairs(load(samples), ones)
+            let samples = source + row * 8 * LumaBlocksHigh
+            var values  = load(samples)
             #static if HalfHeight
             {
-                chromaSum += mulAddPairs(load(samples + 8), ones)
+                // Centered samples can be added vertically without widening.
+                values += load(samples + 8)
             }
 
-            let average = (chromaSum + ChromaBias) >> ChromaShift
+            let average = (mulAddPairs(values, ones) + ChromaBias) >> ChromaShift
             let packed  = packSigned(average, average)
             storeLow8(cast([*] u8, destination + row * 8), cast #bit(U8x16, packed))
         }
     }
 
     #[Swag.Inline]
-    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
+    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false, Raw: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
     {
         const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
         const ChromaRows     = 8 / LumaBlocksHigh
@@ -393,15 +394,15 @@ impl Encoder
                 let x = Complete ? cast(u32, blockX) * 8 : Math.min(cast(u32, blockX) * 8, columns - 1)
                 let blockColumns = Complete ? 8_u32 : Math.min(8_u32, columns - x)
                 .loadFromRGB!{Complete}(line + cast(u64, x) * .pixelSize, blockColumns, blockRows)
-                .processDU!{true}(.duY, .fdtblY, dcy)
+                .processDU!{true, Raw}(.duY, .fdtblY, dcy)
                 let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
                 reduceChroma!{HalfHeight}(.duCb, cb + chromaOffset)
                 reduceChroma!{HalfHeight}(.duCr, cr + chromaOffset)
             }
         }
 
-        .processDU!{false}(cb, .fdtblCb, dccb)
-        .processDU!{false}(cr, .fdtblCb, dccr)
+        .processDU!{false, Raw}(cb, .fdtblCb, dccb)
+        .processDU!{false, Raw}(cr, .fdtblCb, dccr)
     }
 
     mtd(HalfHeight: bool, Flat: bool = false) encodeSubsampled()
@@ -414,16 +415,29 @@ impl Encoder
                 .encodeSubsampled!{HalfHeight, true}()
                 return
             }
+
+            #static if not HalfHeight
+            {
+                if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncode422Fragments()
+                {
+                    return
+                }
+            }
         }
 
-        const McuHeight = HalfHeight ? 16_u32 : 8_u32
         var dcy, dccb, dccr: s16
+        .encodeSubsampledRows!{HalfHeight, Flat}(0, .imageY, &dcy, &dccb, &dccr)
+    }
+
+    mtd(HalfHeight: bool, Flat: bool = false, Raw: bool = false) encodeSubsampledRows(first, end: u32, dcy, dccb, dccr: *s16)
+    {
+        const McuHeight = HalfHeight ? 16_u32 : 8_u32
         var cb, cr: [64] s16
         let pixels    = unwrap .pixels
         let width     = cast(u32, .imageX)
         let height    = cast(u32, .imageY)
         let fullWidth = width & ~15_u32
-        for var y = 0_u32; y < height; y += McuHeight
+        for var y = first; y < end; y += McuHeight
         {
             let line = pixels + (height - 1 - y) * .stride
             let rows = Math.min(McuHeight, height - y)
@@ -431,22 +445,22 @@ impl Encoder
             {
                 for var x = 0_u32; x < fullWidth; x += 16
                 {
-                    .writeMcu!{HalfHeight, true, Flat}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
-                                                       cb, cr, &dcy, &dccb, &dccr)
+                    .writeMcu!{HalfHeight, true, Flat, Raw}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
+                                                       cb, cr, dcy, dccb, dccr)
                 }
 
                 if fullWidth != width
                 {
-                    .writeMcu!{HalfHeight, false}(line + cast(u64, fullWidth) * .pixelSize, width - fullWidth, rows,
-                                                  cb, cr, &dcy, &dccb, &dccr)
+                    .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, fullWidth) * .pixelSize, width - fullWidth, rows,
+                                                  cb, cr, dcy, dccb, dccr)
                 }
             }
             else
             {
                 for var x = 0_u32; x < width; x += 16
                 {
-                    .writeMcu!{HalfHeight, false}(line + cast(u64, x) * .pixelSize, Math.min(16_u32, width - x), rows,
-                                                  cb, cr, &dcy, &dccb, &dccr)
+                    .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, x) * .pixelSize, Math.min(16_u32, width - x), rows,
+                                                  cb, cr, dcy, dccb, dccr)
                 }
             }
         }

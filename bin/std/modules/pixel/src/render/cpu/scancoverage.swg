@@ -329,6 +329,41 @@ internal impl ScanScratch
         }
 
         Memory.clear(coverage + first, (end - first) * #sizeof(f32))
+        if evenOdd
+        {
+            // Every crossing is one directed edge, so either direction flips parity.
+            for &line in samples
+            {
+                let count = line.crossings.count
+                var edges = line.crossings.storage()
+                if count == 2
+                {
+                    let left  = edges[0].x
+                    let right = edges[1].x
+                    if right > left
+                    {
+                        addCoverageSpan(coverage, left, right)
+                    }
+
+                    continue
+                }
+
+                for count / 2
+                {
+                    let left  = edges[0].x
+                    let right = edges[1].x
+                    if right > left
+                    {
+                        addCoverageSpan(coverage, left, right)
+                    }
+
+                    edges += 2
+                }
+            }
+
+            return {coverage, first, end}
+        }
+
         for &line, index in samples
         {
             if unionRows[index]
@@ -342,7 +377,7 @@ internal impl ScanScratch
             for crossing in line.crossings
             {
                 let x = crossing.x
-                if x > previous and (evenOdd ? (winding & 1) != 0 : winding != 0)
+                if x > previous and winding != 0
                 {
                     addCoverageSpan(coverage, previous, x)
                 }

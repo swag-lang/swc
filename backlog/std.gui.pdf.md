@@ -591,6 +591,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The public-derived large RGB case saves in 0.503 instead of 429.47 ms of CPU time
   and shrinks from 14.37 to 1.43 MB. Four sources preserve exact PDFium pixels at
   scales 0.25, 0.44, and 1. Distinct bounds and explicit interpolation stay separate.
+- Pages with no items omit the optional content stream. Saving 2,200 blank pages
+  takes 0.61 instead of 11.13 ms and writes 262,139 instead of 526,139 bytes.
+  In the in-memory comparison, Swag encodes in 0.66 ms and PDFium generates
+  and saves in 2.62 ms. A mixed document preserves page labels, links, nonempty
+  content streams and the five PDFium rasters.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -967,6 +972,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   7.21 instead of 33.63 ms of load and 14.58 ms end to end at 1200 px, against
   PDFium at 24.52 ms. The mixed RGB page loads in 9.41 instead of 31.16 ms,
   and the literal control stays at 3.20 ms. Seven paired bitmaps match.
+- Even-odd scanlines fill paired crossings after sorting. The public Type3 stencil
+  page takes 50.04 instead of 51.79 ms of CPU time at 2400 px. The compound
+  SVG stencil test takes 16.91 instead of 17.68 ms. Both retain their rasters,
+  including crossings at equal X and adjoining edges.
+- The follow-up at `a219434a48` adds 14 public PDF.js documents and covers 186 pages
+  from 120 PDFs. At 1200 px, 172 pages agree on bitmap dimensions and sampled
+  ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
+  174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
+  The CMYK function shading pages expose a coverage gap in the new controls.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

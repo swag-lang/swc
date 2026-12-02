@@ -245,10 +245,16 @@ def compare(args, entries):
         images = [result["image"] for result in case["results"].values() if "image" in result]
         case["same_dimensions"] = len(images) == len(engines) and len({
             (image["width"], image["height"]) for image in images}) == 1
+        case["same_sampled_ink_presence"] = len(images) == len(engines) and len({
+            bool(image["ink_samples"]) for image in images}) == 1
+        suffix = ""
+        if not case["same_dimensions"]:
+            suffix = "(unmatched dimensions or failed render)"
+        elif not case["same_sampled_ink_presence"]:
+            suffix = "(sampled ink presence differs)"
         print(case["file"], f"p{case['page']}", " / ".join(
             f"{engine} {result['median_ms']['total']:.3f} ms" if "median_ms" in result
-            else f"{engine} {result['error']}" for engine, result in case["results"].items()),
-              "" if case["same_dimensions"] else "(no matched comparison)")
+            else f"{engine} {result['error']}" for engine, result in case["results"].items()), suffix)
 
     affinity = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
     result = {"platform": platform.platform(), "cpu_affinity": affinity, "side": args.side,

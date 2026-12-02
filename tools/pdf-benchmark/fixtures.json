@@ -1109,5 +1109,146 @@
       1
     ],
     "sha256": "4fc61bd8a2674f4149b06f9ddd251d40cb809acbe8c3bf8782b2558dcfe0c20a"
+  },
+  {
+    "file": "arial_unicode_ab_cidfont.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/arial_unicode_ab_cidfont.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "embedded Arabic CID TrueType fonts",
+    "pages": [
+      1
+    ],
+    "sha256": "049a4330710d8470896061acf7ee486735e94cef2769f6cc13fec3cb13bb65aa"
+  },
+  {
+    "file": "simpletype3font.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/simpletype3font.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "simple Type3 glyphs",
+    "pages": [
+      1
+    ],
+    "sha256": "a5697cbc51c19816944658b91e3a41f86e98ae63fbd1007798994b073385aef1"
+  },
+  {
+    "file": "text_clip_cff_cid.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/text_clip_cff_cid.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "clipped CID-keyed CFF text",
+    "pages": [
+      1
+    ],
+    "sha256": "81aaf48f55c659d29d7a533cd913bd9d028ffad183b46580a2122eebe5187506"
+  },
+  {
+    "file": "pattern_text_embedded_font.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/pattern_text_embedded_font.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "tiling pattern with embedded text",
+    "pages": [
+      1
+    ],
+    "sha256": "0d87537cfba850b7501db8010801bebe62b9cc19776ae387f9dafc61e00b1699"
+  },
+  {
+    "file": "tiling_patterns_variations.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/tiling_patterns_variations.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "tiling pattern variants",
+    "pages": [
+      1
+    ],
+    "sha256": "2b7b9cccccef7407c18690cf4f007a04fc8a013b868738d025a71113a4700350"
+  },
+  {
+    "file": "blendmode.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/blendmode.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "PDF blend operators",
+    "pages": [
+      1
+    ],
+    "sha256": "39ce34c2d32738c7c94970fd76559ecb9efd671f5ab99e515a853674e7a824ce"
+  },
+  {
+    "file": "transparency_group.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/transparency_group.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "transparency groups",
+    "pages": [
+      1
+    ],
+    "sha256": "029dd50635adee0711836095b76aab62226ca8731f6642a9454b25e2668226dd"
+  },
+  {
+    "file": "knockout_blend_multiply.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/knockout_blend_multiply.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "knockout blend groups",
+    "pages": [
+      1
+    ],
+    "sha256": "ff31a84877c957101040906f087d4a73d0f29f3a3060448cb6f6929dbcee5280"
+  },
+  {
+    "file": "colorkeymask.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/colorkeymask.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "image color-key masks",
+    "pages": [
+      1
+    ],
+    "sha256": "655a470881a3bc4fac682abe88522c86c11ff41d08ecf94fae2f53ecd0c2d27c"
+  },
+  {
+    "file": "clippath.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/clippath.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "path clipping",
+    "pages": [
+      1
+    ],
+    "sha256": "cbcbf53e8109ed56f9a3fbc696081455c8a5d32cc5cff4e741e85250788dcbff"
+  },
+  {
+    "file": "issue_cmap12.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/issue_cmap12.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "TrueType cmap format 12",
+    "pages": [
+      1
+    ],
+    "sha256": "c9938b41e3b93b0bc36073f50714319fa3c1d805be5f53e55b3d23f2e86e143a"
+  },
+  {
+    "file": "axial_shading_many_inputs.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/axial_shading_many_inputs.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "axial shading with many function inputs",
+    "pages": [
+      1
+    ],
+    "sha256": "4d86a414969c1c849e6866193c2c41653463d694a02ffc91b0ba663a7d107ee8"
+  },
+  {
+    "file": "jbig2_symbol_offset.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/jbig2_symbol_offset.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 symbol offsets",
+    "pages": [
+      1
+    ],
+    "sha256": "305b71c67829ef0bb8bddab9fa3ee763dcecd173f5fd996740d17212888fa97d"
+  },
+  {
+    "file": "function_based_shading_cmyk.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/function_based_shading_cmyk.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "CMYK function-based shading",
+    "pages": [
+      1,
+      2
+    ],
+    "sha256": "c624d33b595af80746dd96f6440d335a30b1bee3e484d9b0b2cfb0cd54c62be3"
   }
 ]

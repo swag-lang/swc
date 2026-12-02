@@ -1,4 +1,4 @@
-//! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
+//! Format: HEIF/HEIC still pictures containing HEVC, JPEG, or packed uncompressed pixels.
 //! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, overlays, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
@@ -87,7 +87,7 @@ impl Container
             let resolved = catch .resolveImage(reference.from) { continue }
             let item = resolved.source
             let isHevc = item.kind == Hvc1Id or item.kind == Hev1Id
-            if not isHevc and item.kind != GridId and item.kind != OverlayId and item.kind != JpegId
+            if not isHevc and item.kind != GridId and item.kind != OverlayId and item.kind != JpegId and item.kind != UncompressedId
             {
                 continue
             }
@@ -138,7 +138,8 @@ impl Container
         let item = resolved.source
         let isJpeg    = item.kind == JpegId
         let isOverlay = item.kind == OverlayId
-        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg and not isOverlay
+        let isUncompressed = item.kind == UncompressedId
+        if item.kind != GridId and item.kind != Hvc1Id and item.kind != Hev1Id and not isJpeg and not isOverlay and not isUncompressed
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
         }
@@ -156,7 +157,14 @@ impl Container
 
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
-        let pixelFormat = resolved.alpha.item or overlay.transparent ? PixelFormat.RGBA8 : PixelFormat.RGB8
+        let hasIntrinsicAlpha = overlay.transparent or source.uncompressed.channels == 4
+        if isUncompressed and hasIntrinsicAlpha and resolved.alpha.item
+        {
+            fail UnsupportedFormatError{"HEIF packed uncompressed alpha has a separate auxiliary image"}
+        }
+
+        let sourceFormat = hasIntrinsicAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
+        let pixelFormat = resolved.alpha.item ? PixelFormat.RGBA8 : sourceFormat
         if not options.decodePixels
         {
             try checkGeometry(size.width, size.height, options, pixelFormat)
@@ -174,7 +182,7 @@ impl Container
             return #move result
         }
 
-        var format = overlay.transparent ? PixelFormat.RGBA8 : PixelFormat.RGB8
+        var format = sourceFormat
         try source.checkTransformGeometry(options, format)
         try source.checkAlphaGeometry(options)
         if source.alpha.item
@@ -193,7 +201,12 @@ impl Container
         }
 
         var result: Image
-        if isOverlay
+        if isUncompressed
+        {
+            try checkGeometry(source.width, source.height, options, sourceFormat)
+            result = #move try .decodeUncompressed(item, &source.uncompressed, source.width, source.height)
+        }
+        else if isOverlay
         {
             result = #move try .decodeOverlay(&overlay, resolved.sourceId, item, source.width, source.height, options, traversal)
         }
@@ -479,6 +492,7 @@ private struct Layout
     height:       s32
     configuration: const [..] u8 = ""
     jpegHeader:   const [..] u8 = ""
+    uncompressed: UncompressedLayout
     rotation:     u8       // Clockwise turns, followed by a horizontal mirror when set.
     mirrored:     bool
     aperture:     Aperture
@@ -690,6 +704,8 @@ impl Container
     {
         var result: #returntype = {}
         var apertureBytes: const [..] u8 = ""
+        var uncompressed: const [..] u8 = ""
+        var components: const [..] u8 = ""
         for association in item.associations
         {
             let index = cast(u32, association & 0x7FFF)
@@ -723,6 +739,22 @@ impl Container
                 }
 
                 result.jpegHeader = stream.remainingBytes()
+            case UncompressedConfigId:
+                if uncompressed.count or not stream.remainingBytes().count
+                {
+                    fail InvalidFormatError{"HEIF repeats or omits its uncompressed configuration fields"}
+                }
+
+                uncompressed = stream.remainingBytes()
+            case ComponentDefinitionId:
+                if components.count or not stream.remainingBytes().count
+                {
+                    fail InvalidFormatError{"HEIF repeats or omits its uncompressed component fields"}
+                }
+
+                components = stream.remainingBytes()
+            case ItemCompressionId, CompressedExtentId:
+                fail UnsupportedFormatError{"HEIF uncompressed item uses compressed data"}
             case ColorId:
                 try result.readColor(&stream)
             case RotationId:
@@ -757,6 +789,11 @@ impl Container
                     fail UnsupportedFormatError{"HEIF image requires an unsupported item property"}
                 }
             }
+        }
+
+        if item.kind == UncompressedId
+        {
+            result.uncompressed = try readUncompressedLayout(uncompressed, components)
         }
 
         if inheritedWidth

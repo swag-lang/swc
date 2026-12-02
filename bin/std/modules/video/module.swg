@@ -169,7 +169,8 @@ for 4:4:4. It rounds samples wider than eight bits to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads HEVC Main, Main 10 and supported monochrome, intra 4:2:2
-and 4:4:4 stills as single pictures, tiled grids, or identity-derived images. It reads JPEG still
+and 4:4:4 stills as single pictures, tiled grids, or identity-derived images. This includes direct
+GBR samples declared by the identity color matrix. It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
 alpha images assembled from a grid. Grid tiles support

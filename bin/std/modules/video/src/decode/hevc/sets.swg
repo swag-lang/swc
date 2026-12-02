@@ -307,7 +307,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader, allowMonochrome = false) fail
+    mtd read(reader: *BitReader, allowMonochrome = false, allowIdentityMatrix = false) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -498,7 +498,7 @@ impl Sps
         }
 
         .derive()
-        try .validate()
+        try .validate(allowIdentityMatrix)
         .valid = true
     }
 
@@ -519,9 +519,9 @@ impl Sps
     }
 
     // Rejects a sequence this decoder cannot reconstruct.
-    private mtd const validate() fail
+    private mtd const validate(allowIdentityMatrix: bool) fail
     {
-        if .chromaFormatIdc == 3 and .matrixCoefficients == 0
+        if .chromaFormatIdc == 3 and .matrixCoefficients == 0 and not allowIdentityMatrix
         {
             fail UnsupportedFormatError{"HEVC 4:4:4 video requires YCbCr color"}
         }

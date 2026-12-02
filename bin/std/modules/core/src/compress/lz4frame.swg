@@ -324,7 +324,7 @@ private func(Owned: bool) decodeFrame(result: *Array!{u8}, frame: const [..] u8,
 }
 
 #[Swag.Inline]
-private func readBlock(frame: const [..] u8, offset: u64, desc: FrameDescriptor)->FrameBlock fail
+private func(VerifyChecksum: bool = true) readBlock(frame: const [..] u8, offset: u64, desc: FrameDescriptor)->FrameBlock fail
 {
     if frame.count - offset < 4
     {
@@ -343,7 +343,18 @@ private func readBlock(frame: const [..] u8, offset: u64, desc: FrameDescriptor)
     var next = end
     if field and (desc.flags & BlockChecksum)
     {
-        next = try checkDigest(frame, end, frame[start until end])
+        #static if VerifyChecksum
+        {
+            next = try checkDigest(frame, end, frame[start until end])
+        }
+        else
+        {
+            if frame.count - end < 4
+            {
+                fail InvalidFormatError{"truncated LZ4 frame checksum"}
+            }
+            next += 4
+        }
     }
 
     return {field: field, start: start, end: end, next: next}
@@ -380,7 +391,7 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
         var next     = offset
         while count < slots
         {
-            let packed = try readBlock(frame, next, desc)
+            let packed = try readBlock!{false}(frame, next, desc)
             if not packed.field
             {
                 break
@@ -410,11 +421,18 @@ private func(Staged: bool) decodeParallelBlocks(result: *Array!{u8}, frame: cons
             result.grow(result.count + reserved)
         }
         let destination = Staged ? workspace.storage() : result.storage() + result.count
-        try parallel for |&blocks, destination, frame| index in count
+        // The layout pass checks that each digest exists. Workers verify the bytes before decoding.
+        let verifyBlocks = (desc.flags & BlockChecksum) != 0
+        try parallel for |&blocks, destination, frame, verifyBlocks| index in count
         {
             let packed = blocks[index].packed
             let source = frame[packed.start until packed.end]
             let output = destination + blocks[index].start
+            if verifyBlocks
+            {
+                discard try checkDigest(frame, packed.end, source)
+            }
+
             if packed.field & StoredBlock
             {
                 Memory.copy(output, source.buffer, source.count)
@@ -488,21 +506,54 @@ private func checksum(bytes: const [..] u8)->u32
     var hash   = Prime5
     if bytes.count >= 16
     {
-        var lane0 = Prime1 + #wrap Prime2
-        var lane1 = Prime2
-        var lane2 = 0_u32
-        var lane3 = 0_u32 - #wrap Prime1
-        while bytes.count - offset >= 16
+        #static if BIG_ENDIAN
         {
-            let input = bytes.buffer + offset
-            lane0  = Swag.rol(lane0 + readU32(input) * Prime2, 13) * Prime1
-            lane1  = Swag.rol(lane1 + readU32(input + 4) * Prime2, 13) * Prime1
-            lane2  = Swag.rol(lane2 + readU32(input + 8) * Prime2, 13) * Prime1
-            lane3  = Swag.rol(lane3 + readU32(input + 12) * Prime2, 13) * Prime1
-            offset += 16
-        }
+            var lane0 = Prime1 + #wrap Prime2
+            var lane1 = Prime2
+            var lane2 = 0_u32
+            var lane3 = 0_u32 - #wrap Prime1
+            while bytes.count - offset >= 16
+            {
+                let input = bytes.buffer + offset
+                lane0  = Swag.rol(lane0 + readU32(input) * Prime2, 13) * Prime1
+                lane1  = Swag.rol(lane1 + readU32(input + 4) * Prime2, 13) * Prime1
+                lane2  = Swag.rol(lane2 + readU32(input + 8) * Prime2, 13) * Prime1
+                lane3  = Swag.rol(lane3 + readU32(input + 12) * Prime2, 13) * Prime1
+                offset += 16
+            }
 
-        hash = Swag.rol(lane0, 1) + Swag.rol(lane1, 7) + Swag.rol(lane2, 12) + Swag.rol(lane3, 18)
+            hash = Swag.rol(lane0, 1) + Swag.rol(lane1, 7) + Swag.rol(lane2, 12) + Swag.rol(lane3, 18)
+        }
+        else
+        {
+            let factor1 = Math.Simd.splat(Prime1)
+            let factor2 = Math.Simd.splat(Prime2)
+            var state   = cast(Math.Simd.U32x4, [Prime1 + #wrap Prime2, Prime2, 0_u32, 0_u32 - #wrap Prime1])
+            while bytes.count - offset >= 64
+            {
+                let input = cast(const [*] u32, bytes.buffer + offset)
+                let first  = Math.Simd.load(input) * factor2
+                let second = Math.Simd.load(input + 4) * factor2
+                let third  = Math.Simd.load(input + 8) * factor2
+                let fourth = Math.Simd.load(input + 12) * factor2
+                state = Math.rol(state + first, 13) * factor1
+                state = Math.rol(state + second, 13) * factor1
+                state = Math.rol(state + third, 13) * factor1
+                state = Math.rol(state + fourth, 13) * factor1
+                offset += 64
+            }
+
+            while bytes.count - offset >= 16
+            {
+                let input = Math.Simd.load(cast(const [*] u32, bytes.buffer + offset))
+                state = Math.rol(state + input * factor2, 13) * factor1
+                offset += 16
+            }
+
+            var lanes: [4] u32
+            Math.Simd.store(&lanes[0], state)
+            hash = Swag.rol(lanes[0], 1) + Swag.rol(lanes[1], 7) + Swag.rol(lanes[2], 12) + Swag.rol(lanes[3], 18)
+        }
     }
 
     hash += cast #wrap (u32, bytes.count)

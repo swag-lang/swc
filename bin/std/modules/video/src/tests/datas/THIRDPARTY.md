@@ -1187,3 +1187,21 @@ ffmpeg9 -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -fps_mode passthrough \
 | `ffmpeg-hevc-main12.hevc` | 11,371 | `ca56bc7ba69f4e395efdd7eedb2c13da763976ac1f3e11e3e89a3c70dbcaaedc` |
 | `ffmpeg-hevc-main12.mp4` | 12,384 | `6cff4644ec42b7a5ff3d6aa74c54b6f7b3d2bd91fe6f33a355f89d602e838bd2` |
 | `ffmpeg-hevc-main12.yuv` | 221,184 | `430763964b9c2febe61f0e2a91623711363c01a4e1aa8911bfc4a53cc00262cc` |
+
+## Identity-matrix HEIF color planes
+
+The source clips have one 40x32 frame. FFmpeg 7.1.5 and libx265 encoded
+`testsrc=s=40x32:r=1` with `-frames:v 1 -filter_threads 1 -colorspace rgb -color_range pc -tag:v hvc1`
+and `-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`. The two
+pixel formats and profiles are `gbrp` / `main444-8` and `gbrp10le` / `main444-10`.
+The still's eight-bit primary carries an NCLX identity matrix. Its ten-bit thumbnail
+signals the matrix in the HEVC SPS. Both tests compare to the RGB samples of the FFmpeg
+decoded planes, with the ten-bit samples rounded to eight bits. The bottom-up RGB8 MD5
+is `600595e651a5c538b967caf23fe5b154`.
+
+The grid uses two 37x30 clean apertures from the eight-bit frame. It declares its identity
+matrix on the grid item and clips the right and bottom edges to give a 73x29 raster.
+
+- `edited-hevc-gbr-still.heic`: 3,877 bytes, SHA-256 `44969dfcabad57b3d862297176e9ac67f9e90a08c6695621832ec57c4dcd94e7`.
+- `edited-hevc-gbr-grid.heic`: 4,183 bytes, SHA-256 `3eb0e054bcd8b4c33d786ffb83e2c25e618c4fc3ed681fb94989333695bba24b`.
+- License: same as this repository.

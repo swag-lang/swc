@@ -100,11 +100,38 @@ private func aesXtsPrepareTweakPair(tweak: const *[AesXtsTweakSize] u8)->[4] u64
     return [first[0], first[1], second[0], second[1]]
 }
 
-#[Swag.NoInline]
-private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+private alias AesXtsWideRoundKeys = [15 * 4] u64
+
+#[Swag.Inline]
+private func(Duplicated: bool, Last: bool) aesXtsLoadRoundKeyPair(schedule: const [*] u32, round: u32)->AesXtsWordPair
 {
-    let initial     = aesRoundKeyPair!{Decrypt}(schedule, Decrypt ? rounds : 0)
-    let final       = aesRoundKeyPair!{not Decrypt}(schedule, Decrypt ? 0 : rounds)
+    #static if Duplicated
+    {
+        return cast(const [*] AesXtsWordPair, schedule)[round]
+    }
+    else
+    {
+        return aesRoundKeyPair!{Last}(schedule, round)
+    }
+}
+
+#[Swag.NoInline]
+private func aesXtsPrepareWideRoundKeys(schedule: const [*] u32, rounds: u32, keys: *AesXtsWideRoundKeys)
+{
+    let pairs = cast([*] AesXtsWordPair, keys)
+    for round in rounds
+    {
+        pairs[round] = aesRoundKeyPair!{false}(schedule, round)
+    }
+
+    pairs[rounds] = aesRoundKeyPair!{true}(schedule, rounds)
+}
+
+#[Swag.NoInline]
+private func(Decrypt: bool, Duplicated: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+{
+    let initial     = aesXtsLoadRoundKeyPair!{Duplicated, Decrypt}(schedule, Decrypt ? rounds : 0)
+    let final       = aesXtsLoadRoundKeyPair!{Duplicated, not Decrypt}(schedule, Decrypt ? 0 : rounds)
     let source      = cast(const [*] AesXtsWordPair, input)
     let destination = cast([*] AesXtsWordPair, output)
     let tweakPair   = cast(*AesXtsTweakPair, tweaks)
@@ -131,7 +158,7 @@ private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, ro
         var fourthState = source[offset + 3] ^ fourth ^ initial
         for index in 1 until rounds
         {
-            let key = aesRoundKeyPair!{false}(schedule, Decrypt ? rounds - index : index)
+            let key = aesXtsLoadRoundKeyPair!{Duplicated, false}(schedule, Decrypt ? rounds - index : index)
             firstState  = aesXtsRoundPair!{Decrypt, false}(firstState, key)
             secondState = aesXtsRoundPair!{Decrypt, false}(secondState, key)
             thirdState  = aesXtsRoundPair!{Decrypt, false}(thirdState, key)
@@ -146,6 +173,18 @@ private func(Decrypt: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, ro
     }
 
     tweakPair[] = nextTweak
+}
+
+#[Swag.NoInline]
+private func(Decrypt: bool) aesXtsCryptPairsWithWideRoundKeys(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+{
+    var keys: AesXtsWideRoundKeys
+    aesXtsPrepareWideRoundKeys(schedule, rounds, &keys)
+    aesXtsCryptPairsHardware!{Decrypt, true}(cast(const [*] u32, &keys[0]), rounds, tweaks, input, output, blockCount)
+    for index in keys.count
+    {
+        Swag.atomicStore(&keys[index], 0_u64)
+    }
 }
 
 private func(Decrypt: bool) aesXtsCryptBlocksHardware(aes: *Aes, initialTweak: U8x16, input: const [*] u8, output: [*] u8, blockCount: u64)->U8x16
@@ -181,7 +220,14 @@ private func(Decrypt: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[Ae
     let schedule   = aes[].hardwareRoundKeyWords()
     let rounds     = cast(u32, schedule.count / 4) - 1
     var tweaks     = aesXtsPrepareTweakPair(tweak)
-    aesXtsCryptPairsHardware!{Decrypt}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
+    if wideBlocks >= 1024
+    {
+        aesXtsCryptPairsWithWideRoundKeys!{Decrypt}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
+    }
+    else
+    {
+        aesXtsCryptPairsHardware!{Decrypt, false}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
+    }
     if wideBlocks == blockCount
     {
         Swag.memcpy(&tweak[][0], &tweaks[0], AesXtsTweakSize)

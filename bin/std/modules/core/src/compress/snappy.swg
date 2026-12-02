@@ -215,6 +215,28 @@ private func readHeader(buffer: const [..] u8, maxOutputSize: u64)->{ size: u64,
     fail InvalidFormatError{"Snappy block is missing a complete size preamble"}
 }
 
+// Masks, supplemental distance bits, lengths and input widths for the three copy forms.
+private const CopyTags = #run
+{
+    var result: [256] u64
+    for tag in result.count
+    {
+        let kind = tag & 3
+        if not kind
+        {
+            continue
+        }
+
+        let mask   = kind == 1 ? 0xFF_u64 : kind == 2 ? 0xFFFF_u64 : 0xFFFF_FFFF_u64
+        let top    = kind == 1 ? ((tag & 0xE0) << 3) : 0
+        let length = kind == 1 ? ((tag >> 2) & 7) + 4 : (tag >> 2) + 1
+        let width  = 1_u64 << (kind - 1)
+        result[tag] = (mask << 32) | (top << 16) | (length << 8) | width
+    }
+
+    return result
+}
+
 private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
 {
     var offset  = start
@@ -267,32 +289,30 @@ private func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
             continue
         }
 
-        var length, distance: u64
-        if kind == 1
+        let entry = CopyTags[tag]
+        let width = entry & 255
+        if width > buffer.count - offset
         {
-            if offset == buffer.count
-            {
-                fail InvalidFormatError{"Snappy block ends inside a copy offset"}
-            }
+            fail InvalidFormatError{"Snappy block ends inside a copy offset"}
+        }
 
-            length   = cast(u64, (tag >> 2) & 7) + 4
-            distance = (cast(u64, tag & 0xE0) << 3) | cast(u64, buffer[offset])
-            offset   += 1
+        let encoded = buffer.buffer + offset
+        let length  = (entry >> 8) & 255
+        var word: u64
+        if buffer.count - offset >= 4
+        {
+            word = Math.littleEndianToNative(cast(const [*] u32, encoded)[0])
+        }
+        else if width == 1
+        {
+            word = encoded[0]
         }
         else
         {
-            let width = kind == 2 ? 2_u64 : 4_u64
-            if width > buffer.count - offset
-            {
-                fail InvalidFormatError{"Snappy block ends inside a copy offset"}
-            }
-
-            length = cast(u64, tag >> 2) + 1
-            let encoded = buffer.buffer + offset
-            distance = kind == 2 ? cast(u64, Math.littleEndianToNative(cast(const [*] u16, encoded)[0])) :
-                       cast(u64, Math.littleEndianToNative(cast(const [*] u32, encoded)[0]))
-            offset += width
+            word = Math.littleEndianToNative(cast(const [*] u16, encoded)[0])
         }
+        let distance = (word & (entry >> 32)) | ((entry >> 16) & 0xFFFF)
+        offset += width
 
         let remaining = output.count - written
         if not distance or distance > written or length > remaining

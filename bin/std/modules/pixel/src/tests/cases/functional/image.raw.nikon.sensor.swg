@@ -11,17 +11,19 @@ func nikonSensorField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeLittleEndian(value)
 }
 
-func nikonSensorFixture(pixels: const [..] u8, width, height, bits, compression, packing: u32)->Array!{u8}
+func nikonSensorFixture(pixels: const [..] u8, width, height, bits, compression, packing: u32, model = "COOLPIX P1000\0", sectorPadding = false)->Array!{u8}
 {
     const RootOffset  = 8_u32
     const MakeOffset  = RootOffset + 2 + 17 * 12 + 4
     const Make        = "NIKON\0"
     const ModelOffset = MakeOffset + 6
-    const Model       = "COOLPIX P1000\0"
-    const ExifOffset  = ModelOffset + 14
-    const NoteOffset  = ExifOffset + 2 + 12 + 4
-    const NoteSize    = 10 + 8 + 2 + 12 + 4
-    const PixelOffset = NoteOffset + NoteSize
+    let exifOffset = ModelOffset + cast(u32, model.count)
+    let noteOffset = exifOffset + 2 + 12 + 4
+    const NoteSize = 10 + 8 + 2 + 12 + 4
+    const Sector   = 512_u32
+    let firstSample = noteOffset + NoteSize
+    let pixelOffset = sectorPadding ? cast(u32, Memory.align(firstSample, Sector)) : firstSample
+    let stripBytes  = sectorPadding ? Memory.align(pixels.count, Sector) : pixels.count
 
     var result: #returntype
     var writer = ByteStream.openWrite(&result)
@@ -36,22 +38,22 @@ func nikonSensorFixture(pixels: const [..] u8, width, height, bits, compression,
     nikonSensorField(&writer, 259, 3, 1, compression)
     nikonSensorField(&writer, 262, 3, 1, 32803)
     nikonSensorField(&writer, 271, 2, Make.count, MakeOffset)
-    nikonSensorField(&writer, 272, 2, Model.count, ModelOffset)
-    nikonSensorField(&writer, 273, 4, 1, PixelOffset)
+    nikonSensorField(&writer, 272, 2, cast(u32, model.count), ModelOffset)
+    nikonSensorField(&writer, 273, 4, 1, pixelOffset)
     nikonSensorField(&writer, 274, 3, 1, 6)
     nikonSensorField(&writer, 277, 3, 1, 1)
     nikonSensorField(&writer, 278, 4, 1, height)
-    nikonSensorField(&writer, 279, 4, 1, cast(u32, pixels.count))
+    nikonSensorField(&writer, 279, 4, 1, cast(u32, stripBytes))
     nikonSensorField(&writer, 284, 3, 1, 1)
     nikonSensorField(&writer, 33421, 3, 2, 0x0002_0002)
     nikonSensorField(&writer, 33422, 1, 4, 0x0201_0100)
-    nikonSensorField(&writer, 34665, 4, 1, ExifOffset)
+    nikonSensorField(&writer, 34665, 4, 1, exifOffset)
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(cast(const [..] u8, Make))
-    writer.writeBytes(cast(const [..] u8, Model))
+    writer.writeBytes(cast(const [..] u8, model))
 
     writer.writeLittleEndian(1_u16)
-    nikonSensorField(&writer, 37500, 7, NoteSize, NoteOffset)
+    nikonSensorField(&writer, 37500, 7, NoteSize, noteOffset)
     writer.writeLittleEndian(0_u32)
     const NikonHeader: [10] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2, 0, 0, 0]
     writer.writeBytes(NikonHeader)
@@ -61,7 +63,10 @@ func nikonSensorFixture(pixels: const [..] u8, width, height, bits, compression,
     writer.writeLittleEndian(1_u16)
     nikonSensorField(&writer, 0x0093, 3, 1, packing)
     writer.writeLittleEndian(0_u32)
+    var padding: [Sector] u8
+    writer.writeBytes(padding[0 until pixelOffset - firstSample])
     writer.writeBytes(pixels)
+    writer.writeBytes(padding[0 until stripBytes - pixels.count])
     return #move result
 }
 
@@ -95,6 +100,15 @@ func checkNikonSamples(sensor: const *Raw.NikonSensor, width, height: s32, bits:
     discard catch Raw.decodeNikonSensor(fixture.toSlice(), {maxDecodedBytes: 31}) as error
     Swag.require(error.value() is UnsupportedFormatError)
     discard catch Raw.decodeNikonSensor(fixture.toSlice()[0 until fixture.count - 1], {}) as error
+    Swag.require(error.value() is InvalidFormatError)
+
+    var padded = nikonSensorFixture(Packed, 8, 2, 12, 1, 0, "COOLPIX P7100\0", sectorPadding: true)
+    padded[padded.count - 1] = 0xA5
+    expect File.writeAllBytes(name, padded.toSlice())
+    let p7100 = expect Raw.loadNikonSensor(name)
+    checkNikonSamples(&p7100, 8, 2, 12, Samples)
+
+    discard catch Raw.decodeNikonSensor(padded.toSlice()[0 until padded.count - 1], {decodePixels: false}) as error
     Swag.require(error.value() is InvalidFormatError)
 }
 

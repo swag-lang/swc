@@ -49,6 +49,31 @@ using Core, Core.Errors
         Swag.require(pixel.r == value and pixel.g == value and pixel.b == value)
     }
 
+    let gray: [1] Jp2.OutputPlane = [planes[0]]
+    var grayImage = Image.create(Width, 1, .Gray8)
+    expect Jp2.writeReconstructedTile(&grayImage, gray, .None, 0, 0, Width, 1)
+    for x in Width
+    {
+        Swag.require(grayImage.pixelColor(cast(s32, x), 0).r == Expected[x % Expected.count])
+    }
+
+    var alpha: [Width] f32
+    for x in Width
+    {
+        alpha[x] = Luma[(x + 1) % Luma.count]
+    }
+
+    let four: [4] Jp2.OutputPlane = [planes[0], planes[1], planes[2], {samples97: alpha, precision: 8}]
+    var rgba = Image.create(Width, 1, .RGBA8)
+    expect Jp2.writeReconstructedTile(&rgba, four, .Irreversible, 0, 0, Width, 1)
+    for x in Width
+    {
+        let color = image.pixelColor(cast(s32, x), 0)
+        let pixel = rgba.pixelColor(cast(s32, x), 0)
+        Swag.require(pixel.r == color.r and pixel.g == color.g and pixel.b == color.b)
+        Swag.require(pixel.a == Expected[(x + 1) % Expected.count])
+    }
+
     var error: Swag.Error
     discard catch Jp2.writeReconstructedTile(&image, planes, .Reversible, 0, 0, Width, 1) as error
     Swag.require(error.value() is UnsupportedFormatError)

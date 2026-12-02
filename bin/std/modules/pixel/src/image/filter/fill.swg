@@ -22,6 +22,13 @@ public impl Image
             return
         }
 
+        // A uniform byte color fills the packed buffer directly.
+        if color.r == color.g and color.g == color.b and (not .pixelFormat.hasAlpha() or color.a == color.r)
+        {
+            Memory.set(.pixels.storage(), color.r, .byteCount)
+            return
+        }
+
         #[Swag.Mixin]
         mtd(PF: PixelFormat) fillFirstLine()
         {

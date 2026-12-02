@@ -99,7 +99,7 @@ private func loadCameraPreview(fileName: string, options: DecodeOptions, preferr
     let size = try file.size()
     try checkInputSize(size, options)
 
-    // Mapping is lazy. Selection visits only container metadata and the declared JPEG headers.
+    // Mapping is lazy. Selection visits container metadata and the declared preview ranges.
     let region = try file.map(0, size)
     return try decodePreview(region.bytes(), options, preferredSide, rasterSide, progress)
 }
@@ -184,6 +184,7 @@ internal struct Reader
     pentax:           bool
     nikon:            bool
     nikonScan:        bool
+    nikonP7100:       bool
     samsung:          bool
     kodak:            bool
     orf:              bool
@@ -433,14 +434,16 @@ internal impl Reader
         }
 
         var length = range.length
-        if jpeg.width and not hasEoi(bytes, maxZeroPadding: .samsung ? 512 : 16)
+        let nikonExtendedJpeg = .nikonP7100 and interchange
+        if jpeg.width and (nikonExtendedJpeg or not hasEoi(bytes, maxZeroPadding: .samsung ? 512 : 16))
         {
             if .candidate.data.length and not betterPreview(jpeg, .candidate.jpeg, .preferredSide)
             {
                 return
             }
 
-            length = .nikon and interchange ? nikonJpegEnd(bytes) : 0
+            length = nikonExtendedJpeg ? jpegStreamEnd(bytes) :
+                     .nikon and interchange ? nikonJpegEnd(bytes) : 0
             if not length or jpeg.exif.offset + jpeg.exif.length > length
             {
                 .invalidJpeg = true
@@ -569,9 +572,9 @@ internal impl Reader
             return
         }
 
-        // Nikon Scan may store the PreviewIFD and its JPEG beyond the maker note.
-        // Both offsets still use the embedded TIFF header as their base.
-        if .nikonScan
+        // Nikon Scan and the COOLPIX P7100 may store the PreviewIFD or its JPEG beyond
+        // the maker note. Both offsets still use the embedded TIFF header as their base.
+        if .nikonScan or .nikonP7100
         {
             note.bytes = .bytes[base until .bytes.count]
         }
@@ -887,7 +890,10 @@ internal impl Reader
         {
             let current = .stack.backPtr()
             var next: u32
-            if current.subIndex < current.subDirectories.count
+
+            // A P7100 thumbnail can avoid the large JPEG scan if the maker-note
+            // preview is checked first.
+            if current.subIndex < current.subDirectories.count and not (.nikonP7100 and .preferredSide and current.exif)
             {
                 next = .valueAt(current.subDirectories, current.subIndex)
                 current.subIndex += 1
@@ -962,6 +968,103 @@ private func nikonJpegEnd(bytes: const [..] u8)->u64
     }
 
     return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9 ? end : 0
+}
+
+// Within entropy data, FF 00 stores a byte of sample data and cannot start a marker.
+private func findJpegEntropyMarker(bytes: const [..] u8, start: u64)->u64
+{
+    alias Block = #simd [32] u8
+    const Width = #sizeof(Block)
+    var zero: Block
+    let prefix = zero | 0xFF_u8
+    var cursor = start
+    while bytes.count - cursor > 2 * Width
+    {
+        let block    = bytes.buffer + cursor
+        let low      = cast(const [*] Block, block)[0]
+        let lowNext  = cast(const [*] Block, block + 1)[0]
+        let high     = cast(const [*] Block, block + Width)[0]
+        let highNext = cast(const [*] Block, block + Width + 1)[0]
+        let lowMask  = Swag.vecMask((low == prefix) & (lowNext != zero))
+        let highMask = Swag.vecMask((high == prefix) & (highNext != zero))
+        let mask     = cast(u64, lowMask) | (cast(u64, highMask) << Width)
+        if mask
+        {
+            return cursor + Math.trailingZeros(mask)
+        }
+
+        cursor += 2 * Width
+    }
+
+    while bytes.count - cursor >= 2
+    {
+        if bytes[cursor] == 0xFF and bytes[cursor + 1] != 0
+        {
+            return cursor
+        }
+
+        cursor += 1
+    }
+
+    return bytes.count
+}
+
+// The P7100 can count opaque trailing data in its JPEG range. Walk markers instead
+// of searching for FF D9, which may occur in marker payloads and in the trailer.
+private func jpegStreamEnd(bytes: const [..] u8)->u64
+{
+    var cursor = 2_u64
+    var inScan, sawScan: bool
+    while cursor < bytes.count
+    {
+        if inScan
+        {
+            cursor = findJpegEntropyMarker(bytes, cursor)
+        }
+        else if bytes[cursor] != 0xFF
+        {
+            return 0
+        }
+
+        while cursor < bytes.count and bytes[cursor] == 0xFF
+        {
+            cursor += 1
+        }
+
+        if cursor == bytes.count
+        {
+            return 0
+        }
+
+        let marker = bytes[cursor]
+        cursor += 1
+        if inScan and (not marker or (marker >= 0xD0 and marker <= 0xD7))
+        {
+            continue
+        }
+
+        if marker == 0xD9
+        {
+            return sawScan ? cursor : 0
+        }
+
+        if marker < 0xC0 or (marker >= 0xD0 and marker <= 0xD8) or bytes.count - cursor < 2
+        {
+            return 0
+        }
+
+        let length = cast(u64, Tiff.rd16(bytes.buffer + cursor, false))
+        if length < 2 or length > bytes.count - cursor
+        {
+            return 0
+        }
+
+        cursor  += length
+        inScan  = marker == 0xDA
+        sawScan = sawScan or inScan
+    }
+
+    return 0
 }
 
 internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8, keepExifFromIncomplete = false)->JpegHeader fail
@@ -1150,6 +1253,12 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     if not reader.orf and not reader.iiq and not try reader.isRaw(root)
     {
         fail UnsupportedFormatError{"TIFF container has no supported camera RAW signature"}
+    }
+
+    if reader.nikon
+    {
+        let model = catch readTiffRawText(&reader, root.model) orelse ""
+        reader.nikonP7100 = Latin1.compare(model, "COOLPIX P7100", ignoreCase: true) == 0
     }
 
     reader.developDng = not reader.orf and not reader.iiq and reader.headerBytes == 8 and root.dngVersion != 0

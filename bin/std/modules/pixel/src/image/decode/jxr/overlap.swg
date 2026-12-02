@@ -184,15 +184,26 @@ private func filterRegion(values: [*]s64, stride, width, height: u64)
     }
 }
 
-private func filterPair(first, second: *s64)
+#[Swag.Inline]
+private func(Forward: bool) filterPair(first, second: *s64)
 {
-    let b = second[] + ((first[] + 2) >> 2)
-    let a = first[] + ((b + 1) >> 1) + (b >> 5) + (b >> 9) + (b >> 13)
-    first[]  = a
-    second[] = b + ((a + 2) >> 2)
+    #static if Forward
+    {
+        let b = second[] - ((first[] + 2) >> 2)
+        let a = first[] - ((b + 1) >> 1) - (b >> 5) - (b >> 9) - (b >> 13)
+        first[]  = a
+        second[] = b - ((a + 2) >> 2)
+    }
+    else
+    {
+        let b = second[] + ((first[] + 2) >> 2)
+        let a = first[] + ((b + 1) >> 1) + (b >> 5) + (b >> 9) + (b >> 13)
+        first[]  = a
+        second[] = b + ((a + 2) >> 2)
+    }
 }
 
-private func filterNarrowRegion(values: [*]s64, stride, width, height: u64)
+internal func(Forward: bool) filterNarrowRegion(values: [*]s64, stride, width, height: u64)
 {
     let bottom      = values + (height - 1) * stride
     let edge        = width - 1
@@ -210,7 +221,7 @@ private func filterNarrowRegion(values: [*]s64, stride, width, height: u64)
             var b  = row[at + 1] + row[stride + at]
             var c  = row[stride + at] - ((b + 1) >> 1)
             var d  = row[stride + at + 1] - ((a + 1) >> 1)
-            filterPair(&a, &b)
+            filterPair!{Forward}(&a, &b)
             d                    += (a + 1) >> 1
             c                    += (b + 1) >> 1
             row[at]              = a - d
@@ -219,15 +230,15 @@ private func filterNarrowRegion(values: [*]s64, stride, width, height: u64)
             row[stride + at + 1] = d
         }
 
-        filterPair(&row[0], &row[stride])
-        filterPair(&row[edge], &row[stride + edge])
+        filterPair!{Forward}(&row[0], &row[stride])
+        filterPair!{Forward}(&row[edge], &row[stride + edge])
     }
 
     for x in width / 2 - 1
     {
         let at = x * 2 + 1
-        filterPair(&values[at], &values[at + 1])
-        filterPair(&bottom[at], &bottom[at + 1])
+        filterPair!{Forward}(&values[at], &values[at + 1])
+        filterPair!{Forward}(&bottom[at], &bottom[at + 1])
     }
 
     if width > 2
@@ -253,7 +264,7 @@ internal func(Narrow: bool) filterPlane(samples: [..]s64, stream: const *StreamH
             let tileData  = samples.buffer + top * width + left
             #static if Narrow
             {
-                filterNarrowRegion(tileData, width, tileWidth, height)
+                filterNarrowRegion!{false}(tileData, width, tileWidth, height)
             }
             else
             {

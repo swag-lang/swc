@@ -201,6 +201,12 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   1944 × 1296 file matches LibRaw's camera-linear RGB and takes 22.29
   versus 107.61 ms to unpack on one core. Scope can develop it when the
   stored JPEG is unavailable and preserves the recorded orientation.
+  The FileSamples 5DS sensor takes 263.50 ms CPU in Swag and 1244.13 ms
+  in LibRaw. At matched 4344 × 2896 preview geometry, development takes
+  332.72 versus 1650.26 ms. Sharing identical Huffman tables for equal
+  sensor slices reduces the first native 724 × 483 callback from 272.98
+  to 260.65 ms wall. All four mosaics remain exact. The unequal-slice
+  5D Mark II takes 126.18 versus 127.41 ms before the specialization.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

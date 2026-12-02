@@ -134,3 +134,20 @@ internal func forward4x4(input: *[16]s64)->[16]s64
 
     return coefficients
 }
+
+internal func forwardChromaLow(values: *[16]s64, rows: u32)
+{
+    let first = values[][1]
+    values[][1] = values[][2]
+    values[][2] = first
+    liftEven(values, 0, 1, 2, 3, 0)
+    if rows == 4
+    {
+        let second = values[][5]
+        values[][5] = values[][6]
+        values[][6] = second
+        liftEven(values, 4, 6, 5, 7, 0)
+        values[][4] -= values[][0]
+        values[][0] += (values[][4] + 1) >> 1
+    }
+}

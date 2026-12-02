@@ -109,7 +109,7 @@ private func storeSample(output: [*]u8, value: s64, plane: const *PlaneHeader, d
 
     default:
         let sample = plane.scaled ? (value + 4) >> 3 : value
-        output[0] = sample > 0 ? 255 : 0
+        output[0] = (sample > 0) != (depth == .BilevelInverted) ? 255 : 0
     }
 }
 
@@ -478,16 +478,18 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
         fail InvalidFormatError{"inconsistent JPEG XR alpha plane declarations"}
     }
 
+    let pixels     = cast(u64, stream.width) * stream.height
+    let directGray = container.channels == 1 and pixels >= 1_000_000
+    let directRgb  = container.channels == 3 and stream.primary.model == .Yuv444 and pixels >= 262144
     if not stream.overlap and
        not stream.left and
        not stream.top and
        not container.orientation and
        not container.hasAlpha and
-       container.channels == 1 and
-       cast(u64, stream.width) * stream.height >= 1_000_000 and
+       (directGray or directRgb) and
        (container.depth == .Byte or (container.depth == .Word and not stream.primary.sampleShift))
     {
-        try projectGrayFrame(stream, output, bottomUp)
+        try projectSpatialFrame(stream, output, container.channels, bottomUp)
         return
     }
 
@@ -636,7 +638,7 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
             }
             else
             {
-                storeSample(dst, luma, &stream.primary, container.depth)
+                storeSample(dst, luma, &stream.primary, stream.depth)
             }
 
             if container.hasAlpha

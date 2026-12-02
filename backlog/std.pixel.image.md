@@ -306,7 +306,10 @@ ships; history lives in Git, not here.
   alpha case from 141,729 to 21,989 bytes, against 30,999 in libjxl. It encodes in
   0.63 ms versus 0.87 ms and both read the same packet exactly. The 257-color case
   takes 95,857 versus 126,164 bytes and 3.14 versus 1.30 ms. The writer now also
-  preserves EXIF and explicit transfer gamma.
+  preserves EXIF and explicit transfer gamma. Using the modular stream ID
+  for group-specific prediction contexts also reproduces the libjxl effort-9
+  FileSamples packet exactly. All eight independent orientation cases match
+  FFmpeg's pixel output, including the 12-bit alpha fixture.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
   and implement VarDCT, compressed ICC, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
@@ -573,7 +576,10 @@ ships; history lives in Git, not here.
   packet. Libwebp takes 7.30 ms with fresh allocation and 6.11 ms with a
   reused output buffer. The crop improves 48.52%. Twenty texture and
   alpha outputs are pixel-exact, with the existing uniform-index shortcuts
-  retained for their specialized streams.
+  retained for their specialized streams. On libwebp's multi-group packet
+  of the same texture, Swag takes 4.66 ms after direct palette expansion
+  versus 7.96 ms before and 8.28/7.95 ms in libwebp with fresh/reused output.
+  The second Swag run measures 7.76 to 4.57 ms and a 40.50% gain on the odd crop.
 - Evidence: the lossy FileSamples path uses batched entropy input, packed normal deblocking
   and YUV conversion, and dedicated DC-only reconstruction. Lossless decoding uses batched
   Huffman input, packed copies and subtract-green, and reconstructs predictor pixels as packed

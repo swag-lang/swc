@@ -46,3 +46,8 @@ The 521×13 palette input uses `t = ((x//3) ^ (9*y + x//37)) & 15` and
 | `libjxl-tiled-palette.jxl` | RGB8 521×13 | 2524 | `cace6b7ff809ea3382209e647de7930bf5d3ec53aeca28bb8ad05a155db5248a` |
 
 These synthetic fixtures use the same license as this repository.
+
+`libjxl-rgba12-orientation6.jxl` uses the same procedural wide pattern,
+RGBA12 at 7×5 with `JxlBasicInfo.orientation = JXL_ORIENT_ROTATE_90_CW` and
+lossless effort 1. Its upright size is 5×7. The file is 434 bytes with
+SHA-256 `d8f526a76fd21e76be0125326660639197eb370f83c2beb65a8655ace4ada4e3`.

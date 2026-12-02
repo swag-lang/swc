@@ -117,7 +117,9 @@ samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
 files with complete or numbered partial codestreams. The supported color
 signaling covers D65 grayscale and sRGB primaries, including an explicit gamma.
 Container EXIF and transfer gamma are available in image metadata and can
-be written back. The writer produces lossless modular Gray, GrayAlpha, RGB,
+be written back. The reader applies the codestream orientation to the raster
+and reports upright dimensions when probing. The writer carries a recognized
+EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
 with a shared reversible palette. VarDCT, floating-point, compressed ICC, and animation
 require additional codec support.
@@ -130,12 +132,15 @@ Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
 Fixed-point and RGBE pictures convert to floating-point output.
 Windows Imaging Component layouts include premultiplied RGBA8 and RGB
 with a padding sample in the integer and floating layouts.
-The JPEG XR writer stores lossless Gray8, Gray16, RGB8, BGR8, RGB16,
-RGBA8, BGRA8, and RGBA16 through the same three extensions. Larger images
-use independent spatial tiles. RGBA output stores a separate lossless alpha plane.
-[[Pixel.Jxr.EncodeOptions]] controls color quantization and selects either
-of the two overlap prefilters. The default preserves all samples and leaves
-overlap disabled. Writing retains an ICC profile carried in image metadata.
+The JPEG XR writer accepts unsigned 8- and 16-bit Gray, RGB, or RGBA,
+including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float
+storage. Full floats use the JPEG XR representation with 13 fraction
+bits. Half-float negative zero is stored as zero. Large images use
+independent spatial tiles, and RGBA stores a separate alpha plane.
+[[Pixel.Jxr.EncodeOptions]] controls color quantization, overlap, bilevel
+Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. The default leaves
+quantization, overlap, and subsampling disabled. Writing retains an ICC
+profile carried in image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

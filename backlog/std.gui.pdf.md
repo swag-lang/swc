@@ -426,6 +426,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   fixture loads in 12.73 instead of 49.09 ms of CPU time. The 1200 px page takes
   21.75 ms against PDFium at 26.21 ms. Across the four tint fixtures, mean RGB
   error against PDFium falls to 0.0004 to 0.215 levels.
+- Sampled Separation functions interpolate a bounded Type 0 table into
+  DeviceRGB. The 1.84-megapixel control loads in 2.14 instead of 15.62 ms at
+  1200 px and takes 5.91 ms total, against 12.78 ms in PDFium. Mean RGB error
+  against PDFium falls from 99.325 to 0.022 levels. The controls cover Flate,
+  inversion, color keys and declared encode and decode ranges.
 - Single-tile 8-bit JPEG 2000 can align independently sampled components
   to the reference grid, including a nonzero origin. A declared DeviceRGB or
   DeviceGray space selects the interpretation. The two-ink DeviceN control

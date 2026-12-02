@@ -362,6 +362,21 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
     Swag.require(culture.numberFormat.negativeSign == '~' and culture.numberFormat.positiveSign == '^')
 }
 
+// These numeric fixtures have no whitespace inside strings.
+func stripJsonFixtureBlanks(input: string)->String
+{
+    var normalized: ConcatBuffer
+    for byte in cast(const [..] u8, input)
+    {
+        if byte != ' ' and byte != '\n' and byte != '\r' and byte != '\t'
+        {
+            normalized.addNative(byte)
+        }
+    }
+
+    return normalized.toString()
+}
+
 // Compact arrays span several output chunks and match the generic pretty encoder's values.
 #test
 {
@@ -416,16 +431,7 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
     encoder.serializer.options.saveBlanks = true
     expect encoder.writeAll(&pretty, series)
     let prettyJson = pretty.toString()
-    var normalized: ConcatBuffer
-    for byte in prettyJson.toSlice()
-    {
-        if byte != ' ' and byte != '\n' and byte != '\r' and byte != '\t'
-        {
-            normalized.addNative(byte)
-        }
-    }
-
-    Swag.require(normalized.toString() == expectedJson)
+    Swag.require(stripJsonFixtureBlanks(prettyJson) == expectedJson)
 
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     for json in [compactJson, prettyJson]
@@ -436,6 +442,48 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
         Swag.require(Slice.equals(decoded.unsigned, series.unsigned))
         Swag.require(decoded.empty.isEmpty() and decoded.tail == 7)
     }
+}
+
+// Floating-point arrays keep their IEEE values through both JSON layouts.
+#test
+{
+    struct Series
+    {
+        values: Array!{f64}
+        fixed:  [4] f32
+    }
+
+    const Input = #raw """{"values":[-0,1.25e+02,-2.5E-1,5e-324],"fixed":[-0.0,1.25e-1,1.25E+06,1.401298464324817e-45]}"""
+    const Expected = #raw """{"values":[-0,125,-0.25,5e-324],"fixed":[-0,0.125,1.25e+06,1.401298464324817e-45]}"""
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let decoded = expect decoder.readAll!{Series}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(decoded.values.count == 4)
+    Swag.require(cast #bit (u64, decoded.values[0]) == 0x8000000000000000_u64)
+    Swag.require(decoded.values[1] == 125 and decoded.values[2] == -0.25)
+    Swag.require(cast #bit (u64, decoded.values[3]) == 1)
+    Swag.require(cast #bit (u32, decoded.fixed[0]) == 0x80000000_u32)
+    Swag.require(decoded.fixed[1] == 0.125 and decoded.fixed[2] == 1_250_000)
+    Swag.require(cast #bit (u32, decoded.fixed[3]) == 1)
+
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var compact: ConcatBuffer
+    compact.setBucketSize(11)
+    expect encoder.writeAll(&compact, decoded[])
+    let compactJson = compact.toString()
+    Swag.require(compactJson == Expected, compactJson)
+
+    var pretty: ConcatBuffer
+    encoder.serializer.options.saveBlanks = true
+    expect encoder.writeAll(&pretty, decoded[])
+    Swag.require(stripJsonFixtureBlanks(pretty.toString()) == compactJson)
+
+    decoded.values[1] = cast #bit (f64, 0x7FF8000000000000_u64)
+    decoded.fixed[2]  = cast #bit (f32, 0x7F800000_u32)
+    var nonFinite: ConcatBuffer
+    encoder.serializer.options.saveBlanks = false
+    expect encoder.writeAll(&nonFinite, decoded[])
+    Swag.require(nonFinite.toString() == #raw """{"values":[-0,null,-0.25,5e-324],"fixed":[-0,0.125,null,1.401298464324817e-45]}""")
 }
 
 #test
@@ -682,6 +730,43 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
     expect decoder.readTypedContent(&values, #typeof(values))
     expect decoder.end()
     Swag.require(Slice.equals(values, [1_u16, 2]))
+}
+
+// Float arrays commit only after validating their numbers and the entire array.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var dynamic: Array!{f64}
+    dynamic.add([42.25_f64, -13.5, 64.0])
+    for input in ["[0.5,-1e309]", "[0.5,1e+]", "[0.5,null]", "[0.5,2.5,]", "[0.5,2.5"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&dynamic, #typeof(dynamic)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(dynamic.toSlice(), [42.25_f64, -13.5, 64.0]), input)
+    }
+
+    expect decoder.start("[2.5e+1,-0]")
+    expect decoder.readTypedContent(&dynamic, #typeof(dynamic))
+    expect decoder.end()
+    Swag.require(dynamic.count == 2 and dynamic[0] == 25)
+    Swag.require(cast #bit (u64, dynamic[1]) == 0x8000000000000000_u64)
+
+    var fixed: [2] f32 = [6.25, 7.5]
+    for input in ["[0.5,-1e39]", "[0.5,1.25e]", "[0.5,null]", "[0.5]", "[0.5,1.25,4]", "[0.5,1.25"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&fixed, #typeof(fixed)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(fixed, [6.25_f32, 7.5]), input)
+    }
+
+    expect decoder.start("[-0e+5,1.25E+2]")
+    expect decoder.readTypedContent(&fixed, #typeof(fixed))
+    expect decoder.end()
+    Swag.require(cast #bit (u32, fixed[0]) == 0x80000000_u32 and fixed[1] == 125)
 }
 
 // A recoverable element error leaves the enclosing object ready for the next field.

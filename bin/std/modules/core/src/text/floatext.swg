@@ -134,7 +134,9 @@ impl FloatExt
         .mant = mantp
         .exp  = expp - Swag.F64.MantBits
         .neg  = negp
-        if .exp <= 0 and .mant == (.mant >> cast(u32, -.exp)) << cast(u32, -.exp)
+
+        // Only a shift narrower than the mantissa can leave a non-zero integer.
+        if .exp >= -63 and .exp <= 0 and .mant == (.mant >> cast(u32, -.exp)) << cast(u32, -.exp)
         {
             // An exact integer
             .mant        >>= cast(u32, -.exp)

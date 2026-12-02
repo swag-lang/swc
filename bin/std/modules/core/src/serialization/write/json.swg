@@ -180,7 +180,20 @@ impl Json
         }
     }
 
-    private mtd tryWriteIntegerSequence(type: typeinfo?, data: const *void, count: u64)->bool
+    private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64)
+    {
+        for index in count
+        {
+            if index
+            {
+                .output.addNative(','_u8)
+            }
+
+            .writeNative(data[index])
+        }
+    }
+
+    private mtd tryWriteNumericSequence(type: typeinfo?, data: const *void, count: u64)->bool
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let candidate   = dynamicType orelse type
@@ -212,6 +225,8 @@ impl Json
         case .U16: .writeIntegerSequence(cast(const [*] u16, source), count)
         case .U32: .writeIntegerSequence(cast(const [*] u32, source), count)
         case .U64: .writeIntegerSequence(cast(const [*] u64, source), count)
+        case .F32: .writeFloatSequence(cast(const [*] f32, source), count)
+        case .F64: .writeFloatSequence(cast(const [*] f64, source), count)
         default:   return false
         }
 
@@ -231,7 +246,7 @@ impl Json
             .writeIndent()
         }
 
-        if not .options.saveBlanks and data and .tryWriteIntegerSequence(type, data, count)
+        if not .options.saveBlanks and data and .tryWriteNumericSequence(type, data, count)
         {
             .lastSeekValue = .output.position()
             return true

@@ -70,3 +70,19 @@ using Swag, Core, Core.Errors
     catch { try Jp2.inverse53(overflow, 4, 2, 0, 0, 1) } as error
     Swag.require(error.value() is InvalidFormatError)
 }
+
+// A wide, odd-origin tile spans four SIMD vectors and a column tail.
+#test
+{
+    var coefficients: [51] s32 = [
+    12, 10, 27, -41, -55, -7, 33, -8, 53, -98, 34, 35, 34, 34, 8, -19, 42,
+    -42, -45, 87, 61, -149, 9, 9, 33, -198, 0, -105, -211, -105, -105, -211, 0, -13,
+    26, -182, 29, 55, -156, 81, -78, -23, -13, 106, -105, 0, -105, -105, -105, 0, 13
+    ]
+    expect Jp2.inverse53(coefficients, 17, 3, 5, 7, 2)
+    for i in coefficients.count
+    {
+        let sample = cast(s32, (i * 73 + i * i * 19) % 211) - 105
+        Swag.require(coefficients[i] == sample)
+    }
+}

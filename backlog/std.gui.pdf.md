@@ -579,7 +579,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 12.07 to 8.27 ms. Save CPU rises from 40.96 to 42.13 ms. Sub rows also
   write into their owned buffer. The large RGB8 Sub photo retains its PDF bytes
   and saves with about 34 MiB less peak RSS.
-- Next: retain fractional JPEG decode ranges.
+- Direct unmasked Gray and RGB JPEGs retain fractional decode bounds and source bytes.
+  The public-derived large RGB case saves in 0.503 instead of 429.47 ms of CPU time
+  and shrinks from 14.37 to 1.43 MB. Four sources preserve exact PDFium pixels at
+  scales 0.25, 0.44, and 1. Distinct bounds and explicit interpolation stay separate.
+- Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.

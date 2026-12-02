@@ -2852,6 +2852,54 @@ private func retainedJpegChannels(parser: *PdfParser, colorName: string, raw: co
     return matchesJpegFrame(raw, image.width, image.height, channels) ? channels : 0
 }
 
+// A fractional device decode is applied to the original JPEG samples on reopening.
+private func retainRangedJpeg(parser: *PdfParser, nodeId, resourcesId, decodeId: u32, colorName: string, raw: const [..] u8, image: const *Image)->EncodedImageStream
+{
+    var result: #returntype
+    if not simpleJpegFilter(parser, nodeId) or
+       not sameJpegDeclaration(parser, nodeId, image) or
+       parser.dict(nodeId, "Intent") != InvalidNode
+    {
+        return result
+    }
+
+    let spaces    = parser.dict(resourcesId, "ColorSpace")
+    let alternate = colorName == "DeviceGray" ? "DefaultGray" : "DefaultRGB"
+    if parser.dictRaw(spaces, alternate) != InvalidNode
+    {
+        return result
+    }
+
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    if interpolate != InvalidNode and parser.nodes[interpolate].kind != .Boolean
+    {
+        return result
+    }
+
+    let channels = retainedJpegChannels(parser, colorName, raw, image, true)
+    if not channels
+    {
+        return result
+    }
+
+    let ranges = readDeviceDecodeRanges(parser, decodeId, channels)
+    if ranges.identity or ranges.canonical or parser.nodes[decodeId].values.count != cast(u64, channels) * 2
+    {
+        return result
+    }
+
+    result = #move retainedJpegDescriptor(parser, nodeId, decodeId, channels, 0, -1, preserveOptional: true)
+    for channel in channels
+    {
+        let start = ranges.minimum[channel]
+        let end   = ranges.maximum[channel]
+        result.decodeBounds.add(start == 0 ? 0.0 : start)
+        result.decodeBounds.add(end == 0 ? 0.0 : end)
+    }
+
+    return result
+}
+
 // Keep a single supported lossless filter whose dictionary can be reconstructed.
 private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, resourcesId = InvalidNode, indexed = false)->EncodedImageStream
 {
@@ -3345,6 +3393,22 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             else
             {
                 result = decoded.convertedTo(.RGB8)
+            }
+
+            if parser.retainEncodedStreams and
+               unmasked and
+               decodeId != InvalidNode and not canReuseDecode and
+               parameters == InvalidNode and
+               (colorName == "DeviceGray" or colorName == "DeviceRGB")
+            {
+                var encoded = #move retainRangedJpeg(parser, nodeId, resourcesId, decodeId, colorName, raw, &result)
+                if encoded.decodeBounds.count
+                {
+                    encoded.bytes = #move owned
+                }
+
+                // Eligibility depends on the default color space of the active resources.
+                return cacheDecodedImage(parser, nodeId, resourcesId, false, #move result, #move encoded)
             }
 
             let canKeepSamples = unmasked and

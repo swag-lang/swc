@@ -219,14 +219,107 @@ func readAllText(fullName: string, encoding: Text.Encoding)->String fail
         return try readWholeUtf8(fullName, strict: false)
     }
 
-    let bytes   = try readAllBytes(fullName)
-    let content = bytes.toSlice()
-    if Text.hasBom(content, encoding)
+    var stream = try openRead(fullName)
+    let length = try stream.size()
+    return try readTranscodedText(&stream, encoding, length)
+}
+
+private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, length: u64)->String fail
+{
+    const WindowSize = 256 * 1024
+    const InlineRead = 64
+    let bomLength = Text.bomLength(encoding)
+    var probe: [InlineRead + 1] u8
+    var count: u64
+    if length <= InlineRead
     {
-        return Text.decode(content[Text.bomLength(encoding) until content.count], encoding)
+        if length
+        {
+            count = try stream.read(&probe[0], length)
+        }
+
+        let extra = try stream.read(&probe[count], 1)
+        if not extra
+        {
+            if not count
+            {
+                return {}
+            }
+
+            let source = probe[until count]
+            let start  = Text.hasBom(source, encoding) ? bomLength : 0_u64
+            return Text.decode(source[start until count], encoding)
+        }
+
+        count += extra
     }
 
-    return Text.decode(content, encoding)
+    let window = count ? WindowSize : Math.clamp(length, 256_u64, WindowSize)
+    var buffer: Array!{u8}
+    buffer.reserve(window)
+    let storage = buffer.storage()
+    if count
+    {
+        Memory.copy(storage, &probe[0], count)
+    }
+
+    count += try stream.read(storage + count, window - count)
+    var result: String
+    if not count
+    {
+        return result
+    }
+
+    while count < bomLength
+    {
+        let extra = try stream.read(storage + count, window - count)
+        if not extra
+        {
+            break
+        }
+
+        count += extra
+    }
+
+    let prefix = Swag.makeSlice(storage, count)
+    var start  = Text.hasBom(prefix, encoding) ? bomLength : 0_u64
+    if length > window
+    {
+        // Reserve the worst case for a bounded size hint so normal files need one allocation.
+        let inputHint     = Math.min(length, 64 * 1024 * 1024)
+        let unitBytes     = Text.unitSize(encoding)
+        let outputPerUnit = encoding == .Windows1252 ? 3_u64 : 4_u64
+
+        // Leave room for a partial final unit's replacement and the zero terminator.
+        result.reserve(inputHint / unitBytes * outputPerUnit + 4)
+    }
+
+    while true
+    {
+        let content  = Swag.makeSlice(storage + start, count - start)
+        let complete = Text.completeEncodedPrefix(content, encoding)
+        Text.appendEncodedUnits(&result, content[until complete], encoding)
+        let carry = content.count - complete
+        if carry
+        {
+            Memory.copyOverlapping(storage, content.buffer + complete, carry)
+        }
+
+        let next = try stream.read(storage + carry, window - carry)
+        if not next
+        {
+            if carry
+            {
+                let tail = Text.decode(Swag.makeSlice(storage, carry), encoding)
+                result.append(tail.toString())
+            }
+
+            return result
+        }
+
+        start = 0
+        count = carry + next
+    }
 }
 
 // Reads a whole UTF-8 file and returns its lines, without their end-of-line characters.

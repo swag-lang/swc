@@ -646,12 +646,11 @@ func windows1252Rune(value: u8)->rune
     return cast(rune, value)
 }
 
-private func decodeWindows1252(bytes: const [..] u8)->String
+private func appendWindows1252(result: *String, bytes: const [..] u8)
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
-    var result: String
-    result.reserve(bytes.count * 3 + 1)
-    let destination = unwrap result.buffer
+    result.grow(result.length + bytes.count * 3 + 1)
+    let destination = result.storage() + result.length
     var written     = 0_u64
     var offset      = 0_u64
     while offset < bytes.count
@@ -699,8 +698,7 @@ private func decodeWindows1252(bytes: const [..] u8)->String
     }
 
     destination[written] = 0
-    result.length        = written
-    return result
+    result.length        += written
 }
 
 // Reuses the already validated prefix and replaces each malformed byte individually.
@@ -795,9 +793,8 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
         return {}
     }
 
-    switch #complete encoding
+    if encoding == .Utf8
     {
-    case .Utf8:
         let prefix = Utf8.validPrefixLength(bytes)
         if prefix == bytes.count
         {
@@ -805,9 +802,52 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
         }
 
         return repairUtf8(bytes, prefix)
+    }
+
+    var result: String
+    appendEncodedUnits(&result, bytes, encoding)
+    return result
+}
+
+// Returns the non-UTF-8 prefix that can be decoded before the next chunk arrives.
+internal func completeEncodedPrefix(bytes: const [..] u8, encoding: Encoding)->u64
+{
+    let unit     = unitSize(encoding)
+    var complete = bytes.count - bytes.count % unit
+    if unit == 2 and complete
+    {
+        // Keep full UTF-16 vectors together where character boundaries permit.
+        const BlockSize = #sizeof(Math.Simd.U16x8)
+        if complete >= BlockSize
+        {
+            complete -= complete % BlockSize
+        }
+
+        let highByte = bytes[complete - (encoding == .Utf16Be ? 2 : 1)]
+        if highByte >= 0xD8 and highByte <= 0xDB
+        {
+            return complete - 2
+        }
+    }
+
+    return complete
+}
+
+// Appends complete non-UTF-8 code units into owned UTF-8 storage.
+internal func appendEncodedUnits(result: *String, bytes: const [..] u8, encoding: Encoding)
+{
+    if not bytes.count
+    {
+        return
+    }
+
+    switch #complete encoding
+    {
+    case .Utf8:
+        Swag.assert(false)
 
     case .Windows1252:
-        return decodeWindows1252(bytes)
+        appendWindows1252(result, bytes)
 
     case .Utf16Le, .Utf16Be:
         #static if BIG_ENDIAN
@@ -820,7 +860,7 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
                 units[i] = Math.make16(bytes[2 * i + highByte], bytes[2 * i + (highByte ^ 1)])
             }
 
-            return Utf8.fromUtf16(units.toSlice())
+            Utf8.appendUtf16!{false}(result, units.toSlice())
         }
 
         else
@@ -828,10 +868,12 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
             let units = Swag.makeSlice(cast(const [*] u16, bytes.buffer), bytes.count / 2)
             if encoding == .Utf16Be
             {
-                return Utf8.fromSwappedUtf16(units)
+                Utf8.appendUtf16!{true}(result, units)
             }
-
-            return Utf8.fromUtf16(units)
+            else
+            {
+                Utf8.appendUtf16!{false}(result, units)
+            }
         }
 
     case .Utf32Le, .Utf32Be:
@@ -848,7 +890,7 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
                 runes[i] = cast #bit(rune, code)
             }
 
-            return Utf8.fromUnicode(runes.toSlice())
+            Utf8.appendUnicode!{false}(result, runes.toSlice())
         }
 
         else
@@ -856,10 +898,12 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
             let runes = Swag.makeSlice(cast(const [*] rune, bytes.buffer), bytes.count / 4)
             if encoding == .Utf32Be
             {
-                return Utf8.fromSwappedUtf32(runes)
+                Utf8.appendUnicode!{true}(result, runes)
             }
-
-            return Utf8.fromUnicode(runes)
+            else
+            {
+                Utf8.appendUnicode!{false}(result, runes)
+            }
         }
     }
 }

@@ -132,7 +132,7 @@ public interface IHash64
 // A string and string fields hash their contents. A struct that implements [[Core.Hash.IHash64]]
 // or [[Core.Hash.IHash32]] supplies its own hash; another struct hashes its bytes, skipping the
 // dynamic identity slots it contains. Other values hash their bits.
-#[ConstExpr, Inline, Safety(.All, false)]
+#[ConstExpr, Safety(.All, false)]
 public func(T) hash64(value: T)->u64
 {
     #static if Reflection.isString(T)

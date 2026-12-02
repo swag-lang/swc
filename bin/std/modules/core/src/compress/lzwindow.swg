@@ -23,7 +23,8 @@ impl LzWindowMatchFinder
     const PositionMask = (1_u32 << (WindowLog + 1)) - 1
     const TagMask      = ~PositionMask
     const OccupiedBit  = 1_u32 << 31
-    const ShortPositionMask = IndexWord == u64 ? PositionMask : Swag.U32.Max
+    // The short index keeps a separate wrap period for its 16-bit distances.
+    const ShortPositionMask = IndexWord == u64 ? 0xF_FFFF_u32 : Swag.U32.Max
     const ShortTagMask      = ~ShortPositionMask
 
     mtd init(size: u64)

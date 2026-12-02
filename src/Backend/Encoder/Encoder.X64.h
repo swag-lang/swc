@@ -58,6 +58,7 @@ protected:
     void encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun) override;
     void encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun) override;
     void encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups, bool shuffle) override;
+    void encodeVecWeightedByteSums(MicroReg result, MicroReg input, MicroReg groups) override;
     void encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun) override;
     void encodeTrap() override;
     void encodePrefetch(MicroReg memReg) override;

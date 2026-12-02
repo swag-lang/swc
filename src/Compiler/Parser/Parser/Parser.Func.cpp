@@ -747,6 +747,7 @@ AstNodeRef Parser::lowerSwagIntrinsicCall(const AstNodeRef nodeExpr, const SpanR
                     break;
 
                 case TokenId::IntrinsicVecCarrylessProductSum16:
+                case TokenId::IntrinsicVecWeightedByteSums:
                     numRequiredArgs = 4;
                     break;
 

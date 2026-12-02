@@ -543,7 +543,7 @@ public enum CompressionLevel
 {
     Fast         // Uses greedy matches and stored literals.
     Balanced     // Compresses literals when beneficial and adapts longer sequence sections.
-    Compact      // Uses Balanced's entropy coding, searches across blocks, and reuses match distances.
+    Compact      // Uses Balanced's entropy coding, searches up to 4 MiB back, and reuses match distances.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.
@@ -562,7 +562,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     result.add(cast(u8, flags))
     if not single
     {
-        let windowLog = useFrameHistory ? CompactWindowLog : 17_u32
+        let windowLog = useFrameHistory ? Math.min(CompactWindowLog, 64 - Math.leadingZeros(size - 1)) : 17_u32
         result.add(cast(u8, (windowLog - 10) << 3))
     }
 

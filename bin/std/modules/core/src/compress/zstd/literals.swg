@@ -12,11 +12,17 @@ private struct HuffmanEntry
 struct HuffmanTable
 {
     private entries: [2048] HuffmanEntry
+    private pairs: Array!{u32}
     log: u32
 }
 
 impl HuffmanTable
 {
+    const PairLog       = 11_u32
+    const PairCount     = 1_u32 << PairLog
+    const PairMask      = PairCount - 1
+    const PairThreshold = 8192_u64
+
     mtd read(source: const [..] u8)->u64 fail
     {
         if not source.count
@@ -126,6 +132,7 @@ impl HuffmanTable
             }
         }
 
+        .pairs.clear()
         .log = log
         return 1 + bytes
     }
@@ -167,7 +174,76 @@ impl HuffmanTable
         }
     }
 
-    mtd const decodeFour(output: [..] u8, source: const [..] u8) fail
+    private mtd preparePairs()
+    {
+        if .pairs.count
+        {
+            return
+        }
+
+        // A prefix can decode two symbols if both fit within the lookup width.
+        let extra  = PairLog - .log
+        let output = .pairs.emplaceAddress(PairCount)
+        for index in PairCount
+        {
+            let first  = .entries[index >> extra]
+            let rest   = (index << first.bits) & PairMask
+            let second = .entries[rest >> extra]
+            var bits   = cast(u32, first.bits)
+            var word   = cast(u32, first.symbol)
+            var bytes  = 1_u32
+            if bits + second.bits <= PairLog
+            {
+                bits  += second.bits
+                word  |= cast(u32, second.symbol) << 8
+                bytes  = 2
+            }
+
+            output[index] = word | (bits << 16) | (bytes << 24)
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd const decodePair(bits: *ReverseBits, output: [*] u8)->u64
+    {
+        let entry = .pairs.storage()[bits.peekFull(PairLog, PairMask)]
+        // The caller has room for two bytes even if this prefix produces one.
+        cast([*] u16, output)[0] = Math.nativeToLittleEndian(cast #wrap (u16, entry))
+        bits.remaining -= (entry >> 16) & 255
+        return entry >> 24
+    }
+
+    private mtd const decodePairs(bits: [*] ReverseBits, output: [*] u8, segment, common: u64)->[4] u64
+    {
+        let output1 = output + segment
+        let output2 = output1 + segment
+        let output3 = output2 + segment
+        var at0, at1, at2, at3: u64
+        for
+        {
+            let available = Math.min(Math.min(bits[0].remaining, bits[1].remaining),
+                                     Math.min(bits[2].remaining, bits[3].remaining))
+            let first  = Math.min(segment - at0, segment - at1)
+            let second = Math.min(segment - at2, common - at3)
+            let groups = Math.min(Math.min(first, second) / 2, cast(u64, available / PairLog))
+            if not groups
+            {
+                break
+            }
+
+            for groups
+            {
+                at0 += .decodePair(&bits[0], output + at0)
+                at1 += .decodePair(&bits[1], output1 + at1)
+                at2 += .decodePair(&bits[2], output2 + at2)
+                at3 += .decodePair(&bits[3], output3 + at3)
+            }
+        }
+
+        return [at0, at1, at2, at3]
+    }
+
+    mtd decodeFour(output: [..] u8, source: const [..] u8) fail
     {
         let segment = (output.count + 3) / 4
         if source.count < 6 or segment * 3 > output.count
@@ -191,50 +267,56 @@ impl HuffmanTable
 
         try bits[3].init(source[cursor to])
 
-        let output0 = output.buffer
-        let output1 = output0 + segment
-        let output2 = output1 + segment
-        let output3 = output2 + segment
-        let common  = output.count - segment * 3
-        let width   = .log
-        let mask    = (1_u32 << width) - 1
-        var position = 0_u64
-        while position < common
+        let common = output.count - segment * 3
+        let width  = .log
+        let mask   = (1_u32 << width) - 1
+        var decoded: [4] u64
+        if output.count >= PairThreshold
         {
-            // Bound the run by the longest code that any stream can consume per symbol.
-            let firstPair  = Math.min(bits[0].remaining, bits[1].remaining)
-            let secondPair = Math.min(bits[2].remaining, bits[3].remaining)
-            let run        = cast(u64, Math.min(firstPair, secondPair) / width)
-            if not run
+            .preparePairs()
+            decoded = .decodePairs(bits.buffer, output.buffer, segment, common)
+        }
+        else
+        {
+            let output0 = output.buffer
+            let output1 = output0 + segment
+            let output2 = output1 + segment
+            let output3 = output2 + segment
+            var position = 0_u64
+            while position < common
             {
-                break
+                // Bound the run by the longest code that any stream can consume per symbol.
+                let firstPair  = Math.min(bits[0].remaining, bits[1].remaining)
+                let secondPair = Math.min(bits[2].remaining, bits[3].remaining)
+                let run        = cast(u64, Math.min(firstPair, secondPair) / width)
+                if not run
+                {
+                    break
+                }
+
+                let end = position + Math.min(run, common - position)
+                for index in position until end
+                {
+                    output0[index] = .decodeFullByte(&bits[0], width, mask)
+                    output1[index] = .decodeFullByte(&bits[1], width, mask)
+                    output2[index] = .decodeFullByte(&bits[2], width, mask)
+                    output3[index] = .decodeFullByte(&bits[3], width, mask)
+                }
+
+                position = end
             }
 
-            let end = position + Math.min(run, common - position)
-            for index in position until end
+            decoded = [position, position, position, position]
+        }
+
+        for stream in 4
+        {
+            let end   = stream == 3 ? common : segment
+            let start = output.buffer + stream * segment
+            for index in decoded[stream] until end
             {
-                output0[index] = .decodeFullByte(&bits[0], width, mask)
-                output1[index] = .decodeFullByte(&bits[1], width, mask)
-                output2[index] = .decodeFullByte(&bits[2], width, mask)
-                output3[index] = .decodeFullByte(&bits[3], width, mask)
+                start[index] = try .decodeByte(&bits[stream], mask)
             }
-
-            position = end
-        }
-
-        for index in position until common
-        {
-            output0[index] = try .decodeByte(&bits[0], mask)
-            output1[index] = try .decodeByte(&bits[1], mask)
-            output2[index] = try .decodeByte(&bits[2], mask)
-            output3[index] = try .decodeByte(&bits[3], mask)
-        }
-
-        for index in common until segment
-        {
-            output0[index] = try .decodeByte(&bits[0], mask)
-            output1[index] = try .decodeByte(&bits[1], mask)
-            output2[index] = try .decodeByte(&bits[2], mask)
         }
 
         for stream in bits where stream.remaining

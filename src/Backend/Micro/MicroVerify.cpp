@@ -251,6 +251,7 @@ namespace
             case MicroInstrOpcode::OpUnaryReg:
             case MicroInstrOpcode::VecGatherS32:
             case MicroInstrOpcode::VecCarrylessProductSum16:
+            case MicroInstrOpcode::VecWeightedByteSums:
                 return 3;
             case MicroInstrOpcode::VecClmulXorQuadRun:
                 return 4;

@@ -476,6 +476,19 @@ void MicroBuilder::emitVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
     ops[3].valueU64  = shuffle ? 1 : 0;
 }
 
+void MicroBuilder::emitVecWeightedByteSums(MicroReg result, MicroReg input, MicroReg weights, MicroReg groups)
+{
+    // R8 carries the coefficients into the encoder's resident loop.
+    constexpr MicroReg weightsReg = MicroReg::intReg(8);
+    if (weights != weightsReg)
+        emitLoadRegReg(weightsReg, weights, MicroOpBits::B64);
+    const auto& inst = addInstruction(MicroInstrOpcode::VecWeightedByteSums, 3);
+    auto*       ops  = inst.ops(operands_);
+    ops[0].reg       = result;
+    ops[1].reg       = input;
+    ops[2].reg       = groups;
+}
+
 void MicroBuilder::emitVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, MicroReg shuffle)
 {
     // XMM6 carries the shuffle as a fixed input to the encoder operation.

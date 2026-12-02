@@ -30,6 +30,20 @@ struct FontProgram
     key:   String
 }
 
+enum FontWritingMode
+{
+    Horizontal
+    VerticalIdentity
+    VerticalGbAscii
+}
+
+struct VerticalMetric
+{
+    advance: f32
+    originX: f32
+    originY: f32
+}
+
 // A font a decoded page refers to, with everything needed to lay its text out again.
 struct FontResource
 {
@@ -84,6 +98,11 @@ struct FontResource
     symbolic:   bool
     italic:     bool
     bold:       bool
+
+    writingMode:    FontWritingMode
+    verticalMetrics: HashTable!{u32, VerticalMetric}
+    verticalAdvance: f32 = -1
+    verticalOriginY: f32 = 0.88
 }
 
 impl FontResource
@@ -99,6 +118,10 @@ impl FontResource
                             unicode: .unicode,
                             encoding: .encoding,
                             widths: .widths,
+                            writingMode: .writingMode,
+                            verticalMetrics: .verticalMetrics,
+                            verticalAdvance: .verticalAdvance,
+                            verticalOriginY: .verticalOriginY,
                             cidMap: .cidMap,
                             defaultWidth: .defaultWidth,
                             codeBytes: .codeBytes,
@@ -141,6 +164,30 @@ impl FontResource
         return .defaultWidth
     }
 
+    mtd const usesVerticalText()->bool => .writingMode != .Horizontal
+
+    // UniGB-UTF16-V inherits the printable ASCII range of UniGB-UTF16-H.
+    private mtd const verticalCid(code: u32)->u32
+    {
+        if .writingMode == .VerticalGbAscii
+        {
+            return code >= 0x20 and code <= 0x7E ? code - 31 : InvalidNode
+        }
+
+        return code
+    }
+
+    private mtd const verticalMetric(code: u32)->VerticalMetric
+    {
+        let cid = .verticalCid(code)
+        if let found = .verticalMetrics.tryFind(cid)
+        {
+            return found.value
+        }
+
+        return {.verticalAdvance, .codeWidth(cid) * 0.5, .verticalOriginY}
+    }
+
     // Returns the embedded TrueType glyph index for a PDF character code.
     mtd const glyphIndex(code: u32)->{index: u32, found: bool}
     {
@@ -168,6 +215,12 @@ impl FontResource
     {
         if .codeBytes > 1
         {
+            if .writingMode == .VerticalGbAscii
+            {
+                let cid = .verticalCid(code)
+                return cid == InvalidNode ? {index: 0, found: false} : .glyphIndex(cid)
+            }
+
             if not .cidKeyed
             {
                 return .glyphIndex(.cidMap.isActive() ? .cidMap.cid(code) : code)
@@ -260,6 +313,11 @@ impl FontResource
             return encodingRune(.baseEncoding, cast(u8, code))
         }
 
+        if .writingMode == .VerticalGbAscii and .verticalCid(code) != InvalidNode
+        {
+            return cast(rune, code)
+        }
+
         return 0
     }
 
@@ -301,10 +359,56 @@ impl FontResource
         return advance
     }
 
+    // A vertical origin locates the glyph's horizontal baseline relative to the text position.
+    private mtd const decodeVerticalRun(bytes: string, fontSize, charSpacing: f32, item: *Item)->f32
+    {
+        var cursor: u64
+        var position: f32
+        let count = bytes.count / 2
+        item.textCodes.reserve(count)
+        item.textAdvances.reserve(count)
+        var offsets: Array!{Math.Point}
+        offsets.reserve(count)
+        while cursor + 1 < bytes.count
+        {
+            var code = (cast(u32, bytes[cursor]) << 8) | bytes[cursor + 1]
+            cursor += 2
+            if .writingMode == .VerticalGbAscii and code >= 0xD800 and code <= 0xDBFF and cursor + 1 < bytes.count
+            {
+                let low = (cast(u32, bytes[cursor]) << 8) | bytes[cursor + 1]
+                if low >= 0xDC00 and low <= 0xDFFF
+                {
+                    code = (code << 16) | low
+                    cursor += 2
+                }
+            }
+
+            let metric  = .verticalMetric(code)
+            let advance = metric.advance * fontSize + charSpacing
+            item.text += .codeText(code)
+            item.textCodes.add(code)
+            item.textAdvances.add(-advance)
+            offsets.add({-metric.originX * fontSize, metric.originY * fontSize - position})
+            position += advance
+        }
+
+        if offsets.count
+        {
+            item.verticalOffsets = #move VerticalOffsets.create(#move offsets)
+        }
+
+        return position
+    }
+
     // Decodes one shown string, retaining the font addresses and advances used to draw it.
     // Accumulate the text matrix advance in the same order as the individual PDF operations.
     mtd const decodeRun(bytes: string, fontSize, charSpacing, wordSpacing: f32, item: *Item)->f32
     {
+        if .usesVerticalText()
+        {
+            return .decodeVerticalRun(bytes, fontSize, charSpacing, item)
+        }
+
         if .cidMap.isActive()
         {
             return .decodeMappedRun(bytes, fontSize, charSpacing, wordSpacing, item)
@@ -382,7 +486,13 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
     {
         result.codeBytes          = 2
         result.defaultWidth       = 1
-        result.identityHorizontal = parser.name(parser.dict(fontId, "Encoding")) == "Identity-H"
+        let encodingName = parser.name(parser.dict(fontId, "Encoding"))
+        result.identityHorizontal = encodingName == "Identity-H"
+        if encodingName == "Identity-V"
+        {
+            result.writingMode = .VerticalIdentity
+        }
+
         let descendants = parser.dict(fontId, "DescendantFonts")
         if descendants != InvalidNode and
            parser.nodes[descendants].kind == .Array and
@@ -397,6 +507,14 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
 
                 if parser.name(parser.dict(cid, "Subtype")) == "CIDFontType2"
                 {
+                    let collection = parser.dict(cid, "CIDSystemInfo")
+                    if encodingName == "UniGB-UTF16-V" and
+                       parser.stringValue(parser.dict(collection, "Registry")) == "Adobe" and
+                       parser.stringValue(parser.dict(collection, "Ordering")) == "GB1"
+                    {
+                        result.writingMode = .VerticalGbAscii
+                    }
+
                     let encoding = parser.dict(fontId, "Encoding")
                     if encoding != InvalidNode and parser.nodes[encoding].kind == .Dictionary and
                        isIdentityCidCollection(parser, parser.dict(cid, "CIDSystemInfo")) and
@@ -425,6 +543,11 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
                     // A CIDFontType0 descendant wraps a CID-keyed CFF, whose charset maps
                     // identifiers to glyphs; the identity of the two is never assumed.
                     result.cidKeyed = true
+                }
+
+                if result.usesVerticalText()
+                {
+                    readCidVerticalMetrics(parser, &result, cid)
                 }
             }
         }
@@ -719,6 +842,87 @@ private func readCidWidths(parser: *PdfParser, font: *FontResource, widthsId: u3
         {
             font.widths[code] = width
         }
+    }
+}
+
+private func verticalNumber(parser: *PdfParser, node: u32, fallback: f32)->f32
+{
+    let number = parser.number(node, Swag.F64.Max)
+    return Math.abs(number) <= 1_000_000 ? cast(f32, number) / 1000 : fallback
+}
+
+private func readVerticalMetric(parser: *PdfParser, values: const [..] u32, fallback: VerticalMetric)->VerticalMetric
+{
+    return {verticalNumber(parser, values[0], fallback.advance),
+            verticalNumber(parser, values[1], fallback.originX),
+            verticalNumber(parser, values[2], fallback.originY)}
+}
+
+// Both list and range forms store the vertical advance followed by the two origin components.
+private func readCidVerticalMetrics(parser: *PdfParser, font: *FontResource, metricsId: u32)
+{
+    let defaults = parser.dict(metricsId, "DW2")
+    if defaults != InvalidNode and parser.nodes[defaults].kind == .Array and parser.nodes[defaults].values.count == 2
+    {
+        let values = parser.nodes[defaults].values
+        font.verticalOriginY = verticalNumber(parser, values[0], font.verticalOriginY)
+        font.verticalAdvance = verticalNumber(parser, values[1], font.verticalAdvance)
+    }
+
+    let widths = parser.dict(metricsId, "W2")
+    if widths == InvalidNode or parser.nodes[widths].kind != .Array
+    {
+        return
+    }
+
+    let values = parser.nodes[widths].values
+    var index: u64
+    var remaining = 65_536_u64
+    while index + 1 < values.count
+    {
+        let first = parser.integer(values[index], -1)
+        let next  = parser.resolve(values[index + 1])
+        if first < 0 or first > 65_535
+        {
+            return
+        }
+
+        if next != InvalidNode and parser.nodes[next].kind == .Array
+        {
+            let list  = parser.nodes[next].values
+            let count = list.count / 3
+            if list.count % 3 or count > remaining or count > cast(u64, 65_536 - first)
+            {
+                return
+            }
+
+            for offset in count
+            {
+                let cid      = cast(u32, first) + cast(u32, offset)
+                let fallback = VerticalMetric{font.verticalAdvance, font.codeWidth(cid) * 0.5, font.verticalOriginY}
+                font.verticalMetrics[cid] = readVerticalMetric(parser, list[offset * 3 to], fallback)
+            }
+
+            remaining -= count
+            index     += 2
+            continue
+        }
+
+        let last = parser.integer(next, -1)
+        if values.count - index < 5 or last < first or last > 65_535 or cast(u64, last - first + 1) > remaining
+        {
+            return
+        }
+
+        let fallback = VerticalMetric{font.verticalAdvance, font.codeWidth(cast(u32, first)) * 0.5, font.verticalOriginY}
+        let metric   = readVerticalMetric(parser, values[index + 2 to], fallback)
+        for cid in cast(u32, first) to cast(u32, last)
+        {
+            font.verticalMetrics[cid] = metric
+        }
+
+        remaining -= cast(u64, last - first + 1)
+        index     += 5
     }
 }
 

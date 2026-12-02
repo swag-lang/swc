@@ -415,10 +415,10 @@ private func fontIndex(parser: *PdfParser, page: const *Page, resourcesId: u32, 
     return Swag.U32.Max
 }
 
-// Moves the text position along the baseline of the current line.
-private func advanceText(state: *GraphicsState, amount: f32)
+// Moves the text position on the current font's writing axis.
+private func advanceText(state: *GraphicsState, amount: f32, vertical = false)
 {
-    var moved = Transform2.createTranslation(amount, 0)
+    var moved = vertical ? Transform2.createTranslation(0, amount) : Transform2.createTranslation(amount, 0)
     moved.multiply(state.textMatrix)
     state.textMatrix = moved
 }
@@ -799,8 +799,10 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, font, &item, depth) }
     }
 
-    let mappedGlyphs = decode == .Complete and font and font.cidMap.isActive() and
-                       font.hasWritableCidProgram() and item.textCodes.count
+    let vertical = font and font.usesVerticalText()
+    let mappedGlyphs = decode == .Complete and font and item.textCodes.count and
+                       ((font.cidMap.isActive() and font.hasWritableCidProgram()) or
+                        (vertical and font.programBytes().count))
     if not item.text.isEmpty() or mappedGlyphs
     {
         var combined = Transform2{state.horizScale, 0, 0, 1, 0, state.rise}
@@ -829,7 +831,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         appendPaintedItem(parser, page, state, #move item, depth, decode)
     }
 
-    advanceText(state, advance * state.horizScale)
+    advanceText(state, vertical ? advance : advance * state.horizScale, vertical)
 }
 
 #[Swag.Inline]
@@ -867,7 +869,8 @@ private func appendImageItem(parser: *PdfParser, page: *Page, state: const *Grap
 
     if not item.image.value()
     {
-        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
+        let keepStencil = state.fillAlpha == 1 and state.blend == .Alpha and not state.softMask.isActive()
+        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor, keepStencil)
     }
 
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
@@ -2082,6 +2085,13 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
                 let arrayId = content.resolve(ops[ops.count - 1].node)
                 if arrayId != InvalidNode and content.nodes[arrayId].kind == .Array
                 {
+                    var vertical: bool
+                    if page.hasVerticalFonts
+                    {
+                        let index = fontIndex(parser, page, resourcesId, state.fontName.toString())
+                        vertical = index < page.fonts.count and page.fonts[index].usesVerticalText()
+                    }
+
                     for value in content.nodes[arrayId].values
                     {
                         let id = content.resolve(value)
@@ -2091,7 +2101,8 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
                         }
                         else if id != InvalidNode
                         {
-                            advanceText(&state, -cast(f32, content.number(id)) * state.fontSize * state.horizScale / 1000.0)
+                            let adjustment = -cast(f32, content.number(id)) * state.fontSize
+                            advanceText(&state, (vertical ? adjustment : adjustment * state.horizScale) / 1000.0, vertical)
                         }
                     }
                 }
@@ -2150,6 +2161,7 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
         let cached = parser.fontCache.tryFind(fontId)
         if cached
         {
+            page.hasVerticalFonts = page.hasVerticalFonts or cached.value.usesVerticalText()
             // The resource name is the key this page filed the font under, and two pages may
             // file the same object under different names; everything else about the font is a
             // property of the object.
@@ -2172,6 +2184,7 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
         }
 
         var font = #move try decodeFontResource(parser, fontId, name.toString(), decode)
+        page.hasVerticalFonts = page.hasVerticalFonts or font.usesVerticalText()
         parser.fontCache[fontId] = font
         page.fonts.add(#move font)
     }

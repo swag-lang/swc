@@ -10,8 +10,9 @@ private const MinBorrowedStreamSize = 65536
 
 private struct ImageObject
 {
-    number:   u32
-    firstUse: bool
+    number:      u32
+    firstUse:    bool
+    stencilTint: u32
 }
 
 private struct ImageSource
@@ -499,10 +500,8 @@ private func sameStrokeStyle(first, second: const *PathStrokeStyle)->bool
            Slice.equals(first.dashPattern.toSlice(), second.dashPattern.toSlice())
 }
 
-private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
+private func appendPathGeometry(result: *String, page: const *Page, outline: const *LinePathList, transform: Transform2)
 {
-    let transform = item.itemTransform()
-    let outline   = unwrap item.pathValue()
     for path in outline.toSlice()
     {
         var needsFlatten = false
@@ -575,7 +574,11 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
             result[] += "h\n"
         }
     }
+}
 
+private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
+{
+    appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform())
     if item.hasFill
     {
         appendColor(result, item.fillColor, false)
@@ -616,13 +619,18 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
 }
 
 // Returns the index each standard face occupies in the shared font resource dictionary.
-private func documentFonts(document: const *Document)->Array!{StandardFont}
+private func documentFonts(document: const *Document)->Array!{StandardFont} fail
 {
     var result: #returntype
     for page in document.pages
     {
         for item in page.items where item.kind == .Text
         {
+            if item.verticalOffsets.hasValues()
+            {
+                fail UnsupportedFormatError{"PDF writing needs support for vertically placed text"}
+            }
+
             var found = false
             for font in result where font == item.standardFont
             {
@@ -667,42 +675,159 @@ private func appendTextFontSelection(result: *String, slot: u64, cid: bool)
     }
 }
 
-private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
+private func appendWriteClip(result: *String, page: const *Page, item: const *Item, ancestors: *Array!{u32})
+{
+    if item.hasClip
+    {
+        let rect = item.clip
+        appendPdfPoint(result, {rect.x, page.height - rect.bottom()}, " ")
+        appendPdfPoint(result, {rect.width, rect.height}, " re W n\n")
+    }
+
+    if item.clipPath == InvalidClipPath
+    {
+        return
+    }
+
+    if item.kind == .Image and item.imageClipReady
+    {
+        // A moved image keeps the effective shape in its own coordinates.
+        let leaf = unwrap page.clipPaths[item.clipPath]
+        appendPathGeometry(result, page, &item.imageClip, item.transform)
+        result[] += leaf.parent == InvalidClipPath and leaf.evenOdd ? "W* n\n" : "W n\n"
+        return
+    }
+
+    ancestors.clear()
+    var index = item.clipPath
+    while index != InvalidClipPath
+    {
+        ancestors.add(index)
+        index = (unwrap page.clipPaths[index]).parent
+    }
+
+    for n in reversed(ancestors.count)
+    {
+        let clip = unwrap page.clipPaths[ancestors[n]]
+        appendPathGeometry(result, page, &clip.path, Transform2.Identity)
+        result[] += clip.evenOdd ? "W* n\n" : "W n\n"
+    }
+}
+
+private func sameWriteClip(first, second: const *Item?)->bool
+{
+    if not first or not second
+    {
+        return first == second
+    }
+
+    return first.clipPath == second.clipPath and first.hasClip == second.hasClip and
+           (not first.hasClip or first.clip == second.clip) and
+           not (first.kind == .Image and first.imageClipReady) and
+           not (second.kind == .Image and second.imageClipReady)
+}
+
+private var g_UnencodedImageSource: EncodedImageStream
+
+private func imageWriteSource(item: const *Item)->const *EncodedImageStream
+{
+    let encoded = item.image.encoded()
+    // A group can still attenuate an image after it was decoded.
+    if encoded.stencilTint and (item.fillColor.a != 255 or item.hasMask or item.blend != .Alpha)
+    {
+        return &g_UnencodedImageSource
+    }
+
+    return encoded
+}
+
+private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
 {
     var result: #returntype
     var imageIndex    = 0_u32
-    var nextTextIndex = Swag.U64.Max
-    var lastTextRgb: u32
+    var textOpen:      bool
+    var lastInvisible: bool
+    var lastTextRgb:   u32
+    var lastFontSlot:  u64
+    var lastFontSize:  f32
+    var lastComposite: bool
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
+    var ancestors: Array!{u32}
+    var activeClip, outerStroke: const *Item?
     for item, index in page.items
     {
+        let clip: const *Item? = item.hasClip or item.clipPath != InvalidClipPath ? item : null
+        if not sameWriteClip(activeClip, clip)
+        {
+            if textOpen
+            {
+                result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                textOpen = false
+            }
+
+            if activeClip
+            {
+                result += "Q\n"
+                previousStroke = outerStroke
+            }
+
+            if clip
+            {
+                result += "q\n"
+                appendWriteClip(&result, page, clip, &ancestors)
+                outerStroke = previousStroke
+            }
+
+            activeClip = clip
+        }
+
+        if textOpen and item.kind != .Text
+        {
+            result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+            textOpen = false
+        }
+
         switch item.kind
         {
         case .Text:
-            // Adjacent text objects share the nonstroking color in the graphics state.
-            let rgb = item.fillColor.argb & 0x00FF_FFFF_u32
-            if index != nextTextIndex or rgb != lastTextRgb
-            {
-                appendColor(&result, item.fillColor, false)
-                lastTextRgb = rgb
-            }
-
-            nextTextIndex = index + 1
+            let rgb       = item.fillColor.argb & 0x00FF_FFFF_u32
             let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
             let cidFont   = cidFontSlot(page, item, cidFonts)
             let composite = cidFont != InvalidCidFont
-            appendTextFontSelection(&result, composite ? cidFont : fontSlot(fonts, item.standardFont), composite)
-
-            appendPdfNumber(&result, item.fontSize)
-            result += " Tf\n"
-            appendPdfMatrix(&result, item.transform)
-            appendPdfPoint(&result, {baseline.x, page.height - baseline.y}, " Tm\n")
-            if item.invisibleText
+            let slot      = composite ? cidFont : fontSlot(fonts, item.standardFont)
+            if not textOpen or rgb != lastTextRgb or item.invisibleText != lastInvisible or
+               slot != lastFontSlot or composite != lastComposite or item.fontSize != lastFontSize
             {
-                result += "3 Tr\n"
+                if textOpen
+                {
+                    result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                }
+
+                if not textOpen or rgb != lastTextRgb
+                {
+                    appendColor(&result, item.fillColor, false)
+                }
+
+                appendTextFontSelection(&result, slot, composite)
+                appendPdfNumber(&result, item.fontSize)
+                result += " Tf\n"
+                if item.invisibleText
+                {
+                    result += "3 Tr\n"
+                }
+
+                textOpen      = true
+                lastInvisible = item.invisibleText
+                lastTextRgb   = rgb
+                lastFontSlot  = slot
+                lastFontSize  = item.fontSize
+                lastComposite = composite
             }
 
+            // Each run supplies its own absolute text matrix, even in a shared text object.
+            appendPdfMatrix(&result, item.transform)
+            appendPdfPoint(&result, {baseline.x, page.height - baseline.y}, " Tm\n")
             if composite
             {
                 appendCidRun(&result, item, cidFonts[cidFont].resource)
@@ -713,8 +838,6 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
                 result += " Tj\n"
             }
 
-            result += item.invisibleText ? "0 Tr\nET\n" : "ET\n"
-
         case .Path:
             appendPath(&result, page, item, previousStroke)
             if item.hasStroke
@@ -724,12 +847,37 @@ private func pageContent(page: const *Page, fonts: const [..] StandardFont, cidF
 
         case .Image:
             let tr = item.transform
+            let image = images[imageIndex]
+            let tint = image.stencilTint
             result += "q\n"
+            if tint
+            {
+                appendColor(&result, Color.fromArgb(tint), false)
+            }
+
             appendPdfMatrix(&result, tr)
             appendPdfPoint(&result, {tr.tx + tr.m21, page.height - tr.ty - tr.m22}, " cm\n")
-            result.appendFormat("/Im% Do\nQ\n", imageIndex)
+            if tint
+            {
+                result.appendFormat("/S% Do\nQ\n", image.number)
+            }
+            else
+            {
+                result.appendFormat("/Im% Do\nQ\n", imageIndex)
+            }
+
             imageIndex += 1
         }
+    }
+
+    if textOpen
+    {
+        result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+    }
+
+    if activeClip
+    {
+        result += "Q\n"
     }
 
     return result
@@ -1804,6 +1952,7 @@ private func sameEncodedSoftMask(first, second: const *EncodedSoftMask?)->bool
 private func sameEncodedImage(first, second: const *EncodedImageStream, image, prior: const *Image)->bool
 {
     return first.filter == second.filter and
+           (first.stencilTint != 0) == (second.stencilTint != 0) and
            first.channels == second.channels and
            first.bits == second.bits and
            first.predictor == second.predictor and
@@ -1831,6 +1980,7 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
        encoded.jpegColorTransform >= 0 or
        encoded.decodePresent or
        encoded.invertedSamples or
+       encoded.stencilTint or
        ((encoded.filter == .Jpx or encoded.filter == .Jbig2) and encoded.interpolatePresent) or
        mask
     {
@@ -1852,7 +2002,8 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
         let transform = cast(u8, encoded.jpegColorTransform + 1)
         let flags     = (encoded.interpolate ? 1_u8 : 0_u8) |
                         (encoded.decodePresent ? 2_u8 : 0_u8) |
-                        (encoded.interpolatePresent ? 4_u8 : 0_u8)
+                        (encoded.interpolatePresent ? 4_u8 : 0_u8) |
+                        (encoded.stencilTint ? 8_u8 : 0_u8)
         checksum.update([encoded.invertedSamples, transform, flags])
         if mask
         {
@@ -1939,13 +2090,15 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
     }
 
     let image    = unwrap item.imageValue()
-    let identity = cast(u64, cast(const *void, image))
+    let encoded  = imageWriteSource(item)
+    // Attenuated paints can share the same pixels as a retained stencil, but need a raster object.
+    #assert(#alignof(Image) >= 2)
+    let identity = cast(u64, cast(const *void, image)) | cast(u64, encoded != item.image.encoded())
     if let known = sources.byImage.tryFind(identity)
     {
         return {number: known.value, firstUse: false}
     }
 
-    let encoded = item.image.encoded()
     let mask    = encoded.softMask()
     let current = ImageSource{nextObject[], image, encoded}
     if not sources.byImage.count
@@ -2010,7 +2163,9 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
     nextObject[]    += 1
     for item in page.items where item.kind == .Image
     {
-        objects.images.add(allocateImageObject(item, nextObject, sources))
+        var image = allocateImageObject(item, nextObject, sources)
+        image.stencilTint = imageWriteSource(item).stencilTint
+        objects.images.add(image)
     }
 
     return objects
@@ -2228,7 +2383,7 @@ private impl Writer
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
-        let content = #move try pageContent(page, fonts, &cidFonts)
+        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts)
         for &font in cidFonts
         {
             font.object = try .writeCidFont(font.resource, nextObject)
@@ -2266,10 +2421,26 @@ private impl Writer
         if objects.images.count
         {
             .append(" /XObject <<")
+            var stencils: HashTable!{u32, bool}
             for imageObject, imageIndex in objects.images
             {
-                .append(" /Im")
-                .appendUnsigned(imageIndex)
+                if imageObject.stencilTint
+                {
+                    if stencils.contains(imageObject.number)
+                    {
+                        continue
+                    }
+
+                    stencils[imageObject.number] = true
+                    .append(" /S")
+                    .appendUnsigned(imageObject.number)
+                }
+                else
+                {
+                    .append(" /Im")
+                    .appendUnsigned(imageIndex)
+                }
+
                 .append(" ")
                 .appendReference(imageObject.number)
             }
@@ -2300,12 +2471,16 @@ private impl Writer
             }
 
             let image  = unwrap item.imageValue()
-            let source = item.image.encoded()
+            let source = imageWriteSource(item)
             if source.bytes.count
             {
                 let filter = encodedImageFilterName(source.filter)
                 var dictionary: String
-                if source.paletteChannels
+                if source.stencilTint
+                {
+                    dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ImageMask true /BitsPerComponent 1 /Filter /%", image.width, image.height, filter)
+                }
+                else if source.paletteChannels
                 {
                     let base = source.paletteChannels == 1 ? "Gray" : (source.paletteChannels == 4 ? "CMYK" : "RGB")
                     dictionary = indexedImageDictionary(image.width, image.height, source.bits, filter, base, source.palette.toSlice(), source.paletteChannels)
@@ -2572,7 +2747,7 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
 
     var nextObject = 4_u32
 
-    let fonts = documentFonts(document)
+    let fonts = try documentFonts(document)
     var fontObjects: Array!{u32}
     for fonts
     {

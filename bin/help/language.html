@@ -854,7 +854,7 @@ indent-style = spaces</span></div>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.vecAesDecryptLastRound  <span class="SNsp">Swag</span>.vecAesDecryptRound  <span class="SNsp">Swag</span>.vecAesEncryptLastRound
 <span class="SNsp">Swag</span>.vecAesEncryptRound  <span class="SNsp">Swag</span>.vecAesInverseMixColumns
 <span class="SNsp">Swag</span>.vecAlign  <span class="SNsp">Swag</span>.vecAll  <span class="SNsp">Swag</span>.vecAny  <span class="SNsp">Swag</span>.vecAvgRound  <span class="SNsp">Swag</span>.vecCarrylessMul
-<span class="SNsp">Swag</span>.vecCarrylessMul2XorPair  <span class="SNsp">Swag</span>.vecCarrylessMul2XorQuad  <span class="SNsp">Swag</span>.vecCarrylessProductSum16
+<span class="SNsp">Swag</span>.vecCarrylessMul2XorPair  <span class="SNsp">Swag</span>.vecCarrylessMul2XorQuad  <span class="SNsp">Swag</span>.vecCarrylessProductSum16  <span class="SNsp">Swag</span>.vecWeightedByteSums
 <span class="SNsp">Swag</span>.vecGather
 <span class="SNsp">Swag</span>.vecMultiplyAdd52High  <span class="SNsp">Swag</span>.vecMultiplyAdd52Low
 <span class="SNsp">Swag</span>.vecInterleaveHi  <span class="SNsp">Swag</span>.vecInterleaveLo  <span class="SNsp">Swag</span>.vecMask  <span class="SNsp">Swag</span>.vecMulAddPairs
@@ -4265,6 +4265,22 @@ swc test -w path/to/workspace -m messages</span></div>
         input[<span class="SNum">0</span>]    = <span class="SNum">17</span>
         <span class="SNsp">Swag</span>.<span class="SFct">vecCarrylessMul2XorQuad</span>(&amp;state, input.buffer, <span class="SNum">1</span>)
         <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state[<span class="SNum">0</span>, <span class="SNum">0</span>] == (<span class="SNum">10</span> ^ <span class="SNum">17</span>))
+    }
+}</span></div>
+<p><span class="code-inline">Swag.vecWeightedByteSums</span> reads 64-byte groups and writes the byte sums and weighted prefixes for sixteen four-byte lanes. Each group advances the weighted prefix by 64 times the previous lane's byte sum. Both output rows wrap modulo 2^32. Guard it with <span class="code-inline">.WideByteDot</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SLgc">if</span> <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">WideByteDot</span>)
+    {
+        <span class="SKwd">var</span> result: [<span class="SNum">2</span>, <span class="SNum">16</span>] <span class="STpe">u32</span>
+        <span class="SKwd">var</span> input: [<span class="SNum">128</span>] <span class="STpe">u8</span>
+        <span class="SKwd">var</span> weights: [<span class="SNum">64</span>] <span class="STpe">s8</span>
+        input[<span class="SNum">0</span>]   = <span class="SNum">3</span>
+        input[<span class="SNum">64</span>]  = <span class="SNum">5</span>
+        weights[<span class="SNum">0</span>] = <span class="SNum">2</span>
+        <span class="SNsp">Swag</span>.<span class="SFct">vecWeightedByteSums</span>(&amp;result, input.buffer, &amp;weights, <span class="SNum">2</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(result[<span class="SNum">0</span>, <span class="SNum">0</span>] == <span class="SNum">8</span>)
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(result[<span class="SNum">1</span>, <span class="SNum">0</span>] == <span class="SNum">208</span>)
     }
 }</span></div>
 <p><span class="code-inline">Swag.vecRotateRight</span> rotates every lane by the same constant count, reduced modulo 32 or 64 for the lane type. It supports both 16-byte and 32-byte unsigned vectors. Guard the call with <span class="code-inline">.PackedRotate</span>. <span class="code-inline">Swag.ror</span> also accepts runtime counts on systems without that feature.</p>

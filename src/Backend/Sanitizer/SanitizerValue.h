@@ -38,7 +38,7 @@ struct SanitizerValue
     static SanitizerValue makeConstant(uint64_t value) { return {.kind = SanitizerValueKind::Constant, .constant = value}; }
     static SanitizerValue makeNonZero() { return {.kind = SanitizerValueKind::NonZero}; }
     static SanitizerValue makeStackAddr(int64_t offset, int64_t origin = K_NO_ORIGIN, bool movedBorrow = false) { return {.kind = SanitizerValueKind::StackAddr, .movedBorrow = movedBorrow, .stackOffset = offset, .stackOrigin = origin}; }
-    static SanitizerValue makeGlobalAddr() { return {.kind = SanitizerValueKind::GlobalAddr}; }
+    static SanitizerValue makeGlobalAddr(uint64_t identity = 0) { return {.kind = SanitizerValueKind::GlobalAddr, .constant = identity}; }
 
     bool hasStackOrigin() const
     {

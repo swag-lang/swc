@@ -507,6 +507,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   An implicit-range control saves in 0.71 instead of 127.56 ms of CPU time and shrinks
   from 2.96 to 1.36 MB. A mixed-inversion case with a JPEG mask takes 0.34 instead of
   168.42 ms. Three controls preserve source dictionaries, streams and PDFium rasters.
+- Packed alpha scans stop testing grayscale after finding color, then one packed pass
+  extracts RGB and alpha rows. The 4K opaque RGBA photograph saves in 255.28 instead of
+  284.85 ms with the scan alone. A follow-up against that scan brings the partially
+  transparent photograph from 293.38 to 261.14 ms. Six files and their PDFium rasters
+  retain the same bytes across both changes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

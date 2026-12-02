@@ -486,6 +486,78 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(nonFinite.toString() == #raw """{"values":[-0,null,-0.25,5e-324],"fixed":[-0,0.125,null,1.401298464324817e-45]}""")
 }
 
+// Pretty numeric arrays keep their exact layout across indentation and output bucket boundaries.
+#test
+{
+    struct Series
+    {
+        ints:        Array!{s64}
+        fixedInts:   [2] u16
+        floats:      Array!{f64}
+        fixedFloats: [2] f32
+        emptyInts:   Array!{u64}
+        emptyFloats: Array!{f32}
+    }
+
+    struct Line
+    {
+        depth: u32
+        text:  string
+    }
+
+    const Lines = [
+        Line{0, "{\n"},
+        Line{1, "\"ints\": [\n"},
+        Line{2, "-9223372036854775808,\n"},
+        Line{2, "0\n"},
+        Line{1, "],\n"},
+        Line{1, "\"fixedInts\": [\n"},
+        Line{2, "65535,\n"},
+        Line{2, "3\n"},
+        Line{1, "],\n"},
+        Line{1, "\"floats\": [\n"},
+        Line{2, "0.125,\n"},
+        Line{2, "null\n"},
+        Line{1, "],\n"},
+        Line{1, "\"fixedFloats\": [\n"},
+        Line{2, "null,\n"},
+        Line{2, "-0\n"},
+        Line{1, "],\n"},
+        Line{1, "\"emptyInts\": [\n"},
+        Line{1, "],\n"},
+        Line{1, "\"emptyFloats\": [\n"},
+        Line{1, "]\n"},
+        Line{0, "}"}]
+
+    var series: Series
+    series.ints.add([Swag.S64.Min, 0_s64])
+    series.fixedInts = [Swag.U16.Max, 3]
+    series.floats.add([0.125_f64, cast #bit(f64, 0x7FF8000000000000_u64)])
+    series.fixedFloats = [cast #bit(f32, 0xFF800000_u32), cast #bit(f32, 0x80000000_u32)]
+
+    for width in [0_u32, 2, 64, 67]
+    {
+        var expected: String
+        for line in Lines
+        {
+            for line.depth * width
+            {
+                expected.append(' '_u8)
+            }
+
+            expected.append(line.text)
+        }
+
+        var actual: ConcatBuffer
+        actual.setBucketSize(11)
+        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        encoder.serializer.options.saveBlanks  = true
+        encoder.serializer.options.indentLevel = width
+        expect encoder.writeAll(&actual, series)
+        Swag.require(actual.toString() == expected)
+    }
+}
+
 #test
 {
     const InvalidFloats = [
@@ -878,7 +950,16 @@ func stripJsonFixtureBlanks(input: string)->String
     var values:  Array!{u8}
     values.add([42_u8, 43, 44])
 
-    for input in ["[1,256]", "[1 2]", "[1,,2]", "[1,]", "[1,2", "[1.2]", "[01]", "[1,\f2]"]
+    var blanks: String
+    for 65
+    {
+        blanks.append(" \t\r\n")
+    }
+
+    let verticalTab = Format.toString("[1,%\v%2]", blanks, blanks)
+    let formFeed    = Format.toString("[1,%\f%2]", blanks, blanks)
+    let invalid     = ["[1,256]", "[1 2]", "[1,,2]", "[1,]", "[1,2", "[1.2]", "[01]", verticalTab.toString(), formFeed.toString()]
+    for input in invalid
     {
         expect decoder.start(input)
         var outcome: Swag.Error
@@ -887,7 +968,8 @@ func stripJsonFixtureBlanks(input: string)->String
         Swag.require(Slice.equals(values.toSlice(), [42, 43, 44]), input)
     }
 
-    expect decoder.start(" \n[\r\n3,\t5 ] ")
+    let padded = Format.toString("%[3%,%5]%", blanks, blanks, blanks, blanks)
+    expect decoder.start(padded)
     expect decoder.readTypedContent(&values, #typeof(values))
     expect decoder.end()
     Swag.require(Slice.equals(values.toSlice(), [3, 5]))

@@ -87,6 +87,8 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
     assertBlake3(input2049.toSlice(), "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030")
     let input4096 = blake3Pattern(4096)
     assertBlake3(input4096.toSlice(), "015094013f57a5277b59d8475c0501042c0b642e531b0a1c8f58d2163229e969")
+    let input8192 = blake3Pattern(8192)
+    assertBlake3(input8192.toSlice(), "aae792484c8efe4f19e2ca7d371d8c467ffb10748d8a5a1ae579948f718a2a63")
 }
 
 #test

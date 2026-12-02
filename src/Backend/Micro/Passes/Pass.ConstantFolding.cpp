@@ -837,6 +837,11 @@ namespace
                 return false;
         }
 
+        // Wide vector constants stay in their native pool load. The scalar folding
+        // representation holds at most 64 bits, and the existing clear path is XMM.
+        if (loadBits == MicroOpBits::B256 || dstBits == MicroOpBits::B256)
+            return false;
+
         if (!ops[0].reg.isVirtual() || !ops[1].reg.isVirtualInt() || loadBits == MicroOpBits::Zero ||
             (dstBits == MicroOpBits::B128 && loadBits != MicroOpBits::B128) ||
             (inst.op == MicroInstrOpcode::LoadVecRegMem && loadBits != MicroOpBits::B128) ||

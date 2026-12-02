@@ -110,7 +110,7 @@ internal func maskHierarchy(bytes: const [..] u8, offset, offsetBytes: u64, widt
 
 private func decodeRle(source: const [..] u8, target: [*] u8, pixels, pixelBytes: u64) fail
 {
-    var input: Input = {bytes: source}
+    var offset: u64
 
     // Each byte position in a pixel is a separate RLE plane.
     for component in pixelBytes
@@ -119,24 +119,69 @@ private func decodeRle(source: const [..] u8, target: [*] u8, pixels, pixelBytes
         var remaining = pixels
         while remaining
         {
-            let control  = (try input.take(1))[0]
-            let literal  = control >= 128
-            let extended = control == 127 or control == 128
-            let count    = extended ? cast(u64, read16(try input.take(2))) : (literal ? 256_u64 - control : cast(u64, control) + 1)
+            if offset == source.count
+            {
+                fail InvalidFormatError{"XCF data ends inside a record"}
+            }
+
+            let control = cast(u64, source[offset])
+            offset += 1
+            let literal = control >= 128
+            var count   = literal ? 256 - control : control + 1
+            if count == 128
+            {
+                if source.count - offset < 2
+                {
+                    fail InvalidFormatError{"XCF data ends inside a record"}
+                }
+
+                count  = read16(source.buffer + offset)
+                offset += 2
+            }
+
             if not count or count > remaining
             {
                 fail InvalidFormatError{"XCF RLE packet exceeds its tile channel"}
             }
 
-            if literal
+            let inputCount = literal ? count : 1_u64
+            if inputCount > source.count - offset
             {
-                Memory.copy(output, try input.take(count), count)
+                fail InvalidFormatError{"XCF data ends inside a record"}
+            }
+
+            let data = source.buffer + offset
+            if count == 1
+            {
+                output[0] = data[0]
+            }
+            else if literal
+            {
+                Memory.copy(output, data, count)
             }
             else
             {
-                Memory.set(output, (try input.take(1))[0], count)
+                switch count
+                {
+                case 2:
+                    let pattern = cast(u16, data[0]) * 0x0101_u16
+                    Memory.copy(output, &pattern, 2)
+
+                case 3:
+                    let pattern = cast(u16, data[0]) * 0x0101_u16
+                    Memory.copy(output, &pattern, 2)
+                    output[2] = data[0]
+
+                case 4:
+                    let pattern = cast(u32, data[0]) * 0x01010101_u32
+                    Memory.copy(output, &pattern, 4)
+
+                default:
+                    Memory.set(output, data[0], count)
+                }
             }
 
+            offset    += inputCount
             output    += count
             remaining -= count
         }

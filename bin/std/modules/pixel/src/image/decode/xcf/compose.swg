@@ -13,6 +13,13 @@ private struct Canvas
     linear:        bool
 }
 
+private enum SourceClip: u32
+{
+    None
+    Layer
+    Intersection
+}
+
 private struct Paint
 {
     blend:            u32
@@ -20,6 +27,7 @@ private struct Paint
     linearBlend:      bool
     interpolateBlend: bool
     clipBackdrop:     bool
+    sourceClip:       SourceClip = .None
     opacity:          f32
 }
 
@@ -193,7 +201,7 @@ private func readTileByte(tile: const *Tile, pixel, component: u64)->u8
 }
 
 #[Swag.Inline]
-private func(T) readTileSample(tile: const *Tile, pixel, component: u64)->T fail
+private func(T) readTileSample(tile: const *Tile, pixel, component: u64, encoding: SampleEncoding)->T fail
 {
     #static if T == u8
     {
@@ -207,12 +215,27 @@ private func(T) readTileSample(tile: const *Tile, pixel, component: u64)->T fail
     }
     else
     {
-        let base  = component * 4
-        let b0    = cast(u32, readTileByte(tile, pixel, base))
-        let b1    = cast(u32, readTileByte(tile, pixel, base + 1))
-        let b2    = cast(u32, readTileByte(tile, pixel, base + 2))
-        let b3    = cast(u32, readTileByte(tile, pixel, base + 3))
-        let value = cast #bit(f32, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
+        var value: f32
+        if encoding == .Half
+        {
+            value = halfToFloat(try readTileSample!{u16}(tile, pixel, component, encoding))
+        }
+        else
+        {
+            let base = component * 4
+            let b0   = cast(u32, readTileByte(tile, pixel, base))
+            let b1   = cast(u32, readTileByte(tile, pixel, base + 1))
+            let b2   = cast(u32, readTileByte(tile, pixel, base + 2))
+            let b3   = cast(u32, readTileByte(tile, pixel, base + 3))
+            let bits = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+            if encoding == .Unsigned
+            {
+                return cast(f32, cast(f64, bits) / 4_294_967_295.0)
+            }
+
+            value = cast #bit(f32, bits)
+        }
+
         if not Math.isFinite(value)
         {
             fail InvalidFormatError{"XCF tile contains a nonfinite floating-point sample"}
@@ -226,14 +249,14 @@ private func(T) readTileSample(tile: const *Tile, pixel, component: u64)->T fail
 private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: const *Layout)->[4] T fail
 {
     const Opaque = cast(T, #sizeof(T) == 1 ? 255 : (#sizeof(T) == 2 ? 65535 : 1))
-    let first = try readTileSample!{T}(tile, pixel, 0)
+    let first = try readTileSample!{T}(tile, pixel, 0, layout.sampleEncoding)
     switch kind
     {
     case 0, 1:
-        return [first, try readTileSample!{T}(tile, pixel, 1), try readTileSample!{T}(tile, pixel, 2), kind == 1 ? try readTileSample!{T}(tile, pixel, 3) : Opaque]
+        return [first, try readTileSample!{T}(tile, pixel, 1, layout.sampleEncoding), try readTileSample!{T}(tile, pixel, 2, layout.sampleEncoding), kind == 1 ? try readTileSample!{T}(tile, pixel, 3, layout.sampleEncoding) : Opaque]
 
     case 2, 3:
-        return [first, first, first, kind == 3 ? try readTileSample!{T}(tile, pixel, 1) : Opaque]
+        return [first, first, first, kind == 3 ? try readTileSample!{T}(tile, pixel, 1, layout.sampleEncoding) : Opaque]
 
     default:
         #static if T == u8
@@ -244,7 +267,7 @@ private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: cons
             }
 
             let rgb = layout.palette[first]
-            return [rgb[0], rgb[1], rgb[2], kind == 5 ? try readTileSample!{T}(tile, pixel, 1) : Opaque]
+            return [rgb[0], rgb[1], rgb[2], kind == 5 ? try readTileSample!{T}(tile, pixel, 1, layout.sampleEncoding) : Opaque]
         }
         else
         {
@@ -402,6 +425,53 @@ private func convertBlendColor(value: f32, linear, interpolate: bool)->f32
     return linear ? toLinear(value) : toEncoded(value)
 }
 
+#[Swag.Inline]
+private func(T) blendModernColor(value: T, source, below: f32, paint: const *Paint, sourceLinear, targetLinear: bool)->f32
+{
+    if paint.linearBlend == targetLinear
+    {
+        return blendColor(paint.blend, below, source)
+    }
+
+    let blendBelow = convertBlendColor(below, paint.linearBlend, paint.interpolateBlend)
+    let blendAbove = sampleColor(value, sourceLinear, paint.linearBlend)
+    let blended    = blendColor(paint.blend, blendBelow, blendAbove)
+    return convertBlendColor(blended, targetLinear, paint.interpolateBlend)
+}
+
+private func(T) blendSourceClip(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
+{
+    let backdrop  = target[][3]
+    let intersect = paint.sourceClip == .Intersection
+    var alpha     = coverageSample(values[3]) * paint.opacity * mask
+    if intersect
+    {
+        alpha *= backdrop
+    }
+
+    if not alpha
+    {
+        target[] = [0_f32, 0, 0, 0]
+        return
+    }
+
+    for channel in 3
+    {
+        let source = sampleColor(values[channel], sourceLinear, targetLinear)
+        if paint.modern and backdrop
+        {
+            let blended = blendModernColor(values[channel], source, target[][channel], paint, sourceLinear, targetLinear)
+            target[][channel] = intersect ? blended : blended * backdrop + source * (1 - backdrop)
+        }
+        else
+        {
+            target[][channel] = source
+        }
+    }
+
+    target[][3] = alpha
+}
+
 private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
     let backdrop = target[][3]
@@ -421,19 +491,8 @@ private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, pa
             continue
         }
 
-        let below = target[][channel]
-        var result: f32
-        if paint.linearBlend == targetLinear
-        {
-            result = blendColor(paint.blend, below, source)
-        }
-        else
-        {
-            let blendBelow = convertBlendColor(below, paint.linearBlend, paint.interpolateBlend)
-            let blendAbove = sampleColor(values[channel], sourceLinear, paint.linearBlend)
-            let blended    = blendColor(paint.blend, blendBelow, blendAbove)
-            result = convertBlendColor(blended, targetLinear, paint.interpolateBlend)
-        }
+        let below  = target[][channel]
+        let result = blendModernColor(values[channel], source, below, paint, sourceLinear, targetLinear)
 
         if paint.clipBackdrop
         {
@@ -451,6 +510,12 @@ private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, pa
 
 private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
+    if paint.sourceClip != .None
+    {
+        blendSourceClip(target, values, mask, paint, sourceLinear, targetLinear)
+        return
+    }
+
     let coverage = coverageSample(values[3])
     if paint.modern
     {
@@ -608,6 +673,36 @@ private func(HAS_ALPHA: bool) writeNormalPlanarFloatRow(tile: const *Tile, pixel
     }
 }
 
+private func clearOutsideLayer(canvas: *Canvas, layer: const *Layer)
+{
+    let width  = cast(s64, canvas.width)
+    let height = cast(s64, canvas.height)
+    let x      = cast(s64, layer.x) - canvas.x
+    let y      = cast(s64, layer.y) - canvas.y
+    let minX   = cast(u64, Math.clamp(x, 0, width))
+    let maxX   = cast(u64, Math.clamp(x + layer.width, 0, width))
+    let minY   = cast(u64, Math.clamp(y, 0, height))
+    let maxY   = cast(u64, Math.clamp(y + layer.height, 0, height))
+    let data   = canvas.pixels.buffer
+    const PixelBytes = #sizeof([4] f32)
+    if minX == maxX or minY == maxY
+    {
+        Memory.clear(data, canvas.pixels.count * PixelBytes)
+        return
+    }
+
+    let rowBegin = canvas.height - maxY
+    let rowEnd   = canvas.height - minY
+    Memory.clear(data, rowBegin * canvas.width * PixelBytes)
+    Memory.clear(data + rowEnd * canvas.width, minY * canvas.width * PixelBytes)
+    for row in rowBegin until rowEnd
+    {
+        let start = data + row * canvas.width
+        Memory.clear(start, minX * PixelBytes)
+        Memory.clear(start + maxX, (canvas.width - maxX) * PixelBytes)
+    }
+}
+
 private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *Layout, layer: const *Layer, canvas: *Canvas, first: bool, options: DecodeOptions, zlib: *Compress.ZLib?) fail
 {
     const Channels: [6] u64 = [3, 4, 1, 2, 1, 2]
@@ -641,9 +736,10 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
 
     let space       = layer.compSpace
     let compositing = layer.compMode
+    let maxMode     = modern or mode == 28 ? 4 : 2
     if not isRgbSpace(space) or
-       compositing < -2 or
-       compositing > 2 or
+       compositing < -maxMode or
+       compositing > maxMode or
        (modern and not isRgbSpace(layer.blendSpace))
     {
         fail UnsupportedFormatError{"unsupported XCF layer compositing space or mode"}
@@ -662,21 +758,40 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         }
     }
 
-    let pixelBytes = Channels[layer.kind] * #sizeof(T)
+    let pixelBytes = Channels[layer.kind] * layout.sampleBytes
     let level      = try TileLevel.read(bytes, layer.hierarchy, layout.offsetBytes, layer.width, layer.height, pixelBytes)
     let hasMask    = layer.mask and layer.applyMask
     var maskLevel: TileLevel
     if hasMask
     {
         let hierarchy = try maskHierarchy(bytes, layer.mask, layout.offsetBytes, layer.width, layer.height)
-        maskLevel = try TileLevel.read(bytes, hierarchy, layout.offsetBytes, layer.width, layer.height, #sizeof(T))
+        maskLevel = try TileLevel.read(bytes, hierarchy, layout.offsetBytes, layer.width, layer.height, layout.sampleBytes)
     }
 
-    let blend        = first or layer.mode == 28 ? 0_u32 : layer.mode
-    let clip         = compositing == 2 or compositing == -2 or (modern and not compositing)
+    let blend = first or layer.mode == 28 ? 0_u32 : layer.mode
+    let clip  = compositing == 2 or compositing == -2 or (modern and not compositing)
+    var sourceClip: SourceClip = .None
+    #static if not SINGLE
+    {
+        if not first
+        {
+            switch compositing
+            {
+            case -3, 3: sourceClip = .Layer
+            case -4, 4: sourceClip = .Intersection
+            }
+
+            if sourceClip != .None
+            {
+                clearOutsideLayer(canvas, layer)
+            }
+        }
+    }
+
     let paint: Paint = {
         blend: blend,
         clipBackdrop: not first and clip,
+        sourceClip: sourceClip,
         modern: modern and not first,
         linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
         interpolateBlend: T == u8 and (mode == BlendScreen or mode == BlendOverlay),
@@ -709,7 +824,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
             try tile.load(bytes, &level, index, countPixels, pixelBytes, layout, zlib)
             if hasMask
             {
-                try maskTile.load(bytes, &maskLevel, index, countPixels, #sizeof(T), layout, zlib)
+                try maskTile.load(bytes, &maskLevel, index, countPixels, layout.sampleBytes, layout, zlib)
             }
 
             for y in minY until maxY
@@ -746,7 +861,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     {
                         let sample = source + cast(u64, x - tileLeft)
                         let values = try readColor!{T}(&tile, sample, layer.kind, layout)
-                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0)) : 1.0
+                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
                         let alpha  = packSample!{T}(coverageSample(values[3]) * paint.opacity * mask)
                         if alpha
                         {
@@ -781,7 +896,8 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                        layer.opacity == 1 and
                        layout.compression == .Rle and
                        not paint.blend and
-                       not paint.clipBackdrop
+                       not paint.clipBackdrop and
+                       paint.sourceClip == .None
                     {
                         let sample = source + cast(u64, minX - tileLeft)
                         let width  = cast(u64, maxX - minX)
@@ -800,13 +916,15 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                     for x in minX until maxX
                     {
                         let sample = source + cast(u64, x - tileLeft)
-                        if layer.kind == 1 and not (try readTileSample!{T}(&tile, sample, 3))
+                        if paint.sourceClip == .None and
+                           layer.kind == 1 and
+                           not (try readTileSample!{T}(&tile, sample, 3, layout.sampleEncoding))
                         {
                             continue
                         }
 
                         let values = try readColor!{T}(&tile, sample, layer.kind, layout)
-                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0)) : 1.0
+                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
                         blendPixel(&output[x - minX], values, mask, &paint, layout.linearSamples, canvas.linear)
                     }
                 }
@@ -954,11 +1072,11 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
                 {
                     let sample = maskRow + column
                     var amount: f32
-                    switch layout.sampleBytes
+                    switch layout.outputFormat()
                     {
-                    case 1:  amount = normalize(try readTileSample!{u8}(mask, sample, 0))
-                    case 2:  amount = normalize(try readTileSample!{u16}(mask, sample, 0))
-                    default: amount = coverageSample(try readTileSample!{f32}(mask, sample, 0))
+                    case .RGBA8:  amount = normalize(try readTileSample!{u8}(mask, sample, 0, layout.sampleEncoding))
+                    case .RGBA16: amount = normalize(try readTileSample!{u16}(mask, sample, 0, layout.sampleEncoding))
+                    default:      amount = coverageSample(try readTileSample!{f32}(mask, sample, 0, layout.sampleEncoding))
                     }
 
                     compositeGroupPixel(&below[column], &above[column], layer.opacity, amount, clipBackdrop)
@@ -1007,11 +1125,11 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
         }
         else
         {
-            if layout.sampleBytes == 1
+            if layout.outputFormat() == .RGBA8
             {
                 try paintLayer!{false, u8}(bytes, layout, layer, canvas, first, options, zlib)
             }
-            else if layout.sampleBytes == 2
+            else if layout.outputFormat() == .RGBA16
             {
                 try paintLayer!{false, u16}(bytes, layout, layer, canvas, first, options, zlib)
             }
@@ -1056,11 +1174,11 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
         Memory.clear(result.pixels.storage(), result.byteCount)
         if visibleCount
         {
-            if layout.sampleBytes == 1
+            if layout.outputFormat() == .RGBA8
             {
                 try paintLayer!{true, u8}(bytes, layout, &layers[selected], &canvas, true, options, zlib)
             }
-            else if layout.sampleBytes == 2
+            else if layout.outputFormat() == .RGBA16
             {
                 try paintLayer!{true, u16}(bytes, layout, &layers[selected], &canvas, true, options, zlib)
             }
@@ -1074,10 +1192,10 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
     }
 
     var workBytes: u64
-    discard try allocateProjection(&canvas, options, &workBytes, layout.sampleBytes == 4)
+    discard try allocateProjection(&canvas, options, &workBytes, layout.outputFormat() == .RGBAF32)
     discard try paintRange(bytes, layout, layers, 0, layers.count, 0, &canvas, options, zlib, &workBytes)
 
-    if layout.sampleBytes == 1
+    if layout.outputFormat() == .RGBA8
     {
         let target = result.pixels.storage()
         for &pixel, index in canvas.pixels
@@ -1091,7 +1209,7 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
             ptr[3] = toByte(pixel[][3])
         }
     }
-    else if layout.sampleBytes == 2
+    else if layout.outputFormat() == .RGBA16
     {
         let target = cast([*] u16, result.pixels.storage())
         for &pixel, index in canvas.pixels

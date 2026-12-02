@@ -98,6 +98,9 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   Nikon Z6III HE DX unpacking from 161.78 to 102.64 ms on one core. In the paired
   comparison with ticoraw 0.2.0, Swag takes 99.19 ms against 214.25 ms. All
   10,688,000 raw samples match, as do the samples in 48 synthetic profiles.
+  SIMD unpack of long four-bit bands reduces the 6048 × 4032 raw-group
+  control from 198.94 to 181.34 ms. The real Z6III capture retains its measured
+  decode time and all 55 tested mosaics are exact.
 - A Nikon D4S sRGB small NEF without a stored preview develops its 2464 × 1640
   YCbCr sensor image in 23.64 ms on one core versus 52.72 ms using LibRaw unpack
   and the same sRGB conversion. All 12,122,880 output bytes match. Scope first

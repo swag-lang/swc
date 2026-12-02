@@ -152,7 +152,7 @@ namespace
     {
         // 128 bits is the vector width, and a float register copy of it is full width too;
         // the class check downstream is what keeps it off the integer file.
-        if (bits == MicroOpBits::B128)
+        if (bits >= MicroOpBits::B128)
             return true;
         // Every scalar width has a register copy of the same shape as its memory
         // access: a 64-bit copy is full width, a 32-bit write zero-extends the
@@ -962,7 +962,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             if (pending.isWrite)
             {
                 slot.hasWrite = true;
-                hasVectorWrite |= pending.bits == MicroOpBits::B128;
+                hasVectorWrite |= pending.bits >= MicroOpBits::B128;
             }
         }
     }
@@ -1454,7 +1454,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 break;
             }
 
-            const bool plainScalar = (inst->op == MicroInstrOpcode::LoadRegMem || inst->op == MicroInstrOpcode::LoadMemReg) && bits != MicroOpBits::B128;
+            const bool plainScalar = (inst->op == MicroInstrOpcode::LoadRegMem || inst->op == MicroInstrOpcode::LoadMemReg) && bits < MicroOpBits::B128;
             if (plainScalar)
             {
                 uint32_t& counter = acc.isWrite ? (regFloat ? plainWritesFloat : plainWritesInt) : (regFloat ? plainReadsFloat : plainReadsInt);
@@ -1486,7 +1486,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             continue;
 
         // The integer file has no 128-bit register to promote into.
-        if (bits == MicroOpBits::B128 && !isFloat)
+        if (bits >= MicroOpBits::B128 && !isFloat)
             continue;
 
         if (isFloat)

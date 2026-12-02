@@ -482,6 +482,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
   forms page. All 76 rewritten corpus documents preserve their decompressed operators.
   The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
+- The writer emits single-digit font resource names directly. Save CPU falls from 23.29
+  to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
+  All eight timed documents retain their complete PDF bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -580,6 +583,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   A 3K ASCII85/Flate image loads in 23.40 instead of 27.31 ms of CPU time. A Flate
   image declaring Predictor 1 loads in 12.68 instead of 14.39 ms and requests 26 MB
   less reallocation. Eleven controls, including 900 inline images, keep their checksums.
+- Eight-bit TIFF prediction uses packed, in-place prefix sums. The grayscale 4K fixture
+  loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
+  instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
+  retain their previous rasters. The PNG predictor control also retains its raster.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

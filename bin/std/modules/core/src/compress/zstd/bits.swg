@@ -97,6 +97,13 @@ impl ReverseBits
         return .word >> (position - .start)
     }
 
+    // The caller has already checked that a full prefix remains.
+    #[Swag.Inline]
+    mtd peekFull(width, mask: u32)->u32
+    {
+        return cast #wrap (u32, .window(.remaining - width)) & mask
+    }
+
     // Huffman lookup may pad the low end of its final index with zeros.
     #[Swag.Inline]
     mtd peekPadded(width, mask: u32)->u32
@@ -104,7 +111,7 @@ impl ReverseBits
         let remaining = .remaining
         if remaining >= width
         {
-            return cast #wrap (u32, .window(remaining - width)) & mask
+            return .peekFull(width, mask)
         }
 
         let value = cast #wrap (u32, .window(0)) & ((1_u32 << remaining) - 1)
@@ -127,7 +134,9 @@ impl ReverseBits
         }
 
         let position = .remaining - width
-        let word     = .window(position)
+        // Earlier positions have eight source bytes available. The final word is cached.
+        let word     = position < .start ? readLe64((unwrap .source) + (position >> 3)) >> (position & 7) :
+                       .word >> (position - .start)
         .remaining = position
         return word & ((1_u64 << width) - 1)
     }

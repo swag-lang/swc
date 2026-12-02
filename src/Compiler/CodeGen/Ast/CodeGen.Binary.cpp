@@ -472,20 +472,24 @@ namespace
             return false;
 
         const std::span<const std::byte> bytes = view.cst()->getArray();
-        if (bytes.size() != 16)
+        if (bytes.size() != 16 && bytes.size() != 32)
             return false;
 
-        // The upper four bytes of each little-endian qword must all be zero.
+        // Bits beyond each low dword must be absent. Removing a mask entirely
+        // also requires every low dword bit to pass through.
         const auto isZero = [](std::byte byte) {
             return byte == std::byte{0};
         };
-        if (!std::ranges::all_of(bytes.subspan(4, 4), isZero) || !std::ranges::all_of(bytes.subspan(12, 4), isZero))
-            return false;
         const auto isOnes = [](std::byte byte) {
             return byte == std::byte{0xFF};
         };
-        return !preservesAllLowBits ||
-               (std::ranges::all_of(bytes.subspan(0, 4), isOnes) && std::ranges::all_of(bytes.subspan(8, 4), isOnes));
+        for (size_t i = 0; i < bytes.size(); i += 8)
+        {
+            if (!std::ranges::all_of(bytes.subspan(i + 4, 4), isZero) ||
+                (preservesAllLowBits && !std::ranges::all_of(bytes.subspan(i, 4), isOnes)))
+                return false;
+        }
+        return true;
     }
 
     AstNodeRef findU32MaskedVectorOperand(CodeGen& codeGen, AstNodeRef ref)
@@ -524,6 +528,7 @@ namespace
         const TypeManager& typeMgr = codeGen.typeMgr();
         const TypeInfo&    vecType = typeMgr.get(encodeCtx.resultTypeRef);
         SWC_ASSERT(vecType.isSimd());
+        const auto vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(vecType.sizeOf(codeGen.ctx())));
         const TypeInfo& laneType  = typeMgr.get(vecType.payloadSimdLaneTypeRef());
         const bool      leftIsVec = typeMgr.get(encodeCtx.leftOperandTypeRef).isSimd();
 
@@ -537,7 +542,7 @@ namespace
             // every lane, using the low bits of a vector register.
             const auto&    node   = codeGen.node(codeGen.curNodeRef()).cast<AstBinaryExpr>();
             const MicroReg lhsReg = CodeGenVectorHelpers::loadVectorOperand(codeGen, *encodeCtx.leftPayload);
-            nodePayload.reg       = CodeGenVectorHelpers::emitConstantShift(codeGen, tokId, lhsReg, laneType, node.nodeRightRef);
+            nodePayload.reg       = CodeGenVectorHelpers::emitConstantShift(codeGen, tokId, lhsReg, laneType, node.nodeRightRef, vectorBits);
             if (nodePayload.reg.isValid())
                 return Result::Continue;
 
@@ -546,7 +551,7 @@ namespace
 
             const MicroReg countVecReg = codeGen.nextVirtualFloatRegister();
             builder.emitLoadRegReg(countVecReg, countReg, MicroOpBits::B64);
-            nodePayload.reg = CodeGenVectorHelpers::emitVariableShift(codeGen, tokId, lhsReg, countVecReg, laneType);
+            nodePayload.reg = CodeGenVectorHelpers::emitVariableShift(codeGen, tokId, lhsReg, countVecReg, laneType, vectorBits);
             return Result::Continue;
         }
 
@@ -559,7 +564,7 @@ namespace
         {
             MicroReg scalarReg;
             materializeArithmeticOperand(scalarReg, codeGen, *encodeCtx.leftPayload, encodeCtx.leftOperandTypeRef, vecType.payloadSimdLaneTypeRef());
-            lhsReg = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType);
+            lhsReg = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType, vectorBits);
         }
 
         MicroReg rhsReg;
@@ -569,7 +574,7 @@ namespace
         {
             MicroReg scalarReg;
             materializeArithmeticOperand(scalarReg, codeGen, *encodeCtx.rightPayload, encodeCtx.rightOperandTypeRef, vecType.payloadSimdLaneTypeRef());
-            rhsReg = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType);
+            rhsReg = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType, vectorBits);
         }
 
         if (tokId == TokenId::SymAsterisk && laneType.isInt() && (laneType.payloadIntBits() == 8 || laneType.payloadIntBits() == 64))
@@ -584,12 +589,12 @@ namespace
                     // The widening product reads only the low half of every lane.
                     const MicroReg leftInput  = wideningMultiplyInput(codeGen, left, lhsReg);
                     const MicroReg rightInput = wideningMultiplyInput(codeGen, right, rhsReg);
-                    builder.emitOpBinaryRegRegReg(nodePayload.reg, leftInput, rightInput, MicroOp::VecMulU32Wide, MicroOpBits::B128);
+                    builder.emitOpBinaryRegRegReg(nodePayload.reg, leftInput, rightInput, MicroOp::VecMulU32Wide, vectorBits);
                     return Result::Continue;
                 }
             }
 
-            nodePayload.reg = CodeGenVectorHelpers::emitDecomposedMultiply(codeGen, lhsReg, rhsReg, laneType);
+            nodePayload.reg = CodeGenVectorHelpers::emitDecomposedMultiply(codeGen, lhsReg, rhsReg, laneType, vectorBits);
             return Result::Continue;
         }
 
@@ -602,14 +607,14 @@ namespace
             {
                 // Capture the evaluated operand before another expression can change its storage.
                 const MicroReg input = codeGen.nextVirtualFloatRegister();
-                builder.emitLoadRegReg(input, leftMask ? rhsReg : lhsReg, MicroOpBits::B128);
+                builder.emitLoadRegReg(input, leftMask ? rhsReg : lhsReg, vectorBits);
                 const AstNodeRef resolved = codeGen.resolvedNodeRef(codeGen.curNodeRef());
                 codeGen.setNodePayload(resolved, U32MaskCodeGenPayload{nodePayload.reg, input});
             }
         }
 
         const MicroOp op = CodeGenVectorHelpers::binaryMicroOpForLane(tokId, laneType);
-        builder.emitOpBinaryRegRegReg(nodePayload.reg, lhsReg, rhsReg, op, MicroOpBits::B128);
+        builder.emitOpBinaryRegRegReg(nodePayload.reg, lhsReg, rhsReg, op, vectorBits);
         return Result::Continue;
     }
 

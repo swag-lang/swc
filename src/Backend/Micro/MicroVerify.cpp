@@ -86,6 +86,7 @@ namespace
             case MicroOpBits::B32:
             case MicroOpBits::B64:
             case MicroOpBits::B128:
+            case MicroOpBits::B256:
                 return true;
         }
 

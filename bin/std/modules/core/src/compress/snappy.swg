@@ -20,7 +20,68 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     }
 
     var result: Array!{u8}
-    var size = buffer.count
+    writeSize(&result, buffer.count)
+    encodeTags(&result, buffer)
+    return result
+}
+
+// Compresses `buffer` into one Snappy raw block using the runtime worker pool.
+//
+// Large inputs can encode separate 1 MiB regions concurrently. The size preamble covers the
+// entire block. Small inputs, serial runtimes and custom allocators use
+// [[Core.Compress.Snappy.compress]], including its input size limit.
+func compressParallel(buffer: const [..] u8)->Array!{u8} fail
+{
+    const ChunkBytes = 1024_u64 * 1024
+    const BatchSize  = 16_u64
+    let allocator = Swag.getContext().allocator
+    let allocatorType: typeinfo = Swag.Allocator
+    if buffer.count < 4 * ChunkBytes or buffer.count > Swag.U32.Max or
+       not allocator or Swag.kindOf(allocator) != allocatorType or Swag.workerCount() <= 1
+    {
+        return try compress(buffer)
+    }
+
+    var result: #returntype
+    writeSize(&result, buffer.count)
+    let chunkCount = (buffer.count - 1) / ChunkBytes + 1
+    var first = 0_u64
+    while first < chunkCount
+    {
+        var packed: [BatchSize] Array!{u8}
+        let count = Math.min(BatchSize, chunkCount - first)
+        parallel for |&packed, buffer, first, allocator| index in count
+        {
+            let start = (first + index) * ChunkBytes
+            let size  = Math.min(ChunkBytes, buffer.count - start)
+            Memory.withAllocator(allocator)
+            {
+                encodeTags(&packed[index], buffer[start until start + size])
+            }
+        }
+
+        var total = result.count
+        for index in count
+        {
+            total += packed[index].count
+        }
+
+        result.grow(total)
+        for index in count
+        {
+            result.add(packed[index].toSlice())
+            packed[index].free()
+        }
+
+        first += count
+    }
+
+    return result
+}
+
+private func writeSize(result: *Array!{u8}, sizeInBytes: u64)
+{
+    var size = sizeInBytes
     while size >= 128
     {
         result.add(cast(u8, (size & 127) | 128))
@@ -28,7 +89,10 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     }
 
     result.add(cast(u8, size))
+}
 
+private func encodeTags(result: *Array!{u8}, buffer: const [..] u8)
+{
     var literalStart = 0_u64
     if buffer.count >= 5
     {
@@ -43,14 +107,13 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
                 break
             }
 
-            writeLiterals(&result, buffer[literalStart until match.at])
-            writeCopies(&result, match.distance, match.length)
+            writeLiterals(result, buffer[literalStart until match.at])
+            writeCopies(result, match.distance, match.length)
             literalStart = match.at + match.length
         }
     }
 
-    writeLiterals(&result, buffer[literalStart to])
-    return result
+    writeLiterals(result, buffer[literalStart to])
 }
 
 // Decodes one Snappy raw block into an owned array.

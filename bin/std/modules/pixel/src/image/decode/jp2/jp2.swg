@@ -31,15 +31,86 @@ private func undoMaximumShift(samples: [..] s32, shift: u32)
     }
 }
 
-private func(Sample) reconstructComponent(target: [..] Sample, component: const *PacketComponent,
-                                          bounds: Rect, coding: const *Coding, levels: u32) fail
+private const MaximumBlockArea = 4096
+
+private struct CoefficientJob
+{
+    block: const *CodeBlock
+    band: const *PacketBand
+    roiShift: u32
+}
+
+private struct CoefficientScratch
+{
+    buffer: [MaximumBlockArea] s32
+    segments: Array!{Jp2Tier1.Segment}
+}
+
+#[Swag.Inline]
+private func(Sample) reconstructBlock(target: [..] Sample, width, height: u32, style: u8,
+                                      job: CoefficientJob, scratch: *CoefficientScratch) fail
 {
     const Orientations: [4] Jp2Tier1.Orientation = [.LL, .HL, .LH, .HH]
-    const MaximumBlockArea = 4096
-    var buffer: [MaximumBlockArea] s32
-    var segments: Array!{Jp2Tier1.Segment}
-    let width = bounds.width()
-    let height = bounds.height()
+    if Swag.isCancelled()
+    {
+        fail DecodeCancelledError{"JPEG 2000 decoding was cancelled"}
+    }
+
+    let block = job.block
+    let band  = job.band
+    let blockWidth  = block.bounds.width()
+    let blockHeight = block.bounds.height()
+    let x = band.offsetX + block.bounds.x0 - band.bounds.x0
+    let y = band.offsetY + block.bounds.y0 - band.bounds.y0
+    if x >= width or y >= height or blockWidth > width - x or blockHeight > height - y or
+       blockWidth * blockHeight > MaximumBlockArea
+    {
+        fail InvalidFormatError{"JPEG 2000 code block is outside its plane"}
+    }
+
+    scratch.segments.count = 0
+    for &segment in block.segments
+    {
+        scratch.segments.add({segment.bytes.toSlice(), segment.passes})
+    }
+
+    let coefficients = scratch.buffer[until blockWidth * blockHeight]
+    try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation],
+                           block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
+    if job.roiShift
+    {
+        undoMaximumShift(coefficients, job.roiShift)
+    }
+    let start = cast(u64, y) * width + x
+    #static if Sample == s32
+    {
+        try storeQuantized53(target[start to], width, coefficients, blockWidth, blockHeight)
+    }
+    else
+    {
+        try storeQuantized97(target[start to], width, coefficients, blockWidth, blockHeight, band.quantization)
+    }
+}
+
+private struct(Sample) CoefficientWork
+{
+    target: [..] Sample
+    jobs: const [..] CoefficientJob
+    width, height: u32
+    style: u8
+}
+
+private func(Sample) reconstructBlocks(target: [..] Sample, component: const *PacketComponent,
+                                       width, height, levels: u32, style: u8, useWorkers: bool) fail
+{
+    const MaxJobs = 16_384_u64
+    let enoughPixels = cast(u64, width) * height >= 128_000
+    let workers = useWorkers and enoughPixels ? Math.min(Swag.workerCount(), 4_u32) : 1_u32
+    let allocator = workers > 1 ? Swag.getContext().allocator : null
+    let allocatorType: typeinfo = Swag.Allocator
+    let distribute = allocator and Swag.kindOf(allocator) == allocatorType
+    var jobs: Array!{CoefficientJob}
+    var scratch: CoefficientScratch
     for &res, index in component.resolutions where index <= levels
     {
         for &band in res.bands
@@ -48,47 +119,58 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
             {
                 for &block in precinct.blocks where block.passes
                 {
-                    if Swag.isCancelled()
+                    let job = CoefficientJob{block, band, res.roiShift}
+                    if distribute and jobs.count < MaxJobs
                     {
-                        fail DecodeCancelledError{"JPEG 2000 decoding was cancelled"}
-                    }
-
-                    let blockWidth  = block.bounds.width()
-                    let blockHeight = block.bounds.height()
-                    let x = band.offsetX + block.bounds.x0 - band.bounds.x0
-                    let y = band.offsetY + block.bounds.y0 - band.bounds.y0
-                    if x >= width or y >= height or blockWidth > width - x or blockHeight > height - y or
-                       blockWidth * blockHeight > MaximumBlockArea
-                    {
-                        fail InvalidFormatError{"JPEG 2000 code block is outside its plane"}
-                    }
-
-                    segments.count = 0
-                    for &segment in block.segments
-                    {
-                        segments.add({segment.bytes.toSlice(), segment.passes})
-                    }
-
-                    let coefficients = buffer[until blockWidth * blockHeight]
-                    try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation],
-                                             block.bitPlanes, coding.style, segments.toSlice(), res.roiShift)
-                    if res.roiShift
-                    {
-                        undoMaximumShift(coefficients, res.roiShift)
-                    }
-                    let start = cast(u64, y) * width + x
-                    #static if Sample == s32
-                    {
-                        try storeQuantized53(target[start to], width, coefficients, blockWidth, blockHeight)
+                        jobs.add(job)
                     }
                     else
                     {
-                        try storeQuantized97(target[start to], width, coefficients, blockWidth, blockHeight, band.quantization)
+                        try reconstructBlock!{Sample}(target, width, height, style, job, &scratch)
                     }
                 }
             }
         }
     }
+
+    if not distribute or jobs.count < cast(u64, workers) * 4
+    {
+        for job in jobs
+        {
+            try reconstructBlock!{Sample}(target, width, height, style, job, &scratch)
+        }
+        return
+    }
+
+    // Code blocks are independently entropy coded and occupy disjoint rectangles in their bands.
+    let work = CoefficientWork!{Sample}{target, jobs.toSlice(), width, height, style}
+    let input = &work
+    var tasks: Swag.TaskGroup
+    for lane in workers
+    {
+        tasks.spawn(func|input, lane, workers, allocator|() fail
+        {
+            Memory.withAllocator(allocator)
+            {
+                var local: CoefficientScratch
+                var index = cast(u64, lane)
+                while index < input.jobs.count
+                {
+                    try reconstructBlock!{Sample}(input.target, input.width, input.height, input.style, input.jobs[index], &local)
+                    index += workers
+                }
+            }
+        })
+    }
+    try tasks.join()
+}
+
+private func(Sample) reconstructComponent(target: [..] Sample, component: const *PacketComponent,
+                                         bounds: Rect, coding: const *Coding, levels: u32, useWorkers = false) fail
+{
+    let width  = bounds.width()
+    let height = bounds.height()
+    try reconstructBlocks!{Sample}(target, component, width, height, levels, coding.style, useWorkers)
 
     #static if Sample == s32
     {
@@ -100,7 +182,7 @@ private func(Sample) reconstructComponent(target: [..] Sample, component: const 
     }
 }
 
-private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index: u32, bytes: const [..] u8, reduction: u32) fail
+private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index: u32, part: const *TileData, reduction: u32, useWorkers: bool) fail
 {
     let tileBounds = stream.geometry.tileBounds(index)
     let bounds = resolutionBounds(tileBounds, reduction)
@@ -112,7 +194,7 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
     }
 
     let levels = stream.coding.levels - reduction
-    let tile = try readTilePackets(stream, index, bytes, levels)
+    let tile = try readTilePackets(stream, index, part.payload(), levels, part.progression.toSlice())
     let count = stream.channelCount
     var samples: [4] Array!{Sample}
     var sources, planes: [4] OutputPlane
@@ -123,7 +205,7 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
         if not plane.precision
         {
             samples[source].resize(cast(u64, width) * height)
-            try reconstructComponent!{Sample}(samples[source].toSlice(), &tile.components[source], bounds, &stream.coding, levels)
+            try reconstructComponent!{Sample}(samples[source].toSlice(), &tile.components[source], bounds, &stream.coding, levels, useWorkers)
             plane.precision = stream.geometry.precisions[source]
             #static if Sample == s32
             {
@@ -152,15 +234,15 @@ private func(Sample) reconstructTile(image: *Image, stream: const *Stream, index
     }
 }
 
-private func reconstructPart(image: *Image, stream: const *Stream, index: u32, bytes: const [..] u8, reduction: u32) fail
+private func reconstructPart(image: *Image, stream: const *Stream, index: u32, part: const *TileData, reduction: u32, useWorkers = false) fail
 {
     if stream.coding.reversible
     {
-        try reconstructTile!{s32}(image, stream, index, bytes, reduction)
+        try reconstructTile!{s32}(image, stream, index, part, reduction, useWorkers)
     }
     else
     {
-        try reconstructTile!{f32}(image, stream, index, bytes, reduction)
+        try reconstructTile!{f32}(image, stream, index, part, reduction, useWorkers)
     }
 }
 
@@ -168,6 +250,7 @@ private struct TileData
 {
     first: const [..] u8 = ""
     joined: Array!{u8}
+    progression: Array!{PocHeader}
     seen, expected: u32
 }
 
@@ -184,6 +267,16 @@ private impl TileData
            (part.total and .expected and part.total != .expected)
         {
             fail InvalidFormatError{"JPEG 2000 tile parts are out of sequence"}
+        }
+
+        if part.progression.count
+        {
+            if .seen and .progression.isEmpty()
+            {
+                fail InvalidFormatError{"JPEG 2000 tile progression is missing from its first tile part"}
+            }
+
+            .progression.add({.payload().count, part.progression})
         }
 
         if part.total
@@ -265,7 +358,7 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
     {
         for &part, index in parts
         {
-            try reconstructPart(image, stream, cast(u32, index), part.payload(), reduction)
+            try reconstructPart(image, stream, cast(u32, index), part, reduction, parts.count == 1)
         }
 
         return
@@ -282,7 +375,7 @@ private func reconstructTiles(image: *Image, stream: const *Stream, parts: const
                 var index = lane
                 while index < parts.count
                 {
-                    try reconstructPart(image, stream, cast(u32, index), parts[index].payload(), 0)
+                    try reconstructPart(image, stream, cast(u32, index), &parts[index], 0)
                     index += workers
                 }
             }
@@ -305,7 +398,8 @@ private func(Sample) reconstructSyccTile(work: const *SyccTileWork!{Sample}, ind
     let stream   = work.stream
     let geometry = &stream.geometry
     let levels   = stream.coding.levels - reduction
-    let tile     = try readTilePackets(stream, index, work.parts[index].payload(), levels)
+    let part     = &work.parts[index]
+    let tile     = try readTilePackets(stream, index, part.payload(), levels, part.progression.toSlice())
     for &plane, channel in work.planes
     {
         let component = stream.channels[channel]
@@ -326,7 +420,7 @@ private func(Sample) reconstructSyccTile(work: const *SyccTileWork!{Sample}, ind
         {
             // There are no tile borders to scatter, and the full plane starts zeroed.
             let contiguous = Swag.makeSlice(target, area)
-            try reconstructComponent!{Sample}(contiguous, &tile.components[component], bounds, &stream.coding, levels)
+            try reconstructComponent!{Sample}(contiguous, &tile.components[component], bounds, &stream.coding, levels, true)
             continue
         }
 

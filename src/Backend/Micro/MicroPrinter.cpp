@@ -94,6 +94,8 @@ namespace
                 return "64";
             case MicroOpBits::B128:
                 return "128";
+            case MicroOpBits::B256:
+                return "256";
         }
 
         SWC_UNREACHABLE();
@@ -357,6 +359,16 @@ namespace
                 return "vec.unpackhi64";
             case MicroOp::VecPermB:
                 return "vec.permb";
+            case MicroOp::VecPermD32:
+                return "vec.permd32";
+            case MicroOp::VecPermute128:
+                return "vec.permi128";
+            case MicroOp::VecBlend32:
+                return "vec.blendd32";
+            case MicroOp::VecBroadcast32:
+                return "vec.broadcast32";
+            case MicroOp::VecBroadcast64:
+                return "vec.broadcast64";
             case MicroOp::VecBlendVB:
                 return "vec.blendvb";
             case MicroOp::VecMultiplyAddF32:

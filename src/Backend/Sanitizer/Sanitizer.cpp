@@ -1165,7 +1165,8 @@ namespace
         {
             case MicroInstrOpcode::LoadRegMem:
             case MicroInstrOpcode::LoadVolatileRegMem:
-                return getNumBits(ops[2].opBits) / 8;
+            case MicroInstrOpcode::LoadVecRegMem:
+                return getNumBytes(ops[2].opBits);
             case MicroInstrOpcode::LoadSignedExtRegMem:
             case MicroInstrOpcode::LoadZeroExtRegMem:
                 return getNumBits(ops[2].opBits) / 8;
@@ -1203,28 +1204,28 @@ namespace
     }
 
     // A pointer-wide fact at 'slot' is invalidated by a store at 'written'.
-    bool storeOverlapsPointer(const int64_t slot, const int64_t written)
+    bool storeOverlapsPointer(const int64_t slot, const int64_t written, const uint64_t bytes)
     {
-        return written + static_cast<int64_t>(K_ASSUMED_ACCESS_SIZE) > slot && written < slot + static_cast<int64_t>(sizeof(void*));
+        return written + static_cast<int64_t>(bytes) > slot && written < slot + static_cast<int64_t>(sizeof(void*));
     }
 
 }
 
-void Sanitizer::forgetWrittenLifecycleFacts(SanitizerState& state, const int64_t slot) const
+void Sanitizer::forgetWrittenLifecycleFacts(SanitizerState& state, const int64_t slot, const uint64_t bytes) const
 {
-    state.freedPtrSlots.eraseIf([slot](const auto& entry) { return storeOverlapsPointer(entry.first, slot); });
-    state.maybeFreedPtrSlots.eraseIf([slot](const auto& entry) { return storeOverlapsPointer(entry.first, slot); });
+    state.freedPtrSlots.eraseIf([slot, bytes](const auto& entry) { return storeOverlapsPointer(entry.first, slot, bytes); });
+    state.maybeFreedPtrSlots.eraseIf([slot, bytes](const auto& entry) { return storeOverlapsPointer(entry.first, slot, bytes); });
 
     // An object is named by where its pointer lives: rewriting that pointer makes the
     // name mean another object, so nothing said about the old one may survive it.
     if (state.freedPtrLocations)
-        std::erase_if(*state.freedPtrLocations, [slot](const auto& entry) { return entry.first.fromSlot && storeOverlapsPointer(entry.first.slot, slot); });
+        std::erase_if(*state.freedPtrLocations, [slot, bytes](const auto& entry) { return entry.first.fromSlot && storeOverlapsPointer(entry.first.slot, slot, bytes); });
 
     // Overwriting either end of a proven copy ends the equality: the copy holds a value
     // the other slot no longer has, and releasing that other slot says nothing about it.
-    state.aliasPtrSlots.eraseIf([slot](const auto& entry) { return storeOverlapsPointer(entry.first, slot) || storeOverlapsPointer(entry.second, slot); });
-    state.aliasPtrRegs.eraseIf([slot](const auto& entry) { return storeOverlapsPointer(entry.first, slot); });
-    state.aliasPtrLocations.eraseIf([slot](const auto& entry) { return storeOverlapsPointer(entry.first, slot) || (entry.second.fromSlot && storeOverlapsPointer(entry.second.slot, slot)); });
+    state.aliasPtrSlots.eraseIf([slot, bytes](const auto& entry) { return storeOverlapsPointer(entry.first, slot, bytes) || storeOverlapsPointer(entry.second, slot, bytes); });
+    state.aliasPtrRegs.eraseIf([slot, bytes](const auto& entry) { return storeOverlapsPointer(entry.first, slot, bytes); });
+    state.aliasPtrLocations.eraseIf([slot, bytes](const auto& entry) { return storeOverlapsPointer(entry.first, slot, bytes) || (entry.second.fromSlot && storeOverlapsPointer(entry.second.slot, slot, bytes)); });
 }
 
 void Sanitizer::forgetReachableLifecycleFacts(SanitizerState& state) const
@@ -1425,7 +1426,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
 
         int64_t slot = 0;
         if (resolveAccessStackSlot(slot, state, inst, def, ops))
-            forgetWrittenLifecycleFacts(state, slot);
+            forgetWrittenLifecycleFacts(state, slot, std::max(K_ASSUMED_ACCESS_SIZE, memoryWriteSize(inst, ops)));
         else if (writeMayReachFrame(state, inst, def, ops))
         {
             // A frame write the analysis cannot pin to one slot: it lands anywhere in the
@@ -1508,7 +1509,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
 
         case MicroInstrOpcode::ClearReg:
             setRegValue(state, ops[0].reg, SanitizerValue::makeConstant(0));
-            if (ops[1].opBits == MicroOpBits::B128)
+            if (ops[1].opBits >= MicroOpBits::B128)
                 setUpperReg(state, ops[0].reg, SanitizerValue::makeConstant(0));
             return;
 
@@ -1531,7 +1532,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             if (stackBaseReg_.isValid() && ops[1].reg == stackBaseReg_)
                 info.value = SanitizerValue::makeStackAddr(0);
 
-            const uint8_t sourceBits = static_cast<uint8_t>(getNumBits(ops[inst.op == MicroInstrOpcode::LoadRegReg ? 2 : 3].opBits));
+            const uint32_t sourceBits = getNumBits(ops[inst.op == MicroInstrOpcode::LoadRegReg ? 2 : 3].opBits);
             if (sourceBits < 64)
             {
                 if (info.value.isConstant())
@@ -1542,7 +1543,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 }
                 else
                     info.value = {};
-                info.originSlotBits = std::min(info.originSlotBits, sourceBits);
+                info.originSlotBits = std::min(info.originSlotBits, static_cast<uint8_t>(sourceBits));
             }
 
             // Keep the FIRST virtual register of the copy chain: a value moved into an
@@ -1555,7 +1556,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 info.originReg    = ops[1].reg;
             }
 
-            const bool           wide  = inst.op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B128;
+            const bool           wide  = inst.op == MicroInstrOpcode::LoadRegReg && ops[2].opBits >= MicroOpBits::B128;
             const SanitizerValue upper = wide ? getUpperReg(state, ops[1].reg) : SanitizerValue{};
             setReg(state, ops[0].reg, info);
             if (wide)
@@ -1654,8 +1655,8 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             int64_t    slot            = 0;
             if (resolveAccessStackSlot(slot, state, inst, def, ops))
             {
-                const uint8_t    loadBits = static_cast<uint8_t>(getNumBits(ops[indexed ? (extension ? 4 : 3) : (extension ? 3 : 2)].opBits));
-                const bool       wide     = loadBits == 128;
+                const uint32_t   loadBits = getNumBits(ops[indexed ? (extension ? 4 : 3) : (extension ? 3 : 2)].opBits);
+                const bool       wide     = loadBits >= 128;
                 SanitizerRegInfo info;
                 if (wide)
                     info.value = getStackLane(state, slot);
@@ -1676,7 +1677,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 }
                 info.hasOriginSlot        = true;
                 info.originSlot           = slot;
-                info.originSlotBits       = loadBits;
+                info.originSlotBits       = static_cast<uint8_t>(std::min(loadBits, 128u));
                 info.hasPointerOriginSlot = true;
                 info.pointerOriginSlot    = slot;
                 if (const auto alias = state.aliasPtrLocations.find(slot); alias != state.aliasPtrLocations.end())
@@ -1762,7 +1763,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
         case MicroInstrOpcode::LoadAmcMemReg:
         {
             const SanitizerValue value = getReg(state, ops[2].reg);
-            const bool           wide  = ops[4].opBits == MicroOpBits::B128;
+            const bool           wide  = ops[4].opBits >= MicroOpBits::B128;
             const SanitizerValue upper = wide ? getUpperReg(state, ops[2].reg) : SanitizerValue{};
             markFrameObjectEscaped(state, value);
             markFrameObjectEscaped(state, upper);
@@ -1785,7 +1786,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             // Whatever the destination is, an address written to memory can be read back
             // anywhere, so the object it names stops being out of reach.
             const SanitizerValue value = getReg(state, ops[1].reg);
-            const bool           wide  = ops[2].opBits == MicroOpBits::B128;
+            const bool           wide  = ops[2].opBits >= MicroOpBits::B128;
             const SanitizerValue upper = wide ? getUpperReg(state, ops[1].reg) : SanitizerValue{};
             markFrameObjectEscaped(state, value);
             markFrameObjectEscaped(state, upper);
@@ -1793,7 +1794,9 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             int64_t slot = 0;
             if (resolveStackSlot(state, ops[0].reg, ops[3].valueU64, slot))
             {
-                setStackValue(state, slot, value, wide ? 8 : static_cast<uint8_t>(getNumBits(ops[2].opBits) / 8));
+                // Keep the first two tracked qwords. The full write invalidates
+                // previous facts for every other byte before this transfer.
+                setStackValue(state, slot, value, wide ? 8 : static_cast<uint8_t>(getNumBytes(ops[2].opBits)));
                 if (wide)
                     setStackValue(state, slot + 8, upper, 8);
                 recordSlotCopy(state, slot, ops[1].reg, ops[2].opBits);

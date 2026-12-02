@@ -851,8 +851,8 @@ namespace InstructionCombine
         // mask, each built once in the constant pool and read through an
         // address a general register had to hold. A sixteen-byte store keeps
         // its address register.
-        const bool isVectorLoad = ops[2].opBits == MicroOpBits::B128 && inst.op != MicroInstrOpcode::LoadMemReg;
-        if (ops[2].opBits == MicroOpBits::B128 && !isVectorLoad)
+        const bool isVectorLoad = ops[2].opBits >= MicroOpBits::B128 && inst.op != MicroInstrOpcode::LoadMemReg;
+        if (ops[2].opBits >= MicroOpBits::B128 && !isVectorLoad)
             return false;
 
         const MicroReg base = ops[baseIdx].reg;
@@ -943,7 +943,7 @@ namespace InstructionCombine
         newOps[baseIdx].reg     = MicroReg::instructionPointer();
         newOps[offIdx].valueU64 = 0;
 
-        // Both loads move the same sixteen bytes into the same register; the
+        // Both loads move the same vector width into the same register; the
         // general form is the one whose displacement the emitter binds, and it
         // encodes the unaligned vector move when its destination is a vector
         // register.

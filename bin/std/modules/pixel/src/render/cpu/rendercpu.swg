@@ -4177,7 +4177,7 @@ private impl RenderCpu
             return false
         }
 
-        let copy  = .blendingMode == .Copy and .colorMask.a and not .scissorOn
+        let copy  = .blendingMode == .Copy and .colorMask.a
         let blend = .blendingMode == .Alpha and not .colorMask.a
         if (not copy and not blend) or .stencilOn or .stencilWrite or .overlapMode or .alphaResolve
         {
@@ -4258,11 +4258,6 @@ private impl RenderCpu
         let width     = dstRight - dstX
         let height    = dstBottom - dstY
         if width <= 0 or height <= 0 or srcRight - srcX != width or srcBottom - srcY != height
-        {
-            return false
-        }
-
-        if dstX < 0 or dstY < 0 or dstRight > target.width or dstBottom > target.height
         {
             return false
         }

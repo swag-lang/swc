@@ -379,6 +379,25 @@ impl FileStream
         return try .readExact(buffer)
     }
 
+    // Reads exactly from a cursor tracked by the caller and invalidates it on an incomplete read.
+    internal mtd readExactFromTrackedPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+    {
+        let needsSeek = position[] != offset
+        position[] = Swag.U64.Max
+        if needsSeek
+        {
+            try .seek(.Begin, offset)
+        }
+
+        if not (try .readExact(buffer))
+        {
+            return false
+        }
+
+        position[] = offset + buffer.count
+        return true
+    }
+
     // Writes the complete `buffer` or fails if the stream stops accepting bytes.
     mtd writeAll(buffer: const [..] u8) fail
     {

@@ -283,6 +283,35 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(source.isAtEnd())
 }
 
+// Shortening an open file makes an uncached peek fail without moving the read position.
+#test
+{
+    const InitialSize = 3 * ByteSource.WindowSize
+    const PeekOffset  = 2 * ByteSource.WindowSize + 7
+    const ShortSize   = PeekOffset + 5
+    const PeekSize    = 16_u64
+    let path = writeSourceFixture("bytesource_shortened.bin", InitialSize)
+    defer discard catch File.delete(path)
+
+    var source = expect ByteSource.openFile(path, share: .ReadWrite)
+    discard expect source.peek(1)
+    scope
+    {
+        var editor = expect File.open(path, .Open, .Write, .ReadWrite)
+        expect editor.resize(ShortSize)
+    }
+
+    expect source.seek(PeekOffset)
+    Swag.require(source.remaining() >= PeekSize)
+    var outcome: Swag.Error
+    catch checkPeek(&source, PeekSize) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    Swag.require(source.position() == PeekOffset)
+
+    expect source.seek(0)
+    Swag.require(expect source.readByte() == sourcePattern(0))
+}
+
 // CR and LF can land on opposite sides of a window, even at the exact byte limit.
 #test
 {

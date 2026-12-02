@@ -300,21 +300,11 @@ impl ByteSource
         .windowCount = count
     }
 
-    // Sequential reads are already positioned at the end of the previous transfer.
     private mtd readFileExact(buffer: [..] u8) fail
     {
-        let needsSeek = .filePosition != .cursor
-        .filePosition = Swag.U64.Max
-        if needsSeek
-        {
-            try .stream.seek(.Begin, .cursor)
-        }
-
-        if not (try .stream.readExact(buffer))
+        if not (try .stream.readFileRangeTrackingPosition(.cursor, buffer, &.filePosition))
         {
             fail InvalidFormatError{"byte source ends before the requested bytes"}
         }
-
-        .filePosition = .cursor + buffer.count
     }
 }

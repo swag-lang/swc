@@ -425,7 +425,9 @@ func atomicStore(addr: *u64, value: u64)
     //
     // The unsigned/signed byte form saturates its 16-bit sums.
     func vecMulAddPairs(value1, value2: #simd [8] s16)->#simd [4] s32
+    func vecMulAddPairs(value1, value2: #simd [16] s16)->#simd [8] s32
     func vecMulAddPairsSat(value1: #simd [16] u8, value2: #simd [16] s8)->#simd [8] s16
+    func vecMulAddPairsSat(value1: #simd [32] u8, value2: #simd [32] s8)->#simd [16] s16
 
     // Carry-less multiplication of one 64-bit half of each source into a full 128-bit product.
     //
@@ -542,8 +544,9 @@ func atomicStore(addr: *u64, value: u64)
 
     // Sums absolute byte differences in each 64-bit lane.
     //
-    // Each half of the operands reduces into the low word of the matching lane.
+    // Eight adjacent bytes reduce into the matching unsigned 64-bit lane.
     func vecSumAbsDiff(value1, value2: #simd [16] u8)->#simd [2] u64
+    func vecSumAbsDiff(value1, value2: #simd [32] u8)->#simd [4] u64
     func vecSumAbsDiff(value1, value2: #simd [16] s8)->#simd [2] u64
 
     // Horizontal reductions: every lane combines into one scalar of the lane type.
@@ -557,7 +560,9 @@ func atomicStore(addr: *u64, value: u64)
     func vecReduceAdd(value: #simd [8] s16)->s16
     func vecReduceAdd(value: #simd [4] u32)->u32
     func vecReduceAdd(value: #simd [4] s32)->s32
+    func vecReduceAdd(value: #simd [8] s32)->s32
     func vecReduceAdd(value: #simd [2] u64)->u64
+    func vecReduceAdd(value: #simd [4] u64)->u64
     func vecReduceAdd(value: #simd [2] s64)->s64
     func vecReduceAdd(value: #simd [4] f32)->f32
     func vecReduceAdd(value: #simd [2] f64)->f64

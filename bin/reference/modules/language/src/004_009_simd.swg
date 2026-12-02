@@ -7,8 +7,9 @@ using Swag
 
 The '#simd' modifier turns a one-dimensional fixed-size array shape into a
 packed vector whose lanes compute element-wise. A 16-byte vector can use any
-of the sized native integer types or 'f32' and 'f64'. The '[8] u32' and
-'[4] u64' shapes use 32 bytes and run on the x86-64-v3 baseline.
+of the sized native integer types or 'f32' and 'f64'. The '[32] u8',
+'[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64' shapes use
+32 bytes and run on the x86-64-v3 baseline.
 
 Vectors have value semantics and align to 16 bytes. The Swag calling
 convention passes and returns a 16-byte vector in a register. A 32-byte
@@ -163,7 +164,7 @@ input halves,
 'Swag.vecWidenLo' and 'Swag.vecWidenHi' extend half the lanes to double width,
 'Swag.vecAvgRound' is the rounding average, 'Swag.vecMulAddPairs' multiplies 16-bit pairs into
 32-bit sums and 'Swag.vecMulAddPairsSat' does the same for unsigned and signed bytes with
-a saturating sum, 'Swag.vecSumAbsDiff' sums the absolute byte differences of each half,
+a saturating sum, 'Swag.vecSumAbsDiff' sums groups of eight absolute byte differences,
 'Swag.vecTruncToS32' converts four 'f32' lanes to 's32' by truncating
 toward zero, 'Swag.vecGather' loads four 's32' values through four '_u32' indices,
 and 'Swag.vecPermute' permutes bytes through a dynamic table. NaN and
@@ -174,6 +175,10 @@ to itself, like unary minus, while a float lane clears its sign bit, so a NaN
 stays that NaN and a negative zero becomes a positive one.
 A gather uses 'vpgatherdd' on the supported x86-64-v3 baseline; every index must
 designate a readable table element and be at most 's32.Max'.
+
+The 256-bit forms of 'Swag.vecMulAddPairsSat', 'Swag.vecMulAddPairs' and
+'Swag.vecSumAbsDiff' process both halves. 'Swag.vecReduceAdd' also accepts eight
+signed 32-bit lanes or four unsigned 64-bit lanes.
 */
 #test
 {

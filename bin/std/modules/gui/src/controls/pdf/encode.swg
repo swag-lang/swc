@@ -1044,6 +1044,15 @@ private func writeGrayAlpha8PdfRow(source: const [*] u8, target: [*] u8, coverag
     }
 }
 
+private const MinUpPredictorSize = 2 * 1024 * 1024_u64
+
+private func reservePdfSamples(buffer: *Array!{u8}, count, width, height: u64, unpacked = true)
+{
+    // Large byte-aligned planes may need one predictor byte per row later.
+    let tags = unpacked and count >= MinUpPredictorSize and width >= 16 ? height : 0_u64
+    buffer.reserve(count + tags)
+}
+
 private func encodeGrayImageSamples8(image: const *Image)->EncodedImage
 {
     var result: #returntype
@@ -1058,10 +1067,10 @@ private func encodeGrayImageSamples8(image: const *Image)->EncodedImage
     let inputRow = hasAlpha ? width * 2 : width
     result.isGray = true
     result.bitsPerComponent = format.packed ? 1 : 8
-    result.samples.reserve(count)
+    reservePdfSamples(&result.samples, count, width, height, not format.packed)
     if format.transparent
     {
-        result.alpha.reserve(pixels)
+        reservePdfSamples(&result.alpha, pixels, width, height)
     }
 
     for y in height
@@ -1161,7 +1170,7 @@ private func encodeImageSamples8(image: const *Image)->EncodedImage
     let sampleCount = rowBytes * height
     let alphaCount  = transparent ? pixelCount : 0_u64
     let packedColor = not result.isGray and (image.pixelFormat == .RGBA8 or image.pixelFormat == .BGRA8)
-    result.samples.reserve(sampleCount)
+    reservePdfSamples(&result.samples, sampleCount, width, height, not packBits)
     if packBits
     {
         Memory.clear(result.samples.storage(), sampleCount)
@@ -1169,7 +1178,7 @@ private func encodeImageSamples8(image: const *Image)->EncodedImage
 
     if alphaCount
     {
-        result.alpha.reserve(alphaCount)
+        reservePdfSamples(&result.alpha, alphaCount, width, height)
     }
 
     for y in height
@@ -1293,11 +1302,11 @@ private func encodeImageSamples16(image: const *Image)->EncodedImage
         }
     }
 
-    result.samples.reserve(sampleCount)
+    reservePdfSamples(&result.samples, sampleCount, width, height)
     let alphaCount = transparent ? pixelCount * 2 : 0_u64
     if transparent
     {
-        result.alpha.reserve(alphaCount)
+        reservePdfSamples(&result.alpha, alphaCount, width, height)
     }
 
     let samples = cast([*] u16, result.samples.storage())
@@ -1423,24 +1432,24 @@ private enum UpPredictor
 
 // A small set of rectangles preserves consecutive pixels and their vertical neighbors.
 // Compare the compressed samples because small residuals alone miss repeated sequences.
-private func selectUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, sub: bool)->UpPredictor fail
+private func selectUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, width, pixelBytes: u64, sub: bool)->UpPredictor fail
 {
     const PatchCount  = 4_u64
     const PatchBudget = 24 * 1024_u64
-    if samples.count < 2 * 1024 * 1024 or width < 16
+    if samples.count < MinUpPredictorSize or width < 16
     {
         return .Disabled
     }
 
-    let rowBytes = width * components
-    if not hasSmallPredictorResiduals!{true}(samples, rowBytes, components)
+    let rowBytes = width * pixelBytes
+    if not hasSmallPredictorResiduals!{true}(samples, rowBytes, pixelBytes)
     {
         return .Disabled
     }
 
     let rows       = samples.count / rowBytes
-    let patchWidth = Math.min(width, 4096 / components)
-    let patchBytes = patchWidth * components
+    let patchWidth = Math.min(width, 4096 / pixelBytes)
+    let patchBytes = patchWidth * pixelBytes
     let patchRows  = Math.min(32_u64, PatchBudget / patchBytes)
     if rows <= patchRows
     {
@@ -1463,7 +1472,7 @@ private func selectUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, wid
     {
         let y      = i * (rows - patchRows - 1) / (PatchCount - 1)
         let x      = ((i * 3) % PatchCount) * (width - patchWidth) / (PatchCount - 1)
-        let corner = samples.buffer + y * rowBytes + x * components
+        let corner = samples.buffer + y * rowBytes + x * pixelBytes
         for row in patchRows + 1
         {
             Memory.copy(sourcePatch.storage() + row * patchBytes, corner + row * rowBytes, patchBytes)
@@ -1475,7 +1484,7 @@ private func selectUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, wid
         let pixels = sourcePatch[patchBytes until sourcePatch.count]
         if sub
         {
-            Swag.require(Pixel.Png.filterSubPredictorRows(pixels, subPatch.toSlice(), patchBytes, components))
+            Swag.require(Pixel.Png.filterSubPredictorRows(pixels, subPatch.toSlice(), patchBytes, pixelBytes))
             current.add(subPatch.toSlice())
         }
         else
@@ -1505,30 +1514,68 @@ private func selectUpPredictor(zlib: *Compress.ZLib, samples: const [..] u8, wid
     return .Standard
 }
 
-private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Compress.ZLibChunks, predicted: bool} fail
+// Inserts Up row tags and computes residuals in the owned sample buffer. Working backwards
+// keeps both input rows intact until their bytes have been read.
+private func filterPdfUpInPlace(samples: *Array!{u8}, rowBytes: u64)
 {
-    var result:    #returntype
-    let rowBytes = width * components
-    var residuals: Array!{u8}
-    var input    = samples
-    let sub      = bits == 8 and hasSmallPredictorResiduals!{false}(samples, rowBytes, components)
-    let up       = bits == 8 and allowUp ? (try selectUpPredictor(zlib, samples, width, components, sub)) : UpPredictor.Disabled
-    if up != .Disabled or sub
+    using Math.Simd
+    let rows = samples.count / rowBytes
+    let step = rowBytes + 1
+    let size = rows * step
+    samples.reserve(size)
+    let bytes = samples.storage()
+    var row   = rows - 1
+    while row
     {
-        let count = samples.count + samples.count / rowBytes
-        residuals.reserve(count)
-        let output = Swag.makeSlice(residuals.storage(), count)
-        if up != .Disabled
+        let source = bytes + row * rowBytes
+        let above  = source - rowBytes
+        let target = bytes + row * step
+        var left   = rowBytes
+        while left >= 16
         {
-            Swag.require(Pixel.Png.filterUpPredictorRows(samples, output, rowBytes))
-        }
-        else
-        {
-            Swag.require(Pixel.Png.filterSubPredictorRows(samples, output, rowBytes, components))
+            left -= 16
+            let delta = load(source + left) - load(above + left)
+            store(target + left + 1, delta)
         }
 
+        while left
+        {
+            left -= 1
+            target[left + 1] = source[left] - #wrap above[left]
+        }
+
+        target[0] = 2
+        row -= 1
+    }
+
+    Memory.copyOverlapping(bytes + 1, bytes, rowBytes)
+    bytes[0] = 2
+    samples.count = size
+}
+
+private func compressImageSamples(zlib: *Compress.ZLib, samples: *Array!{u8}, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Compress.ZLibChunks, predicted: bool} fail
+{
+    var result:    #returntype
+    let pixelBytes = bits == 16 ? components * 2 : components
+    let rowBytes   = width * pixelBytes
+    var residuals: Array!{u8}
+    var input = samples.toSlice()
+    let sub   = bits == 8 and hasSmallPredictorResiduals!{false}(input, rowBytes, pixelBytes)
+    let up    = (bits == 8 or bits == 16) and allowUp ? (try selectUpPredictor(zlib, input, width, pixelBytes, sub)) : UpPredictor.Disabled
+    if up != .Disabled
+    {
+        filterPdfUpInPlace(samples, rowBytes)
+        input = samples.toSlice()
         result.predicted = true
+    }
+    else if sub
+    {
+        let count = input.count + input.count / rowBytes
+        residuals.reserve(count)
+        let output = Swag.makeSlice(residuals.storage(), count)
+        Swag.require(Pixel.Png.filterSubPredictorRows(input, output, rowBytes, pixelBytes))
         input = output
+        result.predicted = true
     }
 
     // Prediction lowers entropy enough for a short greedy match search to save space.
@@ -1537,6 +1584,18 @@ private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, 
     let strategy: Compress.Deflate.CompressionStrategy = up == .Fast ? .FastMatches : .Default
     result.bytes = #move try zlib.compressParallelChunks(input, level, strategy)
     return result
+}
+
+private func appendImagePredictor(dictionary: *String, width, components: u64, bits: u8)
+{
+    if bits == 16
+    {
+        dictionary.appendFormat(" /DecodeParms << /Predictor 15 /Colors % /Columns % /BitsPerComponent 16 >>", components, width)
+    }
+    else
+    {
+        dictionary.appendFormat(" /DecodeParms << /Predictor 15 /Colors % /Columns % >>", components, width)
+    }
 }
 
 private func infoDictionary(metadata: const *Metadata)->String fail
@@ -2001,10 +2060,10 @@ private impl Writer
                 continue
             }
 
-            let encoded    = encodeImagePixels(image)
+            var encoded    = #move encodeImagePixels(image)
             let width      = cast(u64, image.width)
             let components = encoded.isGray or encoded.palette.count ? 1_u64 : 3_u64
-            var samples    = #move try compressImageSamples(&.zlib, encoded.samples.toSlice(), width, components, encoded.bitsPerComponent, not encoded.palette.count)
+            var samples    = #move try compressImageSamples(&.zlib, &encoded.samples, width, components, encoded.bitsPerComponent, not encoded.palette.count)
             var maskObject: u32
             if encoded.alpha.count
             {
@@ -2029,18 +2088,18 @@ private impl Writer
 
             if samples.predicted
             {
-                dictionary.appendFormat(" /DecodeParms << /Predictor 15 /Colors % /Columns % >>", components, width)
+                appendImagePredictor(&dictionary, width, components, encoded.bitsPerComponent)
             }
 
             .streamObject(imageObject.number, &samples.bytes, dictionary.toString())
 
             if maskObject
             {
-                var maskData = #move try compressImageSamples(&.zlib, encoded.alpha.toSlice(), width, 1, encoded.alphaBits)
+                var maskData = #move try compressImageSamples(&.zlib, &encoded.alpha, width, 1, encoded.alphaBits)
                 var maskDict = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent % /Filter /FlateDecode", image.width, image.height, encoded.alphaBits)
                 if maskData.predicted
                 {
-                    maskDict.appendFormat(" /DecodeParms << /Predictor 15 /Colors 1 /Columns % >>", width)
+                    appendImagePredictor(&maskDict, width, 1, encoded.alphaBits)
                 }
 
                 .streamObject(maskObject, &maskData.bytes, maskDict.toString())

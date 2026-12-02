@@ -563,6 +563,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   remains valid. Direct emission lowers thin-line save CPU from 49.24 to 34.98 ms.
   A follow-up against that writer saves in 30.17 instead of 33.48 ms and loads in
   19.57 instead of 24.68 ms. Effective stroke events and eight PDFium rasters match.
+- Sixteen-bit image rows and masks can use PNG Up with their original sample depth.
+  The public RGB16 case takes 40.39 instead of 108.77 ms of save CPU time and
+  shrinks from 1.47 to 1.13 MB with identical decoded samples and PDFium pixels.
+  The writer expands the owned buffer in place for row tags. The large RGB8
+  photograph takes 234.75 instead of 251.24 ms and peak RSS falls from 137 to
+  104 MiB in that comparison. Seven outputs keep their PDF bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

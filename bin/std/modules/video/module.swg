@@ -155,6 +155,7 @@ The built-in formats cover these streams.
   a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
   at that access point. Seeking to a preceding leading picture reuses an earlier access
   point when available. Internal IDR and BLA pictures must preserve earlier decoded output.
+  A picture with an explicit no-output flag remains available as a reference and has no display rank.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 

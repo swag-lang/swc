@@ -622,6 +622,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   packed light conversion. The masked control loads in 30.10 instead of 45.88 ms of
   one-core CPU time. The opaque control loads in 23.42 instead of 39.04 ms. Nine
   paired pages keep their bitmap checksums, including YCCK and RGB controls.
+- CIE Lab conversion finds the exact eight-bit gamma thresholds once and reuses the
+  decoded sample levels for Lab8 images. The 3K control takes 102.16 ms of one-core
+  CPU time including page open and bitmap rendering, down from 164.29 ms with the
+  gamma table alone. PDFium takes 131.90 ms. Custom ranges take 88.10 instead of
+  148.76 ms, against PDFium at 139.94 ms. Six paired rasters keep their checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

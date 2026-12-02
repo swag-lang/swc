@@ -29,6 +29,7 @@ namespace CodeGenVectorHelpers
 
     // Broadcast a lane-typed scalar into every lane of a new vector register.
     MicroReg splatScalarLane(CodeGen& codeGen, MicroReg scalarReg, const TypeInfo& laneType);
+    MicroReg splatScalarLane(CodeGen& codeGen, MicroReg scalarReg, const TypeInfo& laneType, MicroOpBits vectorBits);
 
     // Load a 16-byte constant through the constant segment.
     MicroReg loadVectorConstant(CodeGen& codeGen, TypeRef typeRef, std::span<const std::byte> bytes);
@@ -38,21 +39,22 @@ namespace CodeGenVectorHelpers
 
     // dst = ~src, through an all-ones xor.
     MicroReg bitwiseNot(CodeGen& codeGen, MicroReg srcReg);
+    MicroReg bitwiseNot(CodeGen& codeGen, MicroReg srcReg, MicroOpBits vectorBits);
 
     // Select a packed arithmetic or bitwise operation; shifts use separate helpers.
     MicroOp binaryMicroOpForLane(TokenId tokId, const TypeInfo& laneType);
 
     // Emits the low wrapping product for 8- or 64-bit integer lanes, whose
     // packed forms require decomposition on the baseline target.
-    MicroReg emitDecomposedMultiply(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType);
+    MicroReg emitDecomposedMultiply(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Shifts every lane by one scalar count. Shapes without a direct packed
     // instruction are synthesized without leaving the register file.
-    MicroReg emitVariableShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, MicroReg countVecReg, const TypeInfo& laneType);
+    MicroReg emitVariableShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, MicroReg countVecReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Use an immediate shift for constant counts below the lane width when supported.
     // Otherwise return an invalid register so the caller can use emitVariableShift.
-    MicroReg emitConstantShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, const TypeInfo& laneType, AstNodeRef countOperandRef);
+    MicroReg emitConstantShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, const TypeInfo& laneType, AstNodeRef countOperandRef, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Shift by an immediate count. Byte lanes use word shifts and masks
     // to remove bits that crossed lane boundaries.
@@ -60,8 +62,8 @@ namespace CodeGenVectorHelpers
 
     // Rotate every lane, reducing immediate or register counts modulo the lane
     // width to match Swag.rol and Swag.ror.
-    MicroReg emitRotateImm(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, uint32_t count, bool rotateLeft);
-    MicroReg emitRotateVar(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroReg countReg, bool rotateLeft);
+    MicroReg emitRotateImm(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, uint32_t count, bool rotateLeft, MicroOpBits vectorBits = MicroOpBits::B128);
+    MicroReg emitRotateVar(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroReg countReg, bool rotateLeft, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Count set bits per lane using a nibble table and a reduction to lane width.
     MicroReg emitPopCount(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType);
@@ -112,6 +114,7 @@ namespace CodeGenVectorHelpers
 
     // Return a comparison mask with all bits set in matching lanes.
     MicroReg emitCompare(CodeGen& codeGen, TokenId tokId, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType);
+    MicroReg emitCompare(CodeGen& codeGen, TokenId tokId, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits);
 }
 
 SWC_END_NAMESPACE();

@@ -306,6 +306,7 @@ namespace
 
         const TypeInfo& targetType = codeGen.typeMgr().get(encodeCtx.target.opTypeRef);
         SWC_ASSERT(targetType.isSimd());
+        const auto vectorBits = microOpBitsFromChunkSize(static_cast<uint32_t>(targetType.sizeOf(codeGen.ctx())));
         const TypeInfo& laneType = codeGen.typeMgr().get(targetType.payloadSimdLaneTypeRef());
 
         const TokenId binaryOp = Token::assignToBinary(assignOp);
@@ -315,7 +316,7 @@ namespace
         stabilizeAssignAddressPayload(codeGen, targetPayload);
 
         const MicroReg leftReg = codeGen.nextVirtualFloatRegister();
-        builder.emitLoadVecRegMem(leftReg, targetPayload.reg, 0, MicroOpBits::B128);
+        builder.emitLoadVecRegMem(leftReg, targetPayload.reg, 0, vectorBits);
 
         MicroReg resultReg;
         if (binaryOp == TokenId::SymLowerLower || binaryOp == TokenId::SymGreaterGreater)
@@ -323,7 +324,7 @@ namespace
             // Encode constant shift counts directly; runtime counts use the
             // low bits of a vector register.
             const auto& node = codeGen.node(codeGen.curNodeRef()).cast<AstAssignStmt>();
-            resultReg        = CodeGenVectorHelpers::emitConstantShift(codeGen, binaryOp, leftReg, laneType, node.nodeRightRef);
+            resultReg        = CodeGenVectorHelpers::emitConstantShift(codeGen, binaryOp, leftReg, laneType, node.nodeRightRef, vectorBits);
             if (!resultReg.isValid())
             {
                 const TypeRef     countTypeRef = CodeGenTypeHelpers::unwrapAliasEnumTypeRef(codeGen.typeMgr(), codeGen.ctx(), encodeCtx.rightTypeRef);
@@ -339,7 +340,7 @@ namespace
 
                 const MicroReg countVecReg = codeGen.nextVirtualFloatRegister();
                 builder.emitLoadRegReg(countVecReg, countReg, MicroOpBits::B64);
-                resultReg = CodeGenVectorHelpers::emitVariableShift(codeGen, binaryOp, leftReg, countVecReg, laneType);
+                resultReg = CodeGenVectorHelpers::emitVariableShift(codeGen, binaryOp, leftReg, countVecReg, laneType, vectorBits);
             }
         }
         else
@@ -353,7 +354,7 @@ namespace
                 if (encodeCtx.rightPayload->isAddress())
                 {
                     rhsReg = codeGen.nextVirtualFloatRegister();
-                    builder.emitLoadVecRegMem(rhsReg, encodeCtx.rightPayload->reg, 0, MicroOpBits::B128);
+                    builder.emitLoadVecRegMem(rhsReg, encodeCtx.rightPayload->reg, 0, vectorBits);
                 }
                 else
                 {
@@ -363,19 +364,19 @@ namespace
             else
             {
                 const MicroReg scalarReg = CodeGenMemoryHelpers::materializeScalarPayloadForStore(codeGen, *encodeCtx.rightPayload, encodeCtx.rightTypeRef, targetType.payloadSimdLaneTypeRef());
-                rhsReg                   = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType);
+                rhsReg                   = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType, vectorBits);
             }
 
             if (binaryOp == TokenId::SymAsterisk && laneType.isInt() && (laneType.payloadIntBits() == 8 || laneType.payloadIntBits() == 64))
-                resultReg = CodeGenVectorHelpers::emitDecomposedMultiply(codeGen, leftReg, rhsReg, laneType);
+                resultReg = CodeGenVectorHelpers::emitDecomposedMultiply(codeGen, leftReg, rhsReg, laneType, vectorBits);
             else
             {
                 resultReg = codeGen.nextVirtualFloatRegister();
-                builder.emitOpBinaryRegRegReg(resultReg, leftReg, rhsReg, CodeGenVectorHelpers::binaryMicroOpForLane(binaryOp, laneType), MicroOpBits::B128);
+                builder.emitOpBinaryRegRegReg(resultReg, leftReg, rhsReg, CodeGenVectorHelpers::binaryMicroOpForLane(binaryOp, laneType), vectorBits);
             }
         }
 
-        builder.emitStoreVecMemReg(targetPayload.reg, 0, resultReg, MicroOpBits::B128);
+        builder.emitStoreVecMemReg(targetPayload.reg, 0, resultReg, vectorBits);
         return Result::Continue;
     }
 

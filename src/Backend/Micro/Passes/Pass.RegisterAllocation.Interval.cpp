@@ -1313,15 +1313,9 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
     };
     std::vector<Trampoline> trampolines;
 
-    // The width a register move carries: the whole value, 128 bits for a
-    // float some instruction names that wide and 64 otherwise - the width
-    // ensureSpillSlot gives a home, whether or not this value ever gets one.
-    // spillBits is only set by ensureSpillSlot, so a value moved between
-    // registers and never spilled would otherwise move as 64 bits and lose
-    // its upper lanes.
+    // Register connectors always move the whole value, including its upper lanes.
     const auto valueBits = [&](const uint32_t denseIndex) {
-        const bool wide = virtualRegs[denseIndex].isAnyFloat() && states_[denseIndex].wideFloat;
-        return wide ? MicroOpBits::B128 : MicroOpBits::B64;
+        return virtualRegs[denseIndex].isAnyFloat() ? states_[denseIndex].floatBits : MicroOpBits::B64;
     };
 
     const auto addConnector = [&](const uint32_t beforeIndex, const uint32_t denseIndex,
@@ -2312,7 +2306,7 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
                     return false;
             }
         }
-        else if (ops[2].opBits != MicroOpBits::B128)
+        else if (ops[2].opBits < MicroOpBits::B128)
         {
             return false;
         }
@@ -2684,7 +2678,7 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
             }
             else
             {
-                copiesWhole = ops[2].opBits == MicroOpBits::B128;
+                copiesWhole = ops[2].opBits >= MicroOpBits::B128;
             }
         }
 

@@ -981,7 +981,18 @@ namespace
             return Result::Continue;
 
         const uint32_t size = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, typeInfo);
-        CodeGenMemoryHelpers::emitMemZero(codeGen, dstAddressReg, size);
+        if (typeInfo.isSimd() && size == 32)
+        {
+            // A whole vector store lets memory promotion keep subsequent operations in registers.
+            auto&          builder = codeGen.builder();
+            const MicroReg zeroReg = codeGen.nextVirtualFloatRegister();
+            builder.emitClearReg(zeroReg, MicroOpBits::B256);
+            builder.emitStoreVecMemReg(dstAddressReg, 0, zeroReg, MicroOpBits::B256);
+        }
+        else
+        {
+            CodeGenMemoryHelpers::emitMemZero(codeGen, dstAddressReg, size);
+        }
         return Result::Continue;
     }
 

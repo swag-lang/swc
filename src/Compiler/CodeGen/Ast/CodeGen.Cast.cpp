@@ -2103,7 +2103,7 @@ namespace
             }
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
-            dstPayload.reg                 = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType);
+            dstPayload.reg                 = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType, CodeGenTypeHelpers::scalarStoreBits(resolvedDstType, codeGen.ctx()));
             return Result::Continue;
         }
 
@@ -2111,7 +2111,7 @@ namespace
         if (resolvedSrcType.isSimd() && resolvedDstType.isArray() && !srcPayload.isAddress())
         {
             const MicroReg storageReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
-            builder.emitStoreVecMemReg(storageReg, 0, srcPayload.reg, MicroOpBits::B128);
+            builder.emitStoreVecMemReg(storageReg, 0, srcPayload.reg, microOpBitsFromChunkSize(static_cast<uint32_t>(resolvedSrcType.sizeOf(codeGen.ctx()))));
             codeGen.setPayloadAddressReg(codeGen.curNodeRef(), storageReg, dstTypeRef);
             return Result::Continue;
         }

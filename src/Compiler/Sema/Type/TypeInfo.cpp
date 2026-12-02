@@ -1327,7 +1327,7 @@ uint64_t TypeInfo::sizeOf(TaskContext& ctx) const
         }
 
         case TypeInfoKind::Simd:
-            return 16;
+            return ctx.typeMgr().get(payloadSimd_.laneTypeRef).sizeOf(ctx) * payloadSimd_.laneCount;
 
         case TypeInfoKind::Struct:
             return payloadSymStruct().sizeOf();

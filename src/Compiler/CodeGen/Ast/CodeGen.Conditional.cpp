@@ -29,6 +29,15 @@ namespace
         return !typeInfo.isSimd() && typeInfo.sizeOf(codeGen.ctx()) > 8;
     }
 
+    MicroOpBits selectedValueBits(CodeGen& codeGen, const TypeInfo& type)
+    {
+        const TypeInfo& resolved = type.unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        if (resolved.isSimd())
+            return CodeGenTypeHelpers::scalarStoreBits(resolved, codeGen.ctx());
+
+        return CodeGenTypeHelpers::compareBits(type, codeGen.ctx());
+    }
+
     void emitSelectedOperand(CodeGen& codeGen, const CodeGenNodePayload& resultPayload, const CodeGenNodePayload& operandPayload, MicroOpBits resultBits)
     {
         if (operandPayload.isAddress())
@@ -133,7 +142,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
         }
         else
         {
-            const MicroOpBits   resultBits    = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits   resultBits    = selectedValueBits(codeGen, resultType);
             CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
 
             // Match the result register class: integer-register moves would
@@ -158,7 +167,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
         }
         else
         {
-            const MicroOpBits resultBits = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits resultBits = selectedValueBits(codeGen, resultType);
             emitSelectedOperand(codeGen, resultPayload, falsePayload, resultBits);
         }
 
@@ -197,7 +206,7 @@ namespace
         }
         else
         {
-            const MicroOpBits   resultBits    = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits   resultBits    = selectedValueBits(codeGen, resultType);
             CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
 
             // Match the result register class: integer-register moves would
@@ -277,7 +286,7 @@ Result AstNullCoalescingExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNo
         }
         else
         {
-            const MicroOpBits resultBits = CodeGenTypeHelpers::compareBits(resultType, codeGen.ctx());
+            const MicroOpBits resultBits = selectedValueBits(codeGen, resultType);
             emitSelectedOperand(codeGen, resultPayload, rightPayload, resultBits);
         }
 

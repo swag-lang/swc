@@ -179,6 +179,16 @@ private func blake3CompressBlock(cv: [*] u32, bytes: const [*] u8, counter: u64,
     }
 }
 
+#[Swag.NoInline]
+private func blake3HashTwoBlocks(bytes: const [*] u8, destination: [*] u32)
+{
+    var cv = Blake3Iv
+    blake3CompressBlock(cv.buffer, bytes, 0, Blake3ChunkStart)
+    blake3CompressTo!{8, true}(cv.buffer, cast(const [*] u32, bytes + Blake3BlockSize), 0,
+                              Blake3BlockSize, Blake3ChunkEnd | Blake3Root, destination)
+    Crypto.secureClear(cv)
+}
+
 private func blake3OutputCv(output: const *Blake3Output)->[8] u32
 {
     var cv: #returntype
@@ -984,6 +994,11 @@ public impl Blake3
                 {
                     blake3HashPartialBlock(data, words)
                 }
+                return
+            }
+            else if data.count == 2 * Blake3BlockSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
+            {
+                blake3HashTwoBlocks(data.buffer, cast([*] u32, destination.buffer))
                 return
             }
         }

@@ -32,148 +32,115 @@ private struct TagBinElement
     exact:         bool
 }
 
-// Raw TagBin arrays bypass per-value decoding, so validate closed enums in place,
-// including enums nested in raw structs and fixed arrays.
-private func hasValidClosedEnumValues(type: typeinfo, values: const [*] u8?, count: u64)->bool
+// Validates each constrained field across the records in a raw sequence.
+private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [*] u8?, count, stride: u64)->bool
 {
-    if count == 0
+    if not count
     {
         return true
     }
 
-    let valueData    = unwrap values
-    let resolvedType = Reflection.resolveAliases(type)
-    let valueSize    = cast(u64, resolvedType.sizeof)
-
-    if Reflection.isEnum(resolvedType)
+    let data     = unwrap values
+    let resolved = Reflection.resolveAliases(type)
+    #static if CheckEnums
     {
-        if Reflection.hasAttribute(resolvedType, EnumFlags) or
-           Reflection.hasAttribute(resolvedType, Incomplete)
+        if Reflection.isEnum(resolved)
+        {
+            if Reflection.hasAttribute(resolved, EnumFlags) or Reflection.hasAttribute(resolved, Incomplete)
+            {
+                return true
+            }
+
+            for index in count
+            {
+                if not Reflection.hasDeclaredValue(resolved, cast(const *void, data + index * stride))
+                {
+                    return false
+                }
+            }
+
+            return true
+        }
+    }
+    else
+    {
+        if Reflection.isBool(resolved)
+        {
+            var index = 0_u64
+            if stride == 1
+            {
+                const BlockSize = #sizeof(Math.Simd.U8x16)
+                let one = Math.Simd.splat(1_u8)
+                while count - index >= BlockSize
+                {
+                    if not Math.Simd.allTrue(Math.Simd.load(data + index) <= one)
+                    {
+                        return false
+                    }
+
+                    index += BlockSize
+                }
+            }
+
+            while index < count
+            {
+                if data[index * stride] > 1
+                {
+                    return false
+                }
+
+                index += 1
+            }
+
+            return true
+        }
+    }
+
+    if Reflection.isStruct(resolved)
+    {
+        let shape = assume cast(const *TypeInfoStruct, resolved)
+        for &field in shape.fields
+        {
+            if not field.pointedType or not hasValidRawValues!{CheckEnums}(field.pointedType, data + field.offset, count, stride)
+            {
+                return false
+            }
+        }
+    }
+    else if Reflection.isStaticArray(resolved)
+    {
+        let array   = assume cast(const *TypeInfoArray, resolved)
+        let element = Reflection.resolveAliases(array.pointedType)
+        let size    = cast(u64, element.sizeof)
+        if not array.count or not size
         {
             return true
         }
 
+        #static if CheckEnums
+        {
+            if Reflection.isNative(element)
+            {
+                return true
+            }
+        }
+        else
+        {
+            if Reflection.isNative(element) and not Reflection.isBool(element)
+            {
+                return true
+            }
+        }
+
+        if stride == resolved.sizeof
+        {
+            return hasValidRawValues!{CheckEnums}(element, data, count * array.count, size)
+        }
+
+        // The array lies inside a wider record, so consecutive instances can have a gap.
         for index in count
         {
-            let valueAddress = cast(const *void, valueData + index * valueSize)
-            if not Reflection.hasDeclaredValue(resolvedType, valueAddress)
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    if Reflection.isStruct(resolvedType)
-    {
-        let typeStruct = assume cast(const *TypeInfoStruct, resolvedType)
-        for index in count
-        {
-            let value = valueData + index * valueSize
-            for &field in typeStruct.fields
-            {
-                if not field.pointedType
-                {
-                    return false
-                }
-
-                if not hasValidClosedEnumValues(field.pointedType, value + field.offset, 1)
-                {
-                    return false
-                }
-            }
-        }
-
-        return true
-    }
-
-    if Reflection.isStaticArray(resolvedType)
-    {
-        let typeArray = assume cast(const *TypeInfoArray, resolvedType)
-        for index in count
-        {
-            let value = valueData + index * valueSize
-            if not hasValidClosedEnumValues(typeArray.pointedType, value, typeArray.count)
-            {
-                return false
-            }
-        }
-    }
-
-    return true
-}
-
-// Raw TagBin payloads bypass typed reads, so validate Boolean representations in place.
-private func hasValidBooleanValues(type: typeinfo, values: const [*] u8?, count: u64)->bool
-{
-    if count == 0
-    {
-        return true
-    }
-
-    let valueData    = unwrap values
-    let resolvedType = Reflection.resolveAliases(type)
-    let valueSize    = cast(u64, resolvedType.sizeof)
-
-    if Reflection.isBool(resolvedType)
-    {
-        const BlockSize = #sizeof(Math.Simd.U8x16)
-        let one   = Math.Simd.splat(1_u8)
-        var index = 0_u64
-        while count - index >= BlockSize
-        {
-            if not Math.Simd.allTrue(Math.Simd.load(valueData + index) <= one)
-            {
-                return false
-            }
-
-            index += BlockSize
-        }
-
-        while index < count
-        {
-            if valueData[index] > 1
-            {
-                return false
-            }
-
-            index += 1
-        }
-
-        return true
-    }
-
-    if Reflection.isStruct(resolvedType)
-    {
-        let typeStruct = assume cast(const *TypeInfoStruct, resolvedType)
-        for index in count
-        {
-            let value = valueData + index * valueSize
-            for &field in typeStruct.fields
-            {
-                if not field.pointedType
-                {
-                    return false
-                }
-
-                if not hasValidBooleanValues(field.pointedType, value + field.offset, 1)
-                {
-                    return false
-                }
-            }
-        }
-
-        return true
-    }
-
-    if Reflection.isStaticArray(resolvedType)
-    {
-        let typeArray = assume cast(const *TypeInfoArray, resolvedType)
-        for index in count
-        {
-            let value = valueData + index * valueSize
-            if not hasValidBooleanValues(typeArray.pointedType, value, typeArray.count)
+            if not hasValidRawValues!{CheckEnums}(element, data + index * stride, array.count, size)
             {
                 return false
             }
@@ -1885,12 +1852,12 @@ impl TagBin
         let retainedBytes = retainedCount * elementSize
         let payload       = .stream.remainingBytes()[until retainedBytes]
         .stream.advance(retainedBytes)
-        if not hasValidClosedEnumValues(type, payload.buffer, retainedCount)
+        if not hasValidRawValues!{true}(type, payload.buffer, retainedCount, elementSize)
         {
             fail SerializationError{"serialized value is not a member of the requested enum"}
         }
 
-        if not hasValidBooleanValues(type, payload.buffer, retainedCount)
+        if not hasValidRawValues!{false}(type, payload.buffer, retainedCount, elementSize)
         {
             fail SerializationError{"serialized boolean is not 0 or 1"}
         }

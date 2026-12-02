@@ -660,6 +660,14 @@ ms with a maximum per-sample difference of one level.
   The desktop and gradient clips improve by 10.5% and 11.3%. The 4K synthetic clip has a
   3.9% paired CPU reduction and flat wall time in the final run. All 552 regression
   pictures retain their Swag MP4 bytes and three plane hashes.
+- Evidence: on twelve 1080p camera pictures at a matched 44.92 dB luma PSNR,
+  Swag encodes in 43.63 ms CPU per picture, x264 veryfast Baseline in 27.29 ms,
+  and x264 veryfast High in 51.88 ms. The corresponding bitrates are 7.79, 7.03,
+  and 4.91 Mbit/s. At 47.42 dB on eight camera pictures upscaled to 4K, times are
+  169.51, 104.37, and 191.71 ms at 18.04, 17.28, and 13.85 Mbit/s. These are
+  interpolated from four fixed QPs and five one-worker runs per point with the
+  same NV12 source and four slices. At a shared 17.29 Mbit/s, the 4K luma PSNR
+  is 47.28, 47.62, and 49.47 dB in that order.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

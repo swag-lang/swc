@@ -86,7 +86,7 @@ impl Painter
     }
 }
 
-// Four packed fringe pixels use the same coverage and colors as four clipped scalar pixels.
+// Packed fringe and affine samples keep the clipped scalar coverage and colors.
 #test
 {
     const Width  = 13
@@ -99,48 +99,53 @@ impl Painter
 
     let picture    = Image.create(Width, Height, .RGBA8, rgba)
     let background = Color.fromArgb(177_u8, 41, 81, 146)
-    for format in [PixelFormat.RGBA8, .BGRA8, .RGB8, .BGR8, .Gray8]
+    for affine in [false, true]
     {
-        let source = picture.convertedTo(format)
-        var cpu: RenderCpu
-        cpu.begin(77, 61)
-        let renderer: IRenderer = &cpu
-        var texture = cpu.addBorrowedImage(&source)
-        defer renderer.end()
-        defer renderer.removeTexture(&texture)
-
-        var outputs: [2] Image
-        for index in outputs.count
+        let row = affine ? 26_s32 : 4_s32
+        for format in [PixelFormat.RGBA8, .BGRA8, .RGB8, .BGR8, .Gray8]
         {
-            var painter = Painter.createScanline(&cpu)
-            painter.begin()
-            painter.setColorMaskFull()
-            painter.clear(background)
-            painter.setColorMaskColor()
-            painter.setInterpolationMode(.Linear)
-            painter.setTransform(Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
-            if index == 0
+            let source = picture.convertedTo(format)
+            var cpu: RenderCpu
+            cpu.begin(77, 61)
+            let renderer: IRenderer = &cpu
+            var texture = cpu.addBorrowedImage(&source)
+            defer renderer.end()
+            defer renderer.removeTexture(&texture)
+
+            var outputs: [2] Image
+            for index in outputs.count
             {
-                painter.pushClippingSurfaceRect({0, 4, 77, 1})
-                painter.drawTexture({0, 0, 56, 49}, texture)
-                painter.popClippingRect()
-            }
-            else
-            {
-                for column in 77
+                var painter = Painter.createScanline(&cpu)
+                painter.begin()
+                painter.setColorMaskFull()
+                painter.clear(background)
+                painter.setColorMaskColor()
+                painter.setInterpolationMode(.Linear)
+                painter.setTransform(affine ? Math.Transform2{0.91, 0.42, -0.33, 1.08, 11.375, -2.625} :
+                                              Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
+                if index == 0
                 {
-                    painter.pushClippingSurfaceRect({cast(f32, column), 4, 1, 1})
+                    painter.pushClippingSurfaceRect({0, cast(f32, row), 77, 1})
                     painter.drawTexture({0, 0, 56, 49}, texture)
                     painter.popClippingRect()
                 }
+                else
+                {
+                    for column in 77
+                    {
+                        painter.pushClippingSurfaceRect({cast(f32, column), cast(f32, row), 1, 1})
+                        painter.drawTexture({0, 0, 56, 49}, texture)
+                        painter.popClippingRect()
+                    }
+                }
+
+                painter.end()
+                expect renderer.draw(&painter)
+                outputs[index] = cpu.surfaceImage()
             }
 
-            painter.end()
-            expect renderer.draw(&painter)
-            outputs[index] = cpu.surfaceImage()
+            Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
+            Swag.require(outputs[0].pixelColor(32, row) != background)
         }
-
-        Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
-        Swag.require(outputs[0].pixelColor(32, 4) != background)
     }
 }

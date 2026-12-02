@@ -668,6 +668,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: sharing device images across page resources
   reduces four warmed page loads on the public shared-resource document from 49 to 1.8 ms.
   Named spaces keep their resource context and all 52 supported rasters match.
+- Image stencil XObjects reuse decoded coverage across fill colors and share
+  their tinted image when the paint and retention mode match. On the public page
+  with 700 placements, load falls from 7.05 to 3.59 ms in the 2400 px series.
+  Ten bitmaps and object counts match. Both caches use the document image budget.
 - Related: std.gui.pdf.025.
 
 ### std.gui.pdf.043 — Store a page item's representation in a tagged union
@@ -1015,6 +1019,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   3.63 ms, and deferring leaf fields takes the thesis PDF from 1.08 to 0.79 ms
   of open CPU time and from 11,416 to 9,512 KiB peak RSS. The xref and leaf
   comparisons retain their bitmap checksums.
+- Stream terminators and trailing cross-reference markers use Core's byte search.
+  The 917 kB fallback stream with no declared length loads in 0.89 instead of
+  3.07 ms. Binary xref streams borrow unfiltered bytes and reserve the first
+  simple range from the available rows. The raw reference opens in 0.64 instead
+  of 0.96 ms, the Flate case in 0.96 instead of 1.28 ms, and `sample3.pdf` in
+  0.59 instead of 0.64 ms. Sixteen paired bitmaps match.
 - Plain-text extraction skips unused path construction and computes reading order
   without allocating per-character boxes. In separate paired runs, the hairline
   fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text
@@ -1047,6 +1057,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   masks page takes 28.58 instead of 43.94 ms, and the soft-mask page takes 45.41
   instead of 60.24 ms. PDFium takes 56.05 ms on the soft-mask page. The 14 paired
   bitmaps match, including wide JPEG, stencil and fractional placement controls.
+- Affine image spans reuse the fractional edge sampler for groups of four
+  interior pixels. The public rotated-image page takes 1.68 instead of 6.21 ms
+  at 1200 px and 5.71 instead of 25.25 ms at 2400 px. PDFium takes 3.58 and
+  13.03 ms. All 16 paired bitmaps match, including masks and all FileSamples.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and
@@ -1092,6 +1106,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   PDFium takes 4.30 and 21.79 ms. At 4800 px, mean RGB error against PDFium
   falls from 0.311 to 0.024 levels. The original patterns are tracked in
   std.gui.pdf.005 and std.gui.pdf.006.
+- Reflected text can use outlines at the same sizes as other transformed text.
+  The Chromium quarter-turn and upside-down page takes 1.32 instead of 9.90 ms
+  at 1200 px, against PDFium at 1.54 ms. At 2400 px it takes 8.41 instead of
+  29.18 ms, against PDFium at 3.99 ms. Its mean RGB difference against PDFium
+  changes by less than 0.005 levels at both sizes. All six rasters from the
+  other rotated-text page and FileSamples 1 and 3 match their Swag baselines.
 - Open fixed dash runs apply caps where the painted intervals begin and end. The
   phased butt and square controls match PDFium at 1x and 4x. The maximum
   rounding difference on the round control is 20 levels at 4x. The dense

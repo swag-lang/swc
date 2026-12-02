@@ -1,7 +1,8 @@
 //! Format: JPEG XR and Windows Media Photo.
 //! Supported: bilevel, grayscale, and RGB, including subsampled chroma and 8/16-bit integer and half/float sample storage.
 //! Supported: spatial and frequency packets, tiles, all subbands, overlap filters, and separate or interleaved alpha planes.
-//! Not supported: CMYK, N-component color, and image sequences.
+//! Supported: CMYK to RGB conversion and packed views of the first three independent components.
+//! Not supported: arbitrary component counts or image sequences.
 #global namespace Jxr
 
 using Swag, Core, Core.Errors
@@ -27,7 +28,7 @@ internal impl IImageDecoder for Decoder
     {
         let container = try readContainer(buffer)
         let stream    = try readStreamHeader(container.data)
-        try validatePlane(&stream, container.width, container.height, container.depth, container.channels)
+        try validatePlane(&stream, container.width, container.height, container.depth, container.channels, container.color, container.encodedChannels)
         let width  = outputWidth(&container)
         let height = outputHeight(&container)
         let format = imageFormat(&container)
@@ -48,7 +49,7 @@ internal impl IImageDecoder for Decoder
         if options.decodeMetadata and container.icc.count
         {
             var profile: ImageMetadata
-            profile.tag = "ICC"
+            profile.tag = container.color == .Ink ? "ICC.CMYK" : "ICC"
             profile.value.add(container.icc)
             image.metadata.add(#move profile)
         }

@@ -31,6 +31,8 @@ internal struct PlaneHeader
     quant:        [3] [16] u8
 }
 
+internal func retainedChannels(plane: const *PlaneHeader)->u8 => plane.model == .Channels ? Math.min(plane.channels, 3_u8) : plane.channels
+
 internal struct StreamHeader
 {
     width, height:  u32

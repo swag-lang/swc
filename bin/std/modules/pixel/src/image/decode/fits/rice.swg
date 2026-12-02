@@ -156,25 +156,25 @@ private func(Sample, UnsignedWords: bool) decodeRiceWords(output: [*] Sample, co
     }
 }
 
-internal func decodeRice(output: [*] u8, count: u64, packet: const [..] u8, layout: const *Layout, unsignedWords: bool) fail
+internal func decodeRice(output: [*] u8, count: u64, packet: const [..] u8, bitpix: s32, layout: const *TiledLayout, unsignedWords = false) fail
 {
-    switch layout.bitpix
+    switch bitpix
     {
     case 8:
-        try decodeRiceWords!{u8, false}(output, count, packet, layout.tile.riceBytes, layout.tile.riceBlock)
+        try decodeRiceWords!{u8, false}(output, count, packet, layout.riceBytes, layout.riceBlock)
 
     case 16:
         let words = cast([*] u16, output)
         if unsignedWords
         {
-            try decodeRiceWords!{u16, true}(words, count, packet, layout.tile.riceBytes, layout.tile.riceBlock)
+            try decodeRiceWords!{u16, true}(words, count, packet, layout.riceBytes, layout.riceBlock)
         }
         else
         {
-            try decodeRiceWords!{u16, false}(words, count, packet, layout.tile.riceBytes, layout.tile.riceBlock)
+            try decodeRiceWords!{u16, false}(words, count, packet, layout.riceBytes, layout.riceBlock)
         }
 
     case 32:
-        try decodeRiceWords!{u32, false}(cast([*] u32, output), count, packet, layout.tile.riceBytes, layout.tile.riceBlock)
+        try decodeRiceWords!{u32, false}(cast([*] u32, output), count, packet, layout.riceBytes, layout.riceBlock)
     }
 }

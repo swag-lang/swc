@@ -64,7 +64,7 @@ private func readSonyPrivateField(fields: const *DngSensorIfd, tag: u32, base: u
     return {reader}
 }
 
-internal func readSonyPrivateCalibration(reader: const *Reader, root: const *Directory, r1: bool)->SonyCaptureCalibration fail
+internal func readSonyPrivateCalibration(reader: const *Reader, root: const *Directory, r1: bool, fixedWhite: u32 = 0)->SonyCaptureCalibration fail
 {
     let entry = root.dngPrivateData
     if not entry or reader.read16(entry + 2) != 1
@@ -94,8 +94,8 @@ internal func readSonyPrivateCalibration(reader: const *Reader, root: const *Dir
     let directory = try DngSensorIfd.open(&plaintext, 0)
     let black   = try readSonyPrivateField(&directory, r1 ? 0x7300 : 0x7310, start)
     let balance = try readSonyPrivateField(&directory, r1 ? 0x7303 : 0x7313, start)
-    var white = 16_383_u32
-    if not r1
+    var white = r1 ? 16_383_u32 : fixedWhite
+    if not white
     {
         let levels = try readSonyPrivateField(&directory, 0x787F, start)
         if levels.kind != 3 or levels.count != 3

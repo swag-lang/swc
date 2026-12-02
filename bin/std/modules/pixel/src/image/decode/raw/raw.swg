@@ -57,6 +57,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Sony ZV-E1 can develop a half-resolution preview using the camera calibration and tiled Bayer data.
 // Sony α7S and DSC-R1 can develop half-resolution previews using their private camera calibration.
 // Sony α7R III can develop a calibrated half-resolution preview from an uncompressed Bayer strip.
+// Sony DSLR-A330 can develop a half-resolution preview from its column-predicted sensor.
 // Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
 // is rendered at half resolution. Calibrated Nikon Bayer development also covers Z6III HE/HE★ SDR,

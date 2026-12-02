@@ -104,8 +104,8 @@ private impl PatternModel
 
 internal struct HighMacroblock
 {
-    pattern:      [3]u32
-    coefficients: [3][16][16]s32
+    pattern:      [16]u32
+    coefficients: [4][16][16]s32
 }
 
 internal enum HighPrediction
@@ -116,12 +116,13 @@ internal enum HighPrediction
 }
 
 // Select the scan with predicted quantized LP coefficients, as used by JPEG XR writers.
-internal func highPredictor(low: const *[3][16]s64, plane: const *PlaneHeader)->HighPrediction
+internal func highPredictor(low: const *[4][16]s64, plane: const *PlaneHeader)->HighPrediction
 {
-    let luma       = &low[][0]
-    var horizontal = (Math.abs(luma[][1]) + Math.abs(luma[][2]) + Math.abs(luma[][3]))
-    var vertical   = (Math.abs(luma[][4]) + Math.abs(luma[][8]) + Math.abs(luma[][12]))
-    for component in 1 until plane.channels
+    let luma        = &low[][0]
+    var horizontal  = (Math.abs(luma[][1]) + Math.abs(luma[][2]) + Math.abs(luma[][3]))
+    var vertical    = (Math.abs(luma[][4]) + Math.abs(luma[][8]) + Math.abs(luma[][12]))
+    let chromaCount = plane.model == .Channels ? 1_u8 : Math.min(plane.channels, 3_u8)
+    for component in 1 until chromaCount
     {
         let chroma = &low[][component]
         horizontal += Math.abs(chroma[][1])
@@ -176,65 +177,70 @@ internal impl HighContext
         .scans[1].reset(true)
     }
 
-    mtd decodePattern(input: *BitInput, output: *[3]u32, left, above: const *HighMacroblock?, plane: const *PlaneHeader)
+    mtd decodePattern(input: *BitInput, output: *[16]u32, left, above: const *[16]u32?, plane: const *PlaneHeader)
     {
         const ExtraBits: [6]u32  = [0, 2, 1, 2, 2, 0]
         const Start:     [6]u32  = [0, 4, 2, 8, 12, 1]
         const Patterns:  [16]u32 = [0, 15, 3, 12, 1, 2, 4, 8, 5, 6, 9, 10, 7, 11, 13, 14]
-        let group = readVlc!{4}(input, GroupLookup[.groupCount.table])
-        .groupCount.score += GroupDelta[group]
-        let selected = refinePattern(input, group)
-        for groupIndex in 4
+        let joint         = plane.model == .Yuv444 or subsampled(plane.model)
+        let encodedPlanes = joint ? 1_u8 : plane.channels
+        for encoded in encodedPlanes
         {
-            if not ((selected >> groupIndex) & 1)
+            let group = readVlc!{4}(input, GroupLookup[.groupCount.table])
+            .groupCount.score += GroupDelta[group]
+            let selected = refinePattern(input, group)
+            for groupIndex in 4
             {
-                continue
-            }
-
-            var count, chroma: u32
-            if plane.channels == 1
-            {
-                let code = readVlc!{4}(input, GroupLookup[.blockCount.table])
-                .blockCount.score += GroupDelta[code]
-                count = code + 1
-            }
-            else
-            {
-                let code = readVlc!{7}(input, ColorLookup[.blockCount.table])
-                .blockCount.score += ColorDelta[code]
-                count = code + 1
-                if count >= 6
+                if not ((selected >> groupIndex) & 1)
                 {
-                    chroma = 1 + (readVlc!{2}(input, ThreeLookup))
-                    if count >= 9
-                    {
-                        count += readVlc!{2}(input, ThreeLookup)
-                    }
-
-                    count -= 6
+                    continue
                 }
-            }
 
-            let index = Start[count] + (input.entropy(ExtraBits[count]))
-            output[][0] |= Patterns[index] << (groupIndex * 4)
-            for component in 1 until plane.channels
-            {
-                if (chroma >> (component - 1)) & 1
+                var count, chroma: u32
+                if not joint
                 {
-                    switch plane.model
+                    let code = readVlc!{4}(input, GroupLookup[.blockCount.table])
+                    .blockCount.score += GroupDelta[code]
+                    count = code + 1
+                }
+                else
+                {
+                    let code = readVlc!{7}(input, ColorLookup[.blockCount.table])
+                    .blockCount.score += ColorDelta[code]
+                    count = code + 1
+                    if count >= 6
                     {
-                    case .Yuv420:
-                        output[][component] |= 1_u32 << groupIndex
+                        chroma = 1 + (readVlc!{2}(input, ThreeLookup))
+                        if count >= 9
+                        {
+                            count += readVlc!{2}(input, ThreeLookup)
+                        }
 
-                    case .Yuv422:
-                        const Shifts: [4]u32 = [0, 1, 4, 5]
-                        let mask = Shifts[readVlc!{2}(input, ThreeLookup) + 1]
-                        output[][component] |= mask << Shifts[groupIndex]
+                        count -= 6
+                    }
+                }
 
-                    default:
-                        let code = readVlc!{3}(input, ChromaLookup)
-                        let mask = refinePattern(input, code + 1)
-                        output[][component] |= mask << (groupIndex * 4)
+                let index = Start[count] + (input.entropy(ExtraBits[count]))
+                output[][encoded] |= Patterns[index] << (groupIndex * 4)
+                for component in 1 until plane.channels
+                {
+                    if (chroma >> (component - 1)) & 1
+                    {
+                        switch plane.model
+                        {
+                        case .Yuv420:
+                            output[][component] |= 1_u32 << groupIndex
+
+                        case .Yuv422:
+                            const Shifts: [4]u32 = [0, 1, 4, 5]
+                            let mask = Shifts[readVlc!{2}(input, ThreeLookup) + 1]
+                            output[][component] |= mask << Shifts[groupIndex]
+
+                        default:
+                            let code = readVlc!{3}(input, ChromaLookup)
+                            let mask = refinePattern(input, code + 1)
+                            output[][component] |= mask << (groupIndex * 4)
+                        }
                     }
                 }
             }
@@ -245,13 +251,13 @@ internal impl HighContext
             let blocks   = blockColumns(plane.model, component) * blockRows(plane.model, component)
             let upperBit = blocks == 16 ? 10 : blocks == 8 ? 6 : 2
             let leftBit  = blocks == 16 ? 5 : 1
-            let seed     = left ? (left.pattern[component] >> leftBit) & 1 : above ? (above.pattern[component] >> upperBit) & 1 : 1_u32
+            let seed     = left ? (left[][component] >> leftBit) & 1 : above ? (above[][component] >> upperBit) & 1 : 1_u32
             let context  = component ? 1 : 0
             output[][component] = .patterns[context].predict(output[][component], seed, blocks)
         }
     }
 
-    mtd decode(input: *BitInput, flex: *BitInput?, plane: const *PlaneHeader, block: *HighMacroblock, prediction: HighPrediction, steps: [3]s64, trim: u32, reset, adapt: bool) fail
+    mtd decode(input: *BitInput, flex: *BitInput?, plane: const *PlaneHeader, block: *HighMacroblock, prediction: HighPrediction, steps: [4]s64, trim: u32, reset, adapt: bool) fail
     {
         if reset
         {
@@ -267,9 +273,10 @@ internal impl HighContext
             let bits          = .model.bits[group]
             let effectiveTrim = flex ? trim : bits
             let refinement    = flex ? flex : input
-            let step          = steps[component]
+            let keep          = component < retainedChannels(plane)
+            let step          = keep ? steps[component] : 1_s64
             let bound         = 0x7FFFFFFF_s64 / step
-            let blocks        = &block.coefficients[component]
+            let blocks        = &block.coefficients[keep ? component : 0]
             let pattern       = block.pattern[component]
             let width         = blockColumns(plane.model, component)
             let blockCount    = width * blockRows(plane.model, component)
@@ -293,6 +300,11 @@ internal impl HighContext
                     refineHigh(refinement, &values, bits, effectiveTrim)
                 }
 
+                if not keep
+                {
+                    continue
+                }
+
                 let index = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 for coefficient in 1 until 16
                 {
@@ -306,7 +318,7 @@ internal impl HighContext
                 }
             }
 
-            if prediction != .None
+            if keep and prediction != .None
             {
                 let horizontal = prediction == .Left
                 let stride     = horizontal ? 1 : width

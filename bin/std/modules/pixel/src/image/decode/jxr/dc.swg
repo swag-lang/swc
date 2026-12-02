@@ -42,7 +42,7 @@ internal func dcPredictor(left, above, diagonal: const *[16] s64, model: ColorMo
 
 internal func applyDcPrediction(output: *[16] s64, left, above: const *[16] s64, prediction: DcPrediction, plane: const *PlaneHeader)
 {
-    for component in plane.channels
+    for component in retainedChannels(plane)
     {
         let round = component and (plane.model == .Yuv420 or plane.model == .Yuv422) ? 1_s64 : 0_s64
         switch prediction

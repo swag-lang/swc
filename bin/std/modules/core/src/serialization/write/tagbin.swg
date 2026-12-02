@@ -210,6 +210,30 @@ private impl TagBin
         return .output == .finalOutput ? offset - .bodyStart : offset
     }
 
+    // Emits the same versioned records as the field-wise path, using the native numeric span.
+    mtd writeNumericRecords(plan: const *Plan, data: const [*] u8, count: u64)
+    {
+        let output      = unwrap .output
+        let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
+        let rowSize     = #sizeof(TagBinStructPrefix) + plan.numericSize + offsetsSize
+        var prefix      = TagBinStructPrefix{
+            signature: .Version,
+            version: plan.version,
+            fat: .Fat,
+            shape: .shapeIdFor(plan),
+            fatSeek: .frameOffset(output.position()) + #sizeof(TagBinStructPrefix) + plan.numericSize}
+        var source = data
+        for count
+        {
+            let record = output.reserveInPlace(rowSize)
+            Memory.copy(record, &prefix, #sizeof(TagBinStructPrefix))
+            Memory.copy(record + #sizeof(TagBinStructPrefix), source, plan.numericSize)
+            Memory.copy(record + #sizeof(TagBinStructPrefix) + plan.numericSize, plan.numericOffsets.storage(), offsetsSize)
+            prefix.fatSeek += rowSize
+            source         += plan.numericSize
+        }
+    }
+
     // Opens a section. A raw section starts with a patched byte length, so a reader can
     // verify that the raw layout it decoded is the one that was written.
     mtd beginSectionWithPlan(kind: SectionKind, plan: const *Plan?)
@@ -506,8 +530,8 @@ impl TagBin
         .releaseSection()
     }
 
-    // Opens the struct `structType`, writing its version, and returns false so the encoder writes its fields.
-    mtd beginStruct(structType: typeinfo?, _: const [*] u8?)->bool fail
+    // Opens the struct `structType` and returns whether it wrote all of its fields.
+    mtd beginStruct(structType: typeinfo?, data: const [*] u8?)->bool fail
     {
         let output = unwrap .output
         if not structType
@@ -519,6 +543,13 @@ impl TagBin
         }
 
         let plan = try planFor(assume cast(const *Swag.TypeInfoStruct, structType))
+        if data and plan.numericSize
+        {
+            .writeNumericRecords(plan, data, 1)
+            .beginSectionWithPlan(.Ordered, null)
+            return true
+        }
+
         if plan.podFinal
         {
             output.addNative(TagBinSignature.Raw)
@@ -687,63 +718,58 @@ impl TagBin
     // Does nothing: TagBin values need no closing mark.
     mtd endValue() {}
 
-    // Opens a sequence of `countElem` values and returns whether it wrote them in bulk as raw bytes.
+    // Opens a sequence of `countElem` values and returns whether it wrote all of them.
     mtd beginSequence(typeElem: typeinfo?, data: const *void?, countElem: u64)->bool
     {
         let output = unwrap .output
         output.addNative(TagBinSignature.Sequence)
         .writeVarint(countElem)
 
-        // Dynamic array of raw serializable types
-        // Just write them in one batch
-        if Reflection.isDynamicArray(typeElem)
+        let dynamicArray  = Reflection.isDynamicArray(typeElem)
+        let valueType     = dynamicArray ? Reflection.dynamicArrayElementType(typeElem) : typeElem
+        let {raw, sizeof} = isPodFinal(valueType)
+        output.addNative(raw ? TagBinSignature.Raw : TagBinSignature.UnRaw)
+        if raw
         {
-            let valueType     = Reflection.dynamicArrayElementType(typeElem)
-            let {raw, sizeof} = isPodFinal(valueType)
+            // The byte length lets a reader verify the raw element layout or skip it.
+            let byteCount = countElem * sizeof
+            .writeVarint(byteCount)
+            if data
+            {
+                let bytes = dynamicArray ? cast(const *Array!{u8}, data).storage() : cast(const [*] u8, data)
+                output.addBytes(Swag.makeSlice(bytes, byteCount))
+            }
 
-            if raw
-            {
-                // The byte length lets a reader verify the raw element layout and skip
-                // the payload even when the element type changed.
-                output.addNative(TagBinSignature.Raw)
-                .writeVarint(countElem * sizeof)
-                if not data
-                {
-                    return true
-                }
-
-                let bufArr = cast(const *Array!{u8}, data)
-                output.addBytes(Swag.makeSlice(bufArr.buffer, countElem * sizeof))
-                return true
-            }
-            else
-            {
-                output.addNative(TagBinSignature.UnRaw)
-            }
-        }
-        // Static array of raw serializable types
-        else
-        {
-            let {raw, sizeof} = isPodFinal(typeElem)
-            if raw
-            {
-                output.addNative(TagBinSignature.Raw)
-                .writeVarint(countElem * sizeof)
-                if not data
-                {
-                    return true
-                }
-
-                output.addBytes(Swag.makeSlice(cast(const [*] u8, data), countElem * sizeof))
-                return true
-            }
-            else
-            {
-                output.addNative(TagBinSignature.UnRaw)
-            }
+            return true
         }
 
-        return false
+        if not data or not countElem or not valueType
+        {
+            return false
+        }
+
+        let resolved = Reflection.resolveAliases(valueType)
+        if not Reflection.isStruct(resolved) or
+           resolved == String or
+           Reflection.isDynamicArray(resolved)
+        {
+            return false
+        }
+
+        let plan = catch planFor(assume cast(const *Swag.TypeInfoStruct, resolved))
+        {
+            // The field-wise writer reports any invalid plan before writing an element.
+            return false
+        }
+
+        if not plan.numericSize
+        {
+            return false
+        }
+
+        let records = dynamicArray ? cast(const *Array!{u8}, data).storage() : cast(const [*] u8, data)
+        .writeNumericRecords(plan, records, countElem)
+        return true
     }
 
     // Does nothing: a TagBin sequence needs no closing mark.

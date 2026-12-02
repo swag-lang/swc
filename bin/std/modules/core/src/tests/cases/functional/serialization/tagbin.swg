@@ -68,6 +68,46 @@ struct TagBinPair
     y: s32
 }
 
+#[Serialization.Version(1)]
+struct TagBinNumericRow
+{
+    signed:   s64
+    unsigned: u64
+    weight:   f64
+    count:    u32
+    delta:    s32
+}
+
+struct TagBinNumberRows
+{
+    values: Array!{TagBinNumericRow}
+    fixed:  [2] TagBinNumericRow
+    tail:   u32
+}
+
+var g_TagBinNumericDrops: u64
+
+struct TagBinOwnedNumber
+{
+    value: u64
+}
+
+impl TagBinOwnedNumber
+{
+    mtd opDrop()
+    {
+        if .value == 97
+        {
+            g_TagBinNumericDrops += 1
+        }
+    }
+}
+
+struct TagBinOwnedNumbers
+{
+    values: Array!{TagBinOwnedNumber}
+}
+
 #[Serialization.Schema("core.test.schema-a")]
 struct TagBinSchemaA
 {
@@ -958,6 +998,129 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
         Swag.require(decoded.id == 17 and decoded.name == "tagbin")
         Swag.require(assertCompressedBlob(decoded.blob))
     }
+}
+
+// A numeric record has the same wire bytes whether or not its memory layout qualifies.
+#test
+{
+    #[Serialization.Version(1)]
+    struct FieldWiseRow
+    {
+        signed:   s64
+        unsigned: u64
+        weight:   f64
+        count:    u32
+        delta:    s32
+
+        #[Serialization.NoSerialize]
+        extra: u64
+    }
+
+    let direct    = TagBinNumericRow{signed: Swag.S64.Min, unsigned: Swag.U64.Max, weight: -0.75, count: 53, delta: -11}
+    let fieldWise = FieldWiseRow{signed: direct.signed, unsigned: direct.unsigned, weight: direct.weight, count: direct.count, delta: direct.delta, extra: 7}
+    Swag.require(encodeTagBin(direct) == encodeTagBin(fieldWise))
+}
+
+// Both sequence forms retain their numeric values through the normal and indexed readers.
+#test
+{
+    let first  = TagBinNumericRow{signed: Swag.S64.Min, unsigned: Swag.U64.Max, weight: -0.75, count: 53, delta: -11}
+    let second = TagBinNumericRow{signed: -1, unsigned: 43, weight: 5.25, count: 7, delta: 31}
+    var payload: TagBinNumberRows
+    for 33
+    {
+        payload.values.add(first)
+        payload.values.add(second)
+    }
+
+    payload.fixed[0] = second
+    payload.fixed[1] = first
+    payload.tail     = 97
+
+    let bytes = encodeTagBin(payload)
+    for indexed in [false, true]
+    {
+        var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+        if indexed
+        {
+            decoder.serializer.ignoreElements.add("count")
+        }
+
+        let decoded = expect decoder.readAll!{TagBinNumberRows}(bytes.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(decoded.values.count == 66 and decoded.tail == 97)
+        for &row, index in decoded.values
+        {
+            let expected = index % 2 ? second : first
+            Swag.require(row.signed == expected.signed and row.unsigned == expected.unsigned)
+            Swag.require(row.weight == expected.weight and row.delta == expected.delta)
+            Swag.require(row.count == (indexed ? 0 : expected.count))
+        }
+
+        Swag.require(decoded.fixed[0].weight == second.weight and decoded.fixed[1].weight == first.weight)
+        Swag.require(decoder.serializer.diag.fieldErrors == 0)
+    }
+}
+
+// One newer record in a numeric array still follows the reader's version policy.
+#test
+{
+    var payload: TagBinNumberRows
+    payload.values.add({signed: -11, count: 21})
+    payload.values.add({signed: -13, count: 23})
+    payload.tail = 97
+
+    let bytes  = encodeTagBin(payload)
+    let field  = findTagBinV1Field(bytes.toSlice(), "values")
+    var stream = ByteStream.openRead(bytes.toSlice())
+    stream.setPosition(field.seek)
+    let signature = expect stream.readNative!{u32}()
+    let count     = expect stream.readVarint()
+    let layout    = expect stream.readNative!{u32}()
+    Swag.require(signature == Serialization.Write.TagBinSignature.Sequence and count == 2)
+    Swag.require(layout == Serialization.Write.TagBinSignature.UnRaw)
+
+    const RowBytes = 24 + #sizeof(TagBinNumericRow) + 5 * #sizeof(u32)
+    let secondVersion = stream.position() + RowBytes + #sizeof(u32)
+    var updated: Array!{u8}
+    updated.add(bytes.toSlice())
+    var patch = ByteStream.openWrite(&updated)
+    patch.setPosition(secondVersion)
+    patch.writeNative(2_u32)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{TagBinNumberRows, Serialization.Read.TagBin}(&decoder, updated.toSlice()) as outcome
+    Swag.require(outcome.value() is Errors.InvalidVersion)
+
+    decoder.serializer.options.tryForward = true
+    let decoded = expect decoder.readAll!{TagBinNumberRows}(updated.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.values.count == 2 and decoded.tail == 97)
+    Swag.require(decoded.values[0].signed == -11 and decoded.values[1].signed == -13)
+}
+
+// A numeric field layout with a drop hook still follows the ordinary element lifecycle.
+#test
+{
+    var payload: TagBinOwnedNumbers
+    payload.values.resize(2)
+    payload.values[0].value = 7
+    payload.values[1].value = 11
+    let bytes = encodeTagBin(payload)
+
+    var target: TagBinOwnedNumbers
+    target.values.resize(1)
+    target.values[0].value = 97
+    let previousDrops = g_TagBinNumericDrops
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    expect decoder.start(bytes.toSlice())
+    expect decoder.readTypedContent(&target, TagBinOwnedNumbers)
+    expect decoder.end()
+    Swag.require(g_TagBinNumericDrops == previousDrops + 1)
+    Swag.require(target.values.count == 2)
+    Swag.require(target.values[0].value == 7 and target.values[1].value == 11)
 }
 
 // The root schema is readable in the header and prevents decoding a document through

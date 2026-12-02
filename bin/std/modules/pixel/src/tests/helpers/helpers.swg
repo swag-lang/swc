@@ -3,6 +3,16 @@
 
 using Swag, Core
 
+func renderCpu(width, height: s32, painter: *Painter)->Image
+{
+    var renderer: RenderCpu
+    renderer.begin(width, height)
+    let render: IRenderer = &renderer
+    expect render.draw(painter)
+    render.end()
+    return renderer.surfaceImage()
+}
+
 // Samples centered chroma with integer area weights, independently of the renderer's floats.
 // Clamping repeats the plane's edge samples.
 func expectedChromaSample(plane: const [*] u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8

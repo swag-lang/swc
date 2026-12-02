@@ -143,6 +143,14 @@ ships; history lives in Git, not here.
   1 ms each. The material pass alone takes about 50-60 ms and 9-18 ms respectively; ordinary
   textured batches account for much of the remainder. These are diagnostic scene timings,
   not a portable performance threshold.
+- Evidence: the CPU aligned-rectangle path now uses exact packed BGRA8 alpha blending for
+  RGB-only masks and parallelizes large row spans. A matched Linux Release 1024 x 1024
+  translucent-rectangle comparison measured 59 ms median on the triangle route and 39 ms
+  median on the packed route across five runs. Integer-translation 1:1 texture blends now
+  reach the existing SIMD blit path; focused 4 x 4 and 1024 x 1024 comparisons preserve
+  every output pixel. In two matched Release runs, eight 1024 x 1024 translated texture
+  draws took 273-282 ms through triangles and 15 ms through the direct path; eight identity
+  draws took 11-12 ms. The Pixel functional and golden suites pass with these changes.
 - Next: measure these remaining batches separately from `Copy` blits, establish equivalence for
   each blend and clip-mask operation, then select the cheapest correct program centrally. Include
   the extra program switches in the cost rather than counting fragment instructions alone.

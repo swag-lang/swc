@@ -2379,6 +2379,21 @@ private impl RenderCpu
         let fastCopy    = plainBgra8 and .blendingMode == .Copy and (maskColor or maskFull)
         let whiteMatte  = .whiteMatte
 
+        // Packed column centres stay exact below the last representable half-integer.
+        if fastAlpha and constantColor and c0.a == 255 and batch.solidPaint and
+           .program == CpuProgram_Font and batch.atlas and batch.atlas.bytesPerPixel == 1 and
+           not stencilTest and not .stencilWrite and not whiteMatte and
+           batch.atlas.data.count <= Swag.S32.Max and maxX < 8_388_608
+        {
+            let triangle = TriangleSpan{
+                bounds: {minX, minY, maxX, maxY},
+                origin: [edge0Origin, edge1Origin, edge2Origin],
+                dx: [dx0, dx1, dx2], dy: [dy0, dy1, dy2],
+                topLeft: [edge0TopLeft, edge1TopLeft, edge2TopLeft], invArea: invArea}
+            drawAffineBitmapTriangle(batch, &triangle, &fontFrame, c0)
+            return
+        }
+
         // A triangle whose vertices agree on color and coverage shades one constant fragment
         // under a solid paint, and the frequent blend states then collapse per pixel.
         var constShade = constantColor and
@@ -3797,6 +3812,77 @@ private impl RenderCpu
                     {
                         writeLinearTexturePixel!{Format}(white + cast(u64, x) * 4, ink)
                     }
+                }
+            }
+        }
+    }
+
+    // Samples opaque bitmap text in packed groups with the same rounded edge equations.
+    func drawAffineBitmapTriangle(batch: *RasterBatch, triangle: const *TriangleSpan, frame: const *FontFrame, color: Color)
+    {
+        let atlas   = unwrap batch.atlas
+        let pixels  = atlas.data.storage()
+        let tint    = cast #bit(Math.Simd.U8x16, Math.Simd.splat(color.argb))
+        let atlasWx = cast(s32, atlas.width)
+        let bounds  = triangle.bounds
+        let xMax    = Math.Simd.splat(batch.atlasMaxX)
+        let yMax    = Math.Simd.splat(batch.atlasMaxY)
+        let zero    = Math.Simd.splat(0_s32)
+        let inverse = Math.Simd.splat(triangle.invArea)
+        const Lanes = cast(Math.Simd.F32x4, [0.0, 1.0, 2.0, 3.0])
+        for y in bounds.minY until bounds.maxY + 1
+        {
+            let centerY = cast(f32, y) + 0.5
+            let c0      = triangle.dx[0] * (centerY - triangle.origin[0].y)
+            let c1      = triangle.dx[1] * (centerY - triangle.origin[1].y)
+            let c2      = triangle.dx[2] * (centerY - triangle.origin[2].y)
+            let row     = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
+            var x       = bounds.minX
+            var end     = bounds.maxX
+            if end - x >= 8
+            {
+                narrowEdgeSpan(&x, &end, -triangle.dy[0], c0, triangle.origin[0].x)
+                narrowEdgeSpan(&x, &end, -triangle.dy[1], c1, triangle.origin[1].x)
+                narrowEdgeSpan(&x, &end, -triangle.dy[2], c2, triangle.origin[2].x)
+            }
+
+            trimEdgeSpan(&x, &end, -triangle.dy[0], c0, triangle.origin[0].x, triangle.topLeft[0])
+            trimEdgeSpan(&x, &end, -triangle.dy[1], c1, triangle.origin[1].x, triangle.topLeft[1])
+            trimEdgeSpan(&x, &end, -triangle.dy[2], c2, triangle.origin[2].x, triangle.topLeft[2])
+            while end - x >= 3
+            {
+                let center = Math.Simd.splat(cast(f32, x) + 0.5) + Lanes
+                let e1 = Math.mulAdd(Math.Simd.splat(-triangle.dy[1]), center - triangle.origin[1].x, Math.Simd.splat(c1))
+                let e2 = Math.mulAdd(Math.Simd.splat(-triangle.dy[2]), center - triangle.origin[2].x, Math.Simd.splat(c2))
+                let w1 = e1 * inverse
+                let w2 = e2 * inverse
+                let u = (Math.Simd.splat(frame.origin.x) + w1 * frame.edge1.x) + w2 * frame.edge2.x
+                let v = (Math.Simd.splat(frame.origin.y) + w1 * frame.edge1.y) + w2 * frame.edge2.y
+                let tx = Math.clamp(Math.Simd.truncateToS32(Math.floor(u)) + frame.baseX, zero, xMax)
+                let ty = yMax - Math.clamp(Math.Simd.truncateToS32(Math.floor(v)) + frame.baseY, zero, yMax)
+                let index = cast #bit(Math.Simd.U32x4, ty * atlasWx + tx)
+                let alpha = cast(Math.Simd.U32x4, [cast(u32, g_FontGammaOpaque[pixels[index[0]]]), cast(u32, g_FontGammaOpaque[pixels[index[1]]]),
+                                                   cast(u32, g_FontGammaOpaque[pixels[index[2]]]), cast(u32, g_FontGammaOpaque[pixels[index[3]]])])
+                let weights = cast #bit(Math.Simd.U8x16, alpha * 0x0101_0101_u32)
+                let target  = row + cast(u64, x) * 4
+                Math.Simd.store(target, blendAlphaBgra8x4(tint, Math.Simd.load(target), weights))
+
+                x += 4
+            }
+
+            for column in x until end + 1
+            {
+                let center = cast(f32, column) + 0.5
+                let e1 = Math.mulAdd(-triangle.dy[1], center - triangle.origin[1].x, c1)
+                let e2 = Math.mulAdd(-triangle.dy[2], center - triangle.origin[2].x, c2)
+                let position = frame.at(e1 * triangle.invArea, e2 * triangle.invArea)
+                let tx = Math.clamp(position.baseX + cast(s32, Math.floor(position.offset.x)), 0, batch.atlasMaxX)
+                let ty = batch.atlasMaxY - Math.clamp(position.baseY + cast(s32, Math.floor(position.offset.y)), 0, batch.atlasMaxY)
+                var ink = color
+                ink.a = g_FontGammaOpaque[pixels[ty * atlasWx + tx]]
+                if ink.a
+                {
+                    blendAlphaBgra8(row + cast(u64, column) * 4, ink)
                 }
             }
         }

@@ -820,6 +820,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   CPU time goes from 34.09 to 31.72 ms on `sample1.pdf`, from 15.22 to 13.62 ms on
   `sample2.pdf`, and from 102.48 to 95.23 ms on the 700-stencil page. All 153 matched
   pages at 1200 px and six paired pages at 2400 px keep their bitmap checksums.
+- Affine bitmap glyphs trim each row to the triangle edges and sample the atlas four texels
+  at a time. At 1200 px, draw CPU time on the transformed text page drops from 177.77
+  to 159.80 ms. At 2400 px it drops from 310.72 to 289.58 ms. In the same series, PDFium
+  draws the page in 130.27 and 249.74 ms. All 153 matched page bitmaps at 1200 px and
+  six paired bitmaps at 2400 px keep their checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -31,6 +31,7 @@ private
     const CmykH1V1        = 6
     const YGeneric        = 7
     const CmykGeneric     = 8
+    const RgbGeneric      = 9
     const Failed          = -1
     const ConstBits       = 13_u32
     const Pass1Bits       = 2_u32
@@ -246,6 +247,7 @@ internal struct Decoder
         acceptMetadata:  bool
         progressiveFlag: bool
         hasAdobeMarker:  bool
+        scanHeaderReady: bool
         mapCmyk:         bool
         simpleCmyk:      bool
         cmykMasks:       [4] u8
@@ -299,6 +301,18 @@ impl Decoder
 
     mtd start() fail
     {
+        if .decOptions.keepJpegRgbSamples and .compsInFrame == 3
+        {
+            // APP14 can follow the frame marker. Resolve the first scan header before
+            // choosing how to interpret the components.
+            if not try .locateSosMarker()
+            {
+                fail InvalidFormatError{"unexpected marker"}
+            }
+
+            .scanHeaderReady = true
+        }
+
         try .initFrame()
 
         // A geometry probe needs the frame and first scan headers. Pixels and metadata can

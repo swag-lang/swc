@@ -273,6 +273,171 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(culture.numberFormat.decimalSeparator == ',')
 }
 
+func(T) expectJsonInteger(input: string, expected: T, encoded: string = "")
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var value:   T
+    expect decoder.start(input)
+    expect decoder.readTypedContent(&value, T)
+    expect decoder.end()
+    Swag.require(value == expected, input)
+
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var buffer:  ConcatBuffer
+    expect encoder.start(&buffer, T)
+    expect encoder.writeValue(&value, T)
+    expect encoder.end()
+    Swag.require(buffer.toString() == (encoded.count ? encoded : input), input)
+}
+
+func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for input in inputs
+    {
+        var value = initial
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&value, T) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(value == initial, input)
+    }
+}
+
+// Every integer width reads and writes its exact decimal endpoints, including values above 2^53.
+#test
+{
+    expectJsonInteger("-128", Swag.S8.Min)
+    expectJsonInteger("127", Swag.S8.Max)
+    expectJsonInteger("-32768", Swag.S16.Min)
+    expectJsonInteger("32767", Swag.S16.Max)
+    expectJsonInteger("-2147483648", Swag.S32.Min)
+    expectJsonInteger("2147483647", Swag.S32.Max)
+    expectJsonInteger("-9223372036854775808", Swag.S64.Min)
+    expectJsonInteger("9223372036854775807", Swag.S64.Max)
+    expectJsonInteger("0", 0_u8)
+    expectJsonInteger("255", Swag.U8.Max)
+    expectJsonInteger("0", 0_u16)
+    expectJsonInteger("65535", Swag.U16.Max)
+    expectJsonInteger("0", 0_u32)
+    expectJsonInteger("4294967295", Swag.U32.Max)
+    expectJsonInteger("0", 0_u64)
+    expectJsonInteger("18446744073709551615", Swag.U64.Max)
+
+    expectJsonInteger("-9007200000000001", -9_007_200_000_000_001_s64)
+    expectJsonInteger("9007200000000001", 9_007_200_000_000_001_u64)
+
+    expectJsonInteger("-0", 0_s8, "0")
+    expectJsonInteger("-0", 0_s16, "0")
+    expectJsonInteger("-0", 0_s32, "0")
+    expectJsonInteger("-0", 0_s64, "0")
+}
+
+// Typed integer reads reject out-of-range values and non-integer JSON number spellings.
+#test
+{
+    rejectJsonIntegers(7_s8, ["-129", "128"])
+    rejectJsonIntegers(7_s16, ["-32769", "32768"])
+    rejectJsonIntegers(7_s32, ["-2147483649", "2147483648"])
+    rejectJsonIntegers(7_s64, ["-9223372036854775809", "9223372036854775808", "-", "000", "-01", "1.0", "-1.25", "2e0", "1E+1"])
+    rejectJsonIntegers(7_u8, ["256", "-0"])
+    rejectJsonIntegers(7_u16, ["65536", "-0"])
+    rejectJsonIntegers(7_u32, ["4294967296", "-0"])
+    rejectJsonIntegers(7_u64, ["18446744073709551616", "-0", "-1", "01", "0.0", "1.25", "2e0", "1e-1"])
+}
+
+// JSON signed numbers always use an ASCII hyphen, even with a different locale sign.
+#test
+{
+    let culture = Globalization.currentCulture()
+    let previousNumberFmt = culture.numberFormat
+    defer culture.numberFormat = previousNumberFmt
+    culture.numberFormat.negativeSign = '~'
+    culture.numberFormat.positiveSign = '^'
+
+    expectJsonInteger("-128", Swag.S8.Min)
+    expectJsonInteger("-9223372036854775808", Swag.S64.Min)
+    expectJsonInteger("-0", 0_s64, "0")
+    rejectJsonIntegers(7_s64, ["~1", "^1", "+1"])
+    Swag.require(culture.numberFormat.negativeSign == '~' and culture.numberFormat.positiveSign == '^')
+}
+
+// Compact arrays span several output chunks and match the generic pretty encoder's values.
+#test
+{
+    struct Series
+    {
+        signed:   Array!{s64}
+        unsigned: [55] u64
+        empty:    Array!{u16}
+        tail:     u8
+    }
+
+    const Values = [Swag.S64.Min, 0_s64, 9_007_200_000_000_001_s64, -1_s64]
+    const Tokens = "-9223372036854775808,0,9007200000000001,-1"
+    var series:   Series
+    var expected: ConcatBuffer
+    expected.addBytes("{\"signed\":[")
+    for index in 32
+    {
+        series.signed.add(Values)
+        if index
+        {
+            expected.addBytes(",")
+        }
+
+        expected.addBytes(Tokens)
+    }
+
+    expected.addBytes("],\"unsigned\":[")
+    for index in series.unsigned.count
+    {
+        series.unsigned[index] = Swag.U64.Max
+        if index
+        {
+            expected.addBytes(",")
+        }
+
+        expected.addBytes("18446744073709551615")
+    }
+
+    series.tail = 7
+    expected.addBytes("],\"empty\":[],\"tail\":7}")
+    let expectedJson = expected.toString()
+
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var compact: ConcatBuffer
+    compact.setBucketSize(31)
+    expect encoder.writeAll(&compact, series)
+    let compactJson = compact.toString()
+    Swag.require(compactJson == expectedJson)
+
+    var pretty: ConcatBuffer
+    encoder.serializer.options.saveBlanks = true
+    expect encoder.writeAll(&pretty, series)
+    let prettyJson = pretty.toString()
+    var normalized: ConcatBuffer
+    for byte in prettyJson.toSlice()
+    {
+        if byte != ' ' and byte != '\n' and byte != '\r' and byte != '\t'
+        {
+            normalized.addNative(byte)
+        }
+    }
+
+    Swag.require(normalized.toString() == expectedJson)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for json in [compactJson, prettyJson]
+    {
+        let decoded = expect decoder.readAll!{Series}(json.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(Slice.equals(decoded.signed.toSlice(), series.signed.toSlice()))
+        Swag.require(Slice.equals(decoded.unsigned, series.unsigned))
+        Swag.require(decoded.empty.isEmpty() and decoded.tail == 7)
+    }
+}
+
 #test
 {
     const InvalidFloats = [
@@ -450,6 +615,66 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(items.count == 2)
     Swag.require(items[0].count == 27 and items[0].valid)
     Swag.require(items[1].count == 27 and not items[1].valid)
+}
+
+// A direct read of an invalid array preserves the contents of the destination.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var values:  Array!{u8}
+    values.add([42_u8, 43, 44])
+
+    expect decoder.start("[1,256]")
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+    Swag.require(Slice.equals(values.toSlice(), [42, 43, 44]))
+
+    expect decoder.start("[3,5]")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    Swag.require(Slice.equals(values.toSlice(), [3, 5]))
+}
+
+// A fixed-size array commits only after validating its length and closing bracket.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var values:  [2] u16 = [42, 43]
+    for input in ["[1]", "[1,2,3]", "[1,2,]", "[1,2"]
+    {
+        expect decoder.start(input)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, input)
+        Swag.require(Slice.equals(values, [42_u16, 43]), input)
+    }
+
+    expect decoder.start("[1,2]")
+    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.end()
+    Swag.require(Slice.equals(values, [1_u16, 2]))
+}
+
+// A recoverable element error leaves the enclosing object ready for the next field.
+#test
+{
+    struct Fields
+    {
+        flags: Array!{bool}
+        tail:  u32
+    }
+
+    const Input = #raw """{"flags":[true,"invalid",false],"tail":97}"""
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Fields, Serialization.Read.Json}(&decoder, Input) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+
+    decoder.flags |= .IgnoreStructFieldError
+    let decoded = expect decoder.readAll!{Fields}(Input)
+    defer Memory.delete(decoded)
+    Swag.require(decoded.tail == 97)
 }
 
 // Nested ranges are reused within one document, including during reordered reflected reads.

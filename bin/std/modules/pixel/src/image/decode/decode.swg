@@ -27,7 +27,8 @@ public struct DecodeOptions
         maxDecodedBytes: u64 = 536870912     // Maximum bytes in one decoded pixel buffer; zero removes the limit.
         maxInputBytes:   u64 = 536870912     // Maximum encoded bytes accepted by an image reader; zero removes the limit.
 
-        keepJpegGrayscale = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
+        keepJpegGrayscale  = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
+        keepJpegRgbSamples = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
     }
 }
 

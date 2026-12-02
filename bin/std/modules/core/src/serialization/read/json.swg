@@ -218,6 +218,19 @@ public impl Json
         }
     }
 
+    private mtd skipDigits()
+    {
+        let bytes = .stream.remainingBytes()
+        let end   = bytes.buffer + bytes.count
+        var next  = bytes.buffer
+        while next < end and Latin1.isDigit(next[])
+        {
+            next += 1
+        }
+
+        .stream.advance(cast(u64, next - bytes.buffer))
+    }
+
     internal mtd skipNumber() fail
     {
         if .stream.peekU8() == '-'
@@ -236,10 +249,7 @@ public impl Json
         }
         else if first >= '1' and first <= '9'
         {
-            while Latin1.isDigit(.stream.peekU8())
-            {
-                .stream.advance()
-            }
+            .skipDigits()
         }
         else
         {
@@ -254,10 +264,7 @@ public impl Json
                 fail .getError("JSON number is missing digits after its decimal point")
             }
 
-            while Latin1.isDigit(.stream.peekU8())
-            {
-                .stream.advance()
-            }
+            .skipDigits()
         }
 
         let exponent = .stream.peekU8()
@@ -275,10 +282,7 @@ public impl Json
                 fail .getError("JSON number is missing exponent digits")
             }
 
-            while Latin1.isDigit(.stream.peekU8())
-            {
-                .stream.advance()
-            }
+            .skipDigits()
         }
     }
 
@@ -481,8 +485,109 @@ public impl Json
         }
     }
 
+    private mtd(NT) readIntegerSequence(data: *u8, count: *u64, dynamic: bool) fail
+    {
+        var values:      Array!{NT}
+        var destination: *Array!{NT}?
+        let sizeBound = .stream.remainingBytes().count / 2 + 1
+        if dynamic
+        {
+            destination      = cast(*Array!{NT}, data)
+            values.allocator = destination.allocator
+            values.reserve(Math.min(destination.count, sizeBound))
+        }
+        else
+        {
+            values.reserve(Math.min(count[], sizeBound))
+        }
+
+        .zapBlanks()
+        while .stream.peekU8() != ']'
+        {
+            if not dynamic and values.count == count[]
+            {
+                fail .getError("JSON array is missing its closing bracket")
+            }
+
+            values.add(try .readInteger!{NT}())
+            .zapBlanks()
+            if .stream.peekU8() == ']'
+            {
+                break
+            }
+
+            try .expectByte(',', "JSON array needs a comma between values")
+            .zapBlanks()
+            if .stream.peekU8() == ']'
+            {
+                fail .getError("JSON array has a trailing comma")
+            }
+        }
+
+        // The closing bracket has been validated. Leave it for endSequence to consume.
+        if destination
+        {
+            count[] = values.count
+            if values.count <= destination.capacity
+            {
+                destination.clear()
+                destination.add(values.toSlice())
+            }
+            else
+            {
+                destination.free()
+                destination[] = #nodrop #move values
+            }
+        }
+        else
+        {
+            if values.count != count[]
+            {
+                fail .getError("JSON array has fewer values than its destination")
+            }
+
+            if values.count
+            {
+                Memory.copy(data, values.storage(), values.count * #sizeof(NT))
+            }
+        }
+    }
+
+    private mtd tryReadIntegerSequence(type: typeinfo?, data: *u8, count: *u64)->bool fail
+    {
+        let dynamicType = Reflection.dynamicArrayElementType(type)
+        let candidate   = dynamicType orelse type
+        if not candidate
+        {
+            return false
+        }
+
+        let elementType = Reflection.resolveAliases(candidate)
+        if not Reflection.isNative(elementType)
+        {
+            return false
+        }
+
+        let nativeType = assume cast(const *TypeInfoNative, elementType)
+        let dynamic    = dynamicType != null
+        switch nativeType.nativeKind
+        {
+        case .S8:  try .readIntegerSequence!{s8}(data, count, dynamic)
+        case .S16: try .readIntegerSequence!{s16}(data, count, dynamic)
+        case .S32: try .readIntegerSequence!{s32}(data, count, dynamic)
+        case .S64: try .readIntegerSequence!{s64}(data, count, dynamic)
+        case .U8:  try .readIntegerSequence!{u8}(data, count, dynamic)
+        case .U16: try .readIntegerSequence!{u16}(data, count, dynamic)
+        case .U32: try .readIntegerSequence!{u32}(data, count, dynamic)
+        case .U64: try .readIntegerSequence!{u64}(data, count, dynamic)
+        default:   return false
+        }
+
+        return true
+    }
+
     // Begins an array.
-    mtd beginSequence(_: typeinfo?, _: *u8?, _: *u64)->bool fail
+    mtd beginSequence(type: typeinfo?, data: *u8?, count: *u64)->bool fail
     {
         .zapBlanks()
         try .expectByte('[', "JSON array is missing its opening bracket")
@@ -491,19 +596,21 @@ public impl Json
             fail .getError("JSON nesting is too deep")
         }
 
-        let index = .containerDepth
+        let treated = data and (try .tryReadIntegerSequence(type, data, count))
+        let index   = .containerDepth
         .containerKinds[index] = 0
         .firstValues[index]    = true
         .containerDepth        += 1
-        return false
+        return treated
     }
 
     // Ends an array and rejects extra or trailing values.
     mtd endSequence() fail
     {
+        // A recoverable element error can leave the cursor before the closing bracket.
+        .containerDepth -= 1
         .zapBlanks()
         try .expectByte(']', "JSON array is missing its closing bracket")
-        .containerDepth -= 1
     }
 
     // Returns whether another array element remains.
@@ -607,6 +714,94 @@ public impl Json
     // Completes a value.
     mtd endValue() fail {}
 
+    private mtd readIntegerMagnitude(positiveMax, negativeMax: u64, message: string)->{value: u64, negative: bool} fail
+    {
+        let start    = .stream.position()
+        let bytes    = .stream.remainingBytes()
+        let end      = bytes.buffer + bytes.count
+        var next     = bytes.buffer
+        let negative = next < end and next[] == '-'
+        if negative
+        {
+            next += 1
+        }
+
+        if next == end or not Latin1.isDigit(next[])
+        {
+            .stream.advance(cast(u64, next - bytes.buffer))
+            fail .getError("JSON number is missing its integer part")
+        }
+
+        let maximum     = negative ? negativeMax : positiveMax
+        let quotient    = maximum / 10
+        let remainder   = maximum % 10
+        let leadingZero = next[] == '0'
+        var value       = 0_u64
+        while next < end and Latin1.isDigit(next[])
+        {
+            let digit = cast(u64, next[] - '0'_u8)
+            if value > quotient or (value == quotient and digit > remainder)
+            {
+                // Reuse the full grammar on failure to retain syntax errors and their positions.
+                try .skipNumber()
+                fail .getError(message)
+            }
+
+            value = value * 10 + digit
+            next  += 1
+            if leadingZero
+            {
+                if next < end and Latin1.isDigit(next[])
+                {
+                    .stream.advance(cast(u64, next - bytes.buffer))
+                    fail .getError("JSON number has a leading zero")
+                }
+
+                break
+            }
+        }
+
+        if next < end and (next[] == '.' or next[] == 'e' or next[] == 'E')
+        {
+            try .skipNumber()
+            fail .getError(message)
+        }
+
+        .stream.setPosition(start + cast(u64, next - bytes.buffer))
+        if negative and not negativeMax
+        {
+            fail .getError(message)
+        }
+
+        return {value: value, negative: negative}
+    }
+
+    private mtd readSignedInteger(maximum: u64, message: string)->s64 fail
+    {
+        let {value, negative} = try .readIntegerMagnitude(maximum, maximum + 1, message)
+        if negative and value
+        {
+            return -cast(s64, value - 1) - 1
+        }
+
+        return cast(s64, value)
+    }
+
+    private mtd(NT) readInteger()->NT fail
+    {
+        #static switch NT
+        {
+        case s8:  return cast(s8, (try .readSignedInteger(Swag.S8.Max, "JSON number cannot be represented as s8")))
+        case s16: return cast(s16, (try .readSignedInteger(Swag.S16.Max, "JSON number cannot be represented as s16")))
+        case s32: return cast(s32, (try .readSignedInteger(Swag.S32.Max, "JSON number cannot be represented as s32")))
+        case s64: return try .readSignedInteger(Swag.S64.Max, "JSON number cannot be represented as s64")
+        case u8:  return cast(u8, (try .readIntegerMagnitude(Swag.U8.Max, 0, "JSON number cannot be represented as u8")).value)
+        case u16: return cast(u16, (try .readIntegerMagnitude(Swag.U16.Max, 0, "JSON number cannot be represented as u16")).value)
+        case u32: return cast(u32, (try .readIntegerMagnitude(Swag.U32.Max, 0, "JSON number cannot be represented as u32")).value)
+        case u64: return (try .readIntegerMagnitude(Swag.U64.Max, 0, "JSON number cannot be represented as u64")).value
+        }
+    }
+
     // Reads a native value at the current JSON position.
     mtd(NT) readNative()->NT fail
     {
@@ -640,6 +835,9 @@ public impl Json
             try .readString(&result)
             return result
 
+        case s8, s16, s32, s64, u8, u16, u32, u64:
+            return try .readInteger!{NT}()
+
         default:
             let start = .stream.position()
             try .skipNumber()
@@ -661,78 +859,6 @@ public impl Json
                 if val.eat != length or val.ovf
                 {
                     fail .getError("JSON number cannot be represented as f64")
-                }
-
-                return val.value
-
-            case s8:
-                let val = try StrConv.parseS8(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as s8")
-                }
-
-                return val.value
-
-            case s16:
-                let val = try StrConv.parseS16(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as s16")
-                }
-
-                return val.value
-
-            case s32:
-                let val = try StrConv.parseS32(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as s32")
-                }
-
-                return val.value
-
-            case s64:
-                let val = try StrConv.parseS64(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as s64")
-                }
-
-                return val.value
-
-            case u8:
-                let val = try StrConv.parseU8(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as u8")
-                }
-
-                return val.value
-
-            case u16:
-                let val = try StrConv.parseU16(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as u16")
-                }
-
-                return val.value
-
-            case u32:
-                let val = try StrConv.parseU32(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as u32")
-                }
-
-                return val.value
-
-            case u64:
-                let val = try StrConv.parseU64(token)
-                if val.eat != length or val.ovf
-                {
-                    fail .getError("JSON number cannot be represented as u64")
                 }
 
                 return val.value

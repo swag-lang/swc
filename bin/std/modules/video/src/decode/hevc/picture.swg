@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns access units, picture lifetime, slice segment data, and entropy synchronization.
 //
 #global namespace Hevc
@@ -131,9 +131,9 @@ impl Decoder
         header.nalType    = nalType
         header.temporalId = temporalId
 
-        if sps.chromaFormatIdc == 2 and (deferPicture or not isIrapNal(nalType) or header.sliceType != SliceTypeI)
+        if isIrapNal(nalType) and header.sliceType != SliceTypeI
         {
-            fail UnsupportedFormatError{"HEVC 4:2:2 is available for independently coded still pictures only"}
+            fail InvalidFormatError{"HEVC random access picture contains an inter slice"}
         }
 
         var started = false

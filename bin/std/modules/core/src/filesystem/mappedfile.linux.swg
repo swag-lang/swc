@@ -1,6 +1,20 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
 
+internal func snapshotExtentNative(source: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
+{
+    let info = try nativeDescriptorInfo(nativeFileDescriptor(source.handle), source.name)
+    let size = cast(u64, info.st_size)
+
+    // Some procfs and sysfs regular files report no byte length despite having readable content.
+    if not size and (info.st_mode & Linux.S_IFMT) == Linux.S_IFREG
+    {
+        return {remaining: maxBytes, readToEof: true}
+    }
+
+    return {remaining: Math.min(size, maxBytes), readToEof: false}
+}
+
 internal impl MappedRegion
 {
     mtd mapNative(sourceHandle: FileHandle, offset, length: u64, access: MapAccess) fail

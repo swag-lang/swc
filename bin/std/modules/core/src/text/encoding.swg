@@ -274,6 +274,171 @@ private func append32(output: *Array!{u8}, value: u32, littleEndian: bool)
     }
 }
 
+#[Swag.Inline]
+private func(Unit, Swapped: bool, Supplementary: bool) storeFourTextRunes(target: [*] Unit, values: Math.Simd.U32x4)
+{
+    #static if Unit == u32
+    {
+        Math.Simd.store(target, Swapped ? Swag.byteSwap(values) : values)
+    }
+    else if Supplementary
+    {
+        let payload = values - Math.Simd.splat(0x10000_u32)
+        let first   = (payload >> 10) | Math.Simd.splat(0xD800_u32)
+        let last    = ((payload & Math.Simd.splat(0x3FF_u32)) | Math.Simd.splat(0xDC00_u32)) << 16
+        let words   = cast #bit(Math.Simd.U16x8, first | last)
+        Math.Simd.store(target, Swapped ? Swag.byteSwap(words) : words)
+    }
+    else
+    {
+        let signed = cast #bit(Math.Simd.S32x4, values)
+        let words  = Math.Simd.packUnsigned(signed, signed)
+        let native = Swapped ? Swag.byteSwap(words) : words
+        Math.Simd.storeLow8(cast([*] u8, target), cast #bit(Math.Simd.U8x16, native))
+    }
+}
+
+// Appends validated UTF-8 as UTF-16 or UTF-32 on a little-endian host.
+private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: const [..] u8)
+{
+    // Neither encoding needs more units than there are bytes in valid UTF-8.
+    output.reserve(output.count + #sizeof(Unit) * source.count)
+    let start  = cast([*] Unit, unwrap output.buffer + output.count)
+    var target = start
+    var input  = source.buffer
+    var left   = source.count
+
+    const VectorSize   = #sizeof(Math.Simd.U8x16)
+    const TripletLanes = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
+    while left
+    {
+        if left >= VectorSize
+        {
+            let bytes = Math.Simd.load(input)
+            let mask  = Math.Simd.bitmask(bytes)
+            if not (mask & 1)
+            {
+                let low  = Math.Simd.widenLow(bytes)
+                let high = Math.Simd.widenHigh(bytes)
+                #static if Unit == u16
+                {
+                    Math.Simd.store(target, Swapped ? low << 8 : low)
+                    Math.Simd.store(target + 8, Swapped ? high << 8 : high)
+                }
+                else
+                {
+                    let first  = Math.Simd.widenLow(low)
+                    let second = Math.Simd.widenHigh(low)
+                    let third  = Math.Simd.widenLow(high)
+                    let fourth = Math.Simd.widenHigh(high)
+                    Math.Simd.store(target, Swapped ? first << 24 : first)
+                    Math.Simd.store(target + 4, Swapped ? second << 24 : second)
+                    Math.Simd.store(target + 8, Swapped ? third << 24 : third)
+                    Math.Simd.store(target + 12, Swapped ? fourth << 24 : fourth)
+                }
+
+                // There is capacity for the entire block. Only commit the leading ASCII
+                // units, so the next iteration overwrites any following lanes.
+                if not mask
+                {
+                    input, target += VectorSize
+                    left -= VectorSize
+                }
+                else
+                {
+                    let ascii = Swag.trailingZeros(mask)
+                    input, target += ascii
+                    left -= ascii
+                }
+
+                continue
+            }
+
+            // The input is already valid. A matching prefix pattern is enough to decode
+            // a homogeneous group without splitting it into individual runes.
+            if mask == 0xFFFF
+            {
+                let first = input[0]
+                if first < 0xE0
+                {
+                    let pairs = cast #bit(Math.Simd.U16x8, bytes)
+                    if Math.Simd.allTrue((pairs & Math.Simd.splat(0xC0E0_u16)) == Math.Simd.splat(0x80C0_u16))
+                    {
+                        let values = ((pairs & Math.Simd.splat(0x1F_u16)) << 6) | ((pairs >> 8) & Math.Simd.splat(0x3F_u16))
+                        #static if Unit == u16
+                        {
+                            Math.Simd.store(target, Swapped ? Swag.byteSwap(values) : values)
+                        }
+                        else
+                        {
+                            storeFourTextRunes!{Unit, Swapped, false}(target, Math.Simd.widenLow(values))
+                            storeFourTextRunes!{Unit, Swapped, false}(target + 4, Math.Simd.widenHigh(values))
+                        }
+
+                        input  += VectorSize
+                        left   -= VectorSize
+                        target += 8
+                        continue
+                    }
+                }
+                else if first < 0xF0
+                {
+                    let triples = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(bytes, TripletLanes))
+                    if Math.Simd.allTrue((triples & Math.Simd.splat(0x00C0C0F0_u32)) == Math.Simd.splat(0x008080E0_u32))
+                    {
+                        let low    = (triples >> 16) & Math.Simd.splat(0x3F_u32)
+                        let middle = ((triples >> 8) & Math.Simd.splat(0x3F_u32)) << 6
+                        let high   = (triples & Math.Simd.splat(0xF_u32)) << 12
+                        storeFourTextRunes!{Unit, Swapped, false}(target, low | middle | high)
+                        input  += 12
+                        left   -= 12
+                        target += 4
+                        continue
+                    }
+                }
+                else
+                {
+                    let groups = cast #bit(Math.Simd.U32x4, bytes)
+                    if Math.Simd.allTrue((groups & Math.Simd.splat(0xC0C0C0F8_u32)) == Math.Simd.splat(0x808080F0_u32))
+                    {
+                        let low    = (groups >> 24) & Math.Simd.splat(0x3F_u32)
+                        let middle = (((groups >> 16) & Math.Simd.splat(0x3F_u32)) << 6) |
+                                     (((groups >> 8) & Math.Simd.splat(0x3F_u32)) << 12)
+                        let high = (groups & Math.Simd.splat(7_u32)) << 18
+                        storeFourTextRunes!{Unit, Swapped, true}(target, low | middle | high)
+                        input  += VectorSize
+                        left   -= VectorSize
+                        target += Unit == u16 ? 8 : 4
+                        continue
+                    }
+                }
+            }
+        }
+
+        let decoded = Utf8.decodeValidRune(input)
+        var scalar  = decoded.c
+        #static if Unit == u16
+        {
+            if decoded.eat == 4
+            {
+                let supplementary = scalar - 0x10000
+                let high = cast(u16, 0xD800 + (supplementary >> 10))
+                target[] = Swapped ? Math.byteSwap(high) : high
+                target   += 1
+                scalar   = 0xDC00 + (supplementary & 0x3FF)
+            }
+        }
+
+        let value = cast(Unit, scalar)
+        target[] = Swapped ? Math.byteSwap(value) : value
+        target   += 1
+        input    += decoded.eat
+        left     -= decoded.eat
+    }
+
+    output.count += #sizeof(Unit) * cast(u64, target - start)
+}
+
 // Encodes valid UTF-8 text into `encoding` and returns an owned byte array.
 //
 // `includeBom` writes the encoding's byte-order mark when it has one; Windows-1252 has no mark.
@@ -323,6 +488,11 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         }
     }
 
+    if not source.count
+    {
+        return result
+    }
+
     switch #complete encoding
     {
     case .Utf8:
@@ -342,21 +512,49 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
 
     case .Utf16Le, .Utf16Be:
         let littleEndian = encoding == .Utf16Le
-        for value in Unicode.fromUtf8(source)
+        #static if BIG_ENDIAN
         {
-            var units: [2] u16
-            let count = Utf16.encodeRune(units, value)
-            for index in count
+            for value in Unicode.fromUtf8(source)
             {
-                append16(&result, units[index], littleEndian)
+                var units: [2] u16
+                let count = Utf16.encodeRune(units, value)
+                for index in count
+                {
+                    append16(&result, units[index], littleEndian)
+                }
+            }
+        }
+        else
+        {
+            if littleEndian
+            {
+                appendWideUtf8!{u16, false}(&result, source)
+            }
+            else
+            {
+                appendWideUtf8!{u16, true}(&result, source)
             }
         }
 
     case .Utf32Le, .Utf32Be:
         let littleEndian = encoding == .Utf32Le
-        for value in Unicode.fromUtf8(source)
+        #static if BIG_ENDIAN
         {
-            append32(&result, cast(u32, value), littleEndian)
+            for value in Unicode.fromUtf8(source)
+            {
+                append32(&result, cast(u32, value), littleEndian)
+            }
+        }
+        else
+        {
+            if littleEndian
+            {
+                appendWideUtf8!{u32, false}(&result, source)
+            }
+            else
+            {
+                appendWideUtf8!{u32, true}(&result, source)
+            }
         }
     }
 

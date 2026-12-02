@@ -23,14 +23,35 @@ using Swag, Core.Errors
 
 #test
 {
+    const Existing = "keep this content"
     let fileName = CoreTests.makeFilesystemTestPath("core_file_encoding_failure.tmp")
     defer discard catch File.delete(fileName)
-    discard expect File.writeAllText(fileName, "keep this content")
+    discard expect File.writeAllText(fileName, Existing)
 
     var encodingFailure: Swag.Error
     discard catch File.writeAllText(fileName, "😀", encoding: .Windows1252) as encodingFailure
     Swag.require(encodingFailure.value() is InvalidFormatError)
-    Swag.require((expect File.readAllText(fileName)) == "keep this content")
+    Swag.require((expect File.readAllText(fileName)) == Existing)
+
+    // A truncated rune after complete ASCII blocks must fail before opening the destination.
+    const PrefixSize = 65
+    var input: [PrefixSize + 2] u8
+    for index in PrefixSize
+    {
+        input[index] = 'a'
+    }
+
+    input[PrefixSize]     = 0xF0
+    input[PrefixSize + 1] = 0x9F
+    let malformed = Swag.makeString(input.buffer, input.count)
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    {
+        var failure: Swag.Error
+        discard catch File.writeAllText(fileName, malformed, encoding: encoding, includeBom: true) as failure
+        Swag.require(failure.value() is InvalidFormatError)
+        let written = expect File.readAllBytes(fileName)
+        Swag.require(Slice.equals(written.toSlice(), cast(const [..] u8, Existing)))
+    }
 }
 
 #test

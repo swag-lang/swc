@@ -743,6 +743,22 @@ These fixtures use the same license as this repository.
 | `ffmpeg-hevc-annexb-renewed-pps.hevc` | 20,787 | `873049b580c53c68b9675ab920daddd2526fbc7ab3e00069d90bf4ab7c845116` |
 | `ffmpeg-hevc-annexb-renewed-pps.sha256` | 576 | `b93fb7434c620dcedc8cb0c09f450839f50672b206154c1b257917977c6b2a6d` |
 
+`ffmpeg-hevc-annexb-cra-pps-tail.hevc` starts at byte 15,894 of the synthetic open-GOP
+stream above. In each following PPS, the output-flag presence bit changes to one.
+FFmpeg's `trace_headers` identifies the end of `slice_type` and the byte-alignment
+marker in each slice. The new `pic_output_flag` equals one. Slice data stays intact
+and the new headers are byte-aligned before applying emulation prevention. The PPS
+before the last CRA (original byte 25,311) is omitted so that CRA inherits the new PPS.
+The VPS and SPS are unchanged. The tail alone decodes to the original ranks 42–71.
+Preceding the tail by the original bytes 0–15,893 and an EOS gives the same 68 FFmpeg
+9.1 picture hashes as the unchanged PPS with EOS. The retained ranks are 0–37 and
+42–71. Opening at the last CRA with the effective PPS gives the same final six hashes.
+The tail uses the same license as the source fixture and reuses its SHA-256 reference.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-cra-pps-tail.hevc` | 11,934 | `f25c9eb43ef2ba879e5b2456ecbdc9d7393e73feb18ee645d7303dff87ea465d` |
+
 The BLA tests reuse the FFmpeg 9.1 reference hashes above. Changing byte 25,398 of
 `ffmpeg-hevc-annexb-open-gop.hevc` from `0x2a` to `0x20` makes the CRA at displayed
 rank 66 a BLA_W_LP. The reference keeps control ranks 0–63 and 66–71. Opening

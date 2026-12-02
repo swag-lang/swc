@@ -148,7 +148,8 @@ The built-in formats cover these streams.
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
   up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses a stable VPS and SPS.
-  Each IDR may be preceded by one PPS replacement that retains the PPS identifier.
+  An IDR may be preceded by one PPS replacement that retains the PPS identifier.
+  A CRA may do the same after an end-of-sequence marker.
   Later pictures inherit the most recent PPS until the next replacement, including when seeking directly.
   An end-of-sequence marker permits a new IDR, BLA or CRA. A CRA after that marker starts
   a fresh picture order range and omits the pictures of the preceding sequence still waiting

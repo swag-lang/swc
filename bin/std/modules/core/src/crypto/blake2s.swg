@@ -160,18 +160,32 @@ public impl Blake2s
     // Replaces any previous state and starts a new unkeyed sequence.
     mtd reset(digestSize: u64) fail
     {
-        try .resetKeyed("", digestSize)
+        try .resetState(digestSize, 0)
     }
 
     // Replaces any previous state and starts a keyed sequence. `key` holds at most 32 bytes.
     mtd resetKeyed(key: const [..] u8, digestSize: u64) fail
+    {
+        try .resetState(digestSize, key.count)
+
+        // The padded key starts as a pending final block until a message arrives.
+        if key.count
+        {
+            // resetState erased the pending block before staging its key bytes.
+            Swag.memmove(.buffer.buffer, key.buffer, key.count)
+            .bufferCount = Blake2sBlockSize
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd resetState(digestSize, keySize: u64) fail
     {
         if not digestSize or digestSize > Blake2sMaxDigestSize
         {
             fail Errors.BadParameterError{"BLAKE2s needs a digest length of 1 to 32 bytes"}
         }
 
-        if key.count > Blake2sMaxKeySize
+        if keySize > Blake2sMaxKeySize
         {
             fail Errors.BadParameterError{"BLAKE2s accepts a key of at most 32 bytes"}
         }
@@ -179,15 +193,7 @@ public impl Blake2s
         .clear()
         .state      = Blake2sIv
         .digestSize = digestSize
-        .state[0]   ^= 0x0101_0000 ^ (cast(u32, key.count) << 8) ^ cast(u32, digestSize)
-
-        if key.count
-        {
-            var keyBlock: [Blake2sBlockSize] u8
-            Swag.memcpy(&keyBlock[0], key.buffer, key.count)
-            .update(keyBlock)
-            Crypto.secureClear(keyBlock)
-        }
+        .state[0]   ^= 0x0101_0000 ^ (cast(u32, keySize) << 8) ^ cast(u32, digestSize)
     }
 
     // Includes `data` in the running digest.

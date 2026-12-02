@@ -536,6 +536,69 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     }
 }
 
+// Only the sequence after EOS carries an explicit picture output flag. Replaying the
+// preceding sequence must read its original PPS. The last CRA inherits the new PPS.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var bytes: Array!{u8}
+    bytes.add(input.toSlice()[until FirstEosOffset])
+    bytes.add(EosMarker)
+    bytes.add(tail.toSlice())
+
+    var reader = expect Reader.openMemory("eos-cra-pps.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 68 and reader.syncFrameAt(37) == 38 and reader.syncFrameAt(61) == 62)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+    for index in [38_u64, 37, 39, 61, 62, 67, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+
+    var cut = expect Reader.openMemory("eos-cra-pps-entry.hevc", tail.toSlice())
+    Swag.require(cut.frameCount() == 30 and cut.syncFrameAt(0) == 0)
+    for index in cut.frameCount()
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index + 42)
+    }
+}
+
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var bytes: Array!{u8}
+    bytes.add(input.toSlice()[until FirstEosOffset])
+    bytes.add(EosMarker)
+    bytes.add(tail.toSlice())
+    for entry in [38_u64, 62]
+    {
+        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var reader:  Hevc.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        discard expect decoder.open(&source)
+        expect decoder.seekFrame(&source, entry)
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[entry])
+
+        var picture: PlanarFrame
+        for index in entry until entry + 6
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireReferenceDigest(&picture, hashes.toSlice(), index + 4)
+        }
+    }
+}
+
 // A second EOS closes the new sequence. The CRA after the POC wrap starts a fresh range.
 #test
 {

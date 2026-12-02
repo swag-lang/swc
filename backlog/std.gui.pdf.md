@@ -1000,6 +1000,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   extracts `Hello World!`. At 1200 px, render dominates the total times of the
   rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
   at 1.56 and 4.43 ms.
+- A second Chromium PDFium group adds 12 documents and 15 selected pages for
+  rotated images, reflected text, crop boxes and Form XObjects. Both engines
+  render all 15 pages, and 14 agree on dimensions and sampled ink presence.
+  The multiple-widget document exercises a difference in annotation appearance.
 - Substitute text that uses glyph outlines reads the same reference advances without
   generating an MSDF atlas. At 1200 px, the Chromium rotated-text fixture takes
   1.24 instead of 7.23 ms and split-stream text takes 3.53 instead of 15.27 ms.
@@ -1038,6 +1042,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and 56.25 instead of 63.37 ms on the stencil page. PDFium takes 52.46 ms on
   that stencil page. Eleven paired bitmaps match, including clipped textures
   with fractional coverage, source alpha and opacity.
+- Larger clipped texture rectangles use the shared bilinear pass when both
+  triangles already use the separable grid. In paired 2400 px renders, the image
+  masks page takes 28.58 instead of 43.94 ms, and the soft-mask page takes 45.41
+  instead of 60.24 ms. PDFium takes 56.05 ms on the soft-mask page. The 14 paired
+  bitmaps match, including wide JPEG, stencil and fractional placement controls.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

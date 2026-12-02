@@ -44,6 +44,11 @@ internal struct Layer
     showMask:      bool
     hasFloatAlpha: bool
     unsupported:   bool
+    group:         bool
+    itemPath:      const [..] u8?
+    depth:         u64
+    sibling:       u32
+    subtreeEnd:    u64
     hierarchy:     u64
     mask:          u64
 }
@@ -162,7 +167,7 @@ private impl Layout
         var input: Input = {bytes: bytes}
         let header       = Swag.makeSlice(try input.take(26), 26)
         let version      = try readVersion(header)
-        if version > 11 or read32(header.buffer + 22) > 2
+        if version > 13 or read32(header.buffer + 22) > 2
         {
             fail UnsupportedFormatError{"unsupported XCF version or base color model"}
         }
@@ -243,8 +248,19 @@ private impl Layer
 
             switch property.kind
             {
-            case 5, 29, 30:
+            case 5:
                 result.unsupported = true
+
+            case 29:
+                result.group = true
+
+            case 30:
+                if property.data.count < 4 or property.data.count % 4 or property.data.count > 65 * 4
+                {
+                    fail InvalidFormatError{"invalid XCF layer path"}
+                }
+
+                result.itemPath = property.data
 
             case 6:
                 if not result.hasFloatAlpha
@@ -296,6 +312,58 @@ private impl Layer
     }
 }
 
+// The layer directory is depth-first; item paths record child positions in that tree.
+private func linkLayerGroups(layers: *Array!{Layer}) fail
+{
+    var parents:    [65] u64
+    var childIndex: [66] u32
+    var active:     u64
+    for i in layers.count
+    {
+        let path  = layers[i].itemPath
+        let depth = path ? path.count / 4 - 1 : 0_u64
+        while active > depth
+        {
+            layers[parents[active - 1]].subtreeEnd = i
+            childIndex[active] = 0
+            active -= 1
+        }
+
+        if active != depth or (depth and not layers[parents[depth - 1]].group)
+        {
+            fail InvalidFormatError{"XCF layer path does not follow a parent group"}
+        }
+
+        if path
+        {
+            for ancestor in depth
+            {
+                if read32(path.buffer + ancestor * 4) != layers[parents[ancestor]].sibling
+                {
+                    fail InvalidFormatError{"XCF layer path references a different parent"}
+                }
+            }
+
+            if read32(path.buffer + depth * 4) != childIndex[depth]
+            {
+                fail InvalidFormatError{"XCF layer path is out of group order"}
+            }
+        }
+
+        layers[i].depth   = depth
+        layers[i].sibling = childIndex[depth]
+        childIndex[depth] += 1
+        parents[active]   = i
+        active += 1
+    }
+
+    while active
+    {
+        layers[parents[active - 1]].subtreeEnd = layers.count
+        active -= 1
+    }
+}
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"XCF - GIMP Image", ".xcf"}
@@ -323,12 +391,13 @@ internal impl IImageDecoder for Decoder
             let layer = try Layer.read(buffer, offset, layout.offsetBytes)
             if layer.unsupported
             {
-                fail UnsupportedFormatError{"XCF groups and floating selections are unsupported"}
+                fail UnsupportedFormatError{"XCF floating selections are unsupported"}
             }
 
             layers.add(layer)
         }
 
+        try linkLayerGroups(&layers)
         return try render(buffer, &layout, layers.toSlice(), options)
     }
 }

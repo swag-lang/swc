@@ -55,8 +55,8 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Epson R-D1 can develop a half-resolution preview using the camera calibration when its stored previews are absent.
 // Legacy Olympus ORF can develop a half-resolution preview when only a thumbnail is stored.
 // When a DNG has no usable stored image, supported Bayer or companded LinearRaw RGB data
-// is rendered at half resolution. A Nikon Z6III HE/HE★ SDR file with complete camera calibration
-// and a COOLPIX P1000 NRW can develop the Bayer image when no usable stored preview exists.
+// is rendered at half resolution. Calibrated Nikon Bayer development also covers Z6III HE/HE★ SDR,
+// D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF, and COOLPIX P1000 NRW without a stored preview.
 // A nonzero `rasterSide` lets a supported JPEG decode at reduced scale when its longer side
 // can still reach that size. It also lets a supported DNG develop a smaller image.
 // The integer step for developed DNG data is the full preview's longer side divided by
@@ -72,7 +72,7 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
     return try loadCameraPreview(fileName, options, preferredSide, rasterSide, {})
 }
 
-// Loads the full preview and may deliver an earlier result when developing DNG Bayer data.
+// Loads the full preview and may deliver an earlier result when developing Bayer data.
 //
 // The callback in `progress` runs synchronously at most once on the calling thread. It can move
 // the image out of its argument during the call. The pointer is valid for that call only.

@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -88,6 +88,17 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfProperties(data, 8, [visible ? 1_u32 : 0_u32])
     xcfProperties(data, 11, [mask ? 1_u32 : 0_u32])
     xcfProperties(data, 15, [cast #bit(u32, offsetX), cast #bit(u32, offsetY)])
+    if group
+    {
+        addXcfWord(data, 29)
+        addXcfWord(data, 0)
+    }
+
+    if path
+    {
+        xcfProperties(data, 30, path)
+    }
+
     addXcfWord(data, 0)
     addXcfWord(data, 0)
     let hierarchy   = xcfOffset(data, wide)
@@ -179,4 +190,40 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     var outcome: Swag.Error
     catch { discard try Image.decode("deflate.xcf", data.toSlice()[until data.count - 1]) } as outcome
     Swag.require(outcome.value() is InvalidFormatError)
+}
+
+// A group renders its children, then applies its mask. Hidden groups conceal visible children.
+#test
+{
+    var data        = xcfHeader(2, 1, 0, wide: true)
+    let hiddenGroup = xcfOffset(&data, true)
+    let hiddenChild = xcfOffset(&data, true)
+    let group       = xcfOffset(&data, true)
+    let child       = xcfOffset(&data, true)
+    let bottom      = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    const Preview: [4] u8 = [0, 255, 0, 255]
+    const Red:     [4] u8 = [255, 0, 0, 255]
+    const Blue:    [6] u8 = [0, 0, 255, 0, 0, 255]
+    const Mask:    [1] u8 = [127]
+    xcfWord(data.toSlice(), hiddenGroup, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 4, Preview, wide: true, visible: false, group: true)
+    xcfWord(data.toSlice(), hiddenChild, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 4, Preview, wide: true, path: [0_u32, 0])
+
+    xcfWord(data.toSlice(), group, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 4, Preview, wide: true, offsetX: 1, mask: Mask, group: true)
+    xcfWord(data.toSlice(), child, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 4, Red, wide: true, offsetX: 1, path: [1_u32, 0])
+    xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+    xcfLayer(&data, 2, 1, 0, 3, Blue, wide: true)
+
+    let image = expect Image.decode("group.xcf", data.toSlice())
+    const Expected: [8] u8 = [0, 0, 255, 255, 127, 0, 128, 255]
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+
+    var outcome: Swag.Error
+    catch { discard try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}) } as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
 }

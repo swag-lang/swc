@@ -73,14 +73,23 @@ private impl NikonHeBits
     }
 
     #[Swag.Inline]
-    mtd skip(count: u32) fail
+    mtd readSigns(count: u32)->u32 fail
     {
-        if count > .source.count * 8 - .position
+        let at = .position
+        if count > .source.count * 8 - at
         {
             fail InvalidFormatError{"Nikon HE sign sub-packet is truncated"}
         }
 
+        let offset = cast(u32, at & 7)
+        let index  = at >> 3
+        var word   = cast(u32, .source[index]) << 8
+        if offset + count > 8
+        {
+            word |= .source[index + 1]
+        }
         .position += count
+        return word << offset
     }
 }
 
@@ -215,6 +224,10 @@ private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits
             let bias = level ? 1_s32 << (level - 1) : 0_s32
         }
 
+        // Each nonzero coefficient consumes one sign, including padding in the last group.
+        const LowBits = 0x7FFF_7FFF_7FFF_7FFF_u64
+        let occupied = (((word & LowBits) + LowBits) | word) & ~LowBits
+        var signBits = word ? try signs.readSigns(cast(u32, Swag.countOnes(occupied))) : 0_u32
         for coefficient in width
         {
             let base = (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64
@@ -227,16 +240,8 @@ private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits
                 let value = base ? (cast(s32, base) << level) | bias : 0_s32
             }
             let magnitude = value << layout.fracBits
-            output[coefficient] = magnitude and try signs.bit() ? -magnitude : magnitude
-        }
-
-        // The last group still carries sign bits for nonzero coefficients beyond the band.
-        for coefficient in width until 4
-        {
-            if (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64
-            {
-                try signs.skip(1)
-            }
+            output[coefficient] = signBits & 0x8000 ? -magnitude : magnitude
+            signBits <<= cast(u32, base != 0)
         }
     }
 }

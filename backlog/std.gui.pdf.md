@@ -460,6 +460,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   public soft-mask page saves in 0.66 instead of 58.18 ms. The resulting 2.31 MB preserves
   the source streams, while recompression produces 1.50 MB. PDFium produces identical
   rasters at scales 0.25, 0.44, 1, and 2. Derived JPEG/Flate pairs save in about 0.16 ms.
+- Supported JPEG and Flate soft masks also retain `/Matte`. The isolated FileSamples
+  photograph saves in 0.13 instead of 0.81 ms. Its twenty occurrences preserve the
+  original encoded samples and matte. Five isolated fixtures have identical PDFium
+  rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
+  7.13 ms and retains its 415 kB source representation, compared with 186 kB after
+  recompression.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -542,6 +548,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - A direct DCT filter can borrow the parser stream during page load. Loading 400 short JPEGs
   takes 5.40 instead of 5.57 ms of CPU time and removes four reallocations per image. The
   eight compared Swag rasters and three rewritten documents keep their previous bytes.
+- Restoring straight colors from a soft-mask `/Matte` reduces the extracted FileSamples
+  photograph from 0.642 to 0.008 levels of mean channel error against PDFium. A lookup
+  table preserves exact integer rounding and saves about 22 ms of CPU over scalar
+  division on a three-megapixel image. Four pages without a matte keep their checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

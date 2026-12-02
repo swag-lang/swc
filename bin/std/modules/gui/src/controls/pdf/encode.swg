@@ -1117,6 +1117,8 @@ private func sameEncodedSoftMask(first, second: const *EncodedSoftMask?)->bool
            first.height == second.height and
            first.filter == second.filter and
            first.predictor == second.predictor and
+           first.matte.channels == second.matte.channels and
+           Slice.equals(first.matte.values, second.matte.values) and
            first.inverted == second.inverted and
            first.decodePresent == second.decodePresent and
            first.interpolate == second.interpolate and
@@ -1192,6 +1194,11 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
                             (mask.interpolate ? 4_u8 : 0_u8) |
                             (mask.interpolatePresent ? 8_u8 : 0_u8)
             checksum.update([maskFlags, cast(u8, mask.filter), mask.predictor])
+            if mask.matte.channels
+            {
+                let values = cast(const [*] u8, mask.matte.values.buffer)
+                checksum.update(Swag.makeSlice(values, cast(u64, mask.matte.channels) * #sizeof(f64)))
+            }
         }
 
         key = checksum.value()
@@ -1463,6 +1470,18 @@ private impl Writer
                     if mask.predictor > 1
                     {
                         maskDict.appendFormat(" /DecodeParms << /Predictor % /Colors 1 /Columns % /BitsPerComponent 8 >>", mask.predictor, mask.width)
+                    }
+
+                    if mask.matte.channels
+                    {
+                        var values: ConcatBuffer
+                        for i in mask.matte.channels
+                        {
+                            values.addBytes(" ")
+                            StrConv.Dtoa.appendInvariant(&values, mask.matte.values[i], 'f'_u8, -1, false)
+                        }
+
+                        maskDict.appendFormat(" /Matte [% ]", values.toString())
                     }
 
                     if mask.decodePresent

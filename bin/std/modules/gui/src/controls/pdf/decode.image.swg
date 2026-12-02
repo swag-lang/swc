@@ -1491,7 +1491,6 @@ private func retainedFlatePredictor(parser: *PdfParser, parameters: u32, width, 
 private func canRetainSoftMask(parser: *PdfParser, nodeId: u32)->bool
 {
     return parser.name(parser.dict(nodeId, "ColorSpace")) == "DeviceGray" and
-           parser.dict(nodeId, "Matte") == InvalidNode and
            parser.dict(nodeId, "Mask") == InvalidNode and
            parser.dict(nodeId, "SMask") == InvalidNode and
            not parser.boolean(parser.dict(nodeId, "ImageMask")) and
@@ -1672,6 +1671,155 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     }
 
     return result
+}
+
+private func buildMatteDivisionTable()->[65536] u8
+{
+    var result: #returntype
+    for level in 256
+    {
+        result[level] = cast(u8, level)
+    }
+
+    for alpha in 1 until 256
+    {
+        for level in 256
+        {
+            result[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
+        }
+    }
+
+    return result
+}
+
+private const MatteDivision = #run buildMatteDivisionTable()
+
+private func(const Black: bool) removeMattePixels(image: *Image, colors: [3] u8)
+{
+    var pixel = image.pixels.storage()
+    for cast(u64, image.width) * cast(u64, image.height)
+    {
+        // The zero-coverage row leaves hidden RGB unchanged. Once the quotient
+        // reaches 255 the final color saturates, even after adding the matte.
+        let values = MatteDivision.buffer + (cast(u32, pixel[3]) << 8)
+        #static if Black
+        {
+            pixel[0] = values[pixel[0]]
+            pixel[1] = values[pixel[1]]
+            pixel[2] = values[pixel[2]]
+        }
+        else
+        {
+            for i in 3
+            {
+                let m = cast(s32, colors[i])
+                let c = cast(s32, pixel[i]) - m
+                let d = cast(s32, values[Math.abs(c)])
+                pixel[i] = cast(u8, Math.clamp(c < 0 ? m - d : m + d, 0, 255))
+            }
+        }
+
+        pixel += 4
+    }
+}
+
+// Restore straight colors in RGBA8 while leaving the alpha samples alone.
+private func removeMatteRgba8(image: *Image, colors: [3] u8)
+{
+    if colors[0] or colors[1] or colors[2]
+    {
+        removeMattePixels!{false}(image, colors)
+    }
+    else
+    {
+        removeMattePixels!{true}(image, colors)
+    }
+}
+
+private func readSoftMaskMatte(parser: *PdfParser, id: u32, channels: u8)->SoftMaskMatte
+{
+    var result: #returntype
+    if id == InvalidNode or
+       parser.nodes[id].kind != .Array or
+       parser.nodes[id].values.count != channels
+    {
+        return result
+    }
+
+    for channel in channels
+    {
+        let component = parser.number(parser.nodes[id].values[channel], Swag.F64.NaN)
+        if not Math.isFinite(component)
+        {
+            return {}
+        }
+
+        result.values[channel] = component == 0 ? 0.0 : component
+    }
+
+    result.channels = channels
+    return result
+}
+
+// A source mask can carry a matte only when it matches the dimensions of the image.
+private func retainSoftMaskMatte(parser: *PdfParser, maskId: u32, channels: u8, width, height: s32, mask: *EncodedSoftMask)->bool
+{
+    let id = parser.dict(maskId, "Matte")
+    if id == InvalidNode
+    {
+        return true
+    }
+
+    if mask.width != width or mask.height != height
+    {
+        return false
+    }
+
+    let matte = readSoftMaskMatte(parser, id, channels)
+    if not matte.channels
+    {
+        return false
+    }
+
+    for i in channels where matte.values[i] < 0.0 or matte.values[i] > 1.0
+    {
+        return false
+    }
+
+    mask.matte = matte
+    return true
+}
+
+// Remove the matte from the straight color samples before rendering applies coverage.
+private func removeSoftMaskMatte(parser: *PdfParser, maskId: u32, mask: const *SamplePlane, image: *Image, colorName: string)
+{
+    if mask.width != image.width or
+       mask.height != image.height or
+       (colorName != "DeviceRGB" and colorName != "DeviceGray")
+    {
+        return
+    }
+
+    let channels = colorName == "DeviceGray" ? 1_u8 : 3_u8
+    let matte    = readSoftMaskMatte(parser, parser.dict(maskId, "Matte"), channels)
+    if not matte.channels
+    {
+        return
+    }
+
+    var colors: [3] u8
+    for i in channels
+    {
+        colors[i] = componentByte(cast(f32, Math.clamp(matte.values[i], 0.0, 1.0)))
+    }
+
+    if channels == 1
+    {
+        colors[1] = colors[0]
+        colors[2] = colors[0]
+    }
+
+    removeMatteRgba8(image, colors)
 }
 
 // Turns a top-down plane into a Pixel image, whose rows run bottom-up.
@@ -2079,7 +2227,7 @@ private func readLosslessImageMask(parser: *PdfParser, nodeId, maskId, resources
     var source     = #move retainLosslessImage(parser, nodeId, plane.width, colorBytes, channels)
     var retained: EncodedSoftMask
     var result     = #move try readMaskPlane(parser, maskId, resourcesId, false, source.bytes.count ? &retained : null)
-    if retained.bytes.count
+    if retained.bytes.count and retainSoftMaskMatte(parser, maskId, channels, plane.width, plane.height, &retained)
     {
         let interpolate = parser.dict(nodeId, "Interpolate")
         source.interpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
@@ -2415,7 +2563,12 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
             if composed.isValid()
             {
-                if retainedMask.bytes.count
+                if not stencil
+                {
+                    removeSoftMaskMatte(parser, maskId, &mask, &composed, jpegColor)
+                }
+
+                if retainedMask.bytes.count and retainSoftMaskMatte(parser, maskId, pairChannels, composed.width, composed.height, &retainedMask)
                 {
                     var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, invertedSamples, retainedTransform, preserveOptional: true)
                     retainedMask.imageIntent = String.from(parser.name(primaryIntent))
@@ -2537,6 +2690,11 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     }
 
     var result = #move planeToImage(&plane, null)
+    if maskId != InvalidNode and not stencil
+    {
+        removeSoftMaskMatte(parser, maskId, &mask, &result, colorName)
+    }
+
     if deviceOnly
     {
         var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels)

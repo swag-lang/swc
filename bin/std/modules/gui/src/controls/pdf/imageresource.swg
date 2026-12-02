@@ -21,6 +21,12 @@ struct EncodedFaxParameters
     endOfBlock:  bool = true
 }
 
+struct SoftMaskMatte
+{
+    values:   [3] f64
+    channels: u8
+}
+
 // Owns the source stream of an independently stored grayscale soft mask.
 struct EncodedSoftMask
 {
@@ -31,6 +37,7 @@ struct EncodedSoftMask
     height:             s32
     filter:             EncodedImageFilter
     predictor:          u8 = 1
+    matte:              SoftMaskMatte
     inverted:           bool
     decodePresent:      bool
     interpolate:        bool

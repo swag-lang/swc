@@ -6,8 +6,9 @@ using Swag, Core, Core.Errors
 private struct Canvas
 {
     pixels:        Array!{[4] f32}
-    packed:        [*] u8
+    packed:        [*] u8?
     width, height: u64
+    x, y:          s64
     linear:        bool
 }
 
@@ -357,7 +358,7 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
     var tile, maskTile: Tile
     for tileY in level.rows
     {
-        let tileTop    = cast(s64, layer.y) + cast(s64, tileY * TileSide)
+        let tileTop    = cast(s64, layer.y) - canvas.y + cast(s64, tileY * TileSide)
         let tileHeight = Math.min(TileSide, cast(u64, layer.height) - tileY * TileSide)
         let minY       = Math.max(tileTop, 0)
         let maxY       = Math.min(tileTop + cast(s64, tileHeight), cast(s64, canvas.height))
@@ -368,7 +369,7 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
 
         for tileX in level.columns
         {
-            let tileLeft  = cast(s64, layer.x) + cast(s64, tileX * TileSide)
+            let tileLeft  = cast(s64, layer.x) - canvas.x + cast(s64, tileX * TileSide)
             let tileWidth = Math.min(TileSide, cast(u64, layer.width) - tileX * TileSide)
             let minX      = Math.max(tileLeft, 0)
             let maxX      = Math.min(tileLeft + cast(s64, tileWidth), cast(s64, canvas.width))
@@ -391,7 +392,7 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
                 let source = cast(u64, y - tileTop) * tileWidth
                 #static if SINGLE
                 {
-                    let output = canvas.packed + dest * 4
+                    let output = (unwrap canvas.packed) + dest * 4
                     if layer.kind <= 1 and
                        not layout.linearSamples and
                        not hasMask and
@@ -473,31 +474,211 @@ private func(SINGLE: bool) paintLayer(bytes: const [..] u8, layout: const *Layou
     }
 }
 
+private func allocateProjection(canvas: *Canvas, options: DecodeOptions, workBytes: *u64)->u64 fail
+{
+    let count = canvas.width * canvas.height
+    let bytes = count * #sizeof([4] f32)
+    let limit = options.maxDecodedBytes ? options.maxDecodedBytes : Swag.U64.Max
+    if bytes > limit - workBytes[]
+    {
+        fail UnsupportedFormatError{"XCF layer projection exceeds the decoded byte limit"}
+    }
+
+    workBytes[] += bytes
+    canvas.pixels.grow(count)
+    canvas.pixels.count = count
+    Memory.clear(canvas.pixels.storage(), bytes)
+    return bytes
+}
+
+private func compositeGroupPixel(target: *[4] f32, source: const *[4] f32, opacity, mask: f32, clipBackdrop: bool)
+{
+    let alpha = source[][3] * opacity * mask
+    if not alpha
+    {
+        return
+    }
+
+    let backdrop = target[][3]
+    let combined = clipBackdrop ? backdrop : alpha + backdrop - alpha * backdrop
+    if not combined
+    {
+        return
+    }
+
+    let weight = clipBackdrop ? alpha : alpha / combined
+    for channel in 3
+    {
+        target[][channel] = source[][channel] * weight + target[][channel] * (1 - weight)
+    }
+
+    target[][3] = combined
+}
+
+private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: const [..] Layer, index: u64, canvas: *Canvas, first: bool, options: DecodeOptions, zlib: *Compress.ZLib?, workBytes: *u64) fail
+{
+    let layer  = &layers[index]
+    let x      = cast(s64, layer.x)
+    let y      = cast(s64, layer.y)
+    let right  = x + layer.width
+    let bottom = y + layer.height
+    let left   = Math.max(x, canvas.x)
+    let top    = Math.max(y, canvas.y)
+    let endX   = Math.min(right, canvas.x + cast(s64, canvas.width))
+    let endY   = Math.min(bottom, canvas.y + cast(s64, canvas.height))
+    if left >= endX or top >= endY
+    {
+        return
+    }
+
+    if (layer.mode != 0 and layer.mode != 28) or
+       layer.showMask or
+       layer.compSpace < -2 or
+       layer.compSpace > 2 or
+       layer.compMode < -2 or
+       layer.compMode > 2
+    {
+        fail UnsupportedFormatError{"unsupported XCF layer group compositing mode"}
+    }
+
+    var group: Canvas = {width: cast(u64, endX - left), height: cast(u64, endY - top), x: left, y: top}
+    let allocation    = try allocateProjection(&group, options, workBytes)
+    defer workBytes[] -= allocation
+    discard try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, layer.depth + 1, &group, options, zlib, workBytes)
+
+    let linear = layer.mode == 28 and layer.compSpace != -2 and layer.compSpace != 2
+    if first
+    {
+        canvas.linear = linear
+    }
+    else
+    {
+        canvas.setSpace(linear)
+    }
+
+    group.setSpace(linear)
+
+    let hasMask      = layer.mask and layer.applyMask
+    let clipBackdrop = not first and (layer.compMode == 2 or layer.compMode == -2)
+    if not hasMask
+    {
+        for row in group.height
+        {
+            let below = canvas.pixels.storage() + (canvas.height - 1 - cast(u64, top - canvas.y) - row) * canvas.width + cast(u64, left - canvas.x)
+            let above = group.pixels.storage() + (group.height - 1 - row) * group.width
+            for column in group.width
+            {
+                compositeGroupPixel(&below[column], &above[column], layer.opacity, 1, clipBackdrop)
+            }
+        }
+
+        return
+    }
+
+    let hierarchy  = try maskHierarchy(bytes, layer.mask, layout.offsetBytes, layer.width, layer.height)
+    let maskLevel  = try TileLevel.read(bytes, hierarchy, layout.offsetBytes, layer.width, layer.height, 1)
+    var mask: Tile
+    let firstTileY = cast(u64, top - y) / TileSide
+    let lastTileY  = (cast(u64, endY - y) + TileSide - 1) / TileSide
+    let firstTileX = cast(u64, left - x) / TileSide
+    let lastTileX  = (cast(u64, endX - x) + TileSide - 1) / TileSide
+    for tileY in firstTileY until lastTileY
+    {
+        let maskY  = y + cast(s64, tileY * TileSide)
+        let height = Math.min(TileSide, cast(u64, bottom - maskY))
+        let minY   = Math.max(top, maskY)
+        let maxY   = Math.min(endY, maskY + cast(s64, height))
+        for tileX in firstTileX until lastTileX
+        {
+            let maskX = x + cast(s64, tileX * TileSide)
+            let width = Math.min(TileSide, cast(u64, right - maskX))
+            let minX  = Math.max(left, maskX)
+            let maxX  = Math.min(endX, maskX + cast(s64, width))
+            try mask.load(bytes, &maskLevel, cast(u64, tileY) * maskLevel.columns + cast(u64, tileX), width * height, 1, layout, zlib)
+            for row in minY until maxY
+            {
+                let below   = canvas.pixels.storage() + (canvas.height - 1 - cast(u64, row - canvas.y)) * canvas.width + cast(u64, minX - canvas.x)
+                let above   = group.pixels.storage() + (group.height - 1 - cast(u64, row - top)) * group.width + cast(u64, minX - left)
+                let maskRow = mask.data.buffer + cast(u64, row - maskY) * width + cast(u64, minX - maskX)
+                for column in cast(u64, maxX - minX)
+                {
+                    compositeGroupPixel(&below[column], &above[column], layer.opacity, normalize(maskRow[column]), clipBackdrop)
+                }
+            }
+        }
+    }
+}
+
+private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: const [..] Layer, begin, end, depth: u64, canvas: *Canvas, options: DecodeOptions, zlib: *Compress.ZLib?, workBytes: *u64, firstLayer = true)->bool fail
+{
+    var first = firstLayer
+    var index = end
+    while index > begin
+    {
+        index -= 1
+        let layer = &layers[index]
+        if layer.depth != depth or not layer.visible or not layer.opacity
+        {
+            continue
+        }
+
+        if layer.group
+        {
+            if layer.mode == 61
+            {
+                if layer.opacity != 1 or
+                   (layer.mask and layer.applyMask) or
+                   layer.showMask or
+                   layer.compMode < -1 or
+                   layer.compMode > 1
+                {
+                    fail UnsupportedFormatError{"unsupported XCF pass-through group opacity, mask, or clipping"}
+                }
+
+                first = try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, depth + 1, canvas, options, zlib, workBytes, first)
+                continue
+            }
+
+            try paintGroup(bytes, layout, layers, index, canvas, first, options, zlib, workBytes)
+        }
+        else
+        {
+            try paintLayer!{false}(bytes, layout, layer, canvas, first, options, zlib)
+        }
+
+        first = false
+    }
+
+    return first
+}
+
 internal func render(bytes: const [..] u8, layout: const *Layout, layers: const [..] Layer, options: DecodeOptions)->Image fail
 {
     var result = Image.create(layout.width, layout.height, .RGBA8)
     var canvas:       Canvas = {packed: result.pixels.storage(), width: cast(u64, layout.width), height: cast(u64, layout.height)}
     var visibleCount: u32
+    var groups = false
     var selected:     u64
     for layer, index in layers
     {
-        if layer.visible and layer.opacity
+        if not layer.depth and layer.visible and layer.opacity
         {
+            groups       = groups or layer.group
             visibleCount += 1
             selected     = index
         }
     }
 
     var zlib: *Compress.ZLib?
-    if layout.compression == .Zlib and visibleCount
+    if layout.compression == .Zlib and (visibleCount or groups)
     {
         zlib = Memory.new!{Compress.ZLib}()
     }
 
     defer Memory.delete(zlib)
-    if visibleCount <= 1
+    if visibleCount <= 1 and not groups
     {
-        Memory.clear(canvas.packed, result.byteCount)
+        Memory.clear(result.pixels.storage(), result.byteCount)
         if visibleCount
         {
             try paintLayer!{true}(bytes, layout, &layers[selected], &canvas, true, options, zlib)
@@ -506,24 +687,11 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
         return #move result
     }
 
-    let pixelCount = canvas.width * canvas.height
-    canvas.pixels.grow(pixelCount)
-    canvas.pixels.count = pixelCount
-    Memory.clear(canvas.pixels.storage(), pixelCount * #sizeof([4] f32))
-    var first = true
-    for index in layers.count
-    {
-        let layer = &layers[layers.count - 1 - index]
-        if not layer.visible or not layer.opacity
-        {
-            continue
-        }
+    var workBytes: u64
+    discard try allocateProjection(&canvas, options, &workBytes)
+    discard try paintRange(bytes, layout, layers, 0, layers.count, 0, &canvas, options, zlib, &workBytes)
 
-        try paintLayer!{false}(bytes, layout, layer, &canvas, first, options, zlib)
-        first = false
-    }
-
-    let target = canvas.packed
+    let target = result.pixels.storage()
     for &pixel, index in canvas.pixels
     {
         let ptr = target + index * 4

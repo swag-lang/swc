@@ -1,5 +1,5 @@
 //! Role: Develops a calibrated Nikon Bayer preview when no rendered preview is stored.
-//! Supported: SDR Nikon Z6III HE and HE★ and COOLPIX P1000 NRW with validated camera calibration.
+//! Supported: Nikon Z6III HE/HE★ SDR, Nikon D6 packed, Nikon Z6 Huffman, and COOLPIX P1000 NRW.
 
 #global namespace Raw
 
@@ -18,7 +18,20 @@ private const NikonP1000D65 = Math.Matrix3x3{m: [[1.4294, -0.1628, -0.0014],
                                                 [-0.1333, 0.1637, 0.5022]]}
 private const NikonP1000White = 4_095_u32
 
-internal func hasNikonPreviewProfile(model: string)->bool => model == "NIKON Z6_3" or model == "COOLPIX P1000"
+// D65 matrices and saturation for Nikon Z6 and D6 from the RawSpeed camera calibration table.
+private const NikonZ6D65 = Math.Matrix3x3{m: [[0.9943, -0.5323, -0.1198],
+                                             [-0.3269, 1.3269, 0.2083],
+                                             [-0.0839, 0.2259, 0.7557]]}
+private const NikonD6D65 = Math.Matrix3x3{m: [[0.9028, -0.6321, -0.1013],
+                                             [-0.3423, 1.4265, 0.1683],
+                                             [-0.1035, 0.2217, 0.6928]]}
+private const NikonClassicWhite14 = 15_520_u32
+private const NikonClassicWhite12 = 3_880_u32
+
+internal func hasNikonPreviewProfile(model: string)->bool
+{
+    return model == "NIKON Z6_3" or model == "COOLPIX P1000" or model == "NIKON D6" or model == "NIKON Z 6"
+}
 
 private func nikonNeutralComponent(balance: const *DngSensorField, index: u32)->f32 fail
 {
@@ -80,7 +93,7 @@ private func nikonPreviewMatrix(note: const *DngSensorIfd, xyzToCamera: Math.Mat
     return cameraXyzToSrgb(cameraToXyz, gain)
 }
 
-private func readNikonHePreviewCalibration(note: const *DngSensorIfd, layout: *DngSensorPreview) fail
+private func readNikonCropAndBlack(note: const *DngSensorIfd, layout: *DngSensorPreview, white, blackShift: u32) fail
 {
     let crop   = try note.field(0x0045)
     let blacks = try note.field(0x003D)
@@ -108,8 +121,8 @@ private func readNikonHePreviewCalibration(note: const *DngSensorIfd, layout: *D
     var highest: u32
     for index in 4_u32
     {
-        let black = try blacks.readInteger(index ^ phase)
-        if black >= NikonZ6IiiWhite
+        let black = try blacks.readInteger(index ^ phase) >> blackShift
+        if black >= white
         {
             fail InvalidFormatError{"Nikon black level meets or exceeds the white level"}
         }
@@ -117,9 +130,7 @@ private func readNikonHePreviewCalibration(note: const *DngSensorIfd, layout: *D
         layout.black[index] = cast(f32, black)
         highest = Math.max(highest, black)
     }
-    layout.inverseRange = 1.0 / cast(f32, NikonZ6IiiWhite - highest)
-    try checkNikonSdr(note)
-    layout.toSrgb = try nikonPreviewMatrix(note, NikonZ6IiiD65, Math.exp2(0.25_f32))
+    layout.inverseRange = 1.0 / cast(f32, white - highest)
 }
 
 private func readNikonP1000PreviewCalibration(note: const *DngSensorIfd, layout: *DngSensorPreview) fail
@@ -166,7 +177,9 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
         fail UnsupportedFormatError{"Nikon sensor preview needs camera calibration metadata"}
     }
     let noteFields = try DngSensorIfd.open(&note, note.read32(4))
-    let he = model == "NIKON Z6_3"
+    let he    = model == "NIKON Z6_3"
+    let p1000 = model == "COOLPIX P1000"
+    let d6    = model == "NIKON D6"
     let directory = try findNikonCfa(&reader, &root)
     let fields    = try DngSensorIfd.open(&reader, directory)
     let cfa       = try nikonCfaPattern(&fields)
@@ -176,17 +189,23 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
     {
         fail UnsupportedFormatError{"Nikon sensor preview needs an RGGB Bayer mosaic"}
     }
-    if he
+    if p1000
     {
-        let mode = try nikonCompressionKind(&noteFields)
-        if depth != 14 or storage != 34713 or (mode != 13 and mode != 14)
+        if depth != 12 or storage != 1 or not reader.littleEndian
         {
-            fail UnsupportedFormatError{"Nikon Z6III sensor preview needs a calibrated HE or HE★ mode"}
+            fail UnsupportedFormatError{"Nikon P1000 sensor preview needs word-packed NRW samples"}
         }
     }
-    else if depth != 12 or storage != 1 or not reader.littleEndian
+    else
     {
-        fail UnsupportedFormatError{"Nikon P1000 sensor preview needs word-packed NRW samples"}
+        let mode = try nikonCompressionKind(&noteFields)
+        let calibrated = he ? depth == 14 and (mode == 13 or mode == 14) :
+                         d6 ? (depth == 12 and mode == 6) or (depth == 14 and mode == 10) :
+                         depth == 14 and mode == 4
+        if storage != 34713 or not calibrated
+        {
+            fail UnsupportedFormatError{"Nikon sensor preview has no calibration for this storage mode"}
+        }
     }
 
     let width  = try fields.integer(256)
@@ -199,9 +218,14 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
         fail InvalidFormatError{"Nikon preview has invalid sensor geometry or strip storage"}
     }
     discard try reader.checkedRange(offset, size)
-    if not he and (width != 4624 or height != 3470 or size != cast(u64, width) * height * 3 / 2)
+    if p1000 and (width != 4624 or height != 3470 or size != cast(u64, width) * height * 3 / 2)
     {
         fail UnsupportedFormatError{"Nikon P1000 sensor preview has no calibration for this geometry"}
+    }
+    if (d6 and (width != 5584 or height != 3728)) or
+       (not he and not p1000 and not d6 and (width != 6064 or height != 4040))
+    {
+        fail UnsupportedFormatError{"Nikon sensor preview has no calibration for this geometry"}
     }
     encoded[] = size
 
@@ -213,13 +237,19 @@ private func inspectNikonPreview(bytes: const [..] u8, encoded: *u64)->DngSensor
         layout.orientation = 1
     }
 
-    if he
+    if p1000
     {
-        try readNikonHePreviewCalibration(&noteFields, &layout)
+        try readNikonP1000PreviewCalibration(&noteFields, &layout)
     }
     else
     {
-        try readNikonP1000PreviewCalibration(&noteFields, &layout)
+        let white = he ? NikonZ6IiiWhite : depth == 12 ? NikonClassicWhite12 : NikonClassicWhite14
+        let matrix = he ? NikonZ6IiiD65 : d6 ? NikonD6D65 : NikonZ6D65
+        let gain = he ? Math.exp2(0.25_f32) : 1.0_f32
+        // The D6 writes black levels in 14-bit units even when storing 12-bit samples.
+        try readNikonCropAndBlack(&noteFields, &layout, white, 14 - depth)
+        try checkNikonSdr(&noteFields)
+        layout.toSrgb = try nikonPreviewMatrix(&noteFields, matrix, gain)
     }
     return #move layout
 }

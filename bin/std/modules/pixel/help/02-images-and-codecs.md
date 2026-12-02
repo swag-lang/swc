@@ -37,7 +37,8 @@ Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
-versions 0 through 11, including supported masks, offsets, opacity, and blend modes.
+versions 0 through 13, including nested groups, group masks, normal pass-through,
+offsets, opacity, and supported blend modes.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
@@ -61,8 +62,9 @@ only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
 packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
 with their CFA pattern and orientation.
-Nikon Z6III High Efficiency SDR and COOLPIX P1000 can develop a Bayer preview
-when their embedded previews are absent and the camera calibration is available.
+Nikon Z6III High Efficiency SDR, D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF,
+and COOLPIX P1000 NRW can develop a Bayer preview when their embedded previews are
+absent and the camera calibration is available.
 [[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
 R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
 when its embedded previews are unavailable.

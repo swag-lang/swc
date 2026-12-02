@@ -269,8 +269,8 @@ ships; history lives in Git, not here.
 - Evidence: AVIF 1.2 covers SDR, HDR/WCG, alpha, image sequences, progressive layers, auxiliary
   depth, and tone-map derived images. Treating it as an 8-bit still codec would immediately create
   debt across color and animation.
-- Next: choose an AV1/HEIF dependency and first supported profile, then land still decode/encode
-  with explicit bit-depth, YUV, alpha, color, metadata, and limit behavior.
+- Next: implement the first AV1/AVIF still-image profile in Swag, reusing native ISO BMFF
+  parsing where applicable. Define bit-depth, YUV, alpha, color, metadata, and limit behavior.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within
   codec tolerance, malformed containers obey shared limits, and unsupported sequence/HDR features
   are reported rather than silently flattened.
@@ -281,7 +281,7 @@ ships; history lives in Git, not here.
 - Evidence: JPEG XL combines lossy and lossless coding with alpha, animation, layers, thumbnails,
   progressive decode, metadata, and lossless JPEG reconstruction. Its contract is independent of
   AVIF even when both use the same color and animation abstractions.
-- Next: choose a dependency and a still-image v1 profile, including whether legacy-JPEG
+- Next: implement a JPEG XL still-image v1 profile in Swag and specify how legacy-JPEG
   reconstruction bytes are preserved.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and
   encode, color metadata reaches std.pixel.001, and unsupported animation/layer features fail
@@ -312,8 +312,12 @@ ships; history lives in Git, not here.
   photo from 2,802,412 to 2,669,036 bytes with the same decoded pixels. One-core medians
   are 11.16 to 10.62 ms. Libwebp 1.6 preset 0 takes 83.84 ms and writes 2,318,262 bytes.
   The alpha UI sample falls from 173,200 to 165,304 bytes with stable encode time.
+  Choosing horizontal prediction for the 640 × 426 FileSamples photograph reduces the VP8L
+  output from 458,084 to 430,276 bytes. Paired one-core encode time falls by 7.8% and decode
+  time falls from 4.95 to 4.66 ms, with identical pixels. Libwebp 1.6 preset 0 writes 392,988
+  bytes in about 10 ms in the same benchmark harness.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
-  implement or adopt a VP8 still encoder independently of animation.
+  implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

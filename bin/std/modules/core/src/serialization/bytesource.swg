@@ -182,12 +182,7 @@ impl ByteSource
     }
 
     // Reads one byte.
-    mtd readByte()->u8 fail
-    {
-        var value: u8
-        try .readExact(Swag.makeSlice(&value, 1))
-        return value
-    }
+    mtd readByte()->u8 fail => try .readNative!{u8}()
 
     // Reads one value of type `T` laid out as the host stores it.
     //
@@ -196,14 +191,52 @@ impl ByteSource
     // [[Core.ByteSource.readBigEndian]] for a persisted or transmitted integer.
     mtd(T) readNative()->T fail
     {
-        if not Reflection.isPod(#typeof(T))
+        #static if not Reflection.isPod(T)
         {
             fail BadParameterError{"byte source native reads require a POD type"}
         }
 
         var result: T
-        try .readExact(Swag.makeSlice(cast([*] u8, &result), #sizeof(T)))
+        #static if #sizeof(T)
+        {
+            let cached = try .readCached(#sizeof(T))
+            if cached
+            {
+                Memory.copy(&result, cached, #sizeof(T))
+            }
+            else
+            {
+                try .readExact(Swag.makeSlice(cast([*] u8, &result), #sizeof(T)))
+            }
+        }
+
         return result
+    }
+
+    // Consumes a contiguous value already in memory, or leaves the cursor for the slow path.
+    #[Swag.Inline]
+    private mtd readCached(count: u64)->const [*] u8? fail
+    {
+        if count > .remaining()
+        {
+            fail InvalidFormatError{"byte source ends before the requested bytes"}
+        }
+
+        let start = .cursor
+        let end   = start + count
+        if not .isFile
+        {
+            .cursor = end
+            return unwrap .memory.buffer + start
+        }
+
+        if start >= .windowStart and end <= .windowStart + .windowCount
+        {
+            .cursor = end
+            return .window.storage() + (start - .windowStart)
+        }
+
+        return null
     }
 
     // Reads a little-endian integer of type `T`.

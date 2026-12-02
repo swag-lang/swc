@@ -269,18 +269,6 @@ func deflateCodecId()->Guid128
     return makeId("21bf86c9-55f7-4c90-a454-2f070a0f6e9b")
 }
 
-private func encodeHeader(header: const *Header)->Array!{u8} fail
-{
-    var output:  ConcatBuffer
-    var encoder: Encoder!{Write.TagBin}
-    try encoder.writeAll(&output, header[])
-    output.makeLinear()
-
-    var result: #returntype
-    result.add(unwrap output.toSlice())
-    return result
-}
-
 private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
 {
     for codec in codecs where codec.id() == id
@@ -528,6 +516,7 @@ impl Writer
         }
 
         .header.chunks.clear()
+        .header.chunks.reserve(.chunks.count)
         for &chunk in .chunks
         {
             .header.chunks.add(chunk.info)
@@ -535,13 +524,17 @@ impl Writer
 
         try validateManifest(&.header.manifest, &.chunkIndices)
 
-        var headerBytes = try encodeHeader(&.header)
-        if headerBytes.count > Swag.U64.Max - PrefixSize
+        var headerBytes: ConcatBuffer
+        var encoder:     Encoder!{Write.TagBin}
+        headerBytes.setBucketSize(16 * 1024)
+        try encoder.writeAll(&headerBytes, .header)
+        let firstHeaderSize = headerBytes.count()
+        if firstHeaderSize > Swag.U64.Max - PrefixSize
         {
             fail OverflowError{"SCC header exceeds the addressable file size"}
         }
 
-        let headerEnd  = PrefixSize + headerBytes.count
+        let headerEnd  = PrefixSize + firstHeaderSize
         var dataOffset = try alignUp(headerEnd, 8)
         for i in .chunks.count
         {
@@ -558,17 +551,25 @@ impl Writer
 
         .header.declaredFileSize = dataOffset
 
-        headerBytes = try encodeHeader(&.header)
-        if headerBytes.count > Swag.U64.Max - PrefixSize
+        headerBytes.clear()
+        try encoder.writeAll(&headerBytes, .header)
+        let headerSize = headerBytes.count()
+        if headerSize > Swag.U64.Max - PrefixSize
         {
             fail OverflowError{"SCC header exceeds the addressable file size"}
         }
 
-        let finalHeaderEnd  = PrefixSize + headerBytes.count
+        let finalHeaderEnd  = PrefixSize + headerSize
         let firstDataOffset = .chunks.isEmpty() ? try alignUp(finalHeaderEnd, 8) : .chunks[0].info.offset
         if finalHeaderEnd > firstDataOffset
         {
             fail OverflowError{"SCC header grew after chunk offsets were assigned"}
+        }
+
+        var checksum: Hash.Crc32
+        for bucket in headerBytes where bucket.count
+        {
+            checksum.update(Swag.makeSlice(unwrap bucket.data, bucket.count))
         }
 
         var prefix: Array!{u8}
@@ -576,8 +577,8 @@ impl Writer
         writeU16(&prefix, FormatMajor)
         writeU16(&prefix, FormatMinor)
         writeU32(&prefix, 0)
-        writeU64(&prefix, headerBytes.count)
-        writeU32(&prefix, Hash.Crc32.compute(headerBytes.toSlice()))
+        writeU64(&prefix, headerSize)
+        writeU32(&prefix, checksum.value())
         writeU32(&prefix, 0)
         Swag.assert(prefix.count == PrefixSize)
 
@@ -594,9 +595,9 @@ impl Writer
         var output = try File.open(temporary, .CreateNew, .Write, .Delete)
         ownsTemporary = true
         try output.writeAll(prefix.toSlice())
-        try output.writeAll(headerBytes.toSlice())
+        try output.writeBuckets(&headerBytes)
 
-        var position = PrefixSize + headerBytes.count
+        var position = finalHeaderEnd
         for &chunk in .chunks where chunk.bytes.count
         {
             if position < chunk.info.offset

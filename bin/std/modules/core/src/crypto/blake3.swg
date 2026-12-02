@@ -567,6 +567,29 @@ private func blake3WriteRootBatches(output: const *Blake3Output, destination: [*
     }
 }
 
+#[Swag.NoInline]
+private func(Chunks: u64) blake3HashCompleteTreeDigest(input: const [*] u8, destination: [*] u32)
+{
+    const RootFlags = Blake3Parent | Blake3Root
+    var leaves = blake3BatchCvs!{false, Chunks}(input, 0, Blake3Iv, 0)
+    #static if Chunks == 2
+    {
+        blake3CompressTo!{8, true}(&Blake3Iv[0], &leaves[0][0], 0, Blake3BlockSize, RootFlags, destination)
+    }
+    else
+    {
+        var parents: [2][8] u32
+        for index in 2
+        {
+            blake3CompressTo!{8, false}(&Blake3Iv[0], &leaves[index * 2][0], 0, Blake3BlockSize, Blake3Parent, &parents[index][0])
+        }
+        blake3CompressTo!{8, true}(&Blake3Iv[0], &parents[0][0], 0, Blake3BlockSize, RootFlags, destination)
+        Crypto.secureClear(parents)
+    }
+
+    Crypto.secureClear(leaves)
+}
+
 private const Blake3SubtreeChunks = 2 * Blake3ChunksPerBatch
 
 private func blake3EightChunkSubtreeCv(children: const [*] u32, key: [8] u32, flags: u32)->[8] u32
@@ -1020,6 +1043,16 @@ public impl Blake3
             else if data.count <= Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
             {
                 blake3HashChunkDigest(data, cast([*] u32, destination.buffer))
+                return
+            }
+            else if data.count == 2 * Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
+            {
+                blake3HashCompleteTreeDigest!{2}(data.buffer, cast([*] u32, destination.buffer))
+                return
+            }
+            else if data.count == 4 * Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
+            {
+                blake3HashCompleteTreeDigest!{4}(data.buffer, cast([*] u32, destination.buffer))
                 return
             }
         }

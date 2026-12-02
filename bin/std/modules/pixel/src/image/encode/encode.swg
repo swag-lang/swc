@@ -174,6 +174,7 @@ public impl Image
     Image.registerEncoder!{Tga.Encoder}()
     Image.registerEncoder!{Jpg.Encoder}()
     Image.registerEncoder!{Png.Encoder}()
+    Image.registerEncoder!{Pcx.Encoder}()
     Image.registerEncoder!{Mng.Encoder}()
     Image.registerEncoder!{Jng.Encoder}()
     Image.registerEncoder!{Gif.Encoder}()

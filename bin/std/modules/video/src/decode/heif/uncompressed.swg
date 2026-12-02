@@ -27,8 +27,7 @@ struct UncompressedLayout
     interleave: UncompressedInterleave
     sampleBytes: u8 = 1
     littleEndian: bool
-    compression: u32
-    compressedExtent: Extent
+    compression: UncompressedCompression
 }
 
 impl UncompressedLayout
@@ -203,8 +202,20 @@ impl Container
         }
 
         var storage: Array!{u8}
-        var input = try .itemBytes(item, &storage)
-        let budget = layout.compression ? (maxDecodedBytes ? Math.min(maxDecodedBytes, cast(u64, S64.Max)) : cast(u64, S64.Max)) : input.count
+        var input: const [..] u8 = ""
+        var origin: u64
+        let index = &layout.compression.index
+        if index.kind == .Legacy and index.count
+        {
+            let data = try .legacyCompressedData(item, index)
+            input = data.bytes
+            origin = data.origin
+        }
+        else
+        {
+            input = try .itemBytes(item, &storage)
+        }
+        let budget = layout.compression.method ? (maxDecodedBytes ? Math.min(maxDecodedBytes, cast(u64, S64.Max)) : cast(u64, S64.Max)) : input.count
         let tileWidth  = cast(u64, width) / columns
         let tileHeight = cast(u64, height) / rows
         let tileCount  = columns * rows
@@ -229,18 +240,29 @@ impl Container
         }
         let size = tileBytes * units
         var expanded: Array!{u8}
-        if layout.compression
+        if layout.compression.method
         {
-            let extent = layout.compressedExtent
-            if extent.size
+            var compressedUnits = 1_u64
+            switch layout.compression.unit
             {
-                if extent.offset > input.count or extent.size > input.count - extent.offset
+            case 2:
+                if byComponent
                 {
-                    fail InvalidFormatError{"HEIF compressed extent exceeds its item"}
+                    fail UnsupportedFormatError{"HEIF compressed tile units require contiguous image tiles"}
                 }
-                input = input[extent.offset until extent.offset + extent.size]
+                compressedUnits = tileCount
+            case 3:
+                if tileCount != 1
+                {
+                    fail UnsupportedFormatError{"HEIF compressed row units require one image tile"}
+                }
+                compressedUnits = cast(u64, height)
             }
-            try expandUncompressedPayload(&expanded, input, layout.compression, size)
+            if size % compressedUnits
+            {
+                fail InvalidFormatError{"HEIF compressed units do not divide the expanded image"}
+            }
+            try expandUncompressedPayload(&expanded, input, origin, &layout.compression, compressedUnits, size / compressedUnits)
             input = expanded.toSlice()
         }
         if input.count != size

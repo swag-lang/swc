@@ -707,9 +707,8 @@ impl Container
         var apertureBytes: const [..] u8 = ""
         var uncompressed: const [..] u8 = ""
         var components: const [..] u8 = ""
-        var compression: u32
-        var compressedExtent: Extent
-        var legacyCompressedRanges = false
+        var compression: UncompressedCompression
+        var compressionIndex: UncompressedIndex
         for association in item.associations
         {
             let index = cast(u32, association & 0x7FFF)
@@ -762,32 +761,21 @@ impl Container
                 {
                     fail UnsupportedFormatError{"HEIF compression requires an uncompressed image item"}
                 }
-                if compression
+                if compression.method
                 {
                     fail InvalidFormatError{"HEIF image item repeats its compression configuration"}
                 }
                 compression = try readUncompressedCompression(&stream)
-            case CompressedExtentId:
+            case CompressedExtentId, LegacyCompressedRangesId:
                 if item.kind != UncompressedId
                 {
                     fail UnsupportedFormatError{"HEIF compression requires an uncompressed image item"}
                 }
-                if compressedExtent.size
+                if compressionIndex.kind != .Absent
                 {
-                    fail InvalidFormatError{"HEIF image item repeats its compressed extent"}
+                    fail InvalidFormatError{"HEIF image item repeats its compressed extent index"}
                 }
-                compressedExtent = try readUncompressedExtent(&stream)
-            case LegacyCompressedRangesId:
-                if item.kind != UncompressedId
-                {
-                    fail UnsupportedFormatError{"HEIF compression requires an uncompressed image item"}
-                }
-                if legacyCompressedRanges
-                {
-                    fail InvalidFormatError{"HEIF image item repeats its compressed ranges"}
-                }
-                try readWholeItemLegacyRanges(&stream)
-                legacyCompressedRanges = true
+                compressionIndex = try readUncompressedIndex(&stream, property.kind == LegacyCompressedRangesId)
             case ColorId:
                 try result.readColor(&stream)
             case RotationId:
@@ -826,17 +814,17 @@ impl Container
 
         if item.kind == UncompressedId
         {
-            if (compressedExtent.size or legacyCompressedRanges) and not compression
+            if compressionIndex.kind != .Absent and not compression.method
             {
                 fail InvalidFormatError{"HEIF compressed extent has no compression configuration"}
             }
-            if compressedExtent.size and legacyCompressedRanges
+            if compression.legacyIndexRequired and compressionIndex.kind != .Legacy
             {
-                fail InvalidFormatError{"HEIF image has both modern and legacy compressed extents"}
+                fail InvalidFormatError{"HEIF image requires a legacy compressed range index"}
             }
             result.uncompressed = try readUncompressedLayout(uncompressed, components)
             result.uncompressed.compression = compression
-            result.uncompressed.compressedExtent = compressedExtent
+            result.uncompressed.compression.index = compressionIndex
         }
 
         if inheritedWidth

@@ -92,6 +92,49 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     Swag.require(image.pixelFormat == .GrayF32 and values[0] == 1.0_f32 and values[1] == -2.5_f32)
 }
 
+// Identity scaling preserves the IEEE words in primary images and lossless tiles.
+#test
+{
+    const Bits: [11] u32 = [0, 0x80000000, 0x7F800000, 0xFF800000, 0x7F801234, 0x7FC04321,
+                            0x3F800000, 0xC0500000, 1, 0x80000001, 0x6C200000]
+    const Cards: [5] string = ["SIMPLE  = T", "BITPIX  = -32", "NAXIS   = 1", "NAXIS1  = 11", "END"]
+    let source = Swag.makeSlice(cast(const [*] u8, Bits.buffer), Bits.count * 4)
+    var raster: [Bits.count] u32
+    for index in Bits.count
+    {
+        raster[index] = Math.nativeToBigEndian(Bits[index])
+    }
+
+    let file    = fitsBytes(Cards, Swag.makeSlice(cast(const [*] u8, raster.buffer), source.count))
+    let primary = expect Image.decode("float.fits", file.toSlice())
+    Swag.require(primary.pixelFormat == .GrayF32 and Slice.equals(primary.pixels.toSlice(), source))
+
+    let image = Image.create(1, 11, .GrayF32, source)
+    for compression in [Fits.Compression.Gzip, .GzipShuffle]
+    {
+        let settings = Fits.EncodeOptions{compression, tileRows: 3}
+        let encoded  = expect image.encodeToBytes("float.fz", settings)
+        let decoded  = expect Image.decode("float.fz", encoded.toSlice())
+        Swag.require(decoded.width == 1 and decoded.height == 11 and decoded.pixelFormat == .GrayF32)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), source))
+    }
+
+    var color      = Image.create(5, 1, .RGBF32)
+    let colorWords = cast([*] u32, color.pixels.storage())
+    for index in color.byteCount / 4
+    {
+        colorWords[index] = Bits[index % Bits.count]
+    }
+
+    for name in ["color.fits", "color.fz"]
+    {
+        let encoded = expect color.encodeToBytes(name)
+        let decoded = expect Image.decode(name, encoded.toSlice())
+        Swag.require(decoded.width == 5 and decoded.height == 1 and decoded.pixelFormat == .RGBF32)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), color.pixels.toSlice()))
+    }
+}
+
 // Reject bad shapes and truncated data before allocating, even during normal loading.
 #test
 {

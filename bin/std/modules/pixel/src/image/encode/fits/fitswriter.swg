@@ -413,6 +413,55 @@ func shuffleGrayWords(output: [*] u8, input: const [*] u16, count: u64)
     }
 }
 
+#[Swag.Inline]
+func(WireByte: u8) gatherFloatByte(first, second, third, fourth: Math.Simd.U8x16)->Math.Simd.U8x16
+{
+    using Math.Simd
+    const Offset   = BIG_ENDIAN ? WireByte : 3 - WireByte
+    const Disabled = 128_u8
+    const A        = Offset
+    const B        = Offset + 4
+    const C        = Offset + 8
+    const D        = Offset + 12
+    const First    = cast(U8x16, [A, B, C, D, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled])
+    const Second   = cast(U8x16, [Disabled, Disabled, Disabled, Disabled, A, B, C, D, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled])
+    const Third    = cast(U8x16, [Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, A, B, C, D, Disabled, Disabled, Disabled, Disabled])
+    const Fourth   = cast(U8x16, [Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, Disabled, A, B, C, D])
+    return shuffle(first, First) | shuffle(second, Second) | shuffle(third, Third) | shuffle(fourth, Fourth)
+}
+
+func shuffleGrayFloats(output: [*] u8, input: const [*] u32, count: u64)
+{
+    using Math.Simd
+    let byte1  = output + count
+    let byte2  = byte1 + count
+    let byte3  = byte2 + count
+    let source = cast(const [*] u8, input)
+    var index: u64
+    while count - index >= 16
+    {
+        let at     = source + index * 4
+        let first  = load(at)
+        let second = load(at + 16)
+        let third  = load(at + 32)
+        let fourth = load(at + 48)
+        store(output + index, gatherFloatByte!{0}(first, second, third, fourth))
+        store(byte1 + index, gatherFloatByte!{1}(first, second, third, fourth))
+        store(byte2 + index, gatherFloatByte!{2}(first, second, third, fourth))
+        store(byte3 + index, gatherFloatByte!{3}(first, second, third, fourth))
+        index += 16
+    }
+
+    for tail in index until count
+    {
+        let word = input[tail]
+        output[tail] = Math.byteAt(word, 3)
+        byte1[tail]  = Math.byteAt(word, 2)
+        byte2[tail]  = Math.byteAt(word, 1)
+        byte3[tail]  = Math.byteAt(word, 0)
+    }
+}
+
 func writeDescriptor(output: [*] u8, count, offset: u64, wide: bool) fail
 {
     if wide
@@ -436,9 +485,10 @@ func writeDescriptor(output: [*] u8, count, offset: u64, wide: bool) fail
 
 struct TileRaster
 {
-    data: const [..] u8
+    data:         const [..] u8
     height, rowsPerTile, rowBytes, tilesPerPlane, planeBytes, sampleBytes: u64
-    shuffled, nativeGrayWords: bool
+    shuffled:     bool
+    nativeBitpix: s32
 }
 
 impl TileRaster
@@ -464,13 +514,14 @@ impl GzipTileWriter
     mtd encode(raster: const *TileRaster, index: u64)->Array!{u8} fail
     {
         var source = raster.tile(index)
-        if raster.shuffled or raster.nativeGrayWords
+        if raster.shuffled or raster.nativeBitpix
         {
             .prepared.reserve(source.count)
             .prepared.count = source.count
             let output = .prepared.storage()
-            if raster.nativeGrayWords
+            switch raster.nativeBitpix
             {
+            case 16:
                 let words = cast(const [*] u16, source.buffer)
                 if raster.shuffled
                 {
@@ -480,9 +531,11 @@ impl GzipTileWriter
                 {
                     writeGrayWords(output, words, source.count / 2)
                 }
-            }
-            else
-            {
+
+            case -32:
+                shuffleGrayFloats(output, cast(const [*] u32, source.buffer), source.count / 4)
+
+            default:
                 shuffleTile(output, source.buffer, source.count / raster.sampleBytes, raster.sampleBytes)
             }
 
@@ -580,10 +633,13 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     writeEmptyPrimary(header)
     let heapStart = buffer.count()
 
-    let nativeGrayWords = layout.bitpix == 16 and layout.planes == 1
+    let gray               = layout.planes == 1
+    let grayWords          = gray and layout.bitpix == 16
+    let grayShuffledFloats = gray and layout.bitpix == -32 and options.compression == .GzipShuffle
+    let nativeBitpix       = grayWords or grayShuffledFloats ? layout.bitpix : 0
     var prepared: Array!{u8}
-    var raster = cast(const [..] u8, image.pixels.toSlice())
-    if layout.planes != 1 or (layout.bitpix != 8 and not nativeGrayWords)
+    var raster             = cast(const [..] u8, image.pixels.toSlice())
+    if not gray or (layout.bitpix != 8 and not nativeBitpix)
     {
         prepared.reserve(image.byteCount)
         prepared.count = image.byteCount
@@ -592,13 +648,14 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     }
 
     let rasterPlan = TileRaster{raster, height, rows, rowBytes, tilesPerPlane, planeBytes, bytes,
-                                options.compression == .GzipShuffle and bytes > 1, nativeGrayWords}
+                                options.compression == .GzipShuffle and bytes > 1,
+                                nativeBitpix}
     if options.compression == .Rice
     {
         var packet: Array!{u8}
         for index in tiles
         {
-            encodeRice(&packet, rasterPlan.tile(index), layout.bitpix, nativeGrayWords)
+            encodeRice(&packet, rasterPlan.tile(index), layout.bitpix, grayWords)
             try appendTile(buffer, entries + index * descriptorBytes, heapStart, packet.toSlice(), wide)
         }
     }

@@ -19,6 +19,56 @@ using Swag
     Swag.require(content == "core")
 }
 
+// A file containing only the preamble has no line.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_textreader_bom_only.tmp")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllBytes(fileName, [0xEF_u8, 0xBB, 0xBF])
+
+    var reader: File.TextReader
+    expect reader.open(fileName)
+    defer reader.close()
+    var line = String.from("stale")
+    Swag.require(not (expect reader.readLine(&line)))
+    Swag.require(line.isEmpty())
+    Swag.require(expect reader.readToEnd().isEmpty())
+}
+
+// Reading one full payload leaves room for a terminator and explicitly writes it.
+#test
+{
+    const PayloadSize = StringSmallSize + 1
+    const ScratchSize = 4 * PayloadSize
+    let fileName = CoreTests.makeFilesystemTestPath("core_textreader_terminated.tmp")
+    defer discard catch File.delete(fileName)
+    var payload: [PayloadSize] u8
+    Memory.set(payload.buffer, 'x'_u8, payload.count)
+    discard expect File.writeAllBytes(fileName, payload)
+
+    var reader: File.TextReader
+    expect reader.open(fileName)
+    defer reader.close()
+    var scratch: ScratchAllocator
+    scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: IAllocator = &scratch
+    scope
+    {
+        let storage = Memory.alloc(ScratchSize, allocator)
+        Memory.set(storage, 0xA5, ScratchSize)
+    }
+
+    scratch.releaseAll()
+    Memory.withAllocator(allocator)
+    {
+        let content = expect reader.readToEnd()
+        Swag.require(Slice.equals(content.toSlice(), payload))
+        Swag.require(content.capacity > content.length)
+        Swag.require(content.storage()[content.length] == 0)
+    }
+}
+
 // Lines end with '\n', '\r\n', or the end of the file, and keep no end-of-line character.
 // The BOM and first CRLF leave the next long-word scan at an unaligned byte offset.
 #test

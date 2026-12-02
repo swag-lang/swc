@@ -323,6 +323,9 @@ ships; history lives in Git, not here.
   Fusing grayscale preparation with prediction lowers the large Gray8 encode
   from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
   34.46 ms process CPU. The output bytes match before and after the fusion.
+  A shorter writer path for grayscale runs saves another 7.7% CPU time on
+  the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
+  encoded bytes.
 - Next: define lossy encoder options for quality, alpha quality, chroma, method, and metadata, then
   implement a VP8 still encoder in Swag independently of animation.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,

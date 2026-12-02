@@ -818,7 +818,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(Residual: bool, RowMatch: bool = false) writeLength(writer: *EncodeBitWriter, length: u32, above: bool = false)
+    func(Residual: bool, RowMatch: bool = false, AlwaysWrite: bool = false) writeLength(writer: *EncodeBitWriter, length: u32, above: bool = false)
     {
         let run = encodeRun(length)
         #static if Residual
@@ -843,7 +843,7 @@ impl Encoder
         else
         {
             discard above
-            writer.writeField(prefix, width)
+            writer.writeField!{AlwaysWrite}(prefix, width)
         }
     }
 
@@ -964,7 +964,7 @@ impl Encoder
                 {
                     let limit  = cast(u32, Math.min(4096_u64, pixels.count - index))
                     let length = repeatedPixelCount(data + index, previous, limit)
-                    writeLength!{RESIDUAL}(writer, length)
+                    writeLength!{RESIDUAL, false, GRAY}(writer, length)
                     index += length
                     continue
                 }

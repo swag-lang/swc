@@ -141,6 +141,53 @@ internal enum PacketOrder: u8
     CPRL
 }
 
+internal struct Progression
+{
+    firstResolution, endResolution, firstComponent, endComponent, endLayer: u32
+    order: PacketOrder
+}
+
+internal struct PocHeader
+{
+    offset: u64
+    records: const [..] u8
+}
+
+private const PacketOrders: [5] PacketOrder = [.LRCP, .RLCP, .RPCL, .PCRL, .CPRL]
+
+internal func readProgression(input: *Cursor)->Progression fail
+{
+    let firstResolution = cast(u32, try input.byte())
+    let firstComponent  = cast(u32, try input.byte())
+    let endLayer        = cast(u32, try input.word())
+    let endResolution   = cast(u32, try input.byte())
+    let componentByte   = cast(u32, try input.byte())
+    let endComponent    = componentByte ? componentByte : 256_u32
+    let order           = try input.byte()
+    if firstResolution >= endResolution or endResolution > 33 or
+       firstComponent >= endComponent or not endLayer or order >= PacketOrders.count
+    {
+        fail InvalidFormatError{"JPEG 2000 progression bounds or order are invalid"}
+    }
+
+    return {firstResolution, endResolution, firstComponent, endComponent, endLayer, PacketOrders[order]}
+}
+
+private func checkProgressionRecords(records: const [..] u8) fail
+{
+    // The supported component count uses the one-byte component form from T.800 A.6.6.
+    if not records.count or records.count % 7
+    {
+        fail InvalidFormatError{"JPEG 2000 progression marker has an invalid length"}
+    }
+
+    var input = Cursor{records}
+    while input.remaining()
+    {
+        discard try readProgression(&input)
+    }
+}
+
 internal struct Coding
 {
     order:       PacketOrder
@@ -173,6 +220,7 @@ internal struct Stream
     palette:     Palette
     sycc:        bool
     tilesOffset: u64
+    progression: const [..] u8 = ""
     icc:         const [..] u8
 }
 
@@ -560,8 +608,7 @@ private func readCoding(bytes: const [..] u8)->Coding fail
         fail InvalidFormatError{"JPEG 2000 resolution precinct table has an invalid length"}
     }
 
-    const Orders: [5] PacketOrder = [.LRCP, .RLCP, .RPCL, .PCRL, .CPRL]
-    var result = Coding{order: Orders[order], layers: layers,
+    var result = Coding{order: PacketOrders[order], layers: layers,
                         multipleComponent: mct != 0, sop: (flags & 2) != 0, eph: (flags & 4) != 0,
                         reversible: wavelet != 0, levels: levels, blockX: cast(u8, blockX),
                         blockY: cast(u8, blockY), style: style}
@@ -709,6 +756,10 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
 
             roiSeen |= 1_u32 << segment[0]
             roiShifts[segment[0]] = segment[2]
+        case 0xFF5F:
+            if result.progression.count { fail InvalidFormatError{"JPEG 2000 main progression marker is duplicated"} }
+            try checkProgressionRecords(segment)
+            result.progression = segment
         case 0xFF55, 0xFF57, 0xFF64:
             // Tile/packet lengths are verified from the tile-part bounds and packet headers.
             discard segment
@@ -774,6 +825,7 @@ internal struct TilePart
 {
     index, number, total: u32
     data: const [..] u8
+    progression: const [..] u8 = ""
 }
 
 internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail
@@ -812,12 +864,21 @@ internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail
     }
 
     var tile = Cursor{try input.take(size - 12)}
+    var progression: const [..] u8 = ""
     while true
     {
         let marker = try tile.marker()
         if marker == 0xFF93
         {
-            return {index, part, total, tile.bytes[tile.offset to]}
+            return {index, part, total, tile.bytes[tile.offset to], progression}
+        }
+
+        if marker == 0xFF5F
+        {
+            if progression.count { fail InvalidFormatError{"JPEG 2000 tile-part progression marker is duplicated"} }
+            progression = try tile.segment()
+            try checkProgressionRecords(progression)
+            continue
         }
 
         if marker != 0xFF58 and marker != 0xFF64

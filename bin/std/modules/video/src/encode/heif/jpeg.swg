@@ -1,5 +1,5 @@
 //! Format: HEIF still image with one JPEG or packed uncompressed primary item.
-//! Supported: Native sequential and progressive JPEG, and single-item RGB8 or RGBA8 pixel data.
+//! Supported: Native sequential and progressive JPEG, and single-item RGB or RGBA pixel data at 8 or 16 bits.
 //! Role: Serializes the HEIF item directory and writes the primary payload.
 #global namespace Heif
 #global internal
@@ -13,12 +13,12 @@ private const PictureTypeId   = boxType("pict")
 private const MediaDataId     = boxType("mdat")
 private const PrimaryImageItem        = 1_u16
 
-// Selects an uncompressed primary item with packed RGB8 or straight RGBA8 pixels.
+// Selects an uncompressed primary item with packed RGB or straight RGBA at 8 or 16 bits.
 public struct UncompressedEncodeOptions {}
 
 // Registers the HEIF still encoder with [[Pixel.Image]] for saving `.heif` files.
 //
-// Pass [[Video.Heif.UncompressedEncodeOptions]] to write packed RGB8 or RGBA8 samples.
+// Pass [[Video.Heif.UncompressedEncodeOptions]] to write packed 8- or 16-bit RGB and RGBA samples.
 // The default stores an opaque JPEG primary item. Pass [[Pixel.Jpg.EncodeOptions]] to
 // select JPEG quality, subsampling, and progressive coding. Call during startup before
 // encoding from worker threads. Registration is idempotent.
@@ -76,8 +76,9 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
     {
     case .RGB8:  profile = boxType("rgb3")
     case .RGBA8: profile = boxType("rgba")
+    case .RGB16, .RGBA16: break
     default:
-        fail UnsupportedFormatError{"HEIF uncompressed encoding requires RGB8 or RGBA8"}
+        fail UnsupportedFormatError{"HEIF uncompressed encoding requires 8- or 16-bit RGB or RGBA"}
     }
 
     if image.byteCount > U32.Max - 8
@@ -86,23 +87,35 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
     }
 
     // One bucket can transfer directly to Image.encodeToBytes without copying the payload.
-    buffer.grow(image.byteCount + 256)
+    buffer.grow(image.byteCount + 384)
     var sink = ByteSink.createMemory(buffer)
-    try writeHeader(&sink, cast(u32, image.width), cast(u32, image.height), image.bytesPerPixel,
-                    cast(u32, image.byteCount), UncompressedId, profile)
+    let depth = image.pixelFormat.bitDepth()
+    let channels = image.bytesPerPixel / (depth / 8)
+    try writeHeader(&sink, cast(u32, image.width), cast(u32, image.height), channels,
+                    cast(u32, image.byteCount), UncompressedId, profile, depth)
     let target = unwrap try sink.reserveMemory(image.byteCount)
     let stride = cast(u64, image.rowStride)
     let source = image.pixels.storage()
     for y in cast(u64, image.height)
     {
-        Memory.copy(target + y * stride, source + (cast(u64, image.height - 1) - y) * stride, stride)
+        let row = source + (cast(u64, image.height - 1) - y) * stride
+        let destination = target + y * stride
+        if not Core.BIG_ENDIAN and depth == 16
+        {
+            swapUncompressedWordBytes(destination, row, stride)
+        }
+        else
+        {
+            Memory.copy(destination, row, stride)
+        }
     }
 
     try sink.close()
 }
 
 // Emits the single-item HEIF directory and locates its primary payload.
-private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32, profile = 0_u32) fail
+private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32,
+                         profile = 0_u32, depth = 8_u8) fail
 {
     let fileType = try startBox(sink, FileTypeId)
     try sink.writeBigEndian(StillImageBrand)
@@ -113,7 +126,7 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
     let meta = try startBox(sink, MetadataId)
     try sink.writeBigEndian(0_u32)     // Full box version and flags.
     try writeItemDirectory(sink, kind)
-    try writeItemProperties(sink, width, height, channels, profile)
+    try writeItemProperties(sink, width, height, channels, profile, depth)
 
     let location = try startBox(sink, LocationId)
     try sink.writeBigEndian(0_u32)     // Version 0, absolute extents in this file.
@@ -163,7 +176,7 @@ private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
     try finishBox(sink, info)
 }
 
-private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32) fail
+private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8) fail
 {
     let properties = try startBox(sink, PropertiesId)
     let list = try startBox(sink, PropertyIdsId)
@@ -179,11 +192,15 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     try sink.writeNative(channels)
     for channels
     {
-        try sink.writeNative(8_u8)
+        try sink.writeNative(depth)
     }
 
     try finishBox(sink, precision)
-    if profile
+    if depth == 16
+    {
+        try writeWordConfiguration(sink, channels)
+    }
+    else if profile
     {
         let config = try startBox(sink, UncompressedConfigId)
         try sink.writeBigEndian(0x01000000_u32) // Version 1 names the packed profile.
@@ -197,16 +214,48 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(1_u32)     // One item with properties.
     try sink.writeBigEndian(PrimaryImageItem)
-    try sink.writeNative(profile ? 3_u8 : 2_u8)
+    try sink.writeNative(depth == 16 ? 4_u8 : profile ? 3_u8 : 2_u8)
     try sink.writeNative(0x81_u8)      // Spatial extents are essential.
     try sink.writeNative(0x02_u8)      // Channel precision.
-    if profile
+    if profile or depth == 16
     {
-        try sink.writeNative(0x83_u8)  // Uncompressed profile is essential.
+        try sink.writeNative(0x83_u8)  // Uncompressed configuration is essential.
+    }
+    if depth == 16
+    {
+        try sink.writeNative(0x84_u8)  // Explicit component definition is essential.
     }
 
     try finishBox(sink, associations)
     try finishBox(sink, properties)
+}
+
+private func writeWordConfiguration(sink: *ByteSink, channels: u8) fail
+{
+    let config = try startBox(sink, UncompressedConfigId)
+    try sink.writeBigEndian(0_u32)  // Version 0 describes each component.
+    try sink.writeBigEndian(0_u32)  // No compact profile.
+    try sink.writeBigEndian(cast(u32, channels))
+    for channel in channels
+    {
+        try sink.writeBigEndian(cast(u16, channel))
+        try sink.writeNative(15_u8)  // Depth minus one.
+        try sink.writeBigEndian(0_u16) // Unsigned samples without extra alignment.
+    }
+    try sink.writeBigEndian(0x0001_0000_u32) // Pixel interleave, no subsampling, big endian.
+    for 5
+    {
+        try sink.writeBigEndian(0_u32) // No padding and one tile.
+    }
+    try finishBox(sink, config)
+
+    let definitions = try startBox(sink, ComponentDefinitionId)
+    try sink.writeBigEndian(cast(u32, channels))
+    for channel in channels
+    {
+        try sink.writeBigEndian(cast(u16, 4 + channel)) // Red, green, blue, optional alpha.
+    }
+    try finishBox(sink, definitions)
 }
 
 private func startBox(sink: *ByteSink, kind: u32)->u64 fail

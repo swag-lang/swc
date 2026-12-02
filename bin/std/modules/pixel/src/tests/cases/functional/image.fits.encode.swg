@@ -117,3 +117,31 @@ using Swag, Core, Core.Errors
     discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .None}) as result
     Swag.require(result.value() is BadParameterError)
 }
+
+#test
+{
+    var image = Image.create(513, 521, .Gray16)
+    let words = cast([*] u16, image.pixels.storage())
+    for index in image.byteCount / 2
+    {
+        words[index] = cast #wrap(u16, 11 * index ^ (index >> 3))
+    }
+
+    let settings = Fits.EncodeOptions{compression: .GzipShuffle, tileRows: 8}
+    let bytes    = expect image.encodeToBytes("complete.fz", settings)
+    var serialAllocator: Swag.ScratchAllocator
+    serialAllocator.setCapacity(4096, unwrap Swag.getContext().allocator)
+    defer serialAllocator.release()
+    let allocator: Swag.IAllocator = &serialAllocator
+    Memory.withAllocator(allocator)
+    {
+        let serial = expect image.encodeToBytes("complete.fz", settings)
+        Swag.require(Slice.equals(bytes.toSlice(), serial.toSlice()))
+    }
+
+    let decoded = expect Image.decode("complete.fz", bytes.toSlice())
+    Swag.require(decoded.width == image.width and
+                 decoded.height == image.height and
+                 decoded.pixelFormat == image.pixelFormat)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
+}

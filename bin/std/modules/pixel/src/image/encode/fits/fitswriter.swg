@@ -381,6 +381,38 @@ func shuffleTile(output: [*] u8, input: const [*] u8, samples, bytes: u64)
     }
 }
 
+// GZIP_2 records the big-endian byte planes, with the FITS unsigned offset in the high byte.
+func shuffleGrayWords(output: [*] u8, input: const [*] u16, count: u64)
+{
+    using Math.Simd
+    const EvenLower: U8x16 = [0, 2, 4, 6, 8, 10, 12, 14, 128, 128, 128, 128, 128, 128, 128, 128]
+    const EvenUpper: U8x16 = [128, 128, 128, 128, 128, 128, 128, 128, 0, 2, 4, 6, 8, 10, 12, 14]
+    const OddLower:  U8x16 = [1, 3, 5, 7, 9, 11, 13, 15, 128, 128, 128, 128, 128, 128, 128, 128]
+    const OddUpper:  U8x16 = [128, 128, 128, 128, 128, 128, 128, 128, 1, 3, 5, 7, 9, 11, 13, 15]
+    let source = cast(const [*] u8, input)
+    let low    = output + count
+    let bias   = splat(128_u8)
+    var index: u64
+    while count - index >= 16
+    {
+        let first  = load(source + index * 2)
+        let second = load(source + index * 2 + 16)
+        let even   = shuffle(first, EvenLower) | shuffle(second, EvenUpper)
+        let odd    = shuffle(first, OddLower) | shuffle(second, OddUpper)
+        store(output + index, (BIG_ENDIAN ? even : odd) ^ bias)
+        store(low + index, BIG_ENDIAN ? odd : even)
+        index += 16
+    }
+
+    while index < count
+    {
+        let word = input[index]
+        output[index] = cast #wrap(u8, (word >> 8) ^ 128)
+        low[index]    = cast #wrap(u8, word)
+        index         += 1
+    }
+}
+
 func writeDescriptor(output: [*] u8, count, offset: u64, wide: bool) fail
 {
     if wide
@@ -400,6 +432,130 @@ func writeDescriptor(output: [*] u8, count, offset: u64, wide: bool) fail
         pair[0] = Math.nativeToBigEndian(cast(u32, count))
         pair[1] = Math.nativeToBigEndian(cast(u32, offset))
     }
+}
+
+struct TileRaster
+{
+    data: const [..] u8
+    height, rowsPerTile, rowBytes, tilesPerPlane, planeBytes, sampleBytes: u64
+    shuffled, nativeGrayWords: bool
+}
+
+impl TileRaster
+{
+    mtd const tile(index: u64)->const [..] u8
+    {
+        let plane  = index / .tilesPerPlane
+        let y      = (index % .tilesPerPlane) * .rowsPerTile
+        let length = Math.min(.rowsPerTile, .height - y) * .rowBytes
+        let start  = plane * .planeBytes + y * .rowBytes
+        return .data[start until start + length]
+    }
+}
+
+struct GzipTileWriter
+{
+    gzip:     Compress.Gzip
+    prepared: Array!{u8}
+}
+
+impl GzipTileWriter
+{
+    mtd encode(raster: const *TileRaster, index: u64)->Array!{u8} fail
+    {
+        var source = raster.tile(index)
+        if raster.shuffled or raster.nativeGrayWords
+        {
+            .prepared.reserve(source.count)
+            .prepared.count = source.count
+            let output = .prepared.storage()
+            if raster.nativeGrayWords
+            {
+                let words = cast(const [*] u16, source.buffer)
+                if raster.shuffled
+                {
+                    shuffleGrayWords(output, words, source.count / 2)
+                }
+                else
+                {
+                    writeGrayWords(output, words, source.count / 2)
+                }
+            }
+            else
+            {
+                shuffleTile(output, source.buffer, source.count / raster.sampleBytes, raster.sampleBytes)
+            }
+
+            source = .prepared.toSlice()
+        }
+
+        return try .gzip.compress(source, .BestSpeed, .FastMatches)
+    }
+}
+
+func appendTile(buffer: *ConcatBuffer, entry: [*] u8, heapStart: u64, packet: const [..] u8, wide: bool) fail
+{
+    try writeDescriptor(entry, packet.count, buffer.count() - heapStart, wide)
+    buffer.addBytes(packet)
+}
+
+func tryWriteParallelGzip(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64, raster: const *TileRaster, tiles, descriptorBytes: u64, wide: bool)->bool fail
+{
+    const MaxWorkers       = 4_u32
+    const MaxBatchTiles    = 128_u64
+    const BatchBytes       = 8_u64 * 1024 * 1024
+    const MinParallelBytes = 512_u64 * 1024
+    let allocator = Swag.getContext().allocator
+    let defaultAllocator: typeinfo = Swag.Allocator
+    if raster.data.count < MinParallelBytes or
+       not allocator or
+       Swag.kindOf(allocator) != defaultAllocator or
+       Swag.jit()
+    {
+        return false
+    }
+
+    // Bound the bytes waiting to be appended to the tile heap, even for wide tiles.
+    let batch = Math.min(MaxBatchTiles, BatchBytes / (raster.rowsPerTile * raster.rowBytes))
+    if Math.min(batch, tiles) < 2
+    {
+        return false
+    }
+
+    let workers = Math.min(Swag.workerCount(), MaxWorkers)
+    if workers < 2
+    {
+        return false
+    }
+
+    var packets: [MaxBatchTiles] Array!{u8}
+    let output = cast([*] Array!{u8}, packets)
+    for var start = 0_u64; start < tiles; start += batch
+    {
+        let count = Math.min(batch, tiles - start)
+        let jobs  = Math.min(count, cast(u64, workers))
+        try parallel for |raster, output, start, count, jobs, allocator| job in jobs
+        {
+            let first = job * count / jobs
+            let end   = (job + 1) * count / jobs
+            Memory.withAllocator(allocator)
+            {
+                var writer: GzipTileWriter
+                for index in first until end
+                {
+                    output[index] = try writer.encode(raster, start + index)
+                }
+            }
+        }
+
+        for index in count
+        {
+            try appendTile(buffer, entries + (start + index) * descriptorBytes, heapStart, output[index].toSlice(), wide)
+            output[index].free()
+        }
+    }
+
+    return true
 }
 
 func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout, options: EncodeOptions) fail
@@ -424,10 +580,10 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     writeEmptyPrimary(header)
     let heapStart = buffer.count()
 
-    let nativeRiceWords = options.compression == .Rice and layout.bitpix == 16 and layout.planes == 1
+    let nativeGrayWords = layout.bitpix == 16 and layout.planes == 1
     var prepared: Array!{u8}
     var raster = cast(const [..] u8, image.pixels.toSlice())
-    if layout.planes != 1 or (layout.bitpix != 8 and not nativeRiceWords)
+    if layout.planes != 1 or (layout.bitpix != 8 and not nativeGrayWords)
     {
         prepared.reserve(image.byteCount)
         prepared.count = image.byteCount
@@ -435,38 +591,24 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
         raster = prepared.toSlice()
     }
 
-    let shuffled = options.compression == .GzipShuffle and bytes > 1
-    var swapped, packet: Array!{u8}
-    var gzip:  Compress.Gzip
-    var index: u64
-    for plane in layout.planes
+    let rasterPlan = TileRaster{raster, height, rows, rowBytes, tilesPerPlane, planeBytes, bytes,
+                                options.compression == .GzipShuffle and bytes > 1, nativeGrayWords}
+    if options.compression == .Rice
     {
-        for tile in tilesPerPlane
+        var packet: Array!{u8}
+        for index in tiles
         {
-            let y      = tile * rows
-            let length = Math.min(rows, height - y) * rowBytes
-            let start  = plane * planeBytes + y * rowBytes
-            var source = raster[start until start + length]
-            if shuffled
-            {
-                swapped.reserve(length)
-                swapped.count = length
-                shuffleTile(swapped.storage(), source.buffer, length / bytes, bytes)
-                source = swapped.toSlice()
-            }
-
-            if options.compression == .Rice
-            {
-                encodeRice(&packet, source, layout.bitpix, nativeRiceWords)
-            }
-            else
-            {
-                packet = try gzip.compress(source, .BestSpeed, .FastMatches)
-            }
-
-            try writeDescriptor(entries + index * descriptorBytes, packet.count, buffer.count() - heapStart, wide)
-            buffer.addBytes(packet.toSlice())
-            index += 1
+            encodeRice(&packet, rasterPlan.tile(index), layout.bitpix, nativeGrayWords)
+            try appendTile(buffer, entries + index * descriptorBytes, heapStart, packet.toSlice(), wide)
+        }
+    }
+    else if not try tryWriteParallelGzip(buffer, entries, heapStart, &rasterPlan, tiles, descriptorBytes, wide)
+    {
+        var writer: GzipTileWriter
+        for index in tiles
+        {
+            let packet = try writer.encode(&rasterPlan, index)
+            try appendTile(buffer, entries + index * descriptorBytes, heapStart, packet.toSlice(), wide)
         }
     }
 

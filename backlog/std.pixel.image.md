@@ -517,6 +517,14 @@ ships; history lives in Git, not here.
   on the 12.6 MP mosaic, with identical output across 52 interleaved
   pairs. At the same PSNR these still take 36.27 and 50.28 ms versus
   28.35 and 40.81 ms in libjpeg-turbo on one core.
+- Evidence: sharing rounded chroma intermediates in complete 4:2:0 units
+  reduces CPU by 3.66% on the 10.5 MP photo, 3.27% on the 12.6 MP mosaic,
+  and 4.86% on the 17.7 MP RGBA control. At matched RGB PSNR the first
+  two take 36.68 and 51.39 ms versus 29.94 and 41.35 ms in libjpeg-turbo,
+  with 0.16% and 0.21% more bytes. The paired output stays identical in
+  all 182 sequential and 182 progressive cases. Reusing the 4:2:0 chroma
+  terms on both output rows saves 1.21%, 2.25%, and 3.19% CPU on the photo,
+  mosaic, and UI inputs with identical decoded bytes.
 - Next: the packed transform and quantization accounted for 42 of 130 sampled
   CPU locations. Measure the remaining temporary storage and coefficient output
   costs on camera and desktop workloads.

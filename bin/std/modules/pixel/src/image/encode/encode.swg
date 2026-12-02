@@ -187,6 +187,7 @@ public impl Image
     Image.registerEncoder!{Exr.Encoder}()
     Image.registerEncoder!{Dpx.Encoder}()
     Image.registerEncoder!{Cineon.Encoder}()
+    Image.registerEncoder!{Sgi.Encoder}()
     Image.registerEncoder!{Fits.Encoder!{false}}()
     Image.registerEncoder!{Fits.Encoder!{true}}()
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Auto}}()

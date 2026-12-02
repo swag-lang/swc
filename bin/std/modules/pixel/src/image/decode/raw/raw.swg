@@ -1,13 +1,13 @@
 //! Format: Camera RAW files.
-//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, SR2, RAF, PEF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, FFF, IIQ, DCR, KDC, and DNG.
-//! Supported: Nikon, Pentax, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
+//! Supported: Embedded previews in CRW, CR2, CR3, NEF, NRW, ARW, SRF, SR2, RAF, PEF, ERF, ORF, RW2, RWL, SRW, MRW, X3F, 3FR, FFF, IIQ, DCR, KDC, and DNG.
+//! Supported: Nikon, Pentax, Epson, Olympus, and Samsung maker notes, and Ricoh DNG private data with JPEG previews.
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.sr2;.raf;.pef;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.fff;.iiq;.dcr;.kdc;.dng"}
+private const DecoderFormat: ImageFormat = {"Camera RAW - Embedded preview", ".crw;.cr2;.cr3;.nef;.nrw;.arw;.srf;.sr2;.raf;.pef;.erf;.orf;.rw2;.rwl;.srw;.mrw;.x3f;.3fr;.fff;.iiq;.dcr;.kdc;.dng"}
 
 // Describes where a decoded camera RAW preview gets its pixels.
 public enum PreviewFormat
@@ -111,7 +111,7 @@ internal impl IImageDecoder for Decoder
     }
 }
 
-private func checkInputSize(size: u64, options: DecodeOptions) fail
+internal func checkInputSize(size: u64, options: DecodeOptions) fail
 {
     if options.maxInputBytes and size > options.maxInputBytes
     {
@@ -179,6 +179,7 @@ internal struct Reader
     samsung:          bool
     kodak:            bool
     orf:              bool
+    epson:            bool
     allowTiffRgb:     bool
     iiq:              bool
     headerBytes:      u32 = 8
@@ -384,8 +385,9 @@ internal impl Reader
             .samsung = Utf8.startsWith(make, "SAMSUNG", .Latin1NoCase)
             let eastman = Utf8.startsWith(make, "EASTMAN KODAK", .Latin1NoCase)
             .kodak   = eastman or Utf8.startsWith(make, "KODAK", .Latin1NoCase)
-            .allowTiffRgb = eastman or Utf8.startsWith(make, "Hasselblad", .Latin1NoCase)
-            return .allowTiffRgb or .pentax or .nikon or .samsung or .kodak or
+            .allowTiffRgb = eastman or Utf8.startsWith(make, "Hasselblad", .Latin1NoCase) or .nikon
+            .epson   = Utf8.startsWith(make, "SEIKO EPSON", .Latin1NoCase) or Utf8.startsWith(make, "EPSON", .Latin1NoCase)
+            return .allowTiffRgb or .pentax or .nikon or .samsung or .kodak or .epson or
                    Utf8.startsWith(make, "SONY", .Latin1NoCase)
         }
 
@@ -774,6 +776,10 @@ internal impl Reader
             {
                 catch .considerOrfPreview(directory.makerNote, orientation) { .invalidJpeg = true }
             }
+            else if .epson
+            {
+                catch considerEpsonPreview(me, directory.makerNote, orientation) { .invalidJpeg = true }
+            }
             else if .pentax
             {
                 catch .considerPentaxPreview(directory.makerNote, orientation) { .invalidJpeg = true }
@@ -793,12 +799,13 @@ internal impl Reader
             catch .considerRicohPreview(directory.dngPrivateData, orientation) { .invalidJpeg = true }
         }
 
-        if (.allowTiffRgb or .iiq) and directory.stripOffsets and directory.stripLengths and directory.photometric
+        let renderedRoot = .epson and offset == .read32(4)
+        if (.allowTiffRgb or .iiq or renderedRoot) and directory.stripOffsets and directory.stripLengths and directory.photometric
         {
             var rgb: TiffRgbPreview
             catch
             {
-                rgb = .iiq ? try inspectTiffRgbPreview(me, &directory, offset, orientation) :
+                rgb = .iiq or renderedRoot ? try inspectTiffRgbPreview(me, &directory, offset, orientation) :
                              try inspectReducedTiffRgbPreview(me, &directory, offset, orientation)
             }
             {
@@ -939,11 +946,11 @@ private func nikonJpegEnd(bytes: const [..] u8)->u64
     return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9 ? end : 0
 }
 
-internal func inspectJpeg(bytes: const [..] u8, repairJpegStart = false)->JpegHeader fail
+internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8)->JpegHeader fail
 {
     const ExifSignature: [6] u8 = ['E', 'x', 'i', 'f', 0, 0]
     var result: #returntype
-    if not hasSoi(bytes) and not (repairJpegStart and bytes.count >= 2 and bytes[0] == 0 and bytes[1] == 0xD8)
+    if bytes.count < 2 or bytes[0] != expectedStartByte or bytes[1] != 0xD8
     {
         return result
     }

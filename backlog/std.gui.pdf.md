@@ -429,6 +429,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - The writer transfers large newly compressed images and masks to the file flush. The large
   authored photo takes 364 ms of save CPU time, down from 377 ms in an interleaved tmpfs series.
   The seven measured PDFs have identical bytes.
+- Sampling compressed rows can choose the Up predictor for images with vertically repeated
+  samples. The large photo takes 322 ms of save CPU time, down from 377 ms, and its PDF shrinks
+  from 11.95 to 11.41 MB. The column fixture takes 8.02 instead of 82.88 ms. The twelve
+  compared files retain their PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -502,6 +506,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Packed 8-bit RGB color-key comparisons reduce load CPU from 21.67 to 18.96 ms on the
   public masks page. The 4K JPEG with selectively inverted keyed channels goes from 63.86 to
   55.35 ms overall. The six measured rasters match the original output.
+- Packed mask group coverage reads BGRA red, green and blue in their logical order. The
+  saturated luminosity fixture differs from PDFium by at most one channel level, down from
+  49. The expanded 130-page corpus retains its existing bitmap checksums.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

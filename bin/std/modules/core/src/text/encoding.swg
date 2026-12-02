@@ -697,6 +697,73 @@ private func decodeWindows1252(bytes: const [..] u8)->String
     return result
 }
 
+// Reuses the already validated prefix and replaces each malformed byte individually.
+internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
+{
+    const ReplacementCount = 64
+    const Replacements     = #run
+    {
+        var buffer: [ReplacementCount * 3] u8
+        for index in ReplacementCount
+        {
+            buffer[index * 3]     = 0xEF
+            buffer[index * 3 + 1] = 0xBF
+            buffer[index * 3 + 2] = 0xBD
+        }
+
+        return buffer
+    }
+
+    var result: #returntype
+    result.reserve(bytes.count + 1)
+    let end    = bytes.buffer + bytes.count
+    var cursor = bytes.buffer
+    var valid  = firstInvalid
+    while cursor < end
+    {
+        result.append(Swag.makeString(cursor, valid))
+        cursor += valid
+        if cursor == end
+        {
+            break
+        }
+
+        let invalidStart = cursor
+        cursor += 1
+        while cursor < end
+        {
+            let first = cursor[]
+            if first < 0x80
+            {
+                break
+            }
+
+            if first >= 0xC2 and
+               first <= 0xF4 and
+               end - cursor >= 2 and
+               (cursor[1] & 0xC0) == 0x80 and
+               Utf8.decodeRune(Swag.makeSlice(cursor, cast(u64, end - cursor))).eat > 1
+            {
+                break
+            }
+
+            cursor += 1
+        }
+
+        var count = cast(u64, cursor - invalidStart)
+        while count
+        {
+            let chunk = Math.min(count, cast(u64, ReplacementCount))
+            result.append(Swag.makeString(&Replacements[0], chunk * 3))
+            count -= chunk
+        }
+
+        valid = Utf8.validPrefixLength(Swag.makeSlice(cursor, cast(u64, end - cursor)))
+    }
+
+    return result
+}
+
 // Converts `bytes` to UTF-8, reading them as `encoding` spells characters.
 //
 // `bytes` must start and end on a character boundary; [[Core.FileStream.readTextChunk]] is what
@@ -716,12 +783,13 @@ func decode(bytes: const [..] u8, encoding: Encoding)->String
     switch #complete encoding
     {
     case .Utf8:
-        if Utf8.isValid(bytes)
+        let prefix = Utf8.validPrefixLength(bytes)
+        if prefix == bytes.count
         {
             return String.from(cast(string, bytes))
         }
 
-        return Utf8.fromUnicode(Unicode.fromUtf8(bytes).toSlice())
+        return repairUtf8(bytes, prefix)
 
     case .Windows1252:
         return decodeWindows1252(bytes)

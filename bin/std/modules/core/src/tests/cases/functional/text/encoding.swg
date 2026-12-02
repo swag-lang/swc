@@ -370,6 +370,64 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     Swag.require(Text.decode(invalidUtf8, .Utf8) == "a�b")
 }
 
+// UTF-8 recovery emits one replacement for each malformed byte across scanning boundaries.
+#test
+{
+    func appendInvalid(source, expected: *Array!{u8}, bytes: const [..] u8)
+    {
+        const Replacement: [3] u8 = [0xEF, 0xBF, 0xBD]
+        source.add(bytes)
+        for bytes.count
+        {
+            expected.add(Replacement)
+        }
+    }
+
+    const Acute:      [2] u8 = [0xC3, 0xA9]
+    const Astral:     [4] u8 = [0xF0, 0x9F, 0x98, 0x80]
+    const Restricted: [3] u8 = [0xE0, 0x9F, 0xBF]
+    var tail:     Array!{u8}
+    var expected: Array!{u8}
+    var run:      [19] u8
+    tail.add(Acute)
+    expected.add(Acute)
+    Memory.set(run.buffer, 0xFF, run.count)
+    appendInvalid(&tail, &expected, run)
+    tail.add(Astral)
+    expected.add(Astral)
+    Memory.set(run.buffer, 0x80, run.count)
+    appendInvalid(&tail, &expected, run)
+    tail.add(Acute)
+    expected.add(Acute)
+    appendInvalid(&tail, &expected, Restricted)
+    tail.add('z'_u8)
+    expected.add('z'_u8)
+    appendInvalid(&tail, &expected, Astral[until 3])
+
+    var ascii: [129] u8
+    for &byte, index in ascii
+    {
+        byte[] = cast(u8, ('a'_u64 + index % 26))
+    }
+
+    for prefixSize in [31_u64, 32, 33, 127, 128, 129]
+    {
+        let prefix = ascii[until prefixSize]
+        var wire: Array!{u8}
+        wire.add(prefix)
+        wire.add(tail.toSlice())
+
+        // The last continuation byte is present in storage beyond the input slice.
+        wire.add(Astral[3])
+        let decoded = Text.decode(wire.toSlice()[until wire.count - 1], .Utf8)
+        let bytes   = decoded.toSlice()
+        Swag.require(bytes.count == prefixSize + expected.count)
+        Swag.require(Slice.equals(bytes[until prefixSize], prefix))
+        Swag.require(Slice.equals(bytes[prefixSize to], expected.toSlice()))
+        Swag.require(decoded.capacity > decoded.length and decoded.storage()[decoded.length] == 0)
+    }
+}
+
 // Endian conversion processes complete vectors and scalar tails identically for UTF-16 and
 // UTF-32, including two-byte BMP characters, surrogate pairs and invalid runes.
 #test

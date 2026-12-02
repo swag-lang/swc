@@ -832,14 +832,23 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     advanceText(state, advance * state.horizScale)
 }
 
-private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32) fail
+private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32, allowJpxPreview = false) fail
 {
     var item = Item.createImage()
-    item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
     let top    = transformPoint(state, page, 0, 1)
     let right  = transformPoint(state, page, 1, 1)
     let bottom = transformPoint(state, page, 0, 0)
     item.transform = Transform2{right.x - top.x, right.y - top.y, bottom.x - top.x, bottom.y - top.y, top.x, top.y}
+    if allowJpxPreview and parser.jpxPreviewScale and not depth and not state.softMask.isActive()
+    {
+        item.image = #move decodeJpxRasterPreview(parser, imageId, resourcesId, item.transform)
+    }
+
+    if not item.image.value()
+    {
+        item.image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
+    }
+
     item.clip      = state.clip
     item.hasClip   = state.hasClip
     item.clipPath  = state.clipPath
@@ -974,7 +983,7 @@ private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, st
         return
     }
 
-    try appendImageItem(parser, page, state, id, resourcesId, depth)
+    try appendImageItem(parser, page, state, id, resourcesId, depth, true)
 }
 
 // Expands the abbreviated key an inline image dictionary uses.

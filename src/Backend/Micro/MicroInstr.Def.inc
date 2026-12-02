@@ -1212,3 +1212,12 @@ SWC_MICRO_INSTR_DEF(
     MicroInstrDef{
         .flags = MicroInstrFlagsE::IsCallInstruction | MicroInstrFlagsE::TerminatorInstruction | MicroInstrFlagsE::RegisterDefsAtOutput,
     })
+
+// Reads four states, factors, shuffle, and all input before writing the states.
+// The encoded loop defines flags and uses fixed integer and vector scratch.
+SWC_MICRO_INSTR_DEF(
+    VecClmulXorQuadRun,
+    MicroInstrDef{
+        .regModes = {MicroInstrRegMode::Use, MicroInstrRegMode::Use, MicroInstrRegMode::Use},
+        .flags    = MicroInstrFlagsE::WritesMemory | MicroInstrFlagsE::DefinesCpuFlags | MicroInstrFlagsE::EncoderRegUseDef,
+    })

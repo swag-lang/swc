@@ -202,6 +202,26 @@ func fillLetters(output: [..] u8)
 
 #test
 {
+    const PositionCycle = 1024_u64 * 1024
+    const BlockStart = PositionCycle + 8
+    const Word = "ABCDEFGH"
+    var input: Array!{u8}
+    input.resize(BlockStart + Word.count)
+    Memory.copy(input.storage(), Word.buffer, Word.count)
+    Memory.copy(input.storage() + BlockStart, Word.buffer, Word.count)
+
+    var finder: Zstd.FrameMatchFinder
+    finder.init(input.count)
+    discard finder.find(input.storage(), 0, 0, Word.count)
+    finder.blockStart = BlockStart
+
+    // The stale position has the same hash tag but wraps to a different word.
+    let match = finder.find(input.storage() + BlockStart, 0, 0, Word.count)
+    Swag.require(not match.length)
+}
+
+#test
+{
     const ChunkBytes = 1024_u64 * 1024
     var input: Array!{u8}
     input.resize(2 * ChunkBytes + 137)

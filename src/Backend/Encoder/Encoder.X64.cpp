@@ -1245,6 +1245,15 @@ void X64Encoder::updateRegUseDef(const MicroInstr& inst, const MicroInstrOperand
         return;
     }
 
+    if (inst.op == MicroInstrOpcode::VecClmulXorQuadRun)
+    {
+        info.addDef(x64RegToMicroReg(X64Reg::R10));
+        info.addDef(x64RegToMicroReg(X64Reg::R11));
+        for (uint8_t reg = 0; reg < 6; ++reg)
+            info.addDef(MicroReg::floatReg(reg));
+        return;
+    }
+
     if (inst.op == MicroInstrOpcode::VecCarrylessProductSum16)
     {
         info.addUse(MicroReg::floatReg(6));
@@ -2807,6 +2816,77 @@ void X64Encoder::encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg
         store_.pushU8(0xF8);
         store_.pushU8(0x77);
     }
+}
+
+void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups)
+{
+    constexpr auto     length      = EvexVectorLength::Zmm;
+    constexpr uint64_t vectorBytes = 64;
+    const MicroReg     cursor      = x64RegToMicroReg(X64Reg::R10);
+    const MicroReg     count       = x64RegToMicroReg(X64Reg::R11);
+    SWC_ASSERT(state.isInt() && input.isInt() && groups.isInt());
+    SWC_ASSERT(state != cursor && state != count && input != cursor && input != count && groups != cursor && groups != count);
+
+    constexpr std::array stateRegs = {MicroReg::floatReg(0), MicroReg::floatReg(1), MicroReg::floatReg(2), MicroReg::floatReg(3)};
+    constexpr MicroReg   factors   = MicroReg::floatReg(4);
+    constexpr MicroReg   scratch   = MicroReg::floatReg(5);
+
+    // Every offset is a whole ZMM vector. EVEX displacement bytes count vectors.
+    const auto load = [this](MicroReg dst, MicroReg base, uint64_t vectorOffset) {
+        emitEvex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(dst), X64Reg::Rax, microRegToX64Reg(base), length, true);
+        emitCpuOp(store_, 0x6F);
+        emitMemoryOperand(store_, vectorOffset, dst, base);
+    };
+    const auto product = [this, factors](MicroReg dst, MicroReg lane, uint8_t selector) {
+        emitEvex(store_, 0x66, VEX_MAP_0F3A, microRegToX64Reg(dst), microRegToX64Reg(lane), X64Reg::Xmm4, length);
+        emitCpuOp(store_, 0x44);
+        emitModRm(store_, dst, factors);
+        store_.pushU8(selector);
+    };
+    const auto xorTemporary = [this, scratch](MicroReg dst) {
+        emitEvex(store_, 0x66, VEX_MAP_0F, microRegToX64Reg(dst), microRegToX64Reg(dst), X64Reg::Xmm5, length);
+        emitCpuOp(store_, 0xEF);
+        emitModRm(store_, dst, scratch);
+    };
+
+    encodeLoadRegReg(cursor, input, MicroOpBits::B64);
+    encodeLoadRegReg(count, groups, MicroOpBits::B64);
+    encodeTestRegReg(count, count, MicroOpBits::B64);
+    MicroJump empty{};
+    encodeJump(empty, MicroCond::Zero, MicroOpBits::B32);
+
+    for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
+        load(stateRegs[lane], state, lane);
+    load(factors, state, stateRegs.size());
+
+    const uint64_t loop = store_.size();
+    for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
+    {
+        const MicroReg accumulator = stateRegs[lane];
+        product(scratch, accumulator, 0x11);
+        product(accumulator, accumulator, 0x00);
+        xorTemporary(accumulator);
+        load(scratch, cursor, lane);
+        emitEvex(store_, 0x66, VEX_MAP_0F38, X64Reg::Xmm5, X64Reg::Xmm5, microRegToX64Reg(state), length);
+        emitCpuOp(store_, 0x00);
+        emitMemoryOperand(store_, stateRegs.size() + 1, scratch, state);
+        xorTemporary(accumulator);
+    }
+
+    encodeOpBinaryRegImm(cursor, ApInt(stateRegs.size() * vectorBytes, 64), MicroOp::Add, MicroOpBits::B64);
+    encodeOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+    MicroJump again{};
+    encodeJump(again, MicroCond::NotZero, MicroOpBits::B32);
+    encodePatchJump(again, loop);
+
+    for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
+    {
+        const MicroReg accumulator = stateRegs[lane];
+        emitEvex(store_, 0xF3, VEX_MAP_0F, microRegToX64Reg(accumulator), X64Reg::Rax, microRegToX64Reg(state), length, true);
+        emitCpuOp(store_, 0x7F);
+        emitMemoryOperand(store_, lane, accumulator, state);
+    }
+    encodePatchJump(empty);
 }
 
 void X64Encoder::encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun)

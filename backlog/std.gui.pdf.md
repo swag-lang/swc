@@ -512,6 +512,19 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   284.85 ms with the scan alone. A follow-up against that scan brings the partially
   transparent photograph from 293.38 to 261.14 ms. Six files and their PDFium rasters
   retain the same bytes across both changes.
+- Authored gray and RGB images preserve native 16-bit words in PDF byte order. Alpha
+  uses its own 16-bit mask when needed. Floating-point inputs convert to normalized
+  16-bit samples after undoing premultiplication. Seven reference images preserve
+  their expected sample planes and PDFium rasters, including the public 900 by 1160
+  RGB16 control. Seven existing eight-bit outputs retain identical PDF bytes.
+- Packed Gray8 and GrayAlpha8 rows classify samples and write PDF bilevel bytes directly.
+  The public-derived monochrome scan saves in 8.82 instead of 29.16 ms. The same kind
+  of scan with alpha takes 19.68 instead of 41.82 ms. A gray scan with alpha goes
+  from 172.12 to 153.23 ms. Each eight-file comparison retains the PDF bytes and rasters.
+- Explicit default or inverted device Decode ranges can retain unwrapped Flate and
+  CCITT streams up to eight bits per sample. CPU save time on the two-bit gray control
+  falls from 27.21 to 0.096 ms, and the RGB image with a soft mask takes 0.293 instead
+  of 100.18 ms. Four sources retain their dictionaries, payloads and PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

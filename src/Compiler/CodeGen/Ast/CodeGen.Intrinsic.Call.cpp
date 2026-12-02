@@ -746,6 +746,17 @@ namespace
     Result codeGenVecClmulXor(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
     {
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
+        if (children.size() == 3)
+        {
+            SWC_ASSERT(node.intrinsicId == TokenId::IntrinsicVecClmul2XorQuad);
+            const MicroReg state  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
+            const MicroReg input  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
+            const MicroReg groups = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, state, 4 * 8 * sizeof(uint64_t)));
+            codeGen.builder().emitVecClmulXorQuadRun(state, input, groups);
+            return Result::Continue;
+        }
+
         SWC_ASSERT(children.size() == 5);
 
         SWC_RESULT(SemaCheck::isConstant(codeGen.sema(), children[3]));

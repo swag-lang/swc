@@ -10,6 +10,7 @@ public enum CpuFeature: u32
     CarrylessMultiply512  = 16     // 512-bit carry-less multiplication with independent 128-bit lanes.
     MultiplyAdd52         = 32     // Packed 52-bit unsigned integer multiply-add.
     WideAes               = 64     // AES rounds across two independent 128-bit lanes.
+    CarrylessMultiplyShuffle512 = 128 // 512-bit carry-less multiplication and lane-local byte shuffles.
 }
 
 private
@@ -81,6 +82,10 @@ private
                 if avx512Enabled
                 {
                     bits |= cast(u32, CpuFeature.CarrylessMultiply512)
+                    if ebx & (1_u32 << 30)
+                    {
+                        bits |= cast(u32, CpuFeature.CarrylessMultiplyShuffle512)
+                    }
                 }
             }
         }

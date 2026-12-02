@@ -291,6 +291,37 @@ saving the 512-bit register state.
 }
 
 /**
+The three-argument overload of 'Swag.vecCarrylessMul2XorQuad' folds 256-byte
+input groups into four 64-byte states. Rows 0 through 3 contain the states,
+row 4 supplies two carry-less multiplication factors per lane, and row 5
+supplies the byte shuffle. The four state rows are stored after all input is
+read. A zero group count leaves the state untouched. Guard this overload with
+'.CarrylessMultiplyShuffle512', which also checks for 512-bit byte shuffles.
+*/
+#test
+{
+    if Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
+    {
+        var state: [6, 8] u64
+        var input: [256] u8
+        for lane in 4
+        {
+            state[4, lane * 2]     = 2
+            state[5, lane * 2]     = 0x0809_0A0B_0C0D_0E0F
+            state[5, lane * 2 + 1] = 0x0001_0203_0405_0607
+        }
+
+        state[0, 0] = 5
+        state[3, 6] = 3
+        input[15]   = 17
+        input[255]  = 19
+        Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
+        Swag.require(state[0, 0] == (10 ^ 17))
+        Swag.require(state[3, 6] == (6 ^ 19))
+    }
+}
+
+/**
 'Swag.vecCarrylessProductSum16' multiplies sixteen pairs of 128-bit polynomials
 and XORs their full products into one 256-bit value. For each 16-byte input
 lane, the low four bits of each shuffle byte select an input byte and its high

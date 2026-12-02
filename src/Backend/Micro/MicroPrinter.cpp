@@ -1153,6 +1153,11 @@ namespace
                                    tagInstructionToken(inst.op == MicroInstrOpcode::VecClmulXorQuad ? "vclmulxor4x128" : "vclmulxor2x128"),
                                    regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
                                    regName(ops[2].reg, regPrintMode, encoder), ops[3].valueU64, ops[4].valueU64);
+            case MicroInstrOpcode::VecClmulXorQuadRun:
+                return std::format("{} [{}], [{}], {}",
+                                   tagInstructionToken("vclmulxor4x128run"),
+                                   regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
+                                   regName(ops[2].reg, regPrintMode, encoder));
             case MicroInstrOpcode::VecCarrylessProductSum16:
                 return std::format("{} [{}], [{}], [{}]",
                                    tagInstructionToken("vclmulsum16x128"),
@@ -1929,6 +1934,7 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
                 out += std::format("{}, {}", ops[3].valueU64, ops[4].valueU64);
                 break;
 
+            case MicroInstrOpcode::VecClmulXorQuadRun:
             case MicroInstrOpcode::VecCarrylessProductSum16:
                 for (uint8_t operandIndex = 0; operandIndex < 3; ++operandIndex)
                 {

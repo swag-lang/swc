@@ -448,6 +448,15 @@ func atomicStore(addr: *u64, value: u64)
     // Each pointer names 64 bytes. Call only when [[hasCpuFeature]] reports `.CarrylessMultiply512`.
     func vecCarrylessMul2XorQuad(value: *[8] u64, factor, addend: const *[8] u64, first, second: u8)
 
+    // Folds `groups` groups of 256 bytes across four 64-byte states.
+    //
+    // The six rows of `state` hold the four states, a shared vector of factors,
+    // and a lane-local byte shuffle. Each step multiplies the matching halves of
+    // the state and factors, then XORs the products with the shuffled input.
+    // Zero groups leave `state` untouched. Only the four state rows are written,
+    // after all input is read. Call when `.CarrylessMultiplyShuffle512` is available.
+    func vecCarrylessMul2XorQuad(state: *[6, 8] u64, input: const [*] u8, groups: u64)
+
     // XORs the full carry-less products of sixteen 128-bit lanes.
     //
     // Each output byte of a shuffled input lane reads the input byte selected

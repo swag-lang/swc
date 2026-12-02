@@ -1,0 +1,84 @@
+#global if #command == Swag.CompilerCommand.Test
+
+using Core, Pixel, Pdf
+
+// Lossless JPEG 2000 ramps also used in the Pixel image tests.
+const Jp2Rgb8   = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAAAwAAABMAAwcHAAAAAAAPY29scgEAAAAAABAAAAETanAyY/9P/1EALwAAAAAAEwAAAAMAAAAAAAAAAAAAABMAAAADAAAAAAAAAAAAAwcBAQcBAQcBAf9SAAwAAAABAAEEBAAB/1wAB0BASEhQ/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS40/5AACgAAAAAAmAAB/5PfgKgH0o91SMZ8hdjnzutz07obpQM5C7TfgKgkOryx7Ib4PtRBamp+Y6EQuscBW7PfgLAi5TKtMVN7+V0mHh+6Svrk1gqMDJVXx9oHPwBYfaBALlmLHJR//38aa8faDT8AWPwBACPQthFUHxrgSzHwGMHcX8faCx9oJH4AgCFWtkIrFdNS8BaeM7//2Q=="
+const Jp2Rgba8  = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAABPanAyaAAAABZpaGRyAAAAAwAAAAcABAcHAAAAAAAPY29scgEAAAAAABAAAAAiY2RlZgAEAAAAAAABAAEAAAACAAIAAAADAAMAAQAAAAAAv2pwMmP/T/9RADIAAAAAAAcAAAADAAAAAAAAAAAAAAAHAAAAAwAAAAAAAAAAAAQHAQEHAQEHAQEHAQH/UgAMAAAAAQABBAQAAf9cAAdAQEhIUP9kACUAAUNyZWF0ZWQgYnkgT3BlbkpQRUcgdmVyc2lvbiAyLjUuNP+QAAoAAAAAAEEAAf+T34BIB6r9ZefLQhOvz7QkB6t/EpKwzWg/z7QkF/8nSoYLYdDHz7QgE8V4RH8pOxiAgICA/9k="
+const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/1IADAAAAAEAAQQEAAH/XAAHQICIiJD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAAAgAAH/k9/4kGgHzBmJi8vSNqpZ+s1tgP/Z"
+
+private func jpxPage(properties: string, samples: const [..] u8, mask: const [..] u8 = cast(const [..] u8, ""))->Array!{u8}
+{
+    var objects: Array!{u8}
+    addStreamObject(&objects, 5, properties, samples)
+    if mask.count
+    {
+        const Mask = "/Type /XObject /Subtype /Image /Width 5 /Height 3 /ColorSpace /DeviceGray /Filter /JPXDecode"
+        addStreamObject(&objects, 6, Mask, mask)
+    }
+
+    return singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 19 0 0 3 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 19 3]")
+}
+
+// The codec determines the sample precision. PDF Decode has no effect on a JPX image.
+#test
+{
+    let encoded = expect Base64.decode(Jp2Rgb8)
+    const Source = "/Type /XObject /Subtype /Image /Width 19 /Height 3 /ColorSpace /DeviceRGB /Filter /JPXDecode /Decode [1 0 1 0 1 0]"
+    let bytes    = jpxPage(Source, encoded.toSlice())
+    let document = expect Document.decode(bytes.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.pixelFormat == .RGB8)
+    Swag.require(image.pixelColor(0, 0).argb == Color.fromArgb(255, 0, 43, 79).argb)
+    Swag.require(image.pixelColor(0, 2).argb == Color.fromArgb(255, 38, 81, 117).argb)
+    var page   = document.pages[0]
+    let raster = expect page.render({})
+    Swag.require(raster.pixelColor(0, 0).argb == image.pixelColor(0, 0).argb)
+
+    let saved    = expect document.encode()
+    let reopened = expect Document.decode(saved.toSlice())
+    let decoded  = unwrap onlyItem(reopened.pages[0], .Image).imageValue()
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+}
+
+// Embedded alpha is used only when the image dictionary declares it.
+#test
+{
+    let encoded = expect Base64.decode(Jp2Rgba8)
+    for hasAlpha in [false, true]
+    {
+        const Plain = "/Type /XObject /Subtype /Image /Width 7 /Height 3 /Filter /JPXDecode"
+        const Alpha = "/Type /XObject /Subtype /Image /Width 7 /Height 3 /Filter /JPXDecode /SMaskInData 1"
+        let bytes    = jpxPage(hasAlpha ? Alpha : Plain, encoded.toSlice())
+        let document = expect Document.decode(bytes.toSlice())
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        let bottom   = image.pixelColor(0, 2)
+        Swag.require(bottom.r == 38 and bottom.g == 81 and bottom.b == 117)
+        Swag.require(bottom.a == (hasAlpha ? 150 : 255))
+    }
+}
+
+// A separately declared soft mask can carry a raw, higher precision codestream.
+#test
+{
+    let colors = expect Base64.decode(Jp2Rgb8)
+    let alpha  = expect Base64.decode(Jp2Gray16)
+    const Source = "/Type /XObject /Subtype /Image /Width 19 /Height 3 /Filter /JPXDecode /SMask 6 0 R"
+    let bytes    = jpxPage(Source, colors.toSlice(), alpha.toSlice())
+    let document = expect Document.decode(bytes.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    Swag.require(image.pixelFormat == .RGBA8)
+    Swag.require(image.pixelColor(0, 0).a == 0)
+    Swag.require(image.pixelColor(0, 2).a == 82)
+    Swag.require(image.pixelColor(18, 0).a == 113)
+}
+
+#test
+{
+    let encoded = expect Base64.decode(Jp2Rgb8)
+    const Source = "/Type /XObject /Subtype /Image /Width 20 /Height 3 /Filter /JPXDecode"
+    let bytes = jpxPage(Source, encoded.toSlice())
+    var error: Swag.Error
+    discard catch Document.decode(bytes.toSlice()) as error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}

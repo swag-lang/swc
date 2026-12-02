@@ -383,7 +383,7 @@ private impl BlockEncoder
         }
 
         // Short sequence sections rarely recover the cost of describing new tables.
-        if level == .Compact and count >= 128
+        if level != .Fast and count >= 128
         {
             .writeAdaptiveSequences()
             return
@@ -541,8 +541,8 @@ private func isRepeated(block: const [..] u8)->bool
 public enum CompressionLevel
 {
     Fast         // Uses greedy matches and stored literals.
-    Balanced     // Adds a Huffman table when it reduces the literals.
-    Compact      // Searches across blocks, reuses match distances, and adapts the sequence tables.
+    Balanced     // Compresses literals when beneficial and adapts longer sequence sections.
+    Compact      // Uses Balanced's entropy coding, searches across blocks, and reuses match distances.
 }
 
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.

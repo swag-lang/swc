@@ -22,15 +22,16 @@ private struct JsonNumberSpan
     problem: string?
 }
 
-private struct JsonFixedFloat
+private struct JsonFloatSpan
 {
     end:   const [*] u8?
     value: f64
 }
 
-// Parses short fixed-point decimals in one pass. Longer or scientific forms use the full parser.
-private func scanJsonFixedFloat(start, end: const [*] u8)->JsonFixedFloat
+// Parses a bounded decimal whose significand fits in 19 digits and exponent in three digits.
+private func scanJsonFloat(start, end: const [*] u8)->JsonFloatSpan
 {
+    const MaxDigits = 19
     const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
                                    1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
     var cursor   = start
@@ -55,7 +56,7 @@ private func scanJsonFixedFloat(start, end: const [*] u8)->JsonFixedFloat
 
     while cursor < end and Latin1.isDigit(cursor[])
     {
-        if cursor - integerStart == 15
+        if cursor - integerStart == MaxDigits
         {
             return {}
         }
@@ -71,7 +72,7 @@ private func scanJsonFixedFloat(start, end: const [*] u8)->JsonFixedFloat
         let fractionStart = cursor
         while cursor < end and Latin1.isDigit(cursor[])
         {
-            if cursor - integerStart == 16
+            if cursor - integerStart == MaxDigits + 1
             {
                 return {}
             }
@@ -87,13 +88,51 @@ private func scanJsonFixedFloat(start, end: const [*] u8)->JsonFixedFloat
         }
     }
 
-    if cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    var exponent    = -cast(s64, fraction)
+    let hasExponent = cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    if hasExponent
     {
-        return {}
+        cursor += 1
+        let negativeExponent = cursor < end and cursor[] == '-'
+        if negativeExponent or (cursor < end and cursor[] == '+')
+        {
+            cursor += 1
+        }
+
+        let exponentStart = cursor
+        var power         = 0_s64
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - exponentStart == 3
+            {
+                return {}
+            }
+
+            power  = power * 10 + cast(s64, cursor[] - '0'_u8)
+            cursor += 1
+        }
+
+        if cursor == exponentStart
+        {
+            return {}
+        }
+
+        exponent += negativeExponent ? -power : power
+    }
+    else if cursor - integerStart <= (fraction ? 16 : 15)
+    {
+        let value = fraction ? cast(f64, mantissa) / PowersOfTen[fraction] : cast(f64, mantissa)
+        return {end: cursor, value: negative ? -value : value}
     }
 
-    let value = fraction ? cast(f64, mantissa) / PowersOfTen[fraction] : cast(f64, mantissa)
-    return {end: cursor, value: negative ? -value : value}
+    let exact = StrConv.Atod.exact(negative, mantissa, exponent)
+    if exact.ok
+    {
+        return {end: cursor, value: exact.f}
+    }
+
+    let scaled = StrConv.Atod.eiselLemire64(negative, mantissa, exponent)
+    return scaled.ok ? {end: cursor, value: scaled.f} : {}
 }
 
 #[Swag.Inline]
@@ -213,7 +252,7 @@ public impl Json
     internal mtd getError(message: string)->SyntaxError
     {
         var result: #returntype
-        result.message = message
+        result.message = Errors.mkString(message)
         result.seek    = .stream.position()
         result.line    = 1
         result.col     = 1
@@ -715,20 +754,26 @@ public impl Json
 
             #static if Reflection.isFloat(NT)
             {
-                let fixed = scanJsonFixedFloat(next, end)
-                if fixed.end
+                let decimal = scanJsonFloat(next, end)
+                if decimal.end
                 {
                     #static if NT == f32
                     {
                         let source = Swag.makeSlice(next, cast(u64, end - next))
-                        values.add(try StrConv.Atod.roundF32(fixed.value, source, cast(u32, fixed.end - next), {}))
+                        if Math.abs(decimal.value) > Swag.F32.Max
+                        {
+                            .stream.setPosition(basePosition + cast(u64, decimal.end - bytes.buffer))
+                            fail .getError(Format.toString("JSON number cannot be represented as [[%]]", (#typeof(NT)).name))
+                        }
+
+                        values.add(try StrConv.Atod.roundF32(decimal.value, source, cast(u32, decimal.end - next), {}))
                     }
                     else
                     {
-                        values.add(fixed.value)
+                        values.add(decimal.value)
                     }
 
-                    next = skipAsciiBlanks(fixed.end, end)
+                    next = skipAsciiBlanks(decimal.end, end)
                 }
                 else
                 {

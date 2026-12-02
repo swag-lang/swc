@@ -212,3 +212,53 @@ struct RoundTripF32Fields
     checkRecovery!{Serialization.Read.Json}(json)
     checkRecovery!{Serialization.Read.Xml}(xml)
 }
+
+// Both textual decoders report the first malformed sequence and can then read another document.
+#test
+{
+    func(S) checkUtf8Position(prefix, validDocument, message: string)
+    {
+        struct MalformedUtf8
+        {
+            bytes:  [3] u8
+            length: u64
+        }
+
+        const AsciiCount = 131
+        const Suffixes   = [MalformedUtf8{[0xFF, 0, 0], 1},
+                            MalformedUtf8{[0xED, 0xA0, 0x80], 3},
+                            MalformedUtf8{[0xF0, 0x9F, 0], 2}]
+        var decoder: Serialization.Decoder!{S}
+        for suffix in Suffixes
+        {
+            var input: Array!{u8}
+            input.add(cast(const [..] u8, prefix))
+            for AsciiCount
+            {
+                input.add('a'_u8)
+            }
+
+            let invalidOffset = input.count
+            input.add(suffix.bytes[until suffix.length])
+            var outcome: Swag.Error
+            catch decoder.start(input.toSlice()) as outcome
+            let error = outcome.value()
+            Swag.require(error is Errors.SyntaxError)
+            Swag.require(Errors.message(error) == message)
+            let position = assume cast(const *Errors.SyntaxError, error)
+            Swag.check(position.seek == invalidOffset and
+                       position.line == 2 and
+                       position.col == invalidOffset - 1,
+                       message)
+        }
+
+        var decoded: String
+        expect decoder.start(validDocument)
+        expect decoder.readTypedContent(&decoded, String)
+        expect decoder.end()
+        Swag.require(decoded == "next")
+    }
+
+    checkUtf8Position!{Serialization.Read.Json}("\r\n{\"text\":\"", "\"next\"", "JSON document is not valid UTF-8")
+    checkUtf8Position!{Serialization.Read.Xml}("\r\n<text>", "<text>next</text>", "XML document is not valid UTF-8")
+}

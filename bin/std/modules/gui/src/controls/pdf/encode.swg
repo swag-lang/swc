@@ -518,11 +518,11 @@ private func appendPath(result: *String, page: const *Page, item: const *Item, p
 
     if item.hasFill and item.hasStroke
     {
-        result[] += "B\n"
+        result[] += item.evenOddFill ? "B*\n" : "B\n"
     }
     else if item.hasFill
     {
-        result[] += "f\n"
+        result[] += item.evenOddFill ? "f*\n" : "f\n"
     }
     else
     {

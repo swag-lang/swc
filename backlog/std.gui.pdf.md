@@ -750,6 +750,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `decode.image.swg`. Different-size masks use exact quotient-and-remainder coordinates.
   Non-default decode arrays, other sample widths and remaining composition paths still need
   separate profiling and vectorization.
+- Indexed RGB images expand 8-bit palettes in four-pixel stores. Four-bit palettes can
+  look up each nibble pair and keep row padding out of the decoded samples. In separate
+  paired 2400 px series, the 8-bit pass lowers public indexed-image load from 8.78 to
+  7.14 ms, and the 4-bit pass lowers it from 7.00 to 3.95 ms. The latter takes
+  28.49 ms total against 47.26 ms in PDFium. All paired Swag rasters match.
 - Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
   image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
   total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.

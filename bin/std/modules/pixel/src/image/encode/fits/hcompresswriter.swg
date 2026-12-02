@@ -13,68 +13,86 @@ internal struct HCompressTileWriter
 }
 
 #[Swag.Inline]
-func roundHDetail(value, unit: s64)->s64
+func(T) roundHDetail(value, unit: T)->T
 {
     return (value + (value >= 0 ? unit / 2 : 0)) & -unit
 }
 
-func(Sample, Step: u64, Bias: s64) forwardHLevel(input: const [*] Sample, sourcePitch: u64, output: [*] s64, pitch: u64, size: HSize, unit: s64, shift: u32)
+func(Coefficient, Sample, Step: u64, Bias: s64) forwardHLevel(input: const [*] Sample, sourcePitch: u64, output: [*] Coefficient, pitch: u64, size: HSize, unit: s64, shift: u32)
 {
-    let lowWidth  = (size.width + 1) / 2
-    let lowHeight = (size.height + 1) / 2
-    for row in lowHeight
+    let rounding   = cast(Coefficient, unit)
+    let bias       = cast(Coefficient, Bias)
+    let fullWidth  = size.width / 2
+    let fullHeight = size.height / 2
+    let lowWidth   = size.width - fullWidth
+    let lowHeight  = size.height - fullHeight
+    for row in fullHeight
     {
-        let y      = row * 2
-        let hasY   = y + 1 < size.height
-        let top    = input + y * sourcePitch
-        let bottom = hasY ? top + sourcePitch : top
+        let top    = input + row * 2 * sourcePitch
+        let bottom = top + sourcePitch
         let mean   = output + row * pitch
         let detail = mean + lowHeight * pitch
-        for column in lowWidth
+        for column in fullWidth
         {
-            let x      = column * 2
-            let hasX   = x + 1 < size.width
-            let left   = x * Step
-            let right  = hasX ? left + Step : left
-            let a      = cast(s64, top[left]) + Bias
-            let b      = cast(s64, top[right]) + Bias
-            let c      = cast(s64, bottom[left]) + Bias
-            let d      = cast(s64, bottom[right]) + Bias
+            let x      = column * 2 * Step
+            let a      = cast(Coefficient, top[x]) + bias
+            let b      = cast(Coefficient, top[x + Step]) + bias
+            let c      = cast(Coefficient, bottom[x]) + bias
+            let d      = cast(Coefficient, bottom[x + Step]) + bias
             let upper  = a + b
             let lower  = c + d
             let across = b - a
             let cross  = d - c
-            mean[column] = roundHCoefficient((upper + lower) >> shift, 2 * unit)
-            if hasX
-            {
-                mean[column + lowWidth] = roundHDetail((across + cross) >> shift, unit)
-            }
+            mean[column]              = roundHCoefficient((upper + lower) >> shift, 2 * rounding)
+            mean[column + lowWidth]   = roundHDetail((across + cross) >> shift, rounding)
+            detail[column]            = roundHDetail((lower - upper) >> shift, rounding)
+            detail[column + lowWidth] = (cross - across) >> shift
+        }
 
-            if hasY
-            {
-                detail[column] = roundHDetail((lower - upper) >> shift, unit)
-                if hasX
-                {
-                    detail[column + lowWidth] = (cross - across) >> shift
-                }
-            }
+        if size.width & 1
+        {
+            let x     = fullWidth * 2 * Step
+            let above = cast(Coefficient, top[x]) + bias
+            let below = cast(Coefficient, bottom[x]) + bias
+            mean[fullWidth]   = roundHCoefficient(((above + below) * 2) >> shift, 2 * rounding)
+            detail[fullWidth] = roundHDetail(((below - above) * 2) >> shift, rounding)
+        }
+    }
+
+    if size.height & 1
+    {
+        let bottom = input + (size.height - 1) * sourcePitch
+        let final  = output + fullHeight * pitch
+        for column in fullWidth
+        {
+            let x     = column * 2 * Step
+            let left  = cast(Coefficient, bottom[x]) + bias
+            let right = cast(Coefficient, bottom[x + Step]) + bias
+            final[column] = roundHCoefficient(((left + right) * 2) >> shift, 2 * rounding)
+            final[column + lowWidth] = roundHDetail(((right - left) * 2) >> shift, rounding)
+        }
+
+        if size.width & 1
+        {
+            let edge = cast(Coefficient, bottom[fullWidth * 2 * Step]) + bias
+            final[fullWidth] = roundHCoefficient((edge * 4) >> shift, 2 * rounding)
         }
     }
 }
 
-func(Sample, Step: u64, Bias: s64) forwardHTile(codec: *HCompressTileWriter, input: const [*] Sample, coefficients: [*] s64, width, height: u64)
+func(Coefficient, Sample, Step: u64, Bias: s64) forwardHTile(codec: *HCompressTileWriter, input: const [*] Sample, coefficients: [*] Coefficient, width, height: u64)
 {
-    forwardHLevel!{Sample, Step, Bias}(input, width * Step, coefficients, width, {width, height}, 2, 0)
+    forwardHLevel!{Coefficient, Sample, Step, Bias}(input, width * Step, coefficients, width, {width, height}, 2, 0)
     var size = HSize{(width + 1) / 2, (height + 1) / 2}
-    codec.intermediate.reserve(size.width * size.height)
-    let stage = codec.intermediate.storage()
+    codec.intermediate.reserve((size.width * size.height * #sizeof(Coefficient) + #sizeof(s64) - 1) / #sizeof(s64))
+    let stage = cast([*] Coefficient, codec.intermediate.storage())
     var unit  = 4_s64
     while size.width > 1 or size.height > 1
     {
-        forwardHLevel!{s64, 1, 0}(coefficients, width, stage, size.width, size, unit, 1)
+        forwardHLevel!{Coefficient, Coefficient, 1, 0}(coefficients, width, stage, size.width, size, unit, 1)
         for row in size.height
         {
-            Memory.copy(coefficients + row * width, stage + row * size.width, size.width * 8)
+            Memory.copy(coefficients + row * width, stage + row * size.width, size.width * #sizeof(Coefficient))
         }
 
         size.width  = (size.width + 1) / 2
@@ -102,8 +120,16 @@ func buildHMapPairs()->[256] u32
 
 const HMapPairs = #run buildHMapPairs()
 
+#[Swag.Inline]
+func putHMapPair(target: [*] u8, top, bottom: u32)->u32
+{
+    let pair = HMapPairs[top | (bottom << 4)]
+    cast([*] u16, target)[0] = Math.nativeToLittleEndian(cast #wrap(u16, pair))
+    return pair >> 16
+}
+
 // A nibble places its high bit at the upper left and its low bit at the lower right.
-func(Sample) makeHTreeMap(output: [*] u8, input: const [*] Sample, size: HSize, stride: u64, bit: u32)->u64
+func(Sample, VectorParents: bool = false) makeHTreeMap(output: [*] u8, input: const [*] Sample, size: HSize, stride: u64, bit: u32)->u64
 {
     using Math.Simd
     let mapWidth  = (size.width + 1) / 2
@@ -116,19 +142,31 @@ func(Sample) makeHTreeMap(output: [*] u8, input: const [*] Sample, size: HSize, 
         let bottom = top + stride
         let row    = output + y * mapWidth
         var x: u64
-        #static if Sample == u32
+        if hasY
         {
-            if hasY
+            #static if Sample == u32
             {
                 let shift = 31 - bit
                 while size.width - x * 2 >= 4
                 {
                     let upper = bitmask(load(top + x * 2) << shift)
                     let lower = bitmask(load(bottom + x * 2) << shift)
-                    let pair  = HMapPairs[upper | (lower << 4)]
-                    cast([*] u16, row + x)[0] = Math.nativeToLittleEndian(cast #wrap(u16, pair))
-                    huffmanBits += pair >> 16
+                    huffmanBits += putHMapPair(row + x, upper, lower)
                     x += 2
+                }
+            }
+            else if VectorParents
+            {
+                let zero = splat(0_u8)
+                while size.width - x * 2 >= 16
+                {
+                    let upper = bitmask(load(top + x * 2) != zero)
+                    let lower = bitmask(load(bottom + x * 2) != zero)
+                    huffmanBits += putHMapPair(row + x, upper & 15, lower & 15)
+                    huffmanBits += putHMapPair(row + x + 2, (upper >> 4) & 15, (lower >> 4) & 15)
+                    huffmanBits += putHMapPair(row + x + 4, (upper >> 8) & 15, (lower >> 8) & 15)
+                    huffmanBits += putHMapPair(row + x + 6, upper >> 12, lower >> 12)
+                    x += 8
                 }
             }
         }
@@ -207,6 +245,48 @@ func writeHDirect(writer: *TileBitWriter, symbols: const [*] u8, count: u64)
     }
 }
 
+func buildHCodePairs()->[256] u32
+{
+    var result: #returntype
+    for left in 16_u32
+    {
+        let leftLength = left ? HLengths[left] : 0_u8
+        let leftCode   = left ? HCodes[left] : 0_u8
+        for right in 16_u32
+        {
+            let rightLength = right ? HLengths[right] : 0_u8
+            let rightCode   = right ? HCodes[right] : 0_u8
+            let length = cast(u32, leftLength + rightLength)
+            result[left | (right << 4)] = (cast(u32, rightCode) << leftLength) | leftCode | (length << 16)
+        }
+    }
+
+    return result
+}
+
+const HCodePairs = #run buildHCodePairs()
+
+func emitHMap(writer: *TileBitWriter, data: const [*] u8, count: u64)
+{
+    var index = count
+    while index >= 2
+    {
+        let pair = HCodePairs[cast(u32, data[index - 2]) | (cast(u32, data[index - 1]) << 4)]
+        if pair
+        {
+            writer.write(pair >> 16, pair & 0xFFFF)
+        }
+
+        index -= 2
+    }
+
+    if index and data[0]
+    {
+        let code = data[0]
+        writer.write(HLengths[code], HCodes[code])
+    }
+}
+
 func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: const [*] u32, size: HSize, stride: u64, depth: u32)
 {
     if not depth
@@ -231,6 +311,13 @@ func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: co
     for var remaining = depth; remaining > 0; remaining -= 1
     {
         var treeBits = makeHTreeMap(maps, input, size, stride, remaining - 1)
+        if not treeBits and directBits > HLengths[0]
+        {
+            writer.write(4, 15)
+            writer.write(HLengths[0], HCodes[0])
+            continue
+        }
+
         for level in 1 until levels
         {
             if treeBits >= directBits
@@ -238,8 +325,17 @@ func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: co
                 break
             }
 
-            let sizeAt = ladder[level - 1]
-            treeBits += makeHTreeMap(maps + offsets[level], maps + offsets[level - 1], sizeAt, sizeAt.width, 0)
+            let sizeAt   = ladder[level - 1]
+            let parent   = maps + offsets[level]
+            let children = maps + offsets[level - 1]
+            if stride >= 512
+            {
+                treeBits += makeHTreeMap!{u8, true}(parent, children, sizeAt, sizeAt.width, 0)
+            }
+            else
+            {
+                treeBits += makeHTreeMap(parent, children, sizeAt, sizeAt.width, 0)
+            }
         }
 
         if treeBits == 0
@@ -256,15 +352,23 @@ func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: co
         }
 
         writer.write(4, 15)
-        for var stage = levels; stage > 0; stage -= 1
+        let root = maps[offsets[levels - 1]]
+        writer.write(HLengths[root], HCodes[root])
+        for var stage = levels - 1; stage > 0; stage -= 1
         {
             let level = stage - 1
             let data  = maps + offsets[level]
             let count = ladder[level].width * ladder[level].height
+            if count >= 64
+            {
+                emitHMap(writer, data, count)
+                continue
+            }
+
             for var index = count; index > 0; index -= 1
             {
                 let code = data[index - 1]
-                if code or stage == levels
+                if code
                 {
                     writer.write(HLengths[code], HCodes[code])
                 }
@@ -278,21 +382,83 @@ func hPlaneBitBudget(size: HSize, depth: u32)->u64
     return cast(u64, depth) * (4 + ((size.width + 1) / 2) * ((size.height + 1) / 2) * 4)
 }
 
-internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
+func buildHSignPacks()->[256] u8
+{
+    var result: #returntype
+    for active in 16_u32
+    {
+        let count = cast(u8, Swag.countOnes(active))
+        for neg in 16_u32
+        {
+            var bits: u8
+            for lane in 4
+            {
+                if (active >> lane) & 1
+                {
+                    bits = (bits << 1) | cast(u8, (neg >> lane) & 1)
+                }
+            }
+
+            result[active | (neg << 4)] = bits | (count << 4)
+        }
+    }
+
+    return result
+}
+
+// The mask selects nonzero lanes, whose sign bits enter the stream in sample order.
+const HSignPacks = #run buildHSignPacks()
+
+func collectHWordSigns(signs: *TileBitWriter, words: [*] s32, count: u64)->s32
+{
+    using Math.Simd
+    let zero = splat(0_s32)
+    var largest = zero
+    var index: u64
+    while count - index >= 4
+    {
+        let values = load(words + index)
+        let active = bitmask(values != zero)
+        let neg    = bitmask(cast #bit(U32x4, values))
+        let packed = HSignPacks[active | (neg << 4)]
+        let amps   = Math.abs(values)
+        store(words + index, amps)
+        largest = Swag.max(largest, amps)
+        signs.write(packed >> 4, packed & 15)
+        index += 4
+    }
+
+    var result = maximum(largest)
+    for tail in index until count
+    {
+        let value = words[tail]
+        let amp   = Math.abs(value)
+        words[tail] = amp
+        if value
+        {
+            signs.write(1, cast(u32, value < 0))
+            result = Math.max(result, amp)
+        }
+    }
+
+    return result
+}
+
+func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
 {
     const HeaderSize = 25
     let count = width * height
-    codec.coefficients.reserve(count)
-    let coefficients = codec.coefficients.storage()
+    codec.coefficients.reserve((count * #sizeof(Coefficient) + #sizeof(s64) - 1) / #sizeof(s64))
+    let coefficients = cast([*] Coefficient, codec.coefficients.storage())
     if bytes == 1
     {
         if planes == 1
         {
-            forwardHTile!{u8, 1, 0}(codec, input, coefficients, width, height)
+            forwardHTile!{Coefficient, u8, 1, 0}(codec, input, coefficients, width, height)
         }
         else
         {
-            forwardHTile!{u8, 3, 0}(codec, input, coefficients, width, height)
+            forwardHTile!{Coefficient, u8, 3, 0}(codec, input, coefficients, width, height)
         }
     }
     else
@@ -300,15 +466,15 @@ internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, 
         let words = cast(const [*] u16, input)
         if planes == 1
         {
-            forwardHTile!{u16, 1, -32768}(codec, words, coefficients, width, height)
+            forwardHTile!{Coefficient, u16, 1, -32768}(codec, words, coefficients, width, height)
         }
         else
         {
-            forwardHTile!{u16, 3, -32768}(codec, words, coefficients, width, height)
+            forwardHTile!{Coefficient, u16, 3, -32768}(codec, words, coefficients, width, height)
         }
     }
 
-    let dc = coefficients[0]
+    let dc = cast(s64, coefficients[0])
     if dc < S32.Min or dc > S32.Max
     {
         fail UnsupportedFormatError{"FITS HCOMPRESS DC exceeds the integer wire range"}
@@ -323,21 +489,34 @@ internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, 
 
     // After collecting signs the coefficient plane needs only unsigned 32-bit words.
     let magnitudes = cast([*] u32, coefficients)
-    var maxima: [3] s64
-    for y in height
+    var maxima: [3] Coefficient
+    #static if Coefficient == s32
     {
-        let row  = coefficients + y * width
-        let half = cast(u32, y >= lowHeight)
-        for x in width
+        for y in height
         {
-            let sample    = row[x]
-            let magnitude = Math.abs(sample)
-            magnitudes[y * width + x] = cast #wrap(u32, magnitude)
-            if sample
+            let row  = coefficients + y * width
+            let half = cast(u32, y >= lowHeight)
+            maxima[half]     = Math.max(maxima[half], collectHWordSigns(&signs, row, lowWidth))
+            maxima[half + 1] = Math.max(maxima[half + 1], collectHWordSigns(&signs, row + lowWidth, width - lowWidth))
+        }
+    }
+    else
+    {
+        for y in height
+        {
+            let row  = coefficients + y * width
+            let half = cast(u32, y >= lowHeight)
+            for x in width
             {
-                signs.write(1, cast(u32, sample < 0))
-                let group = half + cast(u32, x >= lowWidth)
-                maxima[group] = Math.max(maxima[group], magnitude)
+                let sample    = row[x]
+                let magnitude = Math.abs(sample)
+                magnitudes[y * width + x] = cast #wrap(u32, magnitude)
+                if sample
+                {
+                    signs.write(1, cast(u32, sample < 0))
+                    let group = half + cast(u32, x >= lowWidth)
+                    maxima[group] = Math.max(maxima[group], magnitude)
+                }
             }
         }
     }
@@ -386,4 +565,17 @@ internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, 
     Memory.copy(writer.next, signStart, signBytes)
     codec.packet.count = cast(u64, writer.next - raw) + signBytes
     return codec.packet.toSlice()
+}
+
+internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
+{
+    // The first level can quadruple a sample and subsequent levels at most double it.
+    // These axis bounds keep even the intermediate sums in signed 32-bit range.
+    let bound = bytes == 1 ? 1_u64 << 20 : 1_u64 << 13
+    if width <= bound and height <= bound and width * height >= 512 * 1024
+    {
+        return try encodeHCompressWords!{s32}(codec, input, width, height, planes, bytes)
+    }
+
+    return try encodeHCompressWords!{s64}(codec, input, width, height, planes, bytes)
 }

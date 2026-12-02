@@ -57,9 +57,9 @@ impl UncompressedLayout
         }
         if .sampleBytes == 2
         {
-            return .channels == 4 ? .RGBA16 : .RGB16
+            return .channels == 4 or .channels == 2 ? .RGBA16 : .RGB16
         }
-        return .channels == 4 ? .RGBA8 : .RGB8
+        return .channels == 4 or .channels == 2 ? .RGBA8 : .RGB8
     }
 }
 
@@ -112,9 +112,9 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
 
     var channels = ByteStream.openRead(definitions)
     let count = try channels.readBigEndian!{u32}()
-    if (count != 1 and count != 3 and count != 4) or channels.remainingBytes().count != cast(u64, count) * 2
+    if (count < 1 or count > 4) or channels.remainingBytes().count != cast(u64, count) * 2
     {
-        fail UnsupportedFormatError{"HEIF uncompressed image requires monochrome, RGB, RGBA, or YCbCr components"}
+        fail UnsupportedFormatError{"HEIF uncompressed image requires monochrome, RGB, or YCbCr with optional alpha"}
     }
 
     var componentTypes: [4] u16
@@ -130,7 +130,7 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
     }
 
     var result: UncompressedLayout
-    let monochrome = count == 1
+    let monochrome = count <= 2
     var yuv = false
     if not monochrome
     {
@@ -157,7 +157,7 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
 
         let kind = componentTypes[field]
         let bytes = (depth + 1_u32) / 8
-        let validKind = monochrome ? (kind == MonochromeComponent or kind == LumaComponent) :
+        let validKind = monochrome ? (kind == MonochromeComponent or kind == LumaComponent or (count == 2 and kind == AlphaComponent)) :
                                      yuv ? ((kind >= LumaComponent and kind <= ChromaRComponent) or (count == 4 and kind == AlphaComponent)) :
                                            (kind >= first and kind < first + count)
         if not validKind or (depth != 7 and depth != 15) or
@@ -167,7 +167,7 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
         }
         result.sampleBytes = cast(u8, bytes)
 
-        let channel = monochrome ? 0_u32 : kind == AlphaComponent ? 3_u32 : cast(u32, kind - first)
+        let channel = kind == AlphaComponent ? (monochrome ? 1_u32 : 3_u32) : monochrome ? 0_u32 : cast(u32, kind - first)
         let bit = 1_u32 << channel
         if seen & bit
         {
@@ -341,6 +341,11 @@ impl Container
         // rows inside each tile row. Tile layout groups all tiles of each component.
         let lineStride      = byRow ? stride * channels : stride
         let componentStride = byRow ? stride : byComponent ? tileBytes * tileCount : planeBytes
+        if channels == 2
+        {
+            let tiling = UncompressedYuvTiles{tileWidth, tileHeight, tileBytes, lineStride, componentStride, planar}
+            return try decodeUncompressedGrayAlpha!{SampleBytes}(input, raster, &tiling)
+        }
         if layout.yuv
         {
             let tiling = UncompressedYuvTiles{tileWidth, tileHeight, tileBytes, lineStride, componentStride, planar}

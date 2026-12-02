@@ -57,7 +57,7 @@ private func splitChroma(samples: [..] u16, depth: u32, result: [*] u16, count: 
 }
 
 #[Swag.Inline]
-private func nearestChroma(first, second: Math.Simd.S16x8, target: u16)->u8
+func nearestChroma(first, second: Math.Simd.S16x8, target: u16)->u8
 {
     using Math.Simd
     const SwapPairs = cast(U8x16, [4_u8, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11])
@@ -169,7 +169,7 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
     return result
 }
 
-impl TileWriter
+impl TileWriterFor
 {
     mtd(Adaptive: bool) writeChromaPalette(palette: ChromaPalette, x, y, slot, blocksPerRow: u32)
     {

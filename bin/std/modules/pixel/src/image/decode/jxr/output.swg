@@ -234,6 +234,72 @@ internal func projectFourRgb8(output: [*]u8, luma, first, second: const [*]s64, 
     return true
 }
 
+private func(IsWord: bool, Scaled: bool, HasAlpha: bool) packGrayRgbRows(stream, alpha: const *StreamHeader, lumaSamples, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+{
+    const Channels = HasAlpha ? 4_u64 : 3_u64
+    let stride       = cast(u64, stream.columns) * 16
+    let alphaStride  = cast(u64, alpha.columns) * 16
+    let width        = cast(u64, stream.width)
+    let height       = cast(u64, stream.height)
+    let packedStride = width * Channels
+    #static if IsWord and HasAlpha
+    {
+        let alphaShift = alpha.alphaPlane ? alpha.alpha.sampleShift : alpha.primary.sampleShift
+    }
+
+    for y in height
+    {
+        let at   = (stream.top + y) * stride + stream.left
+        let luma = lumaSamples.buffer + at
+        let a    = HasAlpha ? alphaSamples.buffer + (alpha.top + y) * alphaStride + alpha.left : luma
+        let row  = (bottomUp ? height - 1 - y : y) * packedStride
+        #static if IsWord
+        {
+            let target = cast([*]u16, output.buffer) + row
+            for x in width
+            {
+                let gray = sampleWord(luma[x], stream.primary.sampleShift, Scaled)
+                let dst  = target + x * Channels
+                dst[0] = gray
+                dst[1] = gray
+                dst[2] = gray
+                #static if HasAlpha
+                {
+                    dst[3] = sampleWord(a[x], alphaShift, alphaScaled)
+                }
+            }
+        }
+        else
+        {
+            let target = output.buffer + row
+            for x in width
+            {
+                let gray = sampleByte(luma[x], Scaled)
+                let dst  = target + x * Channels
+                dst[0] = gray
+                dst[1] = gray
+                dst[2] = gray
+                #static if HasAlpha
+                {
+                    dst[3] = sampleByte(a[x] + alphaBias, alphaScaled)
+                }
+            }
+        }
+    }
+}
+
+private func(IsWord: bool, Scaled: bool) packGrayRgb(stream, alpha: const *StreamHeader, luma, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+{
+    if alphaSamples.count
+    {
+        packGrayRgbRows!{IsWord, Scaled, true}(stream, alpha, luma, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+    }
+    else
+    {
+        packGrayRgbRows!{IsWord, Scaled, false}(stream, alpha, luma, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+    }
+}
+
 private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     let stride       = cast(u64, stream.columns) * 16
@@ -587,6 +653,38 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
     let alphaSamples  = frame.alpha.toSlice()
     let alphaScaled   = alphaPlane.scaled
     let alphaBias     = stream.alphaPlane and alphaScaled and container.depth != .Word ? 1_s64 : 0_s64
+    if container.channels == 3 and stream.primary.model == .Gray and container.orientation == 0
+    {
+        let luma = frame.color[0].toSlice()
+        if container.depth == .Byte
+        {
+            if stream.primary.scaled
+            {
+                packGrayRgb!{false, true}(stream, alphaGeometry, luma, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+            }
+            else
+            {
+                packGrayRgb!{false, false}(stream, alphaGeometry, luma, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+            }
+
+            return
+        }
+
+        if container.depth == .Word
+        {
+            if stream.primary.scaled
+            {
+                packGrayRgb!{true, true}(stream, alphaGeometry, luma, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+            }
+            else
+            {
+                packGrayRgb!{true, false}(stream, alphaGeometry, luma, alphaSamples, output, alphaBias, alphaScaled, bottomUp)
+            }
+
+            return
+        }
+    }
+
     if container.depth == .Byte and
        container.orientation == 0 and
        (container.channels == 1 or stream.primary.model == .Yuv444)

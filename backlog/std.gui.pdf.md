@@ -1100,6 +1100,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   simple range from the available rows. The raw reference opens in 0.64 instead
   of 0.96 ms, the Flate case in 0.96 instead of 1.28 ms, and `sample3.pdf` in
   0.59 instead of 0.64 ms. Sixteen paired bitmaps match.
+- The installed font catalog sorts once after adding a directory. On the first
+  render in a fresh process at 2400 px, `sample3.pdf` takes 81.46 instead of
+  120.55 ms against 23.54 ms in PDFium. The split-stream text page takes 75.75
+  instead of 115.29 ms. Twelve paired Swag rasters and item counts match at
+  1200 and 2400 px. These measurements omit the usual initial render for both engines.
 - Plain-text extraction skips unused path construction and computes reading order
   without allocating per-character boxes. In separate paired runs, the hairline
   fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text

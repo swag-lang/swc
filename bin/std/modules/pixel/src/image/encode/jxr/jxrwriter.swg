@@ -19,6 +19,14 @@ public enum RgbPacking: u8
     Rgb555
     Rgb565
     Rgb101010
+    Rgbe
+}
+
+public enum FixedPoint: u8
+{
+    Native
+    Fixed16
+    Fixed32
 }
 
 public enum Subbands: u8
@@ -50,7 +58,7 @@ public struct EncodeOptions
     // Discard up to 15 low bits from highpass refinements for smaller output.
     trimFlexbits: u8
 
-    // Quantize integer RGB to a packed JPEG XR pixel format.
+    // Write integer RGB with reduced precision or RGBF32 with a shared exponent.
     packing: RgbPacking
 
     // Keep the selected frequency bands in the color image. Alpha keeps all bands.
@@ -61,10 +69,15 @@ public struct EncodeOptions
 
     // Store integer or full-float samples with associated alpha.
     associatedAlpha: bool
+
+    // Convert 32-bit floats to signed fixed point with either a 13-bit or a 24-bit fraction.
+    // The 32-bit stream retains 14 fraction bits to bound the integer lifting intermediates.
+    fixedPoint: FixedPoint
 }
 
 private const FloatFractionBits = 13_u32
 private const FloatExponentBias = 64_u32
+private const FixedDwordShift   = 10_u32
 
 private struct WriteQuantizer
 {
@@ -185,6 +198,9 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, al
         case .Packed555:    pixel = 0x09
         case .Packed565:    pixel = 0x0A
         case .Packed101010: pixel = 0x14
+        case .Rgbe:         pixel = 0x3D
+        case .SignedWord:   pixel = gray ? 0x13_u8 : alpha ? 0x1D_u8 : 0x12_u8
+        case .SignedDword:  pixel = gray ? 0x3F_u8 : alpha ? 0x1E_u8 : 0x18_u8
         default:            pixel = gray ? 0x08_u8 : 0x0D_u8
         }
 
@@ -252,7 +268,8 @@ private func writeStreamHeader(output: *BitOutput, width, height: u32, model: Co
                (options.trimFlexbits ? 0x10_u32 : 0_u32) |
                (associated ? 2_u32 : 0_u32) | cast(u32, options.interleavedAlpha),
                8)     // Long coefficient words.
-    output.put((rgbOutput ? 0x70_u32 : 0_u32) | cast(u32, depth), 8)
+    let pixelCode = depth == .Rgbe ? 0x81_u32 : (rgbOutput ? 0x70_u32 : 0_u32) | cast(u32, depth)
+    output.put(pixelCode, 8)
     output.put(width - 1, size)
     output.put(height - 1, size)
     if tiled
@@ -291,9 +308,9 @@ private func writePlaneHeader(output: *BitOutput, model: ColorModel, depth: Comp
         output.put(0, 8)     // Chroma samples are co-sited with luma.
     }
 
-    if depth == .Word
+    if depth == .Word or depth == .SignedWord or depth == .SignedDword
     {
-        output.put(0, 8)     // Preserve all 16 sample bits.
+        output.put(depth == .SignedDword ? FixedDwordShift : 0_u32, 8)
     }
     else if depth == .Float
     {
@@ -369,6 +386,82 @@ private func(Input, Output) preparePackedInput(image: const *Image, depth: Compo
     }
 
     return #move converted
+}
+
+private func(Sample) prepareFixedInput(image: const *Image)->Image
+{
+    const Word         = Sample == u16
+    const Bias         = 1_s64 << (#sizeof(Sample) * 8 - 1)
+    const Shift        = Word ? 0_u32 : FixedDwordShift
+    const FractionBits = (Word ? 13_u32 : 24_u32) - Shift
+    const Limit        = Bias >> Shift
+    const Scale        = cast(f64, 1_u32 << FractionBits)
+    var format = image.pixelFormat
+    #static if Word
+    {
+        switch format
+        {
+        case .GrayF32:      format = .Gray16
+        case .GrayAlphaF32: format = .GrayAlpha16
+        case .RGBAF32:      format = .RGBA16
+        default:            format = .RGB16
+        }
+    }
+
+    var result = Image.create(image.width, image.height, format)
+    let source = cast(const [*]f32, image.pixels.storage())
+    let output = cast([*]Sample, result.pixels.storage())
+    for index in image.byteCount / 4
+    {
+        let input = source[index]
+        let value = input == input ? Math.round(Math.clamp(cast(f64, input) * Scale, cast(f64, -Limit), cast(f64, Limit - 1))) : 0_f64
+        output[index] = cast(Sample, cast(s64, value) + Bias)
+    }
+
+    return #move result
+}
+
+#[Swag.Inline]
+private func rgbeComponent(value, scale: f32, exponent: u32)->u16
+{
+    // Normalize the shared-exponent byte to the codestream's per-component exponent.
+    let mantissa = cast(u32, Math.min(value * scale, 255.0_f32))
+    let shift    = Math.min(exponent - 1, Swag.leadingZeros((mantissa << 1) | 1) - 23)
+    let power    = exponent - shift
+    let fraction = shift ? ((mantissa << 1) | 1) << (shift - 1) : mantissa
+    let sample   = power == 1 ? fraction : (power << 7) | (fraction & 127)
+    return cast(u16, 32768 + sample)
+}
+
+private func prepareRgbeInput(image: const *Image)->Image
+{
+    var result = Image.create(image.width, image.height, .RGB16)
+    let source = cast(const [*]f32, image.pixels.storage())
+    let output = cast([*]u16, result.pixels.storage())
+    for index in image.byteCount / 12
+    {
+        let at      = index * 3
+        let red     = source[at + 0] > 0 ? source[at + 0] : 0_f32
+        let green   = source[at + 1] > 0 ? source[at + 1] : 0_f32
+        let blue    = source[at + 2] > 0 ? source[at + 2] : 0_f32
+        let maximum = Math.max(red, Math.max(green, blue))
+        if maximum < 1e-32_f32
+        {
+            output[at + 0] = 32768
+            output[at + 1] = 32768
+            output[at + 2] = 32768
+            continue
+        }
+
+        // The RGBE exponent is frexp(maximum).exponent + 128, capped at its byte range.
+        let exponent = Math.min((cast #bit(u32, maximum) >> 23) + 2, 255_u32)
+        let scale    = cast #bit(f32, (263_u32 - exponent) << 23)
+        output[at + 0] = rgbeComponent(red, scale, exponent)
+        output[at + 1] = rgbeComponent(green, scale, exponent)
+        output[at + 2] = rgbeComponent(blue, scale, exponent)
+    }
+
+    return #move result
 }
 
 #[Swag.Inline]
@@ -1411,7 +1504,16 @@ internal impl IImageEncoder for Encoder
         var depth = settings.bilevel ? ComponentDepth.Bilevel : full ? ComponentDepth.Float : half ? ComponentDepth.Half :
                     wide ? ComponentDepth.Word : ComponentDepth.Byte
         let packed = settings.packing != .Native
-        if packed
+        if settings.packing == .Rgbe
+        {
+            if format != .RGBF32
+            {
+                fail BadParameterError{"JPEG XR RGBE writing requires RGBF32 pixels"}
+            }
+
+            depth = .Rgbe
+        }
+        else if packed
         {
             if format != .RGB8 and format != .BGR8 and format != .RGB16
             {
@@ -1424,6 +1526,22 @@ internal impl IImageEncoder for Encoder
             case .Rgb565:    depth = .Packed565
             case .Rgb101010: depth = .Packed101010
             default:         fail BadParameterError{"unsupported JPEG XR RGB packing"}
+            }
+        }
+
+        let fixed = settings.fixedPoint != .Native
+        if fixed
+        {
+            if not full or packed or settings.associatedAlpha
+            {
+                fail BadParameterError{"JPEG XR fixed-point writing requires floating-point pixels with straight alpha"}
+            }
+
+            switch settings.fixedPoint
+            {
+            case .Fixed16: depth = .SignedWord
+            case .Fixed32: depth = .SignedDword
+            default:       fail BadParameterError{"unsupported JPEG XR fixed-point precision"}
             }
         }
 
@@ -1465,10 +1583,25 @@ internal impl IImageEncoder for Encoder
         }
 
         // Annex A defines straight half-float opacity and associated integer/full-float formats.
-        let outputAlpha  = settings.associatedAlpha ? AlphaMode.Premultiplied : half ? AlphaMode.Straight : img.alphaMode
+        let outputAlpha  = settings.associatedAlpha ? AlphaMode.Premultiplied : half or fixed ? AlphaMode.Straight : img.alphaMode
         let convertAlpha = alpha and img.alphaMode != outputAlpha
+        var alphaPrepared: Image
+        if convertAlpha
+        {
+            alphaPrepared = img.convertedAlphaTo(outputAlpha)
+        }
+
+        let samples = convertAlpha ? &alphaPrepared : &img
         var prepared: Image
-        if packed
+        if fixed
+        {
+            prepared = depth == .SignedWord ? prepareFixedInput!{u16}(samples) : prepareFixedInput!{u32}(samples)
+        }
+        else if depth == .Rgbe
+        {
+            prepared = prepareRgbeInput(&img)
+        }
+        else if packed
         {
             if depth == .Packed101010
             {
@@ -1480,12 +1613,7 @@ internal impl IImageEncoder for Encoder
             }
         }
 
-        else if convertAlpha
-        {
-            prepared = img.convertedAlphaTo(outputAlpha)
-        }
-
-        let source        = packed or convertAlpha ? &prepared : &img
+        let source        = packed or fixed ? &prepared : samples
         let begin         = buf.count()
         let separateAlpha = alpha and not settings.interleavedAlpha
         let fields        = writeFileHeader(buf, width, height, gray and not alpha, alpha, separateAlpha, source.alphaMode == .Premultiplied, depth, profile)
@@ -1493,11 +1621,12 @@ internal impl IImageEncoder for Encoder
         var alphaStart: u64
         switch depth
         {
-        case .Bilevel: alphaStart = writeStreams!{s8}(buf, source, tiles, depth, gray, alpha, settings)
-        case .Float:   alphaStart = writeStreams!{s32}(buf, source, tiles, depth, gray, alpha, settings)
-        case .Half:    alphaStart = writeStreams!{s16}(buf, source, tiles, depth, gray, alpha, settings)
-        case .Word, .Packed101010: alphaStart = writeStreams!{u16}(buf, source, tiles, depth, gray, alpha, settings)
-        default:       alphaStart = writeStreams!{u8}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Bilevel:     alphaStart = writeStreams!{s8}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Float:       alphaStart = writeStreams!{s32}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Half:        alphaStart = writeStreams!{s16}(buf, source, tiles, depth, gray, alpha, settings)
+        case .SignedDword: alphaStart = writeStreams!{u32}(buf, source, tiles, depth, gray, alpha, settings)
+        case .Word, .SignedWord, .Packed101010, .Rgbe: alphaStart = writeStreams!{u16}(buf, source, tiles, depth, gray, alpha, settings)
+        default:           alphaStart = writeStreams!{u8}(buf, source, tiles, depth, gray, alpha, settings)
         }
 
         if buf.count() - begin > Swag.U32.Max

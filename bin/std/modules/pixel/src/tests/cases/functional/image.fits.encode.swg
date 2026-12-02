@@ -143,23 +143,27 @@ using Swag, Core, Core.Errors
         words[index] = cast #wrap(u16, 11 * index ^ (index >> 3))
     }
 
-    let settings = Fits.EncodeOptions{compression: .GzipShuffle, tileRows: 8}
-    let bytes    = expect image.encodeToBytes("complete.fz", settings)
-    var serialAllocator: Swag.ScratchAllocator
-    serialAllocator.setCapacity(4096, unwrap Swag.getContext().allocator)
-    defer serialAllocator.release()
-    let allocator: Swag.IAllocator = &serialAllocator
-    Memory.withAllocator(allocator)
+    const Compressions: [2] Fits.Compression = [.GzipShuffle, .HCompress]
+    for compression in Compressions
     {
-        let serial = expect image.encodeToBytes("complete.fz", settings)
-        Swag.require(Slice.equals(bytes.toSlice(), serial.toSlice()))
-    }
+        let settings = Fits.EncodeOptions{compression: compression, tileRows: 8}
+        let bytes    = expect image.encodeToBytes("complete.fz", settings)
+        var serialAllocator: Swag.ScratchAllocator
+        serialAllocator.setCapacity(4096, unwrap Swag.getContext().allocator)
+        defer serialAllocator.release()
+        let allocator: Swag.IAllocator = &serialAllocator
+        Memory.withAllocator(allocator)
+        {
+            let serial = expect image.encodeToBytes("complete.fz", settings)
+            Swag.require(Slice.equals(bytes.toSlice(), serial.toSlice()))
+        }
 
-    let decoded = expect Image.decode("complete.fz", bytes.toSlice())
-    Swag.require(decoded.width == image.width and
-                 decoded.height == image.height and
-                 decoded.pixelFormat == image.pixelFormat)
-    Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
+        let decoded = expect Image.decode("complete.fz", bytes.toSlice())
+        Swag.require(decoded.width == image.width and
+                     decoded.height == image.height and
+                     decoded.pixelFormat == image.pixelFormat)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
+    }
 }
 
 #test
@@ -244,4 +248,22 @@ using Swag, Core, Core.Errors
     let floating = Image.create(7, 5, .GrayF32)
     discard catch floating.encodeToBytes("invalid.fz", Options) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+#test
+{
+    const Width  = 513_u64
+    const Height = 1025_u64
+    var image  = Image.create(cast(s32, Width), cast(s32, Height), .Gray16)
+    let source = cast([*] u16, image.pixels.storage())
+    Memory.clear(source, image.byteCount)
+    for row in Height
+    {
+        source[row * Width + row % Width] = 65535
+        source[row * Width + Width - 1]   = 32768
+    }
+
+    let file      = expect image.encodeToBytes("large-words.fz", Fits.EncodeOptions{.HCompress, cast(u32, Height)})
+    let roundtrip = expect Image.decode("large-words.fz", file.toSlice())
+    Swag.require(roundtrip.pixelFormat == .Gray16 and Slice.equals(image.pixels.toSlice(), roundtrip.pixels.toSlice()))
 }

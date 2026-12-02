@@ -345,6 +345,10 @@ ships; history lives in Git, not here.
   Single-group modular squeeze decodes four procedural layouts and six libjxl
   effort profiles with the same pixels as FFmpeg. On the 181 × 113 photo,
   native decode takes 2.98 and 9.00 ms at efforts 2 and 9, versus 1.45 and 2.87 ms.
+  Local prediction trees, implicit entries and predictive delta palettes read four
+  additional libjxl files with exact pixels. The procedural 23 × 13 delta case
+  takes 0.090 versus 0.173 ms CPU. Three 181 × 113 photo derivatives take
+  2.94–3.20 ms CPU versus 2.28–2.36 ms with libjxl.
 - Next: profile the remaining modular output cost, add further color and prediction modes,
   and implement VarDCT, animation, and JPEG reconstruction in Swag.
 - Done when: lossy and lossless still fixtures across supported precision and alpha decode and

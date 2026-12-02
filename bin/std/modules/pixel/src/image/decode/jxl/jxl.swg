@@ -314,8 +314,11 @@ func readGroupLane(work: const *GroupReadWork, lane, lanes: u32) fail
         let channels = sharedTransforms.palette.kind == .Palette ? work.layout.channels + 1 - sharedTransforms.palette.count : work.layout.channels
         let local = try readGroupHeader(&group, channels)
         let transforms = try combineTransforms(sharedTransforms, &local)
-        try readGroup(&group, work.plan, work.image, &transforms, x, y, Math.min(work.width - x, work.groupSide),
-                      Math.min(work.height - y, work.groupSide), work.layout, work.firstStream + index, work.palette)
+        let w = Math.min(work.width - x, work.groupSide)
+        let h = Math.min(work.height - y, work.groupSide)
+        var localPlan: ResidualPlan
+        let plan = try selectGroupTree(&group, work.plan, &localPlan, local.sharedTree, w * h >= 16_384)
+        try readGroup(&group, plan, work.image, &transforms, x, y, w, h, work.layout, work.firstStream + index, work.palette)
         index += lanes
     }
 }
@@ -427,18 +430,21 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     }
 
     var globalGroup = BitInput{source: bytes[start until start + sectionSize[0]]}
-    let plan = try readTree(&globalGroup, cast(u64, width) * height >= 16_384)
+    let large = cast(u64, width) * height >= 16_384
+    let globalPlan = try readGlobalTree(&globalGroup, large)
     let transforms = try readGroupHeader(&globalGroup, channels, groupCount == 1 ? width : 0_u32, height)
+    var localPlan: ResidualPlan
+    let plan = try selectGroupTree(&globalGroup, &globalPlan, &localPlan, transforms.sharedTree, large)
 
     if groupCount == 1
     {
         if transforms.squeezes.count
         {
-            try readSqueezed(&globalGroup, &plan, &image, &transforms, width, height, layout)
+            try readSqueezed(&globalGroup, plan, &image, &transforms, width, height, layout)
         }
         else
         {
-            try readGroup(&globalGroup, &plan, &image, &transforms, 0, 0, width, height, layout, 0)
+            try readGroup(&globalGroup, plan, &image, &transforms, 0, 0, width, height, layout, 0)
         }
         image.orient(shape.orientation, keepWorkingBuffer: false)
         return #move image
@@ -447,7 +453,11 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     var palette: Array!{s32}
     if transforms.palette.kind == .Palette
     {
-        palette = try readGlobalPalette(&globalGroup, &plan, &transforms)
+        if transforms.palette.predictor
+        {
+            fail UnsupportedFormatError{"JPEG XL uses a predictive palette across multiple groups"}
+        }
+        palette = try readGlobalPalette(&globalGroup, plan, &transforms)
     }
     else if not plan.coding.prefix and globalGroup.remaining() > 7
     {
@@ -479,7 +489,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     // Prediction trees address modular streams independently of the TOC order.
     // DC streams use three IDs per DC group and dequantization uses seventeen IDs.
     let firstStream = cast(u32, 1 + 3 * dcCount + 17)
-    let work = GroupReadWork{&image, &plan, transforms, palette.toSlice(), groups.toSlice(), layout, width, height,
+    let work = GroupReadWork{&image, &globalPlan, transforms, palette.toSlice(), groups.toSlice(), layout, width, height,
                              groupSide, columns, firstStream}
     try readGroups(&work)
     image.orient(shape.orientation, keepWorkingBuffer: false)

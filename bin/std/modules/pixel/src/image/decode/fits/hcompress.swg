@@ -192,9 +192,9 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] 
 }
 
 #[Swag.Inline]
-internal func roundHCoefficient(value, unit: s64)->s64
+internal func(T) roundHCoefficient(value, unit: T)->T
 {
-    return (value + unit / 2 - cast(s64, value < 0 and unit > 1)) & -unit
+    return (value + unit / 2 - cast(T, value < 0 and unit > 1)) & -unit
 }
 
 #[Swag.Inline]

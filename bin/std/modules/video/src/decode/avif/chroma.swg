@@ -22,7 +22,7 @@ impl TileReader
             left = .chroma[slot - 1]
         }
         var result: ChromaPalette
-        result.u = try .reader.readPalette!{true}(count, &above, &left)
+        result.u = try .reader.readPalette!{u8, true}(count, &above, &left)
         if try .reader.readLiteral(1)
         {
             let bits   = 4 + (try .reader.readLiteral(2))

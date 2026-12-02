@@ -127,9 +127,10 @@ EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlp
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
 with a shared reversible palette. The reader handles reversible color transforms
 combined with one explicit palette. Single-group integer modular streams can
-use a final squeeze transform after reversible color transforms. VarDCT,
-floating-point samples, multi-group squeeze, delta palettes and animation
-require additional codec support.
+use a final squeeze transform after reversible color transforms. The reader
+handles local prediction trees and implicit and predicted palettes in one group.
+VarDCT, floating-point samples, multi-group squeeze, global predicted palettes
+and animation require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.

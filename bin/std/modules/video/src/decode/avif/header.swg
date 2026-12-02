@@ -11,6 +11,7 @@ struct SequenceInfo
     superRes:    bool
     color:       bool
     separateUv:  bool
+    depth:       u8 = 8
 }
 
 struct DecodePacket
@@ -111,9 +112,9 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     let highDepth = try bits.read(1)
     let color     = profile == 1
     let mono      = not color and (try bits.read(1)) != 0
-    if highDepth or (not color and not mono)
+    if (highDepth and color) or (not color and not mono)
     {
-        fail UnsupportedFormatError{"AVIF decoding supports only 8-bit Main monochrome or High identity samples"}
+        fail UnsupportedFormatError{"AVIF decoding supports 8- or 10-bit Main monochrome or 8-bit High identity samples"}
     }
 
     var primaries, transfer, matrix = 2_u32
@@ -142,7 +143,7 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
         fail UnsupportedFormatError{"AVIF palette decoding does not support film grain"}
     }
     try bits.readTrailingBits()
-    return {width, height, cast(u8, level), superRes, color, separateUv}
+    return {width, height, cast(u8, level), superRes, color, separateUv, highDepth ? 10_u8 : 8_u8}
 }
 
 func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->DecodePacket fail

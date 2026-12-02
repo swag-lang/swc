@@ -131,6 +131,13 @@ See std.pixel.image.054 for the matched-quality comparison.
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Landed: packed B-picture prediction blends preserve separate weight truncations
+  and rounded averaging. All 5,795 pictures and timestamps match FFmpeg 9.1.
+  After 30 warmup pictures, 19 interleaved runs on the current Release compiler
+  reduce paired CPU time by 7.16% for the 2,880-picture I/P/B stream, with +0.21%
+  for the identical-binary control. Swag writes packed planes in 0.0707 ms per
+  picture; FFmpeg returns borrowed surfaces in 0.0347 ms. The 2,860-picture
+  weighted multi-slice control reduces paired CPU time by 6.43% in 17 runs.
 - Evidence: transposing four rows lets vertical edges use the same packed filter.
   On 2,880 pictures at one worker the two paired runs improve by 13.3% and 14.9%.
   The confirmation medians are 0.0736 ms per picture for Swag and 0.0343 ms

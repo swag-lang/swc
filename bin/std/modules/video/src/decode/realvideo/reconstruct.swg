@@ -361,6 +361,65 @@ private func interpolateMotion(into: [*] u8, stride: s32, plane: const *Plane, x
     }
 }
 
+// Mixes the two already reconstructed B predictions with the stream's rounding.
+func(Size: s32) blendMotion(destination: [*] u8, source: const [*] u8, stride: s32, average: bool, pastWeight, futureWeight: u16)
+{
+    #[Swag.Inline]
+    func(Average: bool) blendRows(dst: [*] u8, src: const [*] u8, stride: s32, pastWeight, futureWeight: u16)
+    {
+        let past   = Simd.splat(pastWeight)
+        let future = Simd.splat(futureWeight)
+        for row in Size
+        {
+            let output = dst + row * stride
+            let input  = src + row * Size
+            var a, b: Simd.U8x16
+            #static if Size == 4
+            {
+                a = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, output)[0]))
+                b = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, input)[0]))
+            }
+            else
+            {
+                a = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, output)[0]))
+                b = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, input)[0]))
+            }
+
+            var result: Simd.U8x16
+            #static if Average
+            {
+                result = Simd.average(a, b)
+            }
+            else
+            {
+                // Taking the high word after scaling a byte by 128 preserves each >>9.
+                let first  = Simd.mulHigh(Simd.widenLow(a) << 7, past)
+                let second = Simd.mulHigh(Simd.widenLow(b) << 7, future)
+                let value  = cast #bit(Simd.S16x8, ((first + second + 16_u16) >> 5))
+                result = Simd.packUnsigned(value, value)
+            }
+
+            #static if Size == 4
+            {
+                Simd.storeLow4(output, result)
+            }
+            else
+            {
+                Simd.storeLow8(output, result)
+            }
+        }
+    }
+
+    if average
+    {
+        blendRows!{true}(destination, source, stride, pastWeight, futureWeight)
+    }
+    else
+    {
+        blendRows!{false}(destination, source, stride, pastWeight, futureWeight)
+    }
+}
+
 // Reconstructs one 4x4 chroma or 8x8 luma motion partition.
 func predictMotion(into: [*] u8, stride: s32, plane: const *Plane, x, y, size: s32, motion: Motion, chroma: bool)
 {

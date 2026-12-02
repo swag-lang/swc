@@ -27,6 +27,9 @@ uncompressed single-element grayscale, RGB, RGBA and ABGR in either byte order.
 The decoder supports bilevel grayscale, 8/10/12/16-bit integer samples, IEEE 32-bit
 float samples, and the stored orientation. [[Pixel.Dpx.EncodeOptions]] selects
 8-, 10-, 12-, or 16-bit integer output, byte order, and the 10/12-bit packing.
+Cineon 4.5 (`.cin`) decodes unsigned interleaved grayscale and RGB films in both
+byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output
+preserves the printing-density codes for subsequent color conversion.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
 FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
@@ -50,6 +53,8 @@ with unsigned 16-bit or 32-bit samples and 16-bit or 32-bit floating-point
 samples. Floating-point output is linear RGBA and preserves extended RGB
 values. The decoder applies nested groups, masks, normal pass-through, offsets,
 opacity, supported blend modes, and Source Clip or Intersection compositing.
+Pass-through groups support opacity, masks, and clipping, and isolated groups
+support the same separable RGB blend modes as layers.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts

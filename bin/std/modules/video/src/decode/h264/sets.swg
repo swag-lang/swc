@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -53,7 +53,7 @@ func dequantLevel(level: s32, scale: u32, shift: u32)->s16 => cast(s16, Math.cla
 
 // Stores the levels of one block, decoded in scan order, at their raster positions, dequantized
 // with one row of the scaling table.
-func(COUNT: u32) storeLevels(levels: const *[16] s16, coeffs: [*] s16, order: u64, scale: [*] u32, shift: u32)
+func(COUNT: u32) storeLevels(levels: const *[16] s16, coeffs: [*] s16, order: u64, scale: const [*] u32, shift: u32)
 {
     using Core.Math.Simd
     let input   = cast(const [*] u16, levels)
@@ -79,7 +79,8 @@ struct Sps
 
     // `chroma_format_idc`: 1 for 4:2:0, 2 for 4:2:2, and 3 for 4:4:4. It determines the
     // plane dimensions and whether the chroma planes follow luma syntax.
-    chromaFormat: u8
+    chromaFormat:    u8
+    transformBypass: bool     // A zero luma QP stores spatial residuals without quantization.
 
     pocType:              u8
     log2MaxFrameNum:      u32
@@ -276,6 +277,7 @@ impl Sps
             value[] = 16
         }
 
+        .transformBypass = false
         var chromaFormat = 1_u32
         if .profile == 100 or
            .profile == 110 or
@@ -318,10 +320,12 @@ impl Sps
                 fail UnsupportedFormatError{"video decoder only supports 8-bit H.264 streams"}
             }
 
-            if transformBypass
+            if transformBypass and (.profile != 244 or chromaFormat != 1)
             {
-                fail UnsupportedFormatError{"video decoder does not support lossless H.264 transform bypass"}
+                fail UnsupportedFormatError{"lossless H.264 transform bypass needs High 4:4:4 Predictive with 4:2:0 sampling"}
             }
+
+            .transformBypass = transformBypass != 0
 
             .hasScaling = bits.bit() != 0
             if .hasScaling

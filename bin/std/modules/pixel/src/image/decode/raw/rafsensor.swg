@@ -237,17 +237,19 @@ internal func developRafPreview(bytes: const [..] u8, options: DecodeOptions, ra
 }
 
 #[Swag.Inline]
-internal func readRaf14Sample(source: const [*] u8, bit: u64)->u32
+internal func(Bits: u32) readRafPacked(source: const [*] u8, bit: u64)->u32
 {
+    const Room = 32 - Bits
+    const Mask = (1_u32 << Bits) - 1
     let word  = source + (bit >> 5) * 4
     let shift = cast(u32, bit & 31)
     let first = Tiff.rd32(word, true)
-    if shift <= 18
+    if shift <= Room
     {
-        return (first >> (18 - shift)) & 0x3FFF
+        return (first >> (Room - shift)) & Mask
     }
     let next = Tiff.rd32(word + 4, true)
-    return ((first << #wrap (shift - 18)) | (next >> (50 - shift))) & 0x3FFF
+    return ((first << #wrap (shift - Room)) | (next >> (32 + Room - shift))) & Mask
 }
 
 #[Swag.Inline]

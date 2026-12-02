@@ -101,6 +101,44 @@ in display order, recorded as `ffmpeg-h264-annexb.yuv`.
 | `ffmpeg-h264-annexb-no-vui.h264` | 3,614 | `afc266478de75e0a101533bb33a1043dfc52c0f354fd753010c8faa4ba54b61e` |
 | `ffmpeg-h264-annexb.yuv` | 72,000 | `07c10342ee781be3aca4b55630dfcb228b56a0f3008cc629f70af3e35f045a19` |
 
+### H.264 transform bypass
+
+The transform-bypass streams are generated from `h264-transform-bypass.nv12`, a synthetic
+50×34, eight-bit 4:2:0 sequence with ten pictures. For picture `index`, the horizontal shift
+`phase` is `[0, 0, 1, 2, 4, 5, 5, 7, 9, 8][index]`. Generate each component on its own
+sample grid with `column = x + phase` and `shift = component * 11` for Y, Cb, and Cr in that
+order. The cases of `(column // 16 + y // 16) % 3` choose `value` as follows.
+
+- 0 uses `2 * column + 40 + shift`.
+- 1 uses `3 * y + 34 + shift`.
+- 2 uses `12 * (column // 3) + 17 * (y // 5) + phase + shift`.
+
+The stored sample is `16 + value % 220`. Write the luma of each frame first, then its interleaved
+Cb and Cr. FFmpeg 7.1.5 with libx264 makes two IDR groups and eight P pictures. For the CAVLC
+version, set `cabac=0` and name the output `ffmpeg-h264-bypass-cavlc.h264`.
+
+```sh
+ffmpeg -v error -f rawvideo -pix_fmt nv12 -s 50x34 -r 25 -i h264-transform-bypass.nv12 \
+  -c:v libx264 -profile:v high444 -preset medium -qp 0 -pix_fmt yuv420p -threads:v 1 \
+  -x264-params cabac=1:keyint=5:min-keyint=5:scenecut=0:bframes=0:8x8dct=1 \
+  -fflags +bitexact -f h264 ffmpeg-h264-bypass-cabac.h264
+ffmpeg -v error -f h264 -framerate 25 -i ffmpeg-h264-bypass-cabac.h264 \
+  -c:v copy -movflags +faststart ffmpeg-h264-bypass-cabac.mp4
+```
+
+The source and all coded variants use the repository license. The decoded YUV420p matches
+all 25,500 input samples, with SHA-256
+`98b961bbe27e78b56fb4c9bc13bcdc3371e02f93c4663d7bf620a63aa10dca78` using FFmpeg 9.1
+on MP4 or FFmpeg 7.1.5 on raw Annex B.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `h264-transform-bypass.nv12` | 25,500 | `f03f71ac969a1a9a1705c1285b514012a66fbd165a2075fcde563525a65bb92d` |
+| `ffmpeg-h264-bypass-cabac.h264` | 6,091 | `a700ccd7d28bd13f899f7336d2545f0e2090945bad3baf85841ad1ab6ab880c7` |
+| `ffmpeg-h264-bypass-cabac.mp4` | 6,977 | `92b56f4d378208eabcccdd794cb59adfee1db51a0d0194ba505c07be5ae6f261` |
+| `ffmpeg-h264-bypass-cavlc.h264` | 7,104 | `322a8e876f0fb273e6fd8bbb4d3c62e380b8aaaa077895cc682c5e04fcd30d5f` |
+
+
 The fixture and reference use the same license as this repository.
 
 ## Written by ffmpeg, then edited

@@ -340,6 +340,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   colour spaces.
 - Related: std.gui.pdf.002
 
+- DeviceCMYK JPEGs apply the same ink mapping with a soft or stencil mask as without
+  one. The external-mask identity case reduces mean RGB error against PDFium from
+  59.36 to 4.63 byte levels. The fractional-range case reduces error from 26.32 to 7.71
+  while keeping its original mask coverage. Four unrelated rasters retain their checksums.
+
 ### std.gui.pdf.014 — JBIG2 images are refused
 
 - Intent: `JBIG2Decode` is the modern successor to CCITT for scanned text, and is what recent
@@ -489,6 +494,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.
+- Canonical CMYK JPEGs retain their original streams and external grayscale masks.
+  An implicit-range control saves in 0.71 instead of 127.56 ms of CPU time and shrinks
+  from 2.96 to 1.36 MB. A mixed-inversion case with a JPEG mask takes 0.34 instead of
+  168.42 ms. Three controls preserve source dictionaries, streams and PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -591,6 +600,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
   instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
   retain their previous rasters. The PNG predictor control also retains its raster.
+- Grayscale 2-, 4- and 16-bit samples use packed expansion or SIMD quantization. One-core
+  total CPU drops from 219 to 17 ms for the 3K inverted two-bit image and from 221
+  to 26 ms for the four-bit image with a soft mask. PDFium takes 44 and 65 ms.
+  The grayscale 16-bit case takes 58 instead of 269 ms, against PDFium at 114 ms.
+  Nine rasters and four encoded documents preserve their previous bytes.
+- Lookup tables remap custom grayscale and RGB device ranges while testing color keys
+  against the original samples. The eight-bit RGB control loads in 8.74 instead of
+  192.04 ms of CPU time. The grayscale-with-mask case loads in 9.14 instead of 105.97 ms.
+  Eight rasters and four encoded documents preserve their previous bytes.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

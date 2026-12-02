@@ -207,22 +207,19 @@ func(Bits: u32) normalize(value: u32)->u16
 func(Bits: u32) normalizeWords(samples: Math.Simd.U16x8)->Math.Simd.U16x8
 {
     using Math.Simd
-    const Maximum = (1_u16 << Bits) - 1
-    let whole = samples << (16 - Bits)
-    let fraction = whole - samples + splat(cast(u16, Maximum / 2))
-    return whole + ((fraction + (fraction >> Bits) + splat(1_u16)) >> Bits)
-}
-
-#[Swag.Inline]
-func storeSixWords(target: [*] u16, words: Math.Simd.U32x4)
-{
-    using Math.Simd
-    const Take = cast(U8x16, [0_u8, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 0x80, 0x80, 0x80, 0x80])
-    let packed = shuffle(cast #bit(U8x16, words), Take)
-    let normalized = normalizeWords!{10}(cast #bit(U16x8, packed))
-    let bytes = cast([*] u8, target)
-    storeLow8(bytes, cast #bit(U8x16, normalized))
-    cast([*] u32, bytes + 8)[0] = cast #bit(U32x4, normalized)[2]
+    #static if Bits == 10
+    {
+        // Find the rounded fractional part of 65535 / 1023 = 64 + 63 / 1023.
+        // Over 0..1023, rounding after the 8072 / 65536 high product is exact.
+        let twiceFraction = mulHigh(samples, splat(8072_u16))
+        return (samples << 6) + average(twiceFraction, splat(0_u16))
+    }
+    else
+    {
+        // For each 12-bit code, floor((code + 137) * 240 / 65536) equals
+        // the rounded fractional part of code * 15 / 4095.
+        return (samples << 4) + mulHigh(samples + splat(137_u16), splat(240_u16))
+    }
 }
 
 func(Big: bool, Pad: u32, Gray: bool) decodeFilled10(source: const [*] u8, target: [*] u16, count: u64)
@@ -230,24 +227,37 @@ func(Big: bool, Pad: u32, Gray: bool) decodeFilled10(source: const [*] u8, targe
     const FirstShift = Gray ? Pad : Pad + 20
     const LastShift = Gray ? Pad + 20 : Pad
     using Math.Simd
-    const Swap = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
-    const Mask = splat(1023_u32)
+    // Each field fits in two adjacent bytes. Shuffle those bytes into native
+    // 16-bit lanes, shift each field to the top, then take the ten high bits.
+    const Byte0 = Big ? 3_u8 : 0_u8
+    const Byte1 = Big ? 2_u8 : 1_u8
+    const Byte2 = Big ? 1_u8 : 2_u8
+    const Byte3 = Big ? 0_u8 : 3_u8
+    const FirstLow  = Gray ? Byte0 : Byte2
+    const FirstHigh = Gray ? Byte1 : Byte3
+    const LastLow   = Gray ? Byte2 : Byte0
+    const LastHigh  = Gray ? Byte3 : Byte1
+    const FirstEight = cast(U8x16, [FirstLow, FirstHigh, Byte1, Byte2, LastLow, LastHigh,
+                                    FirstLow + 4, FirstHigh + 4, Byte1 + 4, Byte2 + 4, LastLow + 4, LastHigh + 4,
+                                    FirstLow + 8, FirstHigh + 8, Byte1 + 8, Byte2 + 8])
+    const LastFour = cast(U8x16, [LastLow + 8, LastHigh + 8,
+                                  FirstLow + 12, FirstHigh + 12, Byte1 + 12, Byte2 + 12, LastLow + 12, LastHigh + 12,
+                                  0x80_u8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    const AlignFirst = 1_u16 << (6 - (FirstShift % 8))
+    const AlignMid   = 1_u16 << (6 - (Pad + 10) % 8)
+    const AlignLast  = 1_u16 << (6 - (LastShift % 8))
+    const AlignEight = cast(U16x8, [AlignFirst, AlignMid, AlignLast, AlignFirst, AlignMid, AlignLast, AlignFirst, AlignMid])
+    const AlignFour  = cast(U16x8, [AlignLast, AlignFirst, AlignMid, AlignLast, 0_u16, 0, 0, 0])
     let groups = count / 3
     var x: u64
     while groups - x >= 4
     {
-        var bytes = load(source + x * 4)
-        #static if Big != (Math.bigEndianToNative(1_u16) == 1)
-        {
-            bytes = shuffle(bytes, Swap)
-        }
-        let words = cast #bit(U32x4, bytes)
-        let first  = (words >> FirstShift) & Mask
-        let middle = (words >> (Pad + 10)) & Mask
-        let last   = (words >> LastShift) & Mask
-        let pairs = first | (middle << 16)
-        storeSixWords(target + x * 3, interleaveLow(pairs, last))
-        storeSixWords(target + x * 3 + 6, interleaveHigh(pairs, last))
+        let bytes = load(source + x * 4)
+        let first = cast #bit(U16x8, shuffle(bytes, FirstEight))
+        let last  = cast #bit(U16x8, shuffle(bytes, LastFour))
+        store(target + x * 3, normalizeWords!{10}((first * AlignEight) >> 6))
+        let tail = normalizeWords!{10}((last * AlignFour) >> 6)
+        storeLow8(cast([*] u8, target + x * 3 + 8), cast #bit(U8x16, tail))
         x += 4
     }
     for i in x until groups

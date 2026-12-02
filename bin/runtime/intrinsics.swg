@@ -646,6 +646,9 @@ func atomicStore(addr: *u64, value: u64)
     // A result byte becomes zero when the matching table byte has its high bit set.
     func vecPermute(value: #simd [16] u8, table: #simd [16] u8)->#simd [16] u8
 
+    // Selects bytes independently within each sixteen-byte half.
+    func vecPermute(value: #simd [32] u8, table: #simd [32] u8)->#simd [32] u8
+
     // Lane permutation.
     //
     // Result lane 'i' takes the lane the matching pattern lane names, the index reduced modulo the lane count

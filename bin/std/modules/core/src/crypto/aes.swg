@@ -26,6 +26,24 @@ public struct Aes
 private const AesSoftwareShiftRows = cast(U8x16, [0_u8, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11])
 
 #[Swag.Inline]
+internal func(LastScheduleKey: bool) aesRoundKeyPair(schedule: const [*] u32, round: u32)->#simd [8] u32
+{
+    alias KeyPair = #simd [8] u32
+    #static if LastScheduleKey
+    {
+        const Broadcast: KeyPair = [4, 5, 6, 7, 4, 5, 6, 7]
+        let keys = cast(const [*] KeyPair, schedule + (round - 1) * 4)[0]
+        return Swag.vecShuffle(keys, Broadcast)
+    }
+    else
+    {
+        const Broadcast: KeyPair = [0, 1, 2, 3, 0, 1, 2, 3]
+        let keys = cast(const [*] KeyPair, schedule + round * 4)[0]
+        return Swag.vecShuffle(keys, Broadcast)
+    }
+}
+
+#[Swag.Inline]
 private func aesDouble(value: u8)->u8
 {
     let highMask = cast(u8, 0_u8 - (value >> 7))

@@ -42,3 +42,62 @@ private func grayKeyedImage(source: const [..] u8, bits: u8, key: string)->Docum
         }
     }
 }
+
+// Packed two- and four-bit samples expand without consuming the end-of-row padding.
+#test
+{
+    const Width  = 11_u64
+    const Height = 2_u64
+    for depth in [2_u8, 4]
+    {
+        let bits    = cast(u64, depth)
+        let rowSize = (Width * bits + 7) / 8
+        let maximum = (1_u64 << bits) - 1
+        var packed: [12] u8
+        for y in Height
+        {
+            for x in Width
+            {
+                let sample = (3 * x + 7 * y + 2) & maximum
+                let bit    = x * bits
+                let index  = y * rowSize + bit / 8
+                packed[index] |= cast(u8, sample << (8 - bits - bit % 8))
+            }
+        }
+
+        let document = grayKeyedImage(packed[0 until Height * rowSize], depth, "1 1")
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        for y in Height
+        {
+            for x in Width
+            {
+                let sample   = (3 * x + 7 * y + 2) & maximum
+                let level    = cast(u8, 255 - sample * 255 / maximum)
+                let coverage = sample == 1 ? 0_u8 : 255_u8
+                Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == Color.fromArgb(coverage, level, level, level))
+            }
+        }
+    }
+}
+
+// Sixteen-bit normalization rounds around the low-byte boundary before inverting.
+#test
+{
+    const Samples: [22] u16 = [0, 127, 128, 129, 256, 257, 32767, 32768, 32769, 65406, 65407,
+                               65535, 32767, 32768, 32640, 32641, 65408, 65409, 65410, 58501, 20991, 128]
+    var packed: [44] u8
+    for sample, i in Samples
+    {
+        packed[i * 2]     = cast(u8, sample >> 8)
+        packed[i * 2 + 1] = cast(u8, sample & 255)
+    }
+
+    let document = grayKeyedImage(packed, 16, "32767 32768")
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for sample, i in Samples
+    {
+        let level    = cast(u8, 255 - (cast(u32, sample) + 128) / 257)
+        let coverage = sample == 32767 or sample == 32768 ? 0_u8 : 255_u8
+        Swag.require(image.pixelColor(cast(s32, i % 11), cast(s32, i / 11)) == Color.fromArgb(coverage, level, level, level))
+    }
+}

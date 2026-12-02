@@ -3,8 +3,12 @@
 
 using Swag, Core.Errors
 
-// The byte the stream fixture holds at `index`, chosen so a read landing one byte off is caught.
-func sourcePattern(index: u64)->u8 => cast(u8, ((index * 7 + 3) & 0xFF))
+// A byte depends on its offset within the window and the window number.
+func sourcePattern(index: u64)->u8
+{
+    let window = index / ByteSource.WindowSize
+    return cast(u8, ((index * 7 + window * 31 + 3) & 0xFF))
+}
 
 func sourceMatches(bytes: const [..] u8, start: u64)->bool
 {
@@ -198,6 +202,18 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(source.isAtEnd())
     expect source.seek(12345)
     Swag.require(expect source.readByte() == sourcePattern(12345))
+
+    // Seek between the same local offset in three windows and read what each peek found.
+    for window in [2_u64, 0, 1]
+    {
+        let offset = window * ByteSource.WindowSize + 7
+        expect source.seek(offset)
+        let preview = expect source.peek(small.count)
+        Swag.require(sourceMatches(preview[until small.count], offset))
+        Swag.require(source.position() == offset)
+        expect source.readExact(small)
+        Swag.require(sourceMatches(small, offset) and source.position() == offset + small.count)
+    }
 
     // An at-most read at the tail returns the bytes that remain.
     expect source.seek(Count - 10)

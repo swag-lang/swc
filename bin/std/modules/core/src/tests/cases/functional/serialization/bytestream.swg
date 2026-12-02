@@ -95,8 +95,7 @@ using Swag
     Swag.require(Slice.equals(buffer.toSlice(), expected))
 }
 
-// LEB128 varints round-trip across the byte widths, and a truncated or over-long
-// encoding is refused.
+// Varints preserve mixed payload bits and report a truncated continuation at the end.
 #test
 {
     var buffer: Array!{u8}
@@ -115,56 +114,80 @@ using Swag
 
     Swag.require(reader.position() == buffer.count)
 
-    // A single-byte value encodes as itself.
+    // The one- and three-byte fixtures have fixed wire bytes.
     var small: Array!{u8}
     var sw = ByteStream.openWrite(&small)
     sw.writeVarint(0x45)
-    Swag.require(Slice.equals(small.toSlice(), [0x45]))
+    sw.writeVarint(624485)
+    Swag.require(Slice.equals(small.toSlice(), [0x45, 0xE5, 0x8E, 0x26]))
 
-    // Truncated in the middle of a continuation.
-    let cut: [1] u8 = [0x80]
-    var truncated   = ByteStream.openRead(cut)
-    var errcutOutcome: Swag.Error
-    discard catch truncated.readVarint() as errcutOutcome
-    let errcut = errcutOutcome.value()
-    Swag.require(errcut != null)
-
-    // More than 64 bits of payload is refused.
-    let long: [11] u8 = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]
-    var overlong      = ByteStream.openRead(long)
-    var errlongOutcome: Swag.Error
-    discard catch overlong.readVarint() as errlongOutcome
-    let errlong = errlongOutcome.value()
-    Swag.require(errlong != null)
+    const Truncated: [3] u8 = [0x45, 0x80, 0x80]
+    var truncated = ByteStream.openRead(Truncated)
+    truncated.setPosition(1)
+    var failure: Swag.Error
+    discard catch truncated.readVarint() as failure
+    Swag.require(failure.value() is Errors.OverflowError)
+    Swag.require(truncated.position() == Truncated.count)
 }
 
+// Check the smallest and largest encodable values at every width, including all 64 bits.
 #test
 {
-    var legalEncoding: [10] u8
-    for index in 9
+    var buffer: Array!{u8}
+    var writer = ByteStream.openWrite(&buffer)
+    for widthIndex in 10
     {
-        legalEncoding[index] = 0xFF
+        let width   = widthIndex + 1
+        let minimum = widthIndex ? 1_u64 << (widthIndex * 7) : 0_u64
+        let maximum = width == 10 ? Swag.U64.Max : (1_u64 << (width * 7)) - 1
+        let first   = writer.position()
+        writer.writeVarint(minimum)
+        let second = writer.position()
+        writer.writeVarint(maximum)
+        let end = writer.position()
+        Swag.require(second - first == width and end - second == width)
+
+        for index in widthIndex
+        {
+            Swag.require(buffer[first + index] == 0x80 and buffer[second + index] == 0xFF)
+        }
+
+        let minimumLast = widthIndex ? 0x01_u8 : 0
+        let maximumLast = width == 10 ? 0x01_u8 : 0x7F
+        Swag.require(buffer[second - 1] == minimumLast and buffer[end - 1] == maximumLast)
+
+        var reader = ByteStream.openRead(buffer.toSlice())
+        reader.setPosition(first)
+        let decodedMinimum = expect reader.readVarint()
+        Swag.require(decodedMinimum == minimum and reader.position() == second)
+        let decodedMaximum = expect reader.readVarint()
+        Swag.require(decodedMaximum == maximum and reader.position() == end)
     }
 
-    legalEncoding[9] = 0x01
+    Swag.require(writer.position() == buffer.count)
+}
 
-    var legalReader = ByteStream.openRead(legalEncoding)
-    Swag.require(expect legalReader.readVarint() == Swag.U64.Max)
-
-    for invalidLastByte in [0x02_u8, 0x81]
+// An invalid tenth byte must leave the following value unread.
+#test
+{
+    for invalidLastByte in [0x02_u8, 0x80, 0x81, 0xFF]
     {
-        var invalidEncoding: [10] u8
+        var invalidEncoding: [11] u8
         for index in 9
         {
             invalidEncoding[index] = 0xFF
         }
 
-        invalidEncoding[9] = invalidLastByte
+        invalidEncoding[9]  = invalidLastByte
+        invalidEncoding[10] = 0x45
 
         var invalidReader = ByteStream.openRead(invalidEncoding)
         var overflowOutcome: Swag.Error
         discard catch invalidReader.readVarint() as overflowOutcome
         Swag.require(overflowOutcome.value() is Errors.OverflowError)
+        Swag.require(invalidReader.position() == 10)
+        let following = expect invalidReader.readVarint()
+        Swag.require(following == 0x45 and invalidReader.position() == invalidEncoding.count)
     }
 }
 

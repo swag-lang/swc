@@ -71,6 +71,36 @@ struct JsonKeyPayload
     sourceName: u32
 }
 
+struct JsonDefaultItem
+{
+    count: u32  = 27
+    valid: bool = true
+}
+
+struct JsonOldTextAllocator
+{
+    #[Swag.Align(16)]
+    storage:  [128] u8
+    released: bool
+}
+
+impl Swag.IAllocator for JsonOldTextAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest)
+    {
+        Swag.require(request.size <= .storage.count)
+        request.address = &.storage[0]
+    }
+
+    mtd impl realloc(request: *Swag.AllocatorRequest) => .alloc(request)
+
+    mtd impl free(request: *Swag.AllocatorRequest)
+    {
+        Swag.require(request.address == &.storage[0] and not .released)
+        .released = true
+    }
+}
+
 func makeJsonPayload()->JsonPayload
 {
     var result: #returntype
@@ -379,4 +409,40 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(output.toString() == "prefix")
     expect encoder.writeAll(&output, JsonStringPayload{text: "good"})
     Swag.require(output.toString() == "prefix{\"text\":\"good\"}")
+}
+
+// A direct read releases the previously owned string only when it has a replacement.
+#test
+{
+    var allocation: JsonOldTextAllocator
+    var text:       String
+    text.allocator = &allocation
+    text.reserve(allocation.storage.count)
+    text.append("previous")
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    expect decoder.start("false")
+    var outcome: Swag.Error
+    catch decoder.readTypedContent(&text, String) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
+    Swag.require(text == "previous" and not allocation.released)
+
+    expect decoder.start("\"replacement\"")
+    expect decoder.readTypedContent(&text, String)
+    expect decoder.end()
+    Swag.require(text == "replacement")
+    Swag.require(allocation.released)
+}
+
+// A newly read array element receives its declared defaults for missing members.
+#test
+{
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var items:   Array!{JsonDefaultItem}
+    expect decoder.start("[{}, {\"valid\":false}]")
+    expect decoder.readTypedContent(&items, #typeof(items))
+    expect decoder.end()
+    Swag.require(items.count == 2)
+    Swag.require(items[0].count == 27 and items[0].valid)
+    Swag.require(items[1].count == 27 and not items[1].valid)
 }

@@ -28,6 +28,7 @@ private struct TagBinElement
     parentSection: *TagBinSection?
     resume:        u64
     tmpBuf:        *Buffer?
+    rebased:       bool
     exact:         bool
 }
 
@@ -882,7 +883,23 @@ private impl TagBin
         .stream.readBuffer = Swag.makeSlice(.stream.data(), end)
     }
 
-    // Installs the decompressed payload when the element's flags request it.
+    // Gives a compression-framed field its own offset origin and remembers its enclosing view.
+    mtd useElementPayload(bytes: const [..] u8, storedSize: u64)
+    {
+        let element = .elemStack.backPtr()
+        if not element.parentInput
+        {
+            element.parentInput = .stream.readBuffer
+            element.resume      = .stream.position() + storedSize
+        }
+
+        element.parentSection = .payloadSection
+        element.rebased       = true
+        .stream               = ByteStream.openRead(bytes)
+        .payloadSection       = null
+    }
+
+    // Opens the compression-framed payload when the element's flags request it.
     mtd enterElementPayload(compressed: bool, val: TypeValue) fail
     {
         if not compressed
@@ -917,8 +934,10 @@ private impl TagBin
             fail SerializationError{"corrupted compressed payload", field: val}
         }
 
+        let input = Swag.makeSlice(.stream.remainingBytes().buffer, compressedSize)
         if uncompressedSize == compressedSize
         {
+            .useElementPayload(input, compressedSize)
             return
         }
 
@@ -927,11 +946,6 @@ private impl TagBin
         // The announced size passed the format ratio check above. Reserve it once,
         // and give the same size to the inflater as a hard output limit.
         decompressedBuffer.reserve(uncompressedSize)
-
-        // Feed the decompressor exactly the announced run, so a malformed payload can
-        // never consume the bytes of the elements that follow.
-        let rem   = .stream.remainingBytes()
-        let input = Swag.makeSlice(rem.buffer, compressedSize)
 
         var decompressor: Core.Compress.Inflate
         var errOutcome:   Swag.Error
@@ -943,17 +957,8 @@ private impl TagBin
             fail SerializationError{"corrupted compressed payload", field: val}
         }
 
-        if not element.parentInput
-        {
-            element.parentInput = .stream.readBuffer
-            element.resume      = .stream.position() + compressedSize
-        }
-
-        element.tmpBuf        = decompressedBuffer
-        element.parentSection = .payloadSection
-        .stream.readBuffer    = decompressedBuffer.toSlice()
-        .stream.seek          = 0
-        .payloadSection       = null
+        element.tmpBuf = decompressedBuffer
+        .useElementPayload(decompressedBuffer.toSlice(), compressedSize)
     }
 
     // Matches the element type or arms a compatible conversion. Returns true for an exact match.
@@ -1524,9 +1529,13 @@ impl TagBin
             .stream.seek       = ctx.resume
         }
 
-        if ctx.tmpBuf
+        if ctx.rebased
         {
             .payloadSection = ctx.parentSection
+        }
+
+        if ctx.tmpBuf
+        {
             .releaseTmpBuf(ctx.tmpBuf)
         }
 

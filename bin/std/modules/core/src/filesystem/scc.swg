@@ -201,10 +201,10 @@ struct Reader
 {
     private
     {
-        stream: File.FileStream
-        header: Header
-        limits: ReadLimits
-        codecs: Array!{ICodec}
+        stream:       File.FileStream
+        header:       Header
+        chunkIndices: HashTable!{Guid128, u64}
+        codecs:       Array!{ICodec}
     }
 }
 
@@ -626,15 +626,10 @@ impl Writer
 impl Reader
 {
     // Initializes this reader and reads only the SCC prefix and header.
+    //
+    // A failed initialization leaves the previous file and metadata available.
     mtd initialize(fileName: string, limits: ReadLimits = {}) fail
     {
-        .close()
-        var initialized = false
-        defer if not initialized
-        {
-            .close()
-        }
-
         func readU16(buffer: const [..] u8, offset: u64)->u16 => Math.make16(buffer[offset + 1], buffer[offset])
 
         func readU64(buffer: const [..] u8, offset: u64)->u64
@@ -656,11 +651,10 @@ impl Reader
             return #move decoded[]
         }
 
-        .limits = limits
-        .stream = try File.openRead(fileName)
+        var stream = try File.openRead(fileName)
 
         var prefix: [PrefixSize] u8
-        if not (try .stream.readExact(prefix))
+        if not (try stream.readExact(prefix))
         {
             fail InvalidFormatError{"SCC prefix is truncated"}
         }
@@ -687,15 +681,15 @@ impl Reader
             fail OverflowError{"SCC header exceeds the configured size limit"}
         }
 
-        let fileSize = try .stream.size()
-        if headerSize > fileSize - PrefixSize
+        let fileSize = try stream.size()
+        if fileSize < PrefixSize or headerSize > fileSize - PrefixSize
         {
             fail InvalidFormatError{"SCC header runs past the end of the file"}
         }
 
         var headerBytes: Array!{u8}
         headerBytes.resize(headerSize)
-        if not (try .stream.readExact(headerBytes.toSlice()))
+        if not (try stream.readExact(headerBytes.toSlice()))
         {
             fail InvalidFormatError{"SCC header is truncated"}
         }
@@ -705,37 +699,38 @@ impl Reader
             fail InvalidFormatError{"SCC header checksum does not match its bytes"}
         }
 
-        .header = try decodeHeader(headerBytes.toSlice())
-        if .header.manifest.version > 1
+        var header = try decodeHeader(headerBytes.toSlice())
+        if header.manifest.version > 1
         {
-            fail InvalidVersion{wantedVersion: 1, foundVersion: .header.manifest.version}
+            fail InvalidVersion{wantedVersion: 1, foundVersion: header.manifest.version}
         }
 
-        if .header.containerKind.isNull() or .header.containerId.isNull() or not .header.generation
+        if header.containerKind.isNull() or header.containerId.isNull() or not header.generation
         {
             fail InvalidFormatError{"SCC header identities and generation must be non-null"}
         }
 
-        if .header.chunks.count > limits.maxChunkCount
+        if header.chunks.count > limits.maxChunkCount
         {
             fail OverflowError{"SCC chunk count exceeds the configured limit"}
         }
 
-        if .header.declaredFileSize != fileSize
+        if header.declaredFileSize != fileSize
         {
             fail InvalidFormatError{"SCC declared size does not match the file size"}
         }
 
-        var chunkIds: HashSet!{Guid128}
+        var chunkIndices: HashTable!{Guid128, u64}
+        chunkIndices.reserve(header.chunks.count * 2)
         var previousEnd = PrefixSize + headerSize
-        for chunk in .header.chunks
+        for &chunk, index in header.chunks
         {
-            if chunk.id.isNull() or chunkIds.contains(chunk.id)
+            if chunk.id.isNull() or chunkIndices.contains(chunk.id)
             {
                 fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
             }
 
-            chunkIds.add(chunk.id)
+            chunkIndices.add(chunk.id, index)
             if chunk.storedSize > limits.maxStoredChunk or chunk.decodedSize > limits.maxDecodedChunk
             {
                 fail OverflowError{"SCC chunk exceeds the configured size limit"}
@@ -775,8 +770,10 @@ impl Reader
             }
         }
 
-        try validateManifest(&.header.manifest, .header.chunks.toSlice())
-        initialized = true
+        try validateManifest(&header.manifest, header.chunks.toSlice())
+        .stream       = #move stream
+        .header       = #move header
+        .chunkIndices = #move chunkIndices
     }
 
     // Closes the underlying file while keeping the decoded header available.
@@ -813,21 +810,22 @@ impl Reader
     // Returns the container generation.
     mtd const generation()->u64 => .header.generation
 
-    // Returns borrowed metadata valid until this reader is destroyed.
+    // Returns borrowed metadata valid until the next successful initialization or destruction.
     mtd const manifest()->const *Manifest => &.header.manifest
 
-    // Returns borrowed chunk entries valid until this reader is destroyed.
+    // Returns borrowed chunk entries valid until the next successful initialization or destruction.
     mtd const chunks()->const [..] ChunkInfo => .header.chunks.toSlice()
 
     // Finds a chunk by identifier, or returns `null` when it is absent.
     mtd const findChunk(id: Guid128)->const *ChunkInfo?
     {
-        for chunk in .header.chunks where chunk.id == id
+        let found = .chunkIndices.tryFind(id)
+        if not found
         {
-            return chunk
+            return null
         }
 
-        return null
+        return .header.chunks.storage() + found.value
     }
 
     // Finds the first chunk carrying `roleId`, or returns `null` when it is absent.
@@ -855,6 +853,11 @@ impl Reader
 
     private mtd readStoredPayload(info: const *ChunkInfo)->Array!{u8} fail
     {
+        if not .stream.isOpen()
+        {
+            fail BadParameterError{"SCC reader has no open file"}
+        }
+
         // A successful positioned read fills the whole buffer.
         var result: #returntype
         result.reserve(info.storedSize)

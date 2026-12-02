@@ -73,24 +73,33 @@ private func(Wide: bool) writeBitmap(source: const [*] u8, target: [*] u8, width
 {
     using Math.Simd
     var x: u64
+    while width - x >= 16
+    {
+        #static if Wide
+        {
+            let words = cast(const [*] s16, source) + x
+
+            // Signed saturation preserves the high bit of each unsigned sample.
+            let packed = cast #bit(U8x16, packSigned(load(words), load(words + 8)))
+        }
+        else
+        {
+            let packed = load(source + x)
+        }
+
+        let mask = cast #wrap(u16, ~bitmask(packed))
+        cast([*] u16, target + x / 8)[0] = Math.nativeToBigEndian(Math.reverse(mask))
+        x += 16
+    }
+
     #static if Wide
     {
-        let words = cast(const [*] u16, source)
-        while width - x >= 8
+        if width - x >= 8
         {
-            // The unsigned high bit is set for white; PBM stores black as one.
-            let mask = cast #wrap(u8, ~bitmask(load(words + x)))
+            let words = cast(const [*] u16, source) + x
+            let mask  = cast #wrap(u8, ~bitmask(load(words)))
             target[x / 8] = Math.reverse(mask)
             x += 8
-        }
-    }
-    else
-    {
-        while width - x >= 16
-        {
-            let mask = cast #wrap(u16, ~bitmask(load(source + x)))
-            cast([*] u16, target + x / 8)[0] = Math.nativeToBigEndian(Math.reverse(mask))
-            x += 16
         }
     }
 

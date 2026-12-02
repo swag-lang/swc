@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
-//! Supported: Baseline Huffman-coded lossy output from 8-bit RGB/BGR images with configurable quality.
-//! Not supported: Progressive, arithmetic, lossless, CMYK/YCCK, and alpha output.
+//! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
+//! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.
 //! Role: This file owns JPEG bitstream and marker emission.
 //
 #global namespace Jpg
@@ -168,17 +168,22 @@ impl Encoder
         .writeBytes(.dqtInfo.tableCb)
     }
 
-    mtd writeSOF0info(image: const *Image, lumaSampling: u8)
+    mtd writeFrameHeader(image: const *Image, progressive, grayscale: bool, lumaSampling: u8)
     {
-        .writeWord(SOF0info.marker)
-        .writeWord(SOF0info.length)
+        .writeWord(progressive ? 0xFFC2_u16 : SOF0info.marker)
+        .writeWord(grayscale ? 11_u16 : SOF0info.length)
         .writeByte(SOF0info.precision)
         .writeWord(cast(u16, image.height))
         .writeWord(cast(u16, image.width))
-        .writeByte(SOF0info.numComponents)
+        .writeByte(grayscale ? 1_u8 : SOF0info.numComponents)
         .writeByte(SOF0info.idy)
-        .writeByte(lumaSampling)
+        .writeByte(grayscale ? 0x11_u8 : lumaSampling)
         .writeByte(SOF0info.qty)
+        if grayscale
+        {
+            return
+        }
+
         .writeByte(SOF0info.idcb)
         .writeByte(SOF0info.hvcb)
         .writeByte(SOF0info.qtcb)
@@ -203,6 +208,40 @@ impl Encoder
         .writeByte(.dhtInfo.infoHTCbAC)
         .writeBytes(.dhtInfo.nrcodesCbAC)
         .writeBytes(.dhtInfo.valuesCbAC)
+    }
+
+    mtd writeSingleScanHeader(component, tables, first, last: u8)
+    {
+        .writeWord(SOSinfo.marker)
+        .writeWord(8)
+        .writeByte(1)
+        .writeByte(component)
+        .writeByte(tables)
+        .writeByte(first)
+        .writeByte(last)
+        .writeByte(0)     // Send all coefficient bits in this scan.
+    }
+
+    mtd writeProgressiveDcHeader(grayscale: bool)
+    {
+        if grayscale
+        {
+            .writeSingleScanHeader(1, 0, 0, 0)
+            return
+        }
+
+        .writeWord(SOSinfo.marker)
+        .writeWord(SOSinfo.length)
+        .writeByte(SOSinfo.numComponents)
+        .writeByte(SOSinfo.idy)
+        .writeByte(0x00)
+        .writeByte(SOSinfo.idcb)
+        .writeByte(0x10)
+        .writeByte(SOSinfo.idcr)
+        .writeByte(0x10)
+        .writeByte(0)     // DC only.
+        .writeByte(0)
+        .writeByte(0)     // Send all coefficient bits in this scan.
     }
 
     mtd writeSOSinfo()

@@ -194,3 +194,23 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
     decoder.reconstructResidual(&block)
     Swag.require(decoder.coefficients[0] == 32767 and decoder.residual[0] == 4096)
 }
+
+// A strong reference interpolation can exceed sixteen bits before its final shift.
+#test
+{
+    var sps = Hevc.Sps{chromaFormatIdc: 1, bitDepthLuma: 12, bitDepthChroma: 12, strongIntraSmoothing: true}
+    var decoder: Hevc.Decoder
+    decoder.activeSps = &sps
+    var reference = Hevc.IntraReference{size: 32, count: 129}
+    for index in reference.count
+    {
+        reference.samples[index] = 4095
+    }
+    reference.setTop(5, 3000)
+
+    decoder.filterReference(&reference, 32, 5, 0, Hevc.IntraPlanar, 12)
+    for index in reference.count
+    {
+        Swag.require(reference.samples[index] == 4095)
+    }
+}

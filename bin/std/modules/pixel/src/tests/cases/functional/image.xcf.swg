@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false, floatingTarget = 0_u32)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false, floatingTarget = 0_u32, maskAt: *u32? = null)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -135,6 +135,11 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfHierarchy(data, width, height, channels, wide, bytes)
     if mask
     {
+        if let location = maskAt
+        {
+            location[] = cast(u32, data.count)
+        }
+
         xcfWord(data.toSlice(), maskPointer, cast(u32, data.count))
         addXcfWord(data, width)
         addXcfWord(data, height)
@@ -673,4 +678,95 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfLayer(&data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
     let image = expect Image.decode("floating-selection.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
+// A floating grayscale layer edits the drawable mask instead of painting gray into the canvas.
+#test
+{
+    const Below:    [9] u8  = [224, 8, 16, 224, 8, 16, 224, 8, 16]
+    const Above:    [4] u8  = [255, 255, 255, 0]
+    const Mask:     [3] u8  = [0, 0, 0]
+    const Expected: [12] u8 = [0, 0, 0, 0, 224, 8, 16, 255, 0, 0, 0, 0]
+    var data   = xcfHeader(3, 1, 0, wide: true)
+    let source = xcfOffset(&data, true)
+    let target = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    var mask: u32
+    xcfWord(data.toSlice(), target, cast(u32, data.count))
+    xcfLayer(&data, 3, 1, 0, 3, Below, wide: true, mode: 28, mask: Mask, maskAt: &mask)
+    xcfWord(data.toSlice(), source, cast(u32, data.count))
+    xcfLayer(&data, 2, 1, 3, 2, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: mask)
+    let image = expect Image.decode("floating-mask.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
+// The active selection gates a saved floating layer in image coordinates.
+#test
+{
+    const Below:     [8] u8  = [224, 8, 16, 255, 224, 8, 16, 255]
+    const Above:     [8] u8  = [24, 16, 232, 255, 24, 16, 232, 255]
+    const Selection: [3] u8  = [0, 0, 255]
+    const Expected:  [12] u8 = [224, 8, 16, 255, 224, 8, 16, 255, 24, 16, 232, 255]
+    var data   = xcfHeader(3, 1, 0, wide: true)
+    let source = xcfOffset(&data, true)
+    let target = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    let channel = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    let destination = cast(u32, data.count)
+    xcfWord(data.toSlice(), target, destination)
+    xcfLayer(&data, 2, 1, 1, 4, Below, wide: true, mode: 28)
+    xcfWord(data.toSlice(), source, cast(u32, data.count))
+    xcfLayer(&data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
+    xcfWord(data.toSlice(), channel, cast(u32, data.count))
+    addXcfWord(&data, 3)
+    addXcfWord(&data, 1)
+    addXcfWord(&data, 0)
+    xcfProperties(&data, 4, [])
+    addXcfWord(&data, 0)
+    addXcfWord(&data, 0)
+    let pixels = xcfOffset(&data, true)
+    xcfWord(data.toSlice(), pixels, cast(u32, data.count))
+    xcfHierarchy(&data, 3, 1, 1, true, Selection)
+    let image = expect Image.decode("floating-selection-edge.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
+// Packed RLE word rows preserve component byte order and clear transparent lanes across the tail.
+#test
+{
+    const Width = 19
+    var tile: Array!{u8}
+    for component in 4
+    {
+        for byte in 2
+        {
+            tile.add(256 - Width)
+            for x in Width
+            {
+                let expected = component == 3 and (x == 5 or x == Width - 1) ? 0_u64 : (component + 1) * 9509 + x * 819
+                tile.add(cast(u8, (expected >> ((1 - byte) * 8)) & 255))
+            }
+        }
+    }
+
+    var data = xcfHeader(Width, 1, 1, wide: true, precision: 250)
+    data[12] = '2'
+    let source = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), source, cast(u32, data.count))
+    xcfLayer(&data, Width, 1, 1, 8, tile.toSlice(), wide: true, mode: 28)
+    let image  = expect Image.decode("packed-rle-words.xcf", data.toSlice())
+    let pixels = cast(const [*] u16, image.pixels.storage())
+    Swag.require(image.pixelFormat == .RGBA16)
+    for x in Width
+    {
+        for component in 4
+        {
+            let expected = x == 5 or x == Width - 1 ? 0_u64 : (component + 1) * 9509 + x * 819
+            Swag.require(pixels[x * 4 + component] == expected)
+        }
+    }
 }

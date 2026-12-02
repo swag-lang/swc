@@ -362,10 +362,20 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   Six images match the PDFium source samples. On the 8.4 MP stress file, the optimized
   1200 px result takes 23.82 ms of CPU time against 49.00 ms for PDFium. The two measured
   image sizes preserve the Swag bitmap bytes across the MQ change.
-- Next: add the remaining generic templates, stripes, symbol dictionaries, text regions
-  and shared `JBIG2Globals` segments.
-- Done when: the generic region and text region decoding procedures are implemented, including
-  the embedded stream form with a shared `/JBIG2Globals` segment.
+- Generic arithmetic templates 1 through 3 and striped pages also decode. The three
+  template fixtures match 478,800 raw PDFium samples. The three stripe fixtures
+  match their raw PDFium bitmaps, including an initially unknown page height.
+- A compatible full-page region transfers its bitmap into the result. The 8.4 MP
+  control takes 21.82 instead of 23.98 ms at 1200 px, and 38.86 instead of 41.72 ms
+  at 2400 px, with unchanged pixels.
+- Direct arithmetic template-zero dictionaries feed horizontal text regions with a
+  top-left anchor. The public symbol page matches all 159,600 decoded PDFium pixels.
+- Those dictionaries can come from a bounded `/JBIG2Globals` stream. The ISO 32000-1
+  example with ASCIIHex globals matches all 3,432 PDFium pixels. Two shared-dictionary
+  controls using direct and Flate global streams also match.
+- Next: add Huffman coding, refinements, halftones, and other text placements.
+- Done when: those procedures and regions with multiple dictionaries match independent
+  samples in public PDFs.
 - Related: std.gui.pdf.002, std.gui.pdf.015
 
 ### std.gui.pdf.015 — JPEG 2000 support needs more color layouts

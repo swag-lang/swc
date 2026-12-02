@@ -595,7 +595,7 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
                  decodable[2].matches("a.MOV") and
                  decodable[2].matches("a.3gp") and
                  decodable[2].matches("a.F4V"))
-    Swag.require(decodable[3].matches("a.mkv") and not decodable[3].matches("a.webm"))
+    Swag.require(decodable[3].matches("a.mkv") and decodable[3].matches("a.WEBM"))
     Swag.require(decodable[4].matches("a.mjpeg") and decodable[4].matches("a.MJPG"))
     Swag.require(decodable[5].matches("a.h264") and decodable[5].matches("a.264"))
     Swag.require(decodable[6].matches("a.hevc") and decodable[6].matches("a.H265"))

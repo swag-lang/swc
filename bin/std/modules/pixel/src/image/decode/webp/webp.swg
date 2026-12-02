@@ -619,14 +619,7 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
             storageY = 2
         }
 
-        decoder.leftMb = {}
-        for mbX in decoder.mbWidth
-        {
-            let skip      = vp8Reconstruct(&decoder, mbX, mbY, storageY)
-            var parameter = decoder.filterParams[decoder.segment][decoder.usePredY16 ? 0 : 1]
-            parameter.inner = parameter.inner or not skip
-            decoder.perMbFilterParams[decoder.mbWidth * storageY + mbX] = parameter
-        }
+        vp8DecodeMacroblockRow(&decoder, mbY, storageY)
 
         if mbY >= 1
         {
@@ -641,18 +634,7 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
         storageY += 1
     }
 
-    if decoder.firstPart.unexpectedEnd
-    {
-        fail InvalidFormatError{"WebP data ends inside the VP8 control partition"}
-    }
-
-    for i in decoder.otherPartCount
-    {
-        if decoder.otherParts[i].unexpectedEnd
-        {
-            fail InvalidFormatError{"WebP data ends inside a VP8 coefficient partition"}
-        }
-    }
+    try vp8CheckPartitions(&decoder)
 
     vp8ApplyFilter(&decoder, storageY - 1)
     let remaining = Math.min(decoder.mbHeight, 2)

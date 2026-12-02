@@ -9,6 +9,10 @@ tracks expose AAC-LC, AC-3, and Layer III, and Matroska exposes AAC-LC, AC-3, E-
 Layer III, Vorbis, and Opus. Encoded payloads stay in their source; readers retain container indexes, codec
 reference pictures, and bounded picture and audio buffers.
 
+The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures at luma
+QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
+NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
+
 The remaining work covers codec and container breadth, decoding cost, and the lifecycle of
 bounded sound windows.
 

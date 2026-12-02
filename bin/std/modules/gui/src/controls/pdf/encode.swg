@@ -53,6 +53,12 @@ private struct EncodedImage
     isGray:  bool
 }
 
+private struct PaintStates
+{
+    values: Array!{u32}
+    slots:  HashTable!{u32, u32}
+}
+
 private struct PendingStream
 {
     bufferOffset: u64
@@ -762,7 +768,62 @@ private func appendImageOperator(result: *String, number: u32, stencil: bool)
     result.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
 }
 
-private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse})->String fail
+private const DefaultPaint = 0xFFFF_u32 | (cast(u32, BlendingMode.Alpha) << 16)
+
+#[Swag.Inline]
+private func itemPaint(item: const *Item)->u32
+{
+    let fill   = item.kind == .Path and not item.hasFill ? 255_u32 : cast(u32, item.fillColor.a)
+    let stroke = item.hasStroke ? cast(u32, item.strokeColor.a) : 255_u32
+    return fill | (stroke << 8) | (cast(u32, item.blend) << 16)
+}
+
+private func appendPaintState(content: *String, paints: *PaintStates, paint: u32)
+{
+    let slot = paints.slots.findOrAdd(paint)
+    if not slot.value
+    {
+        paints.values.add(paint)
+        slot.value = cast(u32, paints.values.count)
+    }
+
+    const Suffix = " gs\n"
+    var command: [17] u8
+    let end    = command.buffer + 13
+    let digits = writePdfUnsigned(end, slot.value - 1)
+    let start  = digits - 3
+    start[0]   = '/'
+    start[1]   = 'G'
+    start[2]   = 'S'
+    Memory.copy(end, Suffix.buffer, Suffix.count)
+    content.append(Swag.makeString(start, cast(u64, end - start) + Suffix.count))
+}
+
+private func pdfBlendName(blend: u32)->string
+{
+    switch blend
+    {
+    case cast(u32, BlendingMode.Multiply):   return "Multiply"
+    case cast(u32, BlendingMode.Screen):     return "Screen"
+    case cast(u32, BlendingMode.Overlay):    return "Overlay"
+    case cast(u32, BlendingMode.Darken):     return "Darken"
+    case cast(u32, BlendingMode.Lighten):    return "Lighten"
+    case cast(u32, BlendingMode.ColorDodge): return "ColorDodge"
+    case cast(u32, BlendingMode.ColorBurn):  return "ColorBurn"
+    case cast(u32, BlendingMode.HardLight):  return "HardLight"
+    case cast(u32, BlendingMode.SoftLight):  return "SoftLight"
+    case cast(u32, BlendingMode.Difference): return "Difference"
+    case cast(u32, BlendingMode.Exclusion):  return "Exclusion"
+    case cast(u32, BlendingMode.Hue):        return "Hue"
+    case cast(u32, BlendingMode.Saturation): return "Saturation"
+    case cast(u32, BlendingMode.Color):      return "Color"
+    case cast(u32, BlendingMode.Luminosity): return "Luminosity"
+    }
+
+    return "Normal"
+}
+
+private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse}, paints: *PaintStates)->String fail
 {
     var result: #returntype
     var imageIndex    = 0_u32
@@ -774,6 +835,8 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
     var lastComposite: bool
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
+    var previousPaint = DefaultPaint
+    var outerPaint    = DefaultPaint
     var ancestors: Array!{u32}
     var activeClip, outerStroke: const *Item?
     for item, index in page.items
@@ -791,6 +854,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             {
                 result += "Q\n"
                 previousStroke = outerStroke
+                previousPaint  = outerPaint
             }
 
             if clip
@@ -798,15 +862,23 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
                 result += "q\n"
                 appendWriteClip(&result, page, clip, &ancestors)
                 outerStroke = previousStroke
+                outerPaint  = previousPaint
             }
 
             activeClip = clip
         }
 
-        if textOpen and item.kind != .Text
+        let paint = item.invisibleText ? previousPaint : itemPaint(item)
+        if textOpen and (item.kind != .Text or paint != previousPaint)
         {
             result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
             textOpen = false
+        }
+
+        if paint != previousPaint
+        {
+            appendPaintState(&result, paints, paint)
+            previousPaint = paint
         }
 
         switch item.kind
@@ -2418,10 +2490,33 @@ private impl Writer
         .endObject()
     }
 
+    mtd appendPaintStates(paints: const [..] u32)
+    {
+        .append(" /ExtGState <<")
+        for paint, index in paints
+        {
+            let fill   = &PdfColorTokens[paint & 255]
+            let stroke = &PdfColorTokens[(paint >> 8) & 255]
+            let blend  = paint >> 16
+            .append(" /GS")
+            .appendUnsigned(index)
+            .append(" << /Type /ExtGState /ca ")
+            .append(Swag.makeString(fill.bytes.buffer, fill.length))
+            .append(" /CA ")
+            .append(Swag.makeString(stroke.bytes.buffer, stroke.length))
+            .append(" /BM /")
+            .append(pdfBlendName(blend))
+            .append(" >>")
+        }
+
+        .append(" >>")
+    }
+
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32, annotations: const [..] u32 = []) fail
     {
         var cidFonts: Array!{CidFontUse}
-        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts)
+        var paints: PaintStates
+        let content = #move try pageContent(page, objects.images.toSlice(), fonts, &cidFonts, &paints)
         for &font in cidFonts
         {
             font.object = try .writeCidFont(font.resource, nextObject)
@@ -2476,6 +2571,11 @@ private impl Writer
             }
 
             .append(" >>")
+        }
+
+        if paints.values.count
+        {
+            .appendPaintStates(paints.values.toSlice())
         }
 
         .append(" >> /Contents ")

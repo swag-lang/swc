@@ -477,6 +477,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   items can share a clip. The repeated clip control saves in 1.07 instead of 2.35 ms. The
   public map at one pixel per point has 307 pixels that differ from its PDFium source raster,
   down from 46,640. The cumulative RGB error falls from 7,571,012 to 445 levels.
+- The writer records constant fill and stroke alpha and the supported blend
+  modes in page ExtGState resources. A mixed clipping, line, text, and image
+  control with byte-aligned alpha matches PDFium at 1x, 2x, and 4x. On the
+  public blend page, cumulative RGB error against the source falls from
+  69,463,771 to 267,917 levels at 1x. The opaque controls keep their bytes.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images

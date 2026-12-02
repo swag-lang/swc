@@ -539,6 +539,10 @@ private
                 return foldWideClmul(crcReg, buffer, length)
             }
         }
+        else if length >= 768 and Swag.hasCpuFeature(.CarrylessMultiply512)
+        {
+            return foldResidentQuadClmul(crcReg, buffer, length)
+        }
 
         var seed: [2] u64 = [cast(u64, crcReg), 0]
 

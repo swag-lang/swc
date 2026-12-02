@@ -303,6 +303,13 @@ private
         factors: FoldQuad
     }
 
+    #[Swag.Align(64)]
+    struct FoldResidentQuadState
+    {
+        fold:    FoldQuadState
+        shuffle: FoldQuad
+    }
+
     // Treat the existing state as the first lane, followed by at least three
     // complete input blocks. Advance four lanes before collapsing them.
     #[Swag.NoInline]
@@ -329,14 +336,16 @@ private
         return collapseFourBlocks(first, second, third, fourth)
     }
 
-    func foldQuadClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
+    #[Swag.Inline]
+    func(Resident: bool) foldQuadClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
     {
         const LowPower  = (#run reflectedFoldPower(2080)) >> 31
         const HighPower = (#run reflectedFoldPower(2016)) >> 31
 
         // Use an aligned range for the folding state in an ordinary stack allocation.
         const Alignment   = #alignof(FoldQuadState)
-        const ScratchSize = #sizeof(FoldQuadState) + Alignment - 1
+        const StateSize   = Resident ? #sizeof(FoldResidentQuadState) : #sizeof(FoldQuadState)
+        const ScratchSize = StateSize + Alignment - 1
         var scratch: [ScratchSize] u8
         let address = (cast(u64, scratch.buffer) + Alignment - 1) & ~(Alignment - 1)
         let state   = cast(*FoldQuadState, address)
@@ -345,15 +354,26 @@ private
         state.lanes[0, 0] ^= cast(u64, crcReg)
 
         var offset = length & ~255_u64
-        let end    = bytes + offset
-        var next   = bytes + 256
-        while next != end
+        #static if Resident
         {
-            Swag.vecCarrylessMul2XorQuad(&state.lanes[0], &state.factors, cast(const *FoldQuad, next), 0x00, 0x11)
-            Swag.vecCarrylessMul2XorQuad(&state.lanes[1], &state.factors, cast(const *FoldQuad, next + 64), 0x00, 0x11)
-            Swag.vecCarrylessMul2XorQuad(&state.lanes[2], &state.factors, cast(const *FoldQuad, next + 128), 0x00, 0x11)
-            Swag.vecCarrylessMul2XorQuad(&state.lanes[3], &state.factors, cast(const *FoldQuad, next + 192), 0x00, 0x11)
-            next += 256
+            const IdentityLow  = 0x0706_0504_0302_0100_u64
+            const IdentityHigh = 0x0F0E_0D0C_0B0A_0908_u64
+            let resident = cast(*FoldResidentQuadState, address)
+            resident.shuffle = [IdentityLow, IdentityHigh, IdentityLow, IdentityHigh, IdentityLow, IdentityHigh, IdentityLow, IdentityHigh]
+            Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, resident), bytes + 256, offset / 256 - 1)
+        }
+        else
+        {
+            let end    = bytes + offset
+            var next   = bytes + 256
+            while next != end
+            {
+                Swag.vecCarrylessMul2XorQuad(&state.lanes[0], &state.factors, cast(const *FoldQuad, next), 0x00, 0x11)
+                Swag.vecCarrylessMul2XorQuad(&state.lanes[1], &state.factors, cast(const *FoldQuad, next + 64), 0x00, 0x11)
+                Swag.vecCarrylessMul2XorQuad(&state.lanes[2], &state.factors, cast(const *FoldQuad, next + 128), 0x00, 0x11)
+                Swag.vecCarrylessMul2XorQuad(&state.lanes[3], &state.factors, cast(const *FoldQuad, next + 192), 0x00, 0x11)
+                next += 256
+            }
         }
 
         const NextEight = cast(Math.Simd.U64x2, [WideLow, WideHigh])
@@ -371,6 +391,10 @@ private
 
         return finishClmul(value, bytes + offset, length - offset)
     }
+
+    #[Swag.NoInline]
+    func foldResidentQuadClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
+        => foldQuadClmul!{true}(crcReg, bytes, length)
 
     // Folds at least 80 bytes into the inverted CRC-32 register. Longer buffers
     // advance four 16-byte lanes in parallel before the final Barrett reduction.
@@ -487,7 +511,12 @@ private
                     }
                 }
 
-                return foldQuadClmul(initial, bytes, count)
+                if count >= 2048 and Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
+                {
+                    return foldResidentQuadClmul(initial, bytes, count)
+                }
+
+                return foldQuadClmul!{false}(initial, bytes, count)
             }
 
             if Swag.hasCpuFeature(.WideCarrylessMultiply)

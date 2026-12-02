@@ -53,6 +53,22 @@ private
 // ```
 public func compress(buffer: const [..] u8)->Array!{u8} fail
 {
+    return try encode!{false}(buffer)
+}
+
+// Compresses `buffer` into an owned LZ4 frame using a deeper search in each block.
+//
+// Like [[Core.Compress.Lz4Frame.compress]], the result has independent 256 KiB blocks,
+// the decoded size, and a content checksum. Uses the match search from
+// [[Core.Compress.Lz4.compressCompact]]. Large frames can encode blocks concurrently.
+public func compressCompact(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try encode!{true}(buffer)
+}
+
+private func(Compact: bool) encode(buffer: const [..] u8)->Array!{u8} fail
+{
+    const MinBlocks = Compact ? 4 : 8
     const Flags = 0x40_u8 | Independent | ContentSize | ContentChecksum
     var result: #returntype
     let header = result.emplaceAddress(15)
@@ -64,10 +80,10 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
 
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
-    if buffer.count >= 8 * EncodeBlockSize and
+    if buffer.count >= MinBlocks * EncodeBlockSize and
        allocator and Swag.kindOf(allocator) == allocatorType and Swag.workerCount() > 1
     {
-        try encodeParallelBlocks(&result, buffer, allocator)
+        try encodeParallelBlocks!{Compact}(&result, buffer, allocator)
     }
     else
     {
@@ -76,7 +92,7 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
         {
             let size   = Math.min(EncodeBlockSize, buffer.count - offset)
             let block  = buffer[offset until offset + size]
-            let packed = try Lz4.compress(block)
+            let packed = try encodeBlock!{Compact}(block)
             appendBlock(&result, block, packed.toSlice())
             offset += size
         }
@@ -88,6 +104,19 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
     return result
 }
 
+#[Swag.Inline]
+private func(Compact: bool) encodeBlock(block: const [..] u8)->Array!{u8} fail
+{
+    #static if Compact
+    {
+        return try Lz4.compressCompact(block)
+    }
+    else
+    {
+        return try Lz4.compress(block)
+    }
+}
+
 private func appendBlock(result: *Array!{u8}, block, packed: const [..] u8)
 {
     let stored = packed.count >= block.count
@@ -97,7 +126,7 @@ private func appendBlock(result: *Array!{u8}, block, packed: const [..] u8)
     result.add(data)
 }
 
-private func encodeParallelBlocks(result: *Array!{u8}, buffer: const [..] u8, allocator: Swag.IAllocator) fail
+private func(Compact: bool) encodeParallelBlocks(result: *Array!{u8}, buffer: const [..] u8, allocator: Swag.IAllocator) fail
 {
     const BatchSize = 16_u64
     let blockCount = (buffer.count - 1) / EncodeBlockSize + 1
@@ -114,7 +143,7 @@ private func encodeParallelBlocks(result: *Array!{u8}, buffer: const [..] u8, al
             let previous = context.allocator
             context.allocator = allocator
             defer context.allocator = previous
-            packed[index] = #move (try Lz4.compress(buffer[start until start + size]))
+            packed[index] = #move (try encodeBlock!{Compact}(buffer[start until start + size]))
         }
 
         // Wait for the batch, then append blocks in frame order.

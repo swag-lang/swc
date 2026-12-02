@@ -291,14 +291,15 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
     else
     {
         let content = bytes[skip until bytes.count]
-        if not Utf8.isValid(content)
+        let prefix  = Utf8.validPrefixLength(content)
+        if prefix != content.count
         {
             if strict
             {
                 fail InvalidFormatError{"file content is not valid UTF-8"}
             }
 
-            let decoded = Text.decode(content, .Utf8)
+            let decoded = Text.repairUtf8(content, prefix)
             result = #move decoded
         }
         else if skip

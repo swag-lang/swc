@@ -345,10 +345,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   59.36 to 4.63 byte levels. The fractional-range case reduces error from 26.32 to 7.71
   while keeping its original mask coverage. Four unrelated rasters retain their checksums.
 
-### std.gui.pdf.014 — JBIG2 images are refused
+### std.gui.pdf.014 — JBIG2 support needs additional region types
 
 - Intent: `JBIG2Decode` is the modern successor to CCITT for scanned text, and is what recent
   scanner firmware and PDF optimizers emit.
+- The decoder reads immediate generic MMR regions in bounded, sequential PDF streams.
+  The public PDF.js `bitmap-mmr.pdf` matches all 159,600 decoded samples in PDFium.
+  The 399 by 400 page differs by at most two channel levels on 105 rendered pixels.
+  A three-region composition with unaligned offsets matches the reference raster exactly.
 - Next: implement bounded JBIG2 generic/text-region decoding including shared `JBIG2Globals`
   segments.
 - Done when: the generic region and text region decoding procedures are implemented, including

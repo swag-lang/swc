@@ -98,6 +98,11 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   Nikon Z6III HE DX unpacking from 161.78 to 102.64 ms on one core. In the paired
   comparison with ticoraw 0.2.0, Swag takes 99.19 ms against 214.25 ms. All
   10,688,000 raw samples match, as do the samples in 48 synthetic profiles.
+- A Nikon D4S sRGB small NEF without a stored preview develops its 2464 × 1640
+  YCbCr sensor image in 23.64 ms on one core versus 52.72 ms using LibRaw unpack
+  and the same sRGB conversion. All 12,122,880 output bytes match. Scope first
+  displays an 822 × 547 preview in 14.7 ms and the full image in 47.4 ms,
+  medians of six warm headless opens with three cores.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

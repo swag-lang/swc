@@ -71,6 +71,24 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 10, 8, Argb.Zero)
 }
 
+// Beginning with a background fills both fresh and reused pixel storage.
+#test
+{
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    let first = Color.fromArgb(255, 17, 35, 91)
+    let next  = Color.fromArgb(90, 29, 11, 144)
+    cpu.begin(7, 5, first)
+    assertPixel(cpu.surfaceImage(), 0, 0, first)
+    assertPixel(cpu.surfaceImage(), 6, 4, first)
+    renderer.end()
+
+    cpu.begin(7, 5, next)
+    assertPixel(cpu.surfaceImage(), 0, 0, next)
+    assertPixel(cpu.surfaceImage(), 6, 4, next)
+    renderer.end()
+}
+
 // A transferred surface retains its pixels after the renderer starts a fresh frame.
 #test
 {

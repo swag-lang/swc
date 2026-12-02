@@ -685,6 +685,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   share the composed pixels. The 48-image public fixture takes 18.39 ms at 1200 px, down from
   100.50 ms in the same series. Load time drops from 67.08 to 5.93 ms. PDFium takes 81.18 ms
   overall. All 130 pages retain their bitmap checksums in the expanded comparison.
+- Initializing opaque frame storage with its PDF background removes a redundant clear.
+  The median page takes 0.15 ms less at 1200 px across the 130-page corpus. The rotated
+  PDFBox page takes 11.53 ms instead of 12.95 ms at 2400 px, with unchanged pixels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

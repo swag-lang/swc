@@ -420,21 +420,29 @@ private impl RenderCpu
         return &.surfaceStencil
     }
 
-    mtd ensureSurface(width, height: s32)
+    mtd ensureSurface(width, height: s32, background: const *Color? = null)
     {
         if width <= 0 or height <= 0
         {
             return
         }
 
-        if .surface.isValid() and .surface.width == width and .surface.height == height
+        let reuse = .surface.isValid() and .surface.width == width and .surface.height == height
+        if not reuse
         {
-            return
+            .surface = Image.create(width, height, .BGRA8)
         }
 
-        .surface = Image.create(width, height, .BGRA8)
-        .surface.clear()
-        .surfaceStencil = {}
+        if let color = background
+        {
+            .surface.fill(color[])
+            .surfaceStencil = {}
+        }
+        else if not reuse
+        {
+            .surface.clear()
+            .surfaceStencil = {}
+        }
     }
 
     mtd ensureStencil(width, height: s32)
@@ -6322,6 +6330,16 @@ impl RenderCpu
     {
         Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
         .ensureSurface(width, height)
+        .resetTransformImpl()
+    }
+
+    // Starts a CPU frame with its surface filled by `background`.
+    //
+    // Reuses a same-sized surface, replacing every pixel and resetting its stencil.
+    mtd begin(width, height: s32, background: Color)
+    {
+        Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
+        .ensureSurface(width, height, &background)
         .resetTransformImpl()
     }
 

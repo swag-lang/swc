@@ -22,6 +22,80 @@ private struct JsonNumberSpan
     problem: string?
 }
 
+private struct JsonFixedFloat
+{
+    end:   const [*] u8?
+    value: f64
+}
+
+// Parses short fixed-point decimals in one pass. Longer or scientific forms use the full parser.
+private func scanJsonFixedFloat(start, end: const [*] u8)->JsonFixedFloat
+{
+    const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+                                   1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+    var cursor   = start
+    let negative = cursor < end and cursor[] == '-'
+    if negative
+    {
+        cursor += 1
+    }
+
+    if cursor == end or not Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    let integerStart = cursor
+    var mantissa     = cast(u64, cursor[] - '0'_u8)
+    cursor += 1
+    if not mantissa and cursor < end and Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    while cursor < end and Latin1.isDigit(cursor[])
+    {
+        if cursor - integerStart == 15
+        {
+            return {}
+        }
+
+        mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+        cursor   += 1
+    }
+
+    var fraction = 0_u64
+    if cursor < end and cursor[] == '.'
+    {
+        cursor += 1
+        let fractionStart = cursor
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - integerStart == 16
+            {
+                return {}
+            }
+
+            mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+            cursor   += 1
+        }
+
+        fraction = cast(u64, cursor - fractionStart)
+        if not fraction
+        {
+            return {}
+        }
+    }
+
+    if cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    {
+        return {}
+    }
+
+    let value = fraction ? cast(f64, mantissa) / PowersOfTen[fraction] : cast(f64, mantissa)
+    return {end: cursor, value: negative ? -value : value}
+}
+
 #[Swag.Inline]
 private func jsonAsciiEscape(code: u8)->u8
 {
@@ -641,16 +715,34 @@ public impl Json
 
             #static if Reflection.isFloat(NT)
             {
-                let span   = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
-                let finish = basePosition + cast(u64, next - bytes.buffer) + span.count
-                if span.problem
+                let fixed = scanJsonFixedFloat(next, end)
+                if fixed.end
                 {
-                    .stream.setPosition(finish)
-                    fail .getError(span.problem)
-                }
+                    #static if NT == f32
+                    {
+                        let source = Swag.makeSlice(next, cast(u64, end - next))
+                        values.add(try StrConv.Atod.roundF32(fixed.value, source, cast(u32, fixed.end - next), {}))
+                    }
+                    else
+                    {
+                        values.add(fixed.value)
+                    }
 
-                values.add(try .readFloatToken!{NT}(Swag.makeString(next, span.count), finish))
-                next = skipAsciiBlanks(next + span.count, end)
+                    next = skipAsciiBlanks(fixed.end, end)
+                }
+                else
+                {
+                    let span   = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
+                    let finish = basePosition + cast(u64, next - bytes.buffer) + span.count
+                    if span.problem
+                    {
+                        .stream.setPosition(finish)
+                        fail .getError(span.problem)
+                    }
+
+                    values.add(try .readFloatToken!{NT}(Swag.makeString(next, span.count), finish))
+                    next = skipAsciiBlanks(next + span.count, end)
+                }
             }
             else
             {

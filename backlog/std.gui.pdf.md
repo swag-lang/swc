@@ -596,6 +596,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   to 26 ms for the four-bit image with a soft mask. PDFium takes 44 and 65 ms.
   The grayscale 16-bit case takes 58 instead of 269 ms, against PDFium at 114 ms.
   Nine rasters and four encoded documents preserve their previous bytes.
+- Lookup tables remap custom grayscale and RGB device ranges while testing color keys
+  against the original samples. The eight-bit RGB control loads in 8.74 instead of
+  192.04 ms of CPU time. The grayscale-with-mask case loads in 9.14 instead of 105.97 ms.
+  Eight rasters and four encoded documents preserve their previous bytes.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

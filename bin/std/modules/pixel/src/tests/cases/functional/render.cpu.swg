@@ -681,6 +681,61 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     }
 }
 
+// RGB, BGR and gray copy blits expand directly into the BGRA8 render target.
+#test
+{
+    const formats = [PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.Gray8]
+    for format in formats
+    {
+        var bgra = Image.create(5, 3, .BGRA8)
+        for y in bgra.height
+        {
+            for x in bgra.width
+            {
+                let pixel = bgra.pixels.storage() + cast(u64, (bgra.height - y - 1) * bgra.rowStride + x * 4)
+                pixel[0] = cast(u8, 11 + x * 19)
+                pixel[1] = cast(u8, 37 + y * 31)
+                pixel[2] = cast(u8, 53 + x * 7 + y * 13)
+                pixel[3] = 255
+            }
+        }
+
+        let source = bgra.convertedTo(format)
+        var cpu: RenderCpu
+        cpu.begin(7, 5)
+        let renderer: IRenderer = &cpu
+        defer renderer.end()
+        var texture = renderer.addImage(source)
+        defer renderer.removeTexture(&texture)
+
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.setBlendingMode(.Copy)
+        painter.setInterpolationMode(.Pixel)
+        painter.setClippingRect({2, 1, 2, 2})
+        painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
+        painter.end()
+        expect renderer.draw(&painter)
+
+        let image = cpu.surfaceImage()
+        for y in image.height
+        {
+            for x in image.width
+            {
+                if x >= 2 and x < 4 and y >= 1 and y < 3
+                {
+                    Swag.require(image.pixelColor(x, y) == source.pixelColor(x - 1, y - 1))
+                }
+                else
+                {
+                    assertPixel(image, x, y, Argb.Zero)
+                }
+            }
+        }
+    }
+}
+
 // An aligned RGBA texture must blend the same bytes under a scissor as the full-mask path.
 #test
 {

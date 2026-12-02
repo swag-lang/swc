@@ -393,14 +393,14 @@ func vp8ParseFilterHeader(decoder: *Vp8Decoder)
     decoder.filterHeader.useDelta  = part.readBit(VP8_UNIFORM_PROB)
     if decoder.filterHeader.useDelta and part.readBit(VP8_UNIFORM_PROB)
     {
-        for i in 4
+        for i in 4 where part.readBit(VP8_UNIFORM_PROB)
         {
-            decoder.filterHeader.referenceDelta[i] = cast(s8, part.readOptionalInt(VP8_UNIFORM_PROB, 6))
+            decoder.filterHeader.referenceDelta[i] = cast(s8, part.readInt(VP8_UNIFORM_PROB, 6))
         }
 
-        for i in 4
+        for i in 4 where part.readBit(VP8_UNIFORM_PROB)
         {
-            decoder.filterHeader.modeDelta[i] = cast(s8, part.readOptionalInt(VP8_UNIFORM_PROB, 6))
+            decoder.filterHeader.modeDelta[i] = cast(s8, part.readInt(VP8_UNIFORM_PROB, 6))
         }
     }
 }

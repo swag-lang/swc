@@ -492,6 +492,18 @@ after an inter block. Its 28,893 bytes have SHA-256
 FFmpeg 9.1 decodes 4,147,200 visible YUV420p bytes with SHA-256
 `dc6369e5c9a4ac90f48bebb640ae10490623bb70ecd55a86836fed5694fc8d95`.
 
+`vp8-filter-deltas.webm` reuses the first keyframe of `vp8-inter.webm`.
+The two generated P pictures copy LAST with zero motion and skip all residuals.
+The first P picture uses loop-filter level 17, a LAST reference delta of +16,
+and a zero-motion mode delta of +14. The second uses level 1 and updates only
+the GOLDEN reference delta to +4. The previous LAST and zero-motion deltas
+remain active when filtering the second P picture. The three packets were
+written to IVF at 25 fps and stream-copied to WebM by FFmpeg 7.1.5 using
+`-fflags +bitexact -write_crc32 0`. Its 3,297 bytes have SHA-256
+`0f1f5fe53e6a3291bdb4abb8a0c4d1a983757f28ab759520e9b3afff46d54498`.
+FFmpeg 9.1 decodes 19,041 visible YUV420p bytes with SHA-256
+`0a736664980e931d096786a261bc3fb06060d635aa23dbf8a35049edd0ece14f`.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

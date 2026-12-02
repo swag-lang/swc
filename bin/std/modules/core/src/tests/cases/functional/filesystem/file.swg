@@ -267,6 +267,74 @@ using Swag, Core.Errors
     Swag.require(expect stream.position() == 1)
 }
 
+// UTF-8 chunks own their bytes after a boundary split, later reads, and close.
+#test
+{
+    const Limit = 16 * 1024_u64
+    const Runes = ["é", "◆", "😀"]
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_utf8_owned_chunks.tmp")
+    defer discard catch File.delete(fileName)
+
+    var ascii: Array!{u8}
+    ascii.resize(Limit)
+    var fixture:  ConcatBuffer
+    var expected: Array!{String}
+    var leading = ""
+    for nextRune, index in Runes
+    {
+        // The limit includes the first one, two, then three bytes of the next rune.
+        var chunk = String.from(leading)
+        ascii.fill(cast(u8, ('a'_u64 + index)))
+        let asciiCount = Limit - index - 1 - chunk.count
+        chunk.append(Swag.makeString(ascii.storage(), asciiCount))
+        fixture.addBytes(chunk.toSlice())
+        expected.add(#move chunk)
+        leading = nextRune
+    }
+
+    var expectedTail = String.from(leading)
+    expectedTail.append("end")
+    fixture.addBytes(expectedTail.toSlice())
+    const Malformed: [4] u8 = [0xF0, 0x9F, 'X', 0x80]
+    fixture.addBytes(Malformed)
+    discard expect File.writeAllBytes(fileName, fixture)
+
+    var stream   = expect File.openRead(fileName)
+    var kept: Array!{String}
+    var position = 0_u64
+    for chunk in expected
+    {
+        var actual = expect stream.readUtf8Chunk(Limit)
+        kept.add(#move actual)
+        position += chunk.count
+        Swag.require(expect stream.position() == position)
+    }
+
+    // The full read cannot trim four invalid bytes. A smaller limit can trim three.
+    var malformedSuffix: Swag.Error
+    discard catch stream.readUtf8Chunk(Limit) as malformedSuffix
+    Swag.require(malformedSuffix.value() is InvalidFormatError)
+    Swag.require(expect stream.position() == position)
+
+    let tail      = expect stream.readUtf8Chunk(expectedTail.count + Malformed.count - 1)
+    let lastValid = position + expectedTail.count
+    Swag.require(expect stream.position() == lastValid)
+    var outcome: Swag.Error
+    discard catch stream.readUtf8Chunk(Limit) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    Swag.require(expect stream.position() == lastValid)
+    stream.close()
+
+    for chunk, index in kept
+    {
+        Swag.require(chunk == expected[index])
+        Swag.require(chunk.capacity > chunk.count and chunk.storage()[chunk.count] == 0)
+    }
+
+    Swag.require(tail == expectedTail)
+    Swag.require(tail.capacity > tail.count and tail.storage()[tail.count] == 0)
+}
+
 // Text chunks reject a buffer too small for one complete UTF-8 rune before moving the cursor.
 #test
 {

@@ -251,38 +251,32 @@ impl FileStream
             return {}
         }
 
-        let remaining = fileSize - start
-
-        let target = Math.min(maxBytes, remaining)
-        let probe  = target <= Swag.U64.Max - 3 ? Math.min(target + 3, remaining) : remaining
-        var bytes: Array!{u8}
-        bytes.resize(probe)
-        let count = try .read(bytes.toSlice())
-        bytes.resize(count)
+        let target = Math.min(maxBytes, fileSize - start)
+        var result: #returntype
+        result.reserve(target + 1)
+        let buffer = unwrap result.buffer
+        let count  = try .read(buffer, target)
         if not count
         {
             return {}
         }
 
-        var accepted = Math.min(target, count)
-        let shortest = accepted > 3 ? accepted - 3 : 0
-        while accepted > shortest and not Utf8.isValid(bytes.toSlice()[until accepted])
-        {
-            accepted -= 1
-        }
-
-        if not accepted or not Utf8.isValid(bytes.toSlice()[until accepted])
+        let accepted = Utf8.validPrefixLength(Swag.makeSlice(buffer, count))
+        if not accepted or count - accepted > 3
         {
             try .seek(.Begin, start)
             fail Errors.InvalidFormatError{"file content is not valid UTF-8"}
         }
 
+        // The last one to three bytes can be the start of the next rune.
         if accepted != count
         {
             try .seek(.Begin, start + accepted)
         }
 
-        return Swag.makeString(bytes.storage(), accepted)
+        buffer[accepted] = 0
+        result.length    = accepted
+        return result
     }
 
     // Reads the next bounded segment of text in `encoding` and returns it as UTF-8.

@@ -514,6 +514,10 @@ ships; history lives in Git, not here.
 - Evidence: `rendercpu.swg` already clears packed spans, evaluates four edge samples, and writes
   full covered constant-color BGRA groups with channel masks. Its translucent alpha path keeps
   scalar float rounding, and gradient, MSDF and general texture shading retain per-pixel work.
+- Evidence: aligned `RGBA8` copy rectangles also used to fall through triangle rasterization even
+  though their mapping is one texel per device pixel. They now reuse the clipped direct-copy path,
+  reordering four pixels at a time into the `BGRA8` target; the scalar tail and big-endian path
+  preserve channel order, and a clipped varying-alpha regression covers the conversion.
 - Next: extend profitable horizontal spans to those remaining cases, specializing by program,
   blending and format rather than adding branches to one universal loop.
 - Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately

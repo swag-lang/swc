@@ -71,6 +71,24 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 10, 8, Argb.Zero)
 }
 
+// Beginning with a background fills both fresh and reused pixel storage.
+#test
+{
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    let first = Color.fromArgb(255, 17, 35, 91)
+    let next  = Color.fromArgb(90, 29, 11, 144)
+    cpu.begin(7, 5, first)
+    assertPixel(cpu.surfaceImage(), 0, 0, first)
+    assertPixel(cpu.surfaceImage(), 6, 4, first)
+    renderer.end()
+
+    cpu.begin(7, 5, next)
+    assertPixel(cpu.surfaceImage(), 0, 0, next)
+    assertPixel(cpu.surfaceImage(), 6, 4, next)
+    renderer.end()
+}
+
 // A transferred surface retains its pixels after the renderer starts a fresh frame.
 #test
 {
@@ -608,6 +626,57 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         for byte, index in images[0].pixels
         {
             Swag.require(byte == images[1].pixels[index])
+        }
+    }
+}
+
+// RGBA copy blits reorder packed channels and retain alpha through a clipped span.
+#test
+{
+    var source = Image.create(5, 3, .RGBA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 19 + x * 37)
+            pixel[1] = cast(u8, 23 + y * 61)
+            pixel[2] = cast(u8, 29 + x * 11 + y * 17)
+            pixel[3] = cast(u8, 41 + x * 13 + y * 31)
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.setBlendingMode(.Copy)
+    painter.setInterpolationMode(.Pixel)
+    painter.setClippingRect({2, 1, 2, 2})
+    painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
+    painter.end()
+    expect renderer.draw(&painter)
+
+    let image = cpu.surfaceImage()
+    for y in image.height
+    {
+        for x in image.width
+        {
+            if x >= 2 and x < 4 and y >= 1 and y < 3
+            {
+                let sourceColor = source.pixelColor(x - 1, y - 1)
+                Swag.require(image.pixelColor(x, y) == sourceColor)
+            }
+            else
+            {
+                assertPixel(image, x, y, Argb.Zero)
+            }
         }
     }
 }

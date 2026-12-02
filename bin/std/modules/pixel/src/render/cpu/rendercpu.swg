@@ -420,21 +420,29 @@ private impl RenderCpu
         return &.surfaceStencil
     }
 
-    mtd ensureSurface(width, height: s32)
+    mtd ensureSurface(width, height: s32, background: const *Color? = null)
     {
         if width <= 0 or height <= 0
         {
             return
         }
 
-        if .surface.isValid() and .surface.width == width and .surface.height == height
+        let reuse = .surface.isValid() and .surface.width == width and .surface.height == height
+        if not reuse
         {
-            return
+            .surface = Image.create(width, height, .BGRA8)
         }
 
-        .surface = Image.create(width, height, .BGRA8)
-        .surface.clear()
-        .surfaceStencil = {}
+        if let color = background
+        {
+            .surface.fill(color[])
+            .surfaceStencil = {}
+        }
+        else if not reuse
+        {
+            .surface.clear()
+            .surfaceStencil = {}
+        }
     }
 
     mtd ensureStencil(width, height: s32)
@@ -4195,7 +4203,7 @@ private impl RenderCpu
         }
 
         let rgba = source.pixelFormat == .RGBA8
-        if source.pixelFormat != .BGRA8 and not (blend and rgba)
+        if source.pixelFormat != .BGRA8 and not rgba
         {
             return false
         }
@@ -4293,7 +4301,35 @@ private impl RenderCpu
             let targetRow = target.pixels.storage() + dstOffset
             if copy
             {
-                Memory.copy(targetRow, sourceRow, rowBytes)
+                if rgba
+                {
+                    var x: s32
+                    #static if not Core.BIG_ENDIAN
+                    {
+                        const SwapRedBlue = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+                        while right - left - x >= 4
+                        {
+                            let pixels = Math.Simd.load(sourceRow + x * 4)
+                            Math.Simd.store(targetRow + x * 4, Math.Simd.shuffle(pixels, SwapRedBlue))
+                            x += 4
+                        }
+                    }
+
+                    for column in x until right - left
+                    {
+                        let sourcePixel = sourceRow + column * 4
+                        let targetPixel = targetRow + column * 4
+                        targetPixel[0] = sourcePixel[2]
+                        targetPixel[1] = sourcePixel[1]
+                        targetPixel[2] = sourcePixel[0]
+                        targetPixel[3] = sourcePixel[3]
+                    }
+                }
+                else
+                {
+                    Memory.copy(targetRow, sourceRow, rowBytes)
+                }
+
                 continue
             }
 
@@ -6322,6 +6358,16 @@ impl RenderCpu
     {
         Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
         .ensureSurface(width, height)
+        .resetTransformImpl()
+    }
+
+    // Starts a CPU frame with its surface filled by `background`.
+    //
+    // Reuses a same-sized surface, replacing every pixel and resetting its stencil.
+    mtd begin(width, height: s32, background: Color)
+    {
+        Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
+        .ensureSurface(width, height, &background)
         .resetTransformImpl()
     }
 

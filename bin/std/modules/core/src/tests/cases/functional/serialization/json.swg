@@ -529,11 +529,13 @@ func stripJsonFixtureBlanks(input: string)->String
     defer Memory.delete(unicode)
     Swag.require(unicode.text == "A\u00E9\U0001F642")
 
-    let invalidEscape: String = #raw """{"text":"\q"}"""
+    const InvalidEscape = "\r\n  {\"text\":\"1234567890123456\\q\"}"
     var errInvalidEscapeOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(&decoder, invalidEscape.toSlice()) as errInvalidEscapeOutcome
+    catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(&decoder, InvalidEscape) as errInvalidEscapeOutcome
     let errInvalidEscape = errInvalidEscapeOutcome.value()
-    Swag.require(errInvalidEscape != null)
+    Swag.require(errInvalidEscape is Errors.SyntaxError)
+    let invalidPosition = assume cast(const *Errors.SyntaxError, errInvalidEscape)
+    Swag.require(invalidPosition.seek == 31 and invalidPosition.line == 2 and invalidPosition.col == 30)
 
     const InvalidUnicodeEscapes = [
         #raw """{"text":"\u12G4"}""",
@@ -598,6 +600,38 @@ func stripJsonFixtureBlanks(input: string)->String
         let decoded = expect decoder.readAll!{JsonStringPayload}(wire.toSlice())
         defer Memory.delete(decoded)
         Swag.require(Slice.equals(decoded.text.toSlice(), payload.text.toSlice()))
+    }
+}
+
+// Handwritten escapes adjacent to a long plain span decode in the original byte order.
+#test
+{
+    struct Payload
+    {
+        text:   String
+        nested: JsonStringPayload
+    }
+
+    const Escapes = #raw """\/\n\u0041\u0000\uD83D\uDE42"""
+    const Decoded = "/\nA\x00\U0001F642"
+    const Tail    = "\u00E9Z"
+    var plain: ConcatBuffer
+    for 26
+    {
+        plain.addBytes("0123456789")
+    }
+
+    let source = plain.toString()
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for boundary in [255_u64, 256, 257]
+    {
+        let prefix   = source[until boundary]
+        let input    = String.join("{\"unknown\":[\"", prefix, "\"],\"nested\":{\"text\":\"", prefix, "\"},\"text\":\"", prefix, Escapes, Tail, "\"}")
+        let expected = String.join(prefix, Decoded, Tail)
+        let decoded  = expect decoder.readAll!{Payload}(input.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(Slice.equals(decoded.text.toSlice(), expected.toSlice()))
+        Swag.require(decoded.nested.text == prefix)
     }
 }
 
@@ -676,6 +710,15 @@ func stripJsonFixtureBlanks(input: string)->String
     var outcome: Swag.Error
     catch decoder.readTypedContent(&text, String) as outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
+    Swag.require(text == "previous" and not allocation.released)
+
+    expect decoder.start("\r\n  \"1234567890123456\\")
+    var escapeOutcome: Swag.Error
+    catch decoder.readTypedContent(&text, String) as escapeOutcome
+    let escapeError = escapeOutcome.value()
+    Swag.require(escapeError is Errors.SyntaxError)
+    let escapePosition = assume cast(const *Errors.SyntaxError, escapeError)
+    Swag.require(escapePosition.seek == 22 and escapePosition.line == 2 and escapePosition.col == 21)
     Swag.require(text == "previous" and not allocation.released)
 
     expect decoder.start("\"replacement\"")

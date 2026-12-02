@@ -1028,6 +1028,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   instead of 40.70 ms on the inline-image page and 62.61 instead of 92.29 ms
   on the stencil page. Twelve paired bitmaps match. The raster test also covers
   five source formats, fractional transforms, clipping and translucent texels.
+- Fractional texture edges batch four coverage and bilinear samples in SIMD.
+  At 2400 px, render takes 25.16 instead of 31.48 ms on the inline-image page
+  and 56.25 instead of 63.37 ms on the stencil page. PDFium takes 52.46 ms on
+  that stencil page. Eleven paired bitmaps match, including clipped textures
+  with fractional coverage, source alpha and opacity.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

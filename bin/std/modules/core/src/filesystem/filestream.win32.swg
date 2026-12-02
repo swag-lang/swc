@@ -6,6 +6,12 @@ using Win32
 
 internal impl FileStream
 {
+    mtd writePrefixed(prefix, body: const [..] u8) fail
+    {
+        try .writeAll(prefix)
+        try .writeAll(body)
+    }
+
     // Writes each borrowed bucket completely using the ordinary file handle.
     mtd writeBuckets(buffer: const *ConcatBuffer) fail
     {

@@ -21,6 +21,39 @@ using Swag, Core.Errors
     Swag.require(Slice.equals(writtenWindows.toSlice(), windowsExpected))
 }
 
+// UTF-8 output preserves the supplied bytes and counts only the requested preamble and payload.
+#test
+{
+    const Bom: [3] u8 = [0xEF, 0xBB, 0xBF]
+    const Pattern     = "aB9\r\nz?"
+    const Tail        = "\x00\U0001F642!"
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_write_utf8_text.tmp")
+    defer discard catch File.delete(fileName)
+
+    var prefix: [64 * 1024 + 1] u8
+    for &byte, index in prefix
+    {
+        byte[] = Pattern[index % Pattern.count]
+    }
+
+    let text = String.join(Swag.makeString(prefix.buffer, prefix.count), Tail)
+    for includeBom in [false, true]
+    {
+        let bomCount   = includeBom ? Bom.count : 0_u64
+        let preamble   = Bom[until bomCount]
+        let emptyCount = expect File.writeAllText(fileName, "", encoding: .Utf8, includeBom: includeBom)
+        let empty      = expect File.readAllBytes(fileName)
+        Swag.require(emptyCount == bomCount and Slice.equals(empty.toSlice(), preamble))
+
+        let written = expect File.writeAllText(fileName, text, encoding: .Utf8, includeBom: includeBom)
+        let actual  = expect File.readAllBytes(fileName)
+        let bytes   = actual.toSlice()
+        Swag.require(written == bomCount + text.count and bytes.count == written)
+        Swag.require(Slice.equals(bytes[until bomCount], preamble))
+        Swag.require(Slice.equals(bytes[bomCount to], text.toSlice()))
+    }
+}
+
 #test
 {
     const Existing = "keep this content"
@@ -34,23 +67,23 @@ using Swag, Core.Errors
     Swag.require((expect File.readAllText(fileName)) == Existing)
 
     // A truncated rune after complete ASCII blocks must fail before opening the destination.
-    const PrefixSize = 65
+    const PrefixSize = 64 * 1024 + 1
     var input: [PrefixSize + 2] u8
-    for index in PrefixSize
-    {
-        input[index] = 'a'
-    }
+    Memory.set(input.buffer, 'a'_u8, PrefixSize)
 
     input[PrefixSize]     = 0xF0
     input[PrefixSize + 1] = 0x9F
     let malformed = Swag.makeString(input.buffer, input.count)
-    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    for encoding in [Text.Encoding.Utf8, .Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
     {
-        var failure: Swag.Error
-        discard catch File.writeAllText(fileName, malformed, encoding: encoding, includeBom: true) as failure
-        Swag.require(failure.value() is InvalidFormatError)
-        let written = expect File.readAllBytes(fileName)
-        Swag.require(Slice.equals(written.toSlice(), cast(const [..] u8, Existing)))
+        for includeBom in [false, true] where includeBom or encoding == .Utf8
+        {
+            var failure: Swag.Error
+            discard catch File.writeAllText(fileName, malformed, encoding: encoding, includeBom: includeBom) as failure
+            Swag.require(failure.value() is InvalidFormatError)
+            let written = expect File.readAllBytes(fileName)
+            Swag.require(Slice.equals(written.toSlice(), cast(const [..] u8, Existing)))
+        }
     }
 }
 

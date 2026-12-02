@@ -833,6 +833,23 @@ private impl TagBin
         return shape.matchesPlan
     }
 
+    #[Swag.Inline]
+    func copyNumericBody(plan: const *Plan, destination: [*] u8, source: const [*] u8)
+    {
+        if plan.numericRuns.isEmpty()
+        {
+            Memory.copyOverlapping(destination, source, plan.numericSize)
+            return
+        }
+
+        var packed = source
+        for &run in plan.numericRuns
+        {
+            Memory.copyOverlapping(destination + run.offset, packed, run.size)
+            packed += run.size
+        }
+    }
+
     // Checks every record before allocating or touching storage so compatibility can retry the same input.
     mtd readNumericRecords(valueType: typeinfo?, data: *u8?, count: u64, dynamicArray: bool)->bool
     {
@@ -860,7 +877,7 @@ private impl TagBin
         const PrefixSize = #sizeof(TagBinStructPrefix)
         let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
         let rowSize     = PrefixSize + plan.numericSize + offsetsSize
-        if count > .remainingPayload() / rowSize
+        if count > .remainingPayload() / rowSize or count > Swag.U64.Max / plan.numericStride
         {
             return false
         }
@@ -908,8 +925,8 @@ private impl TagBin
         var source = input + PrefixSize
         for count
         {
-            Memory.copyOverlapping(destination, source, plan.numericSize)
-            destination += plan.numericSize
+            copyNumericBody(plan, destination, source)
+            destination += plan.numericStride
             source      += rowSize
         }
 
@@ -1606,7 +1623,7 @@ impl TagBin
             let input       = .stream.data()
             if Memory.compare(input + section.fatSeek, plan.numericOffsets.storage(), offsetsSize) == 0
             {
-                Memory.copyOverlapping(data, input + section.payloadStart, plan.numericSize)
+                copyNumericBody(plan, data, input + section.payloadStart)
                 .stream.setPosition(section.fatSeek)
                 return true
             }

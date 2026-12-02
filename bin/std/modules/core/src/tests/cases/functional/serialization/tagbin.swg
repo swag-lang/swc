@@ -1047,6 +1047,93 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     Swag.require(encodeTagBin(direct) == encodeTagBin(fieldWise))
 }
 
+// Padded records have the exact field-wise representation on their own and in arrays.
+#test
+{
+    struct PaddedRow
+    {
+        tag:    u8
+        wide:   u64
+        narrow: s16
+        weight: f32
+    }
+
+    struct PaddedRows
+    {
+        single: PaddedRow
+        values: Array!{PaddedRow}
+        fixed:  [2] PaddedRow
+    }
+
+    func writePaddedRow(encoder: *Serialization.Encoder!{Serialization.Write.TagBin}, row: const *PaddedRow)
+    {
+        let rowType = assume cast(const *TypeInfoStruct, PaddedRow)
+        Swag.require(not (expect encoder.serializer.beginStruct(rowType, null)))
+        for &member in rowType.fields
+        {
+            expect encoder.writeTypeValue(member, cast(const [*] u8, row) + member.offset)
+        }
+
+        encoder.serializer.endStruct()
+    }
+
+    #assert(#sizeof(PaddedRow) > #sizeof(u8) + #sizeof(u64) + #sizeof(s16) + #sizeof(f32))
+    let first   = PaddedRow{tag: Swag.U8.Max, wide: Swag.U64.Max, narrow: Swag.S16.Min, weight: -0.75}
+    let second  = PaddedRow{tag: 0, wide: 0, narrow: Swag.S16.Max, weight: 1.25}
+    var payload = PaddedRows{single: {tag: 17, wide: 99, narrow: -19, weight: 0.5}}
+    payload.values.add([first, second])
+    payload.fixed = [second, first]
+
+    let bytes = encodeTagBin(payload)
+
+    // Omit the bulk data pointer so the reference writes each field through the same shape.
+    var reference: ConcatBuffer
+    var encoder:   Serialization.Encoder!{Serialization.Write.TagBin}
+    let rootType = assume cast(const *TypeInfoStruct, PaddedRows)
+    expect encoder.start(&reference, rootType)
+    Swag.require(not (expect encoder.serializer.beginStruct(rootType, null)))
+
+    let single = rootType.fields[0]
+    expect encoder.serializer.beginElement(single)
+    writePaddedRow(&encoder, &payload.single)
+    encoder.serializer.endElement(single)
+    for &field, index in rootType.fields[1 to]
+    {
+        let rows         = index ? payload.fixed[until payload.fixed.count] : payload.values.toSlice()
+        let sequenceType = index ? #typeof(PaddedRow) : #typeof(payload.values)
+        expect encoder.serializer.beginElement(field)
+        Swag.require(not encoder.serializer.beginSequence(sequenceType, null, rows.count))
+        for &row in rows
+        {
+            writePaddedRow(&encoder, row)
+        }
+
+        encoder.serializer.endSequence()
+        encoder.serializer.endElement(field)
+    }
+
+    encoder.serializer.endStruct()
+    expect encoder.end()
+    Swag.require(bytes == reference.toString())
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{PaddedRows}(bytes.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.single.tag == 17 and decoded.single.wide == 99)
+    Swag.require(decoded.single.narrow == -19 and decoded.single.weight == 0.5)
+    Swag.require(decoded.values.count == payload.values.count)
+    for &expected, index in payload.fixed
+    {
+        for &actual in [decoded.fixed[index], decoded.values[payload.fixed.count - 1 - index]]
+        {
+            Swag.require(actual.tag == expected.tag and actual.wide == expected.wide)
+            Swag.require(actual.narrow == expected.narrow and actual.weight == expected.weight)
+        }
+    }
+
+    Swag.require(decoder.serializer.diag.lostCount() == 0)
+}
+
 // Both sequence forms retain their numeric values through the normal and indexed readers.
 #test
 {

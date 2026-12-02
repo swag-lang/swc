@@ -210,7 +210,7 @@ private impl TagBin
         return .output == .finalOutput ? offset - .bodyStart : offset
     }
 
-    // Emits the same versioned records as the field-wise path, using the native numeric span.
+    // Emits the same versioned records as the field-wise path, omitting native padding.
     mtd writeNumericRecords(plan: const *Plan, data: const [*] u8, count: u64)
     {
         let output      = unwrap .output
@@ -222,15 +222,30 @@ private impl TagBin
             fat: .Fat,
             shape: .shapeIdFor(plan),
             fatSeek: .frameOffset(output.position()) + #sizeof(TagBinStructPrefix) + plan.numericSize}
-        var source = data
+        let offsets = plan.numericOffsets.storage()
+        var source  = data
         for count
         {
             let record = output.reserveInPlace(rowSize)
+            let packed = record + #sizeof(TagBinStructPrefix)
             Memory.copy(record, &prefix, #sizeof(TagBinStructPrefix))
-            Memory.copy(record + #sizeof(TagBinStructPrefix), source, plan.numericSize)
-            Memory.copy(record + #sizeof(TagBinStructPrefix) + plan.numericSize, plan.numericOffsets.storage(), offsetsSize)
+            if plan.numericRuns.isEmpty()
+            {
+                Memory.copy(packed, source, plan.numericSize)
+            }
+            else
+            {
+                var destination = packed
+                for &run in plan.numericRuns
+                {
+                    Memory.copy(destination, source + run.offset, run.size)
+                    destination += run.size
+                }
+            }
+
+            Memory.copy(packed + plan.numericSize, offsets, offsetsSize)
             prefix.fatSeek += rowSize
-            source         += plan.numericSize
+            source         += plan.numericStride
         }
     }
 

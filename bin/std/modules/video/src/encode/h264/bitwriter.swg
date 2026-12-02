@@ -306,3 +306,75 @@ func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: const [..] u8)
     packet[start + 2] = cast #wrap(u8, length >> 8)
     packet[start + 3] = cast #wrap(u8, length)
 }
+
+#[Swag.Inline]
+private func appendEscapedBytes(packet: *Array!{u8}, bytes: const [..] u8, precedingZeros: u32)->u32
+{
+    var zeros = precedingZeros
+    for value in bytes
+    {
+        if zeros == 2 and value <= 3
+        {
+            packet.add(3_u8)
+            zeros = 0
+        }
+
+        packet.add(value)
+        zeros = value == 0 ? zeros + 1 : 0
+    }
+
+    return zeros
+}
+
+private func appendEscapedPayload(packet: *Array!{u8}, payload: const [..] u8)
+{
+    using Core.Math.Simd
+    let zero      = splat(0_u8)
+    let small     = splat(3_u8)
+    let groups    = payload.count / 16
+    var zeros     = 0_u32
+    var spanStart = 0_u64
+    for group in groups
+    {
+        let at      = group * 16
+        let samples = load(payload.buffer + at)
+        let mask    = bitmask(samples == zero)
+
+        // Prepend the last two byte positions so pairs spanning a group are checked too.
+        let preceding = zeros == 2 ? 3_u32 : zeros * 2
+        let allZeros  = (mask << 2) | preceding
+        let pairs     = (allZeros << 1) & (allZeros << 2) & 0x3FFFC
+        if pairs and (pairs & (bitmask(samples <= small) << 2))
+        {
+            packet.add(payload[spanStart until at])
+            zeros     = appendEscapedBytes(packet, payload[at until at + 16], zeros)
+            spanStart = at + 16
+        }
+        else
+        {
+            let tail = mask >> 14
+            zeros = tail == 3 ? 2_u32 : tail >> 1
+        }
+    }
+
+    let end = groups * 16
+    packet.add(payload[spanStart until end])
+    discard appendEscapedBytes(packet, payload[end until payload.count], zeros)
+}
+
+// Copies the unescaped spans of a long lossless slice between emulation-prevention triplets.
+func appendLosslessEncoderNal(packet: *Array!{u8}, header: u8, payload: const [..] u8)
+{
+    if payload.count < 128
+    {
+        appendEncoderNal(packet, header, payload)
+        return
+    }
+
+    let start = packet.count
+    let prefix: [5] u8 = [0, 0, 0, 0, header]
+    packet.add(prefix)
+    appendEscapedPayload(packet, payload)
+    let length = cast(u32, packet.count - start - 4)
+    cast([*] u32, packet.storage() + start)[0] = Math.nativeToBigEndian(length)
+}

@@ -9,6 +9,12 @@ internal struct JsonObject
     endPosition: u64
 }
 
+internal struct JsonContainerRange
+{
+    start: u64
+    end:   u64
+}
+
 // Reads declaration-driven JSON objects independently of property order.
 //
 // Missing fields retain their initialized value and unknown properties are ignored.
@@ -19,11 +25,12 @@ public struct Json
 {
     internal
     {
-        stream:         ByteStream             // Input cursor.
-        objects:        Array!{JsonObject}     // Active object indexes, outermost first.
-        containerKinds: [64] u8                // Zero for arrays and one for objects.
-        firstValues:    [64] bool              // Whether an active array has read no value yet.
-        containerDepth: u64                    // Number of active array and object scopes.
+        stream:          ByteStream                     // Input cursor.
+        containerRanges: Array!{JsonContainerRange}     // Validated descendants of the outermost indexed object.
+        objects:         Array!{JsonObject}             // Active object indexes, outermost first.
+        containerKinds:  [64] u8                        // Zero for arrays and one for objects.
+        firstValues:     [64] bool                      // Whether an active array has read no value yet.
+        containerDepth:  u64                            // Number of active array and object scopes.
     }
 }
 
@@ -285,56 +292,108 @@ public impl Json
         .zapBlanks()
         switch .stream.peekU8()
         {
-        case '"':
-            try .readString(null)
+        case '"':      try .readString(null)
+        case '{', '[': try .skipContainer(.stream.peekU8(), depth + 1)
+        case 't':      try .readLiteral("true")
+        case 'f':      try .readLiteral("false")
+        case 'n':      try .readLiteral("null")
+        default:       try .skipNumber()
+        }
+    }
 
-        case '{':
-            .stream.advance()
-            var properties: HashTable!{String, u64}
-            try .scanObject(&properties, depth + 1)
-
-        case '[':
-            .stream.advance()
-            .zapBlanks()
-            if .stream.peekU8() == ']'
+    private mtd containerEndAt(start: u64)->u64
+    {
+        var lower = 0_u64
+        var upper = .containerRanges.count
+        while lower < upper
+        {
+            let middle = lower + (upper - lower) / 2
+            let range  = .containerRanges[middle]
+            if range.start == start
             {
-                .stream.advance()
+                return range.end
+            }
+
+            if range.start < start
+            {
+                lower = middle + 1
+            }
+            else
+            {
+                upper = middle
+            }
+        }
+
+        return 0
+    }
+
+    private mtd skipContainer(opening: u8, depth: u32) fail
+    {
+        let start  = .stream.position()
+        let record = .objects.isEmpty()
+        if not record
+        {
+            let end = .containerEndAt(start)
+            if end
+            {
+                .stream.setPosition(end)
+                return
+            }
+        }
+
+        // Record in encounter order to keep the array sorted by start position.
+        let index = .containerRanges.count
+        if record
+        {
+            .containerRanges.add({start: start})
+        }
+
+        .stream.advance()
+        if opening == '{'
+        {
+            var object: JsonObject
+            try .scanObject(&object.properties, depth)
+        }
+        else
+        {
+            try .scanArray(depth)
+        }
+
+        if record
+        {
+            .containerRanges[index].end = .stream.position()
+        }
+    }
+
+    private mtd scanArray(depth: u32) fail
+    {
+        .zapBlanks()
+        if .stream.peekU8() == ']'
+        {
+            .stream.advance()
+            return
+        }
+
+        while true
+        {
+            try .skipValue(depth)
+            .zapBlanks()
+            let separator = .stream.readU8()
+            if separator == ']'
+            {
                 return
             }
 
-            while true
+            if separator != ','
             {
-                try .skipValue(depth + 1)
-                .zapBlanks()
-                let separator = .stream.readU8()
-                if separator == ']'
-                {
-                    return
-                }
-
-                if separator != ','
-                {
-                    fail .getError("JSON array needs a comma between values")
-                }
-
-                .zapBlanks()
-                if .stream.peekU8() == ']'
-                {
-                    fail .getError("JSON array has a trailing comma")
-                }
+                fail .getError("JSON array needs a comma between values")
             }
 
-        case 't':
-            try .readLiteral("true")
-
-        case 'f':
-            try .readLiteral("false")
-
-        case 'n':
-            try .readLiteral("null")
-
-        default:
-            try .skipNumber()
+            .zapBlanks()
+            if .stream.peekU8() == ']'
+            {
+                fail .getError("JSON array has a trailing comma")
+            }
         }
     }
 
@@ -394,6 +453,11 @@ public impl Json
         try .expectByte('{', "JSON object is missing its opening brace")
         let contentStart = .stream.position()
 
+        if .objects.isEmpty()
+        {
+            .containerRanges.clear()
+        }
+
         // Validate even unknown properties while indexing values in this object once.
         var object: JsonObject
         try .scanObject(&object.properties, 1)
@@ -409,6 +473,7 @@ public impl Json
     {
         .stream = ByteStream.openRead(input)
         .objects.clear()
+        .containerRanges.clear()
         .containerDepth = 0
         if not Utf8.isValid(input)
         {

@@ -182,11 +182,13 @@ func assertJsonPayload(value: JsonPayload)->bool
 
 #test
 {
-    let source:  String = "{\"wire\\u004eame\":42}"
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let decoded         = expect decoder.readAll!{JsonKeyPayload}(source.toSlice())
-    defer Memory.delete(decoded)
-    Swag.require(decoded.sourceName == 42)
+    for source in ["{\"\":0,\"\\u0000\":9,\"wire\\u004eame\":42}", "{\"wireName\":42,\"café\":0}"]
+    {
+        let decoded = expect decoder.readAll!{JsonKeyPayload}(source)
+        defer Memory.delete(decoded)
+        Swag.require(decoded.sourceName == 42)
+    }
 }
 
 #test
@@ -358,6 +360,9 @@ func assertJsonPayload(value: JsonPayload)->bool
     const InvalidJson = [
         "{\"id\":1,\"id\":2}",
         "{\"id\":1,\"\\u0069d\":2}",
+        "{\"\\u0069d\":1,\"id\":2}",
+        "{\"\\u0069d\":1,\"i\\u0064\":2}",
+        "{\"\":1,\"\":2}",
         "{\"id\":01}",
         "{\"id\":1,}",
         "{\"id\":1} trailing",
@@ -445,4 +450,39 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(items.count == 2)
     Swag.require(items[0].count == 27 and items[0].valid)
     Swag.require(items[1].count == 27 and not items[1].valid)
+}
+
+// Nested ranges are reused within one document, including during reordered reflected reads.
+#test
+{
+    struct Branch
+    {
+        pair:  JsonPair
+        label: String
+    }
+
+    struct Tree
+    {
+        left:  Array!{Branch}
+        right: Branch
+        tail:  u32
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    for input in [
+        #raw """{"tail":97,"right":{"pair":{"y":5,"x":4},"label":"right"},"left":[{"pair":{"x":2,"y":3},"unknown":[[[0]]]}]}""",
+        #raw """ { "left" : [ { "pair" : { "x" : 2, "y" : 3 } } ], "right" : { "label" : "right", "pair" : {"x":4,"y":5} }, "tail":97 } """]
+    {
+        let tree = expect decoder.readAll!{Tree}(input)
+        defer Memory.delete(tree)
+        Swag.require(tree.left.count == 1 and tree.left[0].pair.x == 2 and tree.left[0].pair.y == 3)
+        Swag.require(tree.right.label == "right" and tree.right.pair.x == 4 and tree.right.pair.y == 5)
+        Swag.require(tree.tail == 97)
+    }
+
+    // Unknown nested objects still validate decoded property names.
+    const Invalid = #raw """{"left":[{"pair":{"x":2,"y":3},"unknown":[{"z":0,"\u007a":1}]}],"tail":97}"""
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Tree, Serialization.Read.Json}(&decoder, Invalid) as outcome
+    Swag.require(outcome.value() is Errors.SyntaxError)
 }

@@ -277,7 +277,10 @@ impl EncodeChannel
 
         if .count == 1
         {
-            .values[1] = value
+            // Equal-length Huffman codes follow symbol order.
+            let first = .values[0]
+            .values[0] = Math.min(first, value)
+            .values[1] = Math.max(first, value)
             .count     = 2
             return
         }

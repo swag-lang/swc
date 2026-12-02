@@ -499,7 +499,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Composing mismatched JPEG and mask dimensions directly into RGBA reduces load CPU from
   69.00 to 62.62 ms on the 4K case with a 1267 by 1473 mask. The 1200 px bitmap takes
   66.78 ms across open, load and render, down from 82.10 ms, with identical pixels.
-- Next: vectorize remaining decode arrays, packed and 16-bit samples, color-key comparisons,
+- Packed 8-bit RGB color-key comparisons reduce load CPU from 21.67 to 18.96 ms on the
+  public masks page. The 4K JPEG with selectively inverted keyed channels goes from 63.86 to
+  55.35 ms overall. The six measured rasters match the original output.
+- Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
   arrays, and indexed spaces, with separate conversion benchmarks.

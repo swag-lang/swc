@@ -544,6 +544,16 @@ ships; history lives in Git, not here.
   at Q1 and Q2, at 43.32 dB and 99,978 bytes per picture. Five one-worker runs
   reproduce the prior Q2, Q3, and Q5 packets. The explicit Q1 point leaves
   gaps of 2.56 and 3.72 dB to Swag Q80 and Q95 with these conversion settings.
+- Evidence: a planar input replay reproduces the inline FFmpeg 9.1 Q1/Q2
+  packet hashes. With the same JPEG encoder and Swag's precomputed YCbCr
+  samples, Q1 rises from 43.65 to 45.98 dB RGB PSNR on those twelve pictures.
+  The remaining gap to Swag Q80 is 0.23 dB. Changing just Cb and Cr to Swag's
+  samples gives 45.94 dB. Adding one, with saturation, to both FFmpeg chroma
+  planes gives 45.75 dB. With accurate rounding enabled, area and bicubic
+  conversion differ by 0.013 dB. These controls identify the conversion's
+  chroma values as the main source of the original gap. Libjpeg-turbo 3.2.1
+  with those same Swag samples and Q80 quantization tables gives 46.14 dB
+  compared with Swag's 46.21 dB.
 - Landed: folding the luma offset into the fixed-point rounding term removes
   one packed subtraction per eight samples. The 1080p 4:2:0 Q20 case uses 3.62%
   and 8.09% less paired CPU time in two runs. The identical-binary brackets

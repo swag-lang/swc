@@ -1305,7 +1305,7 @@ private func(Sample) convertIdentityToRgb(image: *Image, width, height: s32, red
     }
 }
 
-private func(Sample, Studio: bool) packIdentityRow(output: [*] u8, red, green, blue: const [*] Sample, width: s32, shift: u32)
+func(Sample, Studio: bool) packIdentityRow(output: [*] u8, red, green, blue: const [*] Sample, width: s32, shift: u32)
 {
     const Rg0 = cast(Math.Simd.U8x16, [0_u8, 1, 128, 2, 3, 128, 4, 5, 128, 6, 7, 128, 8, 9, 128, 10])
     const Rg1 = cast(Math.Simd.U8x16, [1_u8, 128, 2, 3, 128, 4, 5, 128, 6, 7, 128, 8, 9, 128, 10, 11])

@@ -170,7 +170,7 @@ internal struct LowMacroblock
     quant:        u8
 }
 
-private func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock, mode: DcPrediction, plane: const *PlaneHeader)
+internal func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock, mode: DcPrediction, plane: const *PlaneHeader)
 {
     let fromLeft  = mode == .Left and block.quant == left.quant
     let fromAbove = mode == .Above and block.quant == above.quant

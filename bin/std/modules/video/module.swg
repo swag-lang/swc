@@ -177,8 +177,8 @@ pictures, tiled grids, overlays, and identity-derived images.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
 declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
 The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
-It reads single-tile, packed RGB8 and RGBA8 uncompressed items, including compact RGB,
-RGBA, and ABGR profiles and explicit pixel-interleaved layouts.
+It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
+profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
 auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes

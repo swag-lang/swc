@@ -134,6 +134,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   the same size. The HorseHead observation takes 3.21 versus 7.96 ms.
   On Galactic Center, GZIP_2 takes 1.19 versus 1.48 ms at the same size.
   Interleaved FileSamples GZIP_1 comparisons overlap across runs.
+  Feeding Gray16 directly into the Rice kernel preserves the entire
+  file byte for byte. The HorseHead and noise cases improve from 3.08
+  to 2.98 ms and 0.495 to 0.457 ms on one core.
   The single-frame MNG decodes in 2.63 ms against 5.31 ms for MagickWand Q16. PES
   stitch rasterization takes 0.59 ms against 1.17 ms for libembroidery with the same
   rasterizer rules and 21.77 ms for PyEmbroidery with Pillow.
@@ -171,6 +174,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   Scheduling independent filter rows brings the large 4:2:0 and 4:4:4
   renders to 48.98 and 75.14 ms, versus 54.88 and 86.27 ms in jxrlib
   on the same affinity. All four before-and-after photo outputs match.
+  The JPEG XR writer reproduces 181 synthetic and four FileSamples
+  raster cases in Swag and jxrlib. The 2049 × 1537 RGB8 photo takes
+  154.82 ms in Swag and 156.43 ms in jxrlib, producing 3,681,673 and
+  3,681,711 bytes. Gray8 takes 61.83 versus 56.31 ms at similar size.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -271,6 +278,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   as libheif. RGB FileSamples writes in 0.029 versus 0.764 ms, and Full HD
   RGB in 0.194 versus 9.160 ms. Full HD RGBA writes in 0.415 versus
   13.837 ms. Both readers reproduce all four sample arrays exactly.
+  Uncompressed HEIF adds pixel-, component-, row-, and tile-component
+  interleaving with 8-bit RGB or RGBA. Eighteen samples match libheif.
+  The tiled planar FileSamples photo takes 0.042 versus 1.421 ms CPU.
+  A Full HD row-interleaved image takes 0.297 versus 24.021 ms.
   Repeated placements of the same item share its decoded raster.
   The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
   output. Libheif rejects that file's repeated item reference.
@@ -646,7 +657,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
 | JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | Part 1 gray, RGB and sYCC 4:4:4, 4:2:2 or 4:2:0 with straight alpha, indexed palettes, all packet orders and progression changes, tile parts and 5/3 or 9/7 | Part 2 and HTJ2K | [app.scope.viewers.009](app.scope.viewers.md) |
-| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples | Image sequences and encoding | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG XR | `.jxr` `.wdp` `.hdp` | Bilevel, grayscale, RGB, 4:2:0 and 4:2:2, spatial or frequency packets, separate or interleaved alpha, CMYK and independent components, packed RGB, integer and floating samples, Gray8 and RGB8 lossless writing | Image sequences and other encoding layouts | [app.scope.viewers.009](app.scope.viewers.md) |
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |

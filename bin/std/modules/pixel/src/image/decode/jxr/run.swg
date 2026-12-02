@@ -27,6 +27,9 @@ private const NextDelta: [3] [6] s32 = [
     [-1, -1, 0, 1, -2, 0]]
 private const PenultimateCodes: [4] VlcCode = [{bits: 0, size: 1}, {bits: 6, size: 3}, {bits: 2, size: 2}, {bits: 7, size: 3}]
 private const RunCodes:         [5] VlcCode = [{bits: 1, size: 1}, {bits: 1, size: 2}, {bits: 1, size: 3}, {bits: 0, size: 4}, {bits: 1, size: 4}]
+private const RunClass:         [15] u8     = [0, 0, 0, 0, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0]
+private const RunBase:          [15] u32    = [1, 2, 3, 5, 7, 1, 2, 3, 5, 7, 1, 2, 3, 4, 5]
+private const RunBits:          [15] u32    = [0, 0, 1, 1, 3, 0, 0, 1, 1, 2, 0, 0, 0, 0, 1]
 
 private const FirstLookup       = #run compileVlcSet!{8, 5, 12}(FirstCodes)
 private const NextLookup        = #run compileVlcSet!{5, 4, 6}(NextCodes)
@@ -59,6 +62,26 @@ private impl VariableVlc
         .lower += NextDelta[down][symbol]
         .upper += NextDelta[up][symbol]
         return symbol
+    }
+
+    #[Swag.Inline]
+    mtd(First: bool) write(output: *BitOutput, symbol: u32)
+    {
+        let down = .table ? .table - 1 : 0_u32
+        #static if First
+        {
+            let up = Math.min(3_u32, .table)
+            output.code(FirstCodes[.table][symbol])
+            .lower += FirstDelta[down][symbol]
+            .upper += FirstDelta[up][symbol]
+        }
+        else
+        {
+            let up = Math.min(2_u32, .table)
+            output.code(NextCodes[.table][symbol])
+            .lower += NextDelta[down][symbol]
+            .upper += NextDelta[up][symbol]
+        }
     }
 
     mtd adapt(maxTable: u32)
@@ -110,9 +133,6 @@ private func readRun(input: *BitInput, maxRun: u32)->u32 fail
         return maxRun
     }
 
-    const RunClass: [15] u8  = [0, 0, 0, 0, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0]
-    const RunBase:  [15] u32 = [1, 2, 3, 5, 7, 1, 2, 3, 5, 7, 1, 2, 3, 4, 5]
-    const RunBits:  [15] u32 = [0, 0, 1, 1, 3, 0, 0, 1, 1, 2, 0, 0, 0, 0, 1]
     let symbol = (readVlc!{4}(input, RunLookup)) + 5 * RunClass[maxRun]
     let run    = RunBase[symbol] + (input.entropy(RunBits[symbol]))
     if run > maxRun
@@ -122,6 +142,44 @@ private func readRun(input: *BitInput, maxRun: u32)->u32 fail
 
     return run
 }
+
+private func writeRun(output: *BitOutput, run, maxRun: u32)
+{
+    if maxRun < 5
+    {
+        let terminated = run < maxRun
+        output.put(terminated ? 1_u32 : 0_u32, terminated ? run : run - 1)
+        return
+    }
+
+    let first = cast(u32, RunClass[maxRun]) * 5
+    for symbol in 5
+    {
+        let base = RunBase[first + symbol]
+        let size = RunBits[first + symbol]
+        if run >= base and run < base + (1_u32 << size)
+        {
+            output.code(RunCodes[symbol])
+            output.put(run - base, size)
+            return
+        }
+    }
+}
+
+private func nextOccupied(scan: const *ScanOrder, values: const *[16]s64, start: u32)->u32
+{
+    for index in start until 16
+    {
+        if values[][scan.order[index]]
+        {
+            return cast(u32, index)
+        }
+    }
+
+    return 16
+}
+
+private func followingCode(current, next: u32)->u32 => next == 16 ? 0_u32 : next == current + 1 ? 1_u32 : 2_u32
 
 internal impl RunLevels
 {
@@ -198,6 +256,69 @@ internal impl RunLevels
         return count
     }
 
+    mtd encode(output: *BitOutput, group: u32, scan: *ScanOrder, values: const *[16]s64)->u32
+    {
+        var current = nextOccupied(scan, values, 1)
+        var value   = values[][scan.order[current]]
+        scan.record(current)
+        var next    = nextOccupied(scan, values, current + 1)
+        var code    = followingCode(current, next)
+        let large   = value < -1 or value > 1
+        let first   = (code << 2) | (large ? 2_u32 : 0_u32) | (current == 1 ? 1_u32 : 0_u32)
+        var context = first & code & 1
+        .first[group].write!{true}(output, first)
+        output.bit(value < 0)
+        if large
+        {
+            .magnitude[context].writeMagnitude(output, cast(u32, Math.abs(value)))
+        }
+
+        if current > 1
+        {
+            writeRun(output, current - 1, 14)
+        }
+
+        var count = 1_u32
+        while code
+        {
+            if code == 2
+            {
+                writeRun(output, next - current - 1, 14 - current)
+            }
+
+            current = next
+            value   = values[][scan.order[current]]
+            scan.record(current)
+            next = nextOccupied(scan, values, current + 1)
+            code = followingCode(current, next)
+            let largeNext = value < -1 or value > 1
+            let symbol    = (code << 1) | (largeNext ? 1_u32 : 0_u32)
+            if current < 14
+            {
+                .next[group][context].write!{false}(output, symbol)
+            }
+            else if current == 14
+            {
+                output.code(PenultimateCodes[symbol])
+            }
+            else
+            {
+                output.put(symbol, 1)
+            }
+
+            context &= code
+            output.bit(value < 0)
+            if largeNext
+            {
+                .magnitude[context].writeMagnitude(output, cast(u32, Math.abs(value)))
+            }
+
+            count += 1
+        }
+
+        return count
+    }
+
     mtd adapt()
     {
         for group in 2
@@ -237,8 +358,14 @@ internal impl ScanOrder
     #[Swag.Inline]
     mtd place(dest: *[16]s64, index: u32, value: s64)
     {
-        let slot = .order[index]
-        dest[][slot] = value
+        dest[][.order[index]] = value
+        .record(index)
+    }
+
+    #[Swag.Inline]
+    mtd record(index: u32)
+    {
+        let slot         = .order[index]
         let updatedTotal = .totals[index] + 1
         .totals[index] = updatedTotal
         if index > 1 and updatedTotal > .totals[index - 1]

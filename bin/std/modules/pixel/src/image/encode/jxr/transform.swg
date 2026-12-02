@@ -1,0 +1,130 @@
+//! MSB-first output and reversible forward transform for JPEG XR.
+#global namespace Jxr
+
+using Swag, Core
+
+internal struct BitOutput
+{
+    output:  *ConcatBuffer
+    staging: [4096]u8
+    written: u64
+    pending: u32
+    word:    u64
+}
+
+internal impl BitOutput
+{
+    private mtd flush()
+    {
+        .output.addBytes(.staging[until .written], false)
+        .written = 0
+    }
+
+    #[Swag.Inline]
+    mtd put(value, width: u32)
+    {
+        .word    = (.word << width) | value
+        .pending += width
+        if .pending >= 32
+        {
+            .pending -= 32
+            let target = cast([*]u32, .staging.buffer + .written)
+            target[0] = Math.nativeToBigEndian(cast(u32, .word >> .pending))
+            .written  += 4
+            if .written == .staging.count
+            {
+                .flush()
+            }
+        }
+    }
+
+    #[Swag.Inline]
+    mtd bit(condition: bool)
+    {
+        .put(condition ? 1_u32 : 0_u32, 1)
+    }
+
+    #[Swag.Inline]
+    mtd code(value: VlcCode)
+    {
+        .put(value.bits, value.size)
+    }
+
+    mtd align()
+    {
+        let padding = (8 - (.pending & 7)) & 7
+        .put(0, padding)
+    }
+
+    mtd finish()
+    {
+        .align()
+        while .pending
+        {
+            .pending -= 8
+            .staging[.written] = cast(u8, .word >> .pending)
+            .written += 1
+        }
+
+        .flush()
+    }
+}
+
+#[Swag.Inline]
+private func undoOdd(samples: *[16]s64, i, j, k, l: u64)
+{
+    var a = samples[][i] + samples[][l]
+    var b = samples[][j] - samples[][k]
+    var c = samples[][k] + ((b + 1) >> 1)
+    var d = ((a + 1) >> 1) - samples[][l]
+    d            -= (3 * c + 4) >> 3
+    c            += (3 * d + 4) >> 3
+    b            -= (3 * a + 4) >> 3
+    a            += (3 * b + 4) >> 3
+    c            -= (a + 1) >> 1
+    d            += b >> 1
+    samples[][i] = a + c
+    samples[][j] = b - d
+    samples[][k] = c
+    samples[][l] = d
+}
+
+#[Swag.Inline]
+private func undoOddOdd(samples: *[16]s64)
+{
+    let pairA = samples[][15] + samples[][10]
+    let pairB = samples[][11] - samples[][14]
+    let halfA = pairA >> 1
+    let halfB = pairB >> 1
+    var a     = samples[][10] - halfA
+    var b     = -samples[][11] + halfB
+    a             += (b * 3 + 4) >> 3
+    b             -= (a * 3 + 3) >> 2
+    a             += (b * 3 + 3) >> 3
+    a             += halfA
+    b             -= halfB
+    samples[][10] = a
+    samples[][11] = b
+    samples[][14] = b + pairB
+    samples[][15] = pairA - a
+}
+
+internal func forward4x4(input: *[16]s64)->[16]s64
+{
+    liftEven(input, 0, 3, 12, 15, 0)
+    liftEven(input, 5, 6, 9, 10, 0)
+    liftEven(input, 1, 2, 13, 14, 0)
+    liftEven(input, 4, 7, 8, 11, 0)
+    liftEven(input, 0, 1, 4, 5, 1)
+    undoOdd(input, 2, 3, 6, 7)
+    undoOdd(input, 8, 12, 9, 13)
+    undoOddOdd(input)
+
+    var coefficients: [16]s64
+    for index in TransformOrder.count
+    {
+        coefficients[index] = input[][TransformOrder[index]]
+    }
+
+    return coefficients
+}

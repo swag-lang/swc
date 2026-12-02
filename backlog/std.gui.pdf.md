@@ -877,6 +877,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   bitmaps keep their checksums. At 4800 px, the two FileSamples include changed glyph
   edges and their mean RGB errors against PDFium rise by less than 0.003 levels. The
   stress page mean error falls from 17.54 to 17.49 levels.
+- Uniform packed backgrounds use a bulk byte fill. In fifteen paired CPU samples,
+  `sample1.pdf` goes from 63.35 to 61.49 ms at 4800 px, and the 2400 px
+  `sample3.pdf` goes from 20.42 to 19.20 ms. Ten paired bitmaps keep their checksums.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

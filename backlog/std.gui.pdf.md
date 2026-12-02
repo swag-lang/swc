@@ -456,6 +456,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   193 instead of 309 ms of elapsed time and uses 343 instead of 309 ms of CPU time.
   Its file adds 357 bytes and peak save RSS rises by about 9 MiB. The progressive
   RGB image saves in 61 instead of 106 ms. The decoded samples and PDFium rasters match.
+- Device images and soft masks can also retain a direct Flate stream in either object. The
+  public soft-mask page saves in 0.66 instead of 58.18 ms. The resulting 2.31 MB preserves
+  the source streams, while recompression produces 1.50 MB. PDFium produces identical
+  rasters at scales 0.25, 0.44, 1, and 2. Derived JPEG/Flate pairs save in about 0.16 ms.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

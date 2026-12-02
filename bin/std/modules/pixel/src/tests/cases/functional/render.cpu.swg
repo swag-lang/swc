@@ -545,6 +545,73 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 6, 4, Argb.Zero)
 }
 
+// Copy blits preserve clipping and source offsets when the direct path clips their rectangle.
+#test
+{
+    var source = Image.create(6, 6, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 11 + x * 23)
+            pixel[1] = cast(u8, 17 + y * 29)
+            pixel[2] = cast(u8, 31 + x * 7 + y * 13)
+            pixel[3] = 255
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(10, 8)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    for scenario in 2
+    {
+        var images: [2] Image
+        for path in images.count
+        {
+            var painter = Painter.create(renderer)
+            painter.begin()
+            painter.setColorMaskFull()
+            painter.clear(Color.fromRgb(73, 21, 131))
+            painter.setBlendingMode(.Copy)
+            painter.setInterpolationMode(.Pixel)
+            if scenario == 0
+            {
+                if path == 0
+                {
+                    painter.setClippingRect({3, 2, 2, 3})
+                    painter.drawTexture({1, 1, 6, 6}, {0, 0, 6, 6}, texture)
+                }
+                else
+                {
+                    painter.drawTexture({3, 2, 2, 3}, {2, 1, 2, 3}, texture)
+                }
+            }
+            else if path == 0
+            {
+                painter.drawTexture({-2, 0, 6, 6}, {0, 0, 6, 6}, texture)
+            }
+            else
+            {
+                painter.drawTexture({0, 0, 4, 6}, {2, 0, 4, 6}, texture)
+            }
+
+            painter.end()
+            expect renderer.draw(&painter)
+            images[path] = cpu.surfaceImage()
+        }
+
+        for byte, index in images[0].pixels
+        {
+            Swag.require(byte == images[1].pixels[index])
+        }
+    }
+}
+
 // An aligned RGBA texture must blend the same bytes under a scissor as the full-mask path.
 #test
 {

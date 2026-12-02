@@ -151,9 +151,15 @@ ships; history lives in Git, not here.
   every output pixel. In two matched Release runs, eight 1024 x 1024 translated texture
   draws took 273-282 ms through triangles and 15 ms through the direct path; eight identity
   draws took 11-12 ms. The Pixel functional and golden suites pass with these changes.
-- Next: measure these remaining batches separately from `Copy` blits, establish equivalence for
-  each blend and clip-mask operation, then select the cheapest correct program centrally. Include
-  the extra program switches in the cost rather than counting fragment instructions alone.
+- Evidence: scissored and target-clipped BGRA8 Copy blits now keep the direct row-copy path.
+  A matched Linux Release probe with five samples of eight 768 x 768 scissored copies into a
+  1024 x 1024 target measured a 1.7 ms median on the direct path and 289 ms on the triangle
+  fallback. The focused case compares the clipped draws against explicit source crops and
+  verifies pixels outside each clip remain untouched.
+- Next: profile the remaining triangle-routed textured and complex-shading batches against the
+  direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
+  combinations, then select the cheapest correct program centrally. Include extra program
+  switches in the cost rather than counting fragment instructions alone.
   Profile CPU sampling, color modulation, coverage and blending separately. Packing all four
   bilinear channels into U32 SIMD preserved the reference pixels but did not demonstrate a frame
   gain under shared-machine load; inspect its final instructions and use matched load before

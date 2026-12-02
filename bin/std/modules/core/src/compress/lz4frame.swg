@@ -28,8 +28,8 @@ private
 // Compresses `buffer` into an owned LZ4 frame with independent 256 KiB blocks.
 //
 // The frame records the decoded size and a content checksum. A block is stored verbatim
-// when compression would increase its size. Use [[Core.Compress.Lz4.compress]] when the
-// caller owns the framing and already stores the decoded size.
+// when compression would increase its size. Large frames can encode blocks concurrently.
+// Use [[Core.Compress.Lz4.compress]] when the caller owns the framing and stores the decoded size.
 //
 // ```swag
 // let frame = try Compress.Lz4Frame.compress("one LZ4 frame")
@@ -46,24 +46,70 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
     cast([*] u64, header + 6)[0] = Math.nativeToLittleEndian(buffer.count)
     header[14]                   = headerChecksum(Swag.makeSlice(header + 4, 10))
 
-    var offset = 0_u64
-    while offset < buffer.count
+    let allocator = Swag.getContext().allocator
+    let allocatorType: typeinfo = Swag.Allocator
+    if buffer.count >= 8 * EncodeBlockSize and
+       allocator and Swag.kindOf(allocator) == allocatorType and Swag.workerCount() > 1
     {
-        let size   = Math.min(EncodeBlockSize, buffer.count - offset)
-        let block  = buffer[offset until offset + size]
-        let packed = try Lz4.compress(block)
-        let stored = packed.count >= size
-        let data: const [..] u8 = stored ? block : packed.toSlice()
-        let length = cast(u32, data.count) | (stored ? StoredBlock : 0)
-        cast([*] u32, result.emplaceAddress(4))[0] = Math.nativeToLittleEndian(length)
-        result.add(data)
-        offset += size
+        try encodeParallelBlocks(&result, buffer, allocator)
+    }
+    else
+    {
+        var offset = 0_u64
+        while offset < buffer.count
+        {
+            let size   = Math.min(EncodeBlockSize, buffer.count - offset)
+            let block  = buffer[offset until offset + size]
+            let packed = try Lz4.compress(block)
+            appendBlock(&result, block, packed.toSlice())
+            offset += size
+        }
     }
 
     let footer = cast([*] u32, result.emplaceAddress(8))
     footer[0] = 0
     footer[1] = Math.nativeToLittleEndian(checksum(buffer))
     return result
+}
+
+private func appendBlock(result: *Array!{u8}, block, packed: const [..] u8)
+{
+    let stored = packed.count >= block.count
+    let data   = stored ? block : packed
+    let length = cast(u32, data.count) | (stored ? StoredBlock : 0)
+    cast([*] u32, result.emplaceAddress(4))[0] = Math.nativeToLittleEndian(length)
+    result.add(data)
+}
+
+private func encodeParallelBlocks(result: *Array!{u8}, buffer: const [..] u8, allocator: Swag.IAllocator) fail
+{
+    const BatchSize = 16_u64
+    let blockCount = (buffer.count - 1) / EncodeBlockSize + 1
+    var first      = 0_u64
+    while first < blockCount
+    {
+        var packed: [BatchSize] Array!{u8}
+        let count = Math.min(BatchSize, blockCount - first)
+        try parallel for |&packed, buffer, first, allocator| index in count
+        {
+            let start = (first + index) * EncodeBlockSize
+            let size  = Math.min(EncodeBlockSize, buffer.count - start)
+            let context  = Swag.getContext()
+            let previous = context.allocator
+            context.allocator = allocator
+            defer context.allocator = previous
+            packed[index] = #move (try Lz4.compress(buffer[start until start + size]))
+        }
+
+        // Wait for the batch, then append blocks in frame order.
+        for index in count
+        {
+            let start = (first + index) * EncodeBlockSize
+            let size  = Math.min(EncodeBlockSize, buffer.count - start)
+            appendBlock(result, buffer[start until start + size], packed[index].toSlice())
+        }
+        first += count
+    }
 }
 
 // Decompresses the LZ4 frames in `buffer` into an owned array.

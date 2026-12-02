@@ -231,6 +231,7 @@ struct Sps
     log2MaxPocLsb:      u32
     maxDecPicBuffering: u32
     maxNumReorder:      u32
+    maxLatencyIncreasePlusOne: u32
 
     minCbLog2Size:      u32     // MinCbLog2SizeY.
     ctbLog2Size:        u32     // CtbLog2SizeY.
@@ -367,7 +368,7 @@ impl Sps
         {
             .maxDecPicBuffering = reader.ue() + 1
             .maxNumReorder      = reader.ue()
-            discard reader.ue()
+            .maxLatencyIncreasePlusOne = reader.ue()
         }
 
         .minCbLog2Size      = reader.ue() + 3

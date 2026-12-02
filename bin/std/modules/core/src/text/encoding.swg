@@ -447,65 +447,6 @@ func decode(bytes: const [..] u8, encoding: Encoding)->String
         return {}
     }
 
-    // Reorders complete big-endian UTF-16 units into native-endian storage.
-    func decodeUtf16BeUnits(bytes: const [..] u8)->Array!{u16}
-    {
-        const SwapBytes = cast(Math.Simd.U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
-        var result: #returntype
-        result.resize(bytes.count / 2)
-        let source      = bytes.buffer
-        let destination = result.storage()
-        var offset      = 0_u64
-
-        #static if not BIG_ENDIAN
-        {
-            while offset + 8 <= result.count
-            {
-                Math.Simd.store(destination + offset,
-                                cast #bit(Math.Simd.U16x8, Math.Simd.shuffle(Math.Simd.load(source + 2 * offset), SwapBytes)))
-                offset += 8
-            }
-        }
-
-        while offset < result.count
-        {
-            destination[offset] = Math.make16(source[2 * offset], source[2 * offset + 1])
-            offset += 1
-        }
-
-        return result
-    }
-
-    // Reorders complete big-endian UTF-32 units into native-endian rune storage.
-    func decodeUtf32BeRunes(bytes: const [..] u8)->Array!{rune}
-    {
-        const SwapBytes = cast(Math.Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
-        var result: #returntype
-        result.resize(bytes.count / 4)
-        let source      = bytes.buffer
-        let destination = result.storage()
-        var offset      = 0_u64
-
-        #static if not BIG_ENDIAN
-        {
-            while offset + 4 <= result.count
-            {
-                Math.Simd.store(cast([*] u8, (destination + offset)),
-                                Math.Simd.shuffle(Math.Simd.load(source + 4 * offset), SwapBytes))
-                offset += 4
-            }
-        }
-
-        while offset < result.count
-        {
-            let unit = source + 4 * offset
-            destination[offset] = cast(rune, Math.make32(unit[0], unit[1], unit[2], unit[3]))
-            offset += 1
-        }
-
-        return result
-    }
-
     switch #complete encoding
     {
     case .Utf8:
@@ -519,50 +460,58 @@ func decode(bytes: const [..] u8, encoding: Encoding)->String
     case .Windows1252:
         return decodeWindows1252(bytes)
 
-    case .Utf16Le:
+    case .Utf16Le, .Utf16Be:
         #static if BIG_ENDIAN
         {
             var units: Array!{u16}
             units.resize(bytes.count / 2)
+            let highByte = encoding == .Utf16Be ? 0_u64 : 1_u64
             for i in units.count
             {
-                units[i] = Math.make16(bytes.buffer[2 * i + 1], bytes.buffer[2 * i])
+                units[i] = Math.make16(bytes[2 * i + highByte], bytes[2 * i + (highByte ^ 1)])
             }
 
             return Utf8.fromUtf16(units.toSlice())
         }
 
-        #static if not BIG_ENDIAN
+        else
         {
-            return Utf8.fromUtf16(Swag.makeSlice(cast(const [*] u16, bytes.buffer), bytes.count / 2))
+            let units = Swag.makeSlice(cast(const [*] u16, bytes.buffer), bytes.count / 2)
+            if encoding == .Utf16Be
+            {
+                return Utf8.fromSwappedUtf16(units)
+            }
+
+            return Utf8.fromUtf16(units)
         }
 
-    case .Utf16Be:
-        let units = decodeUtf16BeUnits(bytes)
-        return Utf8.fromUtf16(units.toSlice())
-
-    case .Utf32Le:
+    case .Utf32Le, .Utf32Be:
         #static if BIG_ENDIAN
         {
             var runes: Array!{rune}
             runes.resize(bytes.count / 4)
+            let bigEndian = encoding == .Utf32Be
             for i in runes.count
             {
                 let unit = bytes.buffer + 4 * i
-                runes[i] = cast(rune, Math.make32(unit[3], unit[2], unit[1], unit[0]))
+                let code = bigEndian ? Math.make32(unit[0], unit[1], unit[2], unit[3]) :
+                           Math.make32(unit[3], unit[2], unit[1], unit[0])
+                runes[i] = cast #bit(rune, code)
             }
 
             return Utf8.fromUnicode(runes.toSlice())
         }
 
-        #static if not BIG_ENDIAN
+        else
         {
-            return Utf8.fromUnicode(Swag.makeSlice(cast(const [*] rune, bytes.buffer), bytes.count / 4))
-        }
+            let runes = Swag.makeSlice(cast(const [*] rune, bytes.buffer), bytes.count / 4)
+            if encoding == .Utf32Be
+            {
+                return Utf8.fromSwappedUtf32(runes)
+            }
 
-    case .Utf32Be:
-        let runes = decodeUtf32BeRunes(bytes)
-        return Utf8.fromUnicode(runes.toSlice())
+            return Utf8.fromUnicode(runes)
+        }
     }
 }
 

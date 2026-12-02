@@ -101,7 +101,7 @@ func decompressInto(output: [..] u8, buffer: const [..] u8) fail
 }
 
 // The prefix of 'output' holds history from preceding blocks in a linked frame.
-internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u8, history: u64, limited = false)->u64 fail
+internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [..] u8, buffer: const [..] u8, history: u64, limited = false)->u64 fail
 {
     var offset      = 0_u64
     var written     = history
@@ -114,10 +114,12 @@ internal func(ExactSize: bool) decodeBlock(output: [..] u8, buffer: const [..] u
         var matchLength   = cast(u64, token & 15)
 
         // The usual short sequence fits within these loads and stores. Future sequences
-        // overwrite any extra bytes written within the destination slice.
+        // overwrite any extra bytes written within the destination slice. For a caller
+        // buffer with an unknown size, require 20 packed bytes after the match offset.
+        // A suffix decoding to at most 17 bytes can encode to at most 19 bytes.
         if literalLength < 15 and
            matchLength < 15 and
-           buffer.count - offset >= 16 and
+           buffer.count - offset >= (PreserveTail ? 36 : 16) and
            output.count - written >= 32
         {
             let matchOffset = offset + literalLength

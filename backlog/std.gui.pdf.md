@@ -507,6 +507,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   An implicit-range control saves in 0.71 instead of 127.56 ms of CPU time and shrinks
   from 2.96 to 1.36 MB. A mixed-inversion case with a JPEG mask takes 0.34 instead of
   168.42 ms. Three controls preserve source dictionaries, streams and PDFium rasters.
+- Packed alpha scans stop testing grayscale after finding color, then one packed pass
+  extracts RGB and alpha rows. The 4K opaque RGBA photograph saves in 255.28 instead of
+  284.85 ms with the scan alone. A follow-up against that scan brings the partially
+  transparent photograph from 293.38 to 261.14 ms. Six files and their PDFium rasters
+  retain the same bytes across both changes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -820,6 +825,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   CPU time goes from 34.09 to 31.72 ms on `sample1.pdf`, from 15.22 to 13.62 ms on
   `sample2.pdf`, and from 102.48 to 95.23 ms on the 700-stencil page. All 153 matched
   pages at 1200 px and six paired pages at 2400 px keep their bitmap checksums.
+- Affine bitmap glyphs trim each row to the triangle edges and sample the atlas four texels
+  at a time. At 1200 px, draw CPU time on the transformed text page drops from 177.77
+  to 159.80 ms. At 2400 px it drops from 310.72 to 289.58 ms. In the same series, PDFium
+  draws the page in 130.27 and 249.74 ms. All 153 matched page bitmaps at 1200 px and
+  six paired bitmaps at 2400 px keep their checksums.
+- Moving the image in each render branch avoids a deep copy from the result ternary.
+  At 2400 px, the PDFBox JPEG 2000 gray page takes 3.47 instead of 8.82 ms of CPU time
+  against PDFium at 4.41 ms. Swag render CPU drops from 7.32 to 1.95 ms. Twelve paired
+  rasters match, including polygon, stacked rectangle, interpolation, and mask controls.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

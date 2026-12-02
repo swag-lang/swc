@@ -795,6 +795,72 @@ private func indexedImageDictionary(width, height: s32, bits: u8, filter, base: 
     return result
 }
 
+private func hasNonOpaqueAlpha32(source: const [*] u8, pixelCount: u64)->bool
+{
+    using Math.Simd
+    const Alpha = cast(U8x16, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
+    var index: u64
+    while pixelCount - index >= 16
+    {
+        let pixels = source + index * 4
+        let common = load(pixels) & load(pixels + 16) & load(pixels + 32) & load(pixels + 48)
+        if anyTrue((common & Alpha) != Alpha)
+        {
+            return true
+        }
+
+        index += 16
+    }
+
+    for pixel in index until pixelCount where source[pixel * 4 + 3] != 255
+    {
+        return true
+    }
+
+    return false
+}
+
+// Writes four colors and optionally their alpha plane from each packed load.
+private func(WriteAlpha: bool) writeRgbaPdfRow(source: const [*] u8, rgb: [*] u8, alpha: [*] u8?, width: u64, swapRedBlue: bool)
+{
+    using Math.Simd
+    const RgbaColors = cast(U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 128, 128, 128, 128])
+    const BgraColors = cast(U8x16, [2_u8, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 128, 128, 128, 128])
+    const Alpha      = cast(U8x16, [3_u8, 7, 11, 15, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
+    let colors       = swapRedBlue ? BgraColors : RgbaColors
+    let coverage     = WriteAlpha ? (unwrap alpha) : rgb
+    let red          = swapRedBlue ? 2 : 0
+    let blue         = 2 - red
+    var x: u64
+    while width - x >= 4
+    {
+        let packed = load(source + x * 4)
+        let color  = shuffle(packed, colors)
+        let dst    = rgb + x * 3
+        storeLow8(dst, color)
+        cast([*] u32, dst + 8)[0] = cast #bit(U32x4, color)[2]
+        #static if WriteAlpha
+        {
+            storeLow4(coverage + x, shuffle(packed, Alpha))
+        }
+
+        x += 4
+    }
+
+    for pixel in x until width
+    {
+        let input  = source + pixel * 4
+        let output = rgb + pixel * 3
+        output[0] = input[red]
+        output[1] = input[1]
+        output[2] = input[blue]
+        #static if WriteAlpha
+        {
+            coverage[pixel] = input[3]
+        }
+    }
+}
+
 // Writes samples in PDF row order and keeps any non-opaque coverage.
 private func encodeImagePixels(image: const *Image)->EncodedImage
 {
@@ -813,7 +879,7 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     var bilevel     = true
     var transparent = false
     var pixel       = source
-    for pixelCount
+    for index in pixelCount
     {
         let gray = pixel[grayChannel]
         if not nativeGray and (pixel[0] != gray or pixel[2] != gray)
@@ -831,9 +897,19 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
             transparent = true
         }
 
-        if not result.isGray and (not hasAlpha or transparent)
+        if not result.isGray
         {
-            break
+            if not hasAlpha or transparent
+            {
+                break
+            }
+
+            // Once a color pixel is found, the remaining samples only determine coverage.
+            if sourceStep == 4
+            {
+                transparent = hasNonOpaqueAlpha32(pixel + sourceStep, pixelCount - index - 1)
+                break
+            }
         }
 
         pixel += sourceStep
@@ -857,6 +933,7 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     result.bitsPerComponent = packBits ? 1 : 8
     let sampleCount = rowBytes * height
     let alphaCount  = transparent ? pixelCount : 0_u64
+    let packedColor = not result.isGray and (image.pixelFormat == .RGBA8 or image.pixelFormat == .BGRA8)
     result.samples.reserve(sampleCount)
     if packBits
     {
@@ -872,6 +949,20 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     {
         let row = source + (height - y - 1) * width * sourceStep
         let out = result.samples.storage() + y * rowBytes
+        if packedColor
+        {
+            if transparent
+            {
+                writeRgbaPdfRow!{true}(row, out, result.alpha.storage() + y * width, width, swapRedBlue)
+            }
+            else
+            {
+                writeRgbaPdfRow!{false}(row, out, null, width, swapRedBlue)
+            }
+
+            continue
+        }
+
         if packBits
         {
             for x in width

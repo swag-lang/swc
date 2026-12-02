@@ -203,8 +203,45 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     discard catch Lz4Frame.decompress(frame.toSlice(), data.count - 1) as limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
 
+    // Clear the decoded-size flag, omit its eight bytes, and replace the header checksum.
+    var withoutSize: Array!{u8}
+    withoutSize.add([0x04_u8, 0x22, 0x4D, 0x18, 0x64, 0x50, 0x08])
+    withoutSize.add(frame.toSlice()[HeaderSize to])
+    let decodedWithoutSize = expect Lz4Frame.decompress(withoutSize.toSlice(), data.count)
+    Swag.require(Slice.equals(decodedWithoutSize.toSlice(), data.toSlice()))
+    discard catch Lz4Frame.decompress(withoutSize.toSlice(), data.count - 1) as limitError
+    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+
+    buffer.resize(data.count + 4096)
+    Memory.set(buffer.storage() + data.count, 0xA7, buffer.count - data.count)
+    let writtenWithoutSize = expect Lz4Frame.decompressInto(buffer.toSlice(), withoutSize.toSlice())
+    Swag.require(writtenWithoutSize == data.count)
+    Swag.require(Slice.equals(buffer.toSlice()[until writtenWithoutSize], data.toSlice()))
+    for value in buffer.toSlice()[writtenWithoutSize to]
+    {
+        Swag.require(value == 0xA7)
+    }
+
     frame[frame.count - 1] ^= 0x80
     var checksumError: Swag.Error
-    discard catch Lz4Frame.decompressInto(output, frame.toSlice()) as checksumError
+    discard catch Lz4Frame.decompressInto(buffer.toSlice(), frame.toSlice()) as checksumError
     Swag.require(checksumError.value() is Errors.InvalidFormatError)
+}
+
+// A short final match can use the wide stores if the caller's output has spare space.
+#test
+{
+    const Frame: [?] u8 = [
+        0x04, 0x22, 0x4D, 0x18, 0x60, 0x40, 0x82, 17, 0, 0, 0,
+        0x83, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 8, 0,
+        0x50, 't', 'a', 'i', 'l', '!', 0, 0, 0, 0]
+    const Expected = "abcdefghabcdefgtail!"
+    var output: [64] u8
+    Memory.set(&output[0], 0xA7, output.count)
+    let written = expect Lz4Frame.decompressInto(output, Frame)
+    Swag.require(written == Expected.count and Slice.equals(output[until written], Expected))
+    for value in output[written to]
+    {
+        Swag.require(value == 0xA7)
+    }
 }

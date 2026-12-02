@@ -22,7 +22,10 @@ alpha in PAM and linear floating-point samples in PFM.
 PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
 Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
 and true-color images with raw or byte-run storage.
-Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32.
+Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32. DPX (`.dpx`) opens
+uncompressed single-element grayscale, RGB, RGBA and ABGR in either byte order.
+The decoder supports bilevel grayscale, 8/10/12/16-bit integer samples, IEEE 32-bit
+float samples, and the stored orientation.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
 FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
@@ -41,8 +44,10 @@ Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
-versions 0 through 23. Version 12 or later can also render unsigned 16-bit RGB
-and grayscale. The decoder applies nested groups, masks, normal pass-through,
+versions 0 through 23. Version 12 or later can also render RGB and grayscale
+with unsigned 16-bit or 32-bit floating-point samples. Floating-point output is
+linear RGBA and preserves extended RGB values. The decoder applies nested groups,
+masks, normal pass-through,
 offsets, opacity, and supported blend modes. Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts

@@ -85,6 +85,21 @@ private func skippedResidual(coefficients: const [*] s16, residual: [*] s32, cou
     }
 }
 
+// Higher quantizer offsets can push the scaled level past 32 bits before the 16-bit clamp.
+#[Swag.Inline]
+private func(Wide: bool) scaleCoefficient(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
+{
+    #static if Wide
+    {
+        let scaled = (((cast(s64, level) * factor) << shift) + rounding) >> bdShift
+        return cast(s16, Math.clamp(scaled, cast(s64, CoeffMin), cast(s64, CoeffMax)))
+    }
+    else
+    {
+        return cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+    }
+}
+
 impl Decoder
 {
     // Starts a quantization group and predicts its quantization parameter, clause 8.6.1.
@@ -233,7 +248,14 @@ impl Decoder
             return
         }
 
-        .scaleCoefficients(block, bitDepth)
+        if bitDepth == 12
+        {
+            .scaleCoefficients!{true}(block, bitDepth)
+        }
+        else
+        {
+            .scaleCoefficients!{false}(block, bitDepth)
+        }
 
         let bdShift = Math.max(20 - cast(s32, bitDepth), 0)
         if block.transformSkip
@@ -255,7 +277,7 @@ impl Decoder
     }
 
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
-    private mtd scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
+    private mtd(Wide: bool) scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
     {
         let sps      = unwrap .activeSps
         let pps      = unwrap .activePps
@@ -282,7 +304,7 @@ impl Decoder
                     rowMask &= rowMask - 1
                     let index = y * size + x
                     let level = cast(s32, .coefficients[index])
-                    .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+                    .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
                 }
             }
 
@@ -304,7 +326,7 @@ impl Decoder
                 let index  = y * size + x
                 let level  = cast(s32, .coefficients[index])
                 let factor = scale * cast(s32, .scalingFactor(&pps.scalingLists, sizeId, matrixId, x, y, size))
-                .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+                .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
             }
         }
     }

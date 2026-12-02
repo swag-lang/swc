@@ -88,9 +88,11 @@ orders and changes of packet progression, multiple quality layers, multiple
 tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
 initial preview.
-[[Pixel.Jp2.EncodeOptions]] writes lossless `.jp2` from 8- or 16-bit grayscale
-and RGB, with optional straight alpha. It uses the reversible 5/3 transform
-and exposes the tile size and maximum decomposition levels.
+[[Pixel.Jp2.EncodeOptions]] writes 8- or 16-bit grayscale and RGB as `.jp2`,
+`.j2k`, `.j2c`, or `.jpc`. The default lossless compression uses the reversible
+5/3 transform and can include straight alpha in `.jp2`. Lossy grayscale and RGB
+use the 9/7 transform with a quality setting from 1 to 100. Both modes expose
+square tile size and maximum decomposition levels.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

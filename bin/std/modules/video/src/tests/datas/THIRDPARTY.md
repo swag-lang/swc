@@ -1111,3 +1111,55 @@ and both bottom edges to give a 207x69 picture.
 - `edited-hevc-444-still.heic`: 3,883 bytes, SHA-256 `88701b479fc41aff27a891361d0df3cfc157a6595a344ac6610cce7071d7da34`.
 - `edited-hevc-444-grid.heic`: 5,213 bytes, SHA-256 `380bd6bcb40c9b7cd254bd4002917d549f26013cd1ca740dc77d61f75368de49`.
 - License: same as this repository.
+
+
+### HEVC Main12 4:2:0 inter video
+
+`ffmpeg-hevc-main12.hevc` and `ffmpeg-hevc-main12.mp4` share one twelve-picture
+96×64 I/P/B sequence generated from synthetic 12-bit YCbCr. The `.yuv` file
+contains the native little-endian 12-bit planes decoded by FFmpeg 9.1, in
+presentation order. The source generator uses integer arithmetic.
+
+```python
+import struct
+
+with open("main12-source.yuv", "wb") as output:
+    for frame in range(12):
+        for component in range(3):
+            width, height = (96, 64) if component == 0 else (48, 32)
+            for y in range(height):
+                for x in range(width):
+                    shift = 3 * frame // (1 if component == 0 else 2)
+                    moving = (x + shift) % width
+                    fine = (x * 13 + y * 7 + frame * 11 + component * 17) % 47
+                    if component == 0:
+                        inside = 14 <= moving < 54 and 13 <= y < 43
+                        shade = (41 * moving + 73 * y if inside else 11 * moving + 17 * y) + fine
+                        sample = 1810 + shade % 2100 if inside else 384 + shade % 1000
+                    else:
+                        phase = ((moving // 7 + y // 5 + component) & 1) * 490
+                        sample = 1200 + (51 * moving + 31 * y + component * 321 + phase + fine) % 1800
+                    output.write(struct.pack("<H", sample))
+```
+
+The encoder was libx265 from FFmpeg 7.1.5. `ffmpeg9` denotes the FFmpeg 9.1
+reference executable.
+
+```sh
+ffmpeg -f rawvideo -pix_fmt yuv420p12le -video_size 96x64 -framerate 24 \
+  -i main12-source.yuv -map 0:v:0 -frames:v 12 -an -c:v libx265 \
+  -profile:v main12 -pix_fmt yuv420p12le -color_range pc -colorspace bt709 \
+  -color_primaries bt709 -color_trc bt709 -tag:v hvc1 -preset medium \
+  -x265-params 'pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=12:min-keyint=12:bframes=2:b-adapt=0:qp=23:aud=1:log-level=error' \
+  ffmpeg-hevc-main12.mp4
+ffmpeg -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -c copy \
+  -bsf:v hevc_mp4toannexb -f hevc ffmpeg-hevc-main12.hevc
+ffmpeg9 -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -fps_mode passthrough \
+  -c:v rawvideo -threads 1 -pix_fmt yuv420p12le -f rawvideo ffmpeg-hevc-main12.yuv
+```
+
+| Fixture | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main12.hevc` | 11,371 | `ca56bc7ba69f4e395efdd7eedb2c13da763976ac1f3e11e3e89a3c70dbcaaedc` |
+| `ffmpeg-hevc-main12.mp4` | 12,384 | `6cff4644ec42b7a5ff3d6aa74c54b6f7b3d2bd91fe6f33a355f89d602e838bd2` |
+| `ffmpeg-hevc-main12.yuv` | 221,184 | `430763964b9c2febe61f0e2a91623711363c01a4e1aa8911bfc4a53cc00262cc` |

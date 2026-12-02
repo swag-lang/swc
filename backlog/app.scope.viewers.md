@@ -159,6 +159,12 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   the 517 × 349 RGBA16 fixture from 109 to 60 ms with byte-identical output.
   Interleaving Swag and OpenJPEG on the same cores measures 139 versus 134 ms
   on the crop and 66 versus 59 ms on RGBA16.
+  Lossy 9/7 encoding measures similar file size at matched PSNR across nine
+  settings and three images. At about 31 dB on the FileSamples crop, Swag spends
+  102.24 ms CPU and writes 153,673 bytes versus 191.22 ms and 162,939 bytes in
+  OpenJPEG 2.5.4. At 53.25 dB the same crop takes 241.12 versus 209.19 ms,
+  with 856,502 versus 861,466 bytes. OpenJPEG reads the native output within
+  one RGB8 level and four levels on the Gray16 control.
   Two 256-frame 128 x 128 MNG-LC animations decode in 17.46 and 46.23 ms against
   43.88 and 109.95 ms for libmng. The one-bit-alpha corpus matches libmng and
   Pillow exactly. The full-alpha corpus matches Pillow alpha with at most one

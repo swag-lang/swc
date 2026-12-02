@@ -825,6 +825,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   to 159.80 ms. At 2400 px it drops from 310.72 to 289.58 ms. In the same series, PDFium
   draws the page in 130.27 and 249.74 ms. All 153 matched page bitmaps at 1200 px and
   six paired bitmaps at 2400 px keep their checksums.
+- Moving the image in each render branch avoids a deep copy from the result ternary.
+  At 2400 px, the PDFBox JPEG 2000 gray page takes 3.47 instead of 8.82 ms of CPU time
+  against PDFium at 4.41 ms. Swag render CPU drops from 7.32 to 1.95 ms. Twelve paired
+  rasters match, including polygon, stacked rectangle, interpolation, and mask controls.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -75,8 +75,18 @@ ms with a maximum per-sample difference of one level.
   and long 4K clips. Confirmation also measures a 6.0% gain on odd 4:2:0 and
   4.1% on 720p 4:2:2. The long 4K run has separate medians of 7.03 ms before,
   7.10 ms after, and 5.06 ms for FFmpeg 9.1 on one core.
-- Next: profile packed RGB stores and file input separately. Use a fixture with isolated chroma
-  transitions to compare siting conventions separately from matrix rounding.
+- Landed: RGB reads from a memory source convert row bands directly from the frame bytes.
+  The 64 pictures match the previous RGB on memory and file sources. At one worker, the
+  camera 4K memory run uses 4.19 ms CPU per picture, 17.08% less across thirteen pairs
+  with a +0.07% identical baseline control. The synthetic 4K and odd 4:4:4 memory cases
+  improve 14.60% and 18.49%. With both readers opening the camera clip from a file, Swag
+  uses 7.39 ms per picture and FFmpeg 9.1 libswscale 5.40 ms, with a maximum RGB difference
+  of three levels. A two-worker memory decode also matches the previous RGB.
+- Evidence: isolating Cb and Cr edges gives the same positions at 8 × 6 for 4:2:0 JPEG,
+  MPEG-2 and PAL-DV. At 9 × 7, Swag and FFmpeg agree on JPEG. FFmpeg moves the Cb edge one
+  pixel earlier on MPEG-2 and PAL-DV and the Cr edge one row earlier on PAL-DV.
+- Next: profile packed RGB stores and file input separately, and decide how to preserve
+  the explicit odd-sized chroma siting in RGB output.
 - Done when: the 4:2:0 and 4:2:2 conversion narrows the measured gap and existing RGB pictures
   match byte for byte or an explicit chroma-siting decision explains every changed fixture.
 

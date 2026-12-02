@@ -172,6 +172,14 @@ private func aesSubWord(value: u32)->u32
     return cast #bit (U32x4, aesSubstitute(columns))[0]
 }
 
+#[Swag.Inline]
+private func aesAdvanceHardwareKey(current, substituted: U8x16)->U8x16
+{
+    const Zero = Swag.vecSplat(0_u8)
+    let pairs = current ^ align(Zero, current, 12)
+    return pairs ^ align(Zero, pairs, 8) ^ substituted
+}
+
 public impl Aes
 {
     // Creates an AES cipher from a 16, 24, or 32-byte key.
@@ -198,6 +206,13 @@ public impl Aes
         if useHardware
         {
             .expandHardwareKey(key)
+            // Expansion replaces the active schedule before the old suffix is cleared.
+            let scheduleWords = 4 * (rounds + 1)
+            if scheduleWords < .roundKeys.count
+            {
+                Crypto.secureClear(.roundKeys[scheduleWords until])
+            }
+
             .rounds      = rounds
             .ready       = true
             .useHardware = true
@@ -333,6 +348,7 @@ public impl Aes
         }
     }
 
+    #[Swag.NoInline]
     private mtd expandHardwareKey(key: const [..] u8)
     {
         const RoundConstants: [10] u32 = [1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
@@ -340,24 +356,16 @@ public impl Aes
         const RotatedWord = cast(U8x16, [13_u8, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12])
         const LastWord    = cast(U8x16, [12_u8, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15])
 
-        #[Swag.Inline]
-        func nextKey(current, substituted: U8x16)->U8x16
-        {
-            let pairs = current ^ align(Zero, current, 12)
-            return pairs ^ align(Zero, pairs, 8) ^ substituted
-        }
-
         var left   = load(key.buffer)
         let output = cast([*] u8, &.roundKeys[0])
         if key.count == 16
         {
-            .clear()
             store(output, left)
             for round in 1 until 11
             {
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[round - 1]))
                 let substituted   = Swag.vecAesEncryptLastRound(shuffle(left, RotatedWord), roundConstant)
-                left = nextKey(left, substituted)
+                left = aesAdvanceHardwareKey(left, substituted)
                 store(output + round * AesBlockSize, left)
             }
 
@@ -368,8 +376,8 @@ public impl Aes
         {
             const RotateLast192Word = cast(U8x16, [5_u8, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4])
             let tail  = cast(const [*] u64, key.buffer + AesBlockSize)[0]
-            var right = cast #bit (U8x16, cast(U64x2, [tail, 0_u64]))
-            .clear()
+            const LowerWord: U64x2 = [Swag.U64.Max, 0]
+            var right = cast #bit (U8x16, Swag.vecSplat(tail) & LowerWord)
             store(output, left)
             cast([*] u64, output + AesBlockSize)[0] = tail
 
@@ -378,7 +386,7 @@ public impl Aes
             {
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[group - 1]))
                 let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotateLast192Word), roundConstant)
-                left = nextKey(left, substituted)
+                left = aesAdvanceHardwareKey(left, substituted)
                 let block = output + group * 24
                 store(block, left)
                 if group == 8
@@ -394,7 +402,6 @@ public impl Aes
         }
 
         var right = load(key.buffer + AesBlockSize)
-        .clear()
         store(output, left)
         store(output + AesBlockSize, right)
         for pair in 1 until 8
@@ -402,14 +409,14 @@ public impl Aes
             let round         = pair * 2
             let roundConstant = cast #bit (U8x16, splat(RoundConstants[pair - 1]))
             let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotatedWord), roundConstant)
-            left = nextKey(left, substituted)
+            left = aesAdvanceHardwareKey(left, substituted)
             store(output + round * AesBlockSize, left)
             if pair == 7
             {
                 break
             }
 
-            right = nextKey(right, Swag.vecAesEncryptLastRound(shuffle(left, LastWord), Zero))
+            right = aesAdvanceHardwareKey(right, Swag.vecAesEncryptLastRound(shuffle(left, LastWord), Zero))
             store(output + (round + 1) * AesBlockSize, right)
         }
     }

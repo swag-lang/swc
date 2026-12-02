@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, in-loop deblocking, and opt-in intra 4:2:2 still pictures.
-//! Not supported: Inter-coded 4:2:2, 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns video, sequence, and picture parameter-set parsing and capability checks.
 //
 #global namespace Hevc
@@ -293,7 +293,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader, allowIntra422 = false) fail
+    mtd read(reader: *BitReader) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -309,9 +309,9 @@ impl Sps
             .separateColour = reader.bit() != 0
         }
 
-        if .chromaFormatIdc != 1 and (not allowIntra422 or .chromaFormatIdc != 2)
+        if .chromaFormatIdc != 1 and .chromaFormatIdc != 2
         {
-            fail UnsupportedFormatError{"HEVC decoder reads 4:2:0 chroma only"}
+            fail UnsupportedFormatError{"HEVC decoder accepts 4:2:0 and 4:2:2 chroma"}
         }
 
         .subWidthC       = 2

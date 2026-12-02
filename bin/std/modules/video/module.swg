@@ -141,8 +141,8 @@ The built-in formats cover these streams.
   up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
-- H.265 Annex B (`.hevc` and `.h265`) reads progressive Main and Main 10 streams
-  in a file or memory. It indexes up to 1,048,576 pictures at open, with access units
+- H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
+  memory. It indexes up to 1,048,576 pictures at open, with access units
   up to 64 MiB. The stream begins with an IDR or CRA and uses stable VPS, SPS and PPS.
   An end-of-sequence marker requires a new IDR. The reader keeps RADL pictures and
   the RASL pictures of an internal CRA in display order. It omits the RASL pictures
@@ -151,6 +151,12 @@ The built-in formats cover these streams.
   picture reuses an earlier access point when available to preserve its references.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
+
+H.265 readers for MP4, Matroska, and Annex B support progressive 4:2:0 and 4:2:2
+pictures with matching luma and chroma depths from 8 to 10 bits. This includes
+Main, Main 10, and the subset of Main 4:2:2 10 that uses the prediction and
+transform tools of Main 10. [[Video.PlanarFrame]] retains full-height, half-width
+chroma for 4:2:2. It presents samples wider than eight bits rounded to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2

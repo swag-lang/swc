@@ -120,6 +120,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   rasterizer rules and 21.77 ms for PyEmbroidery with Pillow.
   The PICT v2 raster decodes in 0.51 ms against 1.04 ms for FFmpeg QuickDraw and
   3.27 ms for MagickWand Q16.
+  Photo CD Base takes 1.23 ms against 8.78 ms for MagickWand with sRGB conversion.
+  The 2717 x 3701 JPEG 2000 image takes about 340 ms through Pixel with OpenJPEG
+  and packed RGB output against 358 ms through its C API and 706 ms through native
+  FFmpeg. The FFmpeg channels differ by up to one level on this lossy file.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -400,6 +404,8 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
+| JPEG 2000 | `.jp2` `.j2k` `.j2c` `.jpc` | OpenJPEG grayscale and RGB up to 16 bits, with straight alpha | Chroma subsampling, indexed and CMYK images | [app.scope.viewers.009](app.scope.viewers.md) |
+| Kodak Photo CD | `.pcd` | Base image and stored orientation | High-resolution refinement and Photo CD Overview | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

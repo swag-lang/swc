@@ -70,3 +70,18 @@ using Swag, Core
     catch { discard try Jpg.decodeReduced(&existing, bytes.toSlice(), 4, {maxPixels: PreviewPixels - 1}) } as error
     Swag.require(error.value() is UnsupportedFormatError and existing.pixels.buffer == storage)
 }
+
+// A reduced preview also preserves the samples of a subsampled JPEG when requested.
+#test
+{
+    let input = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    for factor, index in [4_u32, 8]
+    {
+        var image: Image
+        Swag.require(expect Jpg.decodeReduced(&image, input.toSlice(), factor, {keepJpegRgbSamples: true}))
+        let corner = image.pixelColor(0, 0)
+        assertNearByte(corner.r, 31 + cast(u8, index), 1)
+        assertNearByte(corner.g, 130, 1)
+        assertNearByte(corner.b, 127, 1)
+    }
+}

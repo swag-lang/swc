@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main and Main 10 streams: 8- and 10-bit 4:2:0, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:2:2 and 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, and the range, multilayer, 3D, and screen content extensions.
+//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns picture storage, edge extension, collocated motion, and planar export.
 //
 #global namespace Hevc
@@ -237,8 +237,9 @@ impl Frame
     mtd extendRows(firstRow, lastRow: u32)
     {
         .extendPlaneRows(.luma.storage(), .strideLuma, .width, .height, firstRow, lastRow)
-        let chromaFirst = firstRow / 2
-        let chromaLast  = (lastRow + 1) / 2
+        let fullHeight  = .subHeightC == 1
+        let chromaFirst = fullHeight ? firstRow : firstRow / 2
+        let chromaLast  = fullHeight ? lastRow : (lastRow + 1) / 2
         .extendPlaneRows(.chromaB.storage(), .strideChroma, .chromaWidth, .chromaHeight, chromaFirst, chromaLast)
         .extendPlaneRows(.chromaR.storage(), .strideChroma, .chromaWidth, .chromaHeight, chromaFirst, chromaLast)
     }

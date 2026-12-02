@@ -188,6 +188,97 @@ impl SliceHeader
         return &sps.shortTermRps[.shortTermRpsIdx]
     }
 
+    // Reads the reference sets shared by reconstruction and Annex B output indexing.
+    #[Swag.Inline]
+    mtd readReferencePictureFields(reader: *BitReader, sps: const *Sps) fail
+    {
+        .shortTermRpsSpsFlag = reader.bit() != 0
+        if not .shortTermRpsSpsFlag
+        {
+            // A set stated in the header takes the slot past the ones the sequence declared.
+            var sets: [65] ShortTermRps
+            for index in sps.numShortTermRps
+            {
+                sets[index] = sps.shortTermRps[index]
+            }
+
+            try readShortTermRps(reader, &sets[0], sps.numShortTermRps, sps.numShortTermRps)
+            .localRps     = sets[sps.numShortTermRps]
+            .usesLocalRps = true
+        }
+        else if sps.numShortTermRps > 1
+        {
+            var bits = 0_u32
+            while (1_u32 << bits) < sps.numShortTermRps
+            {
+                bits += 1
+            }
+
+            .shortTermRpsIdx = reader.read(bits)
+            if .shortTermRpsIdx >= sps.numShortTermRps
+            {
+                fail InvalidFormatError{"HEVC slice selects a reference picture set the sequence does not declare"}
+            }
+        }
+
+        if sps.longTermRefPics
+        {
+            if sps.numLongTermRefPicsSps > 0
+            {
+                .numLongTermSps = reader.ue()
+            }
+
+            .numLongTermPics = reader.ue()
+            if .numLongTermSps > sps.numLongTermRefPicsSps or .numLongTermSps + .numLongTermPics > 32
+            {
+                fail InvalidFormatError{"HEVC slice declares too many long-term reference pictures"}
+            }
+
+            var previousMsbCycle = 0_u32
+            for index in .numLongTermSps + .numLongTermPics
+            {
+                if index < .numLongTermSps
+                {
+                    var entry = 0_u32
+                    if sps.numLongTermRefPicsSps > 1
+                    {
+                        var bits = 0_u32
+                        while (1_u32 << bits) < sps.numLongTermRefPicsSps
+                        {
+                            bits += 1
+                        }
+
+                        entry = reader.read(bits)
+                    }
+
+                    if entry >= sps.numLongTermRefPicsSps
+                    {
+                        fail InvalidFormatError{"HEVC slice selects a long-term picture the sequence does not declare"}
+                    }
+
+                    .ltPocLsb[index]     = sps.ltPocLsbSps[entry]
+                    .ltUsedByCurr[index] = sps.ltUsedByCurrSps[entry]
+                }
+                else
+                {
+                    .ltPocLsb[index]     = reader.read(sps.log2MaxPocLsb)
+                    .ltUsedByCurr[index] = reader.bit() != 0
+                }
+
+                .ltMsbPresent[index] = reader.bit() != 0
+                if .ltMsbPresent[index]
+                {
+                    let cycle = reader.ue()
+
+                    // Clause 7.4.7.1: the cycles of the long-term pictures past the first of
+                    // each half are stated as differences.
+                    .ltMsbCycle[index] = index == 0 or index == .numLongTermSps ? cycle : cycle + previousMsbCycle
+                    previousMsbCycle   = .ltMsbCycle[index]
+                }
+            }
+        }
+    }
+
     // Reads one slice segment header, clause 7.3.6.1.
     //
     // `previous` is the independent slice segment header this picture is already using, which a
@@ -242,91 +333,7 @@ impl SliceHeader
 
         if not isIdrNal(nalType)
         {
-            .shortTermRpsSpsFlag = reader.bit() != 0
-            if not .shortTermRpsSpsFlag
-            {
-                // A set stated in the header takes the slot past the ones the sequence declared.
-                var sets: [65] ShortTermRps
-                for index in sps.numShortTermRps
-                {
-                    sets[index] = sps.shortTermRps[index]
-                }
-
-                try readShortTermRps(reader, &sets[0], sps.numShortTermRps, sps.numShortTermRps)
-                .localRps     = sets[sps.numShortTermRps]
-                .usesLocalRps = true
-            }
-            else if sps.numShortTermRps > 1
-            {
-                var bits = 0_u32
-                while (1_u32 << bits) < sps.numShortTermRps
-                {
-                    bits += 1
-                }
-
-                .shortTermRpsIdx = reader.read(bits)
-                if .shortTermRpsIdx >= sps.numShortTermRps
-                {
-                    fail InvalidFormatError{"HEVC slice selects a reference picture set the sequence does not declare"}
-                }
-            }
-
-            if sps.longTermRefPics
-            {
-                if sps.numLongTermRefPicsSps > 0
-                {
-                    .numLongTermSps = reader.ue()
-                }
-
-                .numLongTermPics = reader.ue()
-                if .numLongTermSps > sps.numLongTermRefPicsSps or .numLongTermSps + .numLongTermPics > 32
-                {
-                    fail InvalidFormatError{"HEVC slice declares too many long-term reference pictures"}
-                }
-
-                var previousMsbCycle = 0_u32
-                for index in .numLongTermSps + .numLongTermPics
-                {
-                    if index < .numLongTermSps
-                    {
-                        var entry = 0_u32
-                        if sps.numLongTermRefPicsSps > 1
-                        {
-                            var bits = 0_u32
-                            while (1_u32 << bits) < sps.numLongTermRefPicsSps
-                            {
-                                bits += 1
-                            }
-
-                            entry = reader.read(bits)
-                        }
-
-                        if entry >= sps.numLongTermRefPicsSps
-                        {
-                            fail InvalidFormatError{"HEVC slice selects a long-term picture the sequence does not declare"}
-                        }
-
-                        .ltPocLsb[index]     = sps.ltPocLsbSps[entry]
-                        .ltUsedByCurr[index] = sps.ltUsedByCurrSps[entry]
-                    }
-                    else
-                    {
-                        .ltPocLsb[index]     = reader.read(sps.log2MaxPocLsb)
-                        .ltUsedByCurr[index] = reader.bit() != 0
-                    }
-
-                    .ltMsbPresent[index] = reader.bit() != 0
-                    if .ltMsbPresent[index]
-                    {
-                        let cycle = reader.ue()
-
-                        // Clause 7.4.7.1: the cycles of the long-term pictures past the first of
-                        // each half are stated as differences.
-                        .ltMsbCycle[index] = index == 0 or index == .numLongTermSps ? cycle : cycle + previousMsbCycle
-                        previousMsbCycle   = .ltMsbCycle[index]
-                    }
-                }
-            }
+            try .readReferencePictureFields(reader, sps)
 
             if sps.temporalMvpEnabled
             {

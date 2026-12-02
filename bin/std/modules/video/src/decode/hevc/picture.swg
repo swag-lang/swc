@@ -125,6 +125,11 @@ impl Decoder
             fail InvalidFormatError{"HEVC picture parameter set names a sequence that was not received"}
         }
 
+        if sps.chromaFormatIdc == 0 and (deferPicture or not isIrapNal(nalType))
+        {
+            fail UnsupportedFormatError{"HEVC monochrome decoder requires an independently coded still"}
+        }
+
         reader.init(.rbsp.toSlice())
         var header: SliceHeader
         try header.read(&reader, sps, pps, nalType, &.previousHeader)
@@ -263,7 +268,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC decoded picture buffer has no free picture"}
         }
 
-        frame.prepare(sps)
+        frame.prepare(sps, monochrome: sps.chromaArrayType == 0)
         frame.poc          = .pocValue
         frame.marking      = .ShortTerm
         frame.outputNeeded = header.picOutputFlag and not (isRaslNal(nalType) and .raslSuppressed)

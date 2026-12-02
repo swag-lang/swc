@@ -827,6 +827,43 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(rendered.isValid() and rendered.width == 200)
 }
 
+// Late alpha survives both packed blocks and the final uneven row.
+#test
+{
+    const Width  = 11
+    const Height = 4
+    for transparent in [17, 43]
+    {
+        var image = Image.create(Width, Height, .BGRA8)
+        for pixel in Width * Height
+        {
+            let start = pixel * 4
+            image.pixels[start]     = cast(u8, 29 + pixel)
+            image.pixels[start + 1] = cast(u8, 143 - pixel)
+            image.pixels[start + 2] = cast(u8, 2 * pixel)
+            image.pixels[start + 3] = pixel == transparent ? 128 : 255
+        }
+
+        var page = Page.create(Width, Height)
+        page.addImage(image, 0, 0, Width, Height)
+        var document = Document.create()
+        document.addPage(#move page)
+        let bytes   = expect document.encode()
+        let decoded = expect Document.decode(bytes.toSlice())
+        let output  = unwrap onlyItem(decoded.pages[0], .Image).imageValue()
+        Swag.require(output.pixelFormat == .RGBA8)
+        for y in Height
+        {
+            for x in Width
+            {
+                let column = cast(s32, x)
+                let row    = cast(s32, y)
+                Swag.require(output.pixelColor(column, row) == image.pixelColor(column, row))
+            }
+        }
+    }
+}
+
 // A smooth gray image and its alpha mask can each use the PNG Sub predictor.
 #test
 {

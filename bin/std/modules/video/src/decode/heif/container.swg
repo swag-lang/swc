@@ -33,6 +33,7 @@ const GridId        = boxType("grid")
 const IdentityId    = boxType("iden")
 const DerivedImageId = boxType("dimg")
 const AuxiliaryId   = boxType("auxl")
+const PremultipliedId = boxType("prem")
 const ThumbnailId   = boxType("thmb")
 const DescriptionId = boxType("cdsc")
 const ExifItemId    = boxType("Exif")
@@ -80,6 +81,7 @@ struct Container
     items:      HashTable!{u32, Item}
     properties: Array!{Mp4.Box}
     auxiliary:  Array!{ItemReference}
+    premultiplied: Array!{ItemReference}
     thumbnails: Array!{ItemReference}
     descriptions: Array!{ItemReference}
 }
@@ -346,7 +348,8 @@ impl Container
         {
             let reference = try Mp4.readBox(&source, box.end)
             try source.seek(reference.end)
-            if reference.kind != DerivedImageId and reference.kind != AuxiliaryId and reference.kind != ThumbnailId and reference.kind != DescriptionId
+            if reference.kind != DerivedImageId and reference.kind != AuxiliaryId and reference.kind != PremultipliedId and
+               reference.kind != ThumbnailId and reference.kind != DescriptionId
             {
                 continue
             }
@@ -374,6 +377,7 @@ impl Container
                 switch reference.kind
                 {
                 case AuxiliaryId: list = &.auxiliary
+                case PremultipliedId: list = &.premultiplied
                 case ThumbnailId: list = &.thumbnails
                 }
                 for count

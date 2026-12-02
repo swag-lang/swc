@@ -31,6 +31,14 @@ private
         lanes:   [4] Crc64FoldQuad
         factors: Crc64FoldQuad
     }
+
+    #[Swag.Align(64)]
+    struct Crc64ResidentQuadState
+    {
+        lanes:   [4] Crc64FoldQuad
+        factors: Crc64FoldQuad
+        shuffle: Crc64FoldQuad
+    }
 }
 
 private impl Crc64
@@ -316,7 +324,7 @@ private impl Crc64
             state.lanes[0, 1] ^= Swag.byteSwap(initial)
         }
 
-        var offset = length & ~255_u64
+        let offset = length & ~255_u64
         #static if Reflected
         {
             let end  = bytes + offset
@@ -365,8 +373,16 @@ private impl Crc64
             }
         }
 
+        return finishQuadFold!{Polynomial, Reflected}(cast(const [*] u64, &state.lanes), bytes, length, offset)
+    }
+
+    #[Swag.Inline]
+    func(Polynomial: u64, Reflected: bool) finishQuadFold(words: const [*] u64, bytes: const [*] u8, length, consumed: u64)->u64
+    {
+        const LowDegree  = Reflected ? 64_u64 : 0_u64
+        const HighDegree = 64 - LowDegree
         const NextEight = cast(Simd.U64x2, [#run foldPower(1024 + LowDegree, Polynomial, Reflected), #run foldPower(1024 + HighDegree, Polynomial, Reflected)])
-        let words = cast(const [*] u64, &state.lanes)
+        var offset = consumed
         let low   = collapseEightLanes!{Polynomial, Reflected}(words)
         let high  = collapseEightLanes!{Polynomial, Reflected}(words + 16)
         var value = multiplyHalves(low, NextEight) ^ high
@@ -379,6 +395,34 @@ private impl Crc64
         }
 
         return finishWideFold!{Polynomial, Reflected}(value, bytes, length, offset)
+    }
+
+    // Keep the four independent vectors live across complete 256-byte groups.
+    #[Swag.NoInline]
+    func(Polynomial: u64) foldResidentQuadBlocks(bytes: const [*] u8, length, initial: u64)->u64
+    {
+        const LowPower    = #run foldPower(2048, Polynomial, reflected: false)
+        const HighPower   = #run foldPower(2112, Polynomial, reflected: false)
+        const ReverseLow  = 0x0809_0A0B_0C0D_0E0F_u64
+        const ReverseHigh = 0x0001_0203_0405_0607_u64
+        const Alignment   = #alignof(Crc64ResidentQuadState)
+        const ScratchSize = #sizeof(Crc64ResidentQuadState) + Alignment - 1
+        var scratch: [ScratchSize] u8
+        let address = (cast(u64, scratch.buffer) + Alignment - 1) & ~(Alignment - 1)
+        let state   = cast(*Crc64ResidentQuadState, address)
+        state.factors = [LowPower, HighPower, LowPower, HighPower, LowPower, HighPower, LowPower, HighPower]
+        state.shuffle = [ReverseLow, ReverseHigh, ReverseLow, ReverseHigh, ReverseLow, ReverseHigh, ReverseLow, ReverseHigh]
+
+        let words = cast([*] u64, &state.lanes)
+        for index in 16
+        {
+            Simd.store(words + index * 2, readFoldBlock!{false}(bytes + index * 16))
+        }
+
+        state.lanes[0, 1] ^= Swag.byteSwap(initial)
+        let complete = length & ~255_u64
+        Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, state), bytes + 256, complete / 256 - 1)
+        return finishQuadFold!{Polynomial, false}(words, bytes, length, complete)
     }
 
     #[Swag.NoInline]
@@ -420,9 +464,17 @@ private impl Crc64
 
         else
         {
-            if length >= 2048 and Swag.hasCpuFeature(.CarrylessMultiply512)
+            if length >= 2048
             {
-                return foldQuadBlocks!{Polynomial, false}(bytes, length, initial)
+                if Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
+                {
+                    return foldResidentQuadBlocks!{Polynomial}(bytes, length, initial)
+                }
+
+                if Swag.hasCpuFeature(.CarrylessMultiply512)
+                {
+                    return foldQuadBlocks!{Polynomial, false}(bytes, length, initial)
+                }
             }
         }
 

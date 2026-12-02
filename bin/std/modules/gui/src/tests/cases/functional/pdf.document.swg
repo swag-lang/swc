@@ -238,7 +238,7 @@ private func sampleDocument()->Document
 // Bilevel samples start a new byte on each row. A separate soft mask retains all alpha levels.
 #test
 {
-    const Width  = 9
+    const Width  = 25
     const Height = 3
     var gray      = Image.create(Width, Height, .Gray8)
     var grayAlpha = Image.create(Width, Height, .GrayAlpha8)

@@ -1,0 +1,151 @@
+#global if #command == Swag.CompilerCommand.Test
+
+using Swag, Core, Core.Errors
+
+// WebP format dispatch selects a lossy VP8 stream and preserves bottom-up image geometry.
+#test
+{
+    const Width  = 31
+    const Height = 33
+    var rgb: [Width * Height * 3] u8
+    for y in Height
+    {
+        for x in Width
+        {
+            let offset = (y * Width + x) * 3
+            let level  = y < Height / 2 ? 152 : 0
+            rgb[offset]     = cast(u8, (level + ((19 * x + 7 * y) & 63)))
+            rgb[offset + 1] = cast(u8, (level + ((3 * x + 31 * y) & 63)))
+            rgb[offset + 2] = cast(u8, (level + ((10 * x + 23 * y) & 63)))
+        }
+    }
+
+    let image = Image.create(Width, Height, .RGB8, rgb)
+    var sizes: [2] u64
+    for index in 2
+    {
+        let options = Webp.EncodeOptions{compression: .Lossy, quality: cast(u8, index * 100)}
+        let encoded = expect image.encodeToBytes("lossy-odd.webp", options)
+        Swag.require(encoded[12] == 'V' and encoded[13] == 'P' and encoded[14] == '8' and encoded[15] == ' ')
+        let decoded = expect Image.decode("lossy-odd.webp", encoded.toSlice())
+        Swag.require(decoded.width == Width and decoded.height == Height)
+        Swag.require(decoded.pixelColor(0, 0).r < decoded.pixelColor(0, Height - 1).r)
+        sizes[index] = encoded.count
+    }
+
+    Swag.require(sizes[1] > sizes[0])
+    let implicit = expect image.encodeToBytes("lossless-default.webp")
+    let explicit = expect image.encodeToBytes("lossless-explicit.webp", Webp.EncodeOptions{})
+    Swag.require(implicit[15] == 'L' and implicit.count == explicit.count)
+    for i in implicit.count
+    {
+        Swag.require(implicit[i] == explicit[i])
+    }
+}
+
+// WebP lossy options validate format, quality and the 14-bit dimensions.
+#test
+{
+    let image       = Image.create(1, 1, .RGB8, [11_u8, 33, 55])
+    let unsupported = Image.create(1, 1, .Gray16)
+    let wide        = Image.create(16384, 1, .RGB8)
+    let supported   = Webp.EncodeOptions{compression: .Lossy}
+    var failure: Swag.Error
+    discard catch image.encodeToBytes("invalid.webp", Webp.EncodeOptions{compression: .Lossy, quality: 101}) as failure
+    Swag.require(failure.value() is BadParameterError)
+    discard catch image.encodeToBytes("invalid.webp", 75_u8) as failure
+    Swag.require(failure.value() is BadParameterError)
+    discard catch unsupported.encodeToBytes("invalid.webp", supported) as failure
+    Swag.require(failure.value() is UnsupportedFormatError)
+    discard catch wide.encodeToBytes("invalid.webp", supported) as failure
+    Swag.require(failure.value() is UnsupportedFormatError)
+
+    let encoded = expect image.encodeToBytes("lossy-single.webp", supported)
+    let decoded = expect Image.decode("lossy-single.webp", encoded.toSlice())
+    Swag.require(decoded.width == 1 and decoded.height == 1 and decoded.pixels.count == 4)
+}
+
+// The compressed alpha layer preserves every source value across odd-sized rows.
+#test
+{
+    const Width  = 129
+    const Height = 65
+    let settings = Webp.EncodeOptions{compression: .Lossy}
+    for format in [PixelFormat.RGBA8, PixelFormat.BGRA8, PixelFormat.GrayAlpha8]
+    {
+        var image    = Image.create(Width, Height, format)
+        let channels = image.bytesPerPixel
+        for y in Height
+        {
+            for x in Width
+            {
+                let offset = cast(u64, (y * Width + x)) * channels
+                let alpha  = cast(u8, (((x / 8 + y / 4) * 47) & 255))
+                for channel in channels - 1
+                {
+                    image.pixels[offset + channel] = cast(u8, ((17 * x + 23 * y + 71 * channel) & 255))
+                }
+
+                image.pixels[offset + channels - 1] = alpha
+            }
+        }
+
+        let encoded   = expect image.encodeToBytes("lossy-alpha.webp", settings)
+        let container = expect Webp.parseContainer(encoded.toSlice())
+        Swag.require(container.image.kind == Webp.WEBP_FOURCC_VP8 and
+                     container.hasExtendedHeader and
+                     container.expectsAlpha)
+        Swag.require(container.canvasWidth == Width and container.canvasHeight == Height)
+        let packed = unwrap container.alpha.data
+        Swag.require(packed[0] == 1 and container.alpha.size < Width * Height + 1)
+        let decoded = expect Image.decode("lossy-alpha.webp", encoded.toSlice())
+        Swag.require(decoded.width == Width and decoded.height == Height)
+        for pixel in Width * Height
+        {
+            Swag.require(decoded.pixels[4 * pixel + 3] == image.pixels[channels * pixel + channels - 1])
+        }
+    }
+}
+
+// A one-pixel alpha layer fits in the raw representation without losing transparency.
+#test
+{
+    let input     = Image.create(1, 1, .RGBA8, [219_u8, 41, 79, 0])
+    let settings  = Webp.EncodeOptions{compression: .Lossy, quality: 100}
+    let encoded   = expect input.encodeToBytes("lossy-transparent.webp", settings)
+    let container = expect Webp.parseContainer(encoded.toSlice())
+    let packed    = unwrap container.alpha.data
+    Swag.require(container.alpha.size == 2 and packed[0] == 0 and packed[1] == 0)
+    let decoded = expect Image.decode("lossy-transparent.webp", encoded.toSlice())
+    Swag.require(decoded.pixels[3] == 0)
+}
+
+// Opaque input selects the same VP8 bitstream regardless of RGB channel order.
+#test
+{
+    let choices  = Webp.EncodeOptions{compression: .Lossy, quality: 100}
+    let rgb      = Image.create(1, 1, .RGB8, [219_u8, 41, 79])
+    let bgr      = Image.create(1, 1, .BGR8, [79_u8, 41, 219])
+    let rgba     = Image.create(1, 1, .RGBA8, [219_u8, 41, 79, 255])
+    let bgra     = Image.create(1, 1, .BGRA8, [79_u8, 41, 219, 255])
+    let expected = expect rgb.encodeToBytes("opaque.webp", choices)
+    for image in [&bgr, &rgba, &bgra]
+    {
+        let observed = expect image.encodeToBytes("opaque.webp", choices)
+        Swag.require(observed.count == expected.count and observed[15] == ' ')
+        for index in expected.count
+        {
+            Swag.require(observed[index] == expected[index])
+        }
+    }
+
+    let gray        = Image.create(1, 1, .Gray8, [112_u8])
+    let grayRgb     = Image.create(1, 1, .RGB8, [112_u8, 112, 112])
+    let encodedGray = expect gray.encodeToBytes("gray.webp", choices)
+    let encodedRgb  = expect grayRgb.encodeToBytes("gray.webp", choices)
+    Swag.require(encodedGray.count == encodedRgb.count)
+    for index in encodedGray.count
+    {
+        Swag.require(encodedGray[index] == encodedRgb[index])
+    }
+}

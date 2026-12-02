@@ -821,6 +821,68 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     fail UnsupportedFormatError{"PDF image color space is not supported"}
 }
 
+private const LabGammaBins = 4096
+
+private func labGammaByte(value: f32)->u8
+{
+    let gamma = value <= 0.0031308 ? 12.92 * value : 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
+    return componentByte(gamma)
+}
+
+// A bin is narrow enough for the eight-bit sRGB transfer to change by at most one.
+// Locate that boundary in f32 order, using the same rounding as the sample converter.
+private func buildLabGammaTable()->{values: [LabGammaBins] u8, thresholds: [LabGammaBins] f32}
+{
+    var result: #returntype
+    for bin in LabGammaBins
+    {
+        let start = cast(f32, bin) / LabGammaBins
+        let end   = cast(f32, bin + 1) / LabGammaBins
+        let value = labGammaByte(start)
+        let next  = labGammaByte(end)
+        result.values[bin]     = value
+        result.thresholds[bin] = 2.0
+        if next == value
+        {
+            continue
+        }
+
+        Swag.require(next == value + 1)
+        var low  = cast #bit(u32, start)
+        var high = cast #bit(u32, end)
+        while high - low > 1
+        {
+            let middle = low + (high - low) / 2
+            if labGammaByte(cast #bit(f32, middle)) == value
+            {
+                low = middle
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        result.thresholds[bin] = cast #bit(f32, high)
+    }
+
+    return result
+}
+
+private const LabGamma = #run buildLabGammaTable()
+
+private func linearSrgbByte(value: f32)->u8
+{
+    let clamped = Math.clamp(value, 0.0, 1.0)
+    let bin     = cast(u64, clamped * LabGammaBins)
+    if bin == LabGammaBins
+    {
+        return 255
+    }
+
+    return LabGamma.values[bin] + cast(u8, clamped >= LabGamma.thresholds[bin])
+}
+
 // Converts a CIE L*a*b* triple to sRGB, through the D50 white point PDF uses by default.
 private func labToRgb(lightness, a, b: f32, target: [..] u8)
 {
@@ -838,15 +900,37 @@ private func labToRgb(lightness, a, b: f32, target: [..] u8)
     let y = 1.0 * expand(fy)
     let z = 0.8249 * expand(fz)
 
-    func gamma(value: f32)->f32
+    target[0] = linearSrgbByte(3.1339 * x - 1.6170 * y - 0.4906 * z)
+    target[1] = linearSrgbByte(-0.9785 * x + 1.9160 * y + 0.0333 * z)
+    target[2] = linearSrgbByte(0.0720 * x - 0.2290 * y + 1.4057 * z)
+}
+
+private func labSampleLevels(low, high: f32)->[256] f32
+{
+    var result: #returntype
+    let range = high - low
+    for sample in result.count
     {
-        let clamped = Math.clamp(value, 0.0, 1.0)
-        return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1.0 / 2.4) - 0.055
+        result[sample] = low + cast(f32, sample) * range / 255.0
     }
 
-    target[0] = componentByte(gamma(3.1339 * x - 1.6170 * y - 0.4906 * z))
-    target[1] = componentByte(gamma(-0.9785 * x + 1.9160 * y + 0.0333 * z))
-    target[2] = componentByte(gamma(0.0720 * x - 0.2290 * y + 1.4057 * z))
+    return result
+}
+
+// A decoded eight-bit triplet selects one value from each Lab sample range.
+private func expandLab8(destination: [*] u8, source: const [*] u8, count: u64, low, high: const [..] f32)
+{
+    let light = labSampleLevels(low[0], high[0])
+    let a     = labSampleLevels(low[1], high[1])
+    let b     = labSampleLevels(low[2], high[2])
+    var src   = source
+    var dst   = destination
+    for count
+    {
+        labToRgb(light[src[0]], a[src[1]], b[src[2]], Swag.makeSlice(dst, 3))
+        src += 3
+        dst += 3
+    }
 }
 
 private func cmykToRgb(c, m, y, k: f32, target: [..] u8)
@@ -1244,6 +1328,13 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     if depth == 16 and decodeId == InvalidNode and space.kind == .Rgb and space.components == 3
     {
         quantizeSamples16(result.colors.storage(), bytes.buffer, result.colors.count)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        return result
+    }
+
+    if depth == 8 and space.kind == .Lab and space.components == 3 and pixelCount >= 256
+    {
+        expandLab8(result.colors.storage(), bytes.buffer, pixelCount, lowest, highest)
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
@@ -2339,18 +2430,44 @@ private func retainedJpegChannels(parser: *PdfParser, colorName: string, raw: co
 }
 
 // Keep a single supported lossless filter whose dictionary can be reconstructed.
-private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, indexed = false)->EncodedImageStream
+private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, resourcesId = InvalidNode, indexed = false)->EncodedImageStream
 {
     var result: #returntype
-    if not parser.retainEncodedStreams or
-       parser.dict(nodeId, "Decode") != InvalidNode or
-       parser.boolean(parser.dict(nodeId, "ImageMask"), false)
+    if not parser.retainEncodedStreams or parser.boolean(parser.dict(nodeId, "ImageMask"), false)
     {
         return result
     }
 
-    let filter     = parser.name(parser.dict(nodeId, "Filter"))
-    let bits       = parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8)
+    let bits     = parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8)
+    let decodeId = parser.dict(nodeId, "Decode")
+    var ranges: DeviceDecodeRanges
+    if decodeId != InvalidNode
+    {
+        // The fallback writer can quantize 16-bit samples to a substantially smaller stream.
+        if bits == 16 or indexed or (channels != 1 and channels != 3)
+        {
+            return result
+        }
+
+        let space = parser.name(parser.dict(nodeId, "ColorSpace"))
+        if space != (channels == 1 ? "DeviceGray" : "DeviceRGB")
+        {
+            return result
+        }
+
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if parser.dictRaw(spaces, channels == 1 ? "DefaultGray" : "DefaultRGB") != InvalidNode
+        {
+            return result
+        }
+
+        ranges = readDeviceDecodeRanges(parser, decodeId, channels)
+        if not ranges.canonical
+        {
+            return result
+        }
+    }
+
     let parameters = parser.dict(nodeId, "DecodeParms")
     if parameters != InvalidNode and parser.nodes[parameters].kind != .Dictionary
     {
@@ -2360,7 +2477,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     var predictor = 1_u8
     var codec: EncodedImageFilter
     var fax:   EncodedFaxParameters
-    switch filter
+    switch parser.name(parser.dict(nodeId, "Filter"))
     {
     case "FlateDecode", "Fl":
         codec     = .Flate
@@ -2392,7 +2509,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
         return result
     }
 
-    let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
+    let interpolate = parser.dict(nodeId, "Interpolate")
     let data        = parser.nodes[nodeId].stream
     if not data.count or data.count >= colorBytes
     {
@@ -2400,12 +2517,17 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     }
 
     result.bytes.add(data)
-    result.filter      = codec
-    result.channels    = channels
-    result.bits        = cast(u8, bits)
-    result.predictor   = predictor
-    result.interpolate = interpolate
-    result.fax         = fax
+    result.filter             = codec
+    result.channels           = channels
+    result.bits               = cast(u8, bits)
+    result.predictor          = predictor
+    result.interpolate        = parser.boolean(interpolate)
+    result.decodePresent      = decodeId != InvalidNode
+    result.invertedSamples    = ranges.inverted
+    result.interpolatePresent = result.decodePresent and
+                                interpolate != InvalidNode and
+                                parser.nodes[interpolate].kind == .Boolean
+    result.fax = fax
     return result
 }
 
@@ -2425,7 +2547,7 @@ private func readLosslessImageMask(parser: *PdfParser, nodeId, maskId, resources
     }
 
     let colorBytes = cast(u64, plane.width) * cast(u64, plane.height) * channels
-    var source     = #move retainLosslessImage(parser, nodeId, plane.width, colorBytes, channels)
+    var source     = #move retainLosslessImage(parser, nodeId, plane.width, colorBytes, channels, resourcesId)
     var retained: EncodedSoftMask
     var result     = #move try readMaskPlane(parser, maskId, resourcesId, false, source.bytes.count ? &retained : null)
     if retained.bytes.count and retainSoftMaskMatte(parser, maskId, channels, plane.width, plane.height, &retained)
@@ -2833,7 +2955,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         plane = #move try readSamplePlane(parser, nodeId, resourcesId, deviceOnly ? &direct : null, retainIndexed ? &encodedSource : null)
         if direct.isValid()
         {
-            var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels)
+            var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels, resourcesId)
             return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move direct, #move encoded)
         }
 
@@ -2912,7 +3034,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
     if deviceOnly
     {
-        var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels)
+        var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels, resourcesId)
         return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
     }
 

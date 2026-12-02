@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false, floatingTarget = 0_u32)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -102,6 +102,18 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     if path
     {
         xcfProperties(data, 30, path)
+    }
+
+    if floatingTarget
+    {
+        if wide
+        {
+            xcfProperties(data, 5, [0_u32, floatingTarget])
+        }
+        else
+        {
+            xcfProperties(data, 5, [floatingTarget])
+        }
     }
 
     if compMode
@@ -560,4 +572,105 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, 3) == 0)
         Swag.require(image.pixels[3] == Alpha[index])
     }
+}
+
+// Legacy component transfer affects hue, saturation, lightness, and value in encoded RGB.
+#test
+{
+    const Above:    [3] u8     = [0, 255, 0]
+    const Below:    [3] u8     = [128, 64, 32]
+    const Expected: [4] [4] u8 = [[32, 128, 32, 255], [128, 43, 0, 255], [0, 160, 0, 255], [255, 128, 64, 255]]
+    for index in Expected.count
+    {
+        var data   = xcfHeader(1, 1, 0)
+        let top    = xcfOffset(&data, false)
+        let bottom = xcfOffset(&data, false)
+        discard xcfOffset(&data, false)
+        discard xcfOffset(&data, false)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, Above, mode: 11 + cast(u32, index))
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, Below)
+        let image = expect Image.decode("legacy-component-blend.xcf", data.toSlice())
+        Swag.require(Memory.compare(image.pixels.storage(), Expected[index].buffer, 4) == 0)
+    }
+}
+
+// Dissolve draws coverage at the same canvas coordinates across clipped tiles and masks.
+#test
+{
+    const Above: [12] u8 = [240, 16, 24, 240, 16, 24, 240, 16, 24, 240, 16, 24]
+    const Mask:  [4] u8  = [255, 0, 255, 255]
+    var data   = xcfHeader(8, 2, 0)
+    let source = xcfOffset(&data, false)
+    discard xcfOffset(&data, false)
+    discard xcfOffset(&data, false)
+    xcfWord(data.toSlice(), source, cast(u32, data.count))
+    xcfLayer(&data, 2, 2, 0, 3, Above, offsetX: 2, mode: 1, opacity: 127, mask: Mask)
+    let image = expect Image.decode("dissolve.xcf", data.toSlice())
+    for y in 2
+    {
+        for x in 8
+        {
+            let index    = 4 * (y * 8 + x)
+            let selected = y == 0 and x == 2
+            Swag.require(image.pixels[index + 3] == (selected ? 255 : 0))
+            if selected
+            {
+                Swag.require(image.pixels[index] == Above[0])
+                Swag.require(image.pixels[index + 1] == Above[1])
+                Swag.require(image.pixels[index + 2] == Above[2])
+            }
+        }
+    }
+}
+
+// Packed Dissolve retains the backdrop alpha only when the mode clips to it.
+#test
+{
+    const Above: [6] u8 = [3, 240, 3, 16, 3, 24]
+    const Below: [8] u8 = [15, 20, 15, 32, 15, 200, 15, 128]
+    for compMode in 1 until 3
+    {
+        var data   = xcfHeader(8, 2, 1, wide: true)
+        let source = xcfOffset(&data, true)
+        let target = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), source, cast(u32, data.count))
+        xcfLayer(&data, 2, 2, 0, 3, Above, wide: true, offsetX: 2, mode: 1, opacity: 127, compMode: cast(u32, compMode))
+        xcfWord(data.toSlice(), target, cast(u32, data.count))
+        xcfLayer(&data, 8, 2, 1, 4, Below, wide: true, mode: 28)
+        let image = expect Image.decode("packed-dissolve.xcf", data.toSlice())
+        for y in 2
+        {
+            for x in 8
+            {
+                let selected = (y == 0 and x == 2) or (y == 1 and x == 3)
+                let index    = 4 * (y * 8 + x)
+                Swag.require(image.pixels[index] == (selected ? 240 : 20))
+                Swag.require(image.pixels[index + 3] == (selected and compMode == 1 ? 255 : 128))
+            }
+        }
+    }
+}
+
+// A saved floating selection is composited into its drawable before the layer stack.
+#test
+{
+    const Below:    [8] u8  = [224, 8, 16, 255, 224, 8, 16, 255]
+    const Above:    [8] u8  = [24, 16, 232, 255, 24, 16, 232, 255]
+    const Expected: [12] u8 = [224, 8, 16, 255, 24, 16, 232, 255, 24, 16, 232, 255]
+    var data   = xcfHeader(3, 1, 0, wide: true)
+    let source = xcfOffset(&data, true)
+    let target = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    let destination = cast(u32, data.count)
+    xcfWord(data.toSlice(), target, destination)
+    xcfLayer(&data, 2, 1, 1, 4, Below, wide: true, mode: 28)
+    xcfWord(data.toSlice(), source, cast(u32, data.count))
+    xcfLayer(&data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
+    let image = expect Image.decode("floating-selection.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }

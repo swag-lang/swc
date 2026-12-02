@@ -148,11 +148,13 @@ The built-in formats cover these streams.
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
   up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses stable VPS, SPS and PPS.
-  An end-of-sequence marker requires a new IDR. The reader keeps allowed RADL pictures and
-  the RASL pictures of an internal CRA in display order. It omits the RASL pictures associated
-  with a BLA or an initial CRA. Seeking to a CRA, BLA or later picture can start at that
-  access point. Seeking to a preceding leading picture reuses an earlier access point when
-  available. Internal IDR and BLA pictures must preserve earlier decoded output.
+  An end-of-sequence marker permits a new IDR or CRA. A CRA after that marker starts a fresh
+  picture order range and omits the pictures of the preceding sequence still waiting for
+  display. The reader keeps permitted RADL pictures and the RASL pictures of an internal
+  CRA within one sequence. It omits RASL pictures associated with a BLA, an initial CRA or
+  a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
+  at that access point. Seeking to a preceding leading picture reuses an earlier access
+  point when available. Internal IDR and BLA pictures must preserve earlier decoded output.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 
@@ -164,13 +166,15 @@ Main 4:4:4 10 that use the prediction and transform tools of Main 10.
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
-to the Pixel image registry. It reads HEVC Main and Main 10 stills and the intra 4:2:2
-subset used by Sony HIF, as single pictures, tiled grids, or identity-derived images. It applies
-whole-pixel clean apertures, rotation, and mirroring and returns RGB8. Grid tiles support
+to the Pixel image registry. It reads HEVC Main and Main 10 stills and supported intra 4:2:2
+and 4:4:4 stills as single pictures, tiled grids, or identity-derived images. It applies
+whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha
+auxiliary image produces RGBA8 and retains straight or premultiplied alpha. This includes
+alpha images assembled from a grid. Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
-alpha auxiliaries, fractional apertures, and image encoding are outside its scope.
+fractional apertures, and image encoding are outside its scope.
 
 H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

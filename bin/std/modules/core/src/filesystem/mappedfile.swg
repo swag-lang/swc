@@ -59,7 +59,8 @@ impl MappedFile
     // truncation, deletion, or replacement of the source do not affect the mapped bytes. The
     // source must remain unchanged during the copy. Temporary storage is reclaimed after this
     // value and its last region close. The returned name remains the original source path.
-    // `maxBytes` limits the copy to a prefix; zero creates an empty snapshot.
+    // `maxBytes` limits the copy to a prefix; zero creates an empty snapshot. On Linux, regular
+    // files that report zero length are read up to EOF or that limit.
     func openSnapshot(name: string, maxBytes = Swag.U64.Max)->MappedFile fail
     {
         var source    = try File.open(name, .Open, .Read, .ReadWrite | .Delete)
@@ -79,12 +80,18 @@ impl MappedFile
         ownsTemporary = true
 
         var buffer: [64 * 1024] u8
-        var remaining = Math.min(try source.size(), maxBytes)
+        let extent    = try snapshotExtentNative(&source, maxBytes)
+        var remaining = extent.remaining
         while remaining
         {
             let count = try source.read(buffer[until Math.min(remaining, buffer.count)])
             if not count
             {
+                if extent.readToEof
+                {
+                    break
+                }
+
                 fail Errors.InvalidFormatError{}
             }
 

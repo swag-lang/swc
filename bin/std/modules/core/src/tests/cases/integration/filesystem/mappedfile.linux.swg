@@ -2,6 +2,28 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
+// Procfs reports zero size even when a file contains a readable prefix.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const Source = "/proc/self/cmdline"
+    const Prefix = 16_u64
+    let info = expect File.info(Source)
+    Swag.require(info.size == 0)
+    let original = expect File.readAllBytes(Source)
+    Swag.require(original.count > Prefix)
+
+    for limit in [0_u64, Prefix, original.count + 1]
+    {
+        let count    = Math.min(limit, original.count)
+        var snapshot = expect File.MappedFile.openSnapshot(Source, limit)
+        Swag.require(expect snapshot.size() == count)
+        var region = expect snapshot.mapAll()
+        Swag.require(region.isOpen())
+        Swag.require(Slice.equals(region.bytes(), original.toSlice()[until count]))
+    }
+}
+
 // Page release must not discard anonymous bytes, including neighboring data on boundary pages.
 #[Swag.TestTag("integration.memory")]
 #test

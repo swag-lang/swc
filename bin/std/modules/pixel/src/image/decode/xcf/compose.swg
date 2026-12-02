@@ -5,13 +5,14 @@ using Swag, Core, Core.Errors
 
 private struct Canvas
 {
-    storage:       Array!{[4] f32}
-    pixels:        [..] [4] f32 = []
-    packed:        [*] u8?
-    blendTable:    const [*] u8?
-    width, height: u64
-    x, y:          s64
-    linear:        bool
+    storage:         Array!{[4] f32}
+    pixels:          [..] [4] f32 = []
+    packed:          [*] u8?
+    blendTable:      const [*] u8?
+    labColorOpacity: f32
+    width, height:   u64
+    x, y:            s64
+    linear:          bool
 }
 
 private enum SourceClip: u32
@@ -294,6 +295,8 @@ private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: cons
 }
 
 // These are the separable RGB blend modes in the XCF layer mode registry.
+private const BlendDissolve = 1_u32
+
 private const BlendOverlay      = 23_u32
 private const BlendLchHue       = 24_u32
 private const BlendLchChroma    = 25_u32
@@ -695,7 +698,93 @@ private func blendColor(mode: u32, below, source: f32)->f32
 
 private func isLegacyBlend(mode: u32)->bool
 {
-    return (mode >= 3 and mode <= 10) or (mode >= 15 and mode <= 21)
+    return mode >= 3 and mode <= 21
+}
+
+private const LegacyHue        = 11_u32
+private const LegacySaturation = 12_u32
+private const LegacyColor      = 13_u32
+private const LegacyValue      = 14_u32
+
+private func legacyHue(color: [3] f64, maximum, delta: f64)->f64
+{
+    if maximum == color[0]
+    {
+        let hue = (color[1] - color[2]) / delta
+        return hue < 0 ? hue + 6 : hue
+    }
+
+    return maximum == color[1] ? 2 + (color[2] - color[0]) / delta : 4 + (color[0] - color[1]) / delta
+}
+
+private func legacyHsvRgb(hue, saturation, value: f64)->[3] f64
+{
+    if not saturation
+    {
+        return [value, value, value]
+    }
+
+    let sector = cast(u32, hue)
+    let part   = hue - cast(f64, sector)
+    let low    = value * (1 - saturation)
+    let rise   = value * (1 - saturation * (1 - part))
+    let fall   = value * (1 - saturation * part)
+    switch sector
+    {
+    case 1: return [fall, value, low]
+    case 2: return [low, value, rise]
+    case 3: return [low, fall, value]
+    case 4: return [rise, low, value]
+    case 5: return [value, low, fall]
+    }
+
+    return [value, rise, low]
+}
+
+private func legacyHslHue(hue, low, high: f64)->f64
+{
+    let position = hue < 0 ? hue + 6 : (hue > 6 ? hue - 6 : hue)
+    if position < 1
+    {
+        return low + (high - low) * position
+    }
+
+    if position < 3
+    {
+        return high
+    }
+
+    return position < 4 ? low + (high - low) * (4 - position) : low
+}
+
+private func blendLegacyComponents(mode: u32, below, source: [3] f64)->[3] f64
+{
+    let belowMax   = Math.max(below[0], Math.max(below[1], below[2]))
+    let belowMin   = Math.min(below[0], Math.min(below[1], below[2]))
+    let sourceMax  = Math.max(source[0], Math.max(source[1], source[2]))
+    let sourceMin  = Math.min(source[0], Math.min(source[1], source[2]))
+    let sourceSpan = sourceMax - sourceMin
+    if mode == LegacyColor
+    {
+        let lightness = (belowMax + belowMin) * 0.5
+        if not sourceSpan
+        {
+            return [lightness, lightness, lightness]
+        }
+
+        let hue        = legacyHue(source, sourceMax, sourceSpan)
+        let saturation = sourceSpan / (sourceMax + sourceMin <= 1 ? sourceMax + sourceMin : 2 - sourceMax - sourceMin)
+        let high       = lightness <= 0.5 ? lightness * (1 + saturation) : lightness + saturation - lightness * saturation
+        let low        = 2 * lightness - high
+        return [legacyHslHue(hue + 2, low, high), legacyHslHue(hue, low, high), legacyHslHue(hue - 2, low, high)]
+    }
+
+    let belowSpan = belowMax - belowMin
+    let painted   = sourceSpan > 0.0001
+    let colored   = belowSpan > 0.0001
+    let hue       = mode == LegacyHue and painted ? legacyHue(source, sourceMax, sourceSpan) : (colored ? legacyHue(below, belowMax, belowSpan) : 0)
+    let sat       = mode == LegacySaturation ? (painted ? sourceSpan / sourceMax : 0) : (colored ? belowSpan / belowMax : 0)
+    return legacyHsvRgb(hue, sat, mode == LegacyValue ? sourceMax : belowMax)
 }
 
 private func legacyRatio(numerator, denominator: f32)->f32
@@ -1156,6 +1245,32 @@ private func(T) blendAlphaPixel(target: *[4] f32, values: [4] T, mask: f32, pain
     target[][3] = alpha
 }
 
+#[Swag.Inline]
+private func(T) dissolveCoverage(alpha: T, opacity, mask: f32, random: *DissolveRandom)->bool
+{
+    return cast(f32, random.nextSample()) < coverageSample(alpha) * opacity * 255 * mask
+}
+
+private func(T) blendDissolvePixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, random: *DissolveRandom, sourceLinear, targetLinear: bool)
+{
+    if dissolveCoverage(values[3], paint.opacity, mask, random)
+    {
+        for channel in 3
+        {
+            target[][channel] = sampleColor(values[channel], sourceLinear, targetLinear)
+        }
+
+        if not paint.clipBackdrop and paint.sourceClip != .Intersection
+        {
+            target[][3] = 1
+        }
+    }
+    else if paint.sourceClip != .None
+    {
+        target[] = [0_f32, 0, 0, 0]
+    }
+}
+
 private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
     if paint.alphaBlend
@@ -1231,6 +1346,24 @@ private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: co
     }
 
     let previous = 1 - weight
+    if paint.blend >= LegacyHue and paint.blend <= LegacyValue
+    {
+        var below, source: [3] f64
+        for channel in 3
+        {
+            below[channel]  = cast(f64, target[][channel])
+            source[channel] = cast(f64, sampleColor(values[channel], sourceLinear, targetLinear))
+        }
+
+        let result = blendLegacyComponents(paint.blend, below, source)
+        for channel in 3
+        {
+            target[][channel] = cast(f32, result[channel] * cast(f64, weight) + cast(f64, target[][channel] * previous))
+        }
+
+        return
+    }
+
     for channel in 3
     {
         let source = sampleColor(values[channel], sourceLinear, targetLinear)
@@ -1327,6 +1460,157 @@ private func(HAS_ALPHA: bool) writeNormalPlanarFloatRow(tile: const *Tile, pixel
     }
 }
 
+private func labRootValues(inverse: bool)->[LabRootCells + 1] f32
+{
+    var result: #returntype
+    for index in result.count
+    {
+        result[index] = cast(f32, inverse ? LabRootSamples[index].inverse : LabRootSamples[index].root)
+    }
+
+    return result
+}
+
+private const LabRoot32    = #run labRootValues(false)
+private const LabInverse32 = #run labRootValues(true)
+
+private func srgbWords()->[SrgbBuckets + 1] s32
+{
+    var result: #returntype
+    for index in result.count
+    {
+        result[index] = cast(s32, SrgbBytes[index])
+    }
+
+    return result
+}
+
+private const SrgbWords = #run srgbWords()
+
+#[Swag.Inline]
+private func gatherFloat(values: const [*] f32, indices: Math.Simd.U32x4)->Math.Simd.F32x4
+{
+    return cast #bit(Math.Simd.F32x4, Swag.vecGather(cast(const [*] s32, values), indices))
+}
+
+#[Swag.Inline]
+private func linearFour(source: const [*] u8, stride: u64)->Math.Simd.F32x4
+{
+    let indices = cast(Math.Simd.U32x4, [cast(u32, source[0]), cast(u32, source[stride]), cast(u32, source[stride * 2]), cast(u32, source[stride * 3])])
+    return gatherFloat(SrgbToLinear.buffer, indices)
+}
+
+#[Swag.Inline]
+private func labCurveFour(value: Math.Simd.F32x4)->Math.Simd.F32x4
+{
+    using Math.Simd
+    const Base      = 120_u32 << 23
+    const Threshold = cast(f32, LabDelta * LabDelta * LabDelta)
+    let bounded  = Swag.min(Swag.max(value, splat(Threshold)), splat(1_f32))
+    let bits     = cast #bit(U32x4, bounded)
+    let index    = (bits - Base) >> 15
+    let sampled  = cast #bit(F32x4, splat(Base) + (index << 15))
+    let fraction = (value - sampled) * gatherFloat(LabInverse32.buffer, index)
+    let cubic    = gatherFloat(LabRoot32.buffer, index) * (1 + fraction * (1.0 / 3.0 + fraction * (-1.0 / 9.0 + fraction * (5.0 / 81.0))))
+    let linear   = value * cast(f32, 1 / (3 * LabDelta * LabDelta)) + 4.0 / 29.0
+    return Swag.vecSelect(value > splat(Threshold), cubic, linear)
+}
+
+#[Swag.Inline]
+private func labInverseFour(value: Math.Simd.F32x4)->Math.Simd.F32x4
+{
+    return Swag.vecSelect(value > Math.Simd.splat(cast(f32, LabDelta)), value * value * value, (value - 4.0 / 29.0) * cast(f32, 3 * LabDelta * LabDelta))
+}
+
+#[Swag.Inline]
+private func linearBytesFour(values, tolerance: Math.Simd.F32x4)->{bytes: Math.Simd.U32x4, nearBoundary: Math.Simd.U32x4}
+{
+    using Math.Simd
+    let clamped        = Math.saturate(values)
+    let index          = cast #bit(U32x4, Swag.vecTruncToS32(clamped * SrgbBuckets))
+    let candidate      = cast #bit(U32x4, Swag.vecGather(SrgbWords.buffer, index))
+    let threshold      = gatherFloat(SrgbThresholds.buffer, Swag.min(candidate, splat(254_u32)))
+    let roundUp        = (candidate < splat(255_u32)) & (clamped >= threshold)
+    let adjacent       = Swag.vecSelect(roundUp, Swag.min(candidate + 1_u32, splat(254_u32)), Swag.max(candidate, splat(1_u32)) - 1_u32)
+    let otherThreshold = gatherFloat(SrgbThresholds.buffer, adjacent)
+    let difference     = Swag.min(Swag.abs(clamped - threshold), Swag.abs(clamped - otherThreshold))
+    return {candidate + (roundUp & 1_u32), difference <= tolerance}
+}
+
+private func writePackedLabColorPixel(pixel: [*] u8, prior: u32, red, green, blue: u8, opacity, remaining: f32)
+{
+    let below: [3] f32 = [SrgbToLinear[prior & 255], SrgbToLinear[(prior >> 8) & 255], SrgbToLinear[(prior >> 16) & 255]]
+    let above: [3] f32 = [SrgbToLinear[red], SrgbToLinear[green], SrgbToLinear[blue]]
+    let mixed = blendLab(BlendLchColor, below, above)
+    for channel in 3
+    {
+        pixel[channel] = linearByte(mixed[channel] * opacity + below[channel] * remaining)
+    }
+}
+
+private func writePackedLabColorRow(tile: const *Tile, column, width: u64, output: [*] u8, opacity: f32)
+{
+    using Math.Simd
+    let red       = tile.data.buffer + column
+    let green     = red + tile.planeStride
+    let blue      = green + tile.planeStride
+    let remaining = 1 - opacity
+    let blocks    = width / 4
+    for block in blocks
+    {
+        let at      = block * 4
+        let pixel   = output + at * 4
+        let r       = linearFour(red + at, 1)
+        let g       = linearFour(green + at, 1)
+        let b       = linearFour(blue + at, 1)
+        let dstR    = linearFour(pixel, 4)
+        let dstG    = linearFour(pixel + 1, 4)
+        let dstB    = linearFour(pixel + 2, 4)
+        let sourceX = labCurveFour((r * 0.4360348582 + g * 0.3851166666 + b * 0.1430513710) / cast(f32, WhiteX))
+        let sourceY = labCurveFour(r * 0.2224879400 + g * 0.7169038389 + b * 0.0606082572)
+        let sourceZ = labCurveFour((r * 0.0139158843 + g * 0.0970605090 + b * 0.7139289379) / cast(f32, WhiteZ))
+        let dstY    = labCurveFour(dstR * 0.2224879400 + dstG * 0.7169038389 + dstB * 0.0606082572)
+        let fx      = dstY + (sourceX - sourceY)
+        let fz      = dstY + (sourceZ - sourceY)
+        let x       = labInverseFour(fx) * cast(f32, WhiteX)
+        let y       = labInverseFour(dstY)
+        let z       = labInverseFour(fz) * cast(f32, WhiteZ)
+
+        // Cubic conversion error grows with the square of the Lab coordinates.
+        let magnitude = Swag.max(splat(cast(f32, LabDelta)), Swag.max(dstY, Swag.max(Swag.abs(fx), Swag.abs(fz))))
+        let tolerance = 0.000001 + 0.000034 * magnitude * magnitude
+        let outR      = linearBytesFour((3.13427555 * x - 1.61727657 * y - 0.49072405 * z) * opacity + dstR * remaining, tolerance)
+        let outG      = linearBytesFour((-0.97879354 * x + 1.91616041 * y + 0.03345237 * z) * opacity + dstG * remaining, tolerance)
+        let outB      = linearBytesFour((0.07197633 * x - 0.22898311 * y + 1.40571687 * z) * opacity + dstB * remaining, tolerance)
+        let packed    = outR.bytes | (outG.bytes << 8) | (outB.bytes << 16) | splat(0xFF00_0000_u32)
+        var ambiguous = Swag.vecMask(outR.nearBoundary | outG.nearBoundary | outB.nearBoundary)
+        if ambiguous
+        {
+            // Resolve quantization boundaries with the same conversion as the general renderer.
+            let previous = cast #bit([4] u32, load(cast(const [*] u32, pixel)))
+            store(cast([*] u32, pixel), packed)
+            while ambiguous
+            {
+                let lane   = cast(u64, Swag.trailingZeros(ambiguous))
+                let sample = at + lane
+                writePackedLabColorPixel(pixel + lane * 4, previous[lane], red[sample], green[sample], blue[sample], opacity, remaining)
+                ambiguous &= ambiguous - 1
+            }
+        }
+        else
+        {
+            store(cast([*] u32, pixel), packed)
+        }
+    }
+
+    for at in blocks * 4 until width
+    {
+        let pixel = output + at * 4
+        let prior = cast(const [*] u32, pixel)[0]
+        writePackedLabColorPixel(pixel, prior, red[at], green[at], blue[at], opacity, remaining)
+    }
+}
+
 private func writePackedBlendRow(tile: const *Tile, column, width: u64, output: [*] u8, table: const [*] u8)
 {
     let red   = tile.data.buffer + column
@@ -1338,6 +1622,28 @@ private func writePackedBlendRow(tile: const *Tile, column, width: u64, output: 
         pixel[0] = table[(cast(u32, pixel[0]) << 8) | red[x]]
         pixel[1] = table[(cast(u32, pixel[1]) << 8) | green[x]]
         pixel[2] = table[(cast(u32, pixel[2]) << 8) | blue[x]]
+    }
+}
+
+private func(HAS_ALPHA: bool) writeDissolvePlanarRow(tile: const *Tile, column, width: u64, output: [*] u8, opacity: f32, random: *DissolveRandom, keepAlpha: bool)
+{
+    let red      = tile.data.buffer + column
+    let green    = red + tile.planeStride
+    let blue     = green + tile.planeStride
+    let alpha    = blue + tile.planeStride
+    let pixels   = cast([*] u32, output)
+    let strength = opacity * 255
+    for x in width
+    {
+        let coverage = HAS_ALPHA ? normalize(alpha[x]) * opacity * 255 : strength
+        if cast(f32, random.nextSample()) < coverage
+        {
+            let coverageByte = keepAlpha ? pixels[x] & 0xFF00_0000 : 0xFF00_0000_u32
+            pixels[x] = cast(u32, red[x]) |
+                        (cast(u32, green[x]) << 8) |
+                        (cast(u32, blue[x]) << 16) |
+                        coverageByte
+        }
     }
 }
 
@@ -1412,10 +1718,16 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         fail UnsupportedFormatError{"XCF layer effects are unsupported"}
     }
 
-    let mode   = showMask ? 28_u32 : layer.mode
-    let modern = isModernBlend(mode)
-    let alpha  = isAlphaBlend(mode)
-    if not modern and mode != 0 and mode != 28 and not isLegacyBlend(mode) and not alpha
+    let mode     = showMask ? 28_u32 : layer.mode
+    let modern   = isModernBlend(mode)
+    let alpha    = isAlphaBlend(mode)
+    let dissolve = mode == BlendDissolve
+    if not modern and
+       mode != 0 and
+       mode != 28 and
+       not isLegacyBlend(mode) and
+       not alpha and
+       not dissolve
     {
         fail UnsupportedFormatError{"unsupported XCF layer blend mode"}
     }
@@ -1423,7 +1735,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
     try options.checkImage(layer.width, layer.height, layout.outputFormat())
     let space       = showMask ? 1_s32 : layer.compSpace
     let compositing = showMask ? 1_s32 : layer.compMode
-    let maxMode     = modern or alpha or mode == 28 ? 4 : 2
+    let maxMode     = modern or alpha or dissolve or mode == 28 ? 4 : 2
     if not isRgbSpace(space) or
        compositing < -maxMode or
        compositing > maxMode or
@@ -1432,7 +1744,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         fail UnsupportedFormatError{"unsupported XCF layer compositing space or mode"}
     }
 
-    let linear = (modern or alpha or mode == 28) and isLinearSpace(space)
+    let linear = dissolve ? (first ? sourceLinear : canvas.linear) : (modern or alpha or mode == 28) and isLinearSpace(space)
     #static if not SINGLE
     {
         if first
@@ -1487,6 +1799,12 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                          paint.clipBackdrop and
                          paint.linearBlend == canvas.linear
     var tile, maskTile: Tile
+    var dissolvedRows:  Array!{DissolveRandom}
+    if dissolve
+    {
+        dissolvedRows.resize(Math.min(TileSide, canvas.height))
+    }
+
     for tileY in level.rows
     {
         let tileTop    = cast(s64, layer.y) - canvas.y + cast(s64, tileY * TileSide)
@@ -1496,6 +1814,15 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         if minY >= maxY
         {
             continue
+        }
+
+        if dissolve
+        {
+            let x = cast(u64, Math.max(canvas.x, cast(s64, layer.x)))
+            for row in minY until maxY
+            {
+                dissolvedRows[cast(u64, row - minY)].startRow(x, cast(u64, canvas.y + row))
+            }
         }
 
         for tileX in level.columns
@@ -1519,8 +1846,9 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
 
             for y in minY until maxY
             {
-                let dest   = (canvas.height - 1 - cast(u64, y)) * canvas.width + cast(u64, minX)
-                let source = cast(u64, y - tileTop) * tileWidth
+                let dest     = (canvas.height - 1 - cast(u64, y)) * canvas.width + cast(u64, minX)
+                let source   = cast(u64, y - tileTop) * tileWidth
+                let rowIndex = cast(u64, y - minY)
                 #static if SINGLE
                 {
                     let output = cast([*] T, unwrap canvas.packed) + dest * 4
@@ -1533,7 +1861,36 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                             continue
                         }
 
+                        if canvas.labColorOpacity
+                        {
+                            let column = source + cast(u64, minX - tileLeft)
+                            writePackedLabColorRow(&tile, column, cast(u64, maxX - minX), output, canvas.labColorOpacity)
+                            continue
+                        }
+
+                        if dissolve and
+                           kind <= 1 and
+                           not sourceLinear and
+                           not hasMask and
+                           layout.compression == .Rle
+                        {
+                            let column = source + cast(u64, minX - tileLeft)
+                            let width  = cast(u64, maxX - minX)
+                            let random = &dissolvedRows[rowIndex]
+                            if kind == 1
+                            {
+                                writeDissolvePlanarRow!{true}(&tile, column, width, output, paint.opacity, random, paint.clipBackdrop)
+                            }
+                            else
+                            {
+                                writeDissolvePlanarRow!{false}(&tile, column, width, output, paint.opacity, random, paint.clipBackdrop)
+                            }
+
+                            continue
+                        }
+
                         if kind <= 1 and
+                           not dissolve and
                            not sourceLinear and
                            not hasMask and
                            layer.opacity == 1 and
@@ -1556,10 +1913,17 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
 
                     for x in minX until maxX
                     {
-                        let sample = source + cast(u64, x - tileLeft)
-                        let values = try readColor!{T}(&tile, sample, kind, layout)
-                        let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
-                        let alpha  = packSample!{T}(coverageSample(values[3]) * paint.opacity * mask)
+                        let sample  = source + cast(u64, x - tileLeft)
+                        let values  = try readColor!{T}(&tile, sample, kind, layout)
+                        let mask    = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
+                        var opacity = coverageSample(values[3]) * paint.opacity * mask
+                        if dissolve
+                        {
+                            let random = &dissolvedRows[rowIndex]
+                            opacity = dissolveCoverage(values[3], paint.opacity, mask, random) ? 1.0 : 0.0
+                        }
+
+                        let alpha = packSample!{T}(opacity)
                         if alpha
                         {
                             let pixel = output + (x - minX) * 4
@@ -1586,6 +1950,20 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
                 else
                 {
                     let output = canvas.pixels.buffer + dest
+                    if dissolve
+                    {
+                        let random = &dissolvedRows[rowIndex]
+                        for x in minX until maxX
+                        {
+                            let sample = source + cast(u64, x - tileLeft)
+                            let values = try readColor!{T}(&tile, sample, kind, layout)
+                            let mask   = hasMask ? coverageSample(try readTileSample!{T}(&maskTile, sample, 0, layout.sampleEncoding)) : 1.0
+                            blendDissolvePixel(&output[x - minX], values, mask, &paint, random, sourceLinear, canvas.linear)
+                        }
+
+                        continue
+                    }
+
                     if planarMultiply
                     {
                         let sample = source + cast(u64, minX - tileLeft)
@@ -1709,7 +2087,10 @@ private func groupClipsBackdrop(layers: const [..] Layer, begin, end: u64)->bool
     {
         let layer = &layers[index]
         index += 1
-        let active = layer.visible and layer.opacity and not (layer.showMask and layer.mask)
+        let active = layer.visible and
+                     layer.opacity and
+                     not layer.floatingTarget and
+                     not (layer.showMask and layer.mask)
         if active and (layer.compMode == 3 or layer.compMode == -3 or layer.compMode == 4 or layer.compMode == -4)
         {
             return true
@@ -1748,11 +2129,12 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     let passThrough      = mode == 61
     let modern           = isModernBlend(mode)
     let alpha            = isAlphaBlend(mode)
+    let dissolve         = mode == BlendDissolve
     let excludesBackdrop = passThrough and not first and groupClipsBackdrop(layers, index + 1, layer.subtreeEnd)
     let sourceClip       = sourceClipFor(layer.compMode, first)
-    let maxMode          = modern or alpha or mode == 28 ? 4 : 2
+    let maxMode          = modern or alpha or dissolve or mode == 28 ? 4 : 2
     let legacy           = isLegacyBlend(mode)
-    if (mode != 0 and mode != 28 and not passThrough and not modern and not legacy and not alpha) or
+    if (mode != 0 and mode != 28 and not passThrough and not modern and not legacy and not alpha and not dissolve) or
        layer.showMask or
        not isRgbSpace(layer.compSpace) or
        layer.compMode < -maxMode or
@@ -1801,7 +2183,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
 
     discard try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, layer.depth + 1, &group, options, zlib, workBytes, not passThrough or first)
 
-    let linear = (mode == 28 or passThrough or modern or alpha) and isLinearSpace(layer.compSpace)
+    let linear = dissolve ? (first ? group.linear : canvas.linear) : (mode == 28 or passThrough or modern or alpha) and isLinearSpace(layer.compSpace)
     if excludesBackdrop
     {
         // Child clipping removes the external backdrop from the group's own composite.
@@ -1838,13 +2220,25 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
         opacity: layer.opacity}
     if not hasMask
     {
+        var random: DissolveRandom
         for row in group.height
         {
             let below = canvas.pixels.buffer + (canvas.height - 1 - cast(u64, top - canvas.y) - row) * canvas.width + cast(u64, left - canvas.x)
             let above = group.pixels.buffer + (group.height - 1 - row) * group.width
-            for column in group.width
+            if dissolve
             {
-                compositeGroupPixel(&below[column], &above[column], 1, &paint, linear, passThrough)
+                random.startRow(cast(u64, left), cast(u64, top) + row)
+                for column in group.width
+                {
+                    blendDissolvePixel(&below[column], above[column], 1, &paint, &random, linear, linear)
+                }
+            }
+            else
+            {
+                for column in group.width
+                {
+                    compositeGroupPixel(&below[column], &above[column], 1, &paint, linear, passThrough)
+                }
             }
         }
 
@@ -1859,12 +2253,26 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     let lastTileY  = (cast(u64, endY - y) + TileSide - 1) / TileSide
     let firstTileX = cast(u64, left - x) / TileSide
     let lastTileX  = (cast(u64, endX - x) + TileSide - 1) / TileSide
+    var dissolvedRows: Array!{DissolveRandom}
+    if dissolve
+    {
+        dissolvedRows.resize(Math.min(TileSide, group.height))
+    }
+
     for tileY in firstTileY until lastTileY
     {
         let maskY  = y + cast(s64, tileY * TileSide)
         let height = Math.min(TileSide, cast(u64, bottom - maskY))
         let minY   = Math.max(top, maskY)
         let maxY   = Math.min(endY, maskY + cast(s64, height))
+        if dissolve
+        {
+            for row in minY until maxY
+            {
+                dissolvedRows[cast(u64, row - minY)].startRow(cast(u64, left), cast(u64, row))
+            }
+        }
+
         for tileX in firstTileX until lastTileX
         {
             let maskX = x + cast(s64, tileX * TileSide)
@@ -1888,11 +2296,60 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
                     default:      amount = coverageSample(try readTileSample!{f32}(mask, sample, 0, layout.sampleEncoding))
                     }
 
-                    compositeGroupPixel(&below[column], &above[column], amount, &paint, linear, passThrough)
+                    if dissolve
+                    {
+                        blendDissolvePixel(&below[column], above[column], amount, &paint, &dissolvedRows[cast(u64, row - minY)], linear, linear)
+                    }
+                    else
+                    {
+                        compositeGroupPixel(&below[column], &above[column], amount, &paint, linear, passThrough)
+                    }
                 }
             }
         }
     }
+}
+
+private func paintFloatingLayer(bytes: const [..] u8, layout: const *Layout, target, floating: const *Layer, canvas: *Canvas, first: bool, options: DecodeOptions, zlib: *Compress.ZLib?, workBytes: *u64) fail
+{
+    var layers: [3] Layer
+    layers[0] = target[]
+    layers[1] = floating[]
+    layers[2] = target[]
+
+    let proxy = &layers[0]
+    proxy.depth      = 0
+    proxy.subtreeEnd = layers.count
+    proxy.floating   = null
+    proxy.group      = true
+    if (target.kind & 1) and not target.lockPosition and not (target.mask and target.applyMask)
+    {
+        // A floating layer can enlarge an alpha-bearing drawable's visible bounds.
+        let left   = Math.max(canvas.x, Math.min(cast(s64, target.x), cast(s64, floating.x)))
+        let top    = Math.max(canvas.y, Math.min(cast(s64, target.y), cast(s64, floating.y)))
+        let right  = Math.min(canvas.x + cast(s64, canvas.width), Math.max(cast(s64, target.x) + target.width, cast(s64, floating.x) + floating.width))
+        let bottom = Math.min(canvas.y + cast(s64, canvas.height), Math.max(cast(s64, target.y) + target.height, cast(s64, floating.y) + floating.height))
+        if left < right and top < bottom
+        {
+            proxy.x      = cast(s32, left)
+            proxy.y      = cast(s32, top)
+            proxy.width  = cast(s32, right - left)
+            proxy.height = cast(s32, bottom - top)
+        }
+    }
+
+    layers[1].depth          = 1
+    layers[1].floatingTarget = 0
+    layers[2].depth          = 1
+    layers[2].floating       = null
+    layers[2].mask           = 0
+    layers[2].showMask       = false
+    layers[2].mode           = layout.linearSamples ? 28 : 0
+    layers[2].blendSpace     = 0
+    layers[2].compSpace      = 0
+    layers[2].compMode       = 0
+    layers[2].opacity        = 1
+    try paintGroup(bytes, layout, layers, 0, canvas, first, options, zlib, workBytes)
 }
 
 private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: const [..] Layer, begin, end, depth: u64, canvas: *Canvas, options: DecodeOptions, zlib: *Compress.ZLib?, workBytes: *u64, firstLayer = true)->bool fail
@@ -1903,12 +2360,16 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
     {
         index -= 1
         let layer = &layers[index]
-        if layer.depth != depth or not layer.visible or not layer.opacity
+        if layer.depth != depth or not layer.visible or not layer.opacity or layer.floatingTarget
         {
             continue
         }
 
-        if layer.group and not (layer.showMask and layer.mask)
+        if let floating = layer.floating where floating.visible and floating.opacity and not (layer.showMask and layer.mask)
+        {
+            try paintFloatingLayer(bytes, layout, layer, floating, canvas, first, options, zlib, workBytes)
+        }
+        else if layer.group and not (layer.showMask and layer.mask)
         {
             if layer.hasEffects
             {
@@ -1961,11 +2422,10 @@ private func canBlendPacked(layout: const *Layout, top, bottom: const *Layer)->b
            top.kind == 0 and
            not top.mask and
            not top.hasEffects and
-           isModernBlend(top.mode) and
-           not isComponentBlend(top.mode) and
+           (top.mode == BlendLchColor or (isModernBlend(top.mode) and not isComponentBlend(top.mode))) and
            (not top.compMode or top.compMode == 2 or top.compMode == -2) and
            isLinearSpace(top.compSpace) and
-           isRgbSpace(top.blendSpace) and
+           validBlendSpace(top.mode, top.blendSpace) and
            bottom.kind == 0 and
            not bottom.mask and
            not bottom.hasEffects and
@@ -1979,9 +2439,39 @@ private func canBlendPacked(layout: const *Layout, top, bottom: const *Layer)->b
            cast(u64, layout.width) * cast(u64, layout.height) >= 262_144
 }
 
+private func canDissolvePacked(layout: const *Layout, top, bottom: const *Layer)->bool
+{
+    return layout.sampleBytes == 1 and
+           not layout.linearSamples and
+           layout.compression == .Rle and
+           top.kind <= 1 and
+           not top.mask and
+           not top.hasEffects and
+           top.mode == BlendDissolve and
+           top.compMode >= -2 and
+           top.compMode <= 2 and
+           bottom.kind <= 1 and
+           not bottom.mask and
+           not bottom.hasEffects and
+           (bottom.mode == 0 or bottom.mode == 28) and
+           bottom.opacity == 1 and
+           not bottom.x and
+           not bottom.y and
+           bottom.width == layout.width and
+           bottom.height == layout.height
+}
+
 private func paintPackedLayerPair(bytes: const [..] u8, layout: const *Layout, top, bottom: const *Layer, canvas: *Canvas, options: DecodeOptions) fail
 {
     try paintLayer!{true, u8}(bytes, layout, bottom, canvas, true, options, null)
+
+    if top.mode == BlendLchColor
+    {
+        canvas.labColorOpacity = top.opacity
+        defer canvas.labColorOpacity = 0
+        try paintLayer!{true, u8}(bytes, layout, top, canvas, false, options, null)
+        return
+    }
 
     // The opaque full-frame base is represented exactly by the packed output.
     let table = Memory.new!{[65536] u8}()
@@ -2021,19 +2511,36 @@ internal func render(bytes: const [..] u8, layout: const *Layout, layers: const 
     var upper:        u64
     for layer, index in layers
     {
-        if not layer.depth and layer.visible and layer.opacity
+        if not layer.depth and layer.visible and layer.opacity and not layer.floatingTarget
         {
-            groups       = groups or layer.group
+            groups       = groups or layer.group or layer.floating
             visibleCount += 1
             upper        = selected
             selected     = index
         }
     }
 
-    if visibleCount == 2 and not groups and canBlendPacked(layout, &layers[upper], &layers[selected])
+    if visibleCount == 2 and not groups
     {
-        try paintPackedLayerPair(bytes, layout, &layers[upper], &layers[selected], &canvas, options)
-        return #move result
+        let top    = &layers[upper]
+        let bottom = &layers[selected]
+        if canDissolvePacked(layout, top, bottom)
+        {
+            if bottom.kind == 1
+            {
+                Memory.clear(result.pixels.storage(), result.byteCount)
+            }
+
+            try paintLayer!{true, u8}(bytes, layout, bottom, &canvas, true, options, null)
+            try paintLayer!{true, u8}(bytes, layout, top, &canvas, false, options, null)
+            return #move result
+        }
+
+        if canBlendPacked(layout, top, bottom)
+        {
+            try paintPackedLayerPair(bytes, layout, top, bottom, &canvas, options)
+            return #move result
+        }
     }
 
     var zlib: *Compress.ZLib?

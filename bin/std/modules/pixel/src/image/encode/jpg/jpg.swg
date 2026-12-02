@@ -245,8 +245,98 @@ impl Encoder
         }
     }
 
+    mtd(HalfHeight: bool) writeFlatMcu(source: const [*] u8, dcy, dccb, dccr: *s16)->bool
+    {
+        let right = source + 8 * .pixelSize
+        let color = rgbWord(source)
+        if rgbWord(right + 7 * .pixelSize) != color or rgbWord(right) != color
+        {
+            return false
+        }
+
+        #static if HalfHeight
+        {
+            let bottomLeft  = source - 8 * .stride
+            let bottomRight = right - 8 * .stride
+            if rgbWord(bottomLeft) != color or rgbWord(bottomRight) != color
+            {
+                return false
+            }
+        }
+
+        if not flatColorBlock(source, .stride, .pixelSize, 8, 8) or
+           not flatColorBlock(right, .stride, .pixelSize, 8, 8)
+        {
+            return false
+        }
+
+        #static if HalfHeight
+        {
+            if not flatColorBlock(bottomLeft, .stride, .pixelSize, 8, 8) or
+               not flatColorBlock(bottomRight, .stride, .pixelSize, 8, 8)
+            {
+                return false
+            }
+        }
+
+        let red   = cast(s32, source[.redOffset])
+        let green = cast(s32, source[1])
+        let blue  = cast(s32, source[.blueOffset])
+        let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
+        let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
+        let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
+        for (HalfHeight ? 4 : 2)
+        {
+            .writeFlatComponent(y, .fdtblY[0], dcy, LumaDcCodes, LumaAcCodes)
+        }
+
+        .writeFlatComponent(cb, .fdtblCb[0], dccb, ChromaDcCodes, ChromaAcCodes)
+        .writeFlatComponent(cr, .fdtblCb[0], dccr, ChromaDcCodes, ChromaAcCodes)
+        return true
+    }
+
+    mtd(HalfHeight: bool) preferFlatMcus()->bool
+    {
+        const McuHeight = HalfHeight ? 16_u32 : 8_u32
+        let width   = cast(u32, .imageX)
+        let height  = cast(u32, .imageY)
+        let columns = width / 16
+        let rows    = height / McuHeight
+        let count   = rows * columns
+        if count < 4
+        {
+            return false
+        }
+
+        let pixels  = unwrap .pixels
+        let samples = Math.min(16_u32, count)
+        let right   = 15 * .pixelSize
+        let bottom  = (McuHeight - 1) * .stride
+        var matched: u32
+        for i in samples
+        {
+            let index  = i * (count - 1) / (samples - 1)
+            let y      = index / columns
+            let x      = index - y * columns
+            let source = pixels + (height - 1 - y * McuHeight) * .stride + cast(u64, x) * 16 * .pixelSize
+            let color  = rgbWord(source)
+            if rgbWord(source + right) == color and
+               rgbWord(source - bottom) == color and
+               rgbWord(source - bottom + right) == color
+            {
+                matched += 1
+                if matched * 4 >= samples
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     #[Swag.Inline]
-    mtd(HalfHeight: bool, Complete: bool) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
+    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
     {
         using Math.Simd
 
@@ -275,6 +365,14 @@ impl Encoder
             }
         }
 
+        #static if Complete and Flat
+        {
+            if .writeFlatMcu!{HalfHeight}(source, dcy, dccb, dccr)
+            {
+                return
+            }
+        }
+
         // The scan orders luminance data units left to right, then top to bottom.
         for blockY in LumaBlocksHigh
         {
@@ -297,8 +395,18 @@ impl Encoder
         .processDU!{false}(cr, .fdtblCb, dccr)
     }
 
-    mtd(HalfHeight: bool) encodeSubsampled()
+    mtd(HalfHeight: bool, Flat: bool = false) encodeSubsampled()
     {
+        #static if not Flat
+        {
+            // Sample larger images before choosing a scan for uniformly colored units.
+            if cast(u32, .imageX) * .imageY >= 524_288 and .preferFlatMcus!{HalfHeight}()
+            {
+                .encodeSubsampled!{HalfHeight, true}()
+                return
+            }
+        }
+
         const McuHeight = HalfHeight ? 16_u32 : 8_u32
         var dcy, dccb, dccr: s16
         var cb, cr: [64] s16
@@ -314,8 +422,8 @@ impl Encoder
             {
                 for var x = 0_u32; x < fullWidth; x += 16
                 {
-                    .writeMcu!{HalfHeight, true}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
-                                                 cb, cr, &dcy, &dccb, &dccr)
+                    .writeMcu!{HalfHeight, true, Flat}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
+                                                       cb, cr, &dcy, &dccb, &dccr)
                 }
 
                 if fullWidth != width

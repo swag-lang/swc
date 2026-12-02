@@ -99,6 +99,8 @@ AstNodeRef Parser::parseIntrinsicCallExpr(uint32_t numParams)
 
     if (nodePtr->intrinsicId == TokenId::IntrinsicMulWide && nodeArgs.size() == 5)
         numParams = 5;
+    if (nodePtr->intrinsicId == TokenId::IntrinsicVecClmul2XorQuad && nodeArgs.size() == 3)
+        numParams = 3;
 
     if (numParams != UINT32_MAX)
         reportArgumentCountForList(tokRef, nodeArgs, numParams, numParams, false);

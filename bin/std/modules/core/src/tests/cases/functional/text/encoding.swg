@@ -67,23 +67,155 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     }
 }
 
-// Endian encoders spell BMP values and supplementary scalars in the documented byte order.
+// Long ASCII runs and mixed Unicode tails use the expected wire bytes in both byte orders.
 #test
 {
-    const Utf16Le: [8] u8  = [0x41, 0, 0xAC, 0x20, 0x3D, 0xD8, 0, 0xDE]
-    const Utf16Be: [8] u8  = [0, 0x41, 0x20, 0xAC, 0xD8, 0x3D, 0xDE, 0]
-    const Utf32Le: [12] u8 = [0x41, 0, 0, 0, 0xAC, 0x20, 0, 0, 0, 0xF6, 1, 0]
-    const Utf32Be: [12] u8 = [0, 0, 0, 0x41, 0, 0, 0x20, 0xAC, 0, 1, 0xF6, 0]
+    func check(encoding: Text.Encoding, asciiIndex: u64, bom, tail: const [..] u8)
+    {
+        const Ascii  = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_.~"
+        const Ending = "\x00\u20AC\U0001F642!"
 
-    let utf16Le = expect Text.encode("A€😀", .Utf16Le)
-    let utf16Be = expect Text.encode("A€😀", .Utf16Be)
-    let utf32Le = expect Text.encode("A€😀", .Utf32Le)
-    let utf32Be = expect Text.encode("A€😀", .Utf32Be)
+        let empty   = expect Text.encode("", encoding)
+        let onlyBom = expect Text.encode("", encoding, includeBom: true)
+        Swag.require(empty.isEmpty())
+        Swag.require(Slice.equals(onlyBom.toSlice(), bom))
 
-    Swag.require(Slice.equals(utf16Le.toSlice(), Utf16Le))
-    Swag.require(Slice.equals(utf16Be.toSlice(), Utf16Be))
-    Swag.require(Slice.equals(utf32Le.toSlice(), Utf32Le))
-    Swag.require(Slice.equals(utf32Be.toSlice(), Utf32Be))
+        for prefixSize in [0_u64, 31, 32, 33, 65]
+        {
+            let prefix  = Ascii[until prefixSize]
+            let storage = String.join("?", prefix, Ending)
+
+            // Drop the sentinel so encoding starts at an unaligned address.
+            let text = storage.toString()[1 until storage.count]
+
+            var expected: Array!{u8}
+            var unit:     [4] u8
+            for value in cast(const [..] u8, prefix)
+            {
+                unit[asciiIndex] = value
+                expected.add(unit[until bom.count])
+            }
+
+            expected.add(tail)
+            for includeBom in [false, true]
+            {
+                let encoded      = expect Text.encode(text, encoding, includeBom: includeBom)
+                let payloadStart = includeBom ? bom.count : 0
+                Swag.require(encoded.count == payloadStart + expected.count)
+                let bytes = encoded.toSlice()
+                if includeBom
+                {
+                    Swag.require(Slice.equals(bytes[until payloadStart], bom))
+                }
+
+                let payload = bytes[payloadStart until bytes.count]
+                Swag.require(Slice.equals(payload, expected.toSlice()))
+                let decoded = Text.decode(payload, encoding)
+                Swag.require(Slice.equals(decoded.toSlice(), cast(const [..] u8, text)))
+            }
+        }
+    }
+
+    check(.Utf16Le, 0, [0xFF_u8, 0xFE], [0_u8, 0, 0xAC, 0x20, 0x3D, 0xD8, 0x42, 0xDE, 0x21, 0])
+    check(.Utf16Be, 1, [0xFE_u8, 0xFF], [0_u8, 0, 0x20, 0xAC, 0xD8, 0x3D, 0xDE, 0x42, 0, 0x21])
+    check(.Utf32Le, 0, [0xFF_u8, 0xFE, 0, 0], [0_u8, 0, 0, 0, 0xAC, 0x20, 0, 0, 0x42, 0xF6, 1, 0, 0x21, 0, 0, 0])
+    check(.Utf32Be, 3, [0_u8, 0, 0xFE, 0xFF], [0_u8, 0, 0, 0, 0, 0, 0x20, 0xAC, 0, 1, 0xF6, 0x42, 0, 0, 0, 0x21])
+}
+
+// Homogeneous multibyte runs keep their lane order through width changes and a scalar tail.
+#test
+{
+    struct Run
+    {
+        text:         string
+        utf16, utf32: const [..] u32
+        repeat:       u64
+    }
+
+    const Ascii        = "a9 "
+    const Two          = "\u0080\u00A2\u07FF"
+    const Three        = "\u0800\u20AC\uD7FF\uE000"
+    const Four         = "\U00010000\U0001F642\U0010FFFF"
+    const Tail         = "!\x00\u07FF\u0800\U00010000"
+    const AsciiUnits   = [0x61_u32, 0x39, 0x20]
+    const TwoUnits     = [0x80_u32, 0xA2, 0x7FF]
+    const ThreeUnits   = [0x800_u32, 0x20AC, 0xD7FF, 0xE000]
+    const FourUnits    = [0xD800_u32, 0xDC00, 0xD83D, 0xDE42, 0xDBFF, 0xDFFF]
+    const FourScalars  = [0x10000_u32, 0x1F642, 0x10FFFF]
+    const TailUnits    = [0x21_u32, 0, 0x7FF, 0x800, 0xD800, 0xDC00]
+    const TailScalars  = [0x21_u32, 0, 0x7FF, 0x800, 0x10000]
+    const TwoRepeats   = 11_u64
+    const ThreeRepeats = 6_u64
+    let runs = [Run{Ascii, AsciiUnits, AsciiUnits, 1},
+                Run{Two, TwoUnits, TwoUnits, TwoRepeats},
+                Run{Three, ThreeUnits, ThreeUnits, ThreeRepeats},
+                Run{Four, FourUnits, FourScalars, 7},
+                Run{Tail, TailUnits, TailScalars, 1}]
+
+    var storage: String = "?"
+    var utf16Units, utf32Units: Array!{u32}
+    for run in runs
+    {
+        for run.repeat
+        {
+            storage.append(run.text)
+            utf16Units.add(run.utf16)
+            utf32Units.add(run.utf32)
+        }
+    }
+
+    // Drop the sentinel so the homogeneous runs start from an unaligned base address.
+    let text = storage.toString()[1 until storage.count]
+
+    func requireInvalid(text: string, encoding: Text.Encoding)
+    {
+        var outcome: Swag.Error
+        catch encodeText(text, encoding) as outcome
+        Swag.require(outcome.value() is Errors.InvalidFormatError)
+    }
+
+    struct Corruption
+    {
+        offset: u64
+        byte:   u8
+    }
+
+    // Preserve each continuation position while making a value overlong, surrogate or out of range.
+    let threeStart  = Ascii.count + TwoRepeats * Two.count
+    let fourStart   = threeStart + ThreeRepeats * Three.count
+    let corruptions = [Corruption{Ascii.count + 7 * Two.count, 0xC0},
+                       Corruption{threeStart + 3 * Three.count + 2 * 3 + 1, 0xA0},
+                       Corruption{fourStart + 3 * Four.count + 2 * 4 + 1, 0x90}]
+    var malformed: String = text
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
+    {
+        let utf32     = encoding == .Utf32Le or encoding == .Utf32Be
+        let bigEndian = encoding == .Utf16Be or encoding == .Utf32Be
+        let unitSize  = utf32 ? 4_u64 : 2
+        let units     = utf32 ? utf32Units.toSlice() : utf16Units.toSlice()
+        var expected: Array!{u8}
+        for value in units
+        {
+            for index in unitSize
+            {
+                let shift = 8 * (bigEndian ? unitSize - index - 1 : index)
+                expected.add(cast(u8, (value >> shift) & 0xFF))
+            }
+        }
+
+        let encoded = expect Text.encode(text, encoding)
+        Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
+
+        for corruption in corruptions
+        {
+            let original = malformed[corruption.offset]
+            malformed[corruption.offset] = corruption.byte
+            requireInvalid(malformed, encoding)
+            malformed[corruption.offset] = original
+        }
+
+        requireInvalid(text[until text.count - 1], encoding)
+    }
 }
 
 // Windows-1252 maps its punctuation extensions and has no BOM.
@@ -242,6 +374,36 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         Swag.require(Text.decode(le32[until 4 * count], .Utf32Le) == expected)
         Swag.require(Text.decode(be32[until 4 * count], .Utf32Be) == expected)
     }
+}
+
+// Big-endian decoding also accepts bytes that start at an unaligned address.
+#test
+{
+    const Utf16: [22] u8 = [
+        0, 'A', 0, 'B', 0, 'C', 0, 'D', 0, 'E', 0, 'F', 0, 'G',
+        0xD8, 0x3D, 0xDE, 0x00,
+        0xD8, 0, 0, 'H']
+
+    const Utf32: [36] u8 = [
+        0, 0, 0, 'A', 0, 0, 0, 'B', 0, 0, 0, 'C', 0, 0, 0, 'D',
+        0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0x20, 0xAC, 0, 1, 0xF6, 0, 0, 0, 0, 'Z',
+        0x80, 0, 0, 0]
+
+    var backing: [Utf32.count + 15] u8
+    let base   = cast(u64, &backing[0])
+    let offset = (17 - (base & 15)) & 15
+    var bytes  = backing[offset to]
+    Swag.require((cast(u64, &bytes[0]) & 15) == 1)
+
+    // The pair straddles the eighth unit, while the later high surrogate leaves H intact.
+    Memory.copy(bytes.buffer, Utf16.buffer, Utf16.count)
+    let utf16 = bytes[until Utf16.count]
+    Swag.require(Text.decode(utf16, .Utf16Be) == "ABCDEFG😀�H")
+    Swag.require(Text.decode(utf16[until 16], .Utf16Be) == "ABCDEFG�")
+
+    Memory.copy(bytes.buffer, Utf32.buffer, Utf32.count)
+    let utf32 = bytes[until Utf32.count]
+    Swag.require(Text.decode(utf32, .Utf32Be) == "ABCD�€😀Z�")
 }
 
 // Code page 1252 is Latin-1 plus the punctuation an actual document uses, where Latin-1 leaves

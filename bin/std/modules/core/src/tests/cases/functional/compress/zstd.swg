@@ -179,6 +179,29 @@ func fillLetters(output: [..] u8)
 
 #test
 {
+    const BlockBytes = 24_u64
+    const Original = "01234567abcdefghijklmnop"
+    const Partial  = "01234567ABCDEFGHIJKLMNOP"
+    var input: Array!{u8}
+    input.add(Original)
+    input.add(Partial)
+    input.add(Original)
+
+    var finder: Zstd.FrameMatchFinder
+    finder.init(input.count)
+    discard finder.find(input.storage(), 0, 0, BlockBytes)
+    finder.blockStart = BlockBytes
+    let short = finder.find(input.storage() + BlockBytes, 0, 0, BlockBytes)
+    Swag.require(short.distance == BlockBytes and short.length == 8)
+
+    // Both positions have the same prefix; only the older one matches the entire block.
+    finder.blockStart = 2 * BlockBytes
+    let long = finder.find(input.storage() + 2 * BlockBytes, 0, 0, BlockBytes)
+    Swag.require(long.distance == 2 * BlockBytes and long.length == BlockBytes)
+}
+
+#test
+{
     const ChunkBytes = 1024_u64 * 1024
     var input: Array!{u8}
     input.resize(2 * ChunkBytes + 137)

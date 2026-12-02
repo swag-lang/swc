@@ -94,6 +94,10 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   against 161.08 and 155.19 ms with LibRaw 0.21.4. The Z6 takes 139.76 vs 558.60 ms.
   The output geometry matches and each renderer uses its own color pipeline. Full and
   reduced Swag outputs match DNGs made from the independently decoded mosaics.
+- Combining group sign reads, SIMD wavelet reconstruction and Bayer packing takes
+  Nikon Z6III HE DX unpacking from 161.78 to 102.64 ms on one core. In the paired
+  comparison with ticoraw 0.2.0, Swag takes 99.19 ms against 214.25 ms. All
+  10,688,000 raw samples match, as do the samples in 48 synthetic profiles.
 - Next: connect progressive or region decoding to background publication, beginning with one large
   standalone raster format and retaining the existing cache ceilings.
 - Done when: metadata and a bounded preview appear before full decode where possible, visible

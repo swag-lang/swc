@@ -537,16 +537,38 @@ func stripJsonFixtureBlanks(input: string)->String
     let invalidPosition = assume cast(const *Errors.SyntaxError, errInvalidEscape)
     Swag.require(invalidPosition.seek == 31 and invalidPosition.line == 2 and invalidPosition.col == 30)
 
-    const InvalidUnicodeEscapes = [
-        #raw """{"text":"\u12G4"}""",
-        #raw """{"text":"\uDC00"}""",
-        #raw """{"text":"\uD800"}""",
-        #raw """{"text":"\uD800\u0041"}"""]
-    for input in InvalidUnicodeEscapes
+    struct UnicodeFailure
     {
+        suffix:    string
+        bytesRead: u64
+        message:   string
+    }
+
+    const Prefix     = "\r\n  {\"text\":\"\\u"
+    const HexDigits  = "JSON Unicode escape needs four hexadecimal digits"
+    const MissingLow = "JSON Unicode escape is missing the low surrogate"
+    const InvalidUnicodeEscapes = [
+        UnicodeFailure{"1", 1, HexDigits},
+        UnicodeFailure{"12", 2, HexDigits},
+        UnicodeFailure{"123", 3, HexDigits},
+        UnicodeFailure{"G123\"}", 1, HexDigits},
+        UnicodeFailure{"12G4\"}", 3, HexDigits},
+        UnicodeFailure{"123G\"}", 4, HexDigits},
+        UnicodeFailure{"DC00\"}", 4, "JSON Unicode escape contains an unpaired low surrogate"},
+        UnicodeFailure{"D800", 4, MissingLow},
+        UnicodeFailure{"D800\"}", 5, MissingLow},
+        UnicodeFailure{"D800\\u0041\"}", 10, "JSON Unicode escape contains an invalid low surrogate"}]
+    for invalid in InvalidUnicodeEscapes
+    {
+        let input = String.join(Prefix, invalid.suffix)
         var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(&decoder, cast(const [..] u8, input)) as errorOutcome
-        Swag.require(errorOutcome.value() is Errors.SyntaxError)
+        catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(&decoder, input.toSlice()) as errorOutcome
+        let error = errorOutcome.value()
+        Swag.require(error is Errors.SyntaxError, invalid.suffix)
+        Swag.require(Errors.message(error) == invalid.message, invalid.suffix)
+        let position = assume cast(const *Errors.SyntaxError, error)
+        let seek     = Prefix.count + invalid.bytesRead
+        Swag.require(position.seek == seek and position.line == 2 and position.col == seek - 1, invalid.suffix)
     }
 }
 

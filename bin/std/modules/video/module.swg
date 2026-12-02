@@ -159,6 +159,10 @@ preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadTh
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences,
 alpha auxiliaries, fractional apertures, and image encoding are outside its scope.
 
+H.264 readers support progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
+and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. Planar output preserves
+the decoded chroma layout.
+
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252
 text are detected. The decoder keeps cue timing and readable text while leaving font, color,

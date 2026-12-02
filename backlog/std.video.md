@@ -127,16 +127,20 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   and malformed input stays within the configured limits.
 - Related: std.video.005
 
-### std.video.012 — 4:2:2 is the chroma format H.264 still refuses
+### std.video.012 — Decode progressive 8-bit H.264 4:2:2
 
-- Evidence: `decode/h264/sets.swg` fails a sequence set whose `chroma_format_idc` is neither 1
-  nor 3, and `Sps.chromaShift` states one halving or none, so it cannot express half width at
-  full height. 4:2:2 needs its own geometry: eight chroma blocks per plane, a 2x4 chroma DC
-  transform with its own scan, a chroma quantizer offset of `+3`, and its own CABAC categories.
-- Next: decide whether a real file needs it; if so, give `Sps` separate horizontal and
-  vertical chroma shifts, then implement the chroma DC transform.
-- Done when: a 4:2:2 fixture encoded by x264 decodes byte-exact against FFmpeg, beside the
-  4:2:0 and 4:4:4 ones in `video/src/tests/datas`.
+- Evidence: 4:2:2 stores half-width, full-height chroma, so its macroblock carries eight
+  chroma blocks per plane. It uses a 2x4 chroma DC transform with a different scan, DC
+  quantizer offset `+3`, and its own CAVLC tables and CABAC contexts.
+- Landed: the H.264 decoder keeps the 4:2:2 plane geometry through motion compensation,
+  intra prediction, residual reconstruction, and the loop filter. Planar frames use the
+  existing half-width, full-height texture layout. Two 50x35 x264 High 4:2:2 fixtures cover
+  CABAC with two slices and reordered B pictures, and CAVLC with one slice and I/P pictures.
+  All three planes across sixteen pictures, plus forward and backward seeks, match FFmpeg 9.1
+  byte for byte. The existing 4:2:0 and 4:4:4 reference fixtures also match.
+  A one-lane 1920x1080 High 4:2:2 clip matches FFmpeg 9.1 on all 199,065,600 visible samples.
+  Over seven trials of 40 timed pictures after eight warmup pictures, the median is 7.56 ms
+  per picture in Swag and 4.26 ms in FFmpeg.
 - Related: std.video.014
 
 ### std.video.013 — H.264 multi-slice scheduling needs its own cost and progress contract

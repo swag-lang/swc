@@ -46,10 +46,11 @@ private struct EncodedImage
     isGray:  bool
 }
 
-private struct BorrowedStream
+private struct PendingStream
 {
     bufferOffset: u64
-    bytes:        const [..] u8
+    bytes:        const [..] u8 = []
+    owned:        Array!{u8}
 }
 
 private struct CidFontUse
@@ -70,7 +71,7 @@ private struct Writer
     shareFontPrograms: bool
     bytes:             Array!{u8}
     offsets:           Array!{u64}
-    streams:           Array!{BorrowedStream}
+    streams:           Array!{PendingStream}
     streamBytes:       u64
     flushed:           u64
     zlib:              Compress.ZLib
@@ -90,7 +91,7 @@ private impl Writer
     {
         let buffered = .bytes.toSlice()
         var offset: u64
-        for stream in .streams
+        for &stream in .streams
         {
             try file.writeAll(buffered[offset until stream.bufferOffset])
             try file.writeAll(stream.bytes)
@@ -133,7 +134,7 @@ private impl Writer
         .append(Format.toString("/Length % >>\nstream\n", data.count).toString())
         if borrow
         {
-            .streams.add({.bytes.count, data})
+            .streams.add({bufferOffset: .bytes.count, bytes: data})
             .streamBytes += data.count
         }
         else
@@ -143,6 +144,17 @@ private impl Writer
 
         .append("\nendstream\n")
         .endObject()
+    }
+
+    mtd streamObject(number: u32, data: *Array!{u8}, dictionary: string)
+    {
+        let deferStream = .borrowStreams and data.count >= MinBorrowedStreamSize
+        .streamObject(number, data.toSlice(), dictionary, deferStream)
+        if deferStream
+        {
+            // The writer owns newly compressed data until the pending stream is flushed.
+            .streams[.streams.count - 1].owned = #move data[]
+        }
     }
 }
 
@@ -1248,7 +1260,7 @@ private impl Writer
             let encoded    = encodeImagePixels(image)
             let width      = cast(u64, image.width)
             let components = encoded.isGray or encoded.palette.count ? 1_u64 : 3_u64
-            let samples    = #move try compressImageSamples(&.zlib, encoded.samples.toSlice(), width, components, encoded.bitsPerComponent)
+            var samples    = #move try compressImageSamples(&.zlib, encoded.samples.toSlice(), width, components, encoded.bitsPerComponent)
             var maskObject: u32
             if encoded.alpha.count
             {
@@ -1276,18 +1288,18 @@ private impl Writer
                 dictionary.appendFormat(" /DecodeParms << /Predictor 15 /Colors % /Columns % >>", components, width)
             }
 
-            .streamObject(imageObject.number, samples.bytes.toSlice(), dictionary.toString())
+            .streamObject(imageObject.number, &samples.bytes, dictionary.toString())
 
             if maskObject
             {
-                let maskData = #move try compressImageSamples(&.zlib, encoded.alpha.toSlice(), width, 1)
+                var maskData = #move try compressImageSamples(&.zlib, encoded.alpha.toSlice(), width, 1)
                 var maskDict = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", image.width, image.height)
                 if maskData.predicted
                 {
                     maskDict.appendFormat(" /DecodeParms << /Predictor 15 /Colors 1 /Columns % >>", width)
                 }
 
-                .streamObject(maskObject, maskData.bytes.toSlice(), maskDict.toString())
+                .streamObject(maskObject, &maskData.bytes, maskDict.toString())
             }
         }
     }

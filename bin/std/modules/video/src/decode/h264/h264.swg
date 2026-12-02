@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0 and 4:4:4 Baseline, Main, High, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, 4:2:2 chroma, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
 
@@ -75,8 +75,7 @@ struct BlockMotion
 // container knows each sample's composition time and reorders decoded frames itself, so the
 // decoder only keeps the reference frames prediction needs.
 //
-// Only progressive 8-bit 4:2:0 streams are read. Baseline, Constrained Baseline, Main, and
-// High profile features are supported: CAVLC and CABAC entropy coding, I, P, and B slices,
+// Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 streams are supported. The decoder handles CAVLC and CABAC entropy coding, I, P, and B slices,
 // multiple slices per picture, multiple and long-term reference frames, explicit and implicit
 // weighted prediction, spatial and temporal direct modes, 8x8 transforms, and scaling lists.
 struct Decoder
@@ -104,8 +103,8 @@ struct Decoder
     intraModes:  Array!{u8}     // Intra 4x4 prediction mode, DC for non-intra blocks.
     nonZeroLuma: Array!{u8}     // Nonzero AC coefficient count, for entropy contexts.
 
-    // Chroma nonzero counts, one per chroma 4x4 block: four per macroblock in 4:2:0, and the
-    // sixteen of the luma grid in 4:4:4, where a colour plane carries as many blocks as luma.
+    // Chroma nonzero counts, one per chroma 4x4 block: four per macroblock in 4:2:0, eight
+    // in 4:2:2, and the sixteen of the luma grid in 4:4:4.
     nonZeroCb: Array!{u8}
     nonZeroCr: Array!{u8}
     codedLuma: Array!{u8}     // Any coefficient coded in the block, for deblocking.
@@ -132,6 +131,7 @@ struct Decoder
     // slice contexts remain here until inter reconstruction fans out through the runtime scheduler.
     parsedMbs:          Array!{Mb}
     parsedResiduals:    Array!{MbResidual}
+    parsedResiduals422: Array!{MbResidual422}     // The colour planes of a 4:2:2 picture, if any.
     parsedResiduals444: Array!{MbResidual444}     // The colour planes of a 4:4:4 picture, if any.
     parsedExtraJobs:    Array!{MbExtraJobs}
     pictureSlices:      Array!{Slice}
@@ -888,7 +888,7 @@ impl Decoder
 
         let sps   = unwrap .sps
         let frame = found
-        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift())
+        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY())
         frame.setColorSignal(sps)
         frame.frameNum = frameNum
         frame.poc      = poc
@@ -896,7 +896,7 @@ impl Decoder
 
         let mbCount     = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight)
         let blocks      = mbCount * 16
-        let chromaCells = sps.is444() ? blocks : mbCount * 4
+        let chromaCells = blocks >> (sps.chromaShift() + sps.chromaShiftY())
         if .mbInfo.count != mbCount or .nonZeroCb.count != chromaCells
         {
             .mbInfo.resize(mbCount)
@@ -927,9 +927,14 @@ impl Decoder
             {
                 .parsedResiduals444.reserve(mbCount)
             }
+            else if sps.is422()
+            {
+                .parsedResiduals422.reserve(mbCount)
+            }
         }
 
         .parsedResiduals.clear()
+        .parsedResiduals422.clear()
         .parsedResiduals444.clear()
         .parsedExtraJobs.clear()
 

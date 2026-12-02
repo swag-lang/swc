@@ -426,6 +426,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   it pays to store one. Save CPU time falls by 39 to 49 percent on the four fixtures, and the
   encoded streams reconstruct the original RGB samples. The large photo keeps the same bytes
   and takes 367 ms of save CPU time with either writer.
+- The writer transfers large newly compressed images and masks to the file flush. The large
+  authored photo takes 364 ms of save CPU time, down from 377 ms in an interleaved tmpfs series.
+  The seven measured PDFs have identical bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -661,6 +664,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The 130 measured rasters match at 1200 px. At 2400 px, `sample2.pdf` goes from 21.35 to
   16.16 ms, and the rotated PDFBox page goes from 18.89 to 12.98 ms. PDFium takes 6.61
   and 2.04 ms in the same comparison.
+- Matching the source image and the sampled soft mask addresses lets repeated translated forms
+  share the composed pixels. The 48-image public fixture takes 18.39 ms at 1200 px, down from
+  100.50 ms in the same series. Load time drops from 67.08 to 5.93 ms. PDFium takes 81.18 ms
+  overall. All 130 pages retain their bitmap checksums in the expanded comparison.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

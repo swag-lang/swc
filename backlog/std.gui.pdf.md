@@ -214,6 +214,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   buffer. The 3200 by 2200 unfiltered RGB control skips a 21.12 MB copy. Load CPU
   drops from 12.65 to 7.56 ms and total CPU from 26.60 to 20.45 ms, with identical
   pixels. PDFium takes 36.93 ms in the same one-core series.
+- Repeated form XObjects reuse their decoded operator stream within a 4 MiB budget.
+  Resources, transforms, and painting run for every placement. The 4,310-placement
+  fixture loads in 21.07 instead of 33.90 ms of CPU time. At 1200 px, total time goes
+  from 128.27 to 120.88 ms, against PDFium at 124.64 ms. Thirteen paired rasters match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -525,6 +529,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   CCITT streams up to eight bits per sample. CPU save time on the two-bit gray control
   falls from 27.21 to 0.096 ms, and the RGB image with a soft mask takes 0.293 instead
   of 100.18 ms. Four sources retain their dictionaries, payloads and PDFium rasters.
+- Opaque eight-bit Gray and RGB JPEG 2000 can retain their codestream and interpolation
+  setting. The two PDFBox images save in 0.088 and 0.084 ms of CPU time, down from 3.50
+  and 9.73 ms. Four sources preserve their dictionaries, codestreams, and PDFium rasters.
+  Two synthetic gradient codestreams retain their original file sizes. Recomposing those
+  gradients as Flate produced files about 0.21 and 0.51 MB smaller.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -847,6 +856,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   At 2400 px, the PDFBox JPEG 2000 gray page takes 3.47 instead of 8.82 ms of CPU time
   against PDFium at 4.41 ms. Swag render CPU drops from 7.32 to 1.95 ms. Twelve paired
   rasters match, including polygon, stacked rectangle, interpolation, and mask controls.
+- Affine glyph outlines now scan-convert up to 512 device pixels. In a one-core 4800 px
+  series, `sample1.pdf` goes from 150.78 to 68.44 ms of CPU time against PDFium at 83.80 ms,
+  and `sample3.pdf` goes from 128.72 to 56.51 ms against 37.71 ms. The transformed text
+  stress page goes from 10.49 s to 530.20 ms against 427.58 ms. At 1200 px, 158 matched
+  bitmaps keep their checksums. At 4800 px, the two FileSamples include changed glyph
+  edges and their mean RGB errors against PDFium rise by less than 0.003 levels. The
+  stress page mean error falls from 17.54 to 17.49 levels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

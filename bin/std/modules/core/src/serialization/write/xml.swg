@@ -305,7 +305,7 @@ impl Xml
     {
         #static if Reflection.isInteger(NT)
         {
-            appendDecimalSequence(.getOutput(), data, count, ' ')
+            appendDecimalSequence(.getOutput(), data, count, ' '_u8)
             .sequenceCounts.backPtr()[] += count
         }
         else

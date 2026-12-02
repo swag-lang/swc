@@ -96,3 +96,119 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
     defer Memory.delete(decoded)
     Swag.require(sameRoundTrip(source, decoded[]))
 }
+
+const RoundTripF32OverflowMidpoint = "340282356779733661637539395458142568448"
+
+func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
+{
+    var scalarInput, arrayInput: String
+    #static if S == Serialization.Read.Json
+    {
+        scalarInput = token
+        arrayInput  = String.join("[1.25,", token, ",2.5]")
+    }
+    else
+    {
+        scalarInput = String.join("<value>", token, "</value>")
+        arrayInput  = String.join("<values>1.25 ", token, " 2.5</values>")
+    }
+
+    var decoder: Serialization.Decoder!{S}
+    var scalar:  f32
+    expect decoder.start(scalarInput.toSlice())
+    var scalarError: Swag.Error
+    catch decoder.readTypedContent(&scalar, f32) as scalarError
+    if not scalarError.value()
+    {
+        expect decoder.end()
+    }
+
+    if finite
+    {
+        Swag.check(scalarError.value() == null and cast #bit (u32, scalar) == expected, scalarInput)
+    }
+    else
+    {
+        Swag.check(scalarError.value() is Errors.SyntaxError, scalarInput)
+    }
+
+    const Original = [6.25_f32, 7.5]
+    var values: Array!{f32}
+    values.add(Original)
+    expect decoder.start(arrayInput.toSlice())
+    var arrayError: Swag.Error
+    catch decoder.readTypedContent(&values, #typeof(values)) as arrayError
+    if not arrayError.value()
+    {
+        expect decoder.end()
+    }
+
+    if finite
+    {
+        Swag.check(arrayError.value() == null and
+                   values.count == 3 and
+                   values[0] == 1.25 and
+                   cast #bit (u32, values[1]) == expected and
+                   values[2] == 2.5,
+                   arrayInput)
+    }
+    else
+    {
+        Swag.check(arrayError.value() is Errors.SyntaxError, arrayInput)
+        Swag.check(Slice.equals(values.toSlice(), Original), arrayInput)
+    }
+}
+
+// A decimal may be larger than the last finite f32 and still round to it.
+#test
+{
+    struct Boundary
+    {
+        magnitude: string
+        finite:    bool
+    }
+
+    // The three integers round to the same f64, so the original digits decide the f32 result.
+    const Cases = [Boundary{"3.4028235e38", true},
+                   Boundary{"340282356779733661637539395458142568447", true},
+                   Boundary{RoundTripF32OverflowMidpoint, false},
+                   Boundary{"340282356779733661637539395458142568449", false}]
+    for item in Cases
+    {
+        for negative in [false, true]
+        {
+            let token    = String.join(negative ? "-" : "", item.magnitude)
+            let expected = negative ? 0xFF7F_FFFF_u32 : 0x7F7F_FFFF_u32
+            checkRoundTripF32Limit!{Serialization.Read.Json}(token, item.finite, expected)
+            checkRoundTripF32Limit!{Serialization.Read.Xml}(token, item.finite, expected)
+        }
+    }
+}
+
+struct RoundTripF32Fields
+{
+    near:     f32
+    overflow: Array!{f32}
+    tail:     u32
+}
+
+// A permissive array overflow still leaves the following field readable.
+#test
+{
+    func(S) checkRecovery(input: string)
+    {
+        var decoder: Serialization.Decoder!{S}
+        decoder.flags = .IgnoreStructFieldError
+        let decoded = expect decoder.readAll!{RoundTripF32Fields}(input)
+        defer Memory.delete(decoded)
+        Swag.check(cast #bit (u32, decoded.near) == 0x7F7F_FFFF, input)
+        Swag.check(decoded.overflow.isEmpty() and decoded.tail == 37, input)
+    }
+
+    let json = String.join("{\"near\":3.4028235e38,\"overflow\":[1,", RoundTripF32OverflowMidpoint, "],\"tail\":37}")
+    let xml  = String.join("<root><near>3.4028235e38</near><overflow>1 ",
+                           RoundTripF32OverflowMidpoint,
+                           "</overflow><tail>37</tail></root>")
+    checkRecovery!{Serialization.Read.Json}(json)
+    checkRecovery!{Serialization.Read.Xml}(xml)
+}

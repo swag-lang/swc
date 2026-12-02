@@ -1329,6 +1329,10 @@ impl ItemDecoder
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
             }
 
+            if sequence.bitDepthLuma > 10
+            {
+                fail UnsupportedFormatError{"HEIF image items accept at most 10-bit samples"}
+            }
             if not opacity and (sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18)
             {
                 fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}

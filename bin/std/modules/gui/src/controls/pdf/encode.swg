@@ -1539,6 +1539,17 @@ private func sameImageSource(first, second: const *Image)->bool
            not Memory.compare(first.pixels.storage(), second.pixels.storage(), first.pixels.count)
 }
 
+private func encodedImageFilterName(filter: EncodedImageFilter)->string
+{
+    switch filter
+    {
+    case .Dct:   return "DCTDecode"
+    case .Ccitt: return "CCITTFaxDecode"
+    case .Jpx:   return "JPXDecode"
+    default:    return "FlateDecode"
+    }
+}
+
 private func sameFaxParameters(first, second: const *EncodedFaxParameters)->bool
 {
     return first.k == second.k and
@@ -1616,6 +1627,7 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
        encoded.jpegColorTransform >= 0 or
        encoded.decodePresent or
        encoded.invertedSamples or
+       (encoded.filter == .Jpx and encoded.interpolatePresent) or
        mask
     {
         // Resource dictionaries can give equal streams different sample interpretations.
@@ -1812,7 +1824,7 @@ private impl Writer
             let source = item.image.encoded()
             if source.bytes.count
             {
-                let filter = source.filter == .Dct ? "DCTDecode" : (source.filter == .Ccitt ? "CCITTFaxDecode" : "FlateDecode")
+                let filter = encodedImageFilterName(source.filter)
                 var dictionary: String
                 if source.paletteChannels
                 {
@@ -1916,7 +1928,7 @@ private impl Writer
                 .streamObject(imageObject.number, source.bytes.toSlice(), dictionary.toString(), borrow)
                 if mask
                 {
-                    let maskFilter = mask.filter == .Dct ? "DCTDecode" : "FlateDecode"
+                    let maskFilter = encodedImageFilterName(mask.filter)
                     var maskDict   = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /%", mask.width, mask.height, maskFilter)
                     if mask.predictor > 1
                     {

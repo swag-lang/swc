@@ -19,17 +19,25 @@ internal struct Input
     at:    u64
 }
 
+internal enum SampleEncoding: u32
+{
+    Unsigned
+    Half
+    Float
+}
+
 internal struct Layout
 {
-    width, height: s32
-    compression:   Compression = .Raw
-    linearSamples: bool
-    sampleBytes:   u64         = 1
-    offsetBytes:   u64
-    hasEffectList: bool
-    layerTable:    u64
-    colors:        u32
-    palette:       [256] [3] u8
+    width, height:  s32
+    compression:    Compression    = .Raw
+    linearSamples:  bool
+    sampleBytes:    u64            = 1
+    sampleEncoding: SampleEncoding = .Unsigned
+    offsetBytes:    u64
+    hasEffectList:  bool
+    layerTable:     u64
+    colors:         u32
+    palette:        [256] [3] u8
 }
 
 internal struct Layer
@@ -168,12 +176,12 @@ internal impl Layout
 {
     mtd const outputFormat()->PixelFormat
     {
-        switch .sampleBytes
+        if .sampleBytes == 1
         {
-        case 1:  return .RGBA8
-        case 2:  return .RGBA16
-        default: return .RGBAF32
+            return .RGBA8
         }
+
+        return .sampleBytes == 2 and .sampleEncoding == .Unsigned ? .RGBA16 : .RGBAF32
     }
 
     func read(bytes: const [..] u8)->Layout fail
@@ -203,16 +211,34 @@ internal impl Layout
 
                 switch precision
                 {
-                case 200, 250, 275: result.sampleBytes = 2
-                case 600, 650, 675: result.sampleBytes = 4
-                default: fail UnsupportedFormatError{"unsupported XCF channel precision"}
+                case 200, 250, 275:
+                    result.sampleBytes = 2
+
+                case 300, 350, 375:
+                    result.sampleBytes = 4
+
+                case 500, 550, 575:
+                    result.sampleBytes    = 2
+                    result.sampleEncoding = .Half
+
+                case 600, 650, 675:
+                    result.sampleBytes    = 4
+                    result.sampleEncoding = .Float
+
+                default:
+                    fail UnsupportedFormatError{"unsupported XCF channel precision"}
                 }
             }
 
-            result.linearSamples = precision == 100 or precision == 200 or precision == 600
+            result.linearSamples = precision == 100 or
+                                   precision == 200 or
+                                   precision == 300 or
+                                   precision == 500 or
+                                   precision == 600
         }
 
-        if cast(u64, result.width) > Swag.S32.Max / (4 * result.sampleBytes)
+        let outputBytes = cast(u64, result.outputFormat().bitsPerPixel()) / 8
+        if cast(u64, result.width) > Swag.S32.Max / outputBytes
         {
             fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
         }

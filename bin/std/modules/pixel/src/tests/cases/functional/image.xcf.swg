@@ -337,3 +337,52 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     catch { discard try Image.decode("float.xcf", data.toSlice()) } as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
+// Binary16 expands exactly to binary32. Unsigned 32-bit values normalize to linear floats.
+#test
+{
+    const Half:            [8] u8  = [0x3E, 0, 0xB4, 0, 0x30, 0, 0x39, 0]
+    const Integer:         [16] u8 = [0x80, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x40, 0, 0, 0, 0xC0, 0, 0, 0]
+    const HalfExpected:    [4] f32 = [1.5, -0.25, 0.125, 0.625]
+    const IntegerExpected: [4] f32 = [0.5, 1, 0.25, 0.75]
+    for precision in [300_u32, 500_u32]
+    {
+        let half     = precision == 500
+        let samples  = half ? Swag.makeSlice(Half.buffer, Half.count) : Swag.makeSlice(Integer.buffer, Integer.count)
+        let expected = half ? HalfExpected.buffer : IntegerExpected.buffer
+        var data     = xcfHeader(1, 1, 0, extended: true, precision: precision)
+        let layer    = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), layer, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 1, cast(u32, samples.count), samples, wide: true, extended: true)
+        let image = expect Image.decode("high-precision.xcf", data.toSlice())
+        Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
+        Swag.require(Memory.compare(image.pixels.storage(), expected, image.byteCount) == 0)
+    }
+}
+
+// A source-clipping layer discards the backdrop outside its bounds and where source alpha is zero.
+#test
+{
+    const Above:       [16] u8 = [66, 0, 0, 255, 66, 0, 0, 64, 66, 0, 0, 128, 66, 0, 0, 0]
+    const Below:       [12] u8 = [0, 0, 200, 128, 0, 0, 200, 128, 0, 0, 200, 128]
+    const Clipped:     [16] u8 = [66, 0, 0, 64, 66, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0]
+    const Intersected: [16] u8 = [0, 0, 0, 0, 66, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0]
+    for compMode in [3_u32, 4_u32]
+    {
+        var data   = xcfHeader(4, 1, 0, wide: true)
+        let top    = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 4, 1, 1, 4, Above, wide: true, mode: 28, offsetX: -1, compMode: compMode)
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 3, 1, 1, 4, Below, wide: true, mode: 28, offsetX: 1)
+        let image    = expect Image.decode("source-clip.xcf", data.toSlice())
+        let expected = compMode == 3 ? Clipped.buffer : Intersected.buffer
+        Swag.require(Memory.compare(image.pixels.storage(), expected, Clipped.count) == 0)
+    }
+}

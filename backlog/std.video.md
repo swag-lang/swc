@@ -69,6 +69,12 @@ ms with a maximum per-sample difference of one level.
   The static clip improves 1.90–2.98%. Camera results depend on the comparison leg.
   CPU medians in the first rotation are 1.34 ms CPU per picture
   for Swag and 1.08 for FFmpeg with equal packed output.
+  Keeping the range state local between empty residual blocks reduces version 0 CPU time
+  on the static and camera clips. The first 17 rotations measure reductions of 5.36–6.60%
+  and 1.37–6.88% against the two stock legs. Across 13 balanced brackets, the reductions
+  after control correction are 13.87% and 15.86%. Rotation is within 1% in that pass.
+  All 788 planes and timestamps agree with FFmpeg 9.1. The native tests also check
+  exhausted coefficient refills and recovery at the next key picture.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.

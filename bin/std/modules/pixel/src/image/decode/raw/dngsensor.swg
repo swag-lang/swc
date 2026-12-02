@@ -757,7 +757,7 @@ private impl DngRaster
             sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
 
         case .RafWord14:
-            sample = readRaf14Sample(.bytes.buffer, index)
+            sample = readRafPacked!{14}(.bytes.buffer, index)
 
         case .Packed:
 
@@ -795,9 +795,19 @@ private impl DngRaster
         }
 
         let redPhase    = layout.channels[0]
-        let greenPhase1 = layout.channels[1]
-        let greenPhase2 = layout.channels[2]
         let bluePhase   = layout.channels[3]
+        #static if Storage == .RafWord14 and Reduced and not Linearize
+        {
+            let greenPhase1 = redPhase ^ 1
+            let greenPhase2 = bluePhase ^ 1
+            let redShift    = (1 - (redPhase & 1)) * 14
+            let blueShift   = (1 - (bluePhase & 1)) * 14
+        }
+        else
+        {
+            let greenPhase1 = layout.channels[1]
+            let greenPhase2 = layout.channels[2]
+        }
         let rowStride   = cast(u64, destination.rowStride)
         var pitch       = cast(u64, layout.rawWidth)
         var sampleStep  = 1_u32
@@ -853,10 +863,13 @@ private impl DngRaster
             let top = .rowPosition!{Storage}(y, pitch) + x
             let bottom = .rowPosition!{Storage}(y + 1, pitch) + x
             let redOffset    = (redPhase >> 1 ? bottom : top) + (redPhase & 1) * sampleStep
-            let greenOffset1 = (greenPhase1 >> 1 ? bottom : top) + (greenPhase1 & 1) * sampleStep
-            let greenOffset2 = (greenPhase2 >> 1 ? bottom : top) + (greenPhase2 & 1) * sampleStep
+            #static if Storage != .RafWord14 or not Reduced or Linearize
+            {
+                let greenOffset1 = (greenPhase1 >> 1 ? bottom : top) + (greenPhase1 & 1) * sampleStep
+                let greenOffset2 = (greenPhase2 >> 1 ? bottom : top) + (greenPhase2 & 1) * sampleStep
+            }
             let blueOffset   = (bluePhase >> 1 ? bottom : top) + (bluePhase & 1) * sampleStep
-            var source: u64
+            var sampleOffset: u64
             var firstScalar: u32
             #static if not Linearize and not Reduced and not Profiled
             {
@@ -902,11 +915,11 @@ private impl DngRaster
                 }
             }
 
-            source += cast(u64, firstScalar) * advance
+            sampleOffset += cast(u64, firstScalar) * advance
             pixel  += cast(u64, firstScalar) * 3
             for column in firstScalar until columns
             {
-                var cell = source
+                var cell = sampleOffset
                 #static if Reduced
                 {
                     let width = Math.min(rasterStep, layout.width - column * rasterStep)
@@ -934,7 +947,7 @@ private impl DngRaster
                             pixel[0] = cast(u8, entry.packed & 255)
                             pixel[1] = cast(u8, (entry.packed >> 8) & 255)
                             pixel[2] = cast(u8, (entry.packed >> 16) & 255)
-                            source   += advance
+                            sampleOffset += advance
                             pixel    += 3
                             continue
                         }
@@ -944,10 +957,23 @@ private impl DngRaster
                     }
                 }
 
-                let red    = .normalized!{Storage, Linearize}(cell + redOffset, redPhase, redBlack, inverse)
-                let green1 = .normalized!{Storage, Linearize}(cell + greenOffset1, greenPhase1, greenBlack1, inverse)
-                let green2 = .normalized!{Storage, Linearize}(cell + greenOffset2, greenPhase2, greenBlack2, inverse)
-                let blue   = .normalized!{Storage, Linearize}(cell + blueOffset, bluePhase, blueBlack, inverse)
+                #static if Storage == .RafWord14 and Reduced and not Linearize
+                {
+                    const Mask = 0x3FFF_u32
+                    let redPair  = readRafPacked!{28}(.bytes.buffer, cell + redOffset - (redPhase & 1) * 14)
+                    let bluePair = readRafPacked!{28}(.bytes.buffer, cell + blueOffset - (bluePhase & 1) * 14)
+                    let red      = Math.saturate((cast(f32, (redPair >> redShift) & Mask) - redBlack) * inverse)
+                    let green1   = Math.saturate((cast(f32, (redPair >> (redShift ^ 14)) & Mask) - greenBlack1) * inverse)
+                    let green2   = Math.saturate((cast(f32, (bluePair >> (blueShift ^ 14)) & Mask) - greenBlack2) * inverse)
+                    let blue     = Math.saturate((cast(f32, (bluePair >> blueShift) & Mask) - blueBlack) * inverse)
+                }
+                else
+                {
+                    let red    = .normalized!{Storage, Linearize}(cell + redOffset, redPhase, redBlack, inverse)
+                    let green1 = .normalized!{Storage, Linearize}(cell + greenOffset1, greenPhase1, greenBlack1, inverse)
+                    let green2 = .normalized!{Storage, Linearize}(cell + greenOffset2, greenPhase2, greenBlack2, inverse)
+                    let blue   = .normalized!{Storage, Linearize}(cell + blueOffset, bluePhase, blueBlack, inverse)
+                }
                 let camera = Math.Vector3{red, (green1 + green2) * 0.5, blue}
                 let linear = Profiled ? layout.colorProfile.render(camera) : transform.transformVector(camera)
                 pixel[0] = dngDisplayChannel(linear.x)
@@ -964,7 +990,7 @@ private impl DngRaster
                     }
                 }
 
-                source += advance
+                sampleOffset += advance
                 pixel  += 3
             }
         }

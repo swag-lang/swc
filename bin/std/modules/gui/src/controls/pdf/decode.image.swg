@@ -17,7 +17,7 @@ enum ImageSpaceKind
     Cmyk
     Lab
     Indexed
-    Subtractive     // Separation and DeviceN, approximated by their darkest tint.
+    Subtractive     // Separation and DeviceN tint spaces.
 }
 
 struct ImageSpace
@@ -30,6 +30,7 @@ struct ImageSpace
     hival:             u32
     indexedDeviceBase: bool
     range:             [4] f32        = [-100, 100, -100, 100]
+    tintFunction:      u32            = InvalidNode
 
     // The space could not be reduced to a color — a pattern, or an unresolvable name. A mark
     // painted with it is dropped rather than painted in a color the stream never asked for:
@@ -304,6 +305,126 @@ private func colorKey8(destination: [*] u8, source: const [*] u8, count: u64, lo
     }
 }
 
+private func colorKey1(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, lower, upper: s64)
+{
+    let zero = lower <= 0 and upper >= 0
+    let one  = lower <= 1 and upper >= 1
+    if zero == one
+    {
+        Memory.set(destination, zero ? 0_u8 : 255_u8, width * height)
+    }
+    else if zero
+    {
+        expandMask1!{false}(destination, source, width, height, rowBytes)
+    }
+    else
+    {
+        expandMask1!{true}(destination, source, width, height, rowBytes)
+    }
+}
+
+private func(const Bits: u64) colorKeyPackedGray(destination: [*] u8, source: const [*] u8, width, height, rowBytes: u64, lower, upper: s64)
+{
+    const Samples = 8 / Bits
+    const Maximum = cast(s64, (1_u64 << Bits) - 1)
+    if lower > Maximum or upper < 0 or lower > upper
+    {
+        Memory.set(destination, 255, width * height)
+        return
+    }
+
+    if lower <= 0 and upper >= Maximum
+    {
+        Memory.set(destination, 0, width * height)
+        return
+    }
+
+    var table: [256] u32
+    for value in table.count
+    {
+        for lane in Samples
+        {
+            let sample = cast(s64, (value >> (8 - Bits * (lane + 1))) & cast(u64, Maximum))
+            if sample < lower or sample > upper
+            {
+                table[value] |= 255_u32 << (lane * 8)
+            }
+        }
+    }
+
+    let full = width / Samples
+    let tail = width % Samples
+    for y in height
+    {
+        let src = source + y * rowBytes
+        let dst = destination + y * width
+        for x in full
+        {
+            let opacity = table[src[x]]
+            #static if Bits == 2
+            {
+                cast([*] u32, dst)[x] = Math.nativeToLittleEndian(opacity)
+            }
+            else
+            {
+                cast([*] u16, dst)[x] = Math.nativeToLittleEndian(cast(u16, opacity))
+            }
+        }
+
+        if tail
+        {
+            let opacity = table[src[full]]
+            for i in tail
+            {
+                dst[full * Samples + i] = cast(u8, (opacity >> (i * 8)) & 255)
+            }
+        }
+    }
+}
+
+private func colorKey16(destination: [*] u8, source: const [*] u8, count: u64, lower, upper: s64)
+{
+    using Math.Simd
+    if lower > 65535 or upper < 0 or lower > upper
+    {
+        Memory.set(destination, 255, count)
+        return
+    }
+
+    if lower <= 0 and upper >= 65535
+    {
+        Memory.set(destination, 0, count)
+        return
+    }
+
+    let low        = cast(u16, Math.max(lower, 0))
+    let high       = cast(u16, Math.min(upper, 65535))
+    let lowVector  = splat(low)
+    let highVector = splat(high)
+    var src        = cast(const [*] u16, source)
+    var dst        = destination
+    var left       = count
+    while left >= 8
+    {
+        let samples = Math.bigEndianToNative(load(src))
+        let outside = subSaturating(lowVector, samples) | subSaturating(samples, highVector)
+        let opaque  = cast #bit(S16x8, (outside != splat(0_u16)) >> 8)
+        storeLow8(dst, packUnsigned(opaque, opaque))
+        src  += 8
+        dst  += 8
+        left -= 8
+    }
+
+    while left
+    {
+        let sample = Math.bigEndianToNative(src[])
+        dst[] = sample >= low and sample <= high ? 0 : 255
+        src   += 1
+        dst   += 1
+        left  -= 1
+    }
+}
+
 private struct RgbColorKey8
 {
     minimum: u32
@@ -381,6 +502,66 @@ private func colorKeyRgb8(destination: [*] u8, source: const [*] u8, count: u64,
         src   += 3
         dst   += 1
         left  -= 1
+    }
+}
+
+private func colorKeyRgb16(destination: [*] u8, source: const [*] u8, count: u64, bounds: const [..] s64)
+{
+    using Math.Simd
+
+    const Samples = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 0x80, 0x80, 7, 6, 9, 8, 11, 10, 0x80, 0x80])
+    const Opacity = cast(U8x16, [0_u8, 8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    var lowerBounds, upperBounds: [8] u16
+    for channel in 3
+    {
+        let low  = bounds[channel * 2]
+        let high = bounds[channel * 2 + 1]
+        if low > 65535 or high < 0 or low > high
+        {
+            Memory.set(destination, 255, count)
+            return
+        }
+
+        lowerBounds[channel], lowerBounds[channel + 4] = cast(u16, Math.max(low, 0))
+        upperBounds[channel], upperBounds[channel + 4] = cast(u16, Math.min(high, 65535))
+    }
+
+    let low  = cast(U16x8, lowerBounds)
+    let high = cast(U16x8, upperBounds)
+    var src  = source
+    var dst  = destination
+    var left = count
+    // Each load contains twelve bytes for two pixels and four bytes from the next pixel.
+    while left >= 3
+    {
+        let pixels  = cast #bit(U16x8, shuffle(load(src), Samples))
+        let outside = subSaturating(low, pixels) | subSaturating(pixels, high)
+        let opaque  = cast #bit(U64x2, outside) != splat(0_u64)
+        let bytes   = shuffle(cast #bit(U8x16, opaque), Opacity)
+        cast([*] u16, dst)[0] = cast #bit(U16x8, bytes)[0]
+        src  += 12
+        dst  += 2
+        left -= 2
+    }
+
+    while left
+    {
+        let words = cast(const [*] u16, src)
+        var matches = true
+        for channel in 3
+        {
+            let value = Math.bigEndianToNative(words[channel])
+            if value < lowerBounds[channel] or value > upperBounds[channel]
+            {
+                matches = false
+                break
+            }
+        }
+
+        dst[] = matches ? 0 : 255
+        src  += 6
+        dst  += 1
+        left -= 1
     }
 }
 
@@ -507,6 +688,50 @@ private func(const Entries: u64) buildSampleDecodeTable(low, high: f32)->[Entrie
     return result
 }
 
+// Map the samples of each possible input byte, then copy full or partial groups.
+private func(const Bits: u64) expandMappedGray(destination: [*] u8, packed: const [*] u8, width, height, rowBytes: u64, low, high: f32)
+{
+    const Samples = 8 / Bits
+    const Levels  = 1_u64 << Bits
+    let levels    = buildSampleDecodeTable!{Levels}(low, high)
+    var groups: [256] u64
+    for value in 256
+    {
+        for lane in Samples
+        {
+            let sample = (value >> (8 - Bits * (lane + 1))) & (Levels - 1)
+            groups[value] |= cast(u64, levels[sample]) << (8 * lane)
+        }
+    }
+
+    let full = width / Samples
+    let tail = width % Samples
+    for y in height
+    {
+        let source = packed + y * rowBytes
+        let target = destination + y * width
+        for x in full
+        {
+            let samples = groups[source[x]]
+            #static switch Bits
+            {
+            case 1: cast([*] u64, target)[x] = Math.nativeToLittleEndian(samples)
+            case 2: cast([*] u32, target)[x] = Math.nativeToLittleEndian(cast(u32, samples))
+            case 4: cast([*] u16, target)[x] = Math.nativeToLittleEndian(cast(u16, samples))
+            }
+        }
+
+        if tail
+        {
+            let samples = groups[source[full]]
+            for lane in tail
+            {
+                target[full * Samples + lane] = cast(u8, (samples >> (8 * lane)) & 255)
+            }
+        }
+    }
+}
+
 private func(const Channels: u64) remapDeviceSamples8(target: [..] u8, source: const [..] u8, low, high: const [..] f32)
 {
     #static if Channels == 1
@@ -542,6 +767,23 @@ private func remapGray16(target: [*] u8, source: const [*] u8, count: u64, low, 
     for i in count
     {
         target[i] = level[Math.bigEndianToNative(words[i])]
+    }
+}
+
+private func remapRgb16(target: [*] u8, source: const [*] u8, count: u64, low, high: const [..] f32)
+{
+    let red    = buildSampleDecodeTable!{65536}(low[0], high[0])
+    let green  = buildSampleDecodeTable!{65536}(low[1], high[1])
+    let blue   = buildSampleDecodeTable!{65536}(low[2], high[2])
+    var input  = cast(const [*] u16, source)
+    var output = target
+    for count
+    {
+        output[0] = red[Math.bigEndianToNative(input[0])]
+        output[1] = green[Math.bigEndianToNative(input[1])]
+        output[2] = blue[Math.bigEndianToNative(input[2])]
+        input     += 3
+        output    += 3
     }
 }
 
@@ -802,6 +1044,15 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
     case "Separation":
         result.kind       = .Subtractive
         result.components = 1
+        if values.count >= 4 and parser.name(values[2]) == "DeviceRGB"
+        {
+            let spaces = parser.dict(resourcesId, "ColorSpace")
+            if parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
+            {
+                result.tintFunction = parser.resolve(values[3])
+            }
+        }
+
         return result
 
     case "DeviceN":
@@ -981,6 +1232,103 @@ private func writeColor(kind: ImageSpaceKind, count: u32, components: const [8] 
     case .Indexed:
         break
     }
+}
+
+private func readTintNumbers(parser: *PdfParser, id: u32, target: [..] f64)->bool
+{
+    if id == InvalidNode or
+       parser.nodes[id].kind != .Array or
+       parser.nodes[id].values.count != target.count
+    {
+        return false
+    }
+
+    for raw, i in parser.nodes[id].values
+    {
+        let value = parser.number(raw, Swag.F64.NaN)
+        if not Math.isFinite(value)
+        {
+            return false
+        }
+
+        target[i] = value
+    }
+
+    return true
+}
+
+// Prepare the alternate DeviceRGB color of each packed tint before expanding the image.
+private func expandExponentialTintRgb(parser: *PdfParser, id: u32, plane: *SamplePlane, data: const [..] u8, depth: u32, rowBytes: u64, low, high: f32)->bool
+{
+    if parser.integer(parser.dict(id, "FunctionType")) != 2
+    {
+        return false
+    }
+
+    let exponent = parser.number(parser.dict(id, "N"), Swag.F64.NaN)
+    let rangeId  = parser.dict(id, "Range")
+    var domain: [2] f64
+    var first, last: [3] f64
+    var range: [6] f64 = [0, 1, 0, 1, 0, 1]
+    if not Math.isFinite(exponent) or
+       exponent <= 0 or
+       not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(id, "C0"), first) or
+       not readTintNumbers(parser, parser.dict(id, "C1"), last) or
+       (rangeId != InvalidNode and not readTintNumbers(parser, rangeId, range)) or
+       domain[0] < 0 or domain[1] > 1 or domain[0] > domain[1]
+    {
+        return false
+    }
+
+    for channel in 3
+    {
+        if first[channel] < 0 or first[channel] > 1 or
+           last[channel] < 0 or last[channel] > 1 or
+           range[channel * 2] > range[channel * 2 + 1]
+        {
+            return false
+        }
+    }
+
+    let count = 1_u32 << depth
+    let maximum = cast(f32, count - 1)
+    var colors: [256][3] u8
+    for sample in count
+    {
+        let decoded   = low + cast(f32, sample) * (high - low) / maximum
+        let tint      = Math.clamp(cast(f64, decoded), domain[0], domain[1])
+        let fraction  = Math.pow(tint, exponent)
+        for channel in 3
+        {
+            let value = first[channel] + fraction * (last[channel] - first[channel])
+            let color = Math.clamp(value, range[channel * 2], range[channel * 2 + 1])
+            colors[sample][channel] = componentByte(cast(f32, color))
+        }
+    }
+
+    let target = cast([*] [3] u8, plane.colors.storage())
+    let width  = cast(u64, plane.width)
+    let height = cast(u64, plane.height)
+    if depth == 8
+    {
+        for pixel in width * height
+        {
+            target[pixel] = colors[data[pixel]]
+        }
+
+        return true
+    }
+
+    for y in height
+    {
+        for x in width
+        {
+            target[y * width + x] = colors[sampleAt(data, y * rowBytes, x, depth)]
+        }
+    }
+
+    return true
 }
 
 // Resolves the palette and Decode mapping before expanding the packed raster.
@@ -1303,7 +1651,34 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
+    if gray and depth < 8
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        result.grayscale = true
+        result.colors.resize(pixelCount)
+        let source = bytes.buffer
+        let target = result.colors.storage()
+        switch depth
+        {
+        case 1:
+            expandMappedGray!{1}(target, source, cast(u64, width), cast(u64, height), rowBytes, lowest[0], highest[0])
+        case 2:
+            expandMappedGray!{2}(target, source, cast(u64, width), cast(u64, height), rowBytes, lowest[0], highest[0])
+        case 4:
+            expandMappedGray!{4}(target, source, cast(u64, width), cast(u64, height), rowBytes, lowest[0], highest[0])
+        }
+
+        return result
+    }
+
     result.colors.resize(pixelCount * 3)
+    if space.tintFunction != InvalidNode and depth <= 8 and
+       expandExponentialTintRgb(parser, space.tintFunction, &result, bytes, depth, rowBytes, lowest[0], highest[0])
+    {
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        return result
+    }
+
     if space.kind == .Indexed
     {
         expandIndexedPlane(&result, &space, bytes, depth, rowBytes, lowest[0], highest[0], maxValue)
@@ -1325,7 +1700,10 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
         return result
     }
 
-    if depth == 16 and decodeId == InvalidNode and space.kind == .Rgb and space.components == 3
+    if depth == 16 and space.kind == .Rgb and space.components == 3 and
+       (decodeId == InvalidNode or
+        (Slice.equals(lowest[0 until 3], [0.0_f32, 0.0, 0.0]) and
+         Slice.equals(highest[0 until 3], [1.0_f32, 1.0, 1.0])))
     {
         quantizeSamples16(result.colors.storage(), bytes.buffer, result.colors.count)
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
@@ -1335,6 +1713,13 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     if depth == 8 and space.kind == .Lab and space.components == 3 and pixelCount >= 256
     {
         expandLab8(result.colors.storage(), bytes.buffer, pixelCount, lowest, highest)
+        try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
+        return result
+    }
+
+    if depth == 16 and space.kind == .Rgb and space.components == 3 and pixelCount >= 65536
+    {
+        remapRgb16(result.colors.storage(), bytes.buffer, pixelCount, lowest, highest)
         try applyColorKeyMask(parser, nodeId, &result, bytes, space, depth, rowBytes)
         return result
     }
@@ -1393,6 +1778,24 @@ private func applyColorKeyMask(parser: *PdfParser, nodeId: u32, plane: *SamplePl
         return
     }
 
+    if space.components == 1
+    {
+        let destination = plane.alpha.storage()
+        let width       = cast(u64, plane.width)
+        let height      = cast(u64, plane.height)
+        let lower       = parser.integer(ranges[0])
+        let upper       = parser.integer(ranges[1])
+        switch depth
+        {
+        case 1:  colorKey1(destination, bytes.buffer, width, height, rowBytes, lower, upper)
+        case 2:  colorKeyPackedGray!{2}(destination, bytes.buffer, width, height, rowBytes, lower, upper)
+        case 4:  colorKeyPackedGray!{4}(destination, bytes.buffer, width, height, rowBytes, lower, upper)
+        case 16: colorKey16(destination, bytes.buffer, plane.alpha.count, lower, upper)
+        }
+
+        return
+    }
+
     // Resolve indirect ranges once before walking the samples.
     var bounds: Array!{s64}
     bounds.resize(cast(u64, space.components) * 2)
@@ -1405,6 +1808,12 @@ private func applyColorKeyMask(parser: *PdfParser, nodeId: u32, plane: *SamplePl
     {
         let key = packedRgbColorKey8(bounds.toSlice())
         colorKeyRgb8(plane.alpha.storage(), bytes.buffer, plane.alpha.count, &key)
+        return
+    }
+
+    if depth == 16 and space.kind == .Rgb and space.components == 3
+    {
+        colorKeyRgb16(plane.alpha.storage(), bytes.buffer, plane.alpha.count, bounds.toSlice())
         return
     }
 

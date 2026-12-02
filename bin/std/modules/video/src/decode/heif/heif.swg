@@ -1,5 +1,5 @@
 //! Format: HEIF/HEIC still pictures containing HEVC or JPEG.
-//! Supported: HEVC Main and Main 10, supported intra 4:2:2 and 4:4:4, grids, identity-derived items, thumbnails, and whole-pixel apertures.
+//! Supported: HEVC Main, Main 10, Main12 4:2:0, supported intra 4:2:2 and 4:4:4, grids, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
 //! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
 //! Not supported: Fractional apertures, HDR transfer functions, other image codecs, or sequences.
@@ -17,7 +17,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
-// Reads HEVC Main, Main 10, and supported monochrome, intra 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
+// Reads HEVC Main, Main 10, Main12 4:2:0 and supported monochrome, intra 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
 // JPEG items use the native Pixel decoder. An HEVC alpha auxiliary image produces RGBA8
 // and preserves the container's alpha mode.
 // Identity-derived images apply their source transformations first. The decoder applies
@@ -1091,10 +1091,16 @@ private struct TileColor
 // can expose multiple HEVC sampling formats and JPEG alternatives for the same primary image.
 private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
 {
-    return configuration.count >= 23 and
-           configuration[0] == 1 and
-           (configuration[17] & 7) <= 2 and
-           ((configuration[16] & 3) == 0 or (configuration[17] & 7) == (configuration[18] & 7))
+    if configuration.count < 23 or configuration[0] != 1
+    {
+        return false
+    }
+
+    let sampling = configuration[16] & 3
+    let luma     = configuration[17] & 7
+    let chroma   = configuration[18] & 7
+    let main12   = sampling == 1 and luma == 4
+    return (luma <= 2 or main12) and (sampling == 0 or luma == chroma)
 }
 
 private func apertureExtent(stream: *ByteStream)->s32 fail
@@ -1473,10 +1479,11 @@ impl ItemDecoder
                 fail InvalidFormatError{"HEIF item's HEVC geometry does not match its spatial extents"}
             }
 
-            if sequence.bitDepthLuma > 10
+            if sequence.bitDepthLuma > 10 and (sequence.bitDepthLuma != 12 or sequence.chromaFormatIdc != 1)
             {
-                fail UnsupportedFormatError{"HEIF image items accept at most 10-bit samples"}
+                fail UnsupportedFormatError{"HEIF supports 12-bit samples in 4:2:0 images"}
             }
+
             if not opacity and (sequence.transferCharacteristics == 16 or sequence.transferCharacteristics == 18)
             {
                 fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}

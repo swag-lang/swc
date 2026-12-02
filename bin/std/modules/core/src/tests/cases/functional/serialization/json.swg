@@ -333,6 +333,44 @@ func(T) rejectJsonIntegers(initial: T, inputs: const [..] string)
     expectJsonInteger("-0", 0_s64, "0")
 }
 
+// Wide integer sequences preserve digit groups, separators, and the following field.
+#test
+{
+    struct GroupedIntegers
+    {
+        signed:   Array!{s64}
+        unsigned: [8] u64
+        tail:     u32
+    }
+
+    const SignedTokens   = "1234567,\t-12345678,123456789\r,-123456789012345\n,1000000000000000, -12345678901234567,\r\n9223372036854775807,-9223372036854775808"
+    const UnsignedTokens = "7654321 ,87654321,987654321,987654321012345\t,9876543200000001,98765432100000000,9876543210987654321,18446744073709551615"
+    const Signed         = [1_234_567_s64, -12_345_678, 123_456_789, -123_456_789_012_345,
+                            1_000_000_000_000_000, -12_345_678_901_234_567, Swag.S64.Max, Swag.S64.Min]
+    const Unsigned = [7_654_321_u64, 87_654_321, 987_654_321, 987_654_321_012_345,
+                      9_876_543_200_000_001, 98_765_432_100_000_000, 9_876_543_210_987_654_321, Swag.U64.Max]
+    let input   = Format.toString("{\"signed\":[%],\"unsigned\":[%],\"tail\":41}", SignedTokens, UnsignedTokens)
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let decoded = expect decoder.readAll!{GroupedIntegers}(input.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.signed.toSlice(), Signed))
+    Swag.require(Slice.equals(decoded.unsigned, Unsigned))
+    Swag.require(decoded.tail == 41)
+
+    // A bad token after a valid group must leave the existing array intact.
+    const Invalid = ["012345678", "-012345678901234567", "123456.7", "1234567e1",
+                     "12345678.0", "12345678:9", "1234567890123456e+1", "9223372036854775808"]
+    for token in Invalid
+    {
+        let invalid = Format.toString("[12345678,%,7]", token)
+        expect decoder.start(invalid)
+        var outcome: Swag.Error
+        catch decoder.readTypedContent(&decoded.signed, Array!{s64}) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError, token)
+        Swag.require(Slice.equals(decoded.signed.toSlice(), Signed), token)
+    }
+}
+
 // Typed integer reads reject out-of-range values and non-integer JSON number spellings.
 #test
 {

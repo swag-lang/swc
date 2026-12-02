@@ -3,6 +3,8 @@
 
 using Swag, Core.Errors
 
+internal const Utf8Bom = "\uFEFF"
+
 // Encodings for text files read and written through Core.Text.
 //
 // They cover UTF-8, UTF-16, UTF-32 and Windows code page 1252. `Windows1252` is a superset of
@@ -516,6 +518,15 @@ private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: co
     output.count += #sizeof(Unit) * cast(u64, target - start)
 }
 
+#[Swag.Inline]
+internal func validateEncodeInput(source: const [..] u8) fail
+{
+    if not Utf8.isValid(source)
+    {
+        fail InvalidFormatError{"text is not valid UTF-8"}
+    }
+}
+
 // Encodes valid UTF-8 text into `encoding` and returns an owned byte array.
 //
 // `includeBom` writes the encoding's byte-order mark when it has one; Windows-1252 has no mark.
@@ -525,10 +536,7 @@ private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: co
 func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fail
 {
     let source = cast(const [..] u8, text)
-    if not Utf8.isValid(source)
-    {
-        fail InvalidFormatError{"text is not valid UTF-8"}
-    }
+    try validateEncodeInput(source)
 
     var result: Array!{u8}
     if includeBom
@@ -536,9 +544,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         switch encoding
         {
         case .Utf8:
-            result.add(0xEF)
-            result.add(0xBB)
-            result.add(0xBF)
+            result.add(cast(const [..] u8, Utf8Bom))
 
         case .Utf16Le:
             result.add(0xFF)
@@ -697,6 +703,73 @@ private func decodeWindows1252(bytes: const [..] u8)->String
     return result
 }
 
+// Reuses the already validated prefix and replaces each malformed byte individually.
+internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
+{
+    const ReplacementCount = 64
+    const Replacements     = #run
+    {
+        var buffer: [ReplacementCount * 3] u8
+        for index in ReplacementCount
+        {
+            buffer[index * 3]     = 0xEF
+            buffer[index * 3 + 1] = 0xBF
+            buffer[index * 3 + 2] = 0xBD
+        }
+
+        return buffer
+    }
+
+    var result: #returntype
+    result.reserve(bytes.count + 1)
+    let end    = bytes.buffer + bytes.count
+    var cursor = bytes.buffer
+    var valid  = firstInvalid
+    while cursor < end
+    {
+        result.append(Swag.makeString(cursor, valid))
+        cursor += valid
+        if cursor == end
+        {
+            break
+        }
+
+        let invalidStart = cursor
+        cursor += 1
+        while cursor < end
+        {
+            let first = cursor[]
+            if first < 0x80
+            {
+                break
+            }
+
+            if first >= 0xC2 and
+               first <= 0xF4 and
+               end - cursor >= 2 and
+               (cursor[1] & 0xC0) == 0x80 and
+               Utf8.decodeRune(Swag.makeSlice(cursor, cast(u64, end - cursor))).eat > 1
+            {
+                break
+            }
+
+            cursor += 1
+        }
+
+        var count = cast(u64, cursor - invalidStart)
+        while count
+        {
+            let chunk = Math.min(count, cast(u64, ReplacementCount))
+            result.append(Swag.makeString(&Replacements[0], chunk * 3))
+            count -= chunk
+        }
+
+        valid = Utf8.validPrefixLength(Swag.makeSlice(cursor, cast(u64, end - cursor)))
+    }
+
+    return result
+}
+
 // Converts `bytes` to UTF-8, reading them as `encoding` spells characters.
 //
 // `bytes` must start and end on a character boundary; [[Core.FileStream.readTextChunk]] is what
@@ -716,12 +789,13 @@ func decode(bytes: const [..] u8, encoding: Encoding)->String
     switch #complete encoding
     {
     case .Utf8:
-        if Utf8.isValid(bytes)
+        let prefix = Utf8.validPrefixLength(bytes)
+        if prefix == bytes.count
         {
             return String.from(cast(string, bytes))
         }
 
-        return Utf8.fromUnicode(Unicode.fromUtf8(bytes).toSlice())
+        return repairUtf8(bytes, prefix)
 
     case .Windows1252:
         return decodeWindows1252(bytes)

@@ -113,7 +113,7 @@ private struct LosslessEntropy
 {
     bytes: const [..] u8
     next:  u64
-    bits:  u64
+    bits:  u64 // Available bits occupy the high end. The unused low bits are zero.
     count: u32
 }
 
@@ -140,7 +140,7 @@ private impl LosslessEntropy
             // The final two bytes in the load are outside this refill.
             if (markers & 0x0000808080808080_u64) == 0
             {
-                .bits  = (.bits << #wrap 48) | (Math.bigEndianToNative(word) >> 16)
+                .bits  = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFFFFFF0000_u64) >> .count)
                 .count += 48
                 .next  += 6
                 return
@@ -148,7 +148,7 @@ private impl LosslessEntropy
 
             if (markers & 0x80808080_u64) == 0
             {
-                .bits  = (.bits << #wrap 32) | (Math.bigEndianToNative(word) >> 32)
+                .bits  = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFF00000000_u64) >> .count)
                 .count += 32
                 .next  += 4
                 return
@@ -160,7 +160,7 @@ private impl LosslessEntropy
             let lowOnes = (word & 0x7F7F7F7F) + 0x01010101
             if (word & lowOnes & 0x80808080) == 0
             {
-                .bits  = (.bits << #wrap 32) | Math.bigEndianToNative(word)
+                .bits  = .bits | (cast(u64, Math.bigEndianToNative(word)) << (32 - .count))
                 .count += 32
                 .next  += 4
                 return
@@ -174,7 +174,7 @@ private impl LosslessEntropy
             let second = cast(u32, .bytes[.next + 1])
             if first != 0xFF and second != 0xFF
             {
-                .bits  = (.bits << #wrap 16) | (first << 8) | second
+                .bits  = .bits | (cast(u64, (first << 8) | second) << (48 - .count))
                 .count += 16
                 .next  += 2
                 return
@@ -195,7 +195,7 @@ private impl LosslessEntropy
                 .next += 1
             }
 
-            .bits  = (.bits << #wrap 8) | value
+            .bits  = .bits | (cast(u64, value) << (56 - .count))
             .count += 8
         }
     }
@@ -209,8 +209,10 @@ private impl LosslessEntropy
             fail InvalidFormatError{"lossless JPEG scan ends before all samples"}
         }
 
+        let value = cast(u32, .bits >> (64 - need))
+        .bits = .bits << #wrap need
         .count -= need
-        return cast(u32, (.bits >> .count) & ((1_u64 << need) - 1))
+        return value
     }
 
     #[Swag.Inline]
@@ -220,16 +222,18 @@ private impl LosslessEntropy
         var category: u32
         if .count >= Lookahead
         {
-            let prefix = cast(u32, (.bits >> (.count - Lookahead)) & ((1_u64 << Lookahead) - 1))
+            let prefix = cast(u32, .bits >> (64 - Lookahead))
             let packed = table.lookup[prefix]
             if packed & CompleteDifference
             {
+                .bits = .bits << #wrap (packed & 31)
                 .count -= packed & 31
                 return cast #bit(s32, packed) >> 16
             }
 
             if packed
             {
+                .bits = .bits << #wrap (packed & 31)
                 .count -= packed & 31
                 return try .readAmplitude(packed >> 8)
             }
@@ -862,12 +866,12 @@ internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits
 
 private impl LosslessFrame
 {
-    mtd reconstructSonyBayer(destination: [*] u16, pitch: u32) fail
+    mtd(SharedTable: bool) reconstructSonyBayer(destination: [*] u16, pitch: u32) fail
     {
         let table0 = &.tables[.dcSelectors[0]]
-        let table1 = &.tables[.dcSelectors[1]]
-        let table2 = &.tables[.dcSelectors[2]]
-        let table3 = &.tables[.dcSelectors[3]]
+        let table1 = SharedTable ? table0 : &.tables[.dcSelectors[1]]
+        let table2 = SharedTable ? table0 : &.tables[.dcSelectors[2]]
+        let table3 = SharedTable ? table0 : &.tables[.dcSelectors[3]]
         let limit  = 1_u32 << .bitDepth
         let middle = cast(s32, limit >> 1)
         var first0, first1, first2, first3 = middle
@@ -924,7 +928,16 @@ internal func decodeSonyLosslessTile(destination: [*] u16, bytes: const [..] u8,
     {
         fail UnsupportedFormatError{"Sony lossless JPEG needs predictor one with no restart or point transform"}
     }
-    try frame.reconstructSonyBayer(destination, pitch)
+    if frame.dcSelectors[0] == frame.dcSelectors[1] and
+       frame.dcSelectors[0] == frame.dcSelectors[2] and
+       frame.dcSelectors[0] == frame.dcSelectors[3]
+    {
+        try frame.reconstructSonyBayer!{true}(destination, pitch)
+    }
+    else
+    {
+        try frame.reconstructSonyBayer!{false}(destination, pitch)
+    }
     if frame.entropy.count > 7 or frame.entropy.next != frame.entropy.bytes.count
     {
         fail InvalidFormatError{"Sony lossless JPEG has surplus coded sample data"}

@@ -22,6 +22,13 @@ chroma option. The default 4:4:4 produced identical bytes on 384 controlled JPEG
 The 4:2:0 and 4:2:2 paths replicate odd edges and preserve the original frame size.
 See std.pixel.image.054 for the matched-quality comparison.
 
+Writing Y4M frames directly into the caller's memory buffer avoids copying all three
+planes. Sixteen 1080p and camera 4K checks across 4:1:1, 4:2:0, 4:2:2, and 4:4:4
+produce identical Swag streams. Paired elapsed time improves by 25.0–34.7% in
+1080p and 23.0–43.1% in 4K at one worker. Camera 4K RGB 4:4:4 takes 15.12 ms CPU
+per picture, compared with 33.41 for FFmpeg 9.1 libswscale. The maximum difference
+is one sample level. Four 4K file-backed controls write identical bytes.
+
 ### std.video.044 — Reduce the remaining cost of VP8 inter prediction and reconstruction
 
 - Evidence: on the 720p rotation stream with packed output and one worker, version 0
@@ -199,6 +206,10 @@ See std.pixel.image.054 for the matched-quality comparison.
   picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
   report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
   planes also match after rounding, including six nonmonotone seeks per reader.
+- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr use the same range extension
+  limits. Two nine-picture I/P/B fixtures match all 351,477 native samples against
+  FFmpeg. MP4, Matroska and Annex B preserve the decoded geometry, rounded planes
+  and seeks across IDR groups.
 - Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.

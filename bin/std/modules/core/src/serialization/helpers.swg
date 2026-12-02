@@ -434,6 +434,30 @@ internal struct DecimalIntegerSpan
     negative: bool
 }
 
+internal struct DecimalDigitPrefix
+{
+    value:  u64
+    digits: u64
+}
+
+// Reads up to eight digits after the caller has checked the first byte and the load bound.
+#[Swag.Inline, Swag.Safety(.Overflow, false)]
+private func readDecimalPrefix8(source: const [*] u8)->DecimalDigitPrefix
+{
+    var word: u64
+    Memory.copy(&word, source, #sizeof(u64))
+    const Zeros    = 0x3030_3030_3030_3030_u64
+    const HighBits = 0x8080_8080_8080_8080_u64
+
+    // Carries can propagate only beyond the first non-digit. Its high bit marks the stop.
+    let nonDigits = ((word + 0x4646_4646_4646_4646_u64) | (word - Zeros)) & HighBits
+    let digits    = Swag.trailingZeros(nonDigits) / 8
+    var packed    = (word - Zeros) << ((8 - digits) * 8)
+    packed = (packed * 10 + (packed >> 8)) & 0x00FF_00FF_00FF_00FF_u64
+    packed = (packed * 100 + (packed >> 16)) & 0x0000_FFFF_0000_FFFF_u64
+    return {value: (packed * 10_000 + (packed >> 32)) & 0xFFFF_FFFF_u64, digits}
+}
+
 // Scans a bounded decimal integer with an optional minus and no leading zeros.
 #[Swag.Inline]
 internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
@@ -460,7 +484,46 @@ internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negative
     decimalEnd += 1
     if firstDigit != '0'
     {
-        let maximum  = hasMinus ? negativeMax : positiveMax
+        let maximum = hasMinus ? negativeMax : positiveMax
+        #static if not BIG_ENDIAN
+        {
+            let first = decimalEnd - 1
+            if end - first >= 8 and
+               Latin1.isDigit(first[1]) and
+               Latin1.isDigit(first[2]) and
+               Latin1.isDigit(first[3])
+            {
+                let packed = readDecimalPrefix8(assume cast(const [*] u8, first))
+                if packed.value > maximum
+                {
+                    return {}
+                }
+
+                magnitude  = packed.value
+                decimalEnd += packed.digits - 1
+                if packed.digits == 8 and end - decimalEnd >= 8 and Latin1.isDigit(decimalEnd[])
+                {
+                    let following = readDecimalPrefix8(assume cast(const [*] u8, decimalEnd))
+                    if following.digits == 8 and maximum >= 100_000_000
+                    {
+                        if magnitude > maximum / 100_000_000
+                        {
+                            return {}
+                        }
+
+                        let high = magnitude * 100_000_000
+                        if following.value > maximum - high
+                        {
+                            return {}
+                        }
+
+                        magnitude  = high + following.value
+                        decimalEnd += 8
+                    }
+                }
+            }
+        }
+
         let quotient = maximum / 10
         let residual = maximum - quotient * 10
         while decimalEnd < end and Latin1.isDigit(decimalEnd[])

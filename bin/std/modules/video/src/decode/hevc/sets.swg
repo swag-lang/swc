@@ -350,11 +350,11 @@ impl Sps
 
         let lumaMinus8   = reader.ue()
         let chromaMinus8 = reader.ue()
-        let main12 = .chromaFormatIdc == 1 and lumaMinus8 == 4 and chromaMinus8 == 4
+        let matching12Bit = .chromaFormatIdc != 0 and lumaMinus8 == 4 and chromaMinus8 == 4
         if (.chromaFormatIdc != 0 and lumaMinus8 != chromaMinus8) or
-           (not main12 and (lumaMinus8 > 2 or chromaMinus8 > 2))
+           (not matching12Bit and (lumaMinus8 > 2 or chromaMinus8 > 2))
         {
-            fail UnsupportedFormatError{"HEVC decoder supports matching bit depths from 8 to 10 or 12-bit 4:2:0"}
+            fail UnsupportedFormatError{"HEVC decoder supports matching bit depths of 8, 9, 10, or 12"}
         }
         .bitDepthLuma   = lumaMinus8 + 8
         .bitDepthChroma = chromaMinus8 + 8
@@ -479,14 +479,14 @@ impl Sps
                 fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
             }
 
-            let extraMain12Tools = .bitDepthLuma == 12 and
+            let extra12BitTools = .bitDepthLuma == 12 and
                                    (.transformSkipRotation or .transformSkipContext or .implicitRdpcm or
                                     .intraSmoothingDisabled or .highPrecisionOffsets)
             if .extendedPrecision or
                .explicitRdpcm or
                .persistentRiceAdaptation or
                .cabacBypassAlignment or
-               extraMain12Tools
+               extra12BitTools
             {
                 fail UnsupportedFormatError{"HEVC range extension tools are not supported"}
             }
@@ -773,7 +773,7 @@ impl Pps
             }
             if sps.bitDepthLuma == 12 and (.log2MaxTransformSkipSize > 2 or .log2SaoOffsetScaleLuma or .log2SaoOffsetScaleChroma)
             {
-                fail UnsupportedFormatError{"HEVC 12-bit 4:2:0 requires unscaled SAO offsets and 4x4 transform skip"}
+                fail UnsupportedFormatError{"HEVC 12-bit video requires unscaled SAO offsets and 4x4 transform skip"}
             }
         }
 

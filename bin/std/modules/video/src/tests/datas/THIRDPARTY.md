@@ -1226,3 +1226,77 @@ matrix on the grid item and clips the right and bottom edges to give a 73x29 ras
 - `edited-hevc-gbr-still.heic`: 3,877 bytes, SHA-256 `44969dfcabad57b3d862297176e9ac67f9e90a08c6695621832ec57c4dcd94e7`.
 - `edited-hevc-gbr-grid.heic`: 4,183 bytes, SHA-256 `3eb0e054bcd8b4c33d786ffb83e2c25e618c4fc3ed681fb94989333695bba24b`.
 - License: same as this repository.
+
+### HEVC 12-bit 4:2:2 and 4:4:4 inter video
+
+The `ffmpeg-hevc-main422-12` and `ffmpeg-hevc-main444-12` fixtures
+exercise progressive YCbCr video at a shared 12-bit depth with base
+transform precision and unscaled SAO. The flats, gradients, and wrap
+points in Y, Cb, and Cr vary independently. Each clip has nine displayed
+pictures (IBBPBPIBP) in two closed IDR groups. The conformance windows
+crop to 110×71 in 4:2:2 and 107×73 in 4:4:4.
+
+FFmpeg 7.1.5 encoded the clips with libx265 and remuxed each from MP4 to
+Matroska and Annex B. FFmpeg 9.1 decodes the MP4 and Matroska files into
+the same planes. FFmpeg 7.1.5 also gives identical planes when decoding
+each Annex B stream directly. The oracle files store Y, Cb, and Cr in
+display order with little-endian 16-bit words.
+
+```sh
+params='pools=none:frame-threads=1:wpp=0:log-level=error:keyint=6:min-keyint=6:scenecut=0:open-gop=0:bframes=2:b-adapt=0:repeat-headers=0:info=0:weightp=1:weightb=1:tu-intra-depth=3:tu-inter-depth=3:rect=1'
+for sampling in 422 444; do
+    if [ "$sampling" = 422 ]; then
+        size=110x71
+    else
+        size=107x73
+    fi
+    format="yuv${sampling}p12le"
+    stem="ffmpeg-hevc-main${sampling}-12"
+    source="nullsrc=size=$size:rate=24,format=$format,geq=lum='mod(109*X+233*Y+119*N,4096)':cb='mod(357*X+61*Y+211*N,4096)':cr='mod(57*X+325*Y+137*N,4096)'"
+    ffmpeg -f lavfi -filter_threads 1 -i "$source" -frames:v 9 -map 0:v:0 -an \
+        -c:v libx265 -threads 1 -preset fast -qp 25 -profile:v "main${sampling}-12" \
+        -pix_fmt "$format" -color_range pc -colorspace bt470bg -x265-params "$params" -tag:v hvc1 "$stem.mp4"
+    ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc "$stem.hevc"
+    ffmpeg -i "$stem.mp4" -map 0:v:0 -c copy "$stem.mkv"
+    ffmpeg-9.1 -threads 1 -i "$stem.mp4" -map 0:v:0 -fps_mode passthrough \
+        -c:v rawvideo -threads 1 -pix_fmt "$format" -f rawvideo "$stem.yuv"
+done
+```
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main422-12.hevc` | 23966 | `56c052c220bb4b66dc4d1451665ba9d1b4570e6c03646cc03a761085e9e05d96` |
+| `ffmpeg-hevc-main444-12.hevc` | 33575 | `6be25f1fe92cb268d9208fb4283a7ae5d19888d093a73135094184534aeb7790` |
+| `ffmpeg-hevc-main422-12.mkv` | 24735 | `9b6ea9e42ac8aa255d6e6180e08d1514ab2b9cec637cb1899358f4a1ae8ffa30` |
+| `ffmpeg-hevc-main444-12.mkv` | 34342 | `8d3b0558ff4e89aa28139576025f233180f728f1bae198095d44511f9821408f` |
+| `ffmpeg-hevc-main422-12.mp4` | 24872 | `3ec28aa0bb4b70894bb71cf8ccfbecb39ac495b5034cbabcbf26eaf1e58a65f3` |
+| `ffmpeg-hevc-main444-12.mp4` | 34478 | `adebfa022edb4da60a97d2a46846e3d4eb0318d1e788db4a2a22ab0be667fadd` |
+| `ffmpeg-hevc-main422-12.yuv` | 281160 | `e2f80740f235b2e692d562b42280b12d2ff02f623aa953a111fb27f9006f88bc` |
+| `ffmpeg-hevc-main444-12.yuv` | 421794 | `e10343fae6e77e0ace6e7cbf42d53c18970676e28ffe60f6276e96e094e783f1` |
+
+These fixtures use the same license as this repository.
+
+## HEVC Main12 stills in HEIF
+
+The primary, thumbnail and grid use the first access unit of the
+`ffmpeg-hevc-main12.mp4` fixture above, with full-range BT.709 color. The thumbnail
+crops it to 48x32. The grid assembles four copies with separate item identifiers and
+clips the outer edges to 190x126. The RGB tests use the independently reconstructed
+12-bit samples in `ffmpeg-hevc-main12.yuv`, with rounding and 4:2:0 chroma interpolation.
+
+The alpha fixture attaches a 96x64 full-range opacity ramp encoded by FFmpeg 7.1.5
+and libx265 from `nullsrc=s=96x64:r=1,format=yuv420p12le`. The `geq` expression
+`min(4095,32*X+19*Y+7)` supplies luma and the two chroma planes contain 2048.
+The encoder uses `-profile:v main12 -pix_fmt yuv420p12le -tag:v hvc1` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+
+The HLG fixture encodes one frame of `testsrc2=s=32x32:r=1,format=yuv420p12le`
+with the same Main12 format and lossy defaults. FFmpeg's `hevc_metadata` filter
+sets SPS color primaries and matrix coefficients to BT.2020 and the transfer
+characteristics to 18. The container leaves the transfer signal in the SPS.
+
+- `edited-hevc-main12-still.heic`: 9,456 bytes, SHA-256 `62eacafb9bcf9ca77f48a5be7c48a6f86b905cda24648671f64777f59194303a`.
+- `edited-hevc-main12-grid.heic`: 18,767 bytes, SHA-256 `8d1b19876d1490571a27e0a614b26fc1e57ef21b1f88ef3834949b7772d4a488`.
+- `edited-hevc-main12-alpha.heic`: 9,877 bytes, SHA-256 `c2f8b41700d79e639536e07dfe46e42df8b0f1adcd4f721a75e8e12837005e7c`.
+- `edited-hevc-main12-hlg.heic`: 797 bytes, SHA-256 `a7a878afd81b53c84c353c56fb83d96ae3e5ae1ce40715a64e896231c7ef0364`.
+- License: same as this repository.

@@ -508,7 +508,11 @@ internal impl IImageEncoder for Encoder
         try .writeMetadata(&image)
         .writeDQTinfo()
         .writeFrameHeader(&image, opt.progressive, grayscale, lumaSampling)
-        .writeDHTinfo()
+        if not opt.progressive
+        {
+            .writeDHTinfo()
+        }
+
         .bitBuffer = 0
         .bitCount  = 0
         if opt.progressive

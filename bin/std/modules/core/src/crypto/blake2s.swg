@@ -59,24 +59,37 @@ private const Blake2sSchedule: [40] Blake2sVector = [
     cast(Blake2sVector, [13, 15, 9, 3]),
     cast(Blake2sVector, [0, 11, 14, 12])]
 
-private func blake2sRounds(message: const [*] u32, state: *[4] Blake2sVector)
+private func(Packed: bool) blake2sRounds(message: const [*] u32, state: *[4] Blake2sVector)
 {
     var a = state[][0]
     var b = state[][1]
     var c = state[][2]
     var d = state[][3]
 
+    #[Swag.Inline]
+    func(Count: u8) rotate(value: Blake2sVector)->Blake2sVector
+    {
+        #static if Packed
+        {
+            return Swag.vecRotateRight(value, Count)
+        }
+        else
+        {
+            return Swag.ror(value, Count)
+        }
+    }
+
     #[Swag.Mixin]
     func mix(x, y: Blake2sVector)
     {
         a = (a + x) + b
-        d = Swag.ror(d ^ a, 16_u8)
+        d = rotate!{16}(d ^ a)
         c += d
-        b = Swag.ror(b ^ c, 12_u8)
+        b = rotate!{12}(b ^ c)
         a = (a + y) + b
-        d = Swag.ror(d ^ a, 8_u8)
+        d = rotate!{8}(d ^ a)
         c += d
-        b = Swag.ror(b ^ c, 7_u8)
+        b = rotate!{7}(b ^ c)
     }
 
     const Left   = cast(Blake2sVector, [1, 2, 3, 0])
@@ -181,18 +194,31 @@ public impl Blake2s
     mtd update(data: const [..] u8)
     {
         Swag.assert(.digestSize != 0, "BLAKE2s needs an initialized sequence")
+        if data.count >= 1024 and Swag.hasCpuFeature(.PackedRotate)
+        {
+            .updateBlocks!{true}(data)
+        }
+        else
+        {
+            .updateBlocks!{false}(data)
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd(Packed: bool) updateBlocks(data: const [..] u8)
+    {
         var offset = 0_u64
         while offset < data.count
         {
             if .bufferCount == Blake2sBlockSize
             {
-                .compress(&.buffer[0], .bufferCount, false)
+                .compress!{Packed}(&.buffer[0], .bufferCount, false)
                 .bufferCount = 0
             }
 
             if .bufferCount == 0 and data.count - offset > Blake2sBlockSize
             {
-                .compress(data.buffer + offset, Blake2sBlockSize, false)
+                .compress!{Packed}(data.buffer + offset, Blake2sBlockSize, false)
                 offset += Blake2sBlockSize
                 continue
             }
@@ -218,7 +244,7 @@ public impl Blake2s
         }
 
         Swag.memset(.buffer.buffer + .bufferCount, 0, Blake2sBlockSize - .bufferCount)
-        .compress(.buffer.buffer, .bufferCount, true)
+        .compress!{false}(.buffer.buffer, .bufferCount, true)
         .writeDigest(destination)
     }
 
@@ -296,17 +322,17 @@ public impl Blake2s
         {
             if not data.count
             {
-                .compress(.buffer.buffer, .bufferCount, true)
+                .compress!{false}(.buffer.buffer, .bufferCount, true)
                 .writeDigest(destination)
                 return
             }
 
-            .compress(.buffer.buffer, .bufferCount, false)
+            .compress!{false}(.buffer.buffer, .bufferCount, false)
         }
 
         if data.count == Blake2sBlockSize
         {
-            .compress(data.buffer, data.count, true)
+            .compress!{false}(data.buffer, data.count, true)
         }
         else
         {
@@ -316,13 +342,13 @@ public impl Blake2s
             }
 
             Swag.memset(.buffer.buffer + data.count, 0, Blake2sBlockSize - data.count)
-            .compress(.buffer.buffer, data.count, true)
+            .compress!{false}(.buffer.buffer, data.count, true)
         }
 
         .writeDigest(destination)
     }
 
-    private mtd compress(input: const [*] u8, count: u64, last: bool)
+    private mtd(Packed: bool) compress(input: const [*] u8, count: u64, last: bool)
     {
         let words = cast(const [*] u32, input)
         #static if BIG_ENDIAN
@@ -333,17 +359,17 @@ public impl Blake2s
                 converted[index] = Math.littleEndianToNative(words[index])
             }
 
-            .compressWords(converted.buffer, count, last)
+            .compressWords!{Packed}(converted.buffer, count, last)
             Crypto.secureClear(converted)
         }
         else
         {
-            .compressWords(words, count, last)
+            .compressWords!{Packed}(words, count, last)
         }
     }
 
     #[Swag.Inline]
-    private mtd compressWords(message: const [*] u32, count: u64, last: bool)
+    private mtd(Packed: bool) compressWords(message: const [*] u32, count: u64, last: bool)
     {
         using Math
 
@@ -356,7 +382,7 @@ public impl Blake2s
             Simd.load(Blake2sIv.buffer),
             Simd.load(Blake2sIv.buffer + 4) ^ flags]
 
-        blake2sRounds(message, &work)
+        blake2sRounds!{Packed}(message, &work)
         Simd.store(.state.buffer, Simd.load(.state.buffer) ^ work[0] ^ work[2])
         Simd.store(.state.buffer + 4, Simd.load(.state.buffer + 4) ^ work[1] ^ work[3])
         Crypto.secureClear(work)

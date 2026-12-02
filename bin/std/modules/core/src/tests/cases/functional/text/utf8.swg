@@ -449,12 +449,13 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
         Swag.require(Utf8.isValid(bytes) == (prefix == bytes.count))
     }
 
-    const VectorSize         = 16_u64
-    const WideEdges          = [30_u64, 31, 32, 33, 34, 62, 63, 64, 65, 66]
-    const Dense              = "\u07FF\u0800\uD7FF\uE000\U00010000\U0010FFFF"
-    const Mixed              = "\u00E9A\u20ACB\U0001F642C"
-    const Padding            = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    const Complete           = ["\u00A2", "\u0800", "\U0010FFFF"]
+    const VectorSize = 16_u64
+    const AsciiEdges = [30_u64, 31, 32, 33, 34, 62, 63, 64, 65, 66,
+                        126, 127, 128, 129, 130, 255, 256, 257]
+    const Dense    = "\u07FF\u0800\uD7FF\uE000\U00010000\U0010FFFF"
+    const Mixed    = "\u00E9A\u20ACB\U0001F642C"
+    const Padding  = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    const Complete = ["\u00A2", "\u0800", "\U0010FFFF"]
     const Invalid: [6][4] u8 = [
         [0xE0, 0x9F, 0x80, 'a'],
         [0xED, 0xA0, 0x80, 'a'],
@@ -472,6 +473,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
             // Drop the sentinel so validation starts at an unaligned address.
             let bytes = text.toSlice()[1 until text.count]
             check(bytes, bytes.count)
+            check(bytes[until offset + value.count], offset + value.count)
             for partial in value.count - 1
             {
                 check(bytes[until offset + partial + 1], offset)
@@ -494,10 +496,14 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
         checkSequences(String.join("!", Mixed, Padding[until offset - Mixed.count]), offset)
     }
 
-    // A stray continuation at offset 31 or 63 is the only high byte in its block.
-    for offset in WideEdges
+    // A pure ASCII prefix isolates the first high byte near vector and block boundaries.
+    let storage = String.join("!", Padding, Padding, Padding, Padding)
+    let ascii   = storage.toString()
+    for offset in AsciiEdges
     {
-        checkSequences(String.join("!", Padding[until offset]), offset)
+        let prefix = ascii[until offset + 1]
+        check(cast(const [..] u8, prefix[1 until prefix.count]), offset)
+        checkSequences(prefix, offset)
     }
 }
 

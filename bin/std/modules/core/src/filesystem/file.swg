@@ -291,14 +291,15 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
     else
     {
         let content = bytes[skip until bytes.count]
-        if not Utf8.isValid(content)
+        let prefix  = Utf8.validPrefixLength(content)
+        if prefix != content.count
         {
             if strict
             {
                 fail InvalidFormatError{"file content is not valid UTF-8"}
             }
 
-            let decoded = Text.decode(content, .Utf8)
+            let decoded = Text.repairUtf8(content, prefix)
             result = #move decoded
         }
         else if skip
@@ -388,11 +389,27 @@ func writeAllText(fullName: string, text: string)->u64 fail => try writeAllBytes
 
 // Encodes `text` as `encoding`, writes the resulting bytes, and returns their count.
 //
-// `includeBom` writes the encoding's byte-order mark when it has one. The text is fully encoded
-// before the destination is opened, so an encoding failure leaves an existing file unchanged.
+// `includeBom` writes the encoding's byte-order mark when it has one. Validation and any
+// transcoding finish before opening the destination, so an encoding error preserves the file.
 #[Swag.Discardable]
 func writeAllText(fullName: string, text: string, encoding: Text.Encoding, includeBom = false)->u64 fail
 {
+    if encoding == .Utf8
+    {
+        let body = cast(const [..] u8, text)
+        try Text.validateEncodeInput(body)
+        if not includeBom
+        {
+            return try writeAllBytes(fullName, body)
+        }
+
+        let bom    = cast(const [..] u8, Text.Utf8Bom)
+        var stream = try openWrite(fullName)
+        try stream.writePrefixed(bom, body)
+        try stream.closeChecked()
+        return bom.count + body.count
+    }
+
     let bytes = try Text.encode(text, encoding, includeBom)
     return try writeAllBytes(fullName, bytes.toSlice())
 }

@@ -1059,6 +1059,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
         Swag.require(decoded.fixed[0].weight == second.weight and decoded.fixed[1].weight == first.weight)
         Swag.require(decoder.serializer.diag.fieldErrors == 0)
+        Swag.require(decoder.serializer.diag.droppedStreamFields == (indexed ? 68 : 0))
     }
 }
 
@@ -1252,6 +1253,56 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     let decoded = expect decoder.readAll!{WithSkippedPointer}(bytes.toSlice())
     defer Memory.delete(decoded)
     Swag.require(decoded.pointer == null and decoded.marker == 71)
+}
+
+// Indexed decoding keeps empty fields separate from the scalars at the same offsets.
+#test
+{
+    struct Written
+    {
+        leading:  *u32?
+        first:    u32
+        middle:   *u32?
+        second:   u32
+        trailing: *u32?
+    }
+
+    struct Reordered
+    {
+        second:   u32
+        trailing: *u32?
+        middle:   *u32?
+        first:    u32
+        leading:  *u32?
+    }
+
+    let bytes    = encodeTagBin(Written{first: 41, second: 73})
+    let leading  = findTagBinV1Field(bytes.toSlice(), "leading")
+    let first    = findTagBinV1Field(bytes.toSlice(), "first")
+    let middle   = findTagBinV1Field(bytes.toSlice(), "middle")
+    let second   = findTagBinV1Field(bytes.toSlice(), "second")
+    let trailing = findTagBinV1Field(bytes.toSlice(), "trailing")
+    Swag.require(leading.seek == first.seek)
+    Swag.require(middle.seek == second.seek and second.seek == first.seek + #sizeof(u32))
+    Swag.require(trailing.seek == second.seek + #sizeof(u32))
+    Swag.require(trailing.seek == first.seek + first.fatStartOffset)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    for ignoreMiddle in [false, true]
+    {
+        if ignoreMiddle
+        {
+            decoder.serializer.ignoreElements.add("middle")
+        }
+
+        let decoded = expect decoder.readAll!{Reordered}(bytes.toSlice())
+        defer Memory.delete(decoded)
+        Swag.require(decoded.first == 41 and decoded.second == 73)
+        Swag.require(decoded.leading == null and decoded.middle == null and decoded.trailing == null)
+        Swag.require(decoder.serializer.diag.fieldErrors == 0)
+        Swag.require(decoder.serializer.diag.droppedStreamFields == (ignoreMiddle ? 1 : 0))
+        Swag.require(decoder.serializer.diag.lostCount() == (ignoreMiddle ? 1 : 0))
+    }
 }
 
 // A scalar whose stream type crc resolves to nothing has no self-validating framing,
@@ -1832,6 +1883,83 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(
         &decoder, patched.toSlice()) as errorOutcome
     Swag.require(errorOutcome.value() != null)
+}
+
+// The FAT may describe a different physical field order from the shape directory.
+#test
+{
+    struct Fields
+    {
+        first:  u32
+        middle: u32
+        last:   u32
+    }
+
+    let values = Fields{first: 41, middle: 53, last: 83}
+    let bytes  = encodeTagBin(values)
+    let first  = findTagBinV1Field(bytes.toSlice(), "first")
+    let last   = findTagBinV1Field(bytes.toSlice(), "last")
+    var reader = ByteStream.openRead(bytes.toSlice())
+    reader.setPosition(first.fatEntrySeek)
+    let firstOffset = expect reader.readNative!{u32}()
+    reader.setPosition(last.fatEntrySeek)
+    let lastOffset = expect reader.readNative!{u32}()
+    Swag.require(firstOffset < lastOffset)
+
+    // Exchange both the payload words and their offsets, keeping each key's original value.
+    var patched: Array!{u8}
+    patched.add(bytes.toSlice())
+    var writer = ByteStream.openWrite(&patched)
+    writer.setPosition(first.seek)
+    writer.writeNative(values.last)
+    writer.setPosition(last.seek)
+    writer.writeNative(values.first)
+    writer.setPosition(first.fatEntrySeek)
+    writer.writeNative(lastOffset)
+    writer.setPosition(last.fatEntrySeek)
+    writer.writeNative(firstOffset)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    decoder.serializer.ignoreElements.add("unused")
+    let decoded = expect decoder.readAll!{Fields}(patched.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.first == values.first and
+                 decoded.middle == values.middle and
+                 decoded.last == values.last)
+    Swag.require(decoder.serializer.diag.lostCount() == 0)
+}
+
+// Even an ignored native scalar needs payload bytes in a monotone FAT.
+#test
+{
+    struct WithEmptyField
+    {
+        first:  *u32?
+        second: u32
+    }
+
+    struct Scalars
+    {
+        first:  u32
+        second: u32
+    }
+
+    // Both FAT offsets are zero. Changing the first field's type alone makes the range invalid.
+    let bytes  = encodeTagBin(WithEmptyField{second: 73})
+    let first  = findTagBinV1Field(bytes.toSlice(), "first")
+    let second = findTagBinV1Field(bytes.toSlice(), "second")
+    Swag.require(first.seek == second.seek and second.fatStartOffset == #sizeof(u32))
+
+    var reader = ByteStream.openRead(bytes.toSlice())
+    reader.setPosition(second.shapeTypeSeek)
+    let nativeCrc = expect reader.readNative!{u32}()
+    let damaged   = corruptTagBinFieldType(bytes, "first", nativeCrc)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    decoder.serializer.ignoreElements.add("first")
+    var outcome: Swag.Error
+    catch CoreTests.readAndDelete!{Scalars, Serialization.Read.TagBin}(&decoder, damaged.toSlice()) as outcome
+    Swag.require(outcome.value() is Errors.SerializationError)
 }
 
 #test

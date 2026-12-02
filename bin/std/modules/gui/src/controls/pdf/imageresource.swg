@@ -21,6 +21,20 @@ struct EncodedFaxParameters
     endOfBlock:  bool = true
 }
 
+// Owns the JPEG samples of an independently stored, grayscale soft mask.
+struct EncodedJpegMask
+{
+    bytes:              Array!{u8}
+    intent:             String
+    imageIntent:        String
+    width:              s32
+    height:             s32
+    inverted:           bool
+    decodePresent:      bool
+    interpolate:        bool
+    interpolatePresent: bool
+}
+
 struct EncodedImageStream
 {
     bytes:                  Array!{u8}
@@ -36,12 +50,26 @@ struct EncodedImageStream
     jpegColorTransform:     s8 = -1     // An explicit DCT ColorTransform value, or -1 when omitted.
     jpegDecodePresent:      bool
     jpegInterpolatePresent: bool
+    private jpegMasks:      Array!{EncodedJpegMask}     // Holds a descriptor only when a source mask was retained.
     fax:                    EncodedFaxParameters
 }
 
 impl EncodedImageStream
 {
-    mtd const byteCount()->u64 => .bytes.count + .palette.count + .colorKey.count * #sizeof(s64)
+    mtd retainMask(mask: #move EncodedJpegMask)
+    {
+        .jpegMasks.clear()
+        .jpegMasks.add(#move mask)
+    }
+
+    mtd const jpegMask()->const *EncodedJpegMask? => .jpegMasks.count ? .jpegMasks.storage() : null
+
+    mtd const byteCount()->u64
+    {
+        let mask = .jpegMask()
+        return .bytes.count + .palette.count + .colorKey.count * #sizeof(s64) +
+               (mask ? mask.bytes.count + mask.intent.count + mask.imageIntent.count : 0)
+    }
 }
 
 private struct ImageResource

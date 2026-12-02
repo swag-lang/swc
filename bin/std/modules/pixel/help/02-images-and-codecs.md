@@ -36,6 +36,10 @@ WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
+images up to 16 bits per component, with explicitly defined straight alpha.
+It supports reversible 5/3 and irreversible 9/7 transforms, LRCP, RLCP and RPCL
+packets, multiple quality layers and a single tile part per tile.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -46,7 +50,8 @@ can select reduced uncompressed RGB thumbnails for smaller preview requests.
 Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
 only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
-packed and Huffman-coded Nikon NEF and NRW files, with their CFA pattern and orientation.
+packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
+with their CFA pattern and orientation.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

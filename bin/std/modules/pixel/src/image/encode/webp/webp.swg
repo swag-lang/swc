@@ -581,22 +581,32 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(RESIDUAL: bool) writeLength(writer: *EncodeBitWriter, length: u32)
+    func(Residual: bool, RowMatch: bool = false) writeLength(writer: *EncodeBitWriter, length: u32, above: bool = false)
     {
         let run = encodeRun(length)
-        #static if RESIDUAL
+        #static if Residual
         {
-            let code = WEBP_ENCODE_RESIDUAL_GREEN_CODES[run.symbol]
-            writer.writeBits(code & 0xFFFF, code >> 16)
+            let code      = WEBP_ENCODE_RESIDUAL_GREEN_CODES[run.symbol]
+            let bits      = code & 0xFFFF
+            let codeWidth = code >> 16
         }
         else
         {
-            writeGreenSymbol(writer, run.symbol)
+            let code      = cast(u32, WEBP_ENCODE_GREEN_CODES[run.symbol])
+            let bits      = code & 0x1FF
+            let codeWidth = code >> 9
         }
 
-        if run.width
+        let width  = codeWidth + run.width
+        let prefix = bits | (run.extra << codeWidth)
+        #static if RowMatch
         {
-            writer.writeBits(run.extra, run.width)
+            writer.writeField(prefix | (cast(u32, not above) << width), width + 1)
+        }
+        else
+        {
+            discard above
+            writer.writeField(prefix, width)
         }
     }
 
@@ -706,8 +716,7 @@ impl Encoder
                 let match = repeatedPixelMatch(data, index, limit, rowWidth)
                 if match.length
                 {
-                    writeLength!{false}(writer, match.length)
-                    writer.writeBits(match.above ? 0 : 1, 1)
+                    writeLength!{false, true}(writer, match.length, match.above)
                     index += match.length
                     continue
                 }

@@ -328,6 +328,7 @@ public impl Image
     Image.registerDecoderEntry(#typeof(Pict.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pcd.Decoder), true)
     Image.registerDecoderEntry(#typeof(Wpg.Decoder), true)
+    Image.registerDecoderEntry(#typeof(Jp2.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pnm.Decoder), true)
     Image.registerDecoderEntry(#typeof(Pcx.Decoder), true)
     Image.registerDecoderEntry(#typeof(Ras.Decoder), true)

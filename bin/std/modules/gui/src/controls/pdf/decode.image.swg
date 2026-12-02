@@ -1415,25 +1415,68 @@ private func keyedJpegImage(decoded: const *Image, components: u8, ranges: JpegD
     return #move result
 }
 
+private func simpleJpegFilter(parser: *PdfParser, nodeId: u32)->bool
+{
+    let filter = parser.name(parser.dict(nodeId, "Filter"))
+    return filter == "DCTDecode" or filter == "DCT"
+}
+
+private func validJpegIntent(parser: *PdfParser, intent: u32)->bool
+{
+    if intent == InvalidNode
+    {
+        return true
+    }
+
+    switch parser.name(intent)
+    {
+    case "AbsoluteColorimetric", "RelativeColorimetric", "Perceptual", "Saturation": return true
+    }
+
+    return false
+}
+
 // Reads an image XObject as an 8-bit coverage plane, which is what a soft mask carries.
-private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool)->SamplePlane fail
+private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, encoded: *EncodedJpegMask? = null)->SamplePlane fail
 {
     var result: #returntype
     let codec = #move parser.imageCodec(nodeId)
     if codec == "DCTDecode" or codec == "DCT"
     {
-        let raw     = #move try parser.decodeStream(nodeId, true)
+        var raw     = #move try parser.decodeStream(nodeId, true)
         var decoded = #move try Image.decode(".jpg", raw.toSlice(), {keepJpegGrayscale: true})
         result.width  = decoded.width
         result.height = decoded.height
         if decoded.pixelFormat == .Gray8
         {
-            if not stencil
+            let decodeId  = stencil ? InvalidNode : parser.dict(nodeId, "Decode")
+            let inversion = decodeId != InvalidNode ? applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 1) : 0
+            if encoded and
+               not stencil and
+               inversion >= 0 and
+               raw.count < decoded.byteCount and
+               parser.name(parser.dict(nodeId, "ColorSpace")) == "DeviceGray" and
+               parser.dict(nodeId, "DecodeParms") == InvalidNode and
+               parser.dict(nodeId, "Matte") == InvalidNode and
+               parser.dict(nodeId, "Mask") == InvalidNode and
+               parser.dict(nodeId, "SMask") == InvalidNode and
+               not parser.boolean(parser.dict(nodeId, "ImageMask")) and
+               simpleJpegFilter(parser, nodeId) and
+               sameJpegDeclaration(parser, nodeId, &decoded) and
+               matchesJpegFrame(raw.toSlice(), decoded.width, decoded.height, 1)
             {
-                let decodeId = parser.dict(nodeId, "Decode")
-                if decodeId != InvalidNode
+                let intent = parser.dict(nodeId, "Intent")
+                if validJpegIntent(parser, intent)
                 {
-                    discard applyJpegDecode(parser, decodeId, raw.toSlice(), &decoded, 1)
+                    let interpolate = parser.dict(nodeId, "Interpolate")
+                    encoded.width              = decoded.width
+                    encoded.height             = decoded.height
+                    encoded.inverted           = inversion != 0
+                    encoded.decodePresent      = decodeId != InvalidNode
+                    encoded.interpolate        = parser.boolean(interpolate)
+                    encoded.interpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
+                    encoded.intent             = String.from(parser.name(intent))
+                    encoded.bytes              = #move raw
                 }
             }
 
@@ -1802,8 +1845,7 @@ private func reusableJpegColorTransform(parser: *PdfParser, nodeId, parameters: 
         return -1
     }
 
-    let filter = parser.dict(nodeId, "Filter")
-    if parser.nodes[filter].kind != .Name
+    if not simpleJpegFilter(parser, nodeId)
     {
         return -1
     }
@@ -1819,11 +1861,11 @@ private func sameJpegDeclaration(parser: *PdfParser, nodeId: u32, image: const *
            parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8
 }
 
-private func retainedJpegDescriptor(parser: *PdfParser, nodeId, decodeId: u32, channels, inverted: u8, transform: s8)->EncodedImageStream
+private func retainedJpegDescriptor(parser: *PdfParser, nodeId, decodeId: u32, channels, inverted: u8, transform: s8, preserveOptional = false)->EncodedImageStream
 {
     let interpolate = parser.dict(nodeId, "Interpolate")
     var result      = EncodedImageStream{channels: channels, invertedSamples: inverted, interpolate: parser.boolean(interpolate), jpegColorTransform: transform}
-    if transform >= 0
+    if transform >= 0 or preserveOptional
     {
         result.jpegDecodePresent      = decodeId != InvalidNode
         result.jpegInterpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
@@ -2165,15 +2207,52 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result)
         }
 
-        mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil)
+        var retainedMask: EncodedJpegMask
+        var pairChannels: u8
+        var primaryIntent = InvalidNode
+        if parser.retainEncodedStreams and
+           not stencil and
+           explicitMask == InvalidNode and
+           (jpegColor == "DeviceRGB" or jpegColor == "DeviceGray") and
+           (decodeId == InvalidNode or canReuseDecode) and
+           (parameters == InvalidNode or retainedTransform >= 0) and
+           simpleJpegFilter(parser, nodeId) and
+           sameJpegDeclaration(parser, nodeId, &decoded)
+        {
+            primaryIntent = parser.dict(nodeId, "Intent")
+            let spaces = parser.dict(resourcesId, "ColorSpace")
+            if validJpegIntent(parser, primaryIntent) and
+               parser.dictRaw(spaces, "DefaultGray") == InvalidNode and
+               (jpegColor == "DeviceGray" or parser.dictRaw(spaces, "DefaultRGB") == InvalidNode)
+            {
+                pairChannels = retainedJpegChannels(parser, jpegColor, raw.toSlice(), &decoded, true)
+            }
+        }
+
+        mask = #move try readMaskPlane(parser, maskId, resourcesId, stencil, pairChannels ? &retainedMask : null)
         if mask.alpha.count
         {
+            var composed: Image
             switch decoded.pixelFormat
             {
-            case .Gray8: return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, maskedJpegImage!{PixelFormat.Gray8}(&decoded, &mask))
-            case .BGR8:  return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, maskedJpegImage!{PixelFormat.BGR8}(&decoded, &mask))
-            case .RGB8:  return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, maskedJpegImage!{PixelFormat.RGB8}(&decoded, &mask))
+            case .Gray8: composed = #move maskedJpegImage!{PixelFormat.Gray8}(&decoded, &mask)
+            case .BGR8:  composed = #move maskedJpegImage!{PixelFormat.BGR8}(&decoded, &mask)
+            case .RGB8:  composed = #move maskedJpegImage!{PixelFormat.RGB8}(&decoded, &mask)
             default:     break
+            }
+
+            if composed.isValid()
+            {
+                if retainedMask.bytes.count
+                {
+                    var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, invertedSamples, retainedTransform, preserveOptional: true)
+                    retainedMask.imageIntent = String.from(parser.name(primaryIntent))
+                    encoded.retainMask(#move retainedMask)
+                    encoded.bytes = #move raw
+                    return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move composed, #move encoded)
+                }
+
+                return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move composed)
             }
         }
 

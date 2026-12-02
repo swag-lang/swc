@@ -132,6 +132,28 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
 
 #test
 {
+    const Pattern = "abc"
+    var input: [65536] u8
+    for index in input.count
+    {
+        input[index] = Pattern[index % Pattern.count]
+    }
+
+    var encoder: Compress.Deflate
+    var packed:  Array!{u8}
+    encoder.init(.Default, .HuffmanOnly)
+    expect encoder.compress(&packed, input)
+
+    // Every encoded literal occupies at least one bit.
+    Swag.require(packed.count >= input.count / 8)
+    var decoder: Compress.Inflate
+    var plain:   Array!{u8}
+    expect decoder.decompress(&plain, packed.toSlice())
+    Swag.require(Slice.equals(plain.toSlice(), input))
+}
+
+#test
+{
     let tooSmall:       [5] u8 = [0x78, 0x9C, 0, 0, 0]
     var reader:         Compress.ZLib
     var errAOutcome:    Swag.Error

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns the luma and chroma sample interpolation filters.
 //
 #global namespace Hevc
@@ -235,7 +235,7 @@ impl Decoder
         let weighted = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
         for component in 3_u32
         {
-            let shiftX = component == 0 ? 0_u32 : 1_u32
+            let shiftX = component == 0 or sps.subWidthC == 1 ? 0_u32 : 1_u32
             let shiftY = component == 0 or sps.subHeightC == 1 ? 0_u32 : 1_u32
             let width  = cast(u32, (nPbW >> shiftX))
             let height = cast(u32, (nPbH >> shiftY))
@@ -330,10 +330,11 @@ impl Decoder
                 }
                 else
                 {
-                    // The filter table uses eighth-sample positions. A full-height
-                    // chroma row has the same quarter-sample motion as luma vertically.
+                    // The filter table uses eighth-sample positions. Each
+                    // unsubsampled axis has quarter-sample motion like luma.
+                    let motionX = cast(s32, motion.mv[list, 0]) << (1 - shiftX)
                     let motionY = cast(s32, motion.mv[list, 1]) << (1 - shiftY)
-                    .interpolateChroma(frame, component, x, y, width, height, motion.mv[list, 0], motionY, list)
+                    .interpolateChroma(frame, component, x, y, width, height, motionX, motionY, list)
                 }
             }
 
@@ -846,11 +847,11 @@ impl Decoder
     }
 
     // Interpolates one chroma prediction block, clause 8.5.3.3.3.3.
-    private mtd interpolateChroma(frame: *Frame, component: u32, x, y: s32, width, height: u32, mvX: s16, mvY: s32, list: u32)
+    private mtd interpolateChroma(frame: *Frame, component: u32, x, y: s32, width, height: u32, mvX, mvY: s32, list: u32)
     {
-        let xInt  = x + (cast(s32, mvX) >> 3)
+        let xInt  = x + (mvX >> 3)
         let yInt  = y + (mvY >> 3)
-        let xFrac = cast(u32, (cast(s32, mvX) & 7))
+        let xFrac = cast(u32, (mvX & 7))
         let yFrac = cast(u32, (mvY & 7))
 
         let firstX = xInt - 1
@@ -874,7 +875,7 @@ impl Decoder
     private mtd interpolateChromaGathered(frame: *Frame, component: u32, xInt, yInt: s32, width, height, xFrac, yFrac, list: u32)
     {
         let stride = cast(u64, (width + 3))
-        if height <= 32
+        if stride * (height + 3) <= #sizeof(.residual) / #sizeof(u16)
         {
             // Residual reconstruction starts after prediction, so its scratch can hold
             // the small window without allocating or initializing a second buffer.
@@ -884,8 +885,8 @@ impl Decoder
             return
         }
 
-        // A 64x64 prediction in 4:2:2 needs up to 32x64 chroma samples plus filter taps.
-        var gathered: [35 * 67] u16
+        // A full-size 4:4:4 prediction needs 64x64 chroma samples plus filter taps.
+        var gathered: [67 * 67] u16
         .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, &gathered[0], stride)
         .interpolateChromaWindow(&gathered[0], stride, width, height, xFrac, yFrac, list)
     }
@@ -1029,7 +1030,7 @@ impl Decoder
         }
 
         // Intra and inter prediction do not overlap on a decoder. The chroma window is at
-        // most 32 by 67 samples, so it fits in the existing intra prediction scratch.
+        // most 64 by 67 samples, including the three filter rows.
         let intermediate = cast([*] s16, &.predSamples[0])
         for row in height + 3
         {

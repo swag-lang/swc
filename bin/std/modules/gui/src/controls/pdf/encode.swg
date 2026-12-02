@@ -1075,6 +1075,24 @@ private func sameFaxParameters(first, second: const *EncodedFaxParameters)->bool
            first.endOfBlock == second.endOfBlock
 }
 
+private func sameEncodedJpegMask(first, second: const *EncodedJpegMask?)->bool
+{
+    if not first or not second
+    {
+        return first == second
+    }
+
+    return first.width == second.width and
+           first.height == second.height and
+           first.inverted == second.inverted and
+           first.decodePresent == second.decodePresent and
+           first.interpolate == second.interpolate and
+           first.interpolatePresent == second.interpolatePresent and
+           first.intent == second.intent and
+           first.imageIntent == second.imageIntent and
+           Slice.equals(first.bytes.toSlice(), second.bytes.toSlice())
+}
+
 private func sameEncodedImage(first, second: const *EncodedImageStream, image, prior: const *Image)->bool
 {
     return first.filter == second.filter and
@@ -1086,6 +1104,7 @@ private func sameEncodedImage(first, second: const *EncodedImageStream, image, p
            first.jpegColorTransform == second.jpegColorTransform and
            first.jpegDecodePresent == second.jpegDecodePresent and
            first.jpegInterpolatePresent == second.jpegInterpolatePresent and
+           sameEncodedJpegMask(first.jpegMask(), second.jpegMask()) and
            image.width == prior.width and
            image.height == prior.height and
            (first.filter != .Ccitt or sameFaxParameters(&first.fax, &second.fax)) and
@@ -1112,8 +1131,9 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
     }
 
     let encoded = item.image.encoded()
+    let mask    = encoded.jpegMask()
     var key     = Hash.Crc32.compute(encoded.bytes.count ? encoded.bytes.toSlice() : image.pixels.toSlice())
-    if encoded.colorKey.count or encoded.jpegColorTransform >= 0
+    if encoded.colorKey.count or encoded.jpegColorTransform >= 0 or mask
     {
         // Resource dictionaries can give equal JPEG streams different sample interpretations.
         var checksum: Hash.Crc32
@@ -1129,6 +1149,18 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
                         (encoded.jpegDecodePresent ? 2_u8 : 0_u8) |
                         (encoded.jpegInterpolatePresent ? 4_u8 : 0_u8)
         checksum.update([encoded.invertedSamples, transform, flags])
+        if mask
+        {
+            checksum.update(mask.bytes.toSlice())
+            checksum.update(cast(const [..] u8, mask.imageIntent.toString()))
+            checksum.update(cast(const [..] u8, mask.intent.toString()))
+            let maskFlags = (mask.inverted ? 1_u8 : 0_u8) |
+                            (mask.decodePresent ? 2_u8 : 0_u8) |
+                            (mask.interpolate ? 4_u8 : 0_u8) |
+                            (mask.interpolatePresent ? 8_u8 : 0_u8)
+            checksum.update([maskFlags])
+        }
+
         key = checksum.value()
     }
 
@@ -1153,6 +1185,11 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
     if not sources.borrowStreams or encoded.bytes.count < MinBorrowedStreamSize
     {
         sources.encodedBytes += encoded.bytes.count
+    }
+
+    if mask and (not sources.borrowStreams or mask.bytes.count < MinBorrowedStreamSize)
+    {
+        sources.encodedBytes += mask.bytes.count
     }
 
     sources.byImage.add(identity, result.number)
@@ -1369,9 +1406,45 @@ private impl Writer
                     dictionary += source.interpolate ? " /Interpolate true" : " /Interpolate false"
                 }
 
+                let mask = source.jpegMask()
+                var maskObject: u32
+                if mask
+                {
+                    if mask.imageIntent.count
+                    {
+                        dictionary.appendFormat(" /Intent /%", mask.imageIntent.toString())
+                    }
+
+                    maskObject   = nextObject[]
+                    nextObject[] += 1
+                    dictionary.appendFormat(" /SMask % 0 R", maskObject)
+                }
+
                 // The editable document owns these immutable bytes through the final write.
                 let borrow = .borrowStreams and source.bytes.count >= MinBorrowedStreamSize
                 .streamObject(imageObject.number, source.bytes.toSlice(), dictionary.toString(), borrow)
+                if mask
+                {
+                    var maskDict = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", mask.width, mask.height)
+                    if mask.decodePresent
+                    {
+                        maskDict += mask.inverted ? " /Decode [1 0]" : " /Decode [0 1]"
+                    }
+
+                    if mask.interpolatePresent
+                    {
+                        maskDict += mask.interpolate ? " /Interpolate true" : " /Interpolate false"
+                    }
+
+                    if mask.intent.count
+                    {
+                        maskDict.appendFormat(" /Intent /%", mask.intent.toString())
+                    }
+
+                    let borrowMask = .borrowStreams and mask.bytes.count >= MinBorrowedStreamSize
+                    .streamObject(maskObject, mask.bytes.toSlice(), maskDict.toString(), borrowMask)
+                }
+
                 continue
             }
 

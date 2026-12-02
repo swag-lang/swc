@@ -1,0 +1,497 @@
+//! Format: JPEG 2000 Part 1 packet headers and code block contributions.
+//! Role: Builds the tile's precinct grid and gathers each code block's coding segments.
+//
+
+#global namespace Jp2
+
+using Core, Core.Errors
+
+private struct PacketBits
+{
+    source: *Cursor
+    value:  u8
+    unread: u32
+}
+
+private impl PacketBits
+{
+    mtd read()->u32 fail
+    {
+        if not .unread
+        {
+            .unread = .value == 0xFF ? 7 : 8
+            .value  = try .source.byte()
+            if .unread == 7 and (.value & 0x80)
+            {
+                fail InvalidFormatError{"JPEG 2000 packet header has an invalid stuffed bit"}
+            }
+        }
+
+        .unread -= 1
+        return (.value >> .unread) & 1
+    }
+
+    mtd field(count: u32)->u32 fail
+    {
+        var result: u32
+        for count
+        {
+            result = (result << 1) | (try .read())
+        }
+
+        return result
+    }
+
+    mtd finish() fail
+    {
+        // A final 0xFF is followed by a byte containing the zero stuffed bit.
+        if .value == 0xFF and ((try .source.byte()) & 0x80)
+        {
+            fail InvalidFormatError{"JPEG 2000 packet header alignment is invalid"}
+        }
+    }
+
+    mtd passCount()->u32 fail
+    {
+        if not (try .read()) { return 1 }
+        if not (try .read()) { return 2 }
+        let short = try .field(2)
+        if short < 3 { return 3 + short }
+        let medium = try .field(5)
+        if medium < 31 { return 6 + medium }
+        return 37 + (try .field(7))
+    }
+}
+
+private struct TagNode
+{
+    low: u32
+    value: u32 = Swag.U32.Max
+}
+
+private struct TagTree
+{
+    width: u32
+    depth: u32
+    start, stride: [16] u32
+    nodes: Array!{TagNode}
+}
+
+private impl TagTree
+{
+    mtd init(width, height: u32)
+    {
+        .width  = width
+        var w   = width
+        var h   = height
+        var size: u32
+        while true
+        {
+            .start[.depth]  = size
+            .stride[.depth] = w
+            .depth += 1
+            size   += w * h
+            if w == 1 and h == 1
+            {
+                break
+            }
+
+            w = (w + 1) >> 1
+            h = (h + 1) >> 1
+        }
+
+        .nodes.resize(size)
+    }
+
+    mtd below(leaf, limit: u32, bits: *PacketBits)->bool fail
+    {
+        let x   = leaf % .width
+        let y   = leaf / .width
+        var low: u32
+        var level = .depth
+        var index: u32
+        while level
+        {
+            level -= 1
+            index = .start[level] + (y >> level) * .stride[level] + (x >> level)
+            let node = &.nodes[index]
+            low = Math.max(low, node.low)
+            while low < limit and low < node.value
+            {
+                if try bits.read()
+                {
+                    node.value = low
+                }
+                else
+                {
+                    low += 1
+                }
+            }
+
+            node.low = low
+        }
+
+        return .nodes[index].value < limit
+    }
+}
+
+internal struct SegmentData
+{
+    bytes: Array!{u8}
+    passes: u32
+}
+
+internal struct CodeBlock
+{
+    bounds:    Rect
+    bitPlanes: u32
+    passes:    u32
+    numLengthBits: u32 = 3
+    segments:  Array!{SegmentData}
+}
+
+internal struct Precinct
+{
+    blocks:    Array!{CodeBlock}
+    private inclusion, zeroPlanes: TagTree
+}
+
+internal struct PacketBand
+{
+    orientation: u32
+    bounds: Rect
+    offsetX, offsetY: u32
+    quantization: BandQuantization
+    precincts: Array!{Precinct}
+}
+
+internal struct PacketResolution
+{
+    precinctCount: u32
+    bands: Array!{PacketBand}
+}
+
+internal struct PacketComponent
+{
+    resolutions: Array!{PacketResolution}
+}
+
+internal struct TilePackets
+{
+    bounds: Rect
+    components: [4] PacketComponent
+}
+
+private func ceilPowerOfTwo(value: s64, exponent: u32)->u32
+{
+    return cast(u32, (value + (1_s64 << exponent) - 1) >> exponent)
+}
+
+private func resolutionBounds(tile: Rect, shift: u32)->Rect
+{
+    return {ceilPowerOfTwo(tile.x0, shift), ceilPowerOfTwo(tile.y0, shift),
+            ceilPowerOfTwo(tile.x1, shift), ceilPowerOfTwo(tile.y1, shift)}
+}
+
+private func bandBounds(tile: Rect, shift, orientation: u32)->Rect
+{
+    let x = cast(s64, orientation & 1) << shift
+    let y = cast(s64, orientation >> 1) << shift
+    return {ceilPowerOfTwo(cast(s64, tile.x0) - x, shift + 1),
+            ceilPowerOfTwo(cast(s64, tile.y0) - y, shift + 1),
+            ceilPowerOfTwo(cast(s64, tile.x1) - x, shift + 1),
+            ceilPowerOfTwo(cast(s64, tile.y1) - y, shift + 1)}
+}
+
+private func intersect(a, b: Rect)->Rect
+{
+    return {Math.max(a.x0, b.x0), Math.max(a.y0, b.y0), Math.min(a.x1, b.x1), Math.min(a.y1, b.y1)}
+}
+
+private func makePrecinct(bounds: Rect, expX, expY: u32)->Precinct
+{
+    var result: Precinct
+    if bounds.x0 >= bounds.x1 or bounds.y0 >= bounds.y1
+    {
+        return result
+    }
+
+    let x0   = bounds.x0 >> expX
+    let y0   = bounds.y0 >> expY
+    let cols = ceilPowerOfTwo(bounds.x1, expX) - x0
+    let rows = ceilPowerOfTwo(bounds.y1, expY) - y0
+    result.blocks.resize(cols * rows)
+    result.inclusion.init(cols, rows)
+    result.zeroPlanes.init(cols, rows)
+    for y in rows
+    {
+        for x in cols
+        {
+            let code = Rect{(x0 + x) << expX, (y0 + y) << expY,
+                            (x0 + x + 1) << expX, (y0 + y + 1) << expY}
+            result.blocks[y * cols + x].bounds = intersect(code, bounds)
+        }
+    }
+
+    return result
+}
+
+private func makeResolution(tile: Rect, stream: const *Stream, quantization: const *Quantization,
+                            component, number: u32)->PacketResolution fail
+{
+    let coding = &stream.coding
+    let shift  = coding.levels - number
+    let bounds = resolutionBounds(tile, shift)
+    var result: PacketResolution
+    if not bounds.width() or not bounds.height()
+    {
+        return result
+    }
+
+    let expX = cast(u32, coding.precincts[number] & 15)
+    let expY = cast(u32, coding.precincts[number] >> 4)
+    let x0   = bounds.x0 >> expX
+    let y0   = bounds.y0 >> expY
+    let cols = ceilPowerOfTwo(bounds.x1, expX) - x0
+    let rows = ceilPowerOfTwo(bounds.y1, expY) - y0
+    if cast(u64, cols) * rows > 262144
+    {
+        fail UnsupportedFormatError{"JPEG 2000 tile has too many precincts"}
+    }
+
+    let subbandShift = number != 0 ? 1_u32 : 0_u32
+    let precinctX    = expX - subbandShift
+    let precinctY    = expY - subbandShift
+    let blockX       = Math.min(coding.blockX, precinctX)
+    let blockY       = Math.min(coding.blockY, precinctY)
+    let lower        = resolutionBounds(tile, shift + 1)
+    result.precinctCount = cols * rows
+    for b in number ? 3_u32 : 1_u32
+    {
+        let orientation = number ? b + 1 : 0
+        let index       = number ? 1 + (number - 1) * 3 + b : 0
+        var band        = PacketBand{orientation: orientation}
+        band.bounds       = number ? bandBounds(tile, shift, orientation) : bounds
+        band.offsetX      = (orientation & 1) ? lower.width() : 0
+        band.offsetY      = (orientation & 2) ? lower.height() : 0
+        band.quantization = try bandQuantization(quantization, index, stream.geometry.precisions[component])
+        if band.bounds.width() and band.bounds.height()
+        {
+            band.precincts.reserve(result.precinctCount)
+            for y in rows
+            {
+                for x in cols
+                {
+                    let region = Rect{(x0 + x) << precinctX, (y0 + y) << precinctY,
+                                      (x0 + x + 1) << precinctX, (y0 + y + 1) << precinctY}
+                    var precinct = makePrecinct(intersect(region, band.bounds), blockX, blockY)
+                    band.precincts.add(#move precinct)
+                }
+            }
+        }
+
+        result.bands.add(#move band)
+    }
+
+    return result
+}
+
+private struct Contribution
+{
+    block: *CodeBlock
+    segment: u64
+    bytes: u32
+}
+
+private func passesInSegment(style: u8, segment: u64)->u32
+{
+    if style & 4 { return 1 }
+    if not (style & 1) { return 109 }
+    if not segment { return 10 }
+    return (segment & 1) ? 2 : 1
+}
+
+private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, pending: *Array!{Contribution}) fail
+{
+    var passes = try bits.passCount()
+    if not block.bitPlanes or passes + block.passes > 3 * block.bitPlanes - 2
+    {
+        fail InvalidFormatError{"JPEG 2000 code block has too many coding passes"}
+    }
+
+    block.passes += passes
+    while try bits.read()
+    {
+        block.numLengthBits += 1
+        if block.numLengthBits > 32
+        {
+            fail InvalidFormatError{"JPEG 2000 segment length prefix is too large"}
+        }
+    }
+
+    while passes
+    {
+        if not block.segments.count or
+           block.segments[block.segments.count - 1].passes == passesInSegment(style, block.segments.count - 1)
+        {
+            block.segments.add({})
+        }
+
+        let index     = block.segments.count - 1
+        let data      = &block.segments[index]
+        let capacity  = passesInSegment(style, index) - data.passes
+        let part      = Math.min(passes, capacity)
+        let bitCount  = block.numLengthBits + 31 - Swag.leadingZeros(part)
+        if bitCount > 32
+        {
+            fail InvalidFormatError{"JPEG 2000 segment length exceeds 32 bits"}
+        }
+
+        let count = try bits.field(bitCount)
+        pending.add({block, index, count})
+        data.passes += part
+        passes      -= part
+    }
+}
+
+private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, layer: u32,
+                        coding: const *Coding, pending: *Array!{Contribution}) fail
+{
+    if coding.sop and source.remaining() >= 2 and
+       source.bytes[source.offset] == 0xFF and source.bytes[source.offset + 1] == 0x91
+    {
+        discard try source.word()
+        if (try source.word()) != 4
+        {
+            fail InvalidFormatError{"JPEG 2000 packet start marker length is invalid"}
+        }
+
+        discard try source.word() // Packet sequence number is local to the tile part.
+    }
+
+    pending.count = 0
+    var bits = PacketBits{source}
+    if try bits.read()
+    {
+        for &band in layout.bands where band.precincts.count
+        {
+            let region = &band.precincts[precinct]
+            for &block, index in region.blocks
+            {
+                let leaf = cast(u32, index)
+                let seen = block.passes != 0
+                let included = seen ? (try bits.read()) != 0 : try region.inclusion.below(leaf, layer + 1, &bits)
+                if included
+                {
+                    if not seen
+                    {
+                        let maximum = band.quantization.magnitudeBits
+                        var lowest = 1_u32
+                        while not (try region.zeroPlanes.below(leaf, lowest, &bits))
+                        {
+                            lowest += 1
+                            if lowest > maximum
+                            {
+                                fail InvalidFormatError{"JPEG 2000 code block bit-plane count is invalid"}
+                            }
+                        }
+
+                        block.bitPlanes = maximum + 1 - lowest
+                    }
+
+                    try readContributions(block, &bits, coding.style, pending)
+                }
+            }
+        }
+    }
+
+    try bits.finish()
+    if coding.eph and (try source.word()) != 0xFF92
+    {
+        fail InvalidFormatError{"JPEG 2000 packet end-of-header marker is missing"}
+    }
+
+    for &entry in pending[]
+    {
+        let chunk = try source.take(entry.bytes)
+        entry.block.segments[entry.segment].bytes.add(chunk)
+    }
+}
+
+private func readLayer(source: *Cursor, tile: *TilePackets, stream: const *Stream, level, layer: u32,
+                       pending: *Array!{Contribution}) fail
+{
+    for c in stream.geometry.count
+    {
+        let layout = &tile.components[c].resolutions[level]
+        for precinct in layout.precinctCount
+        {
+            try readPacket(source, layout, precinct, layer, &stream.coding, pending)
+        }
+    }
+}
+
+internal func readTilePackets(stream: const *Stream, part: const *TilePart)->TilePackets fail
+{
+    var result = TilePackets{bounds: stream.geometry.tileBounds(part.index)}
+    for c in stream.geometry.count
+    {
+        let quantization = try readQuantization(stream.quantization[c])
+        for r in stream.coding.levels + 1
+        {
+            var resolution = try makeResolution(result.bounds, stream, &quantization, c, r)
+            result.components[c].resolutions.add(#move resolution)
+        }
+    }
+
+    var source = Cursor{part.data}
+    var pending: Array!{Contribution}
+    let layers = stream.coding.layers
+    let levels = stream.coding.levels + 1
+    if stream.coding.order == .LRCP
+    {
+        for layer in layers
+        {
+            for level in levels
+            {
+                try readLayer(&source, &result, stream, level, layer, &pending)
+            }
+        }
+    }
+    else if stream.coding.order == .RLCP
+    {
+        for level in levels
+        {
+            for layer in layers
+            {
+                try readLayer(&source, &result, stream, level, layer, &pending)
+            }
+        }
+    }
+    else
+    {
+        for level in levels
+        {
+            // The component grids coincide because Part 1 sampling and resolution overrides
+            // are checked in the main header. RPCL then visits each grid in raster order.
+            for precinct in result.components[0].resolutions[level].precinctCount
+            {
+                for c in stream.geometry.count
+                {
+                    let layout = &result.components[c].resolutions[level]
+                    for layer in layers
+                    {
+                        try readPacket(&source, layout, precinct, layer, &stream.coding, &pending)
+                    }
+                }
+            }
+        }
+    }
+
+    if source.remaining()
+    {
+        fail InvalidFormatError{"JPEG 2000 tile part has trailing packet data"}
+    }
+
+    return result
+}

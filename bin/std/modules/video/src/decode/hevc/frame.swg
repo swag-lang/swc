@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive Main, Main 10, and the Main 4:2:2 10 subset with matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: 4:4:4 chroma, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
+//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
 //! Role: This file owns picture storage, edge extension, collocated motion, and planar export.
 //
 #global namespace Hevc
@@ -302,7 +302,8 @@ impl Frame
     {
         let visibleWidth  = cast(s32, .visibleWidth)
         let visibleHeight = cast(s32, .visibleHeight)
-        target.resize(visibleWidth, visibleHeight, fullHeightChroma: .subHeightC == 1)
+        let chromaShift = .subWidthC == 1 ? 0_s32 : 1_s32
+        target.resize(visibleWidth, visibleHeight, chromaShift, fullHeightChroma: chromaShift != 0 and .subHeightC == 1)
         target.studioRange = .studioRange
         target.matrix      = .matrix
 
@@ -328,13 +329,14 @@ impl Frame
         let yStart = cast(u64, y) * yPitch + cast(u64, x)
         .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, shift)
 
+        let horizontal   = cast(s32, .subWidthC)
         let vertical     = cast(s32, .subHeightC)
-        let chromaLeft   = left / 2
+        let chromaLeft   = left / horizontal
         let chromaTop    = top / vertical
-        let chromaWidth  = (width + 1) / 2
+        let chromaWidth  = (width + horizontal - 1) / horizontal
         let chromaHeight = (height + vertical - 1) / vertical
         let chromaPitch  = cast(u64, target.strideChroma)
-        let chromaStart  = cast(u64, y / vertical) * chromaPitch + cast(u64, x / 2)
+        let chromaStart  = cast(u64, y / vertical) * chromaPitch + cast(u64, x / horizontal)
         .reducePlane(target.chromaB.storage() + chromaStart, chromaPitch, .chromaB.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
         .reducePlane(target.chromaR.storage() + chromaStart, chromaPitch, .chromaR.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
     }

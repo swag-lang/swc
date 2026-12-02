@@ -1,5 +1,5 @@
 //! Format: Nikon NEF and NRW sensor mosaics.
-//! Supported: Nikon packed and classic Huffman NEF and the COOLPIX P1000 word-packed NRW.
+//! Supported: Nikon packed, classic Huffman and High Efficiency NEF, and the COOLPIX P1000 word-packed NRW.
 //! Role: Unpacks the stored sensor samples and their CFA layout.
 
 #global namespace Raw
@@ -20,7 +20,7 @@ public struct NikonSensor
 }
 
 // Loads a supported NEF or NRW sensor mosaic from its TIFF strips.
-// Classic compressed NEF samples use the linearization declared in the maker note.
+// Compressed NEF samples use the camera linearization in the maker note or codestream.
 // A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
 public func loadNikonSensor(fileName: string, options: DecodeOptions = {})->NikonSensor fail
 {
@@ -130,7 +130,7 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNot
         let format = try fields.field(0x0051)
         if format.kind == 7 and format.count >= 12
         {
-            kind = note.read16(format.data + 10)
+            kind = Tiff.rd16(note.bytes.buffer + format.data + 10, true)
         }
     }
 
@@ -389,6 +389,11 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
             compressed   = true
             groupSamples = 2
         }
+        else if bits == 14 and (note.kind == 13 or note.kind == 14)
+        {
+            compressed   = true
+            groupSamples = 2
+        }
     }
 
     if not groupSamples or width % groupSamples
@@ -421,22 +426,35 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     {
         if expected != 1
         {
-            fail UnsupportedFormatError{"Nikon Huffman mosaics require one full-height strip"}
+            fail UnsupportedFormatError{"compressed Nikon mosaics require one full-height strip"}
         }
 
         let first = try offsets.readInteger(0)
         let size  = try lengths.readInteger(0)
         if first < reader.headerBytes or not size
         {
-            fail InvalidFormatError{"Nikon sensor Huffman strip has an invalid range"}
+            fail InvalidFormatError{"Nikon compressed sensor strip has an invalid range"}
         }
 
         let source = try reader.checkedRange(first, size)
+        let he = note.kind == 13 or note.kind == 14
+        if he and (cfa[0] != 0 or cfa[1] != 1 or cfa[2] != 1 or cfa[3] != 2)
+        {
+            fail UnsupportedFormatError{"Nikon HE codestream requires an RGGB Bayer mosaic"}
+        }
+
         if options.decodePixels
         {
             result.samples.reserve(count)
             result.samples.count = count
-            try decodeNikonHuffman(result.samples.toSlice(), source, note.curve, width, height, bits, note.littleEndian)
+            if he
+            {
+                try decodeNikonHe(result.samples.toSlice(), source, width, height)
+            }
+            else
+            {
+                try decodeNikonHuffman(result.samples.toSlice(), source, note.curve, width, height, bits, note.littleEndian)
+            }
         }
 
         return #move result

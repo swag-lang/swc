@@ -124,8 +124,13 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Done when: the same benchmarks show a repeatable reduction and all reference planes
   remain exact, including motion vectors outside the visible picture.
 
-### std.video.009 — Extend H.265 beyond 4:2:2 and the common Main tools
+### std.video.009 — Extend H.265 chroma coverage and range extension tools
 
+- Measurement: 72 camera pictures in 1080p 4:4:4 match FFmpeg 9.1 across
+  447,897,600 native luma and chroma samples. At one worker, CPU time is
+  29.62 versus 14.49 ms per picture at 8 bits and 25.78 versus 16.97 ms at
+  10 bits. Each clip has I, P, and B pictures. The camera source was 4:2:0.
+  The smaller conformance runs include independent 4:4:4 chroma detail.
 - Evidence: the HEIF path accepts independently coded 4:2:2 HEVC pictures. Swag Scope
   displays all 7008 × 4672 pixels of the Sony A7 IV HIF. The six tile planes match FFmpeg
   exactly at 10 bits. Median Linux Release RGB8 decode takes 1,211 ms CPU for Swag and
@@ -133,11 +138,15 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
   interpolation. Writing directly into the grid reduces paired Swag CPU time from 1,246 to
   1,180 ms and four-core elapsed time from 539 to 527 ms, with identical RGB8. [Sony sample](https://github.com/drewnoakes/metadata-extractor-images/tree/7b56b649039c57903bcd5cbe9846ab81eb518ec4/heif)
   MP4, Matroska and Annex B share the 4:2:2 prediction path. Two I/P/B fixtures compare
-  full-height chroma at 8 and 10 bits against FFmpeg 9.1. The decoder still rejects unequal
-  depths, depths above 10, 4:4:4, and additional range-extension tools such as explicit RDPCM,
+  full-height chroma at 8 and 10 bits against FFmpeg 9.1.
+  Progressive 4:4:4 YCbCr extends native chroma reconstruction and planar output to
+  full width and height in all three readers. Two I/P/B fixtures match FFmpeg 9.1
+  sample for sample at 8 and 10 bits and exercise seeking across IDR groups. They cover
+  odd visible dimensions and default scaling matrices. The decoder still rejects unequal
+  depths, depths above 10, separate colour planes, GBR 4:4:4, and additional tools such as explicit RDPCM,
   persistent Rice adaptation, CABAC bypass alignment, cross-component prediction and per-unit
   chroma offsets.
-- Next: select a conformance profile for 4:4:4 and additional range-extension tools.
+- Next: choose fixtures for separate colour planes and additional range extension tools.
 - Done when: redistributable fixtures match reference planes across the newly supported profiles
   and malformed input stays within the configured limits.
 - Related: std.video.005

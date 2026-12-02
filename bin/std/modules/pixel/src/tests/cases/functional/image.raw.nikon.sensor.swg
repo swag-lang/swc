@@ -116,7 +116,7 @@ func checkNikonSamples(sensor: const *Raw.NikonSensor, width, height: s32, bits:
     let sensor  = expect Raw.decodeNikonSensor(fixture.toSlice(), {})
     checkNikonSamples(&sensor, 12, 1, 14, Samples)
 
-    let unsupported = nikonSensorFixture(Packed, 12, 1, 14, 34713, 13)
+    let unsupported = nikonSensorFixture(Packed, 12, 1, 14, 34713, 8)
     var error: Swag.Error
     discard catch Raw.decodeNikonSensor(unsupported.toSlice(), {}) as error
     Swag.require(error.value() is UnsupportedFormatError)

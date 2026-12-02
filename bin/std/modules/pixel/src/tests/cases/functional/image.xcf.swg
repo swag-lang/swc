@@ -501,3 +501,63 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     let image = expect Image.decode("legacy-overlay.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
+
+// HSV Hue changes the RGB triple while preserving value, saturation, and backdrop alpha.
+#test
+{
+    const Above:    [3] u8 = [0, 255, 0]
+    const Below:    [4] u8 = [128, 64, 32, 128]
+    const Expected: [4] u8 = [32, 128, 32, 128]
+    var data   = xcfHeader(1, 1, 0, wide: true)
+    let top    = xcfOffset(&data, true)
+    let bottom = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), top, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 0, 3, Above, wide: true, mode: 37)
+    xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 4, Below, wide: true, mode: 28)
+    let image = expect Image.decode("hue.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
+// A neutral LCH Hue layer has no hue to replace in the backdrop.
+#test
+{
+    const Above: [3] u8 = [128, 128, 128]
+    const Below: [4] u8 = [80, 140, 200, 200]
+    var data   = xcfHeader(1, 1, 0, wide: true)
+    let top    = xcfOffset(&data, true)
+    let bottom = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), top, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 0, 3, Above, wide: true, mode: 24)
+    xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 1, 4, Below, wide: true, mode: 28)
+    let image = expect Image.decode("lch-neutral.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, Below.count) == 0)
+}
+
+// The alpha operators apply distinct removal rules while retaining the same representative color.
+#test
+{
+    const Above: [4] u8 = [100, 150, 200, 128]
+    const Below: [4] u8 = [100, 150, 200, 192]
+    const Alpha: [4] u8 = [96, 96, 255, 64]
+    for index in Alpha.count
+    {
+        var data   = xcfHeader(1, 1, 0, wide: true)
+        let top    = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), top, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 1, 4, Above, wide: true, mode: 57 + cast(u32, index))
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 1, 4, Below, wide: true, mode: 28)
+        let image = expect Image.decode("alpha-blend.xcf", data.toSlice())
+        Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, 3) == 0)
+        Swag.require(image.pixels[3] == Alpha[index])
+    }
+}

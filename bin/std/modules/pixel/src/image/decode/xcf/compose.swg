@@ -39,6 +39,8 @@ private struct Paint
 {
     blend:            u32
     modern:           bool
+    componentBlend:   bool
+    alphaBlend:       bool
     linearBlend:      bool
     interpolateBlend: bool
     clipBackdrop:     bool
@@ -293,6 +295,10 @@ private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: cons
 
 // These are the separable RGB blend modes in the XCF layer mode registry.
 private const BlendOverlay      = 23_u32
+private const BlendLchHue       = 24_u32
+private const BlendLchChroma    = 25_u32
+private const BlendLchColor     = 26_u32
+private const BlendLchLightness = 27_u32
 private const BlendMultiply     = 30_u32
 private const BlendScreen       = 31_u32
 private const BlendDifference   = 32_u32
@@ -300,6 +306,10 @@ private const BlendAddition     = 33_u32
 private const BlendSubtract     = 34_u32
 private const BlendDarken       = 35_u32
 private const BlendLighten      = 36_u32
+private const BlendHue          = 37_u32
+private const BlendSaturation   = 38_u32
+private const BlendColor        = 39_u32
+private const BlendValue        = 40_u32
 private const BlendDivide       = 41_u32
 private const BlendDodge        = 42_u32
 private const BlendBurn         = 43_u32
@@ -313,6 +323,32 @@ private const BlendLinearLight  = 50_u32
 private const BlendHardMix      = 51_u32
 private const BlendExclusion    = 52_u32
 private const BlendLinearBurn   = 53_u32
+private const BlendLumaDarken   = 54_u32
+private const BlendLumaLighten  = 55_u32
+private const BlendLuminance    = 56_u32
+
+private const BlendColorErase = 57_u32
+private const BlendErase      = 58_u32
+private const BlendMerge      = 59_u32
+private const BlendSplit      = 60_u32
+
+private func isAlphaBlend(mode: u32)->bool => mode >= BlendColorErase and mode <= BlendSplit
+
+private func clipsToBackdrop(mode: u32, compositing: s32)->bool
+{
+    return compositing == 2 or
+           compositing == -2 or
+           (not compositing and (isModernBlend(mode) or mode == BlendColorErase or mode == BlendErase or mode == BlendSplit))
+}
+
+private func isLabBlend(mode: u32)->bool => mode >= BlendLchHue and mode <= BlendLchLightness
+
+private func isComponentBlend(mode: u32)->bool
+{
+    return isLabBlend(mode) or
+           (mode >= BlendHue and mode <= BlendValue) or
+           (mode >= BlendLumaDarken and mode <= BlendLuminance)
+}
 
 private func isModernBlend(mode: u32)->bool
 {
@@ -325,7 +361,7 @@ private func isModernBlend(mode: u32)->bool
         return true
     }
 
-    return false
+    return isComponentBlend(mode)
 }
 
 private func isRgbSpace(space: s32)->bool
@@ -338,8 +374,18 @@ private func isLinearSpace(space: s32)->bool
     return space >= -1 and space <= 1
 }
 
+private func validBlendSpace(mode: u32, space: s32)->bool
+{
+    return isLabBlend(mode) ? space == 0 or space == 3 or space == -3 : isRgbSpace(space)
+}
+
 private func isLinearBlend(mode: u32, space: s32, linearComposite: bool)->bool
 {
+    if isLabBlend(mode)
+    {
+        return true
+    }
+
     if space
     {
         return space == 1 or space == -1
@@ -347,7 +393,10 @@ private func isLinearBlend(mode: u32, space: s32, linearComposite: bool)->bool
 
     switch mode
     {
-    case BlendMultiply, BlendAddition, BlendSubtract, BlendDivide: return true
+    case BlendMultiply, BlendAddition, BlendSubtract, BlendDivide,
+         BlendLumaDarken, BlendLumaLighten, BlendLuminance:
+        return true
+
     case BlendDarken, BlendLighten: return linearComposite
     }
 
@@ -387,6 +436,231 @@ private func vividLight(below, source: f32)->f32
     }
 
     return Math.min(1, blendRatio(below, 2 * (1 - source)))
+}
+
+private func rgbMin(rgb: [3] f32)->f32 => Math.min(rgb[0], Math.min(rgb[1], rgb[2]))
+private func rgbMax(rgb: [3] f32)->f32 => Math.max(rgb[0], Math.max(rgb[1], rgb[2]))
+
+// The Y row of the Bradford-adapted sRGB matrix used by GIMP's default image space.
+private func luminance(rgb: [3] f32)->f32
+{
+    return cast(f32, cast(f64, rgb[0]) * 0.2224879400268659 + cast(f64, rgb[1]) * 0.7169038388792531 + cast(f64, rgb[2]) * 0.060608257216285655)
+}
+
+private func rescaleRgb(rgb: [3] f32, scale: f32, offset = 0_f32)->[3] f32
+{
+    return [rgb[0] * scale + offset, rgb[1] * scale + offset, rgb[2] * scale + offset]
+}
+
+private const WhiteX   = 0.964202880859375_f64
+private const WhiteZ   = 0.8249053359031677_f64
+private const LabDelta = 6.0_f64 / 29.0_f64
+
+#[Swag.Inline]
+private func labCubeRoot(value: f64)->f64
+{
+    // Dividing the exponent by three gives a seed for two Halley refinements.
+    let bits = cast #bit(u64, value) / 3 + (682_u64 << 52)
+    var root = cast #bit(f64, bits)
+    for 2
+    {
+        let cube = root * root * root
+        root *= (cube + 2 * value) / (2 * cube + value)
+    }
+
+    return root
+}
+
+private struct LabRootSample
+{
+    root:    f64
+    inverse: f64
+}
+
+private const LabRootBase         = 1016_u64 << 52
+private const LabRootFractionBits = 44
+private const LabRootCells        = 7 * 256
+
+private func makeLabRootSamples()->[LabRootCells + 1] LabRootSample
+{
+    var result: #returntype
+    for index in result.count
+    {
+        let bits  = LabRootBase + (cast(u64, index) << LabRootFractionBits)
+        let value = cast #bit(f64, bits)
+        result[index] = {Math.pow(value, 1.0 / 3.0), 1 / value}
+    }
+
+    return result
+}
+
+private const LabRootSamples = #run makeLabRootSamples()
+
+#[Swag.Inline]
+private func interpolateLabRoot(value: f64)->f64
+{
+    if value > 1
+    {
+        return labCubeRoot(value)
+    }
+
+    let bits     = cast #bit(u64, value)
+    let index    = (bits - LabRootBase) >> LabRootFractionBits
+    let baseBits = LabRootBase + (index << LabRootFractionBits)
+    let table    = &LabRootSamples[index]
+    let fraction = (value - cast #bit(f64, baseBits)) * table.inverse
+
+    // Cubic expansion around the sampled mantissa keeps the error below 1e-11.
+    return table.root * (1 + fraction * (1.0 / 3.0 + fraction * (-1.0 / 9.0 + fraction * (5.0 / 81.0))))
+}
+
+private func xyzToLabSample(value: f64)->f64
+{
+    return value > LabDelta * LabDelta * LabDelta ? interpolateLabRoot(value) : value / (3 * LabDelta * LabDelta) + 4.0 / 29.0
+}
+
+private func labToXyzSample(value: f64)->f64
+{
+    return value > LabDelta ? value * value * value : 3 * LabDelta * LabDelta * (value - 4.0 / 29.0)
+}
+
+private func linearRgbToLab(rgb: [3] f32)->[3] f32
+{
+    let r = cast(f64, rgb[0])
+    let g = cast(f64, rgb[1])
+    let b = cast(f64, rgb[2])
+    if r == g and r == b
+    {
+        return [cast(f32, 116 * xyzToLabSample(r) - 16), 0_f32, 0_f32]
+    }
+
+    let x = xyzToLabSample((0.4360348582267761 * r + 0.38511666655540466 * g + 0.1430513709783554 * b) / WhiteX)
+    let y = xyzToLabSample(0.2224879400268659 * r + 0.7169038388792531 * g + 0.060608257216285655 * b)
+    let z = xyzToLabSample((0.01391588430851698 * r + 0.09706050902605057 * g + 0.7139289379119873 * b) / WhiteZ)
+    return [cast(f32, 116 * y - 16), cast(f32, 500 * (x - y)), cast(f32, 200 * (y - z))]
+}
+
+private func labToLinearRgb(lab: [3] f32)->[3] f32
+{
+    let y = (cast(f64, lab[0]) + 16) / 116
+    let x = labToXyzSample(y + cast(f64, lab[1]) / 500) * WhiteX
+    let z = labToXyzSample(y - cast(f64, lab[2]) / 200) * WhiteZ
+    let Y = labToXyzSample(y)
+    return [cast(f32, 3.13427555 * x - 1.61727657 * Y - 0.49072405 * z),
+            cast(f32, -0.97879354 * x + 1.91616041 * Y + 0.03345237 * z),
+            cast(f32, 0.07197633 * x - 0.22898311 * Y + 1.40571687 * z)]
+}
+
+private func labLightness(rgb: [3] f32)->f32
+{
+    let r = cast(f64, rgb[0])
+    let g = cast(f64, rgb[1])
+    let b = cast(f64, rgb[2])
+    let y = r == g and r == b ? r : 0.2224879400268659 * r + 0.7169038388792531 * g + 0.060608257216285655 * b
+    return cast(f32, 116 * xyzToLabSample(y) - 16)
+}
+
+private func blendLab(mode: u32, below, source: [3] f32)->[3] f32
+{
+    if mode == BlendLchColor
+    {
+        let above = linearRgbToLab(source)
+        return labToLinearRgb([labLightness(below), above[1], above[2]])
+    }
+
+    if mode == BlendLchLightness
+    {
+        let base = linearRgbToLab(below)
+        return labToLinearRgb([labLightness(source), base[1], base[2]])
+    }
+
+    var result       = linearRgbToLab(below)
+    let above        = linearRgbToLab(source)
+    let useSourceHue = mode == BlendLchHue
+    let hue          = useSourceHue ? above : result
+    let magnitude    = useSourceHue ? result : above
+    let chroma       = Math.sqrt(hue[1] * hue[1] + hue[2] * hue[2])
+    if chroma <= 0.000001
+    {
+        return below
+    }
+
+    let desired = Math.sqrt(magnitude[1] * magnitude[1] + magnitude[2] * magnitude[2])
+    result[1] = desired * hue[1] / chroma
+    result[2] = desired * hue[2] / chroma
+
+    return labToLinearRgb(result)
+}
+
+private func blendRgbComponents(mode: u32, below, source: [3] f32)->[3] f32
+{
+    if isLabBlend(mode)
+    {
+        return blendLab(mode, below, source)
+    }
+
+    if mode >= BlendLumaDarken
+    {
+        let destinationY = luminance(below)
+        let sourceY      = luminance(source)
+        switch mode
+        {
+        case BlendLumaDarken:  return destinationY <= sourceY ? below : source
+        case BlendLumaLighten: return destinationY >= sourceY ? below : source
+        default: return rescaleRgb(below, blendRatio(sourceY, destinationY))
+        }
+    }
+
+    const Epsilon = 0.000001_f32
+    let dstMax   = rgbMax(below)
+    let srcMax   = rgbMax(source)
+    let dstMin   = rgbMin(below)
+    let srcMin   = rgbMin(source)
+    let dstRange = dstMax - dstMin
+    let srcRange = srcMax - srcMin
+    switch mode
+    {
+    case BlendHue:
+        if srcRange > Epsilon
+        {
+            let saturation = dstMax ? dstRange / dstMax : 0_f32
+            let scale      = saturation * dstMax / srcRange
+            return rescaleRgb(source, scale, dstMax - srcMax * scale)
+        }
+
+        return below
+
+    case BlendSaturation:
+        if dstRange > Epsilon
+        {
+            let saturation = srcMax ? srcRange / srcMax : 0_f32
+            let scale      = saturation * dstMax / dstRange
+            return rescaleRgb(below, scale, (1 - scale) * dstMax)
+        }
+
+        return [dstMax, dstMax, dstMax]
+
+    case BlendColor:
+        let dstLight = (dstMin + dstMax) * 0.5
+        let srcLight = (srcMin + srcMax) * 0.5
+        if Math.abs(srcLight) <= Epsilon or Math.abs(1 - srcLight) <= Epsilon
+        {
+            return [dstLight, dstLight, dstLight]
+        }
+
+        let range  = Math.min(dstLight, 1 - dstLight)
+        let scale  = range / Math.min(srcLight, 1 - srcLight)
+        let offset = (dstLight > 0.5 ? 1 - 2 * range : 0) + (srcLight > 0.5 ? 2 * range - scale : 0)
+        return rescaleRgb(source, scale, offset)
+
+    default:
+        if Math.abs(dstMax) > Epsilon
+        {
+            return rescaleRgb(below, srcMax / dstMax)
+        }
+
+        return [srcMax, srcMax, srcMax]
+    }
 }
 
 private func blendColor(mode: u32, below, source: f32)->f32
@@ -571,6 +845,29 @@ private func(T) blendModernColor(value: T, source, below: f32, paint: const *Pai
     return convertBlendColor(blended, targetLinear, paint.interpolateBlend)
 }
 
+private func(T) blendComponentColors(target: const *[4] f32, values: [4] T, paint: const *Paint, sourceLinear, targetLinear: bool)->[3] f32
+{
+    let blendLinear = paint.linearBlend
+    var below, source: [3] f32
+    for channel in 3
+    {
+        let color = target[][channel]
+        below[channel]  = blendLinear == targetLinear ? color : convertBlendColor(color, blendLinear, false)
+        source[channel] = sampleColor(values[channel], sourceLinear, blendLinear)
+    }
+
+    var result = blendRgbComponents(paint.blend, below, source)
+    if blendLinear != targetLinear
+    {
+        for channel in 3
+        {
+            result[channel] = convertBlendColor(result[channel], targetLinear, false)
+        }
+    }
+
+    return result
+}
+
 private func(T) blendSourceClip(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
     let backdrop  = target[][3]
@@ -587,12 +884,18 @@ private func(T) blendSourceClip(target: *[4] f32, values: [4] T, mask: f32, pain
         return
     }
 
+    var componentColors: [3] f32
+    if paint.componentBlend and backdrop
+    {
+        componentColors = blendComponentColors(target, values, paint, sourceLinear, targetLinear)
+    }
+
     for channel in 3
     {
         let source = sampleColor(values[channel], sourceLinear, targetLinear)
         if paint.modern and backdrop
         {
-            let blended = blendModernColor(values[channel], source, target[][channel], paint, sourceLinear, targetLinear)
+            let blended = paint.componentBlend ? componentColors[channel] : blendModernColor(values[channel], source, target[][channel], paint, sourceLinear, targetLinear)
             target[][channel] = intersect ? blended : blended * backdrop + source * (1 - backdrop)
         }
         else
@@ -604,7 +907,7 @@ private func(T) blendSourceClip(target: *[4] f32, values: [4] T, mask: f32, pain
     target[][3] = alpha
 }
 
-private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
+private func(T, COMPONENTS: bool) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
     let backdrop = target[][3]
     if not backdrop and paint.clipBackdrop
@@ -614,6 +917,15 @@ private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, pa
 
     let combined = paint.clipBackdrop ? backdrop : alpha + backdrop * (1 - alpha)
     let ratio    = paint.clipBackdrop ? alpha : alpha / combined
+    var componentColors: [3] f32
+    #static if COMPONENTS
+    {
+        if backdrop
+        {
+            componentColors = blendComponentColors(target, values, paint, sourceLinear, targetLinear)
+        }
+    }
+
     for channel in 3
     {
         let source = sampleColor(values[channel], sourceLinear, targetLinear)
@@ -624,7 +936,7 @@ private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, pa
         }
 
         let below  = target[][channel]
-        let result = blendModernColor(values[channel], source, below, paint, sourceLinear, targetLinear)
+        let result = COMPONENTS ? componentColors[channel] : blendModernColor(values[channel], source, below, paint, sourceLinear, targetLinear)
 
         if paint.clipBackdrop
         {
@@ -640,8 +952,218 @@ private func(T) blendModernPixel(target: *[4] f32, values: [4] T, alpha: f32, pa
     target[][3] = combined
 }
 
+private func(T) blendColorErasePixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
+{
+    let sourceAlpha = coverageSample(values[3]) * paint.opacity * mask
+    let backdrop    = target[][3]
+    let blendLinear = paint.linearBlend
+    var source, belowBlend, sourceBlend, mixed: [3] f32
+    var remaining: f32
+    for channel in 3
+    {
+        let below = target[][channel]
+        source[channel]      = sampleColor(values[channel], sourceLinear, targetLinear)
+        belowBlend[channel]  = blendLinear == targetLinear ? below : convertBlendColor(below, blendLinear, false)
+        sourceBlend[channel] = sampleColor(values[channel], sourceLinear, blendLinear)
+        if sourceAlpha and backdrop
+        {
+            let base       = Math.saturate(belowBlend[channel])
+            let erase      = Math.saturate(sourceBlend[channel])
+            let difference = base - erase
+            if Math.abs(difference) > 0.000001
+            {
+                let fraction = difference > 0 ? difference / (1 - erase) : -difference / erase
+                remaining = Math.max(remaining, fraction)
+            }
+        }
+    }
+
+    if remaining > 0.000001
+    {
+        let inverse = 1 / remaining
+        for channel in 3
+        {
+            let color = sourceBlend[channel] + (belowBlend[channel] - sourceBlend[channel]) * inverse
+            mixed[channel] = blendLinear == targetLinear ? color : convertBlendColor(color, targetLinear, false)
+        }
+    }
+
+    var alpha: f32
+    if paint.sourceClip == .Intersection
+    {
+        alpha = backdrop * sourceAlpha * remaining
+        for channel in 3
+        {
+            target[][channel] = mixed[channel]
+        }
+    }
+    else if paint.sourceClip == .Layer
+    {
+        let overlap  = backdrop * remaining
+        let fraction = 1 - backdrop + overlap
+        alpha = sourceAlpha * fraction
+        let weight = fraction ? overlap / fraction : 0_f32
+        for channel in 3
+        {
+            target[][channel] = mixed[channel] * weight + source[channel] * (1 - weight)
+        }
+    }
+    else if paint.clipBackdrop
+    {
+        let overlap  = sourceAlpha * remaining
+        let fraction = 1 - sourceAlpha + overlap
+        alpha = backdrop * fraction
+        if overlap and fraction
+        {
+            let weight = overlap / fraction
+            for channel in 3
+            {
+                target[][channel] = mixed[channel] * weight + target[][channel] * (1 - weight)
+            }
+        }
+    }
+    else
+    {
+        alpha = backdrop + sourceAlpha - (2 - remaining) * backdrop * sourceAlpha
+        if sourceAlpha and alpha
+        {
+            if not backdrop
+            {
+                for channel in 3
+                {
+                    target[][channel] = source[channel]
+                }
+            }
+            else
+            {
+                let ratio        = backdrop / alpha
+                let sourceWeight = 1 / backdrop - 1
+                for channel in 3
+                {
+                    let below = target[][channel]
+                    target[][channel] = ratio * (sourceAlpha * (remaining * mixed[channel] + sourceWeight * source[channel] - below) + below)
+                }
+            }
+        }
+    }
+
+    if not alpha
+    {
+        target[] = [0_f32, 0, 0, 0]
+    }
+    else
+    {
+        target[][3] = alpha
+    }
+}
+
+private func(T) blendAlphaPixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
+{
+    if paint.blend == BlendColorErase
+    {
+        blendColorErasePixel(target, values, mask, paint, sourceLinear, targetLinear)
+        return
+    }
+
+    let source     = coverageSample(values[3]) * paint.opacity * mask
+    let backdrop   = target[][3]
+    let onlySource = paint.sourceClip == .Layer
+    let intersect  = paint.sourceClip == .Intersection
+    var alpha, weight: f32
+    switch paint.blend
+    {
+    case BlendErase:
+        if onlySource
+        {
+            alpha  = (1 - backdrop) * source
+            weight = 1
+        }
+        else if paint.clipBackdrop
+        {
+            alpha = (1 - source) * backdrop
+        }
+        else if not intersect
+        {
+            alpha = backdrop + source - 2 * backdrop * source
+            if alpha
+            {
+                weight = (1 - backdrop) * source / alpha
+            }
+        }
+
+    case BlendSplit:
+        if onlySource
+        {
+            alpha  = Math.max(source - backdrop, 0)
+            weight = 1
+        }
+        else if paint.clipBackdrop
+        {
+            alpha = Math.max(backdrop - source, 0)
+        }
+        else if not intersect
+        {
+            alpha  = Math.abs(backdrop - source)
+            weight = source > backdrop ? 1 : 0
+        }
+
+    case BlendMerge:
+        if intersect
+        {
+            alpha  = Math.max(source - (1 - backdrop), 0)
+            weight = 1
+        }
+        else if onlySource
+        {
+            alpha  = source
+            weight = 1
+        }
+        else if paint.clipBackdrop
+        {
+            alpha = backdrop
+            let overlap = source - (1 - backdrop)
+            if overlap > 0 and alpha
+            {
+                weight = overlap / alpha
+            }
+        }
+        else
+        {
+            alpha = Math.min(backdrop, 1 - source) + source
+            if alpha
+            {
+                weight = source / alpha
+            }
+        }
+    }
+
+    if not alpha
+    {
+        target[] = [0_f32, 0, 0, 0]
+        return
+    }
+
+    if weight
+    {
+        for channel in 3
+        {
+            let above = sampleColor(values[channel], sourceLinear, targetLinear)
+            let below = target[][channel]
+            target[][channel] = paint.blend == BlendMerge ? below + (above - below) * weight : above * weight + below * (1 - weight)
+        }
+    }
+
+    target[][3] = alpha
+}
+
 private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: const *Paint, sourceLinear, targetLinear: bool)
 {
+    if paint.alphaBlend
+    {
+        blendAlphaPixel(target, values, mask, paint, sourceLinear, targetLinear)
+        return
+    }
+
     if paint.sourceClip != .None
     {
         blendSourceClip(target, values, mask, paint, sourceLinear, targetLinear)
@@ -654,7 +1176,14 @@ private func(T) blendPixel(target: *[4] f32, values: [4] T, mask: f32, paint: co
         let alpha = coverage * paint.opacity * mask
         if alpha
         {
-            blendModernPixel(target, values, alpha, paint, sourceLinear, targetLinear)
+            if paint.componentBlend
+            {
+                blendModernPixel!{T, true}(target, values, alpha, paint, sourceLinear, targetLinear)
+            }
+            else
+            {
+                blendModernPixel!{T, false}(target, values, alpha, paint, sourceLinear, targetLinear)
+            }
         }
 
         return
@@ -885,7 +1414,8 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
 
     let mode   = showMask ? 28_u32 : layer.mode
     let modern = isModernBlend(mode)
-    if not modern and mode != 0 and mode != 28 and not isLegacyBlend(mode)
+    let alpha  = isAlphaBlend(mode)
+    if not modern and mode != 0 and mode != 28 and not isLegacyBlend(mode) and not alpha
     {
         fail UnsupportedFormatError{"unsupported XCF layer blend mode"}
     }
@@ -893,16 +1423,16 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
     try options.checkImage(layer.width, layer.height, layout.outputFormat())
     let space       = showMask ? 1_s32 : layer.compSpace
     let compositing = showMask ? 1_s32 : layer.compMode
-    let maxMode     = modern or mode == 28 ? 4 : 2
+    let maxMode     = modern or alpha or mode == 28 ? 4 : 2
     if not isRgbSpace(space) or
        compositing < -maxMode or
        compositing > maxMode or
-       (modern and not isRgbSpace(layer.blendSpace))
+       ((modern or mode == BlendColorErase) and not validBlendSpace(mode, layer.blendSpace))
     {
         fail UnsupportedFormatError{"unsupported XCF layer compositing space or mode"}
     }
 
-    let linear = (modern or mode == 28) and isLinearSpace(space)
+    let linear = (modern or alpha or mode == 28) and isLinearSpace(space)
     #static if not SINGLE
     {
         if first
@@ -927,7 +1457,7 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
     }
 
     let blend = first or mode == 28 ? 0_u32 : mode
-    let clip  = compositing == 2 or compositing == -2 or (modern and not compositing)
+    let clip  = clipsToBackdrop(mode, compositing)
     var sourceClip: SourceClip = .None
     #static if not SINGLE
     {
@@ -943,7 +1473,9 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
         clipBackdrop: not first and clip,
         sourceClip: sourceClip,
         modern: modern and not first,
-        linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
+        componentBlend: modern and not first and isComponentBlend(mode),
+        alphaBlend: alpha and not first,
+        linearBlend: (modern or mode == BlendColorErase) and isLinearBlend(mode, layer.blendSpace, linear),
         interpolateBlend: T == u8 and (mode == BlendScreen or mode == BlendOverlay),
         opacity: layer.opacity}
     let planarMultiply = T == u8 and
@@ -1215,16 +1747,17 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     let mode             = layer.mode
     let passThrough      = mode == 61
     let modern           = isModernBlend(mode)
+    let alpha            = isAlphaBlend(mode)
     let excludesBackdrop = passThrough and not first and groupClipsBackdrop(layers, index + 1, layer.subtreeEnd)
     let sourceClip       = sourceClipFor(layer.compMode, first)
-    let maxMode          = modern or mode == 28 ? 4 : 2
+    let maxMode          = modern or alpha or mode == 28 ? 4 : 2
     let legacy           = isLegacyBlend(mode)
-    if (mode != 0 and mode != 28 and not passThrough and not modern and not legacy) or
+    if (mode != 0 and mode != 28 and not passThrough and not modern and not legacy and not alpha) or
        layer.showMask or
        not isRgbSpace(layer.compSpace) or
        layer.compMode < -maxMode or
        layer.compMode > maxMode or
-       (modern and not isRgbSpace(layer.blendSpace))
+       ((modern or mode == BlendColorErase) and not validBlendSpace(mode, layer.blendSpace))
     {
         fail UnsupportedFormatError{"unsupported XCF layer group compositing mode"}
     }
@@ -1268,7 +1801,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
 
     discard try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, layer.depth + 1, &group, options, zlib, workBytes, not passThrough or first)
 
-    let linear = (mode == 28 or passThrough or modern) and isLinearSpace(layer.compSpace)
+    let linear = (mode == 28 or passThrough or modern or alpha) and isLinearSpace(layer.compSpace)
     if excludesBackdrop
     {
         // Child clipping removes the external backdrop from the group's own composite.
@@ -1295,11 +1828,13 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
 
     let hasMask      = layer.mask and layer.applyMask
     let paint: Paint = {
-        blend: (modern or legacy) and not first ? mode : 0_u32,
-        clipBackdrop: not first and (layer.compMode == 2 or layer.compMode == -2 or (modern and not layer.compMode)),
+        blend: (modern or legacy or alpha) and not first ? mode : 0_u32,
+        clipBackdrop: not first and clipsToBackdrop(mode, layer.compMode),
         sourceClip: sourceClip,
         modern: modern and not first,
-        linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
+        componentBlend: modern and not first and isComponentBlend(mode),
+        alphaBlend: alpha and not first,
+        linearBlend: (modern or mode == BlendColorErase) and isLinearBlend(mode, layer.blendSpace, linear),
         opacity: layer.opacity}
     if not hasMask
     {
@@ -1427,6 +1962,7 @@ private func canBlendPacked(layout: const *Layout, top, bottom: const *Layer)->b
            not top.mask and
            not top.hasEffects and
            isModernBlend(top.mode) and
+           not isComponentBlend(top.mode) and
            (not top.compMode or top.compMode == 2 or top.compMode == -2) and
            isLinearSpace(top.compSpace) and
            isRgbSpace(top.blendSpace) and
@@ -1465,7 +2001,7 @@ private func paintPackedLayerPair(bytes: const [..] u8, layout: const *Layout, t
             let level = cast(u8, above)
 
             // Match the rounding of ordinary raster composition for every byte pair.
-            blendModernPixel(&pixel, [level, 0_u8, 0, 255], opacity, &paint, false, true)
+            blendModernPixel!{u8, false}(&pixel, [level, 0_u8, 0, 255], opacity, &paint, false, true)
             table[][below * 256 + above] = linearByte(pixel[0])
         }
     }

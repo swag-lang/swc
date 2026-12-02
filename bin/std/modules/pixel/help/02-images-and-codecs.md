@@ -34,6 +34,11 @@ preserves the printing-density codes for subsequent color conversion.
 The encoder can select byte order and dense packing for 10- or 12-bit samples.
 SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
 RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
+Wavefront RLA (`.rla`) imports the active window from Wavefront rendered images, with grayscale or
+RGB color and an optional matte. It preserves up to 16 bits of unsigned
+integer precision and accepts little-endian 32-bit floating samples written
+by IMGLIB and OpenImageIO. The decoder reads the first image and skips
+auxiliary channels. Field-rendered images are unsupported.
 FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
 and applies the stored scale and zero offset. Three-plane primary images use the
 planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
@@ -57,6 +62,8 @@ values. The decoder applies nested groups, masks, normal pass-through, offsets,
 opacity, supported blend modes, and Source Clip or Intersection compositing.
 Pass-through groups support opacity, masks, and clipping, and isolated groups
 support the same separable RGB blend modes as layers.
+Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
+Color Erase, Erase, Merge, and Split.
 Non-destructive filters must be inactive.
 Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts

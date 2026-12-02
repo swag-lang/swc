@@ -165,10 +165,19 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   RGB8 level of difference. Two-frame MNG JNG animations open in 161–175 µs
   with Swag versus 470–477 µs with libmng. Twelve authentic JNG samples and
   four synthetic cases match PNG alpha exactly and JPEG alpha within one level.
+  Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
+  stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
+  The 10-bit normalization into RGB16 differs by at most one level. Ginsu
+  RGB8 and RGBA8 take 194 and 198 µs CPU in the first Swag run, versus 686
+  and 1,066 µs for OpenImageIO. A paired run reduces RGB10 from 412 to 332 µs
+  and RGB16 from 344 to 307 µs with identical pixels.
   Eight XCF projections match the RGBA export of GIMP 3.0.4. The 48-layer
   GIMP fixture renders in 0.42 ms versus 13.22 ms, using a warm GIMP process.
   Five nested, masked, offset, or pass-through group projections also match exactly.
   They render in 1.47–5.80 ms with Swag and 18.96–30.43 ms with warm GIMP.
+  Twenty-two files with HSV, HSL, luminance and LCH modes match GIMP channels
+  to within one level. Seventeen of twenty Color Erase, Erase, Merge and Split
+  projections in five compositing modes match exactly.
   Twenty additional files with modern blend modes take 0.44–1.32 ms with Swag
   and 10–23 ms with warm GIMP. Across all twenty, alpha matches exactly and
   17 color components differ by one level. On two overlapping 1921 × 1281
@@ -504,6 +513,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
+| Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |
 | Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | Floating selections, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
 | GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 decode | compressed upload | std.pixel.image.041, std.pixel.image.042 |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, and companded Apple ProRAW LinearRaw development | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |

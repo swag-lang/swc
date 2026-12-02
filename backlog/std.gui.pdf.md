@@ -474,6 +474,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   time with one worker and 158 instead of 191 ms elapsed with two. The file grows by
   about 0.4 percent. The three changed documents keep identical image samples and PDFium
   rasters. The compared grayscale, Flate and retained JPEG files keep their bytes.
+- Page operator streams of at least 16 KiB use a shorter Deflate search. Save CPU falls
+  from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
+  forms page. All 76 rewritten corpus documents preserve their decompressed operators.
+  The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

@@ -1368,7 +1368,10 @@ private impl Writer
         .append(Format.toString(" >> /Contents % 0 R >>\n", objects.content).toString())
         .endObject()
 
-        let compressed = #move try .zlib.compress(cast(const [..] u8, content))
+        // A shorter lazy search reduces save time for long operator streams.
+        const ContentCompressionLevel = cast(Compress.Deflate.CompressionLevel, 5)
+        let level      = content.count >= 16 * 1024 ? ContentCompressionLevel : Compress.Deflate.CompressionLevel.Default
+        let compressed = #move try .zlib.compress(cast(const [..] u8, content), level)
         .streamObject(objects.content, compressed.toSlice(), "/Filter /FlateDecode")
 
         var imageIndex = 0_u64

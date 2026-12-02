@@ -165,6 +165,66 @@
     check(fileName, .Windows1252, bytes.toSlice(), expected)
 }
 
+// A live UTF-16 stream follows a replaced path at the next complete character's byte offset.
+#test
+{
+    let fileName    = CoreTests.makeFilesystemTestPath("core_live_utf16_chunks.tmp")
+    let replacement = CoreTests.makeFilesystemTestPath("core_live_utf16_replacement.tmp")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(replacement)
+
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be]
+    {
+        let original = expect Text.encode("A\U0001F600B", encoding)
+        discard expect File.writeAllBytes(fileName, original.toSlice())
+        var stream = expect File.openReadLive(fileName)
+
+        // The byte limit leaves the surrogate pair for the next chunk.
+        Swag.require(expect stream.readTextChunk(5, encoding) == "A")
+        Swag.require(expect stream.position() == 2)
+
+        var updated = expect Text.encode("Q\U0001D11EZ", encoding)
+        updated.add(0xA5)
+        discard expect File.writeAllBytes(replacement, updated.toSlice())
+        expect File.move(fileName, replacement)
+
+        Swag.require(expect stream.readTextChunk(5, encoding) == "\U0001D11E")
+        Swag.require(expect stream.position() == 6)
+        Swag.require(expect stream.readTextChunk(5, encoding) == "Z")
+        Swag.require(expect stream.position() == 8)
+        Swag.require(expect stream.readTextChunk(5, encoding) == "\uFFFD")
+        Swag.require(expect stream.position() == 9)
+        Swag.require(expect stream.readTextChunk(5, encoding).isEmpty())
+        Swag.require(expect stream.position() == updated.count)
+
+        discard expect File.writeAllBytes(fileName, original.toSlice())
+        Swag.require(expect stream.readTextChunk(5, encoding).isEmpty())
+        Swag.require(expect stream.position() == updated.count)
+    }
+}
+
+// A live UTF-8 chunk can be retried at the same offset after a malformed byte is repaired.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_live_utf8_repair.tmp")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, "headtail")
+    var stream = expect File.openReadLive(fileName)
+    Swag.require(expect stream.readUtf8Chunk(4) == "head")
+
+    const Malformed: [6] u8 = ['s', 'k', 'i', 'p', 0xFF, 'z']
+    discard expect File.writeAllBytes(fileName, Malformed)
+    var outcome: Swag.Error
+    discard catch stream.readUtf8Chunk(4) as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    Swag.require(expect stream.position() == 4)
+
+    discard expect File.writeAllText(fileName, "goneé!")
+    Swag.require(expect stream.readUtf8Chunk(4) == "é!")
+    Swag.require(expect stream.position() == 7)
+    Swag.require(expect stream.readUtf8Chunk(4).isEmpty())
+}
+
 // Live text streams count input bytes even when each returned segment uses more UTF-8 bytes.
 #test
 {

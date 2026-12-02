@@ -64,6 +64,9 @@ impl FileStream
         return try .readImpl(buffer, length, exact: false)
     }
 
+    private mtd const reopenLiveReader()->FileStream fail
+        => try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+
     private mtd readImpl(buffer: *void, length: u64, exact: bool)->u64 fail
     {
         Swag.assert(.isOpen())
@@ -75,7 +78,7 @@ impl FileStream
 
         if .liveRead
         {
-            var stream = try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+            var stream = try .reopenLiveReader()
             try stream.seek(.Begin, .livePosition)
             let count = try stream.readImpl(buffer, length, exact)
             .livePosition += count
@@ -262,11 +265,30 @@ impl FileStream
             fail Errors.BadParameterError{"UTF-8 chunk size needs at least four bytes"}
         }
 
-        let start    = try .position()
-        let fileSize = try .size()
+        if .liveRead
+        {
+            var stream = try .reopenLiveReader()
+            let result = try stream.readUtf8ChunkAt(maxBytes, .livePosition, reposition: true)
+            .livePosition += result.length
+            return result
+        }
+
+        let start = try .position()
+        return try .readUtf8ChunkAt(maxBytes, start)
+    }
+
+    #[Swag.Inline]
+    private mtd readUtf8ChunkAt(maxBytes, start: u64, reposition = false)->String fail
+    {
+        let fileSize = try .sizeNative()
         if start >= fileSize
         {
             return {}
+        }
+
+        if reposition
+        {
+            try .seek(.Begin, start)
         }
 
         let target = Math.min(maxBytes, fileSize - start)
@@ -320,11 +342,31 @@ impl FileStream
             fail Errors.BadParameterError{"text chunk size needs at least four bytes"}
         }
 
-        let start    = try .position()
-        let fileSize = try .size()
+        var consumed: u64
+        if .liveRead
+        {
+            var stream = try .reopenLiveReader()
+            let result = try stream.readTextChunkAt(maxBytes, encoding, .livePosition, &consumed, reposition: true)
+            .livePosition += consumed
+            return result
+        }
+
+        let start = try .position()
+        return try .readTextChunkAt(maxBytes, encoding, start, &consumed)
+    }
+
+    #[Swag.Inline]
+    private mtd readTextChunkAt(maxBytes: u64, encoding: Text.Encoding, start: u64, consumed: *u64, reposition = false)->String fail
+    {
+        let fileSize = try .sizeNative()
         if start >= fileSize
         {
             return {}
+        }
+
+        if reposition
+        {
+            try .seek(.Begin, start)
         }
 
         let unit   = Text.unitSize(encoding)
@@ -336,7 +378,7 @@ impl FileStream
         }
 
         var bytes: Array!{u8}
-        bytes.resize(target)
+        bytes.reserve(target)
         let count         = try .readImpl(bytes.storage(), target, exact: true)
         let completeCount = count - count % unit
         if not count
@@ -344,7 +386,8 @@ impl FileStream
             return {}
         }
 
-        bytes.resize(completeCount)
+        // Only complete units from the bytes actually read are passed to the decoder.
+        bytes.count = completeCount
 
         // A high surrogate at the very end spells a character whose second half is in the next
         // segment. Leaving it there costs two bytes and keeps every segment self-contained. When
@@ -355,13 +398,15 @@ impl FileStream
             let lastUnit     = cast(u32, encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian))
             if lastUnit >= Utf16.Surr1 and lastUnit < Utf16.Surr2 and bytes.count > 2
             {
-                bytes.resize(bytes.count - 2)
+                bytes.count -= 2
             }
         }
 
+        consumed[] = count
         if bytes.count != completeCount
         {
             try .seek(.Begin, start + bytes.count)
+            consumed[] = bytes.count
         }
 
         var decoded = Text.decode(bytes.toSlice(), encoding)

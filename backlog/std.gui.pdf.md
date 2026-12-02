@@ -1154,6 +1154,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   texels after rounding. With nearest sampling on the inline-image fixture,
   the rectangle pass takes 28.48 instead of 40.30 ms at 2400 px. The 94 paired
   rasters match, as do the threshold controls at three scales.
+- Larger nearest-sampled rectangles can share the same row and column tables.
+  At 2400 px, the JBIG2 template 2 page takes 5.29 instead of 26.93 ms, against
+  PDFium at 13.41 ms. The JPEG 2000 sampling page takes 5.79 instead of 23.30 ms,
+  against PDFium at 7.81 ms. All 220 paired Swag rasters and item counts match
+  at both 1200 and 2400 px.
 - Opaque CPU pages use nearest sampling for sufficiently enlarged small RGB
   or gray images without a true interpolation hint. This brings the public
   inline-image total from 26.42 to 25.41 ms at 2400 px, against PDFium at 25.54 ms.

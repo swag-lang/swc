@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, stable parameter sets, multiple slices, IDR, BLA and CRA seeks, leading pictures, and CRA restart after EOS.
-//! Not supported: BLA after an end marker, explicit picture output suppression, and parameter-set changes.
+//! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and PPS renewal at IDR.
+//! Not supported: Changes to VPS, SPS, or the PPS identifier, and PPS renewal at other pictures.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
 #global namespace Hevc
@@ -153,6 +153,10 @@ private struct AnnexIndex
     videoSet:      Array!{u8}
     sequence:      Array!{u8}
     pictureSet:    Array!{u8}
+    renewedPps:   Array!{u8}
+    ppsChanges:   Array!{AnnexBPictureSet}
+    ppsPending:   bool
+    usesWavefront: bool
     rate:          FrameRate
     start:         u64
     group:         s64
@@ -190,6 +194,11 @@ impl AnnexIndex
         if .hasPicture
         {
             try .finishPicture(source.size())
+        }
+
+        if .ppsPending
+        {
+            fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
         }
 
         if not .frames.count
@@ -246,7 +255,7 @@ impl AnnexIndex
         {
         case NalVps:         try .readParameterSet(source, unit, kind, &.videoSet)
         case NalSps:         try .readParameterSet(source, unit, kind, &.sequence)
-        case NalPps:         try .readParameterSet(source, unit, kind, &.pictureSet)
+        case NalPps:         try .readParameterSet(source, unit, kind, .ppsChanges.count ? &.renewedPps : &.pictureSet)
         case NalEos, NalEob: .endMarker = kind
         case NalAud, NalFillerData, NalPrefixSei, NalSuffixSei: break
         default:             fail UnsupportedFormatError{"H.265 Annex B stream carries an unsupported NAL type"}
@@ -265,21 +274,49 @@ impl AnnexIndex
         let nal   = bytes[until unit.size]
         if stored.count
         {
-            if stored.count != nal.count or Memory.compare(stored.storage() + 2, nal.buffer + 2, nal.count - 2) != 0
+            if stored.count == nal.count and Memory.compare(stored.storage() + 2, nal.buffer + 2, nal.count - 2) == 0
+            {
+                return
+            }
+
+            if kind != NalPps or not .pictures or .ppsPending
             {
                 fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
             }
 
+            try .probe.readParameterSet(kind, nal[2 until nal.count])
+            .renewedPps.clear()
+            .renewedPps.add(nal)
+            .ppsChanges.add({unit.payload, cast(u32, .frames.count), cast(u16, unit.size)})
+            .ppsPending = true
+            .usesWavefront = .usesWavefront or .probe.pps[.probe.renewablePpsId].entropyCodingSync
             return
         }
 
         try .probe.readParameterSet(kind, nal[2 until nal.count])
         stored.add(nal)
+        if kind == NalPps
+        {
+            var reader: BitReader
+            reader.init(.probe.rbsp.toSlice())
+            .probe.renewablePpsId = reader.ue()
+        }
     }
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
     {
-        let idr        = isIdrNal(kind)
+        let idr = isIdrNal(kind)
+        if .ppsPending
+        {
+            if not idr
+            {
+                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
+            }
+
+            // This IDR starts a new sequence so the output replay stays within one PPS epoch.
+            .ppsPending = false
+        }
+
         let bla        = isBlaNal(kind)
         let afterEos   = .endMarker == NalEos
         let craRestart = afterEos and kind == NalCraNut
@@ -586,7 +623,10 @@ impl IDecoder for AnnexBReader
         var index: AnnexIndex
         try index.read(source)
         let config = index.configuration()
-        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice())
+        .stream.annexPpsChanges = #move index.ppsChanges
+        .stream.annexPpsId      = .stream.annexPpsChanges.count ? index.probe.renewablePpsId : Swag.U32.Max
+        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true,
+                         craRestarts: index.craRestarts.toSlice(), annexUsesWavefront: index.usesWavefront)
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,

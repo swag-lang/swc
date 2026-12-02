@@ -204,43 +204,6 @@ internal func xmlForbiddenByteOffset(bytes: const [..] u8)->u64
     return offset
 }
 
-// Writes an ASCII decimal magnitude backwards from `end`, with an optional minus sign.
-internal func writeDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
-{
-    const DigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
-    var current   = end
-    var remaining = value
-    while remaining >= 100
-    {
-        let quotient = remaining / 100
-        let pair     = (remaining - quotient * 100) * 2
-        current    -= 2
-        current[0] = DigitPairs[pair]
-        current[1] = DigitPairs[pair + 1]
-        remaining  = quotient
-    }
-
-    if remaining < 10
-    {
-        current   -= 1
-        current[] = '0'_u8 + cast(u8, remaining)
-    }
-    else
-    {
-        current    -= 2
-        current[0] = DigitPairs[remaining * 2]
-        current[1] = DigitPairs[remaining * 2 + 1]
-    }
-
-    if negative
-    {
-        current   -= 1
-        current[] = '-'
-    }
-
-    return current
-}
-
 // Computes a signed integer's magnitude, including the minimum s64.
 internal func decimalMagnitude(value: s64)->u64
 {
@@ -251,7 +214,7 @@ internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
 {
     var buffer: [20] u8
     let end   = cast([*] u8, &buffer[0]) + buffer.count
-    let start = writeDecimal(end, value, negative)
+    let start = StrConv.writeAsciiDecimal(end, value, negative)
     output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
 }
 
@@ -265,11 +228,11 @@ private func(T) writeDecimalValue(end: [*] u8, value: T)->[*] u8
     #static if T == s8 or T == s16 or T == s32 or T == s64
     {
         let signed = cast(s64, value)
-        return writeDecimal(end, decimalMagnitude(signed), signed < 0)
+        return StrConv.writeAsciiDecimal(end, decimalMagnitude(signed), signed < 0)
     }
     else
     {
-        return writeDecimal(end, cast(u64, value), false)
+        return StrConv.writeAsciiDecimal(end, cast(u64, value), false)
     }
 }
 

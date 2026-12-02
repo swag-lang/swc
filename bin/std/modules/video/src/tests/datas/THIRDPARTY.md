@@ -722,6 +722,27 @@ output from rank 4, including the two RADL pictures displayed before the IDR.
 | `ffmpeg-hevc-annexb-radl.hevc` | 5,409 | `9f143d69426c538d2e5beeadb7fc1005d20e13e0e412356a3de416c7e9eb73fe` |
 | `ffmpeg-hevc-annexb-radl.sha256` | 448 | `d6437763c131c2a999be22b84159191e573b3b7b5fb105105db542611cda43bb` |
 
+
+`ffmpeg-hevc-annexb-renewed-pps.hevc` combines three closed GOPs of six I/P/B pictures
+with byte-identical VPS and SPS. Use `nullsrc=size=96x64:rate=24,format=yuv420p` and apply
+`geq` with `lum=16+mod(5*X+7*Y+11*N+phase,220)`,
+`cb=16+mod(3*X+9*Y+19*N+phase,224)` and `cr=16+mod(11*X+5*Y+17*N+phase,224)`.
+Use phase 0 for six pictures and phase 66 for twelve pictures. Encode with the common
+Main options above and `pools=none:wpp=0:open-gop=0:bframes=2:b-adapt=0:aud=1:qp=23`.
+Set `weightp=0` for the first six pictures and `weightp=1` for the following twelve.
+Concatenate the streams, normalizing each start code to four bytes. Remove the PPS before
+the third IDR so it inherits the second GOP's PPS. Only `weighted_pred_flag` changes in PPS
+ID zero. The first GOP ends at byte 7,089. FFmpeg 9.1's standalone start at the third IDR
+with the active PPS gives the same six pictures as in the full stream. It also reproduces
+the original hashes for a fourth GOP that restores the first PPS and for the first GOP
+with the second PPS directly before its last B slice.
+These fixtures use the same license as this repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-annexb-renewed-pps.hevc` | 20,787 | `873049b580c53c68b9675ab920daddd2526fbc7ab3e00069d90bf4ab7c845116` |
+| `ffmpeg-hevc-annexb-renewed-pps.sha256` | 576 | `b93fb7434c620dcedc8cb0c09f450839f50672b206154c1b257917977c6b2a6d` |
+
 The BLA tests reuse the FFmpeg 9.1 reference hashes above. Changing byte 25,398 of
 `ffmpeg-hevc-annexb-open-gop.hevc` from `0x2a` to `0x20` makes the CRA at displayed
 rank 66 a BLA_W_LP. The reference keeps control ranks 0–63 and 66–71. Opening

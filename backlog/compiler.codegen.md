@@ -154,14 +154,22 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Evidence: the Swag convention passes up to six integer and six floating arguments in
   independent banks, the floats in transient XMM0-XMM5 (`CallConv.cpp`). A no-inline
-  microbenchmark measured on an earlier bank layout found alternating six-`u64`/six-`f64`
-  calls slower than under the former positional convention, while six-integer and
-  six-float calls got faster. Register count alone did not explain the floating-body cost.
-  Assigning floating arguments by signature position restored mixed-call speed but gave
-  up independent floating lanes. The move to transient XMM0-XMM5 has not been timed on
-  those signatures.
-- Next: compare the mixed signatures and representative scalar callers with the current
-  float bank. Isolate individual regressions with equivalent source and inputs.
+  benchmark had an unnecessary copy from the first float argument into XMM7. That made
+  both floating callees save and restore a 16-byte callee-saved register. A post-RA copy
+  forward into the first scalar three-operand operation removes the copy; teaching float
+  lane demand that scalar float-to-integer conversion reads only its low lane proves the
+  upper lanes dead across the conversion branches. Release Micro dumps then have no XMM7
+  save/restore or float frame in `sixFloats` and `mixed`.
+  Eleven round-robin Release runs pinned to one EPYC 9V74 core used identical checksums for
+  no-inline 10-million-call examples under GCC 14.2, Go 1.27.4, Rust 1.100.1, and Swag
+  0.1.1182. Baseline to candidate medians were 18.780 to 18.752 ms for six integers,
+  27.644 to 25.422 ms for six floats (-8.0%), and 34.179 to 31.941 ms for mixed calls
+  (-6.5%). Candidate medians against GCC/Go/Rust were 18.752/15.587/16.834/15.966 ms
+  (integers), 25.422/25.500/27.782/31.183 ms (floats), and
+  31.941/28.081/34.067/34.203 ms (mixed). Integer performance is unchanged; the isolated
+  mixed-call gap remains against GCC.
+- Next: inspect mixed caller argument preparation against GCC and a real scalar caller;
+  retain the ABI banks and focus on work still present in the caller.
 - Done when: repeated paired runs put the mixed calls at parity or better and the
   six-integer and six-float gains remain.
 

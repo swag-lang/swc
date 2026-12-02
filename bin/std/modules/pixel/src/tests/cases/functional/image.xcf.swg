@@ -407,3 +407,78 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     let image = expect Image.decode("shown-mask.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
+
+// A pass-through group paints over the backdrop before applying its own opacity and mask.
+#test
+{
+    const White:    [3] u8 = [255, 255, 255]
+    const Black:    [6] u8 = [0, 0, 0, 0, 0, 0]
+    const Mask:     [1] u8 = [128]
+    const Expected: [8] u8 = [0, 0, 0, 255, 137, 137, 137, 255]
+    const Clipped:  [8] u8 = [0, 0, 0, 0, 255, 255, 255, 64]
+    for compMode in [0_u32, 3_u32]
+    {
+        var data   = xcfHeader(2, 1, 0, wide: true)
+        let group  = xcfOffset(&data, true)
+        let child  = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), group, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, White, wide: true, offsetX: 1, mode: 61, opacity: 128, mask: Mask, group: true)
+        xcfWord(data.toSlice(), child, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, White, wide: true, offsetX: 1, mode: 28, path: [0_u32, 0], compMode: compMode)
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 2, 1, 0, 3, Black, wide: true, mode: 28)
+        let image  = expect Image.decode("pass-through.xcf", data.toSlice())
+        let pixels = compMode ? Clipped.buffer : Expected.buffer
+        Swag.require(Memory.compare(image.pixels.storage(), pixels, Expected.count) == 0)
+    }
+}
+
+// A group's rendered pixels are blended as a single layer, including the intersection rule.
+#test
+{
+    const Gray:        [3] u8 = [128, 128, 128]
+    const Below:       [6] u8 = [128, 128, 128, 128, 128, 128]
+    const Expected:    [8] u8 = [128, 128, 128, 255, 61, 61, 61, 255]
+    const Intersected: [8] u8 = [0, 0, 0, 0, 61, 61, 61, 255]
+    for compMode in [0_u32, 4_u32]
+    {
+        var data   = xcfHeader(2, 1, 0, wide: true)
+        let group  = xcfOffset(&data, true)
+        let child  = xcfOffset(&data, true)
+        let bottom = xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        discard xcfOffset(&data, true)
+        xcfWord(data.toSlice(), group, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, Gray, wide: true, offsetX: 1, mode: 30, group: true, compMode: compMode)
+        xcfWord(data.toSlice(), child, cast(u32, data.count))
+        xcfLayer(&data, 1, 1, 0, 3, Gray, wide: true, offsetX: 1, mode: 28, path: [0_u32, 0])
+        xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+        xcfLayer(&data, 2, 1, 0, 3, Below, wide: true, mode: 28)
+        let image  = expect Image.decode("group-blend.xcf", data.toSlice())
+        let pixels = compMode ? Intersected.buffer : Expected.buffer
+        Swag.require(Memory.compare(image.pixels.storage(), pixels, Expected.count) == 0)
+    }
+}
+
+// Complementary encoded bytes reach the white side of the Hard Mix threshold.
+#test
+{
+    const Above:    [3] u8 = [0, 2, 0]
+    const Below:    [3] u8 = [255, 253, 254]
+    const Expected: [4] u8 = [255, 255, 0, 255]
+    var data   = xcfHeader(1, 1, 0, extended: true)
+    let top    = xcfOffset(&data, true)
+    let bottom = xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    discard xcfOffset(&data, true)
+    xcfWord(data.toSlice(), top, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 0, 3, Above, wide: true, mode: 51, extended: true)
+    xcfWord(data.toSlice(), bottom, cast(u32, data.count))
+    xcfLayer(&data, 1, 1, 0, 3, Below, wide: true, mode: 28, extended: true)
+    let image = expect Image.decode("hard-mix.xcf", data.toSlice())
+    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}

@@ -21,6 +21,20 @@ private enum SourceClip: u32
     Intersection
 }
 
+private func sourceClipFor(compositing: s32, first: bool)->SourceClip
+{
+    if not first
+    {
+        switch compositing
+        {
+        case -3, 3: return .Layer
+        case -4, 4: return .Intersection
+        }
+    }
+
+    return .None
+}
+
 private struct Paint
 {
     blend:            u32
@@ -278,23 +292,36 @@ private func(T) readColor(tile: const *Tile, pixel: u64, kind: u32, layout: cons
 }
 
 // These are the separable RGB blend modes in the XCF layer mode registry.
-private const BlendOverlay    = 23_u32
-private const BlendMultiply   = 30_u32
-private const BlendScreen     = 31_u32
-private const BlendDifference = 32_u32
-private const BlendAddition   = 33_u32
-private const BlendSubtract   = 34_u32
-private const BlendDarken     = 35_u32
-private const BlendLighten    = 36_u32
-private const BlendHardLight  = 44_u32
-private const BlendSoftLight  = 45_u32
+private const BlendOverlay      = 23_u32
+private const BlendMultiply     = 30_u32
+private const BlendScreen       = 31_u32
+private const BlendDifference   = 32_u32
+private const BlendAddition     = 33_u32
+private const BlendSubtract     = 34_u32
+private const BlendDarken       = 35_u32
+private const BlendLighten      = 36_u32
+private const BlendDivide       = 41_u32
+private const BlendDodge        = 42_u32
+private const BlendBurn         = 43_u32
+private const BlendHardLight    = 44_u32
+private const BlendSoftLight    = 45_u32
+private const BlendGrainExtract = 46_u32
+private const BlendGrainMerge   = 47_u32
+private const BlendVividLight   = 48_u32
+private const BlendPinLight     = 49_u32
+private const BlendLinearLight  = 50_u32
+private const BlendHardMix      = 51_u32
+private const BlendExclusion    = 52_u32
+private const BlendLinearBurn   = 53_u32
 
 private func isModernBlend(mode: u32)->bool
 {
     switch mode
     {
     case BlendOverlay, BlendMultiply, BlendScreen, BlendDifference, BlendAddition,
-         BlendSubtract, BlendDarken, BlendLighten, BlendHardLight, BlendSoftLight:
+         BlendSubtract, BlendDarken, BlendLighten, BlendDivide, BlendDodge, BlendBurn,
+         BlendHardLight, BlendSoftLight, BlendGrainExtract, BlendGrainMerge, BlendVividLight,
+         BlendPinLight, BlendLinearLight, BlendHardMix, BlendExclusion, BlendLinearBurn:
         return true
     }
 
@@ -320,7 +347,7 @@ private func isLinearBlend(mode: u32, space: s32, linearComposite: bool)->bool
 
     switch mode
     {
-    case BlendMultiply, BlendAddition, BlendSubtract: return true
+    case BlendMultiply, BlendAddition, BlendSubtract, BlendDivide: return true
     case BlendDarken, BlendLighten: return linearComposite
     }
 
@@ -334,20 +361,59 @@ private func overlay(below, source: f32)->f32
     return below < 0.5 ? 2 * below * source : 1 - 2 * (1 - below) * (1 - source)
 }
 
+// GIMP bounds ratios so division by a nearly zero blend sample remains finite.
+private func blendRatio(numerator, denominator: f32)->f32
+{
+    const Limit = 1_000_000_f32
+    if Math.abs(numerator) <= 0.000001
+    {
+        return 0
+    }
+
+    if not denominator
+    {
+        let signs = cast #bit(u32, numerator) ^ cast #bit(u32, denominator)
+        return signs >> 31 ? -Limit : Limit
+    }
+
+    return Math.clamp(numerator / denominator, -Limit, Limit)
+}
+
+private func vividLight(below, source: f32)->f32
+{
+    if source <= 0.5
+    {
+        return Math.max(0, 1 - blendRatio(1 - below, 2 * source))
+    }
+
+    return Math.min(1, blendRatio(below, 2 * (1 - source)))
+}
+
 private func blendColor(mode: u32, below, source: f32)->f32
 {
     switch mode
     {
-    case BlendOverlay:    return overlay(below, source)
-    case BlendMultiply:   return below * source
-    case BlendScreen:     return screen(below, source)
-    case BlendDifference: return Math.abs(below - source)
-    case BlendAddition:   return below + source
-    case BlendSubtract:   return below - source
-    case BlendDarken:     return Math.min(below, source)
-    case BlendLighten:    return Math.max(below, source)
-    case BlendHardLight:  return Math.min(1.0, overlay(source, below))
-    case BlendSoftLight:  return (1 - below) * below * source + below * screen(below, source)
+    case BlendOverlay:      return overlay(below, source)
+    case BlendMultiply:     return below * source
+    case BlendScreen:       return screen(below, source)
+    case BlendDifference:   return Math.abs(below - source)
+    case BlendAddition:     return below + source
+    case BlendSubtract:     return below - source
+    case BlendDarken:       return Math.min(below, source)
+    case BlendLighten:      return Math.max(below, source)
+    case BlendDivide:       return blendRatio(below, source)
+    case BlendDodge:        return blendRatio(below, 1 - source)
+    case BlendBurn:         return 1 - blendRatio(1 - below, source)
+    case BlendHardLight:    return Math.min(1.0, overlay(source, below))
+    case BlendSoftLight:    return (1 - below) * below * source + below * screen(below, source)
+    case BlendGrainExtract: return below - source + 0.5
+    case BlendGrainMerge:   return below + source - 0.5
+    case BlendVividLight:   return vividLight(below, source)
+    case BlendPinLight:     return source > 0.5 ? Math.max(below, 2 * (source - 0.5)) : Math.min(below, 2 * source)
+    case BlendLinearLight:  return source <= 0.5 ? below + 2 * source - 1 : below + 2 * (source - 0.5)
+    case BlendHardMix:      return below + source < 1 ? 0 : 1
+    case BlendExclusion:    return 0.5 - 2 * (below - 0.5) * (source - 0.5)
+    case BlendLinearBurn:   return below + source - 1
     }
 
     return source
@@ -436,7 +502,20 @@ private func(T) blendModernColor(value: T, source, below: f32, paint: const *Pai
 
     let blendBelow = convertBlendColor(below, paint.linearBlend, paint.interpolateBlend)
     let blendAbove = sampleColor(value, sourceLinear, paint.linearBlend)
-    let blended    = blendColor(paint.blend, blendBelow, blendAbove)
+    if paint.blend == BlendHardMix and
+       targetLinear and
+       Math.abs(blendBelow + blendAbove - 1) <= 0.000001
+    {
+        // Complementary encoded bytes meet exactly at the discontinuous blend threshold.
+        let belowByte  = linearByte(below)
+        let sourceByte = linearByte(source)
+        if SrgbToLinear[belowByte] == below and SrgbToLinear[sourceByte] == source
+        {
+            return cast(u32, belowByte) + sourceByte < 255 ? 0 : 1
+        }
+    }
+
+    let blended = blendColor(paint.blend, blendBelow, blendAbove)
     return convertBlendColor(blended, targetLinear, paint.interpolateBlend)
 }
 
@@ -812,18 +891,10 @@ private func(SINGLE: bool, T) paintLayer(bytes: const [..] u8, layout: const *La
     var sourceClip: SourceClip = .None
     #static if not SINGLE
     {
-        if not first
+        sourceClip = sourceClipFor(compositing, first)
+        if sourceClip != .None
         {
-            switch compositing
-            {
-            case -3, 3: sourceClip = .Layer
-            case -4, 4: sourceClip = .Intersection
-            }
-
-            if sourceClip != .None
-            {
-                clearOutsideLayer(canvas, layer)
-            }
+            clearOutsideLayer(canvas, layer)
         }
     }
 
@@ -1029,33 +1100,99 @@ private func allocateProjection(canvas: *Canvas, options: DecodeOptions, workByt
     return bytes
 }
 
-private func compositeGroupPixel(target: *[4] f32, source: const *[4] f32, opacity, mask: f32, clipBackdrop: bool)
+private func compositeGroupPixel(target: *[4] f32, source: const *[4] f32, mask: f32, paint: const *Paint, linear, replace: bool)
 {
-    let alpha = source[][3] * opacity * mask
-    if not alpha
+    if not replace
+    {
+        blendPixel(target, source[], mask, paint, linear, linear)
+        return
+    }
+
+    let strength = paint.opacity * mask
+    if not strength
     {
         return
     }
 
-    let backdrop = target[][3]
-    let combined = clipBackdrop ? backdrop : alpha + backdrop - alpha * backdrop
+    let combined = target[][3] + (source[][3] - target[][3]) * strength
     if not combined
     {
+        target[] = [0_f32, 0, 0, 0]
         return
     }
 
-    let weight = clipBackdrop ? alpha : alpha / combined
+    let ratio = strength * (source[][3] / combined)
     for channel in 3
     {
-        target[][channel] = source[][channel] * weight + target[][channel] * (1 - weight)
+        target[][channel] += (source[][channel] - target[][channel]) * ratio
     }
 
     target[][3] = combined
 }
 
+private func groupClipsBackdrop(layers: const [..] Layer, begin, end: u64)->bool
+{
+    var index = begin
+    while index < end
+    {
+        let layer = &layers[index]
+        index += 1
+        let active = layer.visible and layer.opacity and not (layer.showMask and layer.mask)
+        if active and (layer.compMode == 3 or layer.compMode == -3 or layer.compMode == 4 or layer.compMode == -4)
+        {
+            return true
+        }
+
+        if layer.group and (not active or layer.mode != 61)
+        {
+            index = layer.subtreeEnd
+        }
+    }
+
+    return false
+}
+
+private func quantizeGroup8(group: *Canvas, linearSamples, targetLinear: bool)
+{
+    for &pixel in group.pixels
+    {
+        for channel in 3
+        {
+            let value  = pixel[][channel]
+            let sample = linearSamples ? toByte(group.linear ? value : toLinear(value)) : (group.linear ? linearByte(value) : toByte(value))
+            pixel[][channel] = sampleColor(sample, linearSamples, targetLinear)
+        }
+
+        pixel[][3] = normalize(toByte(pixel[][3]))
+    }
+
+    group.linear = targetLinear
+}
+
 private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: const [..] Layer, index: u64, canvas: *Canvas, first: bool, options: DecodeOptions, zlib: *Compress.ZLib?, workBytes: *u64) fail
 {
-    let layer  = &layers[index]
+    let layer            = &layers[index]
+    let mode             = layer.mode
+    let passThrough      = mode == 61
+    let modern           = isModernBlend(mode)
+    let excludesBackdrop = passThrough and not first and groupClipsBackdrop(layers, index + 1, layer.subtreeEnd)
+    let sourceClip       = sourceClipFor(layer.compMode, first)
+    let maxMode          = modern or mode == 28 ? 4 : 2
+    if (mode != 0 and mode != 28 and not passThrough and not modern) or
+       layer.showMask or
+       not isRgbSpace(layer.compSpace) or
+       layer.compMode < -maxMode or
+       layer.compMode > maxMode or
+       (modern and not isRgbSpace(layer.blendSpace))
+    {
+        fail UnsupportedFormatError{"unsupported XCF layer group compositing mode"}
+    }
+
+    if sourceClip != .None
+    {
+        clearOutsideLayer(canvas, layer)
+    }
+
     let x      = cast(s64, layer.x)
     let y      = cast(s64, layer.y)
     let right  = x + layer.width
@@ -1066,25 +1203,38 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
     let endY   = Math.min(bottom, canvas.y + cast(s64, canvas.height))
     if left >= endX or top >= endY
     {
-        return
-    }
+        if excludesBackdrop
+        {
+            Memory.clear(canvas.pixels.buffer, canvas.pixels.count * #sizeof([4] f32))
+        }
 
-    if (layer.mode != 0 and layer.mode != 28) or
-       layer.showMask or
-       not isRgbSpace(layer.compSpace) or
-       layer.compMode < -2 or
-       layer.compMode > 2
-    {
-        fail UnsupportedFormatError{"unsupported XCF layer group compositing mode"}
+        return
     }
 
     var group: Canvas = {width: cast(u64, endX - left), height: cast(u64, endY - top), x: left, y: top}
     let allocation    = try allocateProjection(&group, options, workBytes)
     defer workBytes[] -= allocation
-    discard try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, layer.depth + 1, &group, options, zlib, workBytes)
+    if passThrough
+    {
+        group.linear = canvas.linear
+        for row in group.height
+        {
+            let below = canvas.pixels.buffer + (canvas.height - 1 - cast(u64, top - canvas.y) - row) * canvas.width + cast(u64, left - canvas.x)
+            let above = group.pixels.buffer + (group.height - 1 - row) * group.width
+            Memory.copy(above, below, group.width * #sizeof([4] f32))
+        }
+    }
 
-    let linear = layer.mode == 28 and isLinearSpace(layer.compSpace)
-    if first
+    discard try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, layer.depth + 1, &group, options, zlib, workBytes, not passThrough or first)
+
+    let linear = (mode == 28 or passThrough or modern) and isLinearSpace(layer.compSpace)
+    if excludesBackdrop
+    {
+        // Child clipping removes the external backdrop from the group's own composite.
+        Memory.clear(canvas.pixels.buffer, canvas.pixels.count * #sizeof([4] f32))
+    }
+
+    if first or excludesBackdrop
     {
         canvas.linear = linear
     }
@@ -1093,10 +1243,23 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
         canvas.setSpace(linear)
     }
 
-    group.setSpace(linear)
+    if not passThrough and layout.sampleBytes == 1
+    {
+        quantizeGroup8(&group, layout.linearSamples, linear)
+    }
+    else
+    {
+        group.setSpace(linear)
+    }
 
     let hasMask      = layer.mask and layer.applyMask
-    let clipBackdrop = not first and (layer.compMode == 2 or layer.compMode == -2)
+    let paint: Paint = {
+        blend: modern and not first ? mode : 0_u32,
+        clipBackdrop: not first and (layer.compMode == 2 or layer.compMode == -2 or (modern and not layer.compMode)),
+        sourceClip: sourceClip,
+        modern: modern and not first,
+        linearBlend: modern and isLinearBlend(mode, layer.blendSpace, linear),
+        opacity: layer.opacity}
     if not hasMask
     {
         for row in group.height
@@ -1105,7 +1268,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
             let above = group.pixels.buffer + (group.height - 1 - row) * group.width
             for column in group.width
             {
-                compositeGroupPixel(&below[column], &above[column], layer.opacity, 1, clipBackdrop)
+                compositeGroupPixel(&below[column], &above[column], 1, &paint, linear, passThrough)
             }
         }
 
@@ -1149,7 +1312,7 @@ private func paintGroup(bytes: const [..] u8, layout: const *Layout, layers: con
                     default:      amount = coverageSample(try readTileSample!{f32}(mask, sample, 0, layout.sampleEncoding))
                     }
 
-                    compositeGroupPixel(&below[column], &above[column], layer.opacity, amount, clipBackdrop)
+                    compositeGroupPixel(&below[column], &above[column], amount, &paint, linear, passThrough)
                 }
             }
         }
@@ -1178,17 +1341,16 @@ private func paintRange(bytes: const [..] u8, layout: const *Layout, layers: con
 
             if layer.mode == 61
             {
-                if layer.opacity != 1 or
-                   (layer.mask and layer.applyMask) or
-                   layer.showMask or
-                   layer.compMode < -1 or
-                   layer.compMode > 1
+                if layer.showMask or layer.compMode < -1 or layer.compMode > 1
                 {
-                    fail UnsupportedFormatError{"unsupported XCF pass-through group opacity, mask, or clipping"}
+                    fail UnsupportedFormatError{"unsupported XCF pass-through group display or clipping"}
                 }
 
-                first = try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, depth + 1, canvas, options, zlib, workBytes, first)
-                continue
+                if layer.opacity == 1 and not (layer.mask and layer.applyMask)
+                {
+                    first = try paintRange(bytes, layout, layers, index + 1, layer.subtreeEnd, depth + 1, canvas, options, zlib, workBytes, first)
+                    continue
+                }
             }
 
             try paintGroup(bytes, layout, layers, index, canvas, first, options, zlib, workBytes)

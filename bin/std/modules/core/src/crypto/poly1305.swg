@@ -251,62 +251,102 @@ private func poly44Pairs(words: const [*] u64, count: u64, state: *Poly44Lanes, 
     state[][2] = top
 }
 
+private alias Poly44Wide      = #simd [4] u64
+private alias Poly44WideLimbs = [3] Poly44Wide
+private alias Poly44WideWords = #simd [8] u32
+private const WideLimb44Mask = cast(Poly44Wide, [Limb44Mask, Limb44Mask, Limb44Mask, Limb44Mask])
+private const WideBlockBit   = cast(Poly44Wide, [1_u64 << 40, 1_u64 << 40, 1_u64 << 40, 1_u64 << 40])
+private const QuadLowWords   = cast(Poly44WideWords, [0_u32, 1, 8, 9, 4, 5, 12, 13])
+private const QuadHighWords  = cast(Poly44WideWords, [2_u32, 3, 10, 11, 6, 7, 14, 15])
+
 #[Swag.Inline]
-private func poly44Quads(words: const [*] u64, count: u64, left, right: *Poly44Lanes, factor: Poly44Lanes, scaled: [2] Simd.U64x2)
+private func poly44LoadQuad(words: const [*] u64, result: *Poly44WideLimbs)
 {
-    var lowA = left[][0]
-    var midA = left[][1]
-    var hiA  = left[][2]
-    var lowB = right[][0]
-    var midB = right[][1]
-    var hiB  = right[][2]
-    let r0   = factor[0]
-    let r1   = factor[1]
-    let r2   = factor[2]
-    let s1   = scaled[0]
-    let s2   = scaled[1]
+    // Interleave the low and high words in block order 0, 2, 1, 3.
+    let vectors = cast(const [*] Poly44WideWords, words)
+    let first   = vectors[0]
+    let second  = vectors[1]
+    let low     = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadLowWords))
+    let high    = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadHighWords))
+    result[][0] = low & WideLimb44Mask
+    result[][1] = ((low >> 44) | (high << 20)) & WideLimb44Mask
+    result[][2] = (high >> 24) | WideBlockBit
+}
+
+#[Swag.Inline]
+private func poly44ScaleWide(factor: const *Poly44WideLimbs, result: *[2] Poly44Wide)
+{
+    let middle = factor[][1]
+    let top    = factor[][2]
+    result[][0] = (middle << 4) + (middle << 2)
+    result[][1] = (top << 4) + (top << 2)
+}
+
+#[Swag.Inline]
+private func(High: bool) poly44WideDot(a0, b0, a1, b1, a2, b2: Poly44Wide)->Poly44Wide
+{
+    let zero = cast(Poly44Wide, [0_u64, 0, 0, 0])
+    #static if High
+    {
+        return Swag.vecMultiplyAdd52High(Swag.vecMultiplyAdd52High(Swag.vecMultiplyAdd52High(zero, a0, b0), a1, b1), a2, b2)
+    }
+    else
+    {
+        return Swag.vecMultiplyAdd52Low(Swag.vecMultiplyAdd52Low(Swag.vecMultiplyAdd52Low(zero, a0, b0), a1, b1), a2, b2)
+    }
+}
+
+// Isolate the recurrence so all four accumulators and their key can stay in registers.
+#[Swag.NoInline]
+private func poly44Quads(words: const [*] u64, count: u64, state: *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
+{
+    var first  = state[][0]
+    var middle = state[][1]
+    var top    = state[][2]
+    let r0     = factor[][0]
+    let r1     = factor[][1]
+    let r2     = factor[][2]
+    let s1     = scaled[][0]
+    let s2     = scaled[][1]
     for group in count
     {
-        let messageA = poly44LoadPair(words + group * 8)
-        let messageB = poly44LoadPair(words + group * 8 + 4)
-        let a0       = lowA + messageA[0]
-        let a1       = midA + messageA[1]
-        let a2       = hiA + messageA[2]
-        let b0       = lowB + messageB[0]
-        let b1       = midB + messageB[1]
-        let b2       = hiB + messageB[2]
-        let p0A      = poly44Dot!{false}(a0, r0, a1, s2, a2, s1)
-        let p0B      = poly44Dot!{false}(b0, r0, b1, s2, b2, s1)
-        let h0A      = poly44Dot!{true}(a0, r0, a1, s2, a2, s1)
-        let h0B      = poly44Dot!{true}(b0, r0, b1, s2, b2, s1)
-        let p1A      = poly44Dot!{false}(a0, r1, a1, r0, a2, s2)
-        let p1B      = poly44Dot!{false}(b0, r1, b1, r0, b2, s2)
-        let h1A      = poly44Dot!{true}(a0, r1, a1, r0, a2, s2)
-        let h1B      = poly44Dot!{true}(b0, r1, b1, r0, b2, s2)
-        let p2A      = poly44Dot!{false}(a0, r2, a1, r1, a2, r0)
-        let p2B      = poly44Dot!{false}(b0, r2, b1, r1, b2, r0)
-        let h2A      = poly44Dot!{true}(a0, r2, a1, r1, a2, r0)
-        let h2B      = poly44Dot!{true}(b0, r2, b1, r1, b2, r0)
+        let input  = cast(const [*] Poly44WideWords, words + group * 8)
+        let block0 = input[0]
+        let block1 = input[1]
+        let low    = cast #bit(Poly44Wide, Swag.vecShuffle2(block0, block1, QuadLowWords))
+        let high   = cast #bit(Poly44Wide, Swag.vecShuffle2(block0, block1, QuadHighWords))
+        let a0     = first + (low & WideLimb44Mask)
+        let a1     = middle + (((low >> 44) | (high << 20)) & WideLimb44Mask)
+        let a2     = top + ((high >> 24) | WideBlockBit)
 
-        let d1A   = p1A + (h0A << 8)
-        let d2A   = p2A + (h1A << 8)
-        let wrapA = (d2A >> 42) + (h2A << 10)
-        let d0A   = (p0A & Limb44Mask) + wrapA + (wrapA << 2)
-        lowA = d0A & Limb44Mask
-        midA = (d1A & Limb44Mask) + (p0A >> 44) + (d0A >> 44)
-        hiA  = (d2A & Limb42Mask) + (d1A >> 44)
+        let p0   = poly44WideDot!{false}(a0, r0, a1, s2, a2, s1)
+        let h0   = poly44WideDot!{true}(a0, r0, a1, s2, a2, s1)
+        let d1   = poly44WideDot!{false}(a0, r1, a1, r0, a2, s2) + (h0 << 8)
+        let h1   = poly44WideDot!{true}(a0, r1, a1, r0, a2, s2)
+        let d2   = poly44WideDot!{false}(a0, r2, a1, r1, a2, r0) + (h1 << 8)
+        let wrap = (d2 >> 42) + (poly44WideDot!{true}(a0, r2, a1, r1, a2, r0) << 10)
+        let d0   = (p0 & WideLimb44Mask) + wrap + (wrap << 2)
+        first  = d0 & WideLimb44Mask
+        middle = (d1 & WideLimb44Mask) + (p0 >> 44) + (d0 >> 44)
 
-        let d1B   = p1B + (h0B << 8)
-        let d2B   = p2B + (h1B << 8)
-        let wrapB = (d2B >> 42) + (h2B << 10)
-        let d0B   = (p0B & Limb44Mask) + wrapB + (wrapB << 2)
-        lowB = d0B & Limb44Mask
-        midB = (d1B & Limb44Mask) + (p0B >> 44) + (d0B >> 44)
-        hiB  = (d2B & Limb42Mask) + (d1B >> 44)
+        // Immediate shifts leave the register for the fifth key factor.
+        top = ((d2 << 22) >> 22) + (d1 >> 44)
     }
 
-    left[]  = [lowA, midA, hiA]
-    right[] = [lowB, midB, hiB]
+    state[][0] = first
+    state[][1] = middle
+    state[][2] = top
+}
+
+#[Swag.NoInline]
+private func poly44ReduceQuad(state, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide, low, high: *[3] u64)
+{
+    low[][0]  = Swag.vecReduceAdd(poly44WideDot!{false}(state[][0], factor[][0], state[][1], scaled[][1], state[][2], scaled[][0]))
+    high[][0] = Swag.vecReduceAdd(poly44WideDot!{true}(state[][0], factor[][0], state[][1], scaled[][1], state[][2], scaled[][0]))
+    low[][1]  = Swag.vecReduceAdd(poly44WideDot!{false}(state[][0], factor[][1], state[][1], factor[][0], state[][2], scaled[][1]))
+    high[][1] = Swag.vecReduceAdd(poly44WideDot!{true}(state[][0], factor[][1], state[][1], factor[][0], state[][2], scaled[][1]))
+    low[][2]  = Swag.vecReduceAdd(poly44WideDot!{false}(state[][0], factor[][2], state[][1], factor[][1], state[][2], factor[][0]))
+    high[][2] = Swag.vecReduceAdd(poly44WideDot!{true}(state[][0], factor[][2], state[][1], factor[][1], state[][2], factor[][0]))
 }
 
 #[Swag.Inline]
@@ -805,15 +845,14 @@ public impl Poly1305
 
     private mtd absorbIfmaQuads(blocks: const [*] u8, count: u64)
     {
-        // Hold four independent accumulators, one for each position in a group.
         var scratch: struct
         {
-            key, square, cube, fourth:              Poly44Lanes
-            first, second, firstFinal, secondFinal: Poly44Lanes
-            firstMessage, secondMessage:            Poly44Lanes
-            keyScaled, fourthScaled, firstFinalScaled, secondFinalScaled: [2] Simd.U64x2
-            products1, products2:                   Poly44Products
-            keyWords, initial, low, high, result:   [3] u64
+            key, square, cube, fourth:             Poly44Lanes
+            keyScaled:                             [2] Simd.U64x2
+            products1:                             Poly44Products
+            uniform, final, state, message:        Poly44WideLimbs
+            uniformScaled, finalScaled:            [2] Poly44Wide
+            keyWords, initial, low, high, reduced: [3] u64
         }
 
         defer secureClear(Swag.makeSlice(&scratch, 1))
@@ -823,8 +862,7 @@ public impl Poly1305
             .initial  = poly44FromLimbs(me.accumulator)
             for limb in 3
             {
-                .key[limb]   = Simd.splat(.keyWords[limb])
-                .first[limb] = cast(Simd.U64x2, [.initial[limb], 0_u64])
+                .key[limb] = Simd.splat(.keyWords[limb])
             }
 
             .keyScaled = poly44Scale(.key)
@@ -835,37 +873,40 @@ public impl Poly1305
             poly44Multiply(.square, .square, poly44Scale(.square), &.products1)
             poly44Carry(.products1.low, .products1.high, &.fourth)
 
-            // Apply r^4,r^3,r^2,r to the last group to recover input order.
+            // Lanes hold blocks 0, 2, 1, 3 and finish with r^4, r^2, r^3, r.
             for limb in 3
             {
-                .firstFinal[limb]  = cast(Simd.U64x2, [cast([2] u64, .fourth[limb])[0], cast([2] u64, .cube[limb])[0]])
-                .secondFinal[limb] = cast(Simd.U64x2, [cast([2] u64, .square[limb])[0], .keyWords[limb]])
+                let r4      = cast(const [*] u64, &.fourth[limb])[0]
+                let r2      = cast(const [*] u64, &.square[limb])[0]
+                let r3      = cast(const [*] u64, &.cube[limb])[0]
+                let uniform = cast([*] u64, &.uniform[limb])
+                let final   = cast([*] u64, &.final[limb])
+                for lane in 4
+                {
+                    uniform[lane] = r4
+                }
+
+                final[0] = r4
+                final[1] = r2
+                final[2] = r3
+                final[3] = .keyWords[limb]
+                cast([*] u64, &.state[limb])[0] = .initial[limb]
             }
 
+            poly44ScaleWide(&.uniform, &.uniformScaled)
+            poly44ScaleWide(&.final, &.finalScaled)
             let words = cast(const [*] u64, blocks)
-            .fourthScaled = poly44Scale(.fourth)
-            poly44Quads(words, count - 1, &.first, &.second, .fourth, .fourthScaled)
-            let final = words + (count - 1) * 8
-            .firstMessage  = poly44LoadPair(final)
-            .secondMessage = poly44LoadPair(final + 4)
+            poly44Quads(words, count - 1, &.state, &.uniform, &.uniformScaled)
+            poly44LoadQuad(words + (count - 1) * 8, &.message)
             for limb in 3
             {
-                .first[limb]  += .firstMessage[limb]
-                .second[limb] += .secondMessage[limb]
+                .state[limb] += .message[limb]
             }
 
-            .firstFinalScaled  = poly44Scale(.firstFinal)
-            .secondFinalScaled = poly44Scale(.secondFinal)
-            poly44Multiply(.first, .firstFinal, .firstFinalScaled, &.products1)
-            poly44Multiply(.second, .secondFinal, .secondFinalScaled, &.products2)
-            for limb in 3
-            {
-                .low[limb]  = Simd.sum(.products1.low[limb] + .products2.low[limb])
-                .high[limb] = Simd.sum(.products1.high[limb] + .products2.high[limb])
-            }
+            poly44ReduceQuad(&.state, &.final, &.finalScaled, &.low, &.high)
 
-            poly44Carry(.low, .high, &.result)
-            me.accumulator = poly44ToLimbs(.result)
+            poly44Carry(.low, .high, &.reduced)
+            me.accumulator = poly44ToLimbs(.reduced)
         }
     }
 

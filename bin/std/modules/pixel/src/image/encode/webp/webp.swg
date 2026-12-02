@@ -178,6 +178,44 @@ impl EncodeBitWriter
         .writeBits(reversed, count)
     }
 
+    mtd appendFragment(fragment: const *EncodeBitWriter)
+    {
+        if not .bitCount
+        {
+            .bytes.add(fragment.bytes.toSlice())
+        }
+        else
+        {
+            let count = fragment.bytes.count
+            let start = .bytes.count
+            .bytes.grow(start + count)
+            let output = .bytes.storage() + start
+            let input  = fragment.bytes.storage()
+            let shift  = .bitCount
+            let words  = count / 8
+            var carry  = .bits
+
+            for word in words
+            {
+                let value = cast(const [*] u64, input)[word]
+                cast([*] u64, output)[word] = carry | (value << shift)
+                carry = value >> (64 - shift)
+            }
+
+            for at in words * 8 until count
+            {
+                let value = carry | (cast(u64, input[at]) << shift)
+                output[at] = cast #wrap (u8, value)
+                carry      = value >> 8
+            }
+
+            .bits        = carry
+            .bytes.count = start + count
+        }
+
+        .writeBits(fragment.bits, fragment.bitCount)
+    }
+
     mtd finish()
     {
         if .bitCount
@@ -607,7 +645,7 @@ impl Encoder
         return length > candidate.length ? EncodePixelMatch{length, true} : candidate
     }
 
-    func(RESIDUAL: bool, ROWS: bool, ALPHA: bool = false) writePixels(writer: *EncodeBitWriter, pixels: Array!{u32}, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
+    func(RESIDUAL: bool, ROWS: bool, ALPHA: bool = false) writePixels(writer: *EncodeBitWriter, pixels: const [..] u32, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
     {
         #static if not RESIDUAL
         {
@@ -626,7 +664,7 @@ impl Encoder
             discard predictedAlphaCodes
         }
 
-        let data = cast(const [*] u32, pixels.storage())
+        let data = pixels.buffer
         #static if not ROWS
         {
             // The first pixel has no previous pixel to match.
@@ -825,12 +863,12 @@ impl Encoder
         {
             // The two plane codes refer to the pixels above and to the left.
             writeSimpleTree(writer, EncodeChannel{values: [0, 1], count: 2})
-            writePixels!{false, true}(writer, pixels, channels, rowWidth)
+            writePixels!{false, true}(writer, pixels.toSlice(), channels, rowWidth)
         }
         else
         {
             writeDistanceTree(writer)
-            writePixels!{false, false}(writer, pixels, channels)
+            writePixels!{false, false}(writer, pixels.toSlice(), channels)
         }
     }
 
@@ -1060,6 +1098,134 @@ impl Encoder
         return zeroBiasedBits * 10 < regularBits * 9
     }
 
+    func(Alpha: bool) preferParallelPayload(pixels: const [..] u32, alphaCodes: const [*] u32?)->bool
+    {
+        const Samples         = 256_u64
+        const MinimumLiterals = 1_000_000_u64
+        const LargePayload    = 12_u64 * 1024 * 1024
+        #static if Alpha
+        {
+            let alphaTable = unwrap alphaCodes
+        }
+        else
+        {
+            discard alphaCodes
+        }
+
+        // Runs write little data. Sample literal starts to judge both the
+        // entropy work and the cost of the temporary segment buffers.
+        let step = (pixels.count - 1) / Samples
+        var literals, bits: u64
+        for sample in Samples
+        {
+            let at       = 1 + sample * step
+            let residual = pixels[at]
+            if residual != pixels[at - 1]
+            {
+                literals += 1
+                bits     += WEBP_ENCODE_RESIDUAL_GREEN_CODES[(residual >> 8) & 0xFF] >> 16
+                bits     += WEBP_ENCODE_RESIDUAL_COLOR_CODES[residual & 0xFF] >> 16
+                bits     += WEBP_ENCODE_RESIDUAL_COLOR_CODES[(residual >> 16) & 0xFF] >> 16
+                #static if Alpha
+                {
+                    bits += alphaTable[residual >> 24] >> 16
+                }
+            }
+        }
+
+        let estimatedBytes = bits * pixels.count / (8 * Samples)
+        return literals * pixels.count >= MinimumLiterals * Samples and estimatedBytes <= LargePayload
+    }
+
+    func(Alpha: bool) writePredictedPixels(writer: *EncodeBitWriter, pixels: const [..] u32, channels: EncodeChannels, alphaCodes: const [*] u32? = null)
+    {
+        const MaxPartitions      = 4
+        const PixelsPerPartition = 2_000_000_u64
+        const ScratchLimit       = 160_u64 * 1024 * 1024
+
+        // At worst a literal needs 39 RGB bits, plus 12 for alpha. Array growth
+        // may double the storage, so bound the total fragment capacity.
+        const MaxLiteralBytes = Alpha ? 7_u64 : 5_u64
+
+        let estimated  = Math.min(cast(u64, MaxPartitions), pixels.count / PixelsPerPartition)
+        let canSplit   = estimated >= 3 and pixels.count <= ScratchLimit / (2 * MaxLiteralBytes)
+        let partitions = canSplit ? Math.min(estimated, cast(u64, Swag.workerCount())) : 1
+        let allocator  = Swag.getContext().allocator
+        let allocatorType: typeinfo = Swag.Allocator
+        if partitions < 3 or
+           not allocator or
+           Swag.kindOf(allocator) != allocatorType or
+           not preferParallelPayload!{Alpha}(pixels, alphaCodes)
+        {
+            writePixels!{true, false, Alpha}(writer, pixels, channels, predictedAlphaCodes: alphaCodes)
+            return
+        }
+
+        // Cut between unequal pixels. The run before each cut ends in that partition,
+        // and the first pixel after the cut has the same literal as the serial stream.
+        var cuts: [MaxPartitions + 1] u64
+        cuts[partitions] = pixels.count
+        for partition in 1 until partitions
+        {
+            var end = Math.max(cuts[partition - 1], pixels.count * partition / partitions)
+            if end < pixels.count and pixels[end] == pixels[end - 1]
+            {
+                end += repeatedPixelCount(pixels.buffer + end, pixels[end], cast(u32, pixels.count - end))
+            }
+
+            cuts[partition] = end
+        }
+
+        var fragments: [MaxPartitions] EncodeBitWriter
+        var tasks:     Swag.TaskGroup
+        for partition in partitions
+        {
+            let start = cuts[partition]
+            let end   = cuts[partition + 1]
+            if start == end
+            {
+                continue
+            }
+
+            let segment = pixels[start until end]
+            let output  = &fragments[partition]
+            let encode  = func|segment, output, channels, alphaCodes, allocator|()
+            {
+                Memory.withAllocator(allocator)
+                {
+                    var fragment: EncodeBitWriter
+                    fragment.bytes.reserve(segment.count * (Alpha ? 2 : 1))
+                    writePixels!{true, false, Alpha}(&fragment, segment, channels, predictedAlphaCodes: alphaCodes)
+                    output[] = #move fragment
+                }
+            }
+
+            if partition + 1 == partitions
+            {
+                encode()
+            }
+            else
+            {
+                tasks.spawn(encode)
+            }
+        }
+
+        tasks.wait()
+
+        var size = writer.bytes.count + 8
+        for partition in partitions
+        {
+            size += fragments[partition].bytes.count + 1
+        }
+
+        writer.bytes.reserve(size)
+        for partition in partitions
+        {
+            writer.appendFragment(&fragments[partition])
+            fragments[partition].bytes.free()
+        }
+    }
+
     func writePredictedImage(writer: *EncodeBitWriter, pixels: *Array!{u32}, width, height: s32, hasAlpha: bool)
     {
         applyVerticalPrediction(cast([*] u32, pixels.storage()), width, height)
@@ -1081,14 +1247,14 @@ impl Encoder
             let alphaCodes: const [..] u32 = preferAlphaResidualCodes(pixels.toSlice()) ? WEBP_ENCODE_RESIDUAL_ALPHA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
             writeResidualTree(writer, alphaCodes)
             writeDistanceTree(writer)
-            writePixels!{true, false, true}(writer, pixels[], channels, predictedAlphaCodes: alphaCodes.buffer)
+            writePredictedPixels!{true}(writer, pixels.toSlice(), channels, alphaCodes.buffer)
         }
         else
         {
             channels.alpha.count = 1
             writeSimpleTree(writer, channels.alpha)
             writeDistanceTree(writer)
-            writePixels!{true, false}(writer, pixels[], channels)
+            writePredictedPixels!{false}(writer, pixels.toSlice(), channels)
         }
     }
 

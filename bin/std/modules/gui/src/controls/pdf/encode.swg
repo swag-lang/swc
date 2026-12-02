@@ -1724,6 +1724,7 @@ private func sameEncodedSoftMask(first, second: const *EncodedSoftMask?)->bool
            first.height == second.height and
            first.filter == second.filter and
            first.predictor == second.predictor and
+           first.bits == second.bits and
            first.matte.channels == second.matte.channels and
            Slice.equals(first.matte.values, second.matte.values) and
            first.inverted == second.inverted and
@@ -1797,7 +1798,7 @@ private func imageSourceChecksum(image: const *Image, encoded: const *EncodedIma
                             (mask.decodePresent ? 2_u8 : 0_u8) |
                             (mask.interpolate ? 4_u8 : 0_u8) |
                             (mask.interpolatePresent ? 8_u8 : 0_u8)
-            checksum.update([maskFlags, cast(u8, mask.filter), mask.predictor])
+            checksum.update([maskFlags, cast(u8, mask.filter), mask.bits, mask.predictor])
             if mask.matte.channels
             {
                 let values = cast(const [*] u8, mask.matte.values.buffer)
@@ -2157,10 +2158,10 @@ private impl Writer
                 if mask
                 {
                     let maskFilter = encodedImageFilterName(mask.filter)
-                    var maskDict   = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /%", mask.width, mask.height, maskFilter)
+                    var maskDict   = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent % /Filter /%", mask.width, mask.height, mask.bits, maskFilter)
                     if mask.predictor > 1
                     {
-                        maskDict.appendFormat(" /DecodeParms << /Predictor % /Colors 1 /Columns % /BitsPerComponent 8 >>", mask.predictor, mask.width)
+                        maskDict.appendFormat(" /DecodeParms << /Predictor % /Colors 1 /Columns % /BitsPerComponent % >>", mask.predictor, mask.width, mask.bits)
                     }
 
                     if mask.matte.channels

@@ -26,43 +26,59 @@ private const BilinearTaps: [8] [6] s32 = [
     [0, 0, 32, 96, 0, 0],
     [0, 0, 16, 112, 0, 0]]
 
-#[Swag.Inline]
-private func(SIZE: s32) tapProduct(source: const [*] u8, weight: s32)->S16x8
+private func makeTapPairs(taps: [8] [6] s32)->[8] [3] S8x16
 {
-    var values: U8x16
+    func weights(first, second: s32)->S8x16
+    {
+        let pair = cast(u16, (first & 255) | ((second & 255) << 8))
+        return cast #bit(S8x16, splat(pair))
+    }
+
+    var result: #returntype
+
+    // Phase zero is copied and its weight of 128 is outside the signed byte range.
+    for phase in 1 until 8
+    {
+        result[phase][0] = weights(taps[phase][1], taps[phase][2])
+        result[phase][1] = weights(taps[phase][3], taps[phase][4])
+        result[phase][2] = weights(taps[phase][0], taps[phase][5])
+    }
+
+    return result
+}
+
+private const SubpixelPairs = #run makeTapPairs(SubpixelTaps)
+private const BilinearPairs = #run makeTapPairs(BilinearTaps)
+
+#[Swag.Inline]
+private func(SIZE: s32) tapBytes(source: const [*] u8)->U8x16
+{
     #static if SIZE == 4
     {
-        values = cast #bit(U8x16, splat(cast(const [*] u32, source)[0]))
-    }
-    else
-    {
-        values = cast #bit(U8x16, splat(cast(const [*] u64, source)[0]))
+        return cast #bit(U8x16, splat(cast(const [*] u32, source)[0]))
     }
 
-    return cast #bit(S16x8, widenLow(values)) * cast(s16, weight)
+    return cast #bit(U8x16, splat(cast(const [*] u64, source)[0]))
 }
 
 #[Swag.Inline]
-private func(SIZE: s32) filterSamples(source: const [*] u8, step: s32, taps: const [*] s32)->S16x8
+private func(SIZE: s32) filterSamples(source: const [*] u8, step: s32, weights: const [*] S8x16)->S16x8
 {
-    // Include the two negative products before accumulating the positive ones.
-    // Saturation at 32767 still rounds to the same clipped sample, 255.
-    let negative = tapProduct!{SIZE}(source + step, taps[1]) + tapProduct!{SIZE}(source + 4 * step, taps[4])
-    var result   = negative + 64_s16
-    result = addSaturating(result, tapProduct!{SIZE}(source, taps[0]))
-    result = addSaturating(result, tapProduct!{SIZE}(source + 2 * step, taps[2]))
-    result = addSaturating(result, tapProduct!{SIZE}(source + 3 * step, taps[3]))
-    result = addSaturating(result, tapProduct!{SIZE}(source + 5 * step, taps[5]))
-    return result >> 7
+    // Pair each negative tap with one positive tap. The last pair is nonnegative,
+    // so early positive saturation of the first two pairs still clips to byte 255.
+    let first  = mulAddPairs(interleaveLow(tapBytes!{SIZE}(source + step), tapBytes!{SIZE}(source + 2 * step)), weights[0])
+    let second = mulAddPairs(interleaveLow(tapBytes!{SIZE}(source + 3 * step), tapBytes!{SIZE}(source + 4 * step)), weights[1])
+    let outer  = mulAddPairs(interleaveLow(tapBytes!{SIZE}(source), tapBytes!{SIZE}(source + 5 * step)), weights[2])
+    return addSaturating(addSaturating(first, second), outer + 64_s16) >> 7
 }
 
 #[Swag.Inline]
-private func(SIZE: s32) filterSpan(destination: [*] u8, source: const [*] u8, step: s32, taps: const [*] s32)
+private func(SIZE: s32) filterSpan(destination: [*] u8, source: const [*] u8, step: s32, weights: const [*] S8x16)
 {
-    let first = filterSamples!{SIZE}(source, step, taps)
+    let first = filterSamples!{SIZE}(source, step, weights)
     #static if SIZE == 16
     {
-        let second = filterSamples!{SIZE}(source + 8, step, taps)
+        let second = filterSamples!{SIZE}(source + 8, step, weights)
         store(destination, packUnsigned(first, second))
     }
     else if SIZE == 8
@@ -92,11 +108,13 @@ private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] 
     }
 
     var horizontal: [21] [ScratchStride] u8
-    let horizontalTaps = bilinear ? &BilinearTaps[phaseX][0] : &SubpixelTaps[phaseX][0]
-    let xTaps          = cast(const [*] s32, horizontalTaps)
-    let start          = phaseY ? -2 : 0
-    let end            = phaseY ? SIZE + 3 : SIZE
-    let insideTaps     = x >= 2 and x <= stride - SIZE - 3
+    let horizontalTaps  = bilinear ? &BilinearTaps[phaseX][0] : &SubpixelTaps[phaseX][0]
+    let xTaps           = cast(const [*] s32, horizontalTaps)
+    let horizontalPairs = bilinear ? &BilinearPairs[phaseX][0] : &SubpixelPairs[phaseX][0]
+    let xPairs          = cast(const [*] S8x16, horizontalPairs)
+    let start           = phaseY ? -2 : 0
+    let end             = phaseY ? SIZE + 3 : SIZE
+    let insideTaps      = x >= 2 and x <= stride - SIZE - 3
     for row in start until end
     {
         let line = source + Math.clamp(y + row, 0, rows - 1) * stride
@@ -114,7 +132,7 @@ private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] 
         }
         else if insideTaps
         {
-            filterSpan!{SIZE}(out, line + x - 2, 1, xTaps)
+            filterSpan!{SIZE}(out, line + x - 2, 1, xPairs)
         }
         else
         {
@@ -133,12 +151,12 @@ private func(SIZE: s32) interpolateBlock(destination: [*] u8, source: const [*] 
 
     if phaseY
     {
-        let verticalTaps = bilinear ? &BilinearTaps[phaseY][0] : &SubpixelTaps[phaseY][0]
-        let yTaps        = cast(const [*] s32, verticalTaps)
+        let verticalPairs = bilinear ? &BilinearPairs[phaseY][0] : &SubpixelPairs[phaseY][0]
+        let yPairs        = cast(const [*] S8x16, verticalPairs)
         for row in SIZE
         {
             let out = destination + row * DestinationStride
-            filterSpan!{SIZE}(out, &horizontal[row][0], ScratchStride, yTaps)
+            filterSpan!{SIZE}(out, &horizontal[row][0], ScratchStride, yPairs)
         }
     }
 }

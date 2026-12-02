@@ -2826,7 +2826,7 @@ void X64Encoder::encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg
     }
 }
 
-void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups)
+void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups, bool shuffle)
 {
     constexpr auto     length      = EvexVectorLength::Zmm;
     constexpr uint64_t vectorBytes = 64;
@@ -2840,7 +2840,7 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
     constexpr MicroReg   productHi = MicroReg::floatReg(5);
     // These ZMM temporaries sit outside the allocator's register file.
     constexpr uint8_t    source    = 16;
-    constexpr uint8_t    shuffle   = 17;
+    constexpr uint8_t    mask      = 17;
 
     // Every offset is a whole ZMM vector. EVEX displacement bytes count vectors.
     const auto load = [this](uint8_t dst, MicroReg base, uint64_t vectorOffset) {
@@ -2864,7 +2864,8 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
     for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
         load(x64RegNumber(microRegToX64Reg(stateRegs[lane])), state, lane);
     load(x64RegNumber(X64Reg::Xmm4), state, stateRegs.size());
-    load(shuffle, state, stateRegs.size() + 1);
+    if (shuffle)
+        load(mask, state, stateRegs.size() + 1);
 
     const uint64_t loop = store_.size();
     for (uint64_t lane = 0; lane < stateRegs.size(); ++lane)
@@ -2872,13 +2873,22 @@ void X64Encoder::encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroR
         const MicroReg accumulator = stateRegs[lane];
         product(productHi, accumulator, 0x11);
         product(accumulator, accumulator, 0x00);
-        load(source, cursor, lane);
-        emitEvex(store_, 0x66, VEX_MAP_0F38, source, source, shuffle, length);
-        emitCpuOp(store_, 0x00);
-        emitModRm(store_, ModRmMode::Register, source & 7, shuffle & 7);
-        emitEvex(store_, 0x66, VEX_MAP_0F3A, x64RegNumber(microRegToX64Reg(accumulator)), 5, source, length);
-        emitCpuOp(store_, 0x25);
-        emitModRm(store_, ModRmMode::Register, encodeReg(accumulator), source & 7);
+        if (shuffle)
+        {
+            load(source, cursor, lane);
+            emitEvex(store_, 0x66, VEX_MAP_0F38, source, source, mask, length);
+            emitCpuOp(store_, 0x00);
+            emitModRm(store_, ModRmMode::Register, source & 7, mask & 7);
+            emitEvex(store_, 0x66, VEX_MAP_0F3A, x64RegNumber(microRegToX64Reg(accumulator)), 5, source, length);
+            emitCpuOp(store_, 0x25);
+            emitModRm(store_, ModRmMode::Register, encodeReg(accumulator), source & 7);
+        }
+        else
+        {
+            emitEvex(store_, 0x66, VEX_MAP_0F3A, microRegToX64Reg(accumulator), X64Reg::Xmm5, X64Reg::R10, length);
+            emitCpuOp(store_, 0x25);
+            emitMemoryOperand(store_, lane, accumulator, cursor);
+        }
         store_.pushU8(0x96);
     }
 

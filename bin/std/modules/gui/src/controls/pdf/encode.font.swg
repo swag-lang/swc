@@ -73,15 +73,9 @@ private func cidFontSlot(page: const *Page, item: const *Item, fonts: *Array!{Ci
     }
 
     let font = &page.fonts[item.fontIndex]
-    if not font.identityHorizontal or
-       not font.hasCidDescriptor or
-       font.programBytes().count < 4 or
-       font.baseName.isEmpty() or
-       font.cidKeyed or
-       font.unicode.isEmpty() or
-       (not font.identityGlyphs and font.glyphIndices.isEmpty()) or
-       not isSingleTrueTypeProgram(font.programBytes()) or
-       not needsCompositeEncoding(item.text.toString())
+    if not font.hasWritableCidProgram() or
+       (not font.cidMap.isActive() and
+        (not font.identityHorizontal or font.unicode.isEmpty() or not needsCompositeEncoding(item.text.toString())))
     {
         return InvalidCidFont
     }
@@ -95,13 +89,31 @@ private func cidFontSlot(page: const *Page, item: const *Item, fonts: *Array!{Ci
     return fonts.count - 1
 }
 
-private func appendCidRun(result: *String, item: const *Item, font: const *FontResource)
+private func(const Mapped: bool) appendCidRunData(result: *String, item: const *Item, font: const *FontResource)
 {
     result[] += "[<"
     for code, index in item.textCodes
     {
-        appendCid(result, code)
-        let natural = font.codeWidth(code) * item.fontSize
+        var cid = code
+        #static if Mapped
+        {
+            if code <= Swag.U8.Max
+            {
+                appendHexByte(result, cast(u8, code))
+            }
+            else
+            {
+                appendCid(result, code)
+            }
+
+            cid = font.cidMap.cid(code)
+        }
+        else
+        {
+            appendCid(result, code)
+        }
+
+        let natural = font.codeWidth(cid) * item.fontSize
         if index + 1 < item.textCodes.count and
            natural != item.textAdvances[index] and
            item.fontSize > 0
@@ -113,6 +125,18 @@ private func appendCidRun(result: *String, item: const *Item, font: const *FontR
     }
 
     result[] += ">] TJ\n"
+}
+
+private func appendCidRun(result: *String, item: const *Item, font: const *FontResource)
+{
+    if font.cidMap.isActive()
+    {
+        appendCidRunData!{true}(result, item, font)
+    }
+    else
+    {
+        appendCidRunData!{false}(result, item, font)
+    }
 }
 
 private func cidUnicodeMap(font: const *FontResource)->String fail
@@ -203,20 +227,49 @@ private impl Writer
     mtd writeCidFont(font: const *FontResource, nextObject: *u32)->u32 fail
     {
         let program    = try .writeTrueTypeProgram(font, nextObject)
+        let custom     = font.cidMap.source()
         let composite  = nextObject[]
         let descendant = composite + 1
         let descriptor = composite + 2
-        let unicode    = composite + 3
-        nextObject[] += 4
+        let unicode    = not custom or custom.unicodePresent ? composite + 3 : 0_u32
+        nextObject[] += unicode ? 4 : 3
 
         var encodedName: String
         appendFontName(&encodedName, font.baseName.toString())
-        .beginObject(composite)
-        .append(Format.toString("<< /Type /Font /Subtype /Type0 /BaseFont % /Encoding /Identity-H /DescendantFonts [% 0 R] /ToUnicode % 0 R >>\n",
-                                encodedName,
-                                descendant,
-                                unicode).toString())
-        .endObject()
+        if custom
+        {
+            let encoding = nextObject[]
+            nextObject[] += 1
+            var dictionary: String = "/Type /CMap /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /WMode 0"
+            if custom.name.count
+            {
+                dictionary += " /CMapName "
+                appendFontName(&dictionary, custom.name.toString())
+            }
+
+            .streamObject(encoding, custom.encoding.toSlice(), dictionary.toString())
+            var declaration = Format.toString("<< /Type /Font /Subtype /Type0 /BaseFont % /Encoding % 0 R /DescendantFonts [% 0 R]",
+                                              encodedName, encoding, descendant)
+            if unicode
+            {
+                declaration.appendFormat(" /ToUnicode % 0 R", unicode)
+                .streamObject(unicode, custom.unicode.toSlice(), "")
+            }
+
+            declaration += " >>\n"
+            .beginObject(composite)
+            .append(declaration.toString())
+            .endObject()
+        }
+        else
+        {
+            .beginObject(composite)
+            .append(Format.toString("<< /Type /Font /Subtype /Type0 /BaseFont % /Encoding /Identity-H /DescendantFonts [% 0 R] /ToUnicode % 0 R >>\n",
+                                    encodedName,
+                                    descendant,
+                                    unicode).toString())
+            .endObject()
+        }
 
         var mapping: String = "/Identity"
         if not font.identityGlyphs
@@ -287,9 +340,12 @@ private impl Writer
                                 program).toString())
         .endObject()
 
-        let cmap       = #move try cidUnicodeMap(font)
-        let packedCmap = #move try .zlib.compress(cast(const [..] u8, cmap))
-        .streamObject(unicode, packedCmap.toSlice(), "/Filter /FlateDecode")
+        if not custom
+        {
+            let cmap       = #move try cidUnicodeMap(font)
+            let packedCmap = #move try .zlib.compress(cast(const [..] u8, cmap))
+            .streamObject(unicode, packedCmap.toSlice(), "/Filter /FlateDecode")
+        }
         return composite
     }
 }

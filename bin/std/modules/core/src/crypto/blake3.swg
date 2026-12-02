@@ -607,7 +607,7 @@ private struct Blake3WideScratch
 }
 
 #[Swag.NoInline]
-private func(PackedRotate: bool) blake3WideChunkCvs(input: const [*] u8, counter: u64, key: const *[8] u32, flags: u32, scratch: *Blake3WideScratch)
+private func(PackedRotate: bool, RetainLast: bool = false) blake3WideChunkCvs(input: const [*] u8, counter: u64, key: const *[8] u32, flags: u32, scratch: *Blake3WideScratch)
 {
     const ChunkVectors = Blake3ChunkSize / #sizeof(Blake3WideVector)
     for index in 8
@@ -665,6 +665,24 @@ private func(PackedRotate: bool) blake3WideChunkCvs(input: const [*] u8, counter
         var d3 = blake3WideSplat(blockFlags)
 
         blake3MixChunkRounds!{Blake3WideVector, PackedRotate}(&a0, &a1, &a2, &a3, &b0, &b1, &b2, &b3, &c0, &c1, &c2, &c3, &d0, &d1, &d2, &d3, &scratch.message)
+
+        #static if RetainLast
+        {
+            if blockIndex == Blake3BlocksPerChunk - 1
+            {
+                // Commit the first seven leaves and preserve the last lane's block input.
+                const RetainLastLane = cast(Blake3WideVector, [0_u32, 1, 2, 3, 4, 5, 6, 15])
+                scratch.cv[0] = Swag.vecShuffle2(a0 ^ c0, scratch.cv[0], RetainLastLane)
+                scratch.cv[1] = Swag.vecShuffle2(a1 ^ c1, scratch.cv[1], RetainLastLane)
+                scratch.cv[2] = Swag.vecShuffle2(a2 ^ c2, scratch.cv[2], RetainLastLane)
+                scratch.cv[3] = Swag.vecShuffle2(a3 ^ c3, scratch.cv[3], RetainLastLane)
+                scratch.cv[4] = Swag.vecShuffle2(b0 ^ d0, scratch.cv[4], RetainLastLane)
+                scratch.cv[5] = Swag.vecShuffle2(b1 ^ d1, scratch.cv[5], RetainLastLane)
+                scratch.cv[6] = Swag.vecShuffle2(b2 ^ d2, scratch.cv[6], RetainLastLane)
+                scratch.cv[7] = Swag.vecShuffle2(b3 ^ d3, scratch.cv[7], RetainLastLane)
+                break
+            }
+        }
 
         scratch.cv[0] = a0 ^ c0
         scratch.cv[1] = a1 ^ c1
@@ -856,6 +874,17 @@ public impl Blake3
                     .chunkCounter += Blake3SubtreeChunks
                     offset        += 2 * BatchBytes
                     continue
+                }
+
+                #static if not BIG_ENDIAN
+                {
+                    if remaining == 2 * BatchBytes and not .flags and .chunkCounter % Blake3SubtreeChunks == 0 and
+                       Swag.hasCpuFeature(.PackedRotate)
+                    {
+                        .retainWideFinalChunk(input + offset)
+                        offset += 2 * BatchBytes
+                        continue
+                    }
                 }
 
                 .pushLeafBatch!{Blake3ChunksPerBatch}(input + offset, remaining)
@@ -1055,6 +1084,24 @@ public impl Blake3
             .blockSize        = Blake3BlockSize
             Swag.memcpy(&.block[0], input + BatchBytes - Blake3BlockSize, Blake3BlockSize)
         }
+    }
+
+    #[Swag.NoInline]
+    private mtd retainWideFinalChunk(input: const [*] u8)
+    {
+        const BatchBytes = Blake3SubtreeChunks * Blake3ChunkSize
+        var scratch: Blake3WideScratch
+        blake3WideChunkCvs!{true, true}(input, .chunkCounter, &.key, .flags, &scratch)
+        for chunk in Blake3SubtreeChunks - 1
+        {
+            .pushSubtreeCv(scratch.leaves[chunk], .chunkCounter + 1)
+            .chunkCounter += 1
+        }
+
+        .chunkCv          = scratch.leaves[Blake3SubtreeChunks - 1]
+        .blocksCompressed = Blake3BlocksPerChunk - 1
+        .blockSize        = Blake3BlockSize
+        Swag.memcpy(&.block[0], input + BatchBytes - Blake3BlockSize, Blake3BlockSize)
     }
 
     private mtd pushParallelBatches(input: const [*] u8, batches: u64)

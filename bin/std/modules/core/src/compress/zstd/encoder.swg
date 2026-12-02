@@ -247,7 +247,7 @@ private impl BlockEncoder
             return
         }
 
-        #static if MatchFinder == LzMatchFinder
+        #static if MatchFinder == BlockMatchFinder
         {
             finder.init(block.count)
         }
@@ -509,7 +509,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     appendLittle(&result, sizeWidth == 2 ? size - 256 : size, sizeWidth)
 
     var encoder: BlockEncoder
-    var finder:  LzMatchFinder
+    var finder:  BlockMatchFinder
     var history: FrameMatchFinder
     if useFrameHistory
     {
@@ -538,11 +538,11 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
             }
             else if level == .Compact
             {
-                encoder.encode!{LzMatchFinder, true}(block, level, &finder)
+                encoder.encode!{BlockMatchFinder, true}(block, level, &finder)
             }
             else
             {
-                encoder.encode!{LzMatchFinder, false}(block, level, &finder)
+                encoder.encode!{BlockMatchFinder, false}(block, level, &finder)
             }
 
             let packed = encoder.encoded.toSlice()

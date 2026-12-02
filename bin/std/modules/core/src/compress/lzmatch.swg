@@ -1,16 +1,19 @@
 #global namespace Compress
 #global internal
 
-struct LzMatchFinder
+alias LzMatchFinder = LzBlockMatchFinder!{32}
+
+struct(PositionBits: u32) LzBlockMatchFinder
 {
     positions: Array!{u32}
     shift:     u32
 }
 
-impl LzMatchFinder
+impl LzBlockMatchFinder
 {
     mtd init(size: u64)
     {
+        Swag.assert(size <= (1_u64 << PositionBits))
         let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 16384_u64)))
         .positions.clear()
         let table = .positions.emplaceAddress(slots)
@@ -21,8 +24,11 @@ impl LzMatchFinder
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd const hash(word: u32)->u32 => (word * 0x9E3779B1_u32) >> .shift
 
-    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{ at: u64, distance: u64, length: u64 }
+    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
+        // A bounded block leaves high bits in each position for a hash tag.
+        const PositionMask = cast(u32, (1_u64 << PositionBits) - 1)
+        const TagMask      = ~PositionMask
         let positions = .positions.storage()
         var at        = start
         var misses    = 32_u64
@@ -30,20 +36,22 @@ impl LzMatchFinder
         {
             let word     = cast(const [*] u32, source + at)[0]
             let slot     = .hash(word)
-            let previous = cast(u64, positions[slot])
-            positions[slot] = cast(u32, at)
+            let entry    = positions[slot]
+            let previous = cast(u64, entry & PositionMask)
+            let tag      = word & TagMask
+            positions[slot] = tag | cast(u32, at)
 
-            // An empty slot holds U32.Max, beyond any valid start. Its wrapped
-            // 64-bit distance fails the same window check as an expired match.
+            // An empty slot has all its position bits set, beyond any valid match.
+            // It fails the same wrapped distance check as an expired position.
             let distance = at - #wrap previous
-            if distance <= Swag.U16.Max and cast(const [*] u32, source + previous)[0] == word
+            if (entry & TagMask) == tag and distance <= Swag.U16.Max and cast(const [*] u32, source + previous)[0] == word
             {
                 let length = matchLength(source + at, source + previous, matchEnd - at)
                 let end    = at + length
                 if end <= lastStart
                 {
                     let preceding = cast(const [*] u32, source + end - 1)[0]
-                    positions[.hash(preceding)] = cast(u32, end - 1)
+                    positions[.hash(preceding)] = (preceding & TagMask) | cast(u32, end - 1)
                 }
 
                 return {at: at, distance: distance, length: length}

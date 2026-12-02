@@ -11,6 +11,7 @@ private const AesKeyWrapIv: [AesKeyWrapIntegritySize] u8 = [
     0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6]
 
 private const AesKeyWrapPaddedIvPrefix: [4] u8 = [0xA6, 0x59, 0x59, 0xA6]
+private const AesKeyUnwrapLocalSize = 64
 
 private func aesKeyWrapWriteRound(value: u64, destination: [*] u8)
 {
@@ -215,11 +216,21 @@ func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
 
     var aes = try Aes.create(wrappingKey)
     defer aes.clear()
-    var temporary: Array!{u8}
-    temporary.resize(keyData.count)
-    defer Crypto.secureClear(temporary.toSlice())
+    var local: [AesKeyUnwrapLocalSize] u8
+    var allocation: Array!{u8}
+    var temporary: [..] u8
+    if keyData.count <= local.count
+    {
+        temporary = local[until keyData.count]
+    }
+    else
+    {
+        allocation.resize(keyData.count)
+        temporary = allocation.toSlice()
+    }
+    defer Crypto.secureClear(temporary)
     var a: [AesKeyWrapIntegritySize] u8
-    try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary.toSlice())
+    try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary)
     let valid = Crypto.constantTimeEqual(a, AesKeyWrapIv)
     Crypto.secureClear(a)
     if not valid
@@ -292,9 +303,19 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
     var aes = try Aes.create(wrappingKey)
     defer aes.clear()
     let paddedLength = wrapped.count - 8
-    var temporary: Array!{u8}
-    temporary.resize(paddedLength)
-    defer Crypto.secureClear(temporary.toSlice())
+    var local: [AesKeyUnwrapLocalSize] u8
+    var allocation: Array!{u8}
+    var temporary: [..] u8
+    if paddedLength <= local.count
+    {
+        temporary = local[until paddedLength]
+    }
+    else
+    {
+        allocation.resize(paddedLength)
+        temporary = allocation.toSlice()
+    }
+    defer Crypto.secureClear(temporary)
     var a: [AesKeyWrapIntegritySize] u8
     if wrapped.count == 16
     {
@@ -306,7 +327,7 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
     }
     else
     {
-        try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary.toSlice())
+        try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary)
     }
 
     var invalid = 0_u8

@@ -970,6 +970,11 @@ private func openCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLa
     {
         fail InvalidFormatError{"Canon CR2 slice geometry differs from the lossless JPEG"}
     }
+    // A JPEG Huffman difference takes at least one bit per sample.
+    if frame.entropy.bytes.count < (samples + 7) / 8
+    {
+        fail InvalidFormatError{"Canon CR2 lossless JPEG has too little coded sample data"}
+    }
     return frame
 }
 

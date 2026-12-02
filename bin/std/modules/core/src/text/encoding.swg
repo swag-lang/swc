@@ -772,14 +772,23 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
 
 // Converts `bytes` to UTF-8, reading them as `encoding` spells characters.
 //
-// `bytes` must start and end on a character boundary; [[Core.FileStream.readTextChunk]] is what
-// guarantees that while streaming. A byte-order mark at the head is content here and is not
-// removed: the caller knows whether it is reading offset zero.
-//
-// Nothing fails. A malformed sequence becomes the replacement character, because a viewer that
-// refuses a whole file over one bad byte in the middle is less useful than one that shows the bad
-// byte where it is.
+// A leading byte-order mark remains part of the text. Malformed sequences and a partial final
+// UTF-16 or UTF-32 code unit become replacement characters. Readers of separate file segments can
+// use [[Core.File.FileStream.readTextChunk]] to keep each character within one segment.
 func decode(bytes: const [..] u8, encoding: Encoding)->String
+{
+    let complete = bytes.count - bytes.count % unitSize(encoding)
+    if complete == bytes.count
+    {
+        return decodeUnits(bytes, encoding)
+    }
+
+    var result = decodeUnits(bytes[until complete], encoding)
+    result.append("\uFFFD")
+    return result
+}
+
+private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
 {
     if not bytes.count
     {
@@ -875,7 +884,7 @@ func looksLikeText(probe: const [..] u8, encoding: Encoding)->bool
         return false
     }
 
-    let text = decode(probe, encoding)
+    let text = decodeUnits(probe, encoding)
     if text.isEmpty()
     {
         return false

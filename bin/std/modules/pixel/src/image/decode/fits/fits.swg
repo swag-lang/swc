@@ -52,6 +52,11 @@ private func(BitPix: s32) decodeFloats(result: *Image, source: const [*] u8, lay
     }
 }
 
+private func hasNativeFloats(layout: const *Layout)->bool
+{
+    return layout.bitpix == -32 and layout.scale == 1 and layout.zero == 0
+}
+
 private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: DecodeOptions)->Image fail
 {
     let format = try layout.checkedFormat(options)
@@ -69,12 +74,18 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
 
     if layout.tile.compression != .None
     {
-        let table     = try readTileTable(buffer, layout)
-        let riceWords = format == .Gray16 and layout.tile.compression == .Rice
+        let table        = try readTileTable(buffer, layout)
+        let riceWords    = format == .Gray16 and layout.tile.compression == .Rice
+        let nativeFloats = format == .GrayF32 and hasNativeFloats(layout) and layout.tile.quantized.mode == .None
         result.allocPixels()
-        if format == .Gray8 or riceWords
+        if format == .Gray8 or riceWords or nativeFloats
         {
-            try decodeTiles(result.pixels.storage(), table, layout, riceWords)
+            let pixels = result.pixels.storage()
+            try decodeTiles(pixels, table, layout, riceWords)
+            if nativeFloats and not BIG_ENDIAN
+            {
+                Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
+            }
         }
         else
         {
@@ -108,6 +119,51 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
     }
 
     return result
+}
+
+private func decodeNativeFloats(output: [*] u8, input: const [*] u8, count, planes: u64)
+{
+    if planes == 1
+    {
+        if BIG_ENDIAN
+        {
+            Memory.copy(output, input, count * 4)
+        }
+        else
+        {
+            Dpx.swapSampleBytes!{32}(input, output, count)
+        }
+
+        return
+    }
+
+    using Math.Simd
+    const Order = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    let green = input + count * 4
+    let blue  = green + count * 4
+    var pixel: u64
+    while count - pixel >= 4
+    {
+        let redWords   = load(input + pixel * 4)
+        let greenWords = load(green + pixel * 4)
+        let blueWords  = load(blue + pixel * 4)
+        PackedPixel.storeTriplets!{4}(output + pixel * 12,
+                                      BIG_ENDIAN ? redWords : shuffle(redWords, Order),
+                                      BIG_ENDIAN ? greenWords : shuffle(greenWords, Order),
+                                      BIG_ENDIAN ? blueWords : shuffle(blueWords, Order))
+        pixel += 4
+    }
+
+    let target     = cast([*] u32, output)
+    let redWords   = cast(const [*] u32, input)
+    let greenWords = cast(const [*] u32, green)
+    let blueWords  = cast(const [*] u32, blue)
+    for tail in pixel until count
+    {
+        target[tail * 3]     = Math.bigEndianToNative(redWords[tail])
+        target[tail * 3 + 1] = Math.bigEndianToNative(greenWords[tail])
+        target[tail * 3 + 2] = Math.bigEndianToNative(blueWords[tail])
+    }
 }
 
 private func decodeRaster(result: *Image, source: const [*] u8, layout: const *Layout)
@@ -156,12 +212,30 @@ private func decodeRaster(result: *Image, source: const [*] u8, layout: const *L
     default:
         switch layout.bitpix
         {
-        case 8:   decodeFloats!{8}(result, source, layout)
-        case 16:  decodeFloats!{16}(result, source, layout)
-        case 32:  decodeFloats!{32}(result, source, layout)
-        case 64:  decodeFloats!{64}(result, source, layout)
-        case -32: decodeFloats!{-32}(result, source, layout)
-        case -64: decodeFloats!{-64}(result, source, layout)
+        case 8:
+            decodeFloats!{8}(result, source, layout)
+
+        case 16:
+            decodeFloats!{16}(result, source, layout)
+
+        case 32:
+            decodeFloats!{32}(result, source, layout)
+
+        case 64:
+            decodeFloats!{64}(result, source, layout)
+
+        case -32:
+            if hasNativeFloats(layout)
+            {
+                decodeNativeFloats(target, source, count, cast(u64, layout.planes))
+            }
+            else
+            {
+                decodeFloats!{-32}(result, source, layout)
+            }
+
+        case -64:
+            decodeFloats!{-64}(result, source, layout)
         }
     }
 }

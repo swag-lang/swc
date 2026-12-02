@@ -1,4 +1,4 @@
-//! Format: HEIF still image with one JPEG or packed uncompressed primary item.
+//! Format: ISO BMFF still image with one JPEG, packed uncompressed, or AV1 primary item.
 //! Supported: Native sequential and progressive JPEG, and single-item RGB or RGBA pixel data at 8 or 16 bits.
 //! Role: Serializes the HEIF item directory and writes the primary payload.
 #global namespace Heif
@@ -8,6 +8,11 @@ using Swag, Core, Core.Errors, Pixel
 
 private const EncodeFormat = ImageFormat{"HEIF - High Efficiency Image File Format", ".heif"}
 private const StillImageBrand = boxType("mif1")
+private const AvifBrand = boxType("avif")
+private const MiafBrand = boxType("miaf")
+private const AvifBaselineBrand = boxType("MA1B")
+private const Av1ItemId = boxType("av01")
+private const Av1ConfigurationId = boxType("av1C")
 private const ImageHandlerId  = boxType("hdlr")
 private const PictureTypeId   = boxType("pict")
 private const MediaDataId     = boxType("mdat")
@@ -113,20 +118,36 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: const *Image) fail
     try sink.close()
 }
 
+func writeAvif(buffer: *ConcatBuffer, width, height: u32, level: u8, payload: const [..] u8) fail
+{
+    var sink = ByteSink.createMemory(buffer)
+    try writeHeader(&sink, width, height, 1, cast(u32, payload.count), Av1ItemId, av1Level: level)
+    try sink.write(payload)
+    try sink.close()
+}
+
 // Emits the single-item HEIF directory and locates its primary payload.
 private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32,
-                         profile = 0_u32, depth = 8_u8) fail
+                         profile = 0_u32, depth = 8_u8, av1Level = 0_u8) fail
 {
+    let avif     = kind == Av1ItemId
     let fileType = try startBox(sink, FileTypeId)
-    try sink.writeBigEndian(StillImageBrand)
+    try sink.writeBigEndian(avif ? AvifBrand : StillImageBrand)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(StillImageBrand)
+    if avif
+    {
+        try sink.writeBigEndian(AvifBrand)
+        try sink.writeBigEndian(MiafBrand)
+        try sink.writeBigEndian(AvifBaselineBrand)
+    }
+
     try finishBox(sink, fileType)
 
     let meta = try startBox(sink, MetadataId)
     try sink.writeBigEndian(0_u32)     // Full box version and flags.
     try writeItemDirectory(sink, kind)
-    try writeItemProperties(sink, width, height, channels, profile, depth)
+    try writeItemProperties(sink, width, height, channels, profile, depth, avif, av1Level)
 
     let location = try startBox(sink, LocationId)
     try sink.writeBigEndian(0_u32)     // Version 0, absolute extents in this file.
@@ -176,7 +197,8 @@ private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
     try finishBox(sink, info)
 }
 
-private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8) fail
+private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8,
+                                 avif: bool, av1Level: u8) fail
 {
     let properties = try startBox(sink, PropertiesId)
     let list = try startBox(sink, PropertyIdsId)
@@ -196,7 +218,11 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     }
 
     try finishBox(sink, precision)
-    if depth == 16
+    if avif
+    {
+        try writeAv1Properties(sink, av1Level)
+    }
+    else if depth == 16
     {
         try writeWordConfiguration(sink, channels)
     }
@@ -214,20 +240,42 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(1_u32)     // One item with properties.
     try sink.writeBigEndian(PrimaryImageItem)
-    try sink.writeNative(depth == 16 ? 4_u8 : profile ? 3_u8 : 2_u8)
+    try sink.writeNative(avif or depth == 16 ? 4_u8 : profile ? 3_u8 : 2_u8)
     try sink.writeNative(0x81_u8)      // Spatial extents are essential.
     try sink.writeNative(0x02_u8)      // Channel precision.
-    if profile or depth == 16
+    if avif or profile or depth == 16
     {
-        try sink.writeNative(0x83_u8)  // Uncompressed configuration is essential.
+        try sink.writeNative(0x83_u8)  // Codec configuration is essential.
     }
-    if depth == 16
+    if avif
+    {
+        try sink.writeNative(0x04_u8)  // Explicit SDR color description.
+    }
+    else if depth == 16
     {
         try sink.writeNative(0x84_u8)  // Explicit component definition is essential.
     }
 
     try finishBox(sink, associations)
     try finishBox(sink, properties)
+}
+
+private func writeAv1Properties(sink: *ByteSink, level: u8) fail
+{
+    let config = try startBox(sink, Av1ConfigurationId)
+    try sink.writeNative(0x81_u8) // Configuration record marker and version.
+    try sink.writeNative(level)   // Main profile and the sequence header's level index.
+    try sink.writeNative(0x1C_u8) // Main tier, 8-bit, monochrome and 4:2:0 sampling flags.
+    try sink.writeNative(0_u8)    // No initial presentation delay.
+    try finishBox(sink, config)
+
+    let color = try startBox(sink, ColorId)
+    try sink.writeBigEndian(NclxId)
+    try sink.writeBigEndian(cast(u16, Avif.ColorPrimaries))
+    try sink.writeBigEndian(cast(u16, Avif.TransferCharacteristics))
+    try sink.writeBigEndian(cast(u16, Avif.MatrixCoefficients))
+    try sink.writeNative(0x80_u8) // Full sample range.
+    try finishBox(sink, color)
 }
 
 private func writeWordConfiguration(sink: *ByteSink, channels: u8) fail

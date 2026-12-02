@@ -199,7 +199,7 @@ impl Reader
 
         let source = .sources[index]
         var page   = #move try decodePage(&.parser, source, .TextOnly)
-        var text   = TextIndex.build(&page)
+        var text   = TextIndex.build(&page, includeRuns: false)
         return #move text.text
     }
 }

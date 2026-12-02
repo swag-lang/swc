@@ -337,3 +337,36 @@ func fillLetters(output: [..] u8)
     catch table.decodeFour(output, streams.toSlice()) as truncated
     Swag.require(truncated.value() is Errors.InvalidFormatError)
 }
+
+#test
+{
+    const BlockBytes = 128_u64 * 1024
+    var data: Array!{u8}
+    data.resize(2 * BlockBytes)
+
+    var random = 117_u32
+    for index in BlockBytes
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    // The short distance-four match is considered and the first block is stored.
+    Memory.copy(data.storage() + 4, data.storage(), 4)
+    const Pattern: [4] u8 = ['W', 'X', 'Y', 'Z']
+    for index in BlockBytes until data.count
+    {
+        data[index] = Pattern[index & 3]
+    }
+
+    const FrameHeaderBytes = 10
+    const BlockHeaderBytes = 3
+    let packed = Zstd.compress(data.toSlice(), .Compact)
+    Swag.require(((packed[FrameHeaderBytes] >> 1) & 3) == 0)
+    Swag.require(((packed[FrameHeaderBytes + BlockHeaderBytes + BlockBytes] >> 1) & 3) == 2)
+
+    let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+}

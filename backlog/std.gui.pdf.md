@@ -301,6 +301,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Intent: a type 1 pattern is a content stream tiled over a region — hatching in engineering
   drawings, texture fills in presentations. None of it is drawn.
+- `colorkeymask.pdf` paints one visible image cell through a colored tiling pattern.
+  Invoking the same RGB image stream and color key under the original rectangular clip
+  restores all 70 sampled ink positions in Swag. In PDFium, the direct invocation
+  matches the pattern pixel for pixel at 2400 px, with a one-column alignment difference
+  at 400 and 1200 px. The cell uses the initial page or Form coordinate system.
 - Next: decode tiling-pattern cells once and tile them under the pattern matrix, preserving colored
   and uncolored paint behavior.
 - Done when: a tiling pattern's cell is decoded once through the existing content parser,
@@ -1219,6 +1224,22 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   phased butt and square controls match PDFium at 1x and 4x. The maximum
   rounding difference on the round control is 20 levels at 4x. The dense
   curve page mean RGB difference at 2400 px falls from 3.39 to 3.25 levels.
+- The comparison on `6d75ddda43` covers 222 selected pages across 149 PDFs.
+  Both engines complete 220. At 1200 px, 209 pages agree on bitmap dimensions and
+  sampled ink presence. Swag is faster on 93, and its median time relative to PDFium
+  is 1.04. At 2400 px, the check includes 211 pages, Swag is faster on 86, and the
+  median ratio is 1.13. The coarse check leaves pixel fidelity to separate comparisons.
+  Each series uses CPU BGRA rendering on one logical CPU and six measured repeats.
+  [Reproduce the corpus runs](../tools/pdf-benchmark/README.md)
+- In a paired CPU comparison from `975e5900be` to `892e4c5f43`, the transformed-text
+  fixture at 4800 px goes from 10.97 seconds to 532 ms, against PDFium at 465 ms.
+  The 4,000-stroke curves page goes from 2.57 to 2.21 seconds, against 1.07 seconds.
+  An instrumented 2400 px run of the curves page spends 167 ms recording commands
+  and 525 ms executing the raster pass in the median measured wall-clock profile.
+- A native AGG microbenchmark on `892e4c5f43` measures 1,200 fills on an opaque
+  1200 by 900 BGRA surface. The Swag triangle route takes 67.37 ms, the scanline
+  route 15.18 ms, and AGG 10.09 ms. The stroke workload takes 18.60 ms in Swag
+  including 4.29 ms of recording, and 14.68 ms in AGG including stroke preparation.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

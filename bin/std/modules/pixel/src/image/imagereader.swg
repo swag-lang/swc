@@ -1,5 +1,13 @@
 using Swag, Core, Core.Errors
 
+#[Swag.Inline]
+internal func normalizedByteLanes(samples: Math.Simd.U32x4)->Math.Simd.F32x4
+{
+    using Math.Simd
+    let integer = cast #bit(F32x4, (samples | splat(0x4B00_0000_u32))) - splat(8388608_f32)
+    return integer / splat(255_f32)
+}
+
 // Meaning of an image within its container.
 public enum ImageFrameKind
 {
@@ -213,14 +221,6 @@ impl ImageReader
         }
 
         return {0, 0, 0, 0}
-    }
-
-    #[Swag.Inline]
-    func normalizedByteLanes(samples: Math.Simd.U32x4)->Math.Simd.F32x4
-    {
-        using Math.Simd
-        let integer = cast #bit(F32x4, (samples | splat(0x4B00_0000_u32))) - splat(8388608_f32)
-        return integer / splat(255_f32)
     }
 
     #[Swag.Inline]

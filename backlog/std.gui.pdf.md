@@ -1023,6 +1023,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   21.48 instead of 33.34 ms at 1200 px and 82.28 instead of 128.21 ms at
   2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
   the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
+- Advanced blending batches four samples on the opaque BGRA CPU surface.
+  Solid spans with identical covered backdrops share the scalar result. Other
+  spans keep scalar quantization for channels near integer boundaries. At
+  2400 px, the blend chart takes 206.46 instead of 285.80 ms and the knockout
+  page takes 18.46 instead of 44.48 ms. PDFium takes 241.91 and 34.71 ms.
+  All 220 supported Swag bitmaps and item counts match at 1200 and 2400 px.
 - The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
   pages render in both engines. The vertical-text fixture now draws two runs and
   extracts `Hello World!`. At 1200 px, render dominates the total times of the

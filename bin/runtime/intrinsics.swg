@@ -688,6 +688,7 @@ func atomicStore(addr: *u64, value: u64)
 
     // Lane sign bits gathered into the low bits of an integer: one bit per lane, lane zero in bit zero.
     func vecMask(value: #simd [16] u8)->u32
+    func vecMask(value: #simd [32] u8)->u32
     func vecMask(value: #simd [8] u16)->u32
     func vecMask(value: #simd [4] u32)->u32
     func vecMask(value: #simd [2] u64)->u32

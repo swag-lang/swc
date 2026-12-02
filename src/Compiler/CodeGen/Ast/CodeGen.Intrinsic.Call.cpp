@@ -2319,7 +2319,7 @@ namespace
 
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
                 resultPayload.reg                 = codeGen.nextVirtualIntRegister();
-                builder.emitVecUnaryRegReg(resultPayload.reg, srcReg, maskOp, MicroOpBits::B128);
+                builder.emitVecUnaryRegReg(resultPayload.reg, srcReg, maskOp, vectorBits);
                 if (laneBitsMask)
                     builder.emitOpBinaryRegImm(resultPayload.reg, ApInt(laneBitsMask, 32), MicroOp::And, MicroOpBits::B32);
                 else if (laneBits == 16)

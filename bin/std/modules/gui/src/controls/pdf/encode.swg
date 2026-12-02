@@ -1612,7 +1612,11 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
     let encoded = item.image.encoded()
     let mask    = encoded.softMask()
     var key     = Hash.Crc32.compute(encoded.bytes.count ? encoded.bytes.toSlice() : image.pixels.toSlice())
-    if encoded.colorKey.count or encoded.jpegColorTransform >= 0 or mask
+    if encoded.colorKey.count or
+       encoded.jpegColorTransform >= 0 or
+       encoded.decodePresent or
+       encoded.invertedSamples or
+       mask
     {
         // Resource dictionaries can give equal streams different sample interpretations.
         var checksum: Hash.Crc32

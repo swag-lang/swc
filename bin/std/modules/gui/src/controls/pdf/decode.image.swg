@@ -2430,18 +2430,44 @@ private func retainedJpegChannels(parser: *PdfParser, colorName: string, raw: co
 }
 
 // Keep a single supported lossless filter whose dictionary can be reconstructed.
-private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, indexed = false)->EncodedImageStream
+private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, colorBytes: u64, channels: u8, resourcesId = InvalidNode, indexed = false)->EncodedImageStream
 {
     var result: #returntype
-    if not parser.retainEncodedStreams or
-       parser.dict(nodeId, "Decode") != InvalidNode or
-       parser.boolean(parser.dict(nodeId, "ImageMask"), false)
+    if not parser.retainEncodedStreams or parser.boolean(parser.dict(nodeId, "ImageMask"), false)
     {
         return result
     }
 
-    let filter     = parser.name(parser.dict(nodeId, "Filter"))
-    let bits       = parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8)
+    let bits     = parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8)
+    let decodeId = parser.dict(nodeId, "Decode")
+    var ranges: DeviceDecodeRanges
+    if decodeId != InvalidNode
+    {
+        // The fallback writer can quantize 16-bit samples to a substantially smaller stream.
+        if bits == 16 or indexed or (channels != 1 and channels != 3)
+        {
+            return result
+        }
+
+        let space = parser.name(parser.dict(nodeId, "ColorSpace"))
+        if space != (channels == 1 ? "DeviceGray" : "DeviceRGB")
+        {
+            return result
+        }
+
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if parser.dictRaw(spaces, channels == 1 ? "DefaultGray" : "DefaultRGB") != InvalidNode
+        {
+            return result
+        }
+
+        ranges = readDeviceDecodeRanges(parser, decodeId, channels)
+        if not ranges.canonical
+        {
+            return result
+        }
+    }
+
     let parameters = parser.dict(nodeId, "DecodeParms")
     if parameters != InvalidNode and parser.nodes[parameters].kind != .Dictionary
     {
@@ -2451,7 +2477,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     var predictor = 1_u8
     var codec: EncodedImageFilter
     var fax:   EncodedFaxParameters
-    switch filter
+    switch parser.name(parser.dict(nodeId, "Filter"))
     {
     case "FlateDecode", "Fl":
         codec     = .Flate
@@ -2483,7 +2509,7 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
         return result
     }
 
-    let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
+    let interpolate = parser.dict(nodeId, "Interpolate")
     let data        = parser.nodes[nodeId].stream
     if not data.count or data.count >= colorBytes
     {
@@ -2491,12 +2517,17 @@ private func retainLosslessImage(parser: *PdfParser, nodeId: u32, width: s32, co
     }
 
     result.bytes.add(data)
-    result.filter      = codec
-    result.channels    = channels
-    result.bits        = cast(u8, bits)
-    result.predictor   = predictor
-    result.interpolate = interpolate
-    result.fax         = fax
+    result.filter             = codec
+    result.channels           = channels
+    result.bits               = cast(u8, bits)
+    result.predictor          = predictor
+    result.interpolate        = parser.boolean(interpolate)
+    result.decodePresent      = decodeId != InvalidNode
+    result.invertedSamples    = ranges.inverted
+    result.interpolatePresent = result.decodePresent and
+                                interpolate != InvalidNode and
+                                parser.nodes[interpolate].kind == .Boolean
+    result.fax = fax
     return result
 }
 
@@ -2516,7 +2547,7 @@ private func readLosslessImageMask(parser: *PdfParser, nodeId, maskId, resources
     }
 
     let colorBytes = cast(u64, plane.width) * cast(u64, plane.height) * channels
-    var source     = #move retainLosslessImage(parser, nodeId, plane.width, colorBytes, channels)
+    var source     = #move retainLosslessImage(parser, nodeId, plane.width, colorBytes, channels, resourcesId)
     var retained: EncodedSoftMask
     var result     = #move try readMaskPlane(parser, maskId, resourcesId, false, source.bytes.count ? &retained : null)
     if retained.bytes.count and retainSoftMaskMatte(parser, maskId, channels, plane.width, plane.height, &retained)
@@ -2924,7 +2955,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         plane = #move try readSamplePlane(parser, nodeId, resourcesId, deviceOnly ? &direct : null, retainIndexed ? &encodedSource : null)
         if direct.isValid()
         {
-            var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels)
+            var encoded = #move retainLosslessImage(parser, nodeId, direct.width, direct.byteCount, deviceChannels, resourcesId)
             return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move direct, #move encoded)
         }
 
@@ -3003,7 +3034,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
     if deviceOnly
     {
-        var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels)
+        var encoded = #move retainLosslessImage(parser, nodeId, result.width, result.byteCount, deviceChannels, resourcesId)
         return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
     }
 

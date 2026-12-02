@@ -657,6 +657,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   images to use the packed CPU sampler. At 1200 px, the stencil page changes from 113 to
   45 ms, inline images from 62 to 31 ms, and repeated images from 82 to 54 ms. PDFium takes
   24, 14 and 71 ms in the same series. Image differences are at most one level per channel.
+- Transferring the opaque CPU surface to the PDF bitmap result removes a full-frame copy.
+  The 130 measured rasters match at 1200 px. At 2400 px, `sample2.pdf` goes from 21.35 to
+  16.16 ms, and the rotated PDFBox page goes from 18.89 to 12.98 ms. PDFium takes 6.61
+  and 2.04 ms in the same comparison.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

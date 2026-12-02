@@ -4178,7 +4178,7 @@ private impl RenderCpu
         }
 
         let copy  = .blendingMode == .Copy and .colorMask.a and not .scissorOn
-        let blend = .blendingMode == .Alpha and not .colorMask.a and batch.transform.isIdentity()
+        let blend = .blendingMode == .Alpha and not .colorMask.a
         if (not copy and not blend) or .stencilOn or .stencilWrite or .overlapMode or .alphaResolve
         {
             return false
@@ -4512,8 +4512,10 @@ private impl RenderCpu
 
         let vertices = batch.painter!.vertexBuffer.storage() + batch.start
         let color    = Color.fromArgb(vertices[0].color)
-        if .blendingMode != .Copy and
-           (.blendingMode != .Alpha or color.a != 255 or .colorMask.a)
+        let copy       = .blendingMode == .Copy
+        let alphaBlend = .blendingMode == .Alpha and
+                         .colorMask.r and .colorMask.g and .colorMask.b and not .colorMask.a
+        if not copy and not alphaBlend
         {
             return false
         }
@@ -4561,48 +4563,103 @@ private impl RenderCpu
             return true
         }
 
-        let blue  = .colorMask.b ? 255_u8 : 0_u8
-        let green = .colorMask.g ? 255_u8 : 0_u8
-        let red   = .colorMask.r ? 255_u8 : 0_u8
-        let alpha = .colorMask.a ? 255_u8 : 0_u8
+        let writeBlue  = .colorMask.b
+        let writeGreen = .colorMask.g
+        let writeRed   = .colorMask.r
+        let writeAlpha = .colorMask.a
+        let blue       = writeBlue ? 255_u8 : 0_u8
+        let green      = writeGreen ? 255_u8 : 0_u8
+        let red        = writeRed ? 255_u8 : 0_u8
+        let alpha      = writeAlpha ? 255_u8 : 0_u8
         let mask  = cast(Math.Simd.U8x16, [blue, green, red, alpha, blue, green, red, alpha,
                                            blue, green, red, alpha, blue, green, red, alpha])
         let fill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
                                           color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
-        let width = maxX - minX
-        for y in minY until maxY
+        if alphaBlend and color.a == 0
         {
-            var pixel = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, minX) * 4
-            for width / 4
+            return true
+        }
+
+        let alphaWeights = Math.Simd.splat(color.a)
+        let width = maxX - minX
+        // The RGB-only Alpha path shares the triangle kernel's exact byte blend for vectors and scalar tails.
+        func drawRows(batch: *RasterBatch, minX, width, firstY, endY: s32, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha: bool,
+                      color: Color, mask, fill, alphaWeights: Math.Simd.U8x16)
+        {
+            for y in firstY until endY
             {
-                Math.Simd.store(pixel, Math.Simd.select(mask, fill, Math.Simd.load(pixel)))
-                pixel += 16
-            }
+                var pixel = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, minX) * 4
+                for width / 4
+                {
+                    if alphaBlend
+                    {
+                        Math.Simd.store(pixel, blendAlphaBgra8x4(fill, Math.Simd.load(pixel), alphaWeights))
+                    }
+                    else
+                    {
+                        Math.Simd.store(pixel, Math.Simd.select(mask, fill, Math.Simd.load(pixel)))
+                    }
 
-            for width % 4
+                    pixel += 16
+                }
+
+                for width % 4
+                {
+                    if alphaBlend
+                    {
+                        blendAlphaBgra8(pixel, color)
+                    }
+                    else if writeBlue
+                    {
+                        pixel[0] = color.b
+                    }
+
+                    if not alphaBlend and writeGreen
+                    {
+                        pixel[1] = color.g
+                    }
+
+                    if not alphaBlend and writeRed
+                    {
+                        pixel[2] = color.r
+                    }
+
+                    if not alphaBlend and writeAlpha
+                    {
+                        pixel[3] = color.a
+                    }
+
+                    pixel += 4
+                }
+            }
+        }
+
+        let pixelCount = cast(u64, width) * cast(u64, maxY - minY)
+        if pixelCount >= CpuBandPixelThreshold and maxY - minY > CpuBandRows and Swag.workerCount() > 1
+        {
+            let bandCount = (maxY - minY - 1) / CpuBandRows + 1
+            parallel for |batch, minX, width, minY, maxY, alphaBlend,
+                            writeBlue, writeGreen, writeRed, writeAlpha, color| index in cast(u64, bandCount)
             {
-                if blue
-                {
-                    pixel[0] = color.b
-                }
-
-                if green
-                {
-                    pixel[1] = color.g
-                }
-
-                if red
-                {
-                    pixel[2] = color.r
-                }
-
-                if alpha
-                {
-                    pixel[3] = color.a
-                }
-
-                pixel += 4
+                let firstY = minY + cast(s32, index) * CpuBandRows
+                let blue     = writeBlue ? 255_u8 : 0_u8
+                let green    = writeGreen ? 255_u8 : 0_u8
+                let red      = writeRed ? 255_u8 : 0_u8
+                let alpha    = writeAlpha ? 255_u8 : 0_u8
+                let bandMask = cast(Math.Simd.U8x16, [blue, green, red, alpha, blue, green, red, alpha,
+                                                      blue, green, red, alpha, blue, green, red, alpha])
+                let bandFill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
+                                                      color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
+                let bandWeights = Math.Simd.splat(color.a)
+                drawRows(batch, minX, width, firstY, Math.min(firstY + CpuBandRows, maxY), alphaBlend,
+                         writeBlue, writeGreen, writeRed, writeAlpha, color, bandMask, bandFill, bandWeights)
             }
+        }
+        else
+        {
+            drawRows(batch, minX, width, minY, maxY, alphaBlend,
+                     writeBlue, writeGreen, writeRed, writeAlpha,
+                     color, mask, fill, alphaWeights)
         }
 
         return true

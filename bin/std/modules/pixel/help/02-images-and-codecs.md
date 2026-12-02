@@ -13,6 +13,14 @@ The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.j
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
+Wireless Bitmap files (`.wbmp` and `.wbm`) decode type 0 monochrome pixels into Gray8.
+X Bitmap (`.xbm`) accepts LSB-first byte arrays and older 16-bit word arrays.
+Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples,
+alpha in PAM and linear floating-point samples in PFM.
+PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
+Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
+and true-color images with raw or byte-run storage.
+Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

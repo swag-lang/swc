@@ -2,16 +2,6 @@
 
 using Swag, Core
 
-func renderCpu(width, height: s32, painter: *Painter)->Image
-{
-    var renderer: RenderCpu
-    renderer.begin(width, height)
-    let render: IRenderer = &renderer
-    expect render.draw(painter)
-    render.end()
-    return renderer.surfaceImage()
-}
-
 private struct FontGammaThreadRun
 {
     gate:     *Sync.Event
@@ -392,6 +382,62 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     assertPixel(image, 6, 1, Color.fromArgb(255_u8, 255_u8, 255_u8, 255_u8))
     assertPixel(image, 1, 6, Color.fromArgb(255_u8, 255_u8, 0_u8, 0_u8))
     assertPixel(image, 6, 6, Color.fromArgb(255_u8, 0_u8, 255_u8, 0_u8))
+}
+
+// Integer translation keeps a one-to-one textured Alpha blend identical to its direct placement.
+#test
+{
+    var source = Image.create(4, 4, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, y * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 13 + x * 19)
+            pixel[1] = cast(u8, 29 + y * 23)
+            pixel[2] = cast(u8, 47 + x * 11 + y * 7)
+            pixel[3] = x == 0 and y == 0 ? 0_u8 : cast(u8, 17 + x * 31 + y * 13)
+        }
+    }
+
+    var renderer: RenderCpu
+    renderer.begin(12, 12)
+    let render: IRenderer = &renderer
+    var texture = render.addImage(source)
+    defer render.removeTexture(&texture)
+    defer render.end()
+
+    var images: [2] Image
+    for index in images.count
+    {
+        var painter = Painter.create(render)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.clear(Color.fromArgb(255_u8, 41_u8, 53_u8, 67_u8))
+        painter.setColorMaskColor()
+        painter.setInterpolationMode(.Pixel)
+        if index == 0
+        {
+            painter.translateTransform(3, 2)
+            painter.drawTexture({0, 0, 4, 4}, texture)
+        }
+        else
+        {
+            painter.drawTexture({3, 2, 4, 4}, texture)
+        }
+
+        painter.end()
+        expect render.draw(&painter)
+        images[index] = renderer.surfaceImage()
+    }
+
+    for y in 12
+    {
+        for x in 12
+        {
+            Swag.require(images[0].pixelColor(x, y) == images[1].pixelColor(x, y))
+        }
+    }
 }
 
 // Linear sampling quantizes each interpolation and clamps to the edge texels in each packed color format.

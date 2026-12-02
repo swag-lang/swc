@@ -202,6 +202,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   of each document about 2.4x MuPDF, and walking all 360 pages about 4.9x. A profile from that
   time put most of `decodePage` in the content parser, with images dominating (71% for 150
   draws) ahead of text (12% for 163 000 runs). The decoder has changed since.
+- A first text-only scan of `sample3.pdf` now takes 1.62 ms on page 1 and 2.16 ms on page 13,
+  down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
+  and the full page finishes loading the embedded font program. Measure full page loading
+  separately, since it still needs the outline data.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -315,8 +319,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   RGB fixture's mean channel difference against PDFium drops from 62.31 to 0.47 levels.
 - Composing the keyed RGB samples straight into RGBA reduces load on the large JPEG key
   fixture from 75.08 to 56.47 ms against the new key-aware reader, with identical Swag pixels.
-- Resource-named DCT paths, CMYK masks and RGB `DecodeParms` remain open. Direct CMYK refers
-  to device colours without an ICC transform.
+- A resource name that resolves to `DeviceGray` or `DeviceRGB` uses the same range and color-key
+  handling as its literal space. The progressive gray fixture takes 36.43 ms at 1200 px, down
+  from 40.79 ms. Cached samples are scoped to the resource dictionary that resolved the name.
+- CMYK masks and RGB `DecodeParms` remain open. Direct CMYK refers to device colours without an
+  ICC transform.
 - Done when: each DCT image path honours `/Decode` with coverage for ranges, masks and
   colour spaces.
 - Related: std.gui.pdf.002
@@ -413,8 +420,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   unchanged raw JPEG bytes and PDFium raster. A fourth case retains explicit interpolation.
 - JPEGs with direct gray or RGB color keys retain their original compressed data and mask
   bounds. Three derived fixtures save in 0.18–0.46 ms, down from 175–572 ms. PDFium renders
-  the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct.
-- Next: retain fractional JPEG decode ranges and encode newly authored palette images.
+  the stored JPEGs identically at scales 1 and 0.44, and differing keys remain distinct. A named
+  RGB space with a color key also retains its JPEG, taking 0.62 ms to save instead of 358 ms.
+- Newly authored opaque images with 2, 4, 16, or 256 colors use their exact palette when
+  it pays to store one. Save CPU time falls by 39 to 49 percent on the four fixtures, and the
+  encoded streams reconstruct the original RGB samples. The large photo keeps the same bytes
+  and takes 367 ms of save CPU time with either writer.
+- Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
@@ -478,6 +490,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
   image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
   total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.
+- Reusing decoded RGB and grayscale mask buffers cuts load CPU from 18.47 to 17.26 ms
+  on the public image soft-mask fixture and 58.94 to 50.58 ms on a 4K Flate mask.
+  The seven measured rasters match the original output.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode

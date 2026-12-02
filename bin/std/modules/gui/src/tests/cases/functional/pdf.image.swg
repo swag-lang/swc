@@ -998,6 +998,51 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.value()!.pixelColor(15, 15) == Color.fromRgb(139, 139, 139))
 }
 
+// Authored color palettes use their natural bit depth and restart packing on every row.
+#test
+{
+    const Width  = 17
+    const Height = 11
+    const Cases: [4] { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
+    for entry in Cases
+    {
+        var image = Image.create(Width, Height, .BGRA8)
+        for y in Height
+        {
+            for x in Width
+            {
+                let color = cast(u8, (x + y * 3) % entry.colors)
+                let i     = (y * Width + x) * 4
+                image.pixels[i + 0] = 200 - color
+                image.pixels[i + 1] = 100 + color * 3
+                image.pixels[i + 2] = color
+                image.pixels[i + 3] = 255
+            }
+        }
+
+        var document = Document.create()
+        var page     = Page.create(Width, Height)
+        page.addImage(image, 0, 0, Width, Height)
+        document.addPage(#move page)
+        let encoded = expect document.encode()
+        let saved   = expect Document.decode(encoded.toSlice())
+        let item    = onlyItem(saved.pages[0], .Image)
+        let stream  = item.image.encoded()
+        let raster  = unwrap item.imageValue()
+        Swag.require(stream.paletteChannels == 3 and stream.palette.count == entry.colors * 3)
+        Swag.require(stream.bits == entry.bits and stream.channels == 1)
+        for y in Height
+        {
+            for x in Width
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                Swag.require(raster.pixelColor(px, py) == image.pixelColor(px, py))
+            }
+        }
+    }
+}
+
 // Indexed Flate retains packed rows and palettes, including different palettes for the same samples.
 #test
 {

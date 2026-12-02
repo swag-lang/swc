@@ -557,7 +557,7 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     let resources    = ownResources != InvalidNode ? ownResources : resourcesId
     if resources != InvalidNode
     {
-        try decodeFonts(parser, page, resources)
+        try decodeFonts(parser, page, resources, decode)
     }
 
     let bytes = #move try parser.decodeStream(formId)
@@ -1631,7 +1631,7 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
     }
 }
 
-private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32) fail
+private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, decode: PageDecode) fail
 {
     let fontsId = parser.dict(resourcesId, "Font")
     if fontsId == InvalidNode or parser.nodes[fontsId].kind != .Dictionary
@@ -1665,13 +1665,25 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32) fail
             // The resource name is the key this page filed the font under, and two pages may
             // file the same object under different names; everything else about the font is a
             // property of the object.
+            if decode == .TextOnly
+            {
+                page.fonts.add(cached.value.copyForText(name.toString()))
+                continue
+            }
+
             var shared: FontResource = cached.value
+            if shared.pendingProgramDescriptor != InvalidNode
+            {
+                try loadFontProgram(parser, &shared)
+                parser.fontCache[fontId] = shared
+            }
+
             shared.name = name.toString()
             page.fonts.add(#move shared)
             continue
         }
 
-        var font = #move try decodeFontResource(parser, fontId, name.toString())
+        var font = #move try decodeFontResource(parser, fontId, name.toString(), decode)
         parser.fontCache[fontId] = font
         page.fonts.add(#move font)
     }
@@ -1772,7 +1784,7 @@ internal func decodePage(parser: *PdfParser, pageId, inheritedResources, inherit
     let resources    = ownResources != InvalidNode ? ownResources : inheritedResources
     if resources != InvalidNode
     {
-        try decodeFonts(parser, &result, resources)
+        try decodeFonts(parser, &result, resources, decode)
     }
 
     let contents = parser.dict(pageId, "Contents")

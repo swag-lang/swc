@@ -130,6 +130,46 @@ func fillLetters(output: [..] u8)
 
 #test
 {
+    const ChunkBytes = 1024_u64 * 1024
+    var input: Array!{u8}
+    input.resize(2 * ChunkBytes + 137)
+    var bytes = input.toSlice()
+    Memory.set(bytes.buffer, 0x37, ChunkBytes)
+    Memory.set(bytes.buffer + ChunkBytes, 0x73, ChunkBytes)
+    fillLetters(bytes[2 * ChunkBytes to])
+
+    var expected: Array!{u8}
+    for first in [0_u64, ChunkBytes, 2 * ChunkBytes]
+    {
+        let chunk = bytes[first until Math.min(first + ChunkBytes, bytes.count)]
+        let frame = Zstd.compress(chunk, .Balanced)
+        expected.add(frame.toSlice())
+    }
+
+    let packed = Zstd.compressParallel(bytes, .Balanced)
+    Swag.require(Slice.equals(packed.toSlice(), expected.toSlice()))
+    let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(decoded.toSlice(), bytes))
+
+    let chunk  = bytes[until ChunkBytes]
+    let single = Zstd.compress(chunk)
+    let small  = Zstd.compressParallel(chunk)
+    Swag.require(Slice.equals(small.toSlice(), single.toSlice()))
+
+    let serial = Zstd.compress(bytes, .Balanced)
+    var scratch: Swag.ScratchAllocator
+    scratch.setCapacity(4096, unwrap Swag.getContext().allocator)
+    defer scratch.release()
+    let allocator: Swag.IAllocator = &scratch
+    Memory.withAllocator(allocator)
+    {
+        let fallback = Zstd.compressParallel(bytes, .Balanced)
+        Swag.require(Slice.equals(fallback.toSlice(), serial.toSlice()))
+    }
+}
+
+#test
+{
     var input: Array!{u8}
     var frequency = 1_u32
     var next      = 1_u32

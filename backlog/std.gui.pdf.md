@@ -984,6 +984,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and produces no Swag ink. At 1200 px, render dominates the total times of the
   rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
   at 1.56 and 4.43 ms.
+- Substitute text that uses glyph outlines reads the same reference advances without
+  generating an MSDF atlas. At 1200 px, the Chromium rotated-text fixture takes
+  1.24 instead of 7.23 ms and split-stream text takes 3.53 instead of 15.27 ms.
+  PDFium takes 1.50 and 3.78 ms. All 202 supported corpus bitmaps and seven
+  focus bitmaps at 2400 px retain their checksums.
 - SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
   dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
   variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and

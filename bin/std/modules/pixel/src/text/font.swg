@@ -524,6 +524,23 @@ public impl Font
     // Returns the descriptor of a glyph index of this font's typeface, in reference-size pixels.
     mtd getGlyphDescByIndex(glyphIndex: u32)->const *GlyphDesc => .cache.getGlyphDescByIndex(glyphIndex)
 
+    // Returns a glyph's horizontal advance in the font cache's reference-size pixels.
+    // Loads the metrics without allocating an atlas or generating bitmap coverage.
+    mtd referenceGlyphAdvance(glyphIndex: u32)->f32 fail
+    {
+        let cache = .cache
+        if let entry = cache.glyphRef.tryFind(glyphIndex)
+        {
+            return cast(const *GlyphDesc, entry.value).advanceX
+        }
+
+        let typeFace = cache.typeFace
+        Sync.scopedLock(&typeFace.glyphMutex)
+        try typeFace.face.setPixelSize(0, cache.refSize)
+        try typeFace.face.loadGlyph(glyphIndex)
+        return typeFace.face.glyph.advance.x / 64.0
+    }
+
     // Returns a rune's glyph index in this typeface alone, or zero when absent.
     //
     // Use [[Pixel.Font.resolveRune]] first when fallback is wanted. Glyph indices are local

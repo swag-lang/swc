@@ -126,6 +126,7 @@ protected:
     virtual void encodeXGetBv()                                                                                         = 0;
     virtual void encodeVecClmulXorPair(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun) = 0;
     virtual void encodeVecClmulXorQuad(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool finishRun) = 0;
+    virtual void encodeVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups) = 0;
     virtual void encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun)      = 0;
     virtual void encodePrefetch(MicroReg memReg)                                                                        = 0;
     virtual void encodeRet()                                                                                            = 0;

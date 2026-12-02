@@ -1221,3 +1221,12 @@ SWC_MICRO_INSTR_DEF(
         .regModes = {MicroInstrRegMode::Use, MicroInstrRegMode::Use, MicroInstrRegMode::Use},
         .flags    = MicroInstrFlagsE::WritesMemory | MicroInstrFlagsE::DefinesCpuFlags | MicroInstrFlagsE::EncoderRegUseDef,
     })
+
+// Reads all input and weights before writing the two output rows.
+// The encoded loop defines flags and uses fixed integer and vector scratch.
+SWC_MICRO_INSTR_DEF(
+    VecWeightedByteSums,
+    MicroInstrDef{
+        .regModes = {MicroInstrRegMode::Use, MicroInstrRegMode::Use, MicroInstrRegMode::Use},
+        .flags    = MicroInstrFlagsE::WritesMemory | MicroInstrFlagsE::DefinesCpuFlags | MicroInstrFlagsE::EncoderRegUseDef,
+    })

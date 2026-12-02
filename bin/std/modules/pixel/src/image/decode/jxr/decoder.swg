@@ -1,7 +1,7 @@
 //! Format: JPEG XR and Windows Media Photo.
 //! Supported: bilevel, grayscale, and RGB, including subsampled chroma and 8/16-bit integer and half/float sample storage.
 //! Supported: spatial and frequency packets, tiles, all subbands, overlap filters, and separate or interleaved alpha planes.
-//! Supported: CMYK to RGB conversion and packed views of the first three independent components.
+//! Supported: CMYK to RGB conversion, fixed-point and packed RGB, and previews of independent components.
 //! Not supported: arbitrary component counts or image sequences.
 #global namespace Jxr
 
@@ -13,10 +13,10 @@ private func imageFormat(container: const *Container)->PixelFormat
 {
     switch container.depth
     {
-    case .Word:  return container.channels == 1 ? .Gray16 : container.hasAlpha ? .RGBA16 : .RGB16
-    case .Half:  return container.channels == 1 ? .GrayF16 : container.hasAlpha ? .RGBAF16 : .RGBF16
-    case .Float: return container.channels == 1 ? .GrayF32 : container.hasAlpha ? .RGBAF32 : .RGBF32
-    default:     return container.channels == 1 ? .Gray8 : container.hasAlpha ? .RGBA8 : .RGB8
+    case .Word, .Packed101010: return container.channels == 1 ? .Gray16 : container.hasAlpha ? .RGBA16 : .RGB16
+    case .Half: return container.channels == 1 ? .GrayF16 : container.hasAlpha ? .RGBAF16 : .RGBF16
+    case .Float, .SignedWord, .SignedDword, .Rgbe: return container.channels == 1 ? .GrayF32 : container.hasAlpha ? .RGBAF32 : .RGBF32
+    default:    return container.channels == 1 ? .Gray8 : container.hasAlpha ? .RGBA8 : .RGB8
     }
 }
 

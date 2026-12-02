@@ -16,6 +16,7 @@ internal enum ComponentDepth: u8
     Packed101010
     Packed565
     BilevelInverted = 15
+    Rgbe
 }
 
 internal enum ContainerColor
@@ -109,6 +110,20 @@ private func identifyPixelFormat(result: *Container, guid: const [..] u8) fail
         result.channels = 1
         result.depth    = .Byte
 
+    case 0x09, 0x0A, 0x14:
+        result.channels = 3
+        result.depth    = guid[15] == 0x09 ? .Packed555 : guid[15] == 0x0A ? .Packed565 : .Packed101010
+
+    case 0x12, 0x13, 0x1D, 0x40:
+        result.channels = guid[15] == 0x13 ? 1 : 3
+        result.depth    = .SignedWord
+        result.hasAlpha = guid[15] == 0x1D
+
+    case 0x18, 0x1E, 0x3F, 0x41:
+        result.channels = guid[15] == 0x3F ? 1 : 3
+        result.depth    = .SignedDword
+        result.hasAlpha = guid[15] == 0x1E
+
     case 0x0B:
         result.channels = 1
         result.depth    = .Word
@@ -147,6 +162,10 @@ private func identifyPixelFormat(result: *Container, guid: const [..] u8) fail
         result.channels = 3
         result.depth    = .Half
         result.hasAlpha = guid[15] == 0x3A
+
+    case 0x3D:
+        result.channels = 3
+        result.depth    = .Rgbe
 
     case 0x3E:
         result.channels = 1

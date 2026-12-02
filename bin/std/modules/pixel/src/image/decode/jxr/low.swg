@@ -429,21 +429,89 @@ private func decodeLowTile(stream: const *StreamHeader, index, left, top, width,
     }
 }
 
+private struct TileRect
+{
+    left, top, width, height: u64
+}
+
+private struct ParallelTiles
+{
+    stream:       const *StreamHeader
+    tiles:        const [..]TileRect
+    color, alpha: *[4]ReconstructedPlane
+    allocator:    IAllocator?
+}
+
 private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]ReconstructedPlane) fail
 {
-    var y, index: u64
+    const MinimumParallelPixels = 262144_u64
+    const MaximumWorkers        = 4_u64
+    let count     = stream.tileWidths.count * stream.tileHeights.count
+    let workers   = Math.min(Math.min(cast(u64, Swag.workerCount()), MaximumWorkers), count)
+    let pixels    = cast(u64, stream.width) * stream.height
+    let allocator = Swag.getContext().allocator
+    let defaultAllocator: typeinfo = Swag.Allocator
+    if pixels < MinimumParallelPixels or
+       workers < 2 or
+       not allocator or
+       Swag.kindOf(allocator) != defaultAllocator
+    {
+        var y, index: u64
+        for height in stream.tileHeights
+        {
+            var x: u64
+            for width in stream.tileWidths
+            {
+                try decodeLowTile(stream, index, x, y, width, height, color, alpha)
+                x     += width
+                index += 1
+            }
+
+            y += height
+        }
+
+        return
+    }
+
+    var tileBounds: Array!{TileRect}
+    tileBounds.reserve(count)
+    var y: u64
     for height in stream.tileHeights
     {
         var x: u64
         for width in stream.tileWidths
         {
-            try decodeLowTile(stream, index, x, y, width, height, color, alpha)
-            x     += width
-            index += 1
+            tileBounds.add({x, y, width, height})
+            x += width
         }
 
         y += height
     }
+
+    let batch = ParallelTiles{stream, tileBounds.toSlice(), color, alpha, allocator}
+    let work  = &batch
+
+    // Packet contexts and predictor rows belong to one tile. After all tiles have written
+    // their disjoint rectangles, the frame reconstruction applies cross-tile overlap.
+    var tasks: Swag.TaskGroup
+    for lane in workers
+    {
+        tasks.spawn(func|work, lane, workers|() fail
+        {
+            Memory.withAllocator(work.allocator)
+            {
+                var index = lane
+                while index < work.tiles.count
+                {
+                    let tile = work.tiles[index]
+                    try decodeLowTile(work.stream, index, tile.left, tile.top, tile.width, tile.height, work.color, work.alpha)
+                    index += workers
+                }
+            }
+        })
+    }
+
+    try tasks.join()
 }
 
 internal struct FrameSamples

@@ -1,0 +1,80 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag, Core, Core.Errors
+
+#test
+{
+    const Packed: [18] u8 = [2, 5, 11, 3, 7, 12, 4, 8, 13, 1, 9, 14, 5, 10, 15, 6, 11, 16]
+    const Planar: [18] u8 = [11, 12, 13, 14, 15, 16, 5, 7, 8, 9, 10, 11, 2, 3, 4, 1, 5, 6]
+    for name in ["rgb.FITS", "rgb.FtS", "rgb.FiT"]
+    {
+        Swag.require(Image.canSave(name))
+    }
+
+    let image = Image.create(3, 2, .BGR8, Packed)
+    let bytes = expect image.encodeToBytes("color.FTS")
+    Swag.require(bytes.count == 5760)
+    Swag.require(Memory.compare(bytes.storage(), "SIMPLE  = ".buffer, 10) == 0)
+    Swag.require(bytes[29] == 'T')
+    Swag.require(Memory.compare(bytes.storage() + 2880, Planar.buffer, Planar.count) == 0)
+    for position in 2880 + Planar.count until bytes.count
+    {
+        Swag.require(bytes[position] == 0)
+    }
+
+    let decoded = expect Image.decode("color.fit", bytes.toSlice())
+    Swag.require(decoded.width == 3 and decoded.height == 2 and decoded.pixelFormat == .RGB8)
+    for pixel in 6
+    {
+        Swag.require(decoded.pixels[pixel * 3] == Packed[pixel * 3 + 2])
+        Swag.require(decoded.pixels[pixel * 3 + 1] == Packed[pixel * 3 + 1])
+        Swag.require(decoded.pixels[pixel * 3 + 2] == Packed[pixel * 3])
+    }
+}
+
+#test
+{
+    const Words: [9] u16 = [0, 32767, 65535, 32768, 0, 1, 64000, 64888, 12345]
+    const Wire:  [18] u8 = [0x80, 0x00, 0, 0, 0x7A, 0x00, 0xFF, 0xFF, 0x80, 0, 0x7D, 0x78,
+                            0x7F, 0xFF, 0x80, 1, 0xB0, 0x39]
+    let source = Swag.makeSlice(cast(const [*] u8, Words.buffer), Words.count * 2)
+    let image  = Image.create(3, 1, .RGB16, source)
+    let bytes  = expect image.encodeToBytes("color.fits")
+    Swag.require(Memory.compare(bytes.storage() + 2880, Wire.buffer, Wire.count) == 0)
+    let result = expect Image.decode("color.fits", bytes.toSlice())
+    Swag.require(result.pixelFormat == .RGB16 and result.pixels.count == source.count)
+    Swag.require(Memory.compare(result.pixels.storage(), source.buffer, source.count) == 0)
+
+    let gray    = Image.create(9, 1, .Gray16, source)
+    let plane   = expect gray.encodeToBytes("words.fit")
+    let decoded = expect Image.decode("words.fit", plane.toSlice())
+    Swag.require(decoded.pixelFormat == .Gray16 and decoded.pixels.count == source.count)
+    Swag.require(Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
+}
+
+#test
+{
+    const Samples: [6] u32 = [0x80000000, 0x7F800000, 0x7F802345, 0x3F800000, 0xFF800000, 0x7FC01234]
+    let source = Swag.makeSlice(cast(const [*] u8, Samples.buffer), Samples.count * 4)
+    for format in [PixelFormat.GrayF32, PixelFormat.RGBF32]
+    {
+        let planes = format == .GrayF32 ? 1_u64 : 3_u64
+        let image  = Image.create(cast(s32, Samples.count / planes), 1, format, source)
+        let bytes  = expect image.encodeToBytes("physical.fits")
+        let words  = cast(const [*] u32, bytes.storage() + 2880)
+        let pixels = Samples.count / planes
+        for plane in planes
+        {
+            for i in pixels
+            {
+                Swag.require(Math.bigEndianToNative(words[plane * pixels + i]) == Samples[i * planes + plane])
+            }
+        }
+    }
+
+    let rgba = Image.create(1, 1, .RGBA8)
+    var outcome: Swag.Error
+    discard catch rgba.encode("alpha.fits") as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}

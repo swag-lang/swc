@@ -185,6 +185,7 @@ public impl Image
     Image.registerEncoder!{Exr.Encoder}()
     Image.registerEncoder!{Dpx.Encoder}()
     Image.registerEncoder!{Cineon.Encoder}()
+    Image.registerEncoder!{Fits.Encoder}()
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Auto}}()
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Bitmap}}()
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Gray}}()

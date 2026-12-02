@@ -1,5 +1,5 @@
 //! Format: Uncompressed HEIF image item (ISO/IEC 23001-17).
-//! Supported: 8-bit packed RGB, RGBA and ABGR profiles, including explicit component layouts.
+//! Supported: 8-bit RGB, RGBA and ABGR packed and planar layouts, including tiled items.
 //
 #global namespace Heif
 #global internal
@@ -8,12 +8,23 @@ using Swag, Core, Core.Errors, Pixel
 
 private const RedComponent = 4_u16
 
+private enum UncompressedInterleave
+{
+    Pixels
+    Components
+    Rows
+    Tiles
+}
+
 struct UncompressedLayout
 {
-    channels:  u8
-    order:     [4] u8
-    rowAlign:  u32
-    tileAlign: u32
+    channels:   u8
+    order:      [4] u8
+    rowAlign:   u32
+    tileAlign:  u32
+    columns:    u32 = 1
+    rows:       u32 = 1
+    interleave: UncompressedInterleave
 }
 
 func readUncompressedLayout(configuration, definitions: const [..] u8)->UncompressedLayout fail
@@ -107,10 +118,27 @@ func readUncompressedLayout(configuration, definitions: const [..] u8)->Uncompre
     result.tileAlign = try source.readBigEndian!{u32}()
     let extraColumns = try source.readBigEndian!{u32}()
     let extraRows = try source.readBigEndian!{u32}()
-    if sampling or interleave != 1 or block or (flags & 0x77) != 0 or (pixel and pixel != count) or extraColumns or extraRows
+    if sampling or block or (flags & 0x77) != 0 or (pixel and (interleave != 1 or pixel != count))
     {
-        fail UnsupportedFormatError{"HEIF uncompressed image requires a single pixel-interleaved RGB tile"}
+        fail UnsupportedFormatError{"HEIF uncompressed image uses unsupported RGB packing"}
     }
+
+    switch interleave
+    {
+    case 0: result.interleave = .Components
+    case 1: result.interleave = .Pixels
+    case 3: result.interleave = .Rows
+    case 4: result.interleave = .Tiles
+    default:
+        fail UnsupportedFormatError{"HEIF uncompressed image uses an unsupported interleave mode"}
+    }
+
+    if extraColumns == U32.Max or extraRows == U32.Max
+    {
+        fail UnsupportedFormatError{"HEIF uncompressed tile count is out of range"}
+    }
+    result.columns = extraColumns + 1
+    result.rows    = extraRows + 1
 
     if source.remainingBytes().count
     {
@@ -136,51 +164,145 @@ impl Container
 {
     mtd const decodeUncompressed(item: const *Item, layout: const *UncompressedLayout, width, height: s32)->Image fail
     {
+        let columns = cast(u64, layout.columns)
+        let rows    = cast(u64, layout.rows)
+        if cast(u64, width) % columns or cast(u64, height) % rows
+        {
+            fail InvalidFormatError{"HEIF uncompressed tiles do not divide the image dimensions"}
+        }
+
         var storage: Array!{u8}
         let input = try .itemBytes(item, &storage)
-        let rowBytes = cast(u64, width) * layout.channels
-        let stride = alignedUncompressedSize(rowBytes, layout.rowAlign)
-        if input.count != alignedUncompressedSize(stride * cast(u64, height), layout.tileAlign)
+        let tileWidth  = cast(u64, width) / columns
+        let tileHeight = cast(u64, height) / rows
+        let tileCount  = columns * rows
+        let channels   = cast(u64, layout.channels)
+        let planar     = layout.interleave != .Pixels
+        let byComponent = layout.interleave == .Tiles
+        let byRow      = layout.interleave == .Rows
+        let rowBytes   = tileWidth * (planar ? 1 : channels)
+        let stride     = alignedUncompressedSize(rowBytes, layout.rowAlign)
+        let unitChannels = planar and not byComponent ? channels : 1_u64
+        if stride > input.count / tileHeight / unitChannels
+        {
+            fail InvalidFormatError{"HEIF uncompressed tile exceeds its payload"}
+        }
+
+        let planeBytes = stride * tileHeight
+        let tileBytes  = alignedUncompressedSize(planeBytes * unitChannels, layout.tileAlign)
+        let units      = tileCount * (byComponent ? channels : 1)
+        if input.count / units != tileBytes or input.count % units
         {
             fail InvalidFormatError{"HEIF uncompressed payload does not match its image geometry"}
         }
 
+        // Component layout groups planes inside each tile. Row layout groups component
+        // rows inside each tile row. Tile layout groups all tiles of each component.
+        let lineStride      = byRow ? stride * channels : stride
+        let componentStride = byRow ? stride : byComponent ? tileBytes * tileCount : planeBytes
         var image = Image.create(width, height, layout.channels == 4 ? PixelFormat.RGBA8 : PixelFormat.RGB8)
         let source = input.buffer
         let target = image.pixels.storage()
+        let targetStride = cast(u64, image.rowStride)
         let direct = layout.order[0] == 0 and layout.order[1] == 1 and layout.order[2] == 2
         let reverse = layout.channels == 4 and layout.order[0] == 3 and layout.order[1] == 2 and layout.order[2] == 1
-        const Swap = cast(Math.Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
-        for row in cast(u64, height)
+        for tileY in rows
         {
-            let inputRow = source + row * stride
-            let outputRow = target + (cast(u64, height - 1) - row) * rowBytes
-            if direct
+            for tileX in columns
             {
-                Memory.copy(outputRow, inputRow, rowBytes)
-                continue
-            }
-
-            var index = 0_u64
-            if reverse
-            {
-                while index + 16 <= rowBytes
+                try checkDecodeCancellation()
+                let sourceTile = source + (tileY * columns + tileX) * tileBytes
+                let targetX = tileX * tileWidth * channels
+                for y in tileHeight
                 {
-                    Math.Simd.store(outputRow + index, Math.Simd.shuffle(Math.Simd.load(inputRow + index), Swap))
-                    index += 16
+                    let sourceRow = sourceTile + y * lineStride
+                    let targetY = cast(u64, height - 1) - (tileY * tileHeight + y)
+                    let output = target + targetY * targetStride + targetX
+                    if planar
+                    {
+                        let red   = sourceRow + layout.order[0] * componentStride
+                        let green = sourceRow + layout.order[1] * componentStride
+                        let blue  = sourceRow + layout.order[2] * componentStride
+                        if channels == 3
+                        {
+                            packIdentityRow!{u8, false}(output, red, green, blue, cast(s32, tileWidth), 0)
+                        }
+                        else
+                        {
+                            let alpha = sourceRow + layout.order[3] * componentStride
+                            packUncompressedRgba(output, red, green, blue, alpha, tileWidth)
+                        }
+                    }
+                    else if direct
+                    {
+                        Memory.copy(output, sourceRow, rowBytes)
+                    }
+                    else
+                    {
+                        copyPackedUncompressedRow(output, sourceRow, rowBytes, layout, reverse)
+                    }
                 }
-            }
-
-            while index < rowBytes
-            {
-                for channel in layout.channels
-                {
-                    outputRow[index + channel] = inputRow[index + layout.order[channel]]
-                }
-                index += layout.channels
             }
         }
 
         return #move image
+    }
+}
+
+private func copyPackedUncompressedRow(output: [*] u8, input: const [*] u8, count: u64,
+                                       layout: const *UncompressedLayout, reverse: bool)
+{
+    const Swap = cast(Math.Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    var index = 0_u64
+    if reverse
+    {
+        while index + 16 <= count
+        {
+            Math.Simd.store(output + index, Math.Simd.shuffle(Math.Simd.load(input + index), Swap))
+            index += 16
+        }
+    }
+
+    while index < count
+    {
+        for channel in layout.channels
+        {
+            output[index + channel] = input[index + layout.order[channel]]
+        }
+        index += layout.channels
+    }
+}
+
+private func packUncompressedRgba(output: [*] u8, red, green, blue, alpha: const [*] u8, width: u64)
+{
+    using Math.Simd
+
+    var index = 0_u64
+    while index + 16 <= width
+    {
+        let r = load(red + index)
+        let g = load(green + index)
+        let b = load(blue + index)
+        let a = load(alpha + index)
+        let rg0 = cast #bit(U16x8, interleaveLow(r, g))
+        let rg1 = cast #bit(U16x8, interleaveHigh(r, g))
+        let ba0 = cast #bit(U16x8, interleaveLow(b, a))
+        let ba1 = cast #bit(U16x8, interleaveHigh(b, a))
+        let target = output + 4 * index
+        store(target,      cast #bit(U8x16, interleaveLow(rg0, ba0)))
+        store(target + 16, cast #bit(U8x16, interleaveHigh(rg0, ba0)))
+        store(target + 32, cast #bit(U8x16, interleaveLow(rg1, ba1)))
+        store(target + 48, cast #bit(U8x16, interleaveHigh(rg1, ba1)))
+        index += 16
+    }
+
+    while index < width
+    {
+        let target = output + 4 * index
+        target[0] = red[index]
+        target[1] = green[index]
+        target[2] = blue[index]
+        target[3] = alpha[index]
+        index += 1
     }
 }

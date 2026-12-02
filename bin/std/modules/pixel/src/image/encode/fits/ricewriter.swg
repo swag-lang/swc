@@ -49,11 +49,15 @@ impl RiceWriter
 }
 
 #[Swag.Inline]
-func(Bits: u32) sample(input: const [*] u8, index: u64)->u32
+func(Bits: u32, NativeWords: bool) sample(input: const [*] u8, index: u64)->u32
 {
     #static if Bits == 8
     {
         return input[index]
+    }
+    else if NativeWords
+    {
+        return cast(const [*] u16, input)[index]
     }
     else
     {
@@ -61,7 +65,7 @@ func(Bits: u32) sample(input: const [*] u8, index: u64)->u32
     }
 }
 
-func(Bits: u32) writeRice(output: *Array!{u8}, input: const [..] u8)
+func(Bits: u32, NativeWords: bool) writeRice(output: *Array!{u8}, input: const [..] u8)
 {
     const Bytes        = Bits / 8
     const Mask         = (1_u32 << Bits) - 1
@@ -77,8 +81,11 @@ func(Bits: u32) writeRice(output: *Array!{u8}, input: const [..] u8)
     let target   = output.storage()
     var writer   = RiceWriter{target}
     let source   = input.buffer
-    var previous = sample!{Bits}(source, 0)
-    writer.write(Bits, previous)
+    var previous = sample!{Bits, NativeWords}(source, 0)
+
+    // The FITS unsigned offset rotates the samples modulo 65536. Only the
+    // first sample needs that offset since modular differences are invariant.
+    writer.write(Bits, NativeWords ? previous ^ Sign : previous)
 
     for block in blocks
     {
@@ -88,7 +95,7 @@ func(Bits: u32) writeRice(output: *Array!{u8}, input: const [..] u8)
         var sum:    u32
         for index in span
         {
-            let value = sample!{Bits}(source, start + index)
+            let value = sample!{Bits, NativeWords}(source, start + index)
             let delta = (value + Mask + 1 - previous) & Mask
             let code  = ((delta << 1) ^ (delta & Sign ? Mask : 0_u32)) & Mask
             mapped[index] = code
@@ -138,14 +145,18 @@ func(Bits: u32) writeRice(output: *Array!{u8}, input: const [..] u8)
     output.count = writer.next - target
 }
 
-internal func encodeRice(output: *Array!{u8}, input: const [..] u8, bits: s32)
+internal func encodeRice(output: *Array!{u8}, input: const [..] u8, bits: s32, nativeWords = false)
 {
     if bits == 8
     {
-        writeRice!{8}(output, input)
+        writeRice!{8, false}(output, input)
+    }
+    else if nativeWords
+    {
+        writeRice!{16, true}(output, input)
     }
     else
     {
-        writeRice!{16}(output, input)
+        writeRice!{16, false}(output, input)
     }
 }

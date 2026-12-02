@@ -39,6 +39,19 @@ impl AesCmac
         .clear()
         try .aes.reset(key)
 
+        #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+        {
+            if .aes.usesHardwareRounds()
+            {
+                .seedSubKeyHardware()
+                aesDoubleBigEndianBlock(&.subKey1)
+                .subKey2 = .subKey1
+                aesDoubleBigEndianBlock(&.subKey2)
+                .initialized = true
+                return
+            }
+        }
+
         var zero:  [AesBlockSize] u8
         var value: [AesBlockSize] u8
         try .aes.encryptBlock(zero, value)
@@ -48,6 +61,12 @@ impl AesCmac
         .subKey2     = value
         .initialized = true
         Crypto.secureClear(value)
+    }
+
+    #[Swag.NoInline]
+    private mtd seedSubKeyHardware()
+    {
+        store(&.subKey1[0], .aes.encryptBlockHardware(Swag.vecSplat(0_u8)))
     }
 
     // Includes `data` in the running message authentication code.
@@ -95,6 +114,32 @@ impl AesCmac
     private mtd finishTag()->AesCmacTag fail
     {
         Swag.assert(.initialized, "AES-CMAC needs an initialized sequence")
+        #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+        {
+            if .aes.usesHardwareRounds()
+            {
+                var tag: AesCmacTag
+                if .bufferCount == AesBlockSize
+                {
+                    .finishTagHardware(&.buffer, &.subKey1, &tag)
+                }
+                else
+                {
+                    var padded: [AesBlockSize] u8
+                    if .bufferCount
+                    {
+                        Swag.memcpy(&padded[0], &.buffer[0], .bufferCount)
+                    }
+
+                    padded[.bufferCount] = 0x80
+                    .finishTagHardware(&padded, &.subKey2, &tag)
+                    Crypto.secureClear(padded)
+                }
+
+                return tag
+            }
+        }
+
         var finalBlock: [AesBlockSize] u8
         if .bufferCount == AesBlockSize
         {
@@ -126,6 +171,13 @@ impl AesCmac
         try .aes.encryptBlock(finalBlock, result)
         Crypto.secureClear(finalBlock)
         return result
+    }
+
+    #[Swag.NoInline]
+    private mtd finishTagHardware(block, subKey: const *[AesBlockSize] u8, tag: *AesCmacTag)
+    {
+        let input = load(&block[][0]) ^ load(&subKey[][0]) ^ load(&.state[0])
+        store(&tag[][0], .aes.encryptBlockHardware(input))
     }
 
     // Clears the expanded key, subkeys, and buffered message state.

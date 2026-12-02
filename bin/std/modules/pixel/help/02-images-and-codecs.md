@@ -117,6 +117,8 @@ Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
 Fixed-point and RGBE pictures convert to floating-point output.
 Windows Imaging Component layouts include premultiplied RGBA8 and RGB
 with a padding sample in the integer and floating layouts.
+The JPEG XR writer stores lossless Gray8, RGB8, and BGR8 images
+through the same three extensions.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -168,6 +170,8 @@ The loader uses the container's directory offsets to access the preview directly
 It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma
 maker notes and in Ricoh DNG private data.
 Nikon Scan NEFs can reference the stored JPEG from outside the declared maker note.
+[[Pixel.Raw.loadPentaxSensor]] reads the original Huffman-coded 12-bit K10D and 14-bit K-5 Bayer mosaics.
+The K10D and K-5 develop calibrated half-resolution previews when their stored previews are unavailable.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent

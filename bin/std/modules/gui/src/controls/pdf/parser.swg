@@ -60,6 +60,52 @@ private func(const Bits: u64) restorePackedTiffRow(row: [*] u8, components, samp
     }
 }
 
+// Compacts PNG rows with None or Up filters. Check every tag before overwriting the input.
+private func restorePdfUpInPlace(data: *Array!{u8}, rowBytes: u64)->bool
+{
+    using Math.Simd
+    let stride = rowBytes + 1
+    let rows   = data.count / stride
+    let buffer = data.storage()
+    for row in rows
+    {
+        let filter = buffer[row * stride]
+        if filter != 0 and filter != 2
+        {
+            return false
+        }
+    }
+
+    for row in rows
+    {
+        let input  = buffer + row * stride
+        let target = buffer + row * rowBytes
+        let source = input + 1
+        if not row or input[0] == 0
+        {
+            Memory.copyOverlapping(target, source, rowBytes)
+            continue
+        }
+
+        let previous = target - rowBytes
+        var offset: u64
+        while rowBytes - offset >= 16
+        {
+            let restored = load(source + offset) + load(previous + offset)
+            store(target + offset, restored)
+            offset += 16
+        }
+
+        for byte in offset until rowBytes
+        {
+            target[byte] = source[byte] + #wrap previous[byte]
+        }
+    }
+
+    data.count = rows * rowBytes
+    return true
+}
+
 private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, depth: u64)
 {
     for y in data.count / rowBytes
@@ -1760,7 +1806,7 @@ impl PdfParser
 
     // Returns a slice of the input or the caller's decoded buffer. The buffer stays
     // empty when the payload can be borrowed from the document or active inline image.
-    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64)->const [..] u8 fail
+    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64)->const [..] u8 fail
     {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
@@ -1789,9 +1835,21 @@ impl PdfParser
             case .Flate:
                 let predictor = .integer(.dict(parameters, "Predictor"), 1)
 
-                // Dimensions suggest the size, but inflate still sizes the output. Limit
-                // this unverified hint by the stored payload size and a fixed ceiling.
-                let reserve = count == 1 and predictor <= 1 ? Math.min(outputHint, Math.min(input.count * 8, 16_777_216_u64)) : 0_u64
+                // Bound the provisional allocation by the stored data and a fixed ceiling.
+                // PNG predictors have one extra filter byte per expected image row.
+                let png = predictor >= 10 and predictor <= 15
+                var reserve: u64
+                if count == 1 and outputHint and (predictor <= 2 or png)
+                {
+                    const Ceiling = 16_777_216_u64
+                    let limit = Math.min(input.count, Ceiling / 8) * 8
+                    reserve = Math.min(outputHint, limit)
+                    if png
+                    {
+                        reserve += Math.min(outputRows, limit - reserve)
+                    }
+                }
+
                 var zlib: Compress.ZLib
                 decoded = #move try zlib.decompress(input, hintSize: reserve)
                 if predictor > 1
@@ -1907,13 +1965,27 @@ impl PdfParser
             fail InvalidFormatError{"PDF PNG predictor rows are truncated"}
         }
 
+        if not data.count
+        {
+            return
+        }
+
+        let count = data.count / encodedRow * rowBytes
+        // Bound the spare inflate capacity retained during pixel conversion.
+        if data.capacity - count <= count / 2 and restorePdfUpInPlace(data, rowBytes)
+        {
+            return
+        }
+
         var result: Array!{u8}
-        result.resize(data.count / encodedRow * rowBytes)
-        if not Pixel.Png.restorePredictorRows(data.toSlice(), result.toSlice(), rowBytes, bytesPerPixel)
+        result.reserve(count)
+        let output = Swag.makeSlice(result.storage(), count)
+        if not Pixel.Png.restorePredictorRows(data.toSlice(), output, rowBytes, bytesPerPixel)
         {
             fail InvalidFormatError{"PDF PNG predictor has an invalid filter"}
         }
 
+        result.count = count
         data.free()
         data[] = #move result
     }

@@ -101,6 +101,24 @@ private struct Sequence
     offset:   u32
 }
 
+private struct ReservedOutput
+{
+    cursor: [*] u8
+    end:    [*] u8
+}
+
+private impl ReservedOutput
+{
+    #[Swag.Inline]
+    mtd emplaceAddress(size: u64)->[*] u8
+    {
+        Swag.assert(size <= cast(u64, .end - .cursor))
+        let destination = .cursor
+        .cursor += size
+        return destination
+    }
+}
+
 internal struct ReverseWriter
 {
     bits:  u64
@@ -110,7 +128,7 @@ internal struct ReverseWriter
 internal impl ReverseWriter
 {
     #[Swag.Inline]
-    mtd write(output: *Array!{u8}, value, count: u32)
+    mtd(Output) write(output: *Output, value, count: u32)
     {
         .bits  |= cast(u64, value) << .width
         .width += count
@@ -124,7 +142,7 @@ internal impl ReverseWriter
 
     // A group holds at most 56 bits. Keep fewer than 32 pending bits after each write.
     #[Swag.Inline]
-    mtd writeWide(output: *Array!{u8}, value: u64, count: u32)
+    mtd(Output) writeWide(output: *Output, value: u64, count: u32)
     {
         let combined = .bits | (value << .width)
         let total    = .width + count
@@ -147,13 +165,13 @@ internal impl ReverseWriter
         }
     }
 
-    mtd finish(output: *Array!{u8})
+    mtd(Output) finish(output: *Output)
     {
         .write(output, 1, 1)
         .flush(output)
     }
 
-    mtd flush(output: *Array!{u8})
+    mtd(Output) flush(output: *Output)
     {
         appendLittle(output, .bits, (.width + 7) >> 3)
         .bits  = 0
@@ -162,7 +180,7 @@ internal impl ReverseWriter
 }
 
 #[Swag.Inline]
-internal func appendLittle(output: *Array!{u8}, value: u64, count: u32)
+internal func(Output) appendLittle(output: *Output, value: u64, count: u32)
 {
     let buffer = output.emplaceAddress(count)
     for index in count
@@ -247,13 +265,17 @@ private impl BlockEncoder
             return
         }
 
-        #static if MatchFinder == LzMatchFinder
+        #static if MatchFinder == BlockMatchFinder
         {
             finder.init(block.count)
         }
-        var repeats = .repeats
-        var literalStart = 0_u64
-        let lastStart    = block.count - 4
+
+        .literals.reserve(block.count)
+        let literalBuffer = .literals.storage()
+        var literalCount  = 0_u64
+        var repeats       = .repeats
+        var literalStart  = 0_u64
+        let lastStart     = block.count - 4
         while literalStart <= lastStart
         {
             let match = finder.find(block.buffer, literalStart, lastStart, block.count)
@@ -265,7 +287,28 @@ private impl BlockEncoder
             let size     = match.at - literalStart
             let distance = cast(u32, match.distance)
             let offset   = RepeatDistances ? repeats.encode(distance, size != 0) : distance + 3
-            .literals.add(block[literalStart until match.at])
+            if size
+            {
+                let target = literalBuffer + literalCount
+                let input  = block.buffer + literalStart
+                // The following match has at least four bytes, so these word copies
+                // fit both the source block and the reserved literal buffer.
+                if size <= 4
+                {
+                    cast([*] u32, target)[0] = cast(const [*] u32, input)[0]
+                }
+                else if size <= 8
+                {
+                    cast([*] u64, target)[0] = cast(const [*] u64, input)[0]
+                }
+                else
+                {
+                    Memory.copy(target, input, size)
+                }
+
+                literalCount += size
+            }
+
             .sequences.add({literals: cast(u32, size), match: cast(u32, match.length), offset: offset})
             literalStart = match.at + match.length
         }
@@ -280,7 +323,13 @@ private impl BlockEncoder
             return
         }
 
-        .literals.add(block[literalStart to])
+        let tail = block.count - literalStart
+        if tail
+        {
+            Memory.copy(literalBuffer + literalCount, block.buffer + literalStart, tail)
+        }
+
+        .literals.count = literalCount + tail
         .writeLiterals(level)
         .writeSequences(level)
     }
@@ -375,9 +424,18 @@ private impl BlockEncoder
                                          offsetTable: const *EncodeTable!{29, AdaptiveStates}? = null,
                                          matchTable: const *EncodeTable!{53, AdaptiveStates}? = null)
     {
+        // Each sequence has one offset field and three state transitions. The literal
+        // and match-length extra bits are bounded both per sequence and per block.
+        // Reserve eight more bytes for the final states and end marker.
+        const MaxStateBits = 3 * Math.trailingZeros(AdaptiveStates)
+        const MaxBaseBits  = CompactWindowLog + MaxStateBits
+        let count      = .sequences.count
+        let reserve    = ((MaxBaseBits * count + Math.min(count * 32, MaxBlock) + 7) >> 3) + 8
+        .encoded.grow(.encoded.count + reserve)
+        let start      = .encoded.storage() + .encoded.count
+        var destination = ReservedOutput{cursor: start, end: start + reserve}
         var bits: ReverseWriter
         var litState, offState, matchState: u32
-        let count = .sequences.count
         for reverseIndex in count
         {
             let sequence  = .sequences[count - 1 - reverseIndex]
@@ -439,19 +497,20 @@ private impl BlockEncoder
             let width = transitionWidth + extraWidth
             if width <= 56
             {
-                bits.writeWide(&.encoded, cast(u64, transition) | (extras << transitionWidth), width)
+                bits.writeWide(&destination, cast(u64, transition) | (extras << transitionWidth), width)
             }
             else
             {
-                bits.write(&.encoded, transition, transitionWidth)
-                bits.writeWide(&.encoded, extras, extraWidth)
+                bits.write(&destination, transition, transitionWidth)
+                bits.writeWide(&destination, extras, extraWidth)
             }
         }
 
-        bits.write(&.encoded, matchState, (Adaptive ? matchTable!.log : MatchEncoding.log))
-        bits.write(&.encoded, offState, (Adaptive ? offsetTable!.log : OffsetEncoding.log))
-        bits.write(&.encoded, litState, (Adaptive ? literalTable!.log : LiteralEncoding.log))
-        bits.finish(&.encoded)
+        bits.write(&destination, matchState, (Adaptive ? matchTable!.log : MatchEncoding.log))
+        bits.write(&destination, offState, (Adaptive ? offsetTable!.log : OffsetEncoding.log))
+        bits.write(&destination, litState, (Adaptive ? literalTable!.log : LiteralEncoding.log))
+        bits.finish(&destination)
+        .encoded.count += cast(u64, destination.cursor - start)
     }
 }
 
@@ -509,7 +568,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     appendLittle(&result, sizeWidth == 2 ? size - 256 : size, sizeWidth)
 
     var encoder: BlockEncoder
-    var finder:  LzMatchFinder
+    var finder:  BlockMatchFinder
     var history: FrameMatchFinder
     if useFrameHistory
     {
@@ -538,11 +597,11 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
             }
             else if level == .Compact
             {
-                encoder.encode!{LzMatchFinder, true}(block, level, &finder)
+                encoder.encode!{BlockMatchFinder, true}(block, level, &finder)
             }
             else
             {
-                encoder.encode!{LzMatchFinder, false}(block, level, &finder)
+                encoder.encode!{BlockMatchFinder, false}(block, level, &finder)
             }
 
             let packed = encoder.encoded.toSlice()

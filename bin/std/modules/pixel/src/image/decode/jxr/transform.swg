@@ -3,6 +3,8 @@
 
 using Swag, Core, Core.Errors
 
+internal const TransformOrder: [16]u8 = [0, 8, 4, 13, 2, 15, 3, 14, 1, 12, 5, 9, 7, 11, 6, 10]
+
 internal func dequantizationStep(quantizer: u8, scaled: bool, shift: u32)->s64
 {
     let value = cast(u32, quantizer)
@@ -93,11 +95,10 @@ private func liftOddOdd(samples: *[16] s64)
 
 internal func inverse4x4(input: const *[16] s64)->[16] s64
 {
-    const Permute: [16] u8 = [0, 8, 4, 13, 2, 15, 3, 14, 1, 12, 5, 9, 7, 11, 6, 10]
     var samples: [16] s64
-    for index in Permute.count
+    for index in TransformOrder.count
     {
-        samples[Permute[index]] = input[][index]
+        samples[TransformOrder[index]] = input[][index]
     }
 
     liftEven(&samples, 0, 1, 4, 5, 1)

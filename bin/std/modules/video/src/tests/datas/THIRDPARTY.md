@@ -1437,3 +1437,18 @@ for 8-bit and little-endian words for 10-bit samples.
 | `ffmpeg-hevc-main400-8.gray` | 70299 | `126ce77861a1951cddc1295bdf26e845b1cdfe2ee458923f081cdaa13351af58` |
 
 These fixtures use the same license as this repository.
+
+### Tiled uncompressed HEIF
+
+These fixtures use the same coordinate formula as the packed uncompressed
+fixtures above. Each 34×10 image comprises four 17×5 tiles. Explicit
+version 0 `uncC` signals 19-byte row alignment and 29-byte tile alignment.
+The pixel- and row-interleaved fixtures store B-R-G. The component- and
+tile-component-interleaved fixtures store A-B-G-R. Unused padding
+contains 0xF0 after component or pixel rows and 0xD0 at tile boundaries.
+
+- `edited-unci-packed-tiles.heif`: 1,478 bytes, SHA-256 `5cef4811b47f5e4876e26ba41eede11454a0330dc948b2c8ab39225cd7bde87e`.
+- `edited-unci-planar-tiles.heif`: 1,950 bytes, SHA-256 `1077d71c1b131bc1e98b0141430c02962b08bbb8526543b6b52018216880981d`.
+- `edited-unci-row-tiles.heif`: 1,478 bytes, SHA-256 `30a8dc894a9c92fd47e73f03bffad90ef184241e5bce9490edd37c9ac6de61f3`.
+- `edited-unci-component-tiles.heif`: 2,182 bytes, SHA-256 `d6d3702b225cf34406ba229fb5fb7a9aa3c8c78227ceaf29cd695001b4b52f0c`.
+- License: same as this repository.

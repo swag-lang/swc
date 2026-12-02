@@ -608,6 +608,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The writer also defers image checksums until distinct owners need comparison.
   The large fractional-range JPEG takes 0.21 instead of 0.31 ms to save. Five
   JPEG files retain their bytes and PDFium rasters.
+- Gray Flate soft masks also retain native 1-, 2-, 4- and 16-bit streams. The
+  wide PNG-predicted case saves in 0.045 instead of 18.57 ms and shrinks
+  from 184,703 to 104,026 bytes. A JPEG paired with a wide mask saves in
+  0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
+  including `/Matte`. The retained two- and four-bit examples stay near
+  their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -739,6 +745,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   case loads in 7.83 instead of 62.93 ms and renders in 12.97 ms end to end
   at 1200 px, against PDFium at 42.44 ms. Twelve paired rasters keep their
   checksums, including keyed, masked, and default-range controls.
+- Owned PNG Up data can restore rows in place and use a bounded Inflate size estimate.
+  The large photo loads in 85.92 instead of 93.88 ms, and the wide RGBA case
+  loads in 7.09 instead of 10.68 ms. Opaque eight-bit device rows can also
+  reuse the decoded allocation. The public gray image loads in 11.75 instead
+  of 13.48 ms and uses about 8 MiB less peak RSS. The paired rasters match.
+- Packed two- and four-bit mask expansion and wide quantization use SIMD before
+  alpha composition. A retained 2573 by 1561 wide mask loads in 32.28 instead
+  of 42.83 ms. The two-bit case takes 11.77 instead of 23.75 ms and the
+  four-bit case takes 12.88 instead of 24.94 ms. The compared rasters match.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -993,6 +1008,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
   174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
   The CMYK function shading pages expose a coverage gap in the new controls.
+- Large axis-aligned glyphs use their contours once they exceed 256 device pixels.
+  In the solid-text variant of the Mozilla embedded-font page, total CPU falls
+  from 262.88 to 3.78 ms at 2400 px and from 1045.55 to 16.27 ms at 4800 px.
+  PDFium takes 4.30 and 21.79 ms. At 4800 px, mean RGB error against PDFium
+  falls from 0.311 to 0.024 levels. The original patterns are tracked in
+  std.gui.pdf.005 and std.gui.pdf.006.
+- Open fixed dash runs apply caps where the painted intervals begin and end. The
+  phased butt and square controls match PDFium at 1x and 4x. The maximum
+  rounding difference on the round control is 20 levels at 4x. The dense
+  curve page mean RGB difference at 2400 px falls from 3.39 to 3.25 levels.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -71,6 +71,70 @@ func chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext: const 
     return try authenticatePolyKey(stream[until Poly1305KeySize], associatedData, ciphertext)
 }
 
+private func chacha20SealOverlaps(input: const [..] u8, output: [..] u8)->bool
+{
+    if not input.count or not output.count
+    {
+        return false
+    }
+
+    let source      = cast(u64, input.buffer)
+    let destination = cast(u64, output.buffer)
+    return source <= destination ? destination - source < input.count : source - destination < output.count
+}
+
+#[Swag.Inline]
+private func chacha20SealTileCount(key, nonce, associatedData: const [..] u8, ciphertext: [..] u8)->u64
+{
+    #static if not BIG_ENDIAN and not #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        let count   = ciphertext.count / Poly1305TileSize
+        let workers = cast(u64, Swag.workerCount())
+        // Leave a second tile per worker to absorb scheduling imbalance.
+        if workers > 1 and count >= Math.min(workers * 2, Poly1305TilesPerGroup) and
+            Swag.hasCpuFeature(.PackedRotate) and Swag.hasCpuFeature(.MultiplyAdd52) and
+            not chacha20SealOverlaps(associatedData, ciphertext) and
+            not chacha20SealOverlaps(key, ciphertext) and not chacha20SealOverlaps(nonce, ciphertext)
+        {
+            return count
+        }
+    }
+    else
+    {
+        discard key, nonce, associatedData, ciphertext
+    }
+
+    return 0
+}
+
+#[Swag.NoInline]
+private func chacha20SealTiled(key, nonce, plaintext, associatedData: const [..] u8, ciphertext: [..] u8, tileCount: u64)->Poly1305Tag fail
+{
+    try validateChaCha20Xor(key, nonce, plaintext.count, ciphertext.count, 1)
+    var stream = try chacha20Block(key, 0, nonce)
+    defer secureClear(stream)
+    var mac = try Poly1305.create(stream[until Poly1305KeySize])
+    updatePadded(&mac, associatedData)
+
+    let inputs = ChaCha20SealTiles{key.buffer, nonce.buffer, plaintext.buffer, ciphertext.buffer}
+    mac.absorbSealedTiles(&inputs, tileCount)
+
+    let fullBytes = tileCount * Poly1305TileSize
+    if fullBytes < plaintext.count
+    {
+        // A successor counter is needed only for a nonempty tail.
+        let counter = 1 + cast(u32, fullBytes / ChaCha20BlockSize)
+        let tail    = ciphertext[fullBytes until]
+        try chacha20Xor(key, nonce, plaintext[fullBytes until], tail, counter)
+        updatePadded(&mac, tail)
+    }
+
+    let lengths = [Math.nativeToLittleEndian(associatedData.count),
+                   Math.nativeToLittleEndian(ciphertext.count)]
+    mac.update(Swag.makeSlice(cast(const [*] u8, lengths.buffer), #sizeof(lengths)))
+    return mac.finalize()
+}
+
 // Encrypts and authenticates `plaintext` with ChaCha20-Poly1305, RFC 8439.
 //
 // `key` holds 32 bytes, `nonce` 12, `tag` 16, and `ciphertext` exactly as many
@@ -115,6 +179,10 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [.
         defer secureClear(authKey)
         try chacha20SealShort(key, nonce, plaintext, ciphertext, &authKey)
         computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
+    }
+    else if let tileCount = chacha20SealTileCount(key, nonce, associatedData, ciphertext) where tileCount != 0
+    {
+        computed = try chacha20SealTiled(key, nonce, plaintext, associatedData, ciphertext, tileCount)
     }
     else
     {

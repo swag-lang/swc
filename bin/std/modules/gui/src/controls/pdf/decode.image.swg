@@ -1415,14 +1415,72 @@ private func expandIndexedPlane(plane: *SamplePlane, space: const *ImageSpace, b
     }
 }
 
+private func(Invert: bool) reverseDeviceRows8(buffer: [*] u8, stride, height: u64)
+{
+    using Math.Simd
+    const Inversion = Invert ? 255_u8 : 0_u8
+    let mask = splat(Inversion)
+    for y in height / 2
+    {
+        let upper = buffer + y * stride
+        let lower = buffer + (height - y - 1) * stride
+        var x: u64
+        while stride - x >= 16
+        {
+            let first  = load(upper + x) ^ mask
+            let second = load(lower + x) ^ mask
+            store(upper + x, second)
+            store(lower + x, first)
+            x += 16
+        }
+
+        for byte in x until stride
+        {
+            let first   = upper[byte] ^ Inversion
+            upper[byte] = lower[byte] ^ Inversion
+            lower[byte] = first
+        }
+    }
+
+    #static if Invert
+    {
+        if height & 1
+        {
+            let center = buffer + (height / 2) * stride
+            invertSamples8(center, center, stride)
+        }
+    }
+}
+
 // Reads the samples of an image XObject into a top-down RGB plane.
 // Opaque device images can expand directly into the renderer's bottom-up pixels.
-private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, rowBytes: u64, plane: const *SamplePlane, space: ImageSpaceKind, bits: u32, invert: bool)
+private func decodeOpaqueSamples(image: *Image, bytes: const [..] u8, owned: *Array!{u8}, rowBytes: u64, plane: const *SamplePlane, space: ImageSpaceKind, bits: u32, invert: bool)
 {
     let pixelFormat = space == .Gray ? PixelFormat.Gray8 : PixelFormat.RGB8
-    image[] = #move Image.create(plane.width, plane.height, pixelFormat)
     let height = cast(u64, plane.height)
     let width  = cast(u64, plane.width)
+    let count  = height * rowBytes
+    // Retain small decoded planes with modest spare capacity through the image lifetime.
+    const MaxRetainedBytes = 16_777_216_u64
+    if bits == 8 and space != .Cmyk and count <= MaxRetainedBytes and
+       owned.count >= count and owned.capacity - count <= count / 2
+    {
+        if invert
+        {
+            reverseDeviceRows8!{true}(owned.storage(), rowBytes, height)
+        }
+        else
+        {
+            reverseDeviceRows8!{false}(owned.storage(), rowBytes, height)
+        }
+
+        owned.count = count
+        image[] = #move Image.describe(plane.width, plane.height, pixelFormat)
+        image.pixels = #move owned[]
+        return
+    }
+
+    image[] = #move Image.create(plane.width, plane.height, pixelFormat)
     let stride = cast(u64, image.rowStride)
     for y in height
     {
@@ -1512,7 +1570,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
     let rowBytes   = (cast(u64, space.components) * cast(u64, depth) * cast(u64, width) + 7) / 8
     let byteCount  = rowBytes * cast(u64, height)
     var owned: Array!{u8}
-    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount)
+    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount, outputRows: cast(u64, height))
     if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image stream is truncated"}
@@ -1572,7 +1630,7 @@ private func readSamplePlane(parser: *PdfParser, nodeId, resourcesId: u32, direc
           (space.kind == .Rgb and space.components == 3 and (depth == 8 or depth == 16)) or
           (space.kind == .Cmyk and depth == 8 and space.components == 4))))
     {
-        decodeOpaqueSamples(direct, bytes, rowBytes, &result, space.kind, depth, lowest[0] == 1)
+        decodeOpaqueSamples(direct, bytes, &owned, rowBytes, &result, space.kind, depth, lowest[0] == 1)
         return result
     }
 
@@ -2272,7 +2330,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     let rowBytes  = (cast(u64, depth) * cast(u64, width) + 7) / 8
     let byteCount = rowBytes * cast(u64, height)
     var owned: Array!{u8}
-    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount)
+    let bytes = try parser.decodeStreamView(nodeId, &owned, outputHint: byteCount, outputRows: cast(u64, height))
     if bytes.count < byteCount
     {
         fail InvalidFormatError{"PDF image mask stream is truncated"}
@@ -2298,33 +2356,71 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     result.height = cast(s32, height)
     let normal   = lowest == 0.0 and highest == 1.0
     let inverted = lowest == 1.0 and highest == 0.0
-    if depth == 8 and (normal or inverted)
+    if encoded and not stencil and (normal or inverted) and canRetainSoftMask(parser, nodeId)
     {
-        if encoded and not stencil and canRetainSoftMask(parser, nodeId)
+        let filter = parser.name(parser.dict(nodeId, "Filter"))
+        if filter == "FlateDecode" or filter == "Fl"
         {
-            let filter = parser.name(parser.dict(nodeId, "Filter"))
-            if filter == "FlateDecode" or filter == "Fl"
+            let raw       = parser.nodes[nodeId].stream
+            let predictor = retainedFlatePredictor(parser, parser.dict(nodeId, "DecodeParms"), width, bits, 1)
+            if predictor and
+               raw.count and
+               raw.count < byteCount and
+               (decodeId == InvalidNode or readDeviceDecodeRanges(parser, decodeId, 1).canonical)
             {
-                let raw       = parser.nodes[nodeId].stream
-                let predictor = retainedFlatePredictor(parser, parser.dict(nodeId, "DecodeParms"), width, bits, 1)
-                if predictor and
-                   raw.count and
-                   raw.count < byteCount and
-                   (decodeId == InvalidNode or readDeviceDecodeRanges(parser, decodeId, 1).canonical)
-                {
-                    encoded[]         = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
-                    encoded.filter    = .Flate
-                    encoded.predictor = predictor
-                    encoded.bytes.add(raw)
-                }
+                encoded[]         = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
+                encoded.filter    = .Flate
+                encoded.bits      = cast(u8, depth)
+                encoded.predictor = predictor
+                encoded.bytes.add(raw)
             }
         }
+    }
 
+    if depth == 8 and (normal or inverted)
+    {
         result.alpha = #move takeImageSamples(&owned, bytes, byteCount, inverted)
         return result
     }
 
-    result.alpha.resize(cast(u64, width) * cast(u64, height))
+    let columns = cast(u64, width)
+    let rows    = cast(u64, height)
+    let pixels  = columns * rows
+    if depth == 8 and pixels >= 256
+    {
+        result.alpha = #move takeMappedImageSamples8!{1}(&owned, bytes, pixels, [lowest], [highest])
+        return result
+    }
+
+    result.alpha.reserve(pixels)
+    result.alpha.count = pixels
+    if normal or inverted
+    {
+        switch depth
+        {
+        case 2:
+            expandPackedGray!{2}(result.alpha.storage(), bytes.buffer, columns, rows, rowBytes, inverted)
+            return result
+
+        case 4:
+            expandPackedGray!{4}(result.alpha.storage(), bytes.buffer, columns, rows, rowBytes, inverted)
+            return result
+
+        case 16:
+            quantizeSamples16(result.alpha.storage(), bytes.buffer, pixels)
+            if inverted
+            {
+                invertSamples8(result.alpha.storage(), result.alpha.storage(), pixels)
+            }
+
+            return result
+        }
+    }
+    else if depth == 16 and pixels >= 65536
+    {
+        remapGray16(result.alpha.storage(), bytes.buffer, pixels, lowest, highest)
+        return result
+    }
     if depth == 1 and width >= 8 and inverted
     {
         expandMask1!{true}(result.alpha.storage(), bytes.buffer, cast(u64, width), cast(u64, height), rowBytes)

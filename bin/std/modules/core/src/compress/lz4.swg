@@ -29,7 +29,7 @@ func compressCompact(buffer: const [..] u8)->Array!{u8} fail
     return try encode!{ChainMatchFinder}(buffer)
 }
 
-private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
 {
     if buffer.count > 0x7E000000
     {

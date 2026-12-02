@@ -424,9 +424,10 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     writeEmptyPrimary(header)
     let heapStart = buffer.count()
 
+    let nativeRiceWords = options.compression == .Rice and layout.bitpix == 16 and layout.planes == 1
     var prepared: Array!{u8}
     var raster = cast(const [..] u8, image.pixels.toSlice())
-    if layout.bitpix != 8 or layout.planes != 1
+    if layout.planes != 1 or (layout.bitpix != 8 and not nativeRiceWords)
     {
         prepared.reserve(image.byteCount)
         prepared.count = image.byteCount
@@ -456,7 +457,7 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
 
             if options.compression == .Rice
             {
-                encodeRice(&packet, source, layout.bitpix)
+                encodeRice(&packet, source, layout.bitpix, nativeRiceWords)
             }
             else
             {

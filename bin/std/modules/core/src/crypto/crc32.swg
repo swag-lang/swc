@@ -303,13 +303,6 @@ private
         factors: FoldQuad
     }
 
-    #[Swag.Align(64)]
-    struct FoldResidentQuadState
-    {
-        fold:    FoldQuadState
-        shuffle: FoldQuad
-    }
-
     // Treat the existing state as the first lane, followed by at least three
     // complete input blocks. Advance four lanes before collapsing them.
     #[Swag.NoInline]
@@ -344,8 +337,7 @@ private
 
         // Use an aligned range for the folding state in an ordinary stack allocation.
         const Alignment   = #alignof(FoldQuadState)
-        const StateSize   = Resident ? #sizeof(FoldResidentQuadState) : #sizeof(FoldQuadState)
-        const ScratchSize = StateSize + Alignment - 1
+        const ScratchSize = #sizeof(FoldQuadState) + Alignment - 1
         var scratch: [ScratchSize] u8
         let address = (cast(u64, scratch.buffer) + Alignment - 1) & ~(Alignment - 1)
         let state   = cast(*FoldQuadState, address)
@@ -356,11 +348,7 @@ private
         var offset = length & ~255_u64
         #static if Resident
         {
-            const IdentityLow  = 0x0706_0504_0302_0100_u64
-            const IdentityHigh = 0x0F0E_0D0C_0B0A_0908_u64
-            let resident = cast(*FoldResidentQuadState, address)
-            resident.shuffle = [IdentityLow, IdentityHigh, IdentityLow, IdentityHigh, IdentityLow, IdentityHigh, IdentityLow, IdentityHigh]
-            Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, resident), bytes + 256, offset / 256 - 1)
+            Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), bytes + 256, offset / 256 - 1)
         }
         else
         {
@@ -511,7 +499,7 @@ private
                     }
                 }
 
-                if count >= 2048 and Swag.hasCpuFeature(.CarrylessMultiplyShuffle512)
+                if count >= 2048
                 {
                     return foldResidentQuadClmul(initial, bytes, count)
                 }

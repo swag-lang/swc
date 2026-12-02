@@ -45,8 +45,9 @@ internal impl FileStream
     }
 
     // Materializes padding on an ordinary file handle with explicit zero bytes.
-    mtd padNewFile(start, end: u64, _: bool) fail
+    mtd padNewFile(start, end: u64, final: bool) fail
     {
+        discard final
         try .writeZeroBytes(end - start)
     }
 

@@ -173,7 +173,8 @@ impl EncodeBitWriter
     #[Swag.Inline]
     mtd(AlwaysWrite: bool = false) writeField(value: u64, count: u32)
     {
-        Swag.assert(count <= 51 and value >> count == 0)
+        // The accumulator can already hold up to seven bits of an incomplete byte.
+        Swag.assert(count <= 57 and value >> count == 0)
         .bits     |= value << .bitCount
         .bitCount += count
 
@@ -1606,7 +1607,7 @@ impl Encoder
         const PixelsPerPartition = 2_000_000_u64
         const ScratchLimit       = 160_u64 * 1024 * 1024
 
-        // At worst a literal needs 39 RGB bits, plus 12 for alpha. Array growth
+        // At worst a literal needs 39 RGB bits, plus 15 for alpha. Array growth
         // may double the storage, so bound the total fragment capacity.
         const MaxLiteralBytes = Alpha ? 7_u64 : 5_u64
 

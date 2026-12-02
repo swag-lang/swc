@@ -358,6 +358,36 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(expect source.readByte() == sourcePattern(0))
 }
 
+// A typed read keeps its starting position when a refill fails after copying cached bytes.
+#test
+{
+    const InitialSize      = 3 * ByteSource.WindowSize
+    const Offset           = ByteSource.WindowSize - 2
+    const Restored: [2] u8 = [0xDE, 0xAD]
+    let path = writeSourceFixture("bytesource_shortened_typed.bin", InitialSize)
+    defer discard catch File.delete(path)
+
+    var source = expect ByteSource.openFile(path, share: .ReadWrite)
+    let first  = expect source.peek(1)
+    Swag.require(first.count == ByteSource.WindowSize)
+    expect source.seek(Offset)
+
+    var editor = expect File.open(path, .Open, .Write, .ReadWrite)
+    expect editor.resize(ByteSource.WindowSize)
+    var outcome: Swag.Error
+    discard catch source.readLittleEndian!{u32}() as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    Swag.require(source.position() == Offset)
+
+    expect editor.resize(InitialSize)
+    expect editor.writeAllAt(ByteSource.WindowSize, Restored)
+    editor.close()
+
+    let expected = Math.make32(Restored[1], Restored[0], sourcePattern(Offset + 1), sourcePattern(Offset))
+    Swag.require(expect source.readLittleEndian!{u32}() == expected)
+    Swag.require(source.position() == Offset + #sizeof(u32))
+}
+
 // CR and LF can land on opposite sides of a window, even at the exact byte limit.
 #test
 {

@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
     const Rgb: [12] u8 = [120, 75, 35, 23, 22, 21, 16, 25, 140, 53, 52, 51]
     let source = Image.create(2, 2, .BGR8, Bgr)
     let bytes = expect source.encodeToBytes("image.DPX")
-    Swag.require(bytes.count == 2048 + 2 * 8)
+    Swag.require(bytes.count == 1664 + 2 * 8)
     Swag.require(Slice.equals(bytes.toSlice()[until 4], "SDPX"))
     Swag.require(bytes[800] == 50 and bytes[803] == 8 and bytes[815] == 2)
     let decoded = expect Image.decode("image.dpx", bytes.toSlice())

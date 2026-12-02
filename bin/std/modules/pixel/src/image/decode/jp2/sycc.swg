@@ -294,6 +294,81 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
     }
 }
 
+// T.800 I.5.3.3 maps each unsigned channel independently to the sYCC range.
+// A chroma code of 128 is neutral on that range, regardless of component precision.
+private func mixedSyccOffsets(cb, cr: f64)->[3] f64
+{
+    const Neutral   = 128.0_f64 / 255.0_f64
+    const ToRed     = 1.402_f64
+    const ToBlue    = 1.772_f64
+    const CbToGreen = 0.114_f64 * ToBlue / 0.587_f64
+    const CrToGreen = 0.299_f64 * ToRed / 0.587_f64
+    let u = cb - Neutral
+    let v = cr - Neutral
+    return [ToRed * v, -CbToGreen * u - CrToGreen * v, ToBlue * u]
+}
+
+private func(T) writeMixedSyccRows(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
+{
+    const TargetMax = (1_u32 << (#sizeof(T) * 8)) - 1
+    let width  = cast(u32, image.width)
+    let height = cast(u32, image.height)
+    let cb     = &planes[1]
+    let dx     = cb.dx
+    let dy     = cb.dy
+    let padX   = imageX0 % dx
+    let padY   = imageY0 % dy
+    let stride = planes.count
+    var scales:  [4] OutputScale
+    var inverse: [3] f64
+    for &plane, c in planes
+    {
+        let precision = plane.plane.precision
+        scales[c] = {1_s64 << (precision - 1), (1_u32 << precision) - 1, TargetMax}
+        if c < 3
+        {
+            inverse[c] = 1.0 / cast(f64, scales[c].range)
+        }
+    }
+
+    let missing = mixedSyccOffsets(0, 0)
+    for y in height
+    {
+        try Jpg.checkDecodeCancellation()
+        let target = cast([*] T, image.pixels.storage() + cast(u64, height - 1 - y) * cast(u64, image.rowStride))
+        let row    = cast(u64, y) * width
+        let chroma = y >= padY ? cast(u64, (y - padY) / dy) * cb.width : 0_u64
+        let pad    = y >= padY ? padX : width
+        var pixel  = target
+        var color  = missing
+        for x in width
+        {
+            if x >= pad and not ((x - pad) & (dx - 1))
+            {
+                let c = chroma + (x - pad) / dx
+                let u = (try syccSample(&cb.plane, c, scales[1])) + scales[1].midpoint
+                let v = (try syccSample(&planes[2].plane, c, scales[2])) + scales[2].midpoint
+                color = mixedSyccOffsets(cast(f64, u) * inverse[1], cast(f64, v) * inverse[2])
+            }
+
+            let level = (try syccSample(&planes[0].plane, row + x, scales[0])) + scales[0].midpoint
+            let luma  = cast(f64, level) * inverse[0]
+            for c in 3
+            {
+                let normalized = Math.clamp(luma + color[c], 0.0_f64, 1.0_f64)
+                pixel[c] = cast(T, Math.floor(normalized * cast(f64, TargetMax) + 0.5))
+            }
+
+            pixel += stride
+        }
+
+        if stride == 4
+        {
+            try writePlaneRow!{T}(target + 3, row, width, stride, &planes[3].plane, scales[3])
+        }
+    }
+}
+
 // The caller orders the components Y, Cb, Cr and, if present, full-resolution alpha.
 // Output plane geometry is in component units, while image origin is on the reference grid.
 internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
@@ -318,11 +393,6 @@ internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX
     for &plane, channel in planes
     {
         formats[channel].precision = plane.plane.precision
-        if channel < 3 and plane.plane.precision != planes[0].plane.precision
-        {
-            fail UnsupportedFormatError{"JPEG 2000 sYCC needs matching color precision"}
-        }
-
         if (channel == 0 or channel == 3) and (plane.dx != 1 or plane.dy != 1)
         {
             fail UnsupportedFormatError{"JPEG 2000 sYCC needs full-resolution luma and alpha"}
@@ -340,12 +410,25 @@ internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX
         try checkSyccPlane(plane, imageX0, imageY0, cast(u32, image.width), cast(u32, image.height))
     }
 
-    if format.bitsPerPixel() / planes.count == 8
+    let mixed = cb.plane.precision != planes[0].plane.precision or cr.plane.precision != planes[0].plane.precision
+    let wide  = format.bitsPerPixel() / planes.count > 8
+    if mixed
     {
-        try writeSyccRows!{u8}(image, planes, imageX0, imageY0)
+        if wide
+        {
+            try writeMixedSyccRows!{u16}(image, planes, imageX0, imageY0)
+        }
+        else
+        {
+            try writeMixedSyccRows!{u8}(image, planes, imageX0, imageY0)
+        }
+    }
+    else if wide
+    {
+        try writeSyccRows!{u16}(image, planes, imageX0, imageY0)
     }
     else
     {
-        try writeSyccRows!{u16}(image, planes, imageX0, imageY0)
+        try writeSyccRows!{u8}(image, planes, imageX0, imageY0)
     }
 }

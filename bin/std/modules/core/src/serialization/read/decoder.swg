@@ -213,6 +213,21 @@ struct(T) Decoder
 
 impl Decoder
 {
+    #[Swag.Inline]
+    private mtd endStructField(value: TypeValue) fail
+    {
+        #static if T == Read.Xml
+        {
+            if .flags & .IgnoreStructFieldError
+            {
+                try .serializer.endElementPermissive(value)
+                return
+            }
+        }
+
+        try .serializer.endElement(value)
+    }
+
     // Reads a framed type value into caller-owned storage described by its runtime type.
     mtd readTypeValue(typedVal: TypeValue, data: [*] void?) fail
     {
@@ -535,7 +550,7 @@ impl Decoder
 
                 if not readField
                 {
-                    try .serializer.endElement(field.value)
+                    try .endStructField(field.value)
                     continue
                 }
 
@@ -543,11 +558,11 @@ impl Decoder
                 {
                     scope
                     {
-                        defer #fail catch .serializer.endElement(field.value)
+                        defer #fail catch .endStructField(field.value)
                         try .readTypedContent(fieldData, fieldType)
                     }
 
-                    try .serializer.endElement(field.value)
+                    try .endStructField(field.value)
                 }
                 {
                     if not (.flags & .IgnoreStructFieldError)

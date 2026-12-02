@@ -127,20 +127,25 @@ impl Sha1
 
     mtd transformPortable(buf: const [*] u8)
     {
-        var w: [80] u32
+        using Math
+
+        #[Swag.Inline]
+        func extend(first, second, third, fourth: Simd.U32x4)->Simd.U32x4
+        {
+            let zero = Simd.splat(0_u32)
+            let previous = Simd.align(fourth, zero, 4)
+            let older = first ^ Simd.align(first, second, 8) ^ third
+            let candidate = Swag.rol(previous ^ older, 1_u8)
+
+            // The fourth lane also depends on the new first lane.
+            return candidate ^ Simd.align(zero, Swag.rol(candidate, 1_u8), 4)
+        }
 
         let input = cast(const [*] u32, buf)
-        for index in 16
-        {
-            w[index] = Math.bigEndianToNative(input[index])
-        }
-
-        var i = 16_u32
-        while i < 80
-        {
-            w[i] = Swag.rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
-            i    += 1
-        }
+        var words0 = Math.bigEndianToNative(Simd.load(input))
+        var words1 = Math.bigEndianToNative(Simd.load(input + 4))
+        var words2 = Math.bigEndianToNative(Simd.load(input + 8))
+        var words3 = Math.bigEndianToNative(Simd.load(input + 12))
 
         var a = .state[0]
         var b = .state[1]
@@ -148,39 +153,87 @@ impl Sha1
         var d = .state[3]
         var e = .state[4]
 
-        i = 0
-        while i < 80
+        #[Swag.Inline]
+        func(Phase: u64) roundValue(a, b, c, d, e, word: u32)->u32
         {
-            var f, k: u32
-            if i < 20
+            const Constants = [0x5A827999_u32, 0x6ED9EBA1_u32, 0x8F1BBCDC_u32, 0xCA62C1D6_u32]
+            var mixed: u32
+            #static if Phase == 0
             {
-                f = f1(b, c, d)
-                k = 0x5A827999
+                mixed = Sha1.f1(b, c, d)
             }
-            else if i < 40
+            else if Phase == 1
             {
-                f = f2(b, c, d)
-                k = 0x6ED9EBA1
+                mixed = Sha1.f2(b, c, d)
             }
-            else if i < 60
+            else if Phase == 2
             {
-                f = f3(b, c, d)
-                k = 0x8F1BBCDC
+                mixed = Sha1.f3(b, c, d)
             }
             else
             {
-                f = f4(b, c, d)
-                k = 0xCA62C1D6
+                mixed = Sha1.f4(b, c, d)
             }
 
-            let temp = Swag.rol(a, 5) + f + e + k + w[i]
-            e = d
-            d = c
-            c = Swag.rol(b, 30)
-            b = a
-            a = temp
-            i += 1
+            return (Swag.rol(a, 5) + mixed) + (e + word + Constants[Phase])
         }
+
+        #[Swag.Mixin]
+        func(Phase: u64) runFour(words: Simd.U32x4, first, second, third, fourth, fifth: *u32)
+        {
+            fifth[] = roundValue!{Phase}(first[], second[], third[], fourth[], fifth[], words[0])
+            second[] = Swag.rol(second[], 30)
+            fourth[] = roundValue!{Phase}(fifth[], first[], second[], third[], fourth[], words[1])
+            first[] = Swag.rol(first[], 30)
+            third[] = roundValue!{Phase}(fourth[], fifth[], first[], second[], third[], words[2])
+            fifth[] = Swag.rol(fifth[], 30)
+            second[] = roundValue!{Phase}(third[], fourth[], fifth[], first[], second[], words[3])
+            fourth[] = Swag.rol(fourth[], 30)
+        }
+
+        // Phase 1
+        runFour!{0}(words0, &a, &b, &c, &d, &e)
+        runFour!{0}(words1, &b, &c, &d, &e, &a)
+        runFour!{0}(words2, &c, &d, &e, &a, &b)
+        runFour!{0}(words3, &d, &e, &a, &b, &c)
+        words0 = extend(words0, words1, words2, words3)
+        runFour!{0}(words0, &e, &a, &b, &c, &d)
+
+        // Phase 2
+        words1 = extend(words1, words2, words3, words0)
+        runFour!{1}(words1, &a, &b, &c, &d, &e)
+        words2 = extend(words2, words3, words0, words1)
+        runFour!{1}(words2, &b, &c, &d, &e, &a)
+        words3 = extend(words3, words0, words1, words2)
+        runFour!{1}(words3, &c, &d, &e, &a, &b)
+        words0 = extend(words0, words1, words2, words3)
+        runFour!{1}(words0, &d, &e, &a, &b, &c)
+        words1 = extend(words1, words2, words3, words0)
+        runFour!{1}(words1, &e, &a, &b, &c, &d)
+
+        // Phase 3
+        words2 = extend(words2, words3, words0, words1)
+        runFour!{2}(words2, &a, &b, &c, &d, &e)
+        words3 = extend(words3, words0, words1, words2)
+        runFour!{2}(words3, &b, &c, &d, &e, &a)
+        words0 = extend(words0, words1, words2, words3)
+        runFour!{2}(words0, &c, &d, &e, &a, &b)
+        words1 = extend(words1, words2, words3, words0)
+        runFour!{2}(words1, &d, &e, &a, &b, &c)
+        words2 = extend(words2, words3, words0, words1)
+        runFour!{2}(words2, &e, &a, &b, &c, &d)
+
+        // Phase 4
+        words3 = extend(words3, words0, words1, words2)
+        runFour!{3}(words3, &a, &b, &c, &d, &e)
+        words0 = extend(words0, words1, words2, words3)
+        runFour!{3}(words0, &b, &c, &d, &e, &a)
+        words1 = extend(words1, words2, words3, words0)
+        runFour!{3}(words1, &c, &d, &e, &a, &b)
+        words2 = extend(words2, words3, words0, words1)
+        runFour!{3}(words2, &d, &e, &a, &b, &c)
+        words3 = extend(words3, words0, words1, words2)
+        runFour!{3}(words3, &e, &a, &b, &c, &d)
 
         .state[0] += a
         .state[1] += b

@@ -1,6 +1,6 @@
 //! Format: Fujifilm RAF still-image container.
 //! Supported: The header's JPEG preview and a JPEG thumbnail in its EXIF IFD1.
-//! Role: Selects a stored image range without opening the sensor data.
+//! Role: Selects a stored image range or a validated sensor fallback.
 
 #global namespace Raw
 
@@ -27,11 +27,17 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
         fail InvalidFormatError{"Fujifilm RAF preview header is truncated"}
     }
 
+    let canDevelop = hasRafSensorProfile(bytes)
+
     // The preview offset and byte count are absolute big-endian values.
     let offset = cast(u64, Tiff.rd32(bytes.buffer + 84, false))
     let length = cast(u64, Tiff.rd32(bytes.buffer + 88, false))
     if not offset and not length
     {
+        if canDevelop
+        {
+            return {rafSensor: true}
+        }
         fail UnsupportedFormatError{"Fujifilm RAF has no embedded JPEG preview"}
     }
 
@@ -46,9 +52,13 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     }
 
     let jpeg   = bytes[offset until offset + length]
-    let header = try inspectJpeg(jpeg)
+    let header = try inspectJpeg(jpeg, keepExifFromIncomplete: canDevelop)
     if not header.width or not header.quantization
     {
+        if canDevelop
+        {
+            return {rafSensor: true}
+        }
         fail UnsupportedFormatError{"Fujifilm RAF has no supported embedded JPEG preview"}
     }
 
@@ -76,6 +86,10 @@ internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
 
     if not selected.data.length
     {
+        if canDevelop
+        {
+            return {rafSensor: true}
+        }
         fail InvalidFormatError{"Fujifilm RAF JPEG preview has no end marker"}
     }
 

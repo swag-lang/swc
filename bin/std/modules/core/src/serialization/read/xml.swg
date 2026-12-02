@@ -10,8 +10,9 @@ using Swag, Core.Errors
 // sequence holds native values separated by blanks. Signed integers also accept the current
 // culture's sign characters for compatibility with documents written by earlier encoders.
 // Floating-point values accept the explicit spellings `+Inf`, `-Inf` and `NaN`.
-// Unknown, missing, and reordered elements fail. The input slice is borrowed until decoding
-// completes.
+// By default, unknown, missing, and reordered elements fail. In permissive mode a missing field
+// keeps its initialized value, and a bad field payload can be discarded when its tags match.
+// The input slice is borrowed until decoding completes.
 public struct Xml
 {
     internal
@@ -132,12 +133,23 @@ public impl Xml
 
     internal mtd readEndTag() fail
     {
-        let tag   = try .readTag()
-        let start = .stackTags.popBack()
+        try .closeTag(try .readTag())
+    }
+
+    private mtd closeTag(tag: string) fail
+    {
+        if .stackTags.isEmpty()
+        {
+            fail .getError("unexpected XML closing tag")
+        }
+
+        let start = .stackTags.back()
         if not Utf8.startsWith(tag, "/") or tag[1 to ] != start
         {
             fail .getError(Format.toString("invalid end tag [[%]] for [[%]]", tag, start))
         }
+
+        discard .stackTags.popBack()
     }
 
     // Reads a predefined entity or XML character reference after an '&'.
@@ -256,14 +268,13 @@ public impl Xml
 
     internal mtd zapBlanks()
     {
-        var c = .stream.peekU8()
-
         // XML 1.0 S contains only space, tab, line feed and carriage return. Latin1.isSpace
         // also accepts NEL and non-breaking space, which are valid text but not separators.
-        while c == ' ' or c == '\t' or c == '\n' or c == '\r'
+        let bytes = .stream.remainingBytes()
+        let next  = skipAsciiBlanks(bytes.buffer, bytes.buffer + bytes.count)
+        if next != bytes.buffer
         {
-            .stream.advance()
-            c = .stream.peekU8()
+            .stream.advance(cast(u64, next - bytes.buffer))
         }
     }
 
@@ -340,15 +351,18 @@ public impl Xml
         }
     }
 
-    // Reads the start tag of the element `val` and fails when it names another element.
+    // Reads the start tag of `val`. A mismatch leaves the input ready for the next field.
     mtd beginElement(val: TypeValue)->bool fail
     {
-        let tag = try .readStartTag()
+        let start = .stream.position()
+        defer #fail .stream.setPosition(start)
+        let tag = try .readTag()
         if tag != val.name
         {
             fail .getError("invalid property name")
         }
 
+        .stackTags.add(tag)
         return true
     }
 
@@ -356,6 +370,49 @@ public impl Xml
     mtd endElement(_: TypeValue) fail
     {
         try .readEndTag()
+    }
+
+    private mtd skipActiveElement() fail
+    {
+        let depth = .stackTags.count
+        while .stackTags.count >= depth
+        {
+            let next = Utf8.indexOf(.stream.remainingBytes(), "<")
+            if next == Swag.U64.Max
+            {
+                fail .getError("XML element is missing its closing tag")
+            }
+
+            .stream.advance(next)
+            let tag = try .readTag()
+            if tag[0] == '/'
+            {
+                try .closeTag(tag)
+            }
+            else
+            {
+                .stackTags.add(tag)
+            }
+        }
+    }
+
+    // Completes a struct field, leaving the following field accessible after a payload error.
+    #[Swag.NoDoc]
+    mtd endElementPermissive(field: TypeValue) fail
+    {
+        let start = .stream.position()
+        var failure: Swag.Error
+        catch .readEndTag() as failure
+        if not failure.isEmpty()
+        {
+            if not .stackTags.isEmpty() and .stackTags.back() == field.name
+            {
+                .stream.setPosition(start)
+                discard catch .skipActiveElement()
+            }
+
+            try failure.raise()
+        }
     }
 
     {
@@ -373,6 +430,40 @@ public impl Xml
 
         // Does nothing: an XML value needs no closing mark.
         mtd endValue() fail {}
+    }
+
+    // Reads a decimal prefix in bulk. The scalar path handles all other accepted spellings.
+    private mtd(NT) readDecimalSequence(values: *Array!{NT}, length: u64)
+    {
+        const Signed      = NT == s8 or NT == s16 or NT == s32 or NT == s64
+        const Bits        = #sizeof(NT) * 8
+        const PositiveMax = Swag.U64.Max >> (64 - Bits + (Signed ? 1 : 0))
+        const NegativeMax = Signed ? 1_u64 << (Bits - 1) : 0_u64
+        let start = .stream.remainingBytes().buffer
+        let end   = start + length
+        var next  = skipAsciiBlanks(start, end)
+        while next < end
+        {
+            let token  = scanDecimalInteger(next, end, PositiveMax, NegativeMax, false)
+            let suffix = token.end
+            if not suffix or (suffix < end and not isAsciiBlank(suffix[]))
+            {
+                break
+            }
+
+            #static if Signed
+            {
+                values.add(cast(NT, signedDecimalValue(token.value, token.negative)))
+            }
+            else
+            {
+                values.add(cast(NT, token.value))
+            }
+
+            next = skipAsciiBlanks(suffix, end)
+        }
+
+        .stream.advance(cast(u64, next - start))
     }
 
     private mtd(NT) readNativeSequence(data: *u8, count: *u64) fail
@@ -399,6 +490,11 @@ public impl Xml
         var values: Array!{NT}
         values.allocator = destination.allocator
         values.reserve(Math.min(destination.count, offset / 2 + 1))
+        #static if Reflection.isInteger(NT)
+        {
+            .readDecimalSequence(&values, offset)
+        }
+
         while .toNextSequenceElement(count)
         {
             values.add(try .readNative!{NT}())

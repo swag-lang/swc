@@ -309,3 +309,64 @@ func fillLetters(output: [..] u8)
         }
     }
 }
+
+#test
+{
+    var table: Zstd.HuffmanTable
+    discard expect table.read([129_u8, 0x21])
+
+    // The four streams contain 33, 33, 33, and 30 one-bit codes.
+    var streams: Array!{u8}
+    streams.add([5_u8, 0, 5, 0, 5, 0])
+    for 3
+    {
+        streams.add([255_u8, 255, 255, 255, 3])
+    }
+    streams.add([255_u8, 255, 255, 127])
+    var output: [129] u8
+    Memory.set(&output[0], 255, output.count)
+    expect table.decodeFour(output, streams.toSlice())
+    for symbol in output
+    {
+        Swag.require(symbol == 0)
+    }
+
+    // Move the final stream's end marker back one bit while retaining its size.
+    streams[streams.count - 1] >>= 1
+    var truncated: Swag.Error
+    catch table.decodeFour(output, streams.toSlice()) as truncated
+    Swag.require(truncated.value() is Errors.InvalidFormatError)
+}
+
+#test
+{
+    const BlockBytes = 128_u64 * 1024
+    var data: Array!{u8}
+    data.resize(2 * BlockBytes)
+
+    var random = 117_u32
+    for index in BlockBytes
+    {
+        random     ^= random << 13
+        random     ^= random >> 17
+        random     ^= random << 5
+        data[index] = Math.byteAt(random, 0)
+    }
+
+    // The short distance-four match is considered and the first block is stored.
+    Memory.copy(data.storage() + 4, data.storage(), 4)
+    const Pattern: [4] u8 = ['W', 'X', 'Y', 'Z']
+    for index in BlockBytes until data.count
+    {
+        data[index] = Pattern[index & 3]
+    }
+
+    const FrameHeaderBytes = 10
+    const BlockHeaderBytes = 3
+    let packed = Zstd.compress(data.toSlice(), .Compact)
+    Swag.require(((packed[FrameHeaderBytes] >> 1) & 3) == 0)
+    Swag.require(((packed[FrameHeaderBytes + BlockHeaderBytes + BlockBytes] >> 1) & 3) == 2)
+
+    let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+    Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+}

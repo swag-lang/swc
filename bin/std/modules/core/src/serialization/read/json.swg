@@ -104,90 +104,9 @@ private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
     return {count: next}
 }
 
-private struct JsonIntegerSpan
-{
-    end:      const [*] u8?
-    value:    u64
-    negative: bool
-}
-
 #[Swag.Inline]
-private func skipJsonBlanks(start, end: const [*] u8)->const [*] u8
-{
-    var blankEnd = start
-    while blankEnd < end
-    {
-        let byte = blankEnd[]
-        if byte != ' ' and byte != '\t' and byte != '\n' and byte != '\r'
-        {
-            break
-        }
-
-        blankEnd += 1
-    }
-
-    return assume cast(const [*] u8, blankEnd)
-}
-
-// Scans one bounded integer. A missing end asks the caller to report the full grammar error.
-#[Swag.Inline]
-private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->JsonIntegerSpan
-{
-    var integerEnd = start
-    let negative   = integerEnd < end and integerEnd[] == '-'
-    if negative
-    {
-        if not negativeMax
-        {
-            return {}
-        }
-
-        integerEnd += 1
-    }
-
-    if integerEnd == end or not Latin1.isDigit(integerEnd[])
-    {
-        return {}
-    }
-
-    let first = integerEnd[]
-    var value = cast(u64, first - '0'_u8)
-    integerEnd += 1
-    if first != '0'
-    {
-        let maximum   = negative ? negativeMax : positiveMax
-        let quotient  = maximum / 10
-        let remainder = maximum - quotient * 10
-        while integerEnd < end and Latin1.isDigit(integerEnd[])
-        {
-            let digit = cast(u64, integerEnd[] - '0'_u8)
-            if value > quotient or (value == quotient and digit > remainder)
-            {
-                return {}
-            }
-
-            value      = value * 10 + digit
-            integerEnd += 1
-        }
-    }
-    else if integerEnd < end and Latin1.isDigit(integerEnd[])
-    {
-        return {}
-    }
-
-    if integerEnd < end and (integerEnd[] == '.' or integerEnd[] == 'e' or integerEnd[] == 'E')
-    {
-        return {}
-    }
-
-    return {end: integerEnd, value: value, negative: negative}
-}
-
-#[Swag.Inline]
-private func signedJsonInteger(magnitude: u64, negative: bool)->s64
-{
-    return negative and magnitude ? -cast(s64, magnitude - 1) - 1 : cast(s64, magnitude)
-}
+private func scanJsonInteger(start, end: const [*] u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
+    => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
 // Reads declaration-driven JSON objects independently of property order.
 //
@@ -254,7 +173,7 @@ public impl Json
     {
         // RFC 8259 permits only space, tab, line feed and carriage return between values.
         let bytes = .stream.remainingBytes()
-        let next  = skipJsonBlanks(bytes.buffer, bytes.buffer + bytes.count)
+        let next  = skipAsciiBlanks(bytes.buffer, bytes.buffer + bytes.count)
         if next != bytes.buffer
         {
             .stream.advance(cast(u64, next - bytes.buffer))
@@ -711,7 +630,7 @@ public impl Json
         const PositiveMax = Swag.U64.Max >> (64 - Bits + (Signed ? 1 : 0))
         const NegativeMax = Signed ? 1_u64 << (Bits - 1) : 0_u64
         let end  = bytes.buffer + bytes.count
-        var next = skipJsonBlanks(bytes.buffer, end)
+        var next = skipAsciiBlanks(bytes.buffer, end)
         while next < end and next[] != ']'
         {
             if not dynamic and values.count == count[]
@@ -731,7 +650,7 @@ public impl Json
                 }
 
                 values.add(try .readFloatToken!{NT}(Swag.makeString(next, span.count), finish))
-                next = skipJsonBlanks(next + span.count, end)
+                next = skipAsciiBlanks(next + span.count, end)
             }
             else
             {
@@ -745,14 +664,14 @@ public impl Json
 
                 #static if Signed
                 {
-                    values.add(cast(NT, signedJsonInteger(token.value, token.negative)))
+                    values.add(cast(NT, signedDecimalValue(token.value, token.negative)))
                 }
                 else
                 {
                     values.add(cast(NT, token.value))
                 }
 
-                next = skipJsonBlanks(token.end, end)
+                next = skipAsciiBlanks(token.end, end)
             }
 
             if next == end or next[] == ']'
@@ -766,7 +685,7 @@ public impl Json
                 fail .getError("JSON array needs a comma between values")
             }
 
-            next = skipJsonBlanks(next + 1, end)
+            next = skipAsciiBlanks(next + 1, end)
             if next < end and next[] == ']'
             {
                 .stream.advance(cast(u64, next - bytes.buffer))
@@ -989,7 +908,7 @@ public impl Json
     private mtd readSignedInteger(maximum: u64, message: string)->s64 fail
     {
         let {value, negative} = try .readIntegerMagnitude(maximum, maximum + 1, message)
-        return signedJsonInteger(value, negative)
+        return signedDecimalValue(value, negative)
     }
 
     private mtd(NT) readInteger()->NT fail

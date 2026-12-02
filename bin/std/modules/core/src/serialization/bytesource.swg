@@ -189,6 +189,7 @@ impl ByteSource
     // This is the read for a binary layout declared as a struct, or for an integer whose byte
     // order is the host's. Use [[Core.ByteSource.readLittleEndian]] or
     // [[Core.ByteSource.readBigEndian]] for a persisted or transmitted integer.
+    // If the value cannot be read, the logical position stays at its start.
     mtd(T) readNative()->T fail
     {
         #static if not Reflection.isPod(T)
@@ -206,6 +207,8 @@ impl ByteSource
             }
             else
             {
+                let start = .cursor
+                defer #fail .cursor = start
                 try .readExact(Swag.makeSlice(cast([*] u8, &result), #sizeof(T)))
             }
         }

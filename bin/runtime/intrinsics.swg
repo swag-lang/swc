@@ -425,7 +425,9 @@ func atomicStore(addr: *u64, value: u64)
     //
     // The unsigned/signed byte form saturates its 16-bit sums.
     func vecMulAddPairs(value1, value2: #simd [8] s16)->#simd [4] s32
+    func vecMulAddPairs(value1, value2: #simd [16] s16)->#simd [8] s32
     func vecMulAddPairsSat(value1: #simd [16] u8, value2: #simd [16] s8)->#simd [8] s16
+    func vecMulAddPairsSat(value1: #simd [32] u8, value2: #simd [32] s8)->#simd [16] s16
 
     // Carry-less multiplication of one 64-bit half of each source into a full 128-bit product.
     //
@@ -506,20 +508,40 @@ func atomicStore(addr: *u64, value: u64)
     // Bytes follow AES column order. Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesEncryptRound(state, roundKey: #simd [16] u8)->#simd [16] u8
 
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesEncryptRound(state, roundKey: #simd [8] u32)->#simd [8] u32
+
     // Applies SubBytes, ShiftRows and AddRoundKey to the final AES encryption round.
     //
     // Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesEncryptLastRound(state, roundKey: #simd [16] u8)->#simd [16] u8
+
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesEncryptLastRound(state, roundKey: #simd [8] u32)->#simd [8] u32
 
     // Applies the equivalent inverse cipher round to an AES state.
     //
     // Pass the round key after [[Swag.vecAesInverseMixColumns]]. Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesDecryptRound(state, roundKey: #simd [16] u8)->#simd [16] u8
 
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesDecryptRound(state, roundKey: #simd [8] u32)->#simd [8] u32
+
     // Applies InvShiftRows, InvSubBytes and AddRoundKey to the final AES decryption round.
     //
     // Call only when [[Swag.hasCpuFeature]] reports `.Aes`.
     func vecAesDecryptLastRound(state, roundKey: #simd [16] u8)->#simd [16] u8
+
+    // Applies the AES round independently to each 16-byte half.
+    //
+    // Call only when [[Swag.hasCpuFeature]] reports `.WideAes`.
+    func vecAesDecryptLastRound(state, roundKey: #simd [8] u32)->#simd [8] u32
 
     // Applies InvMixColumns to an AES round key for [[Swag.vecAesDecryptRound]].
     //
@@ -542,8 +564,9 @@ func atomicStore(addr: *u64, value: u64)
 
     // Sums absolute byte differences in each 64-bit lane.
     //
-    // Each half of the operands reduces into the low word of the matching lane.
+    // Eight adjacent bytes reduce into the matching unsigned 64-bit lane.
     func vecSumAbsDiff(value1, value2: #simd [16] u8)->#simd [2] u64
+    func vecSumAbsDiff(value1, value2: #simd [32] u8)->#simd [4] u64
     func vecSumAbsDiff(value1, value2: #simd [16] s8)->#simd [2] u64
 
     // Horizontal reductions: every lane combines into one scalar of the lane type.
@@ -557,7 +580,9 @@ func atomicStore(addr: *u64, value: u64)
     func vecReduceAdd(value: #simd [8] s16)->s16
     func vecReduceAdd(value: #simd [4] u32)->u32
     func vecReduceAdd(value: #simd [4] s32)->s32
+    func vecReduceAdd(value: #simd [8] s32)->s32
     func vecReduceAdd(value: #simd [2] u64)->u64
+    func vecReduceAdd(value: #simd [4] u64)->u64
     func vecReduceAdd(value: #simd [2] s64)->s64
     func vecReduceAdd(value: #simd [4] f32)->f32
     func vecReduceAdd(value: #simd [2] f64)->f64

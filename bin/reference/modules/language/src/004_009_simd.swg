@@ -7,8 +7,9 @@ using Swag
 
 The '#simd' modifier turns a one-dimensional fixed-size array shape into a
 packed vector whose lanes compute element-wise. A 16-byte vector can use any
-of the sized native integer types or 'f32' and 'f64'. The '[8] u32' and
-'[4] u64' shapes use 32 bytes and run on the x86-64-v3 baseline.
+of the sized native integer types or 'f32' and 'f64'. The '[32] u8',
+'[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64' shapes use
+32 bytes and run on the x86-64-v3 baseline.
 
 Vectors have value semantics and align to 16 bytes. The Swag calling
 convention passes and returns a 16-byte vector in a register. A 32-byte
@@ -163,7 +164,7 @@ input halves,
 'Swag.vecWidenLo' and 'Swag.vecWidenHi' extend half the lanes to double width,
 'Swag.vecAvgRound' is the rounding average, 'Swag.vecMulAddPairs' multiplies 16-bit pairs into
 32-bit sums and 'Swag.vecMulAddPairsSat' does the same for unsigned and signed bytes with
-a saturating sum, 'Swag.vecSumAbsDiff' sums the absolute byte differences of each half,
+a saturating sum, 'Swag.vecSumAbsDiff' sums groups of eight absolute byte differences,
 'Swag.vecTruncToS32' converts four 'f32' lanes to 's32' by truncating
 toward zero, 'Swag.vecGather' loads four 's32' values through four '_u32' indices,
 and 'Swag.vecPermute' permutes bytes through a dynamic table. NaN and
@@ -174,6 +175,10 @@ to itself, like unary minus, while a float lane clears its sign bit, so a NaN
 stays that NaN and a negative zero becomes a positive one.
 A gather uses 'vpgatherdd' on the supported x86-64-v3 baseline; every index must
 designate a readable table element and be at most 's32.Max'.
+
+The 256-bit forms of 'Swag.vecMulAddPairsSat', 'Swag.vecMulAddPairs' and
+'Swag.vecSumAbsDiff' process both halves. 'Swag.vecReduceAdd' also accepts eight
+signed 32-bit lanes or four unsigned 64-bit lanes.
 */
 #test
 {
@@ -455,6 +460,11 @@ The AES intrinsics operate on sixteen bytes in AES column order. Check
 'Swag.vecAesInverseMixColumns' to transform the intermediate round keys.
 'Swag.vecAesEncryptLastRound' and 'Swag.vecAesDecryptLastRound' omit MixColumns
 and take the corresponding untransformed round key.
+
+The four round intrinsics also accept '#simd [8] u32' when
+'Swag.hasCpuFeature(.WideAes)' succeeds. Each round handles the two
+16-byte states independently and takes a separate round key per state.
+'Swag.vecAesInverseMixColumns' prepares one intermediate round key at a time.
 */
 #test
 {
@@ -470,6 +480,40 @@ and take the corresponding untransformed round key.
     for index in expected.count
     {
         Swag.require(round[index] == expected[index])
+    }
+}
+
+#test
+{
+    if not Swag.hasCpuFeature(.WideAes) or not Swag.hasCpuFeature(.Aes)
+    {
+        return
+    }
+
+    alias Block = #simd [16] u8
+    alias Pair = #simd [8] u32
+    let state: Pair = [0x0302_0100, 0x0804_4113, 0x0182_4019, 0x1770_B36F, 0x7654_3210, 0xFEDC_BA98, 0x091C_DB1E, 0x90A6_2835]
+    let key: Pair   = [0xDDE0_A523, 0x3394_95C6, 0xAC29_BBDE, 0x3821_F1C2, 0x99FE_A41B, 0x2A8D_E67F, 0xF114_F09D, 0x82A2_BD63]
+    let states      = cast #bit ([2] Block, state)
+    let keys        = cast #bit ([2] Block, key)
+    let encrypted   = cast #bit ([2] Block, Swag.vecAesEncryptRound(state, key))
+    let final       = cast #bit ([2] Block, Swag.vecAesEncryptLastRound(state, key))
+    let decrypted   = cast #bit ([2] Block, Swag.vecAesDecryptRound(state, key))
+    let inverse     = cast #bit ([2] Block, Swag.vecAesDecryptLastRound(state, key))
+    for lane in 2
+    {
+        let expected = [Swag.vecAesEncryptRound(states[lane], keys[lane]),
+                        Swag.vecAesEncryptLastRound(states[lane], keys[lane]),
+                        Swag.vecAesDecryptRound(states[lane], keys[lane]),
+                        Swag.vecAesDecryptLastRound(states[lane], keys[lane])]
+        let actual = [encrypted[lane], final[lane], decrypted[lane], inverse[lane]]
+        for op in 4
+        {
+            for byte in 16
+            {
+                Swag.require(actual[op][byte] == expected[op][byte])
+            }
+        }
     }
 }
 

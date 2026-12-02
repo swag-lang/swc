@@ -101,3 +101,25 @@ private func grayKeyedImage(source: const [..] u8, bits: u8, key: string)->Docum
         Swag.require(image.pixelColor(cast(s32, i % 11), cast(s32, i / 11)) == Color.fromArgb(coverage, level, level, level))
     }
 }
+
+// Keys covering every sample or none fill the entire plane at each packed depth.
+#test
+{
+    var zeros: [44] u8
+    for bits in [1_u8, 2, 4, 16]
+    {
+        for key, i in ["-40 66000", "-40 -1", "3 0", "66000 67000"]
+        {
+            let document = grayKeyedImage(zeros, bits, key)
+            let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+            let alpha    = i == 0 ? 0_u8 : 255_u8
+            for y in 2_s32
+            {
+                for x in 11_s32
+                {
+                    Swag.require(image.pixelColor(x, y) == Color.fromArgb(alpha, 255, 255, 255))
+                }
+            }
+        }
+    }
+}

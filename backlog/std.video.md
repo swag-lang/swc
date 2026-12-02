@@ -36,6 +36,13 @@ produce identical Swag streams. Paired elapsed time improves by 25.0–34.7% in
 per picture, compared with 33.41 for FFmpeg 9.1 libswscale. The maximum difference
 is one sample level. Four 4K file-backed controls write identical bytes.
 
+At 4K, row bands also parallelize 4:4:4 conversion. With two available workers,
+two nine-pair passes reduce elapsed time by 43.8–50.0% on RGB and 27.2–46.7%
+on BGRA across the synthetic and camera inputs. The 4K outputs and serial 1080p
+controls match the previous writer byte for byte. Camera RGB 4:4:4 takes 7.90–9.05
+ms elapsed. The single-worker FFmpeg 9.1 libswscale reference takes 28.32–29.18
+ms with a maximum per-sample difference of one level.
+
 ### std.video.044 — Reduce the remaining cost of VP8 inter prediction and reconstruction
 
 - Evidence: on the 720p rotation stream with packed output and one worker, version 0

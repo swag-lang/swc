@@ -189,8 +189,8 @@ private func(StepX: u64, StepY: u64) convertPlaneRows(image: const *Image, width
 
 private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, height, chromaWidth, chromaHeight: u64, luma, cb, cr: [*] u8)
 {
-    const MinParallelPixels = 1920_u64 * 1080
-    let workers = StepX != 1 and width * height >= MinParallelPixels ? Swag.workerCount() : 1_u32
+    const MinParallelPixels = StepX == 1 ? 3840_u64 * 2160 : 1920_u64 * 1080
+    let workers = width * height >= MinParallelPixels ? Swag.workerCount() : 1_u32
     let bands   = Math.min(cast(u64, workers), (chromaHeight + 47) / 48)
     if bands <= 1
     {

@@ -495,3 +495,64 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
         requireReferenceDigest(&picture, hashes.toSlice(), rank)
     }
 }
+
+
+// EOS followed by BLA honors no_output_of_prior_pics_flag. The fixtures have
+// two preceding pictures still pending when the BLA resets the picture order.
+func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, referenceStart, leading: u64)
+{
+    let following = hashes.count / DigestSize - referenceStart
+    for suppress in [false, true]
+    {
+        var bytes = withEosMarkers(input, [boundary])
+        let flag  = nal + 2 + EosMarker.count
+        Swag.require((bytes[flag] & 0xC0) == 0x80)
+        if suppress
+        {
+            bytes[flag] |= 0x40
+        }
+
+        let prefix  = preceding - (suppress ? 2_u64 : 0_u64)
+        var reader  = expect Reader.openMemory("eos-bla.hevc", bytes.toSlice())
+        var picture: PlanarFrame
+        Swag.require(reader.frameCount() == prefix + following and reader.syncFrameAt(prefix) == prefix + leading)
+        for rank in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, rank)
+            requireReferenceDigest(&picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
+        }
+
+        for rank in [prefix + leading, prefix - 1, prefix, reader.frameCount() - 1, 0_u64]
+        {
+            expect reader.decodeFramePlanesInto(&picture, rank)
+            requireReferenceDigest(&picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
+        }
+
+        var cut = expect Reader.openMemory("eos-bla-entry.hevc", bytes.toSlice()[boundary to])
+        Swag.require(cut.frameCount() == following and cut.syncFrameAt(0) == leading)
+        for rank in cut.frameCount()
+        {
+            expect cut.decodeFramePlanesInto(&picture, rank)
+            requireReferenceDigest(&picture, hashes, referenceStart + rank)
+        }
+    }
+}
+
+#test
+{
+    var input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    const Nal  = 15981_u64
+    Swag.require(input[Nal] == cast(u8, Hevc.NalCraNut * 2))
+    input[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
+    checkBlaAfterEos(input.toSlice(), hashes.toSlice(), FirstEosOffset, Nal, 40, 42, 0)
+}
+
+#test
+{
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    let radl   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-w-radl.hevc"))
+    let noLead = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-n-lp.hevc"))
+    checkBlaAfterEos(radl.toSlice(), hashes.toSlice(), 1633, 1719, 4, 4, 2)
+    checkBlaAfterEos(noLead.toSlice(), hashes.toSlice(), 1633, 1719, 4, 6, 0)
+}

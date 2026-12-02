@@ -108,8 +108,8 @@ The built-in formats cover these streams.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
-  unscaled VP8 pictures of versions 0 through 3 with displayed keys, undisplayed prediction
-  references, stable coded dimensions, and 8-bit 4:2:0 samples. VP8 seeks rebuild prediction
+  unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
+  samples. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
   from the preceding key picture, including the undisplayed references on the way. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight

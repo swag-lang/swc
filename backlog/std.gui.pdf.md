@@ -345,10 +345,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   59.36 to 4.63 byte levels. The fractional-range case reduces error from 26.32 to 7.71
   while keeping its original mask coverage. Four unrelated rasters retain their checksums.
 
-### std.gui.pdf.014 — JBIG2 images are refused
+### std.gui.pdf.014 — JBIG2 support needs additional region types
 
 - Intent: `JBIG2Decode` is the modern successor to CCITT for scanned text, and is what recent
   scanner firmware and PDF optimizers emit.
+- The decoder reads immediate generic MMR regions in bounded, sequential PDF streams.
+  The public PDF.js `bitmap-mmr.pdf` matches all 159,600 decoded samples in PDFium.
+  The 399 by 400 page differs by at most two channel levels on 105 rendered pixels.
+  A three-region composition with unaligned offsets matches the reference raster exactly.
 - Next: implement bounded JBIG2 generic/text-region decoding including shared `JBIG2Globals`
   segments.
 - Done when: the generic region and text region decoding procedures are implemented, including
@@ -494,6 +498,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.
+- Canonical CMYK JPEGs retain their original streams and external grayscale masks.
+  An implicit-range control saves in 0.71 instead of 127.56 ms of CPU time and shrinks
+  from 2.96 to 1.36 MB. A mixed-inversion case with a JPEG mask takes 0.34 instead of
+  168.42 ms. Three controls preserve source dictionaries, streams and PDFium rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

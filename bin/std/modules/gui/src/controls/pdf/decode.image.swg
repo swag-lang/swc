@@ -1962,7 +1962,7 @@ private func retainSoftMaskMatte(parser: *PdfParser, maskId: u32, channels: u8, 
         return true
     }
 
-    if mask.width != width or mask.height != height
+    if (channels != 1 and channels != 3) or mask.width != width or mask.height != height
     {
         return false
     }
@@ -2747,17 +2747,18 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         if parser.retainEncodedStreams and
            not stencil and
            explicitMask == InvalidNode and
-           (jpegColor == "DeviceRGB" or jpegColor == "DeviceGray") and
+           (jpegColor == "DeviceRGB" or jpegColor == "DeviceGray" or colorName == "DeviceCMYK") and
            (decodeId == InvalidNode or canReuseDecode) and
            (parameters == InvalidNode or retainedTransform >= 0) and
            simpleJpegFilter(parser, nodeId) and
            sameJpegDeclaration(parser, nodeId, &decoded)
         {
             primaryIntent = parser.dict(nodeId, "Intent")
-            let spaces = parser.dict(resourcesId, "ColorSpace")
+            let spaces       = parser.dict(resourcesId, "ColorSpace")
+            let defaultSpace = jpegColor == "DeviceCMYK" ? "DefaultCMYK" : "DefaultRGB"
             if validImageIntent(parser, primaryIntent) and
                parser.dictRaw(spaces, "DefaultGray") == InvalidNode and
-               (jpegColor == "DeviceGray" or parser.dictRaw(spaces, "DefaultRGB") == InvalidNode)
+               (jpegColor == "DeviceGray" or parser.dictRaw(spaces, defaultSpace) == InvalidNode)
             {
                 pairChannels = retainedJpegChannels(parser, jpegColor, raw, &decoded, true)
             }

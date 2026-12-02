@@ -1830,8 +1830,13 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
     }
 
     var objects: #returntype
-    objects.page    = nextObject[]
-    nextObject[]    += 1
+    objects.page = nextObject[]
+    nextObject[] += 1
+    if page.items.isEmpty()
+    {
+        return objects
+    }
+
     objects.content = nextObject[]
     nextObject[]    += 1
     for item in page.items where item.kind == .Image
@@ -1883,6 +1888,13 @@ private impl Writer
 
         .append(Format.toString("trailer\n<< /Size % /Root % 0 R /Info % 0 R >>\nstartxref\n%\n", nextObject, CatalogObject, InfoObject, xref).toString())
         .append("%%EOF\n")
+    }
+
+    mtd writeEmptyPage(page: const *Page, pageObject: u32)
+    {
+        .beginObject(pageObject)
+        .append(Format.toString("<< /Type /Page /Parent % 0 R /MediaBox [0 0 % %] /Resources << >> >>\n", PagesObject, pdfNumber(page.width), pdfNumber(page.height)).toString())
+        .endObject()
     }
 
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32) fail
@@ -2178,7 +2190,14 @@ internal func writeGeneratedDocument(file: *File.FileStream, count: u64, source:
     {
         let page    = #move try source(i)
         let objects = #move try allocatePageObjects(&page, &nextObject)
-        try writer.writePage(&page, &objects, noFonts.toSlice(), noFontObjects.toSlice(), &nextObject)
+        if objects.content
+        {
+            try writer.writePage(&page, &objects, noFonts.toSlice(), noFontObjects.toSlice(), &nextObject)
+        }
+        else
+        {
+            writer.writeEmptyPage(&page, objects.page)
+        }
         try writer.flush(file)
         pages.add(objects.page)
     }
@@ -2257,7 +2276,14 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     for page, pageIndex in document.pages
     {
         let objects = &layout[pageIndex]
-        try writer.writePage(page, objects, fonts.toSlice(), fontObjects.toSlice(), &nextObject)
+        if objects.content
+        {
+            try writer.writePage(page, objects, fonts.toSlice(), fontObjects.toSlice(), &nextObject)
+        }
+        else
+        {
+            writer.writeEmptyPage(page, objects.page)
+        }
     }
 
     writer.writeTrailer(nextObject)

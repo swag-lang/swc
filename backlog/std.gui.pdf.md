@@ -591,6 +591,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The public-derived large RGB case saves in 0.503 instead of 429.47 ms of CPU time
   and shrinks from 14.37 to 1.43 MB. Four sources preserve exact PDFium pixels at
   scales 0.25, 0.44, and 1. Distinct bounds and explicit interpolation stay separate.
+- Pages with no items omit the optional content stream. Saving 2,200 blank pages
+  takes 0.61 instead of 11.13 ms and writes 262,139 instead of 526,139 bytes.
+  In the in-memory comparison, Swag encodes in 0.66 ms and PDFium generates
+  and saves in 2.62 ms. A mixed document preserves page labels, links, nonempty
+  content streams and the five PDFium rasters.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

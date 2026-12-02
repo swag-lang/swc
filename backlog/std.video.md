@@ -813,8 +813,8 @@ ms with a maximum per-sample difference of one level.
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
   and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
-  Before an IDR, HEVC accepts a replacement of the same PPS identifier. Later IDRs
-  can inherit the replacement on direct seek.
+  Before an IDR or a CRA after EOS, HEVC accepts replacement of the same PPS identifier.
+  Later access points can inherit that replacement on direct seek.
   Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons

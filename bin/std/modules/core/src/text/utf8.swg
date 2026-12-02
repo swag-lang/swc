@@ -1844,57 +1844,74 @@ private func(V) utf8Splat(byte: u8)->V
     return zero | byte
 }
 
-// Validates up to one vector, returning complete rune bytes or zero for a malformed block.
+// Validates one vector and returns the continuation lanes expected in the next block.
 #[Swag.Inline]
-private func(V) validUtf8Block(block: V)->u64
+private func(V) checkUtf8Block(bytes: const [*] u8, carry: u64, hasNextByte: bool)->u64
 {
     const VectorSize = #sizeof(V)
     const ByteMask   = (1_u64 << VectorSize) - 1
-    const LastByte   = 1_u64 << (VectorSize - 1)
-    let high = cast(u64, Swag.vecMask(block))
+    let block = cast(const [*] V, bytes)[0]
+    let high  = cast(u64, Swag.vecMask(block))
     if not high
     {
-        return VectorSize
+        return carry ? Swag.U64.Max : 0
     }
 
-    let continuation = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0x80)) & (block < utf8Splat!{V}(0xC0))))
-    let two          = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xC2)) & (block < utf8Splat!{V}(0xE0))))
-    let three        = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xE0)) & (block < utf8Splat!{V}(0xF0))))
-    let four         = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xF0)) & (block <= utf8Splat!{V}(0xF4))))
-    let leaders      = two | three | four
-    let required     = (leaders << 1) | ((three | four) << 2) | (four << 3)
-    if high != (leaders | continuation) or (required & ByteMask) != continuation
+    let leadPrefix = cast(u64, Swag.vecMask(block >= utf8Splat!{V}(0xC0)))
+    let leaders    = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xC2)) & (block <= utf8Splat!{V}(0xF4))))
+    let longer     = cast(u64, Swag.vecMask(block >= utf8Splat!{V}(0xE0)))
+    let four       = cast(u64, Swag.vecMask(block >= utf8Splat!{V}(0xF0)))
+    let required   = (leaders << 1) | (longer << 2) | (four << 3)
+
+    // High bytes must be usable leaders or satisfy a continuation requirement.
+    if leadPrefix != leaders or ((required | carry) & ByteMask) != (high ^ leaders)
     {
-        return 0
+        return Swag.U64.Max
     }
 
-    if three
+    if longer != four
     {
-        let belowA0   = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0xA0)))
-        let overlong  = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xE0))) << 1) & belowA0
-        let surrogate = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xED))) << 1) & (ByteMask ^ belowA0)
+        let overlong  = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xE0))) << 1
+        let surrogate = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xED))) << 1
         if overlong or surrogate
         {
-            return 0
+            let belowA0 = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0xA0)))
+            if ((overlong & belowA0) | (surrogate & ~belowA0)) & ByteMask
+            {
+                return Swag.U64.Max
+            }
         }
     }
 
     if four
     {
-        let below90    = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0x90)))
-        let overlong   = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF0))) << 1) & below90
-        let outOfRange = (cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF4))) << 1) & (ByteMask ^ below90)
+        let overlong   = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF0))) << 1
+        let outOfRange = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF4))) << 1
         if overlong or outOfRange
         {
-            return 0
+            let below90 = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0x90)))
+            if ((overlong & below90) | (outOfRange & ~below90)) & ByteMask
+            {
+                return Swag.U64.Max
+            }
         }
     }
 
-    // Leave a rune that crosses the boundary for the next block or the scalar tail.
-    let partial = (two & LastByte) |
-                  (three & (LastByte | (LastByte >> 1))) |
-                  (four & (LastByte | (LastByte >> 1) | (LastByte >> 2)))
-    return partial ? cast(u64, Math.trailingZeros(partial)) : VectorSize
+    let next = required >> VectorSize
+    if next and hasNextByte
+    {
+        let first  = bytes[VectorSize - 1]
+        let second = bytes[VectorSize]
+        if (first == 0xE0 and second < 0xA0) or
+           (first == 0xED and second >= 0xA0) or
+           (first == 0xF0 and second < 0x90) or
+           (first == 0xF4 and second >= 0x90)
+        {
+            return Swag.U64.Max
+        }
+    }
+
+    return next
 }
 
 // Returns the first invalid or incomplete rune's byte offset, or the full byte count.
@@ -1916,29 +1933,44 @@ internal func validPrefixLength(buffer: const [..] u8)->u64
         remaining -= AsciiBatchSize
     }
 
+    var carry = 0_u64
     while remaining >= #sizeof(WideBlock)
     {
-        let valid = validUtf8Block(cast(const [*] WideBlock, p)[0])
-        if not valid
+        let next = checkUtf8Block!{WideBlock}(p, carry, remaining > #sizeof(WideBlock))
+        if next == Swag.U64.Max
         {
             break
         }
 
-        p         += valid
-        remaining -= valid
+        carry     = next
+        p         += #sizeof(WideBlock)
+        remaining -= #sizeof(WideBlock)
     }
 
     while remaining >= #sizeof(Simd.U8x16)
     {
-        let valid = validUtf8Block(Simd.load(p))
-        if not valid
+        let next = checkUtf8Block!{Simd.U8x16}(p, carry, remaining > #sizeof(Simd.U8x16))
+        if next == Swag.U64.Max
         {
-            // Report the exact start of the first invalid rune.
             break
         }
 
-        p         += valid
-        remaining -= valid
+        carry     = next
+        p         += #sizeof(Simd.U8x16)
+        remaining -= #sizeof(Simd.U8x16)
+    }
+
+    // Resume scalar validation at a rune boundary so errors report the precise leading byte.
+    if carry
+    {
+        let origin = p
+        p -= 1
+        while p[] >= 0x80 and p[] < 0xC0
+        {
+            p -= 1
+        }
+
+        remaining += cast(u64, origin - p)
     }
 
     while remaining

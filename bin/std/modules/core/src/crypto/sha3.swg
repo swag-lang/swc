@@ -232,6 +232,7 @@ private func finishKeccak(state: *[25] u64, rate, complete, last: u64)
     permuteKeccak!{true}(state)
 }
 
+#[Swag.Inline]
 private func finalizeKeccak(state: *[25] u64, tail: const [..] u8, rate: u64, suffix: u8)
 {
     let complete = tail.count / 8

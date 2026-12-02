@@ -760,13 +760,16 @@ public impl Json
                     #static if NT == f32
                     {
                         let source = Swag.makeSlice(next, cast(u64, end - next))
+                        let length = cast(u32, decimal.end - next)
                         if Math.abs(decimal.value) > Swag.F32.Max
                         {
-                            .stream.setPosition(basePosition + cast(u64, decimal.end - bytes.buffer))
-                            fail .getError(Format.toString("JSON number cannot be represented as [[%]]", (#typeof(NT)).name))
+                            let finish = basePosition + cast(u64, decimal.end - bytes.buffer)
+                            values.add(try .roundFloatingValue(decimal.value, source, length, finish))
                         }
-
-                        values.add(try StrConv.Atod.roundF32(decimal.value, source, cast(u32, decimal.end - next), {}))
+                        else
+                        {
+                            values.add(try StrConv.Atod.roundF32(decimal.value, source, length, {}))
+                        }
                     }
                     else
                     {
@@ -1063,25 +1066,37 @@ public impl Json
         }
     }
 
-    private mtd(NT) readFloatToken(token: string, endPosition: u64)->NT fail
+    #[Swag.NoDoc]
+    mtd roundFloatingValue(value: f64, source: const [..] u8, length: u32, endPosition: u64)->f32 fail
     {
-        var parsed: {value: NT, eat: u32, ovf: bool}
-        #static if NT == f32
+        var overflow: bool
+        let rounded = try StrConv.Atod.roundF32WithOverflow(value, source, length, &overflow)
+        if overflow
         {
-            parsed = try StrConv.parseF32Invariant(token)
-        }
-        else
-        {
-            parsed = try StrConv.parseF64Invariant(token)
+            .stream.setPosition(endPosition)
+            fail .getError("JSON number cannot be represented as [[f32]]")
         }
 
+        return rounded
+    }
+
+    private mtd(NT) readFloatToken(token: string, endPosition: u64)->NT fail
+    {
+        let parsed = try StrConv.parseF64Invariant(token)
         if parsed.eat != token.count or parsed.ovf
         {
             .stream.setPosition(endPosition)
             fail .getError(Format.toString("JSON number cannot be represented as [[%]]", (#typeof(NT)).name))
         }
 
-        return parsed.value
+        #static if NT == f32
+        {
+            return try .roundFloatingValue(parsed.value, cast(const [..] u8, token), parsed.eat, endPosition)
+        }
+        else
+        {
+            return parsed.value
+        }
     }
 
     // Reads a native value at the current JSON position.

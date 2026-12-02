@@ -137,6 +137,7 @@ enum EncodeColorStrategy
     Direct
     AboveMatches
     Predicted
+    PredictedHorizontal
 }
 
 struct EncodePixelMatch
@@ -1114,6 +1115,39 @@ impl Encoder
         pixels[0] = predictedPixel(pixels[0], 0xFF000000)
     }
 
+    func applyHorizontalPrediction(pixels: [*] u32, width, height: s32)
+    {
+        using Math.Simd
+
+        // Process each row from the right so its left neighbor is unchanged.
+        // The first column still uses the original row above.
+        var y = height - 1
+        while y > 0
+        {
+            let row = pixels + cast(u64, y) * cast(u64, width)
+            let top = row - width
+            var x   = width
+            while x >= 5
+            {
+                x -= 4
+                let pixel = cast #bit(U8x16, load(row + x))
+                let left  = cast #bit(U8x16, load(row + x - 1))
+                store(row + x, cast #bit(U32x4, predictedResidual(pixel, left)))
+            }
+
+            while x > 1
+            {
+                x      -= 1
+                row[x] = predictedPixel(row[x], row[x - 1])
+            }
+
+            row[0] = predictedPixel(row[0], top[0])
+            y      -= 1
+        }
+
+        predictFirstRow(pixels, width)
+    }
+
     #[Swag.Inline]
     func channelWidth(channel: EncodeChannel)->u32
     {
@@ -1290,7 +1324,90 @@ impl Encoder
 
         // The sampled reduction must cover the larger tree headers and
         // short-scale variation between sampled rows.
-        return predictedCost * 8 < rawCost * 7 ? .Predicted : .Direct
+        if predictedCost * 8 >= rawCost * 7
+        {
+            return .Direct
+        }
+
+        // Require a two percent reduction in the sampled bit cost.
+        if not hasAlpha and
+           pixels.count <= 1_000_000 and
+           preferHorizontal(pixels, stride, step, (predictedCost * 49 + 49) / 50)
+        {
+            return .PredictedHorizontal
+        }
+
+        return .Predicted
+    }
+
+    #[Swag.Inline]
+    func residualLiteralCost(pixel: u32)->u32
+    {
+        let green = WEBP_ENCODE_RESIDUAL_GREEN_CODES[(pixel >> 8) & 0xFF] >> 16
+        let red   = WEBP_ENCODE_RESIDUAL_COLOR_CODES[pixel & 0xFF] >> 16
+        let blue  = WEBP_ENCODE_RESIDUAL_COLOR_CODES[(pixel >> 16) & 0xFF] >> 16
+        return green + red + blue
+    }
+
+    #[Swag.Inline]
+    func sampledLeft(pixel: const [*] u32, index, stride: u64)->u32
+    {
+        if index % stride == 0
+        {
+            return predictedPixel(pixel[index], pixel[index - stride])
+        }
+
+        return predictedPixel(pixel[index], pixel[index - 1])
+    }
+
+    func preferHorizontal(data: const [..] u32, stride: u64, step: u64, limit: u32)->bool
+    {
+        const Windows    = 32_u32
+        const WindowSize = 32_u32
+        let pixels = data.buffer
+        var cost: u32
+        for window in Windows
+        {
+            let start   = stride + 1 + window * step
+            let col     = start % stride
+            var nextRow = col ? start + stride - col : start
+            var prior   = sampledLeft(pixels, start - 1, stride)
+            var run: u32
+            for index in start until start + WindowSize
+            {
+                var prediction: u32
+                if index == nextRow
+                {
+                    prediction = pixels[index - stride]
+                    nextRow    += stride
+                }
+                else
+                {
+                    prediction = pixels[index - 1]
+                }
+
+                let residual = predictedPixel(pixels[index], prediction)
+                if residual == prior
+                {
+                    run += 1
+                }
+                else
+                {
+                    cost += repeatCost!{true}(run) + residualLiteralCost(residual)
+                    run  = 0
+                }
+
+                prior = residual
+            }
+
+            cost += repeatCost!{true}(run)
+            if cost >= limit
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     func writeResidualTree(writer: *EncodeBitWriter, codes: const [..] u32)
@@ -1570,18 +1687,26 @@ impl Encoder
         return true
     }
 
-    func writePredictedImage(writer: *EncodeBitWriter, pixels: *Array!{u32}, width, height: s32, hasAlpha: bool, alreadyPredicted: bool = false)
+    func writePredictedImage(writer: *EncodeBitWriter, pixels: *Array!{u32}, width, height: s32, hasAlpha: bool, alreadyPredicted: bool = false, horizontal: bool = false)
     {
         if not alreadyPredicted
         {
-            applyVerticalPrediction(cast([*] u32, pixels.storage()), width, height)
+            let data = cast([*] u32, pixels.storage())
+            if horizontal
+            {
+                applyHorizontalPrediction(data, width, height)
+            }
+            else
+            {
+                applyVerticalPrediction(data, width, height)
+            }
         }
 
         writer.writeBits(1, 1)
         writer.writeBits(LOSSLESS_TRANSFORM_PREDICTOR, 2)
-        writer.writeBits(7, 3)     // All 512-pixel tiles use predictor 2, the pixel above.
+        writer.writeBits(7, 3)     // All 512-pixel tiles use the same predictor.
         writer.writeBits(0, 1)     // No color cache in the predictor map.
-        writeConstantTrees(writer, 2 << 8)
+        writeConstantTrees(writer, (horizontal ? 1 : 2) << 8)
 
         writer.writeBits(1, 1)
         writer.writeBits(LOSSLESS_TRANSFORM_SUBTRACT_GREEN, 2)
@@ -2108,9 +2233,9 @@ impl Encoder
         else
         {
             let strategy = chooseColorStrategy(pixels.toSlice(), channels, image.width, hasAlpha)
-            if strategy == .Predicted
+            if strategy == .Predicted or strategy == .PredictedHorizontal
             {
-                writePredictedImage(&writer, &pixels, image.width, image.height, hasAlpha)
+                writePredictedImage(&writer, &pixels, image.width, image.height, hasAlpha, horizontal: strategy == .PredictedHorizontal)
             }
             else
             {

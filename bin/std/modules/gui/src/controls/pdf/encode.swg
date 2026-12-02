@@ -2392,6 +2392,44 @@ private impl Writer
         .append("%%EOF\n")
     }
 
+    mtd writeXrefStream(nextObject: u32)
+    {
+        let xref = .position()
+        // The stream also indexes its own indirect object.
+        let count      = cast(u64, nextObject) + 1
+        let offsetBits = 64 - Math.leadingZeros(xref)
+        let width      = (offsetBits + 7) / 8
+        let entryBytes = 1 + width + 2
+        let dataBytes  = count * entryBytes
+        let dictionary = Format.toString("/Type /XRef /Size % /Root % 0 R /Info % 0 R /W [1 % 2]", count, CatalogObject, InfoObject, width)
+        .beginStream(nextObject, dataBytes, dictionary.toString())
+
+        let bufferOffset = .bytes.count
+        .bytes.resize(bufferOffset + dataBytes)
+        let data = .bytes.storage() + bufferOffset
+        // Object zero starts the free list and has the reserved generation.
+        data[entryBytes - 2] = 255
+        data[entryBytes - 1] = 255
+
+        var row = data + entryBytes
+        for number in 1_u64 until count
+        {
+            let offset = .offsets[number]
+            row[0] = 1
+            for byte in width
+            {
+                row[width - byte] = cast(u8, offset >> (8 * byte))
+            }
+
+            row += entryBytes
+        }
+
+        .endStream()
+        .append("startxref\n")
+        .appendUnsigned(xref)
+        .append("\n%%EOF\n")
+    }
+
     mtd writePageLinks(page: const *Page, document: const *Document, layout: const [..] PageObjects, nextObject: *u32)->Array!{u32} fail
     {
         var result: #returntype
@@ -2868,7 +2906,7 @@ internal func writeGeneratedDocument(file: *File.FileStream, count: u64, source:
     try writer.flush(file)
 }
 
-private func prepareDocumentWriter(document: const *Document, borrowStreams: bool)->Writer fail
+private func prepareDocumentWriter(document: const *Document, borrowStreams: bool, format: CrossReferenceFormat)->Writer fail
 {
     if not document.pages.count
     {
@@ -2972,20 +3010,28 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
         }
     }
 
-    writer.writeTrailer(nextObject)
+    if format == .Stream
+    {
+        writer.writeXrefStream(nextObject)
+    }
+    else
+    {
+        writer.writeTrailer(nextObject)
+    }
+
     return #move writer
 }
 
-func encodeDocument(document: const *Document)->Array!{u8} fail
+func encodeDocument(document: const *Document, format: CrossReferenceFormat)->Array!{u8} fail
 {
-    let writer = #move try prepareDocumentWriter(document, borrowStreams: false)
+    let writer = #move try prepareDocumentWriter(document, borrowStreams: false, format: format)
     return #move writer.bytes
 }
 
-internal func saveDocument(document: const *Document, fileName: string) fail
+internal func saveDocument(document: const *Document, fileName: string, format: CrossReferenceFormat) fail
 {
     // Finish encoding all fallible content before opening the destination.
-    var writer = #move try prepareDocumentWriter(document, borrowStreams: true)
+    var writer = #move try prepareDocumentWriter(document, borrowStreams: true, format: format)
     if writer.streams.isEmpty()
     {
         discard try File.writeAllBytes(fileName, writer.bytes.toSlice())

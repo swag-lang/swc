@@ -670,14 +670,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   differences at most 0.000061 pt. Four no-outline controls keep their complete PDF bytes.
 - Related: std.gui.pdf.017, std.gui.pdf.018
 
-### std.gui.pdf.024 — The writer emits only a classic cross-reference table
+### std.gui.pdf.024 — The writer lacks object streams and incremental saves
 
-- Intent: every object is written uncompressed with a classic `xref` table, so a document with
-  many small objects is larger than it needs to be, and there is no way to save a change to an
-  existing file except by rewriting it whole — which, per std.gui.pdf.020, degrades every page it did not
-  originate.
-- Next: add object/cross-reference streams and incremental append-only saves for documents opened
-  from files.
+- `Document.encode` and `Document.save` can select a binary cross-reference stream.
+  The existing overloads use the classic table. On 50,000 pages, the stream takes
+  12.61 instead of 14.02 ms to save and reduces the PDF from 6,078,151 to 5,378,155
+  bytes. Ten PDFium and pypdf controls validate the references and document prefix.
+- Next: add compressed object streams and incremental append-only saves for documents
+  opened from files. The current writer re-emits the document, as tracked in std.gui.pdf.020.
 - Done when: objects can be written into object streams behind a cross-reference stream, and a
   document opened from a file can be saved as an incremental update that appends rather than
   rewrites.

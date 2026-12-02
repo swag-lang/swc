@@ -107,6 +107,31 @@ private func(GREEN: bool, Count: u32, ZeroBiased: bool = false) buildResidualCod
     return result
 }
 
+private const WEBP_ENCODE_RESIDUAL_PAIR_BITS       = 27
+private const WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES = #run buildResidualGreenRedCodes()
+
+private func buildResidualGreenRedCodes()->[65536] u32
+{
+    var result: #returntype
+    for green in 256
+    {
+        let greenCode = WEBP_ENCODE_RESIDUAL_GREEN_CODES[green]
+        let greenBits = greenCode >> 16
+        for red in 256
+        {
+            let redCode = WEBP_ENCODE_RESIDUAL_COLOR_CODES[red]
+            let length  = greenBits + (redCode >> 16)
+
+            // A green code uses at most 15 bits and a red code at most 12.
+            Swag.assert(length <= WEBP_ENCODE_RESIDUAL_PAIR_BITS)
+            result[(green << 8) | red] = (greenCode & 0xFFFF) |
+                                         ((redCode & 0xFFFF) << greenBits) | (length << WEBP_ENCODE_RESIDUAL_PAIR_BITS)
+        }
+    }
+
+    return result
+}
+
 enum EncodeColorStrategy
 {
     Direct
@@ -707,9 +732,9 @@ impl Encoder
             let alpha = cast(u8, (pixel >> 24))
             #static if RESIDUAL
             {
-                let greenCode = WEBP_ENCODE_RESIDUAL_GREEN_CODES[green]
-                let redCode   = WEBP_ENCODE_RESIDUAL_COLOR_CODES[red]
-                let blueCode  = WEBP_ENCODE_RESIDUAL_COLOR_CODES[blue]
+                discard red, green
+                let greenRed = WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES[pixel & 0xFFFF]
+                let blueCode = WEBP_ENCODE_RESIDUAL_COLOR_CODES[blue]
                 #static if ALPHA
                 {
                     let alphaCode = alphaTable[alpha]
@@ -720,11 +745,9 @@ impl Encoder
                     const alphaCode = 0_u32
                 }
 
-                let redShift   = greenCode >> 16
-                let blueShift  = redShift + (redCode >> 16)
+                let blueShift  = greenRed >> WEBP_ENCODE_RESIDUAL_PAIR_BITS
                 let alphaShift = blueShift + (blueCode >> 16)
-                let bits       = cast(u64, greenCode & 0xFFFF) |
-                                 (cast(u64, redCode & 0xFFFF) << redShift) |
+                let bits       = cast(u64, greenRed & ((1 << WEBP_ENCODE_RESIDUAL_PAIR_BITS) - 1)) |
                                  (cast(u64, blueCode & 0xFFFF) << blueShift) |
                                  (cast(u64, alphaCode & 0xFFFF) << alphaShift)
                 writer.writeField(bits, alphaShift + (alphaCode >> 16))

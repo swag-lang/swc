@@ -1,0 +1,177 @@
+#global internal
+#global namespace Vp8
+
+using Core
+
+// The eight interpolation phases from RFC 6386, section 18.2. The horizontal pass
+// clips to bytes before the vertical pass uses those samples.
+private const SubpixelTaps: [8] [6] s32 = [
+    [0, 0, 128, 0, 0, 0],
+    [0, -6, 123, 12, -1, 0],
+    [2, -11, 108, 36, -8, 1],
+    [0, -9, 93, 50, -6, 0],
+    [3, -16, 77, 77, -16, 3],
+    [0, -6, 50, 93, -9, 0],
+    [1, -8, 36, 108, -11, 2],
+    [0, -1, 12, 123, -6, 0]]
+
+private func interpolateBlock(destination: [*] u8, source: const [*] u8, stride, rows, x, y, phaseX, phaseY, size: s32)
+{
+    const ScratchStride     = 16
+    const DestinationStride = 32
+    var horizontal: [21] [ScratchStride] u8
+    let xTaps   = cast(const [*] s32, &SubpixelTaps[phaseX][0])
+    let start   = phaseY ? -2 : 0
+    let end     = phaseY ? size + 3 : size
+    let insideX = x >= 0 and x <= stride - size
+    for row in start until end
+    {
+        let line = source + Math.clamp(y + row, 0, rows - 1) * stride
+        let out  = phaseY ? cast([*] u8, &horizontal[row - start][0]) : destination + row * DestinationStride
+        if not phaseX and insideX
+        {
+            Memory.copy(out, line + x, cast(u64, size))
+        }
+        else if not phaseX
+        {
+            for column in size
+            {
+                out[column] = line[Math.clamp(x + column, 0, stride - 1)]
+            }
+        }
+        else
+        {
+            for column in size
+            {
+                var value = 64
+                for tap in 6
+                {
+                    value += xTaps[tap] * cast(s32, line[Math.clamp(x + column + tap - 2, 0, stride - 1)])
+                }
+
+                out[column] = Webp.vp8Clip8(value >> 7)
+            }
+        }
+    }
+
+    if phaseY
+    {
+        let yTaps = cast(const [*] s32, &SubpixelTaps[phaseY][0])
+        for row in size
+        {
+            let out = destination + row * DestinationStride
+            for column in size
+            {
+                var value = 64
+                for tap in 6
+                {
+                    value += yTaps[tap] * cast(s32, horizontal[row + tap][column])
+                }
+
+                out[column] = Webp.vp8Clip8(value >> 7)
+            }
+        }
+    }
+}
+
+private func predictUnshifted(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, column, row: s32)
+{
+    let yStride = state.yStride
+    let yOffset = (row * yStride + column) * 16
+    let ySource = reference.y.storage() + yOffset
+    for line in 16
+    {
+        Math.Simd.store(&state.ybr[line + 1][8], Math.Simd.load(ySource + line * yStride))
+    }
+
+    let cStride = state.cStride
+    let cOffset = (row * cStride + column) * 8
+    let cbSource = reference.cb.storage() + cOffset
+    let crSource = reference.cr.storage() + cOffset
+    for line in 8
+    {
+        let at = line * cStride
+        cast([*] u64, &state.ybr[line + 18][8])[0] = cast(const [*] u64, cbSource + at)[0]
+        cast([*] u64, &state.ybr[line + 18][24])[0] = cast(const [*] u64, crSource + at)[0]
+    }
+}
+
+func predictInter(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, block: const *MotionBlock, column, row: s32)
+{
+    func luma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row, size: s32, vector: MotionVector)
+    {
+        let x   = column * 16 + localX + (vector.x >> 2)
+        let y   = row * 16 + localY + (vector.y >> 2)
+        let dst = cast([*] u8, &state.ybr[1 + localY][8 + localX])
+        interpolateBlock(dst, reference.y.storage(), state.yStride, state.mbHeight * 16, x, y, (vector.x & 3) << 1, (vector.y & 3) << 1, size)
+    }
+
+    func chroma(state: *Webp.Vp8Decoder, reference: const *ReferencePlanes, localX, localY, column, row, size: s32, vector: MotionVector)
+    {
+        let x  = column * 8 + localX + (vector.x >> 3)
+        let y  = row * 8 + localY + (vector.y >> 3)
+        let cb = cast([*] u8, &state.ybr[18 + localY][8 + localX])
+        let cr = cast([*] u8, &state.ybr[18 + localY][24 + localX])
+        interpolateBlock(cb, reference.cb.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7, size)
+        interpolateBlock(cr, reference.cr.storage(), state.cStride, state.mbHeight * 8, x, y, vector.x & 7, vector.y & 7, size)
+    }
+
+    if block.mode == .Zero
+    {
+        predictUnshifted(state, reference, column, row)
+        return
+    }
+
+    if block.mode != .Split
+    {
+        luma(state, reference, 0, 0, column, row, 16, block.vector)
+        chroma(state, reference, 0, 0, column, row, 8, block.vector)
+        return
+    }
+
+    for index in 16
+    {
+        luma(state, reference, (index % 4) * 4, (index / 4) * 4, column, row, 4, block.vectors[index])
+    }
+
+    for index in 4
+    {
+        let at     = (index / 2) * 8 + (index % 2) * 2
+        let vy     = block.vectors[at].y + block.vectors[at + 1].y + block.vectors[at + 4].y + block.vectors[at + 5].y
+        let vx     = block.vectors[at].x + block.vectors[at + 1].x + block.vectors[at + 4].x + block.vectors[at + 5].x
+        let vector = MotionVector{(vy + (vy < 0 ? 1 : 2)) >> 2, (vx + (vx < 0 ? 1 : 2)) >> 2}
+        chroma(state, reference, (index % 2) * 4, (index / 2) * 4, column, row, 4, vector)
+    }
+}
+
+func addInterResidual(state: *Webp.Vp8Decoder)
+{
+    var coded = state.nzDcMask | state.nzAcMask
+    while coded
+    {
+        let block = cast(s32, Math.trailingZeros(coded))
+        var y: s32
+        var x: s32
+        if block < 16
+        {
+            y = 1 + (block / 4) * 4
+            x = 8 + (block % 4) * 4
+        }
+        else
+        {
+            y = 18 + ((block / 2) & 1) * 4
+            x = (block < 20 ? 8 : 24) + (block & 1) * 4
+        }
+
+        if state.nzAcMask & (1_u32 << block)
+        {
+            Webp.vp8InverseDct4(state, y, x, block * 16)
+        }
+        else
+        {
+            Webp.vp8InverseDct4Dc(state, y, x, block * 16)
+        }
+
+        coded &= coded - 1
+    }
+}

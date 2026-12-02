@@ -455,6 +455,45 @@ bytes, SHA-256 `71c7118cc7bffc465360df4f7f4c5068bc723e623dcc868c4d596e6913266e0a
 Native FFmpeg 9.1 decodes 50,776 bytes of visible YUV420p planes with SHA-256
 `6092666cc704a943bb0bcc1990b4c98409da76c40a67009eef94b1d8880c475c`.
 
+`vp8-inter.webm` uses the same procedural source and encoder as `vp8-keyframes.webm`
+with `-g 4 -keyint_min 4`. Two GOPs each hold one key picture and three visible
+predicted pictures. The inter blocks select LAST and include fractional motion and
+three split geometries. Its 12,113 bytes have SHA-256
+`5cbefd964907560de8a80e45f8031d9aac0e32ed37e6f1f0367c12c04eac946e`.
+FFmpeg 9.1 decodes 50,776 visible YUV420p bytes with SHA-256
+`86e5fb5b53bc18b9cf4aca5b18bd1f033603774c0d377d436d9a21e0a77f46fb`.
+
+`vp8-references.webm` uses the same sample formula for two five-picture GOPs.
+The last picture of each GOP repeats the first two macroblocks of the previous
+picture and replaces the upper-right blocks with a constant. A libvpx 1.15.0
+encoder with one worker, no lookahead, and a 180 kbps target writes IVF, then
+FFmpeg 7.1.5 stream-copies it to WebM using `-fflags +bitexact
+-cluster_time_limit 80 -write_crc32 0`. The encoder assigns region
+`(x + 2*y) % 3` per macroblock, with quantizer deltas `[0,-3,4]` and
+loop filter deltas `[0,4,-2]`. Per GOP it forces a key, refreshes GOLDEN
+while holding LAST and ALT, predicts from GOLDEN while refreshing ALT and
+holding LAST, predicts from ALT with transient probabilities, and then
+uses the previous probability state. The stream covers all four motion
+split geometries, intra and zero-motion blocks inside P pictures, and all
+three reference slots. Its 11,787 bytes have SHA-256
+`b754aa2409e9cf87890c6c02d9a9bc3f9b315ab6e04b9275f06d5c2d0885f0ce`.
+FFmpeg 9.1 decodes 63,470 visible YUV420p bytes with SHA-256
+`ce971973c19c585f7ccd14e26eb8f4d16271cadbb06bbdfaa26b37f7236d069c`.
+
+`vp8-intra-neighbor.webm` holds the first three packets of a single-threaded
+libvpx 1.15.0 encode of FFmpeg 7.1.5 `testsrc2=size=1280x720:rate=30`.
+Encode 180 frames with `-c:v libvpx -threads 1 -deadline good -cpu-used 4
+-lag-in-frames 0 -auto-alt-ref 0 -g 16 -keyint_min 16 -crf 30 -b:v 800k`,
+then stream-copy the first three with `-map 0:v:0 -c copy -frames:v 3
+-fflags +bitexact -write_crc32 0`. The first P picture uses intra 4×4 after
+an inter block at column 50, row 1. The next picture uses chroma true motion
+after an inter block. Its 28,893 bytes have SHA-256
+`453f0b7991c5f7aed920e0b03d168089f794d1f668134d35d09c76f47481955f`.
+FFmpeg 9.1 decodes 4,147,200 visible YUV420p bytes with SHA-256
+`dc6369e5c9a4ac90f48bebb640ae10490623bb70ecd55a86836fed5694fc8d95`.
+
+These files and their procedural source use the repository's licence.
+
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
 `ffmpeg-h264-eac3-5.1.mkv` combine the repository's synthetic H.264 fixture with the corresponding
 six-tone audio fixtures documented by std/audio. FFmpeg `N-126262-g1019f8f036-20260824`

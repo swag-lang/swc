@@ -1,21 +1,38 @@
 //! Format: Kodak Photo CD decoder.
-//! Supported: The standard 768x512 Image Pac Base image, all rotations, and PhotoYCC color.
+//! Supported: Image Pac levels through 16Base, Overview Pac albums, all rotations, and PhotoYCC color.
 //! Role: Reconstructs interleaved luma and chroma directly into a packed RGB image.
 //
 #global namespace Pcd
 
 using Swag, Core, Core.Errors
 
-internal struct Decoder {}
-
-private const SectorBytes  = 2048_u64
+internal const SectorBytes = 2048_u64
 private const HeaderBytes  = 3 * SectorBytes
-private const BaseOffset   = 96 * SectorBytes
-private const BaseWidth    = 768_u64
-private const BaseHeight   = 512_u64
-private const BaseBytes    = BaseWidth * BaseHeight * 3 / 2
+private const AlbumOffset  = 5 * SectorBytes
 private const Attributes   = 0x0E02
 private const Interleave   = 0x0E09
+
+private struct Catalog
+{
+    rotation: u32
+    count:    u32
+    overview: bool
+}
+
+private struct Level
+{
+    sector, width, height: u64
+}
+
+private const Levels: [5] Level = [{4, 192, 128}, {23, 384, 256}, {96, 768, 512},
+                                   {0, 1536, 1024}, {0, 3072, 2048}]
+private const BaseLevel = 2
+
+internal struct Decoder
+{
+    bytes:   const [..] u8?
+    catalog: Catalog
+}
 
 private struct TargetRow
 {
@@ -130,48 +147,131 @@ private func decodeBase(source: const [*] u8, width, height: u64, output: [*] u8
     }
 }
 
-internal impl IImageDecoder for Decoder
+private func readCatalog(buffer: const [..] u8)->Catalog fail
 {
-    mtd impl format()->ImageFormat => {"Kodak Photo CD", ".pcd"}
-
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    if buffer.count < HeaderBytes
     {
-        if buffer.count < HeaderBytes
+        fail InvalidFormatError{"Photo CD header is truncated"}
+    }
+
+    if cast(string, buffer[until 7]) == "PCD_OPA"
+    {
+        let count = (cast(u32, buffer[10]) << 8) | buffer[11]
+        if not count
         {
-            fail InvalidFormatError{"Photo CD header is truncated"}
+            fail InvalidFormatError{"Photo CD overview album has no thumbnail images"}
         }
 
-        if cast(string, buffer[until 7]) == "PCD_OPA"
-        {
-            fail UnsupportedFormatError{"Photo CD overview albums are not Image Pac files"}
-        }
+        return {count: count, overview: true}
+    }
 
-        if cast(string, buffer[SectorBytes until SectorBytes + 7]) != "PCD_IPI"
-        {
-            fail InvalidFormatError{"Photo CD Image Pac signature is invalid"}
-        }
+    if cast(string, buffer[SectorBytes until SectorBytes + 7]) != "PCD_IPI"
+    {
+        fail InvalidFormatError{"Photo CD Image Pac signature is invalid"}
+    }
 
-        if buffer[Interleave] > 1
-        {
-            fail UnsupportedFormatError{"Photo CD contains interleaved audio"}
-        }
+    if buffer[Interleave] > 1
+    {
+        fail UnsupportedFormatError{"Photo CD contains interleaved audio"}
+    }
 
-        let rotation = cast(u32, buffer[Attributes] & 3)
-        let width  = cast(s32, (rotation & 1 ? BaseHeight : BaseWidth))
-        let height = cast(s32, (rotation & 1 ? BaseWidth : BaseHeight))
+    let attributes = cast(u32, buffer[Attributes])
+    let additional = Math.min((attributes >> 2) & 3, 2_u32)
+    return {rotation: attributes & 3, count: 3 + additional}
+}
+
+private impl Catalog
+{
+    mtd const readFrame(buffer: const [..] u8, index: u32, options: DecodeOptions)->Image fail
+    {
+        let level = Levels[.overview ? 0_u32 : index]
+        let rotation = .rotation
+        let width  = cast(s32, (rotation & 1 ? level.height : level.width))
+        let height = cast(s32, (rotation & 1 ? level.width : level.height))
         try options.checkImage(width, height, .RGB8)
         if not options.decodePixels
         {
             return Image.describe(width, height, .RGB8)
         }
 
-        if buffer.count < BaseOffset + BaseBytes
+        if not .overview and index > BaseLevel
         {
-            fail InvalidFormatError{"Photo CD Base image is truncated"}
+            try .checkExtent(buffer.count)
+            let packed = try readEnhanced(buffer, index)
+            var image = Image.create(width, height, .RGB8)
+            decodeBase(packed.storage(), level.width, level.height, image.pixels.storage(), rotation)
+            return #move image
+        }
+
+        let frameBytes = level.width * level.height * 3 / 2
+        let start = .overview ? AlbumOffset + index * frameBytes : level.sector * SectorBytes
+        if buffer.count < start + frameBytes
+        {
+            fail InvalidFormatError{"Photo CD pixel data is truncated"}
         }
 
         var image = Image.create(width, height, .RGB8)
-        decodeBase(buffer.buffer + BaseOffset, BaseWidth, BaseHeight, image.pixels.storage(), rotation)
+        decodeBase(buffer.buffer + start, level.width, level.height, image.pixels.storage(), rotation)
         return #move image
+    }
+
+    mtd const representative()->u32 => .overview ? 0_u32 : BaseLevel
+
+    mtd const checkExtent(bufferCount: u64) fail
+    {
+        let level = Levels[.overview ? 0 : BaseLevel]
+        let frameBytes = level.width * level.height * 3 / 2
+        let required = .overview ? AlbumOffset + .count * frameBytes : level.sector * SectorBytes + frameBytes
+        if bufferCount < required
+        {
+            fail InvalidFormatError{"Photo CD pixel data is truncated"}
+        }
+    }
+}
+
+internal impl IImageDecoder for Decoder
+{
+    mtd impl format()->ImageFormat => {"Kodak Photo CD", ".pcd"}
+
+    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    {
+        let catalog = try readCatalog(buffer)
+        return try catalog.readFrame(buffer, catalog.representative(), options)
+    }
+}
+
+internal impl IImageSetDecoder for Decoder
+{
+    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    {
+        let catalog = try readCatalog(buffer)
+        try options.checkFrameCount(catalog.count)
+        try catalog.checkExtent(buffer.count)
+
+        var result: ImageSetInfo
+        result.representativeIndex = catalog.representative()
+        result.frames.reserve(catalog.count)
+        let kind = catalog.overview ? ImageFrameKind.Page : ImageFrameKind.Variant
+        var probeOptions = options
+        probeOptions.decodePixels = false
+        for index in catalog.count
+        {
+            let frame = try catalog.readFrame(buffer, index, probeOptions)
+            result.frames.add(ImageFrameInfo{kind: kind, width: frame.width, height: frame.height, pixelFormat: .RGB8})
+        }
+
+        .bytes = buffer
+        .catalog = catalog
+        return #move result
+    }
+
+    mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail
+    {
+        if index >= .catalog.count or not .bytes
+        {
+            fail InvalidFormatError{"Photo CD image index is out of range"}
+        }
+
+        return try .catalog.readFrame(.bytes, index, options)
     }
 }

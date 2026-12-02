@@ -633,16 +633,25 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 - Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
 - Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
 
-### std.video.036 — Decode VP8 inter pictures in Matroska and WebM
+### std.video.036 — Extend VP8 to invisible references and remaining versions
 
-- Evidence: Matroska and WebM read displayed version 0 VP8 key pictures, verify their decoded
-  planes against FFmpeg, and keep Opus on its existing timeline. The decoder rejects predicted
-  pictures and does not retain reference pictures across packets.
-- Next: implement inter macroblock modes, motion interpolation, persistent entropy and
-  segmentation, and the last, golden and alternate reference slots. Seek from a verified key
-  picture and keep decoded reference-only pictures out of the presentation timeline.
-- Done when: inter pictures in the supported profile decode and seek against reference planes,
-  malformed input stays bounded, and audio timestamps remain aligned.
+- Evidence: Matroska and WebM decode and seek displayed version 0 VP8 pictures against FFmpeg
+  planes, including split motion, segmentation and all three reference slots. A 180-picture
+  1280×720 version 0 libvpx stream with GOPs of 16 matches all 248,832,000 visible plane bytes
+  from FFmpeg 9.1 with x86 assembly. The three-picture `vp8-intra-neighbor.webm` excerpt
+  covers intra prediction immediately after an inter macroblock, including chroma true motion.
+  On one core, five alternating native runs measure a median 2.368 ms per picture for Swag
+  with packed plane output and 0.807 ms for FFmpeg 9.1 with a borrowed AVFrame, after 30 warmup
+  pictures and over 150 measured pictures per run. A direct reference-plane copy for zero
+  motion preserves every plane byte. Nine interleaved runs measure 2.340 ms per picture
+  before and 1.756 ms after the copy path, with a median paired gain of 22.34%.
+  In the same runs, FFmpeg 9.1 measures 0.822 ms with a borrowed AVFrame and 0.844 ms
+  when copying the visible planes into a reused packed buffer.
+- Next: keep invisible reference pictures in the VP8 decode order without adding them to the
+  presentation timeline. Extend the decoder to the other VP8 versions and their interpolation
+  and loop-filter rules.
+- Done when: visible and invisible-reference streams seek with exact reference planes and aligned
+  audio, including each supported interpolation profile.
 - Related: std.video.010, std.video.011
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes

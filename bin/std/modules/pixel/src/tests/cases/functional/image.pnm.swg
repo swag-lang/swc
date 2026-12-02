@@ -78,10 +78,18 @@ private func netpbmFixture(header: string, raster: const [..] u8? = null)->Array
     Swag.require(image.width == 1 and image.height == 2 and image.pixelFormat == .RGB16)
     Swag.require(image.byteCount == #sizeof(Expected) and Memory.compare(image.pixels.storage(), Expected.buffer, #sizeof(Expected)) == 0)
 
-    let grayBytes = netpbmFixture("P5\n2 1\n1023\n", [2_u8, 0, 3, 255])
-    let gray = expect Image.decode("wide.pgm", grayBytes.toSlice())
-    const Gray: [2] u16 = [32800, 65535]
-    Swag.require(gray.pixelFormat == .Gray16 and Memory.compare(gray.pixels.storage(), Gray.buffer, #sizeof(Gray)) == 0)
+    // Five samples exercise one scaled vector and one tail in both byte orders.
+    let little = netpbmFixture("Pf\n5 1\n-2.0\n", [
+        0x00_u8, 0x00, 0x80, 0x40, 0x00, 0x00, 0x80, 0xBF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x40, 0x00, 0x00, 0xC0, 0xC0])
+    let big    = netpbmFixture("Pf\n5 1\n2.0\n", [
+        0x40_u8, 0x80, 0x00, 0x00, 0xBF, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xE0, 0x00, 0x00, 0xC0, 0xC0, 0x00, 0x00])
+    const Gray: [5] f32 = [2, -0.5, 0, 3.5, -3]
+    for bytes in [little.toSlice(), big.toSlice()]
+    {
+        let gray = expect Image.decode("float.pfm", bytes)
+        Swag.require(gray.pixelFormat == .GrayF32)
+        Swag.require(Memory.compare(gray.pixels.storage(), Gray.buffer, #sizeof(Gray)) == 0)
+    }
 }
 
 // Geometry probing skips pixels and the same sized raster obeys the decode byte limit.

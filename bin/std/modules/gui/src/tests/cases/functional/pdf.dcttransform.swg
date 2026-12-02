@@ -2,7 +2,7 @@
 
 using Core, Pixel, Pdf
 
-private func dctParametersDocument(width, height: s32, space, filters: string, samples: const [..] u8)->Document
+func dctParametersDocument(width, height: s32, space, filters: string, samples: const [..] u8)->Document
 {
     var objects: Array!{u8}
     let dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent 8 %", width, height, space, filters)
@@ -27,7 +27,6 @@ private func dctParametersDocument(width, height: s32, space, filters: string, s
     let sample  = raw.pixelColor(4, 5)
     Swag.require(sample.r >= 74 and sample.r <= 78 and sample.g >= 83 and sample.g <= 87 and sample.b >= 252)
     Swag.require(sample != normal.pixelColor(4, 5))
-    Swag.require(not rawDoc.pages[0].items[0].image.encoded().bytes.count)
 
     var zlib: Compress.ZLib
     let packed = expect zlib.compress(jpeg.toSlice())

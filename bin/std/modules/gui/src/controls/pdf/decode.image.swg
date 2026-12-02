@@ -1794,6 +1794,44 @@ private func jpegColorTransform(parser: *PdfParser, nodeId, parameters: u32)->s6
     return parser.integer(parser.dict(codecParameters, "ColorTransform"), -1)
 }
 
+// An explicit transform can be written back when the DCT filter owns its complete dictionary.
+private func reusableJpegColorTransform(parser: *PdfParser, nodeId, parameters: u32)->s8
+{
+    if parser.nodes[parameters].kind != .Dictionary or parser.nodes[parameters].entries.count != 1
+    {
+        return -1
+    }
+
+    let filter = parser.dict(nodeId, "Filter")
+    if parser.nodes[filter].kind != .Name
+    {
+        return -1
+    }
+
+    let transform = parser.integer(parser.dict(parameters, "ColorTransform"), -1)
+    return transform == 0 or transform == 1 ? cast(s8, transform) : -1
+}
+
+private func sameJpegDeclaration(parser: *PdfParser, nodeId: u32, image: const *Image)->bool
+{
+    return parser.integer(parser.dict(nodeId, "Width")) == image.width and
+           parser.integer(parser.dict(nodeId, "Height")) == image.height and
+           parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8
+}
+
+private func retainedJpegDescriptor(parser: *PdfParser, nodeId, decodeId: u32, channels, inverted: u8, transform: s8)->EncodedImageStream
+{
+    let interpolate = parser.dict(nodeId, "Interpolate")
+    var result      = EncodedImageStream{channels: channels, invertedSamples: inverted, interpolate: parser.boolean(interpolate), jpegColorTransform: transform}
+    if transform >= 0
+    {
+        result.jpegDecodePresent      = decodeId != InvalidNode
+        result.jpegInterpolatePresent = interpolate != InvalidNode and parser.nodes[interpolate].kind == .Boolean
+    }
+
+    return result
+}
+
 private func retainedJpegChannels(parser: *PdfParser, colorName: string, raw: const [..] u8, image: const *Image, canKeepSamples: bool)->u8
 {
     let colorBytes = image.pixelFormat == .Gray8 ? image.byteCount * 3 : image.byteCount
@@ -1978,9 +2016,17 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         let parameters         = parser.dict(nodeId, "DecodeParms")
         let colorTransform     = jpegColor == "DeviceRGB" and parameters != InvalidNode ? jpegColorTransform(parser, nodeId, parameters) : -1
         let supportedRgbDecode = parameters == InvalidNode or colorTransform == 0 or colorTransform == 1
-        let hasKey             = maskId == InvalidNode and
-                                 explicitMask != InvalidNode and
-                                 parser.nodes[explicitMask].kind == .Array
+        var retainedTransform  = -1_s8
+        if parser.retainEncodedStreams and
+           parameters != InvalidNode and
+           (jpegColor == "DeviceGray" or jpegColor == "DeviceRGB")
+        {
+            retainedTransform = reusableJpegColorTransform(parser, nodeId, parameters)
+        }
+
+        let hasKey = maskId == InvalidNode and
+                     explicitMask != InvalidNode and
+                     parser.nodes[explicitMask].kind == .Array
         var keyComponents: u8
         if hasKey
         {
@@ -2058,13 +2104,10 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                    raw.count < keyed.byteCount and
                    colorKey.exact and
                    (decodeId == InvalidNode or ranges.canonical) and
-                   parameters == InvalidNode and
-                   parser.integer(parser.dict(nodeId, "Width")) == keyed.width and
-                   parser.integer(parser.dict(nodeId, "Height")) == keyed.height and
-                   parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8
+                   (parameters == InvalidNode or retainedTransform >= 0) and
+                   sameJpegDeclaration(parser, nodeId, &keyed)
                 {
-                    let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
-                    var encoded     = EncodedImageStream{channels: keyComponents, invertedSamples: ranges.inverted, interpolate: interpolate}
+                    var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, keyComponents, ranges.inverted, retainedTransform)
                     encoded.colorKey.add(colorKey.bounds[0 until cast(u64, keyComponents) * 2])
                     encoded.bytes = #move raw
                     return cacheDecodedImage(parser, nodeId, resourcesId, false, #move keyed, #move encoded)
@@ -2108,12 +2151,13 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 result = decoded.convertedTo(.RGB8)
             }
 
-            let canKeepSamples = unmasked and parameters == InvalidNode and (decodeId == InvalidNode or canReuseDecode)
-            let channels       = retainedJpegChannels(parser, jpegColor, raw.toSlice(), &result, canKeepSamples)
+            let canKeepSamples = unmasked and
+                                 (decodeId == InvalidNode or canReuseDecode) and
+                                 (parameters == InvalidNode or (retainedTransform >= 0 and sameJpegDeclaration(parser, nodeId, &result)))
+            let channels = retainedJpegChannels(parser, jpegColor, raw.toSlice(), &result, canKeepSamples)
             if channels
             {
-                let interpolate = parser.boolean(parser.dict(nodeId, "Interpolate"), false)
-                var encoded     = EncodedImageStream{channels: channels, invertedSamples: invertedSamples, interpolate: interpolate}
+                var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, channels, invertedSamples, retainedTransform)
                 encoded.bytes = #move raw
                 return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result, #move encoded)
             }

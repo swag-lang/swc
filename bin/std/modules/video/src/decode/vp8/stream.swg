@@ -3,18 +3,19 @@
 
 using Core, Core.Errors, Pixel
 
-// Indexed VP8 pictures in their presentation order. Each supported key picture reconstructs
-// independently, so seeking changes the next sample without warming any decoder references.
+// Indexed VP8 pictures in presentation order. Sequential decoding keeps its references.
+// A seek reuses them when it stays within the decoded group and otherwise starts at a key.
 #[Swag.NoCopy]
 struct Stream
 {
-    decoder: Pixel.Vp8.Decoder
-    samples: Array!{SampleEntry}
-    prefix:  Array!{u8}
-    payload: Array!{u8}
-    next:    u64
-    width:   s32
-    height:  s32
+    decoder:        Pixel.Vp8.Decoder
+    samples:        Array!{SampleEntry}
+    prefix:         Array!{u8}
+    payload:        Array!{u8}
+    next:           u64
+    decodedThrough: u64 = Swag.U64.Max
+    width:          s32
+    height:         s32
 }
 
 impl Stream
@@ -36,8 +37,9 @@ impl Stream
         }
 
         try checkOrder(frames.toSlice(), frames.front().presentationTime)
-        .samples = #move frames
-        .next    = 0
+        .samples        = #move frames
+        .next           = 0
+        .decodedThrough = Swag.U64.Max
     }
 
     mtd appendFrames(frames: const [..] SampleEntry) fail
@@ -86,7 +88,39 @@ impl Stream
             fail InvalidFormatError{"VP8 stream has no picture at the requested position"}
         }
 
-        let sample  = .samples[.next]
+        var first = .next
+        if .decodedThrough == Swag.U64.Max or .next != .decodedThrough + 1
+        {
+            while first and not .samples[first].isSync
+            {
+                first -= 1
+            }
+
+            if not .samples[first].isSync
+            {
+                fail InvalidFormatError{"VP8 seek has no preceding key picture"}
+            }
+
+            if .decodedThrough != Swag.U64.Max and .decodedThrough >= first and .decodedThrough < .next
+            {
+                first = .decodedThrough + 1
+            }
+        }
+
+        defer #fail .decodedThrough = Swag.U64.Max
+        for index in first until .next
+        {
+            discard try .readPicture(source, .samples[index])
+        }
+
+        let picture = try .readPicture(source, .samples[.next])
+        .decodedThrough = .next
+        .next += 1
+        return picture
+    }
+
+    private mtd readPicture(source: *ByteSource, sample: SampleEntry)->YuvPlanarView fail
+    {
         let options = DecodeOptions{}
         if .prefix.count > options.maxInputBytes or sample.size > options.maxInputBytes - .prefix.count
         {
@@ -106,9 +140,7 @@ impl Stream
             data = .payload.toSlice()
         }
 
-        let result = try .decoder.decodeFrame(data, .width, .height)
-        .next += 1
-        return result
+        return try .decoder.decodeFrame(data, .width, .height)
     }
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail

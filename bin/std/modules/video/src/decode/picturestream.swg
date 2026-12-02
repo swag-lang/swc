@@ -1,5 +1,5 @@
 //! Format: Format-neutral coded picture track.
-//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 key-picture tracks through one surface.
+//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 picture tracks through one surface.
 //! Not supported: This file does not decode or encode a concrete picture format.
 //! Role: This file owns which coded picture format a container opened, so no reader has to ask.
 //

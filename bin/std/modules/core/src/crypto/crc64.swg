@@ -381,6 +381,16 @@ private impl Crc64
         return finishWideFold!{Polynomial, Reflected}(value, bytes, length, offset)
     }
 
+    #[Swag.NoInline]
+    func(Polynomial: u64) foldAlignedReflected(bytes: const [*] u8, length, initial, head: u64)->u64
+    {
+        let table: const [..] ChecksumRow = Polynomial == IsoPolynomial ? IsoTable : XzTable
+        let full   = (length - head) & ~15_u64
+        let prefix = updateTable(bytes, head, initial, table)
+        let folded = foldQuadBlocks!{Polynomial, true}(bytes + head, full, prefix)
+        return updateTable(bytes + head + full, length - head - full, folded, table)
+    }
+
     func(Polynomial: u64, Reflected: bool) foldBlocks(bytes: const [*] u8, length, initial: u64)->u64
     {
         #static if Reflected
@@ -389,6 +399,15 @@ private impl Crc64
             {
                 if Swag.hasCpuFeature(.CarrylessMultiply512)
                 {
+                    if length >= 256 * 1024_u64
+                    {
+                        let residue = cast(u64, bytes) & 63
+                        if residue
+                        {
+                            return foldAlignedReflected!{Polynomial}(bytes, length, initial, 64 - residue)
+                        }
+                    }
+
                     return foldQuadBlocks!{Polynomial, true}(bytes, length, initial)
                 }
 

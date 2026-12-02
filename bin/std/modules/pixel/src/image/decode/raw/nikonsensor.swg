@@ -1,12 +1,12 @@
-//! Format: Packed Nikon NEF and NRW sensor mosaics.
-//! Supported: Nikon packed 12/14-bit NEF and the COOLPIX P1000 word-packed NRW.
+//! Format: Nikon NEF and NRW sensor mosaics.
+//! Supported: Nikon packed and classic Huffman NEF and the COOLPIX P1000 word-packed NRW.
 //! Role: Unpacks the stored sensor samples and their CFA layout.
 
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
-// Owns the samples of a packed Nikon sensor mosaic in their original numeric range.
+// Owns Nikon Bayer samples in their stored or camera-linearized numeric range.
 public struct NikonSensor
 {
     public
@@ -19,7 +19,8 @@ public struct NikonSensor
     }
 }
 
-// Loads a packed NEF or NRW sensor mosaic using the declared TIFF strips and the supported Nikon packing.
+// Loads a supported NEF or NRW sensor mosaic from its TIFF strips.
+// Classic compressed NEF samples use the linearization declared in the maker note.
 // A request with `decodePixels: false` returns the sensor dimensions and CFA without allocating samples.
 public func loadNikonSensor(fileName: string, options: DecodeOptions = {})->NikonSensor fail
 {
@@ -36,7 +37,7 @@ public func loadNikonSensor(fileName: string, options: DecodeOptions = {})->Niko
     return try decodeNikonSensor(region.bytes(), options)
 }
 
-private struct NikonDecodeCancelledError
+internal struct NikonDecodeCancelledError
 {
     using base: Swag.BaseError
 }
@@ -77,26 +78,34 @@ private func constText(reader: const *Reader, entry: u64)->string fail
     return cast(string, reader.bytes[field.offset until field.offset + length])
 }
 
-private func nikonCompression(reader: *Reader, root: const *Directory)->u32 fail
+private struct NikonNoteCompression
 {
+    kind:          u32
+    curve:         const [..] u8 = []
+    littleEndian:  bool
+}
+
+private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNoteCompression fail
+{
+    var result: NikonNoteCompression
     let exif = try reader.scalar(root.exifDirectory)
     if not exif
     {
-        return 0
+        return result
     }
 
     let directory = try reader.readDirectory(exif)
     let entry     = directory.makerNote
     if not entry or reader.read16(entry + 2) != 7
     {
-        return 0
+        return result
     }
 
     const Signature: [7] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2]
     let field = try reader.entryData(entry, 1)
     if field.count < Signature.count or Memory.compare(reader.bytes.buffer + field.offset, Signature.buffer, Signature.count)
     {
-        return 0
+        return result
     }
 
     if field.count < 18
@@ -114,7 +123,34 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->u32 fail
     }
 
     let fields = try DngSensorIfd.open(&note, note.read32(4))
-    return try fields.integer(0x0093)
+    var kind   = try fields.integer(0x0093)
+    if not kind
+    {
+        // Newer Nikon bodies place the compression value inside a private binary field.
+        let format = try fields.field(0x0051)
+        if format.kind == 7 and format.count >= 12
+        {
+            kind = note.read16(format.data + 10)
+        }
+    }
+
+    result.kind         = kind
+    result.littleEndian = little
+    if kind == 1 or kind == 3 or kind == 4
+    {
+        var entry = try fields.field(0x0096)
+        if not entry.count
+        {
+            entry = try fields.field(0x008C)
+        }
+
+        if entry.count and (entry.kind == 1 or entry.kind == 7)
+        {
+            result.curve = bytes[entry.data until entry.data + entry.count]
+        }
+    }
+
+    return result
 }
 
 private func isNikonCfa(reader: const *Reader, info: const *Directory)->bool fail
@@ -319,6 +355,8 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
 
     var packing: NikonPacking
     var alignment, groupSamples: u32
+    var note: NikonNoteCompression
+    var compressed: bool
     if bits == 12 and compression == 1 and reader.littleEndian and
        Latin1.compare(try constText(&reader, root.model), "COOLPIX P1000", ignoreCase: true) == 0
     {
@@ -328,18 +366,28 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     }
     else if compression == 34713
     {
-        let declaredPacking = try nikonCompression(&reader, &root)
-        if bits == 12 and declaredPacking == 6
+        note = try nikonCompression(&reader, &root)
+        if bits == 12 and note.kind == 6
         {
             packing      = .Little12
             alignment    = 16
             groupSamples = 2
         }
-        else if bits == 14 and declaredPacking == 10
+        else if bits == 14 and note.kind == 10
         {
             packing      = .Little14
             alignment    = 16
             groupSamples = 4
+        }
+        else if (note.kind == 1 or note.kind == 3 or note.kind == 4) and (bits == 12 or bits == 14)
+        {
+            if not note.curve.count
+            {
+                fail InvalidFormatError{"Nikon sensor linearization data is missing"}
+            }
+
+            compressed   = true
+            groupSamples = 2
         }
     }
 
@@ -368,13 +416,38 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
         fail InvalidFormatError{"Nikon sensor strip tables do not cover the image"}
     }
 
+    let count = cast(u64, width) * height
+    if compressed
+    {
+        if expected != 1
+        {
+            fail UnsupportedFormatError{"Nikon Huffman mosaics require one full-height strip"}
+        }
+
+        let first = try offsets.readInteger(0)
+        let size  = try lengths.readInteger(0)
+        if first < reader.headerBytes or not size
+        {
+            fail InvalidFormatError{"Nikon sensor Huffman strip has an invalid range"}
+        }
+
+        let source = try reader.checkedRange(first, size)
+        if options.decodePixels
+        {
+            result.samples.reserve(count)
+            result.samples.count = count
+            try decodeNikonHuffman(result.samples.toSlice(), source, note.curve, width, height, bits, note.littleEndian)
+        }
+
+        return #move result
+    }
+
     if offsets.count > 65_536
     {
         fail UnsupportedFormatError{"Nikon sensor strip count exceeds the reader limit"}
     }
 
     let rowSize = Memory.align(cast(u64, width) * bits / 8, alignment)
-    let count   = cast(u64, width) * height
     var strips: Array!{NikonStrip}
     strips.reserve(offsets.count)
     for index in offsets.count

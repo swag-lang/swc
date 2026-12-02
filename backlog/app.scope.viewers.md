@@ -121,6 +121,11 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   The PICT v2 raster decodes in 0.51 ms against 1.04 ms for FFmpeg QuickDraw and
   3.27 ms for MagickWand Q16.
   Photo CD Base takes 1.23 ms against 8.78 ms for MagickWand with sRGB conversion.
+  On two Kodak Sampler images, the 4Base and 16Base PhotoYCC planes match pcdtojpeg
+  with bilinear interpolation. Native 16Base RGB output takes 78 and 91 ms versus
+  173 and 147 ms for pcdtojpeg, which applies a different RGB transfer.
+  PFM with a nonunit scale decodes 640 x 426 RGB in 0.19 ms in both byte orders,
+  down from 0.75 to 0.82 ms with bit-identical float samples.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   These tests still do not declare a complete matrix for real-world variants,
   malformed input, large files, cancellation, keyboard-only use, themes, DPI, memory ceilings, or
@@ -401,7 +406,8 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | XPM and PICON | `.xpm` `.picon` | XPM2 text and XPM3 C arrays, X11 colors and transparency | XPM1 | [app.scope.viewers.009](app.scope.viewers.md) |
 | Brother embroidery | `.pes` `.pec` | Transparent stitch previews with thread changes and jump commands | Design editing and conversion | [app.scope.viewers.009](app.scope.viewers.md) |
 | Macintosh QuickDraw | `.pict` `.pct` | PICT v2 full-frame RGB and RGBA component PackBits raster | Drawing commands, indexed pictures, PICT v1 and embedded JPEG | [app.scope.viewers.009](app.scope.viewers.md) |
-| Kodak Photo CD | `.pcd` | Base image and stored orientation | High-resolution refinement and Photo CD Overview | [app.scope.viewers.009](app.scope.viewers.md) |
+| Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
+| WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, and intra 4:2:2 stills, grids and identity-derived items, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, alpha, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

@@ -447,6 +447,42 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
     return #move image
 }
 
+private func(SWAP: bool) scalePfm(source: const [*] u32, target: [*] f32, count: u64, factor: f32)
+{
+    using Math.Simd
+    var i: u64
+    while count - i >= 4
+    {
+        let input = load(source + i)
+        #static if SWAP
+        {
+            let bits = Math.byteSwap(input)
+        }
+        else
+        {
+            let bits = input
+        }
+
+        store(target + i, cast #bit(F32x4, bits) / factor)
+        i += 4
+    }
+
+    for sample in i until count
+    {
+        let word = source[sample]
+        #static if SWAP
+        {
+            let bits = Math.byteSwap(word)
+        }
+        else
+        {
+            let bits = word
+        }
+
+        target[sample] = cast #bit(f32, bits) / factor
+    }
+}
+
 private func decodePfm(buffer: const [..] u8, options: DecodeOptions)->Image fail
 {
     var input  = Input{buffer, 2}
@@ -504,15 +540,13 @@ private func decodePfm(buffer: const [..] u8, options: DecodeOptions)->Image fai
             Memory.copy(target, source, byteCount)
         }
     }
+    else if swapBytes
+    {
+        scalePfm!{true}(source, cast([*] f32, target), byteCount / 4, factor)
+    }
     else
     {
-        let values = cast([*] f32, target)
-        for sample in byteCount / 4
-        {
-            let word = source[sample]
-            let bits = swapBytes ? Math.byteSwap(word) : word
-            values[sample] = cast #bit(f32, bits) / factor
-        }
+        scalePfm!{false}(source, cast([*] f32, target), byteCount / 4, factor)
     }
 
     return #move image

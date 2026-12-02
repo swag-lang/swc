@@ -32,8 +32,10 @@ Brother PES and PEC (`.pes`, `.pec`) rasterize the stitch paths as a transparent
 preview using the built-in or stored thread colors.
 Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
-Kodak Photo CD (`.pcd`) opens the Base image, applies its rotation and converts
-PhotoYCC into RGB8.
+WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
+Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
+PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
+or browse Photo CD Overview album pages.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -41,8 +43,10 @@ supported embedded previews in their stored orientation, preferring the largest 
 Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
 Epson ERF opens its MakerNote JPEG and uncompressed RGB thumbnail. Nikon NEF and NRW
 can select reduced uncompressed RGB thumbnails for smaller preview requests.
+Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
+only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
-uncompressed Nikon NEF and NRW files, with their CFA pattern and orientation.
+packed and Huffman-coded Nikon NEF and NRW files, with their CFA pattern and orientation.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr

@@ -766,11 +766,12 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     let swapRedBlue = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
     let hasAlpha    = image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8 or image.pixelFormat == .GrayAlpha8
 
+    let pixelCount = width * height
     result.isGray = true
     var bilevel     = true
     var transparent = false
     var pixel       = source
-    for width * height
+    for pixelCount
     {
         let gray = pixel[grayChannel]
         if not nativeGray and (pixel[0] != gray or pixel[2] != gray)
@@ -812,10 +813,17 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     let components = result.isGray ? 1_u64 : 3_u64
     let rowBytes   = packBits ? (width + 7) / 8 : width * components
     result.bitsPerComponent = packBits ? 1 : 8
-    result.samples.resize(rowBytes * height)
-    if transparent
+    let sampleCount = rowBytes * height
+    let alphaCount  = transparent ? pixelCount : 0_u64
+    result.samples.reserve(sampleCount)
+    if packBits
     {
-        result.alpha.resize(width * height)
+        Memory.clear(result.samples.storage(), sampleCount)
+    }
+
+    if alphaCount
+    {
+        result.alpha.reserve(alphaCount)
     }
 
     for y in height
@@ -848,6 +856,12 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
         {
             Memory.copy(out, row, rowBytes)
         }
+        else if image.pixelFormat == .BGR8
+        {
+            let input  = Swag.makeSlice(row, rowBytes)
+            let output = Swag.makeSlice(out, rowBytes)
+            Swag.require(Pixel.PackedPixel.swapRedBlue24Row(input, output))
+        }
         else
         {
             for x in width
@@ -870,6 +884,8 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
         }
     }
 
+    result.samples.count = sampleCount
+    result.alpha.count   = alphaCount
     return result
 }
 
@@ -995,18 +1011,20 @@ private func compressImageSamples(zlib: *Compress.ZLib, samples: const [..] u8, 
     let up       = bits == 8 and allowUp and (try preferUpPredictor(zlib, samples, width, components, sub))
     if up or sub
     {
-        residuals.resize(samples.count + samples.count / rowBytes)
+        let count = samples.count + samples.count / rowBytes
+        residuals.reserve(count)
+        let output = Swag.makeSlice(residuals.storage(), count)
         if up
         {
-            Swag.require(Pixel.Png.filterUpPredictorRows(samples, residuals.toSlice(), rowBytes))
+            Swag.require(Pixel.Png.filterUpPredictorRows(samples, output, rowBytes))
         }
         else
         {
-            Swag.require(Pixel.Png.filterSubPredictorRows(samples, residuals.toSlice(), rowBytes, components))
+            Swag.require(Pixel.Png.filterSubPredictorRows(samples, output, rowBytes, components))
         }
 
         result.predicted = true
-        input = residuals.toSlice()
+        input = output
     }
 
     // Prediction lowers entropy enough for a short greedy match search to save space.
@@ -1065,6 +1083,9 @@ private func sameEncodedImage(first, second: const *EncodedImageStream, image, p
            first.predictor == second.predictor and
            first.invertedSamples == second.invertedSamples and
            first.interpolate == second.interpolate and
+           first.jpegColorTransform == second.jpegColorTransform and
+           first.jpegDecodePresent == second.jpegDecodePresent and
+           first.jpegInterpolatePresent == second.jpegInterpolatePresent and
            image.width == prior.width and
            image.height == prior.height and
            (first.filter != .Ccitt or sameFaxParameters(&first.fax, &second.fax)) and
@@ -1092,14 +1113,22 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
 
     let encoded = item.image.encoded()
     var key     = Hash.Crc32.compute(encoded.bytes.count ? encoded.bytes.toSlice() : image.pixels.toSlice())
-    if encoded.colorKey.count
+    if encoded.colorKey.count or encoded.jpegColorTransform >= 0
     {
-        // A JPEG can appear with several different masks, each independently reusable.
+        // Resource dictionaries can give equal JPEG streams different sample interpretations.
         var checksum: Hash.Crc32
         checksum.reset(key)
-        let bounds = cast(const [*] u8, encoded.colorKey.storage())
-        checksum.update(Swag.makeSlice(bounds, encoded.colorKey.count * #sizeof(s64)))
-        checksum.update([encoded.invertedSamples, encoded.interpolate ? 1_u8 : 0_u8])
+        if encoded.colorKey.count
+        {
+            let bounds = cast(const [*] u8, encoded.colorKey.storage())
+            checksum.update(Swag.makeSlice(bounds, encoded.colorKey.count * #sizeof(s64)))
+        }
+
+        let transform = cast(u8, encoded.jpegColorTransform + 1)
+        let flags     = (encoded.interpolate ? 1_u8 : 0_u8) |
+                        (encoded.jpegDecodePresent ? 2_u8 : 0_u8) |
+                        (encoded.jpegInterpolatePresent ? 4_u8 : 0_u8)
+        checksum.update([encoded.invertedSamples, transform, flags])
         key = checksum.value()
     }
 
@@ -1268,7 +1297,7 @@ private impl Writer
                     dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent % /Filter /%", image.width, image.height, space, source.bits, filter)
                 }
 
-                if source.invertedSamples
+                if source.invertedSamples or source.jpegDecodePresent
                 {
                     dictionary += " /Decode ["
                     for component in source.channels
@@ -1290,7 +1319,11 @@ private impl Writer
                     dictionary += ']'
                 }
 
-                if source.filter == .Ccitt
+                if source.filter == .Dct and source.jpegColorTransform >= 0
+                {
+                    dictionary.appendFormat(" /DecodeParms << /ColorTransform % >>", source.jpegColorTransform)
+                }
+                else if source.filter == .Ccitt
                 {
                     let fax = &source.fax
                     dictionary.appendFormat(" /DecodeParms << /K % /Columns %", fax.k, image.width)
@@ -1331,9 +1364,9 @@ private impl Writer
                     dictionary.appendFormat(" /DecodeParms << /Predictor % /Colors % /Columns % /BitsPerComponent % >>", source.predictor, source.channels, image.width, source.bits)
                 }
 
-                if source.interpolate
+                if source.interpolate or source.jpegInterpolatePresent
                 {
-                    dictionary += " /Interpolate true"
+                    dictionary += source.interpolate ? " /Interpolate true" : " /Interpolate false"
                 }
 
                 // The editable document owns these immutable bytes through the final write.

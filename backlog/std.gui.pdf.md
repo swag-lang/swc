@@ -437,6 +437,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   samples. The large photo takes 322 ms of save CPU time, down from 377 ms, and its PDF shrinks
   from 11.95 to 11.41 MB. The column fixture takes 8.02 instead of 82.88 ms. The twelve
   compared files retain their PDFium rasters.
+- A simple DCT stream with explicit `ColorTransform` retains its JPEG and metadata. The
+  two keyed RGB fixtures save in 0.74 to 0.75 ms, down from 358 to 423 ms, with identical
+  PDFium rasters at scales 1 and 0.44. Distinct transform, decode and interpolation
+  settings keep separate image objects.
+- Packed BGR rows use the Pixel channel shuffle and fully written sample buffers start
+  uninitialized. The large photo takes 313 instead of 343 ms of encode CPU time. The
+  progressive RGB control takes 108 instead of 115 ms to save. Twelve PDFs keep the same bytes.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -688,6 +695,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Initializing opaque frame storage with its PDF background removes a redundant clear.
   The median page takes 0.15 ms less at 1200 px across the 130-page corpus. The rotated
   PDFBox page takes 11.53 ms instead of 12.95 ms at 2400 px, with unchanged pixels.
+- Short stroke rows keep four intervals beside their count and reuse overflow storage.
+  The dense curves page has 5.14 million intervals at 2400 px, and only 4.6 percent of
+  nonempty subrows have more than four. The page takes 936 instead of 972 ms in the same
+  paired series, and 130 corpus rasters match their previous checksums at 1200 px.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

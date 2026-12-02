@@ -857,10 +857,14 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             {
                 layout.width    = width
                 reference.width = width
-                let actual   = expect Raw.decodeDngSensorPreview(packed, &layout, {})
-                let expected = expect Raw.decodeDngSensorPreview(words, &reference, {})
-                Swag.require(actual.byteCount == expected.byteCount)
-                Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+                // Half-rate previews at side four use complete pairs and one trailing partial cell.
+                for side in [0_u32, 4]
+                {
+                    let actual   = expect Raw.decodeDngSensorPreview(packed, &layout, {}, rasterSide: side)
+                    let expected = expect Raw.decodeDngSensorPreview(words, &reference, {}, rasterSide: side)
+                    Swag.require(actual.byteCount == expected.byteCount)
+                    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+                }
             }
         }
     }

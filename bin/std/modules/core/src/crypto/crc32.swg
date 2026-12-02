@@ -442,6 +442,10 @@ private
     }
 
     #[Swag.NoInline]
+    func advancePrefix(crcReg: u32, bytes: const [*] u8, length: u64)->u32
+        => ~Crc32.updateValue(Swag.makeSlice(bytes, length), ~crcReg)
+
+    #[Swag.NoInline]
     func foldClmul(crcReg: u32, buffer: const [*] u8, length: u64)->u32
     {
         if length >= 8 * Crc32TileBytes and not Swag.jit() and Swag.workerCount() > 1
@@ -468,7 +472,22 @@ private
         {
             if Swag.hasCpuFeature(.CarrylessMultiply512)
             {
-                return foldQuadClmul(crcReg, buffer, length)
+                var initial = crcReg
+                var bytes   = buffer
+                var count   = length
+                if count >= 256 * 1024_u64
+                {
+                    let residue = cast(u64, bytes) & 63
+                    if residue
+                    {
+                        let prefix = 64 - residue
+                        initial = advancePrefix(initial, bytes, prefix)
+                        bytes  += prefix
+                        count  -= prefix
+                    }
+                }
+
+                return foldQuadClmul(initial, bytes, count)
             }
 
             if Swag.hasCpuFeature(.WideCarrylessMultiply)

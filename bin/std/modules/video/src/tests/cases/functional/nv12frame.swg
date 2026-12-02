@@ -112,4 +112,11 @@ using Swag, Core, Core.Errors, Core.Serialization, Pixel
     discard catch frame.convertFrom(&planar) as rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
+
+    planar.resize(4, 4, fullHeightChroma: true)
+    planar.matrix = .Bt709
+    Swag.require(planar.isValid())
+    discard catch frame.convertFrom(&planar) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
 }

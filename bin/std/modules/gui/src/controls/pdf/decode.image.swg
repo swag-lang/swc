@@ -1709,13 +1709,27 @@ private func validImageIntent(parser: *PdfParser, intent: u32)->bool
 }
 
 // The codestream supplies its component precision. The PDF dimensions still define the XObject.
-private func readJpxImage(parser: *PdfParser, nodeId: u32)->Image fail
+private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false)->Image fail
 {
     var owned: Array!{u8}
-    let raw   = try parser.decodeStreamView(nodeId, &owned, true)
+    let raw    = try parser.decodeStreamView(nodeId, &owned, true)
+    let width  = parser.integer(parser.dict(nodeId, "Width"))
+    let height = parser.integer(parser.dict(nodeId, "Height"))
+    if cmyk
+    {
+        if width <= 0 or width > Swag.S32.Max or height <= 0 or height > Swag.S32.Max
+        {
+            fail InvalidFormatError{"PDF JPEG 2000 CMYK image dimensions are invalid"}
+        }
+
+        let samples = #move try Jp2.decodeCmykSamples(raw, cast(s32, width), cast(s32, height))
+        var image   = Image.create(cast(s32, width), cast(s32, height), .RGB8)
+        expandCmyk8(image.pixels.storage(), samples.toSlice().buffer, samples.count / 4)
+        return #move image
+    }
+
     var image = #move try Image.decode(".jp2", raw, {decodeMetadata: false})
-    if parser.integer(parser.dict(nodeId, "Width")) != image.width or
-       parser.integer(parser.dict(nodeId, "Height")) != image.height
+    if width != image.width or height != image.height
     {
         fail InvalidFormatError{"PDF JPEG 2000 image and codestream dimensions disagree"}
     }
@@ -2619,13 +2633,19 @@ private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, exp
         fail UnsupportedFormatError{"PDF JPEG 2000 color-key masks are unsupported"}
     }
 
-    var image = #move try readJpxImage(parser, nodeId)
-    let embeddedAlpha = image.pixelFormat.hasAlpha()
-    let gray = image.pixelFormat.channels() <= 2
     let colorSpace = parser.dict(nodeId, "ColorSpace")
-    if colorSpace != InvalidNode
+    let name       = parser.name(colorSpace)
+    let cmyk       = name == "DeviceCMYK"
+    if cmyk and parser.dictRaw(parser.dict(resourcesId, "ColorSpace"), "DefaultCMYK") != InvalidNode
     {
-        let name = parser.name(colorSpace)
+        fail UnsupportedFormatError{"PDF JPEG 2000 custom default CMYK space is unsupported"}
+    }
+
+    var image         = #move try readJpxImage(parser, nodeId, cmyk)
+    let embeddedAlpha = image.pixelFormat.hasAlpha()
+    let gray          = image.pixelFormat.channels() <= 2
+    if colorSpace != InvalidNode and not cmyk
+    {
         let device = name == "DeviceGray" or name == "DeviceRGB" ? name : resolveJpegDeviceName(parser, name, resourcesId)
         if (gray and device != "DeviceGray") or (not gray and device != "DeviceRGB")
         {
@@ -2759,7 +2779,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             return cacheDecodedImage(parser, nodeId, resourcesId, false, #move image, #move encoded)
         }
 
-        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move image)
+        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly and colorName != "DeviceCMYK", #move image)
     }
 
     // A default gray space affects whether a JBIG2 stream can be kept for saving.

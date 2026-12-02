@@ -393,8 +393,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Embedded alpha mode 2 restores straight colors using the declared matte or black. All
   eight decoded samples in the PDF.js fixture match PDF.js, and the rendered pixel centers
   differ by at most one level per channel.
-- CMYK and unequal component sampling remain open. A per-item limitation would let the
-  rest of a page with an unsupported image render.
+- Four co-sampled eight-bit CMYK components decode with independent PDF soft masks.
+  On the PDFBox reference, 369 of 2,440,044 source components differ from OpenJPEG
+  by one level and the alpha array is identical. The DeviceCMYK to RGB conversion
+  uses the same mapping as other Swag PDF ink planes and differs from PDFium.
+- SIMD inverse color transforms reduce the CMYK witness from 22.45 to 10.67 ms
+  of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
+  Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,
+  against PDFium at 3.23 ms in that separate 1200 px series.
+- DeviceN, custom ink profiles and other unsupported component layouts remain open.
+  Per-item limitations would let the rest of a page render.
 - Related: std.gui.pdf.002.
 
 ### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read

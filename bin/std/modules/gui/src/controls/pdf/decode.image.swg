@@ -2176,7 +2176,8 @@ private func validImageIntent(parser: *PdfParser, intent: u32)->bool
 }
 
 // The codestream supplies its component precision. The PDF dimensions still define the XObject.
-private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false)->Image fail
+private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false, sampledChannels = 0_u32,
+                          sampled: *bool? = null)->Image fail
 {
     var owned: Array!{u8}
     let raw    = try parser.decodeStreamView(nodeId, &owned, true)
@@ -2193,6 +2194,38 @@ private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false)->Image 
         var image   = Image.create(cast(s32, width), cast(s32, height), .RGB8)
         expandCmyk8(image.pixels.storage(), samples.toSlice().buffer, samples.count / 4)
         return #move image
+    }
+
+    if sampledChannels and width > 0 and width <= Swag.S32.Max and height > 0 and height <= Swag.S32.Max
+    {
+        let w = cast(s32, width)
+        let h = cast(s32, height)
+        var samples = #move try Jp2.decodeSubsampledComponents(raw, w, h, sampledChannels)
+        if samples.count
+        {
+            if sampled
+            {
+                sampled[] = true
+            }
+            if sampledChannels == 2
+            {
+                // The verified tint function leaves both inputs in order and pushes zero.
+                var rgb = Image.create(w, h, .RGB8)
+                let input  = samples.toSlice().buffer
+                let output = rgb.pixels.storage()
+                for i in samples.count / 2
+                {
+                    output[i * 3]     = input[i * 2]
+                    output[i * 3 + 1] = input[i * 2 + 1]
+                    output[i * 3 + 2] = 0
+                }
+                return #move rgb
+            }
+
+            var raster = Image.describe(w, h, sampledChannels == 1 ? .Gray8 : .RGB8)
+            raster.pixels = #move samples
+            return #move raster
+        }
     }
 
     var image = #move try Image.decode(".jp2", raw, {decodeMetadata: false})
@@ -3173,7 +3206,82 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
     return #move result
 }
 
-private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, explicitMask: u32, stencil: bool)->Image fail
+// Supports the exact two-input DeviceN tint mapping { 0 }.
+private func jpxDeviceNToRgb(parser: *PdfParser, colorSpace: u32)->bool
+{
+    let values = parser.nodes[colorSpace].values
+    if values.count != 4 or parser.name(values[0]) != "DeviceN" or parser.name(values[2]) != "DeviceRGB"
+    {
+        return false
+    }
+
+    let names = parser.resolve(values[1])
+    if names == InvalidNode or parser.nodes[names].kind != .Array or parser.nodes[names].values.count != 2
+    {
+        return false
+    }
+
+    let first  = parser.name(parser.nodes[names].values[0])
+    let second = parser.name(parser.nodes[names].values[1])
+    let tint   = parser.resolve(values[3])
+    if not first.count or not second.count or first == second or
+       first == "None" or second == "None" or first == "All" or second == "All" or
+       tint == InvalidNode or parser.nodes[tint].kind != .Dictionary or
+       parser.integer(parser.dict(tint, "FunctionType")) != 4 or parser.hasStreamFilters(tint)
+    {
+        return false
+    }
+
+    var domain: [4] f64
+    var range: [6] f64
+    if not readTintNumbers(parser, parser.dict(tint, "Domain"), domain) or
+       not readTintNumbers(parser, parser.dict(tint, "Range"), range)
+    {
+        return false
+    }
+
+    for number, i in range
+    {
+        let expected = cast(f64, i % 2)
+        if number != expected or (i < domain.count and domain[i] != expected)
+        {
+            return false
+        }
+    }
+
+    let bytes = parser.nodes[tint].stream
+    if not bytes.count or bytes.count > 64
+    {
+        return false
+    }
+
+    var function = PdfParser{bytes: bytes}
+    function.skip()
+    if not function.startsWith("{")
+    {
+        return false
+    }
+
+    function.pos += 1
+    let literal = catch function.parseValue() { return false }
+    if function.number(literal, Swag.F64.NaN) != 0
+    {
+        return false
+    }
+
+    function.skip()
+    if not function.startsWith("}")
+    {
+        return false
+    }
+
+    function.pos += 1
+    function.skip()
+    return function.pos == bytes.count
+}
+
+private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, explicitMask: u32, stencil: bool,
+                            sampled: *bool)->Image fail
 {
     let alpha = parser.integer(parser.dict(nodeId, "SMaskInData"))
     if alpha < 0 or alpha > 2 or (alpha and (maskId != InvalidNode or explicitMask != InvalidNode))
@@ -3194,10 +3302,36 @@ private func decodeJpxImage(parser: *PdfParser, nodeId, resourcesId, maskId, exp
         fail UnsupportedFormatError{"PDF JPEG 2000 custom default CMYK space is unsupported"}
     }
 
-    var image         = #move try readJpxImage(parser, nodeId, cmyk)
+    var sampledChannels: u32
+    var deviceN = false
+    if not alpha and maskId == InvalidNode and explicitMask == InvalidNode and
+       parser.integer(parser.dict(nodeId, "BitsPerComponent"), 8) == 8 and
+       parser.dictRaw(nodeId, "Decode") == InvalidNode and
+       parser.dictRaw(nodeId, "DecodeParms") == InvalidNode
+    {
+        let spaces = parser.dict(resourcesId, "ColorSpace")
+        if name == "DeviceGray" and parser.dictRaw(spaces, "DefaultGray") == InvalidNode
+        {
+            sampledChannels = 1
+        }
+        else if parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
+        {
+            if name == "DeviceRGB"
+            {
+                sampledChannels = 3
+            }
+            else if colorSpace != InvalidNode and parser.nodes[colorSpace].kind == .Array and jpxDeviceNToRgb(parser, colorSpace)
+            {
+                sampledChannels = 2
+                deviceN = true
+            }
+        }
+    }
+
+    var image         = #move try readJpxImage(parser, nodeId, cmyk, sampledChannels, sampled)
     let embeddedAlpha = image.pixelFormat.hasAlpha()
     let gray          = image.pixelFormat.channels() <= 2
-    if colorSpace != InvalidNode and not cmyk
+    if colorSpace != InvalidNode and not cmyk and not (deviceN and sampled[])
     {
         let device = name == "DeviceGray" or name == "DeviceRGB" ? name : resolveJpegDeviceName(parser, name, resourcesId)
         if (gray and device != "DeviceGray") or (not gray and device != "DeviceRGB")
@@ -3525,7 +3659,8 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
     let codec          = parser.imageCodec(nodeId)
     if codec == "JPXDecode"
     {
-        var image = #move try decodeJpxImage(parser, nodeId, resourcesId, maskId, explicitMask, stencil)
+        var sampled = false
+        var image = #move try decodeJpxImage(parser, nodeId, resourcesId, maskId, explicitMask, stencil, &sampled)
         if parser.retainEncodedStreams and unmasked and (colorName == "DeviceGray" or colorName == "DeviceRGB")
         {
             // Resource defaults can change whether the source dictionary can be reproduced.
@@ -3533,7 +3668,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             return cacheDecodedImage(parser, nodeId, resourcesId, false, #move image, #move encoded)
         }
 
-        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly and colorName != "DeviceCMYK", #move image)
+        return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly and not sampled and colorName != "DeviceCMYK", #move image)
     }
 
     // A default gray space affects whether a JBIG2 stream can be kept for saving.

@@ -421,8 +421,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   fixture loads in 12.73 instead of 49.09 ms of CPU time. The 1200 px page takes
   21.75 ms against PDFium at 26.21 ms. Across the four tint fixtures, mean RGB
   error against PDFium falls to 0.0004 to 0.215 levels.
-- DeviceN, custom ink profiles and other unsupported component layouts remain open.
-  Per-item limitations would let the rest of a page render.
+- Single-tile 8-bit JPEG 2000 can align independently sampled components
+  to the reference grid, including a nonzero origin. A declared DeviceRGB or
+  DeviceGray space selects the interpretation. The two-ink DeviceN control
+  uses a bounded constant-zero tint expression with an RGB alternate.
+  The four Mozilla images match PDF.js and the OpenJPEG component oracle.
+  On save, the three device-space codestreams keep their bytes and the DeviceN
+  image keeps its raster through RGB Flate. General DeviceN, custom ink profiles
+  and other component layouts remain open.
 - Related: std.gui.pdf.002.
 
 - `Reader.renderPage` can opt in to reduced JPEG 2000 previews. The reader chooses

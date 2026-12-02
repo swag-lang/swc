@@ -189,6 +189,15 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   In the headless Scope viewer, opening the 43.5 MB JPEG-free RW2 paints the
   750 × 500 preview in 22.03 ms and the 3000 × 2000 final image in 70.83 ms.
   Both are medians over 20 warm runs pinned to three cores.
+  Native Panasonic C4/C6 decoding matches 57,988,224 sensor samples in
+  LibRaw across the FileSamples FZ70, G9, LX7 and GH5M2. Their CPU times
+  are 19.31, 26.77, 2.54 and 46.89 ms, against 119.70, 143.50, 13.02
+  and 80.69 ms. FZ70 RGB8 development at the same crop takes 44.37
+  versus 265.71 ms. Reusing the preview rows brings the first callback
+  from 30.26 to 12.70 ms on FZ70, 38.80 to 13.04 ms on G9, and 62.62 to
+  18.47 ms on GH5M2, with the same final pixels. The DC-S9 C8 decoder
+  matches all 24,160,256 sensor samples. The native kernel takes 89.13 ms
+  versus 316.10 ms in LibRaw with its C8 implementation.
   Sony α7R III uncompressed Bayer develops the recorded crop from a
   JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
   preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.

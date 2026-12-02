@@ -86,3 +86,9 @@ and match the known source raster.
 
 - libjxl-spatial-e2.jxl SHA-256 ce711dbef022023195acce56dfd82688d8afe60677a81c1ae684c039dcf6f1ab
 - libjxl-spatial-e3.jxl SHA-256 9f36de1571eb3f780fe97ab06bc6f7a5b2a47c98417cfb1afc788413550c3e3b
+
+libjxl-predicted-palette.jxl was generated with libjxl 0.11.1 at effort 7
+with the modular lossy palette option on 23 × 13 procedural RGB8 samples.
+Its group has a local prediction tree, 31 stored colors, 128 delta entries
+and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
+SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.

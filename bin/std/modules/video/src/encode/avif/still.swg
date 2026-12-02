@@ -17,7 +17,6 @@ func supportsPicture(width, height: u32)->bool
     let columns = (width + 63) / 64
     return width * height <= MaxPictureSize and rows * columns <= MaxTileSuperblocks
 }
-
 const ColorPrimaries = 1_u32 // BT.709.
 const TransferCharacteristics = 13_u32 // sRGB.
 const MatrixCoefficients = 1_u32 // BT.709.
@@ -59,7 +58,7 @@ func imageLevel(width, height: u32)->u32
     return 12
 }
 
-func(Color: bool = false) sequenceHeader(width, height: u32)->Array!{u8}
+func(Color: bool = false, Sample = u8) sequenceHeader(width, height: u32)->Array!{u8}
 {
     var header: HeaderBits
     let widthBits  = Math.max(1_u32, bitWidth(width - 1))
@@ -73,7 +72,7 @@ func(Color: bool = false) sequenceHeader(width, height: u32)->Array!{u8}
     header.write(width - 1, widthBits)
     header.write(height - 1, heightBits)
     header.write(0, 6) // 64×64 superblocks, no intra filters, super-resolution, CDEF or restoration.
-    header.write(0, 1) // 8-bit samples.
+    header.write(#sizeof(Sample) == 1 ? 0 : 1, 1) // Monochrome can use 8 or 10 bits.
     #static if not Color
     {
         header.write(1, 1) // Main profile explicitly signals monochrome.
@@ -127,18 +126,21 @@ func(Color: bool = false, Adaptive: bool = false) frameHeader(width, height: u32
     return #move header.bytes
 }
 
-struct EncodedPaletteBlock
+struct(Sample) EncodedPaletteBlockFor
 {
-    luma:        Palette
+    luma:        SamplePalette!{Sample}
     chroma:      ChromaPalette
-    lumaMap:     [64] u8
-    chromaMap:   [64] u8
+    // The last entry marks missing neighbours in the palette map.
+    lumaMap:     [65] u8
+    chromaMap:   [65] u8
 }
 
-struct TileWriter
+alias EncodedPaletteBlock = EncodedPaletteBlockFor!{u8}
+
+struct(Sample) TileWriterFor
 {
     writer:       SymbolWriter
-    palettes:     Array!{Palette}
+    palettes:     Array!{SamplePalette!{Sample}}
     chroma:       Array!{Palette}
     pixels:       const [..] u8
     width:        u32
@@ -151,9 +153,11 @@ struct TileWriter
     compactWeight: u32
 }
 
-impl TileWriter
+alias TileWriter = TileWriterFor!{u8}
+
+impl TileWriterFor
 {
-    mtd(Color: bool) readBlock(x, y: u32, result: [*] u8, chromaPairs: [*] u16)
+    mtd(Color: bool) readBlock(x, y: u32, result: [*] Sample, chromaPairs: [*] u16)
     {
         for row in 8
         {
@@ -170,14 +174,22 @@ impl TileWriter
                 }
                 else
                 {
-                    result[row * 8 + col] = .pixels[offset]
+                    #static if #sizeof(Sample) == 2
+                    {
+                        let words = cast(const [*] u16, .pixels.buffer)
+                        result[row * 8 + col] = cast(u16, (cast(u32, words[offset]) * 1023 + 32767) / 65535)
+                    }
+                    else
+                    {
+                        result[row * 8 + col] = .pixels[offset]
+                    }
                 }
             }
         }
     }
 
     #[Swag.Inline]
-    mtd(Color: bool, Adaptive: bool) writeResolvedBlock(x, y: u32, block: const *EncodedPaletteBlock)
+    mtd(Color: bool, Adaptive: bool) writeResolvedBlock(x, y: u32, block: const *EncodedPaletteBlockFor!{Sample})
     {
         // All neighbouring leaves are 8×8. They do not select a smaller partition.
         .writer.writeModel!{Adaptive}(0, Partition8[0], &.models.partitions[0][0])
@@ -195,7 +207,7 @@ impl TileWriter
 
         let blocksPerRow = .paddedWidth / 8
         let slot         = (y / 8) * blocksPerRow + x / 8
-        var above, left: Palette
+        var above, left: SamplePalette!{Sample}
         // The palette cache does not cross a superblock row at the top.
         if y % 64
         {
@@ -205,7 +217,7 @@ impl TileWriter
         {
             left = .palettes[slot - 1]
         }
-        .writer.writePalette!{false, Color}(palette, &above, &left)
+        .writer.writePalette!{false, Color or #sizeof(Sample) == 2, Sample}(palette, &above, &left)
         .palettes[slot] = palette[]
         #static if Color
         {
@@ -221,7 +233,9 @@ impl TileWriter
 
     mtd(Color: bool, Adaptive: bool, Compact: bool) writeBlock(x, y: u32)
     {
-        var block: EncodedPaletteBlock
+        var block: EncodedPaletteBlockFor!{Sample}
+        block.lumaMap[64] = 8
+        block.chromaMap[64] = 8
         #static if Compact
         {
             if x + 8 <= .width and y + 8 <= .height
@@ -233,11 +247,19 @@ impl TileWriter
                 return
             }
         }
-        var luma: [64] u8
+        var luma: [64] Sample
         var pairs: [64] u16
         .readBlock!{Color}(x, y, luma, pairs)
-        block.luma = makePalette(luma)
-        mapPalette(&block.luma, luma, block.lumaMap)
+        #static if #sizeof(Sample) == 2
+        {
+            block.luma = makePalette!{10, u16}(luma)
+            mapGray10Palette(&block.luma, luma, block.lumaMap)
+        }
+        else
+        {
+            block.luma = makePalette(luma)
+            mapPalette(&block.luma, luma, block.lumaMap)
+        }
         #static if Color
         {
             block.chroma = makeChromaPalette(pairs, block.chromaMap)
@@ -281,19 +303,19 @@ impl TileWriter
     }
 }
 
-func(Color: bool = false, Adaptive: bool = false) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
+func(Color: bool = false, Adaptive: bool = false, Sample = u8) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
 {
-    if not supportsPicture(width, height) or pixels.count != width * height * (Color ? 3 : 1)
+    if not supportsPicture(width, height) or pixels.count != width * height * (Color ? 3 : #sizeof(Sample))
     {
         fail UnsupportedFormatError{"AVIF palette encoding requires a supported single-tile picture and a matching buffer"}
     }
 
-    var tile = TileWriter{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
+    var tile = TileWriterFor!{Sample}{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
                           paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
-    return finishAv1!{Color, Adaptive, false}(&tile)
+    return finishAv1!{Color, Adaptive, false, Sample}(&tile)
 }
 
-func(Color: bool, Adaptive: bool, Compact: bool) finishAv1(tile: *TileWriter)->Array!{u8}
+func(Color: bool, Adaptive: bool, Compact: bool, Sample = u8) finishAv1(tile: *TileWriterFor!{Sample})->Array!{u8}
 {
     let width  = tile.width
     let height = tile.height
@@ -315,7 +337,7 @@ func(Color: bool, Adaptive: bool, Compact: bool) finishAv1(tile: *TileWriter)->A
         }
     }
 
-    let sequence = sequenceHeader!{Color}(width, height)
+    let sequence = sequenceHeader!{Color, Sample}(width, height)
     var frame    = frameHeader!{Color, Adaptive}(width, height)
     let entropy  = tile.writer.finish()
     frame.add(entropy.toSlice())

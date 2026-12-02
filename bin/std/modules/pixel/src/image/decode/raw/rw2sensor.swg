@@ -1,4 +1,4 @@
-//! Format: 14-bit CFA mosaics in Panasonic RW2 raw format 7.
+//! Format: 12-bit formats 4 and 6 and 14-bit format 7 CFA mosaics in Panasonic RW2.
 //! Role: Reads a bounded sensor strip and returns the original photosites.
 
 #global namespace Raw
@@ -18,61 +18,77 @@ public struct PanasonicSensor
     }
 }
 
-private struct PanasonicC7Layout
+private struct PanasonicSensorLayout
 {
-    width, height, orientation, directory: u32
+    width, height, orientation, directory, mode, bits: u32
     cfa:  [4] u8
     data: ByteRange
 }
 
-private func readPanasonicC7(reader: const *Reader, root: Rw2Root)->PanasonicC7Layout fail
+private func readPanasonicSensorLayout(reader: const *Reader, root: Rw2Root)->PanasonicSensorLayout fail
 {
     let fields = try DngSensorIfd.open(reader, root.directory)
-    if try fields.integer(0x002D) != 7 or try fields.integer(0x000B) != 34316 or try fields.integer(0x000A) != 14
+    let mode = try fields.integer(0x002D)
+    let bits = try fields.integer(0x000A)
+    let predictive = (mode == 4 or mode == 6) and bits == 12
+    let compression = try fields.integer(0x000B)
+    if not (predictive or (mode == 7 and bits == 14)) or (compression != 34316 and (mode != 6 or compression))
     {
-        fail UnsupportedFormatError{"Panasonic sensor needs 14-bit raw format 7"}
+        fail UnsupportedFormatError{"unsupported Panasonic sensor format or sample precision"}
     }
+
+    let block = predictive ? 14_u32 : 9_u32
 
     let width  = try fields.integer(0x0002)
     let height = try fields.integer(0x0003)
     let cfa    = try fields.integer(0x0009)
-    if width < 9 or width > Swag.S32.Max / 2 or width % 9 or not height or height > Swag.S32.Max or
+    if width < block or width > Swag.S32.Max / 2 or width % block or not height or height > Swag.S32.Max or
        not cfa or cfa > 4 or try fields.integer(0x0116, height) != height
     {
         fail InvalidFormatError{"Panasonic sensor geometry is invalid"}
     }
 
     let offset = try fields.integer(0x0118)
-    let length = try fields.integer(0x0117)
-    let expected = cast(u64, width / 9) * height * 16
-    if offset < reader.headerBytes or length != expected
+    let declared = try fields.integer(0x0117)
+    var length = cast(u64, width / block) * height * 16
+    if mode == 4
+    {
+        const PageMask = PanasonicC4Page - 1
+        length = (length + PageMask) & ~PageMask
+    }
+    if offset < reader.headerBytes or (declared != length and (not predictive or declared))
     {
         fail InvalidFormatError{"Panasonic sensor strip does not cover the mosaic"}
     }
     discard try reader.checkedRange(offset, length)
 
     const Patterns: [4][4] u8 = [[0, 1, 1, 2], [1, 0, 2, 1], [1, 2, 0, 1], [2, 1, 1, 0]]
-    return {width, height, root.orientation ? root.orientation : 1, root.directory, Patterns[cfa - 1], {offset, length}}
+    return {width, height, root.orientation ? root.orientation : 1, root.directory, mode, bits, Patterns[cfa - 1], {offset, length}}
 }
 
-private func unpackPanasonicSensor(bytes: const [..] u8, layout: const *PanasonicC7Layout, options: DecodeOptions)->PanasonicSensor fail
+private func unpackPanasonicSensor(bytes: const [..] u8, layout: const *PanasonicSensorLayout, options: DecodeOptions)->PanasonicSensor fail
 {
     let width = cast(s32, layout.width)
     let height = cast(s32, layout.height)
     try options.checkImage(width, height, .Gray16)
-    var result = PanasonicSensor{width, height, 14, layout.orientation, layout.cfa}
+    var result = PanasonicSensor{width, height, layout.bits, layout.orientation, layout.cfa}
     if options.decodePixels
     {
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
         result.samples.count = count
         let input = bytes[layout.data.offset until layout.data.offset + layout.data.length]
-        try decodePanasonicC7(result.samples.toSlice(), input, layout.width, layout.height)
+        switch layout.mode
+        {
+        case 4: try decodePanasonicC4(result.samples.toSlice(), input, layout.width, layout.height)
+        case 6: try decodePanasonicC6(result.samples.toSlice(), input, layout.width, layout.height)
+        case 7: try decodePanasonicC7(result.samples.toSlice(), input, layout.width, layout.height)
+        }
     }
     return #move result
 }
 
-// Maps a Panasonic RW2 or Leica RWL file and returns its stored 14-bit format 7 mosaic.
+// Maps a Panasonic RW2 or Leica RWL file and returns its stored Bayer mosaic.
 // A request with `decodePixels: false` validates the layout without allocating samples.
 public func loadPanasonicSensor(fileName: string, options: DecodeOptions = {})->PanasonicSensor fail
 {
@@ -89,26 +105,179 @@ public func loadPanasonicSensor(fileName: string, options: DecodeOptions = {})->
     let bytes = region.bytes()
     let root = try readRw2Root(bytes)
     var reader = Reader{bytes: bytes, littleEndian: true, headerBytes: Rw2HeaderSize}
-    let layout = try readPanasonicC7(&reader, root)
+    let fields = try DngSensorIfd.open(&reader, root.directory)
+    if try fields.integer(0x002D) == 8
+    {
+        return try loadPanasonicC8Sensor(bytes, &fields, root.orientation, options)
+    }
+    let layout = try readPanasonicSensorLayout(&reader, root)
     return try unpackPanasonicSensor(bytes, &layout, options)
 }
 
-// Panasonic DC-S5 color matrix and saturation from the RawSpeed camera calibration table.
-private const PanasonicS5D65 = Math.Matrix3x3{m: [[0.9744, -0.4899, -0.0798],
-                                                  [-0.3905, 1.2807, 0.1630],
-                                                  [-0.0779, 0.2324, 0.5827]]}
-private const PanasonicS5White = 16_380_u32
+private struct PanasonicPreviewCalibration
+{
+    width, height, left, top, right, bottom, mode, white: u32
+    xyzToCamera: Math.Matrix3x3
+}
+
+// The camera stores the crop, black levels and white balance. The matrix and
+// saturation for each measured camera mode come from the RawSpeed camera table.
+private func panasonicCalibration(reader: *Reader, directory: u32)->PanasonicPreviewCalibration fail
+{
+    let root = try reader.readDirectory(directory)
+    if not root.model
+    {
+        return {}
+    }
+
+    switch try readTiffRawText(reader, root.model)
+    {
+    case "DC-S5":
+        return {6048, 4016, 12, 8, 6012, 4008, 7, 16380,
+                Math.Matrix3x3{m: [[0.9744, -0.4899, -0.0798], [-0.3905, 1.2807, 0.1630], [-0.0779, 0.2324, 0.5827]]}}
+    case "DMC-FZ70":
+        return {4816, 3088, 8, 8, 4616, 3080, 4, 3956,
+                Math.Matrix3x3{m: [[1.1532, -0.2375, -0.0564], [-0.4324, 1.0847, 0.1699], [-0.1066, 0.1749, 0.4351]]}}
+    case "DC-GH5M2":
+        return {5264, 3904, 12, 8, 5196, 3896, 6, 4088,
+                Math.Matrix3x3{m: [[0.9300, -0.2981, -0.0190], [-0.3659, 1.0988, 0.1077], [-0.0755, 0.2287, 0.5016]]}}
+    case "DC-G9":
+        return {5264, 3904, 12, 8, 5196, 3896, 4, 4095,
+                Math.Matrix3x3{m: [[0.7685, -0.3687, -0.0748], [-0.2375, 1.1700, 0.1546], [-0.0634, 0.2249, 0.5111]]}}
+    }
+
+    return {}
+}
 
 internal func hasPanasonicPreviewProfile(bytes: const [..] u8, directory: u32)->bool fail
 {
     var reader = Reader{bytes: bytes, littleEndian: true, headerBytes: Rw2HeaderSize}
-    let root = try reader.readDirectory(directory)
-    if not root.model or try readTiffRawText(&reader, root.model) != "DC-S5"
+    let calibration = try panasonicCalibration(&reader, directory)
+    if not calibration.mode
     {
         return false
     }
+
     let fields = try DngSensorIfd.open(&reader, directory)
-    return try fields.integer(0x002D) == 7 and try fields.integer(0x000A) == 14
+    return try fields.integer(0x002D) == calibration.mode and try fields.integer(0x000A) == (calibration.mode == 7 ? 14 : 12)
+}
+
+#[Swag.Inline]
+private func(Format: u32) readPanasonicPredictiveBlock(source: const [*] u8, offset: u64, output: [*] u16)
+{
+    #static if Format == 4
+    {
+        readPanasonicC4Block(source, offset, output)
+    }
+    else
+    {
+        readPanasonicC6Block(source, offset, output)
+    }
+}
+
+private func(Format: u32, KeepRows: bool) developPanasonicPredictiveReduced(bytes: const [..] u8, source: const *DngSensorPreview,
+                                                                          options: DecodeOptions, step: u32,
+                                                                          retained: [..] u16 = [], decodedRows: [..] bool = [])->Image fail
+{
+    let width  = (source.width + step - 1) / step
+    let height = (source.height + step - 1) / step
+    let packed = bytes.buffer + source.data.offset
+    let stride = cast(u64, source.rawWidth / 14) * 16
+    try options.checkImage(cast(s32, width), cast(s32, height), .RGB8)
+    let count = cast(u64, width) * height * 4
+    if options.maxDecodedBytes and count > options.maxDecodedBytes / 2
+    {
+        fail UnsupportedFormatError{"Panasonic reduced mosaic exceeds the decoded byte limit"}
+    }
+
+    var mosaic: Array!{u16}
+    mosaic.reserve(count)
+    mosaic.count = count
+    for row in height
+    {
+        if Swag.isCancelled()
+        {
+            fail PanasonicDecodeCancelledError{"Panasonic sensor decoding was cancelled"}
+        }
+
+        let first = row * step
+        let center = first + Math.min(step, source.height - first) / 2
+        let y = source.cropY + center * 2
+        let top = mosaic.storage() + cast(u64, row) * width * 4
+        let bottom = top + width * 2
+        let rowOffset = cast(u64, y) * stride
+        #static if KeepRows
+        {
+            let decodedTop = retained.buffer + cast(u64, y) * source.rawWidth
+            let decodedBottom = decodedTop + source.rawWidth
+            for block in source.rawWidth / 14
+            {
+                let offset = rowOffset + cast(u64, block) * 16
+                readPanasonicPredictiveBlock!{Format}(packed, offset, decodedTop + block * 14)
+                readPanasonicPredictiveBlock!{Format}(packed, offset + stride, decodedBottom + block * 14)
+            }
+            decodedRows[y] = true
+            decodedRows[y + 1] = true
+        }
+        else
+        {
+            var last = Swag.U32.Max
+            var topBlock, bottomBlock: [14] u16
+        }
+        for column in width
+        {
+            let firstColumn = column * step
+            let centerColumn = firstColumn + Math.min(step, source.width - firstColumn) / 2
+            let x = source.cropX + centerColumn * 2
+            #static if KeepRows
+            {
+                top[column * 2] = decodedTop[x]
+                top[column * 2 + 1] = decodedTop[x + 1]
+                bottom[column * 2] = decodedBottom[x]
+                bottom[column * 2 + 1] = decodedBottom[x + 1]
+            }
+            else
+            {
+                let block = x / 14
+                let lane  = x - block * 14
+                if block != last
+                {
+                    let offset = rowOffset + cast(u64, block) * 16
+                    readPanasonicPredictiveBlock!{Format}(packed, offset, topBlock.buffer)
+                    readPanasonicPredictiveBlock!{Format}(packed, offset + stride, bottomBlock.buffer)
+                    last = block
+                }
+                top[column * 2] = topBlock[lane]
+                top[column * 2 + 1] = topBlock[lane + 1]
+                bottom[column * 2] = bottomBlock[lane]
+                bottom[column * 2 + 1] = bottomBlock[lane + 1]
+            }
+        }
+    }
+
+    let samples = mosaic.toSlice()
+    let words = Swag.makeSlice(cast(const [*] u8, samples.buffer), samples.count * 2)
+    let layout = DngSensorPreview{width: width, height: height, rawWidth: width * 2, rawHeight: height * 2,
+                                  activeWidth: width * 2, activeHeight: height * 2, bits: 16, compression: 1,
+                                  data: {0, words.count}, channels: source.channels, black: source.black,
+                                  inverseRange: source.inverseRange, toSrgb: source.toSrgb, orientation: source.orientation,
+                                  littleEndian: source.littleEndian}
+    return try decodeDngSensorPreview(words, &layout, options)
+}
+
+private func developPanasonicReduced(bytes: const [..] u8, layout: const *DngSensorPreview, options: DecodeOptions,
+                                     mode, side: u32)->Image fail
+{
+    if mode == 7
+    {
+        return try decodeDngSensorPreview(bytes, layout, options, side)
+    }
+    let step = Math.max(layout.width, layout.height) / side
+    if mode == 4
+    {
+        return try developPanasonicPredictiveReduced!{4, false}(bytes, layout, options, step)
+    }
+    return try developPanasonicPredictiveReduced!{6, false}(bytes, layout, options, step)
 }
 
 internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32,
@@ -116,26 +285,28 @@ internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptio
 {
     let root = try readRw2Root(bytes)
     var reader = Reader{bytes: bytes, littleEndian: true, headerBytes: Rw2HeaderSize}
-    let sensor = try readPanasonicC7(&reader, root)
+    let sensor = try readPanasonicSensorLayout(&reader, root)
     let fields = try DngSensorIfd.open(&reader, sensor.directory)
+    let calibration = try panasonicCalibration(&reader, sensor.directory)
     let left = try fields.integer(0x0005)
     let top = try fields.integer(0x0004)
     let right = try fields.integer(0x0007)
     let bottom = try fields.integer(0x0006)
-    if sensor.width != 6048 or sensor.height != 4016 or left != 12 or top != 8 or right != 6012 or bottom != 4008 or
+    if sensor.mode != calibration.mode or sensor.width != calibration.width or sensor.height != calibration.height or
+       left != calibration.left or top != calibration.top or right != calibration.right or bottom != calibration.bottom or
        sensor.cfa != [0_u8, 1, 1, 2]
     {
         fail UnsupportedFormatError{"Panasonic preview has no calibration for this Bayer geometry"}
     }
 
-    let blackR = try fields.integer(0x001C, PanasonicS5White)
-    let blackG = try fields.integer(0x001D, PanasonicS5White)
-    let blackB = try fields.integer(0x001E, PanasonicS5White)
+    let blackR = try fields.integer(0x001C, calibration.white)
+    let blackG = try fields.integer(0x001D, calibration.white)
+    let blackB = try fields.integer(0x001E, calibration.white)
     let black = Math.max(blackG, Math.max(blackR, blackB))
     let red = try fields.integer(0x0024)
     let green = try fields.integer(0x0025)
     let blue = try fields.integer(0x0026)
-    if black >= PanasonicS5White or not red or not green or not blue
+    if black >= calibration.white or not red or not green or not blue
     {
         fail InvalidFormatError{"Panasonic preview has invalid black level or white balance"}
     }
@@ -145,20 +316,26 @@ internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptio
     {
         fail InvalidFormatError{"Panasonic preview white balance is out of range"}
     }
-    let cameraToXyz = try adaptDngColorMatrixToD50(PanasonicS5D65, neutral)
+    let cameraToXyz = try adaptDngColorMatrixToD50(calibration.xyzToCamera, neutral)
     var layout = DngSensorPreview{rawWidth: sensor.width, rawHeight: sensor.height, bits: 16, compression: 1,
                                   activeWidth: sensor.width, activeHeight: sensor.height,
                                   width: (right - left) / 2, height: (bottom - top) / 2, cropX: left, cropY: top,
                                   black: [cast(f32, blackR), cast(f32, blackG), cast(f32, blackG), cast(f32, blackB)],
-                                  channels: [0, 1, 2, 3], inverseRange: 1.0 / cast(f32, PanasonicS5White - black),
+                                  channels: [0, 1, 2, 3], inverseRange: 1.0 / cast(f32, calibration.white - black),
                                   toSrgb: cameraXyzToSrgb(cameraToXyz, 1.0), orientation: sensor.orientation,
                                   littleEndian: Math.littleEndianToNative(1_u16) == 1}
     let longest = Math.max(layout.width, layout.height)
-    layout.panasonicPacked = true
+    let packed = sensor.mode == 7
+    layout.panasonicPacked = packed
     layout.data = sensor.data
-    if not options.decodePixels or (rasterSide and longest / rasterSide > 1)
+    if not options.decodePixels
     {
         return {image: try decodeDngSensorPreview(bytes, &layout, options, rasterSide),
+                orientation: layout.orientation, encodedBytes: sensor.data.length, format: .Developed}
+    }
+    if rasterSide and longest / rasterSide > 1
+    {
+        return {image: try developPanasonicReduced(bytes, &layout, options, sensor.mode, rasterSide),
                 orientation: layout.orientation, encodedBytes: sensor.data.length, format: .Developed}
     }
 
@@ -169,15 +346,45 @@ internal func developPanasonicPreview(bytes: const [..] u8, options: DecodeOptio
     sensorOptions.maxPixels = 0
     try sensorOptions.checkImage(cast(s32, sensor.width), cast(s32, sensor.height), .Gray16)
     let area = cast(u64, layout.width) * layout.height
+    var mosaic: Array!{u16}
     if let publish = progress.onReady where progress.side and longest / progress.side > 1 and
                                            area >= progress.minFullPixels and not Swag.isCancelled()
     {
-        var first = try decodeDngSensorPreview(bytes, &layout, options, progress.side)
-        publish(&first, layout.orientation)
+        if packed
+        {
+            var first = try decodeDngSensorPreview(bytes, &layout, options, progress.side)
+            publish(&first, layout.orientation)
+        }
+        else
+        {
+            // Decode the sampled Bayer rows first and retain them for the full frame.
+            let count = cast(u64, sensor.width) * sensor.height
+            mosaic.reserve(count)
+            mosaic.count = count
+            var decodedRows: Array!{bool}
+            decodedRows.resize(sensor.height)
+            let step = longest / progress.side
+            var first = sensor.mode == 4 ? try developPanasonicPredictiveReduced!{4, true}(bytes, &layout, options, step, mosaic.toSlice(), decodedRows.toSlice()) :
+                                           try developPanasonicPredictiveReduced!{6, true}(bytes, &layout, options, step, mosaic.toSlice(), decodedRows.toSlice())
+            publish(&first, layout.orientation)
+            let input = bytes[sensor.data.offset until sensor.data.offset + sensor.data.length]
+            if sensor.mode == 4
+            {
+                try decodePanasonicC4(mosaic.toSlice(), input, sensor.width, sensor.height, decodedRows.toSlice())
+            }
+            else
+            {
+                try decodePanasonicC6(mosaic.toSlice(), input, sensor.width, sensor.height, decodedRows.toSlice())
+            }
+        }
     }
 
-    let mosaic = try unpackPanasonicSensor(bytes, &sensor, sensorOptions)
-    let samples = mosaic.samples.toSlice()
+    if mosaic.isEmpty()
+    {
+        var sensorImage = try unpackPanasonicSensor(bytes, &sensor, sensorOptions)
+        mosaic = #move sensorImage.samples
+    }
+    let samples = mosaic.toSlice()
     let words = Swag.makeSlice(cast(const [*] u8, samples.buffer), samples.count * 2)
     layout.panasonicPacked = false
     layout.data = {0, words.count}

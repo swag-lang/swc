@@ -62,3 +62,30 @@ using Swag, Core, Core.Errors, Pixel
     discard catch gray.encodeToBytes("metadata.avif") as error
     Swag.require(error.value() is UnsupportedFormatError)
 }
+
+
+#test
+{
+    Avif.registerImageEncoder()
+    Avif.registerImageDecoder()
+    var image = Image.create(23, 17, .Gray16)
+    let words = cast([*] u16, image.pixels.storage())
+    const Codes = [0_u32, 5, 129, 251, 513, 701, 963, 1023]
+    for index in 23 * 17
+    {
+        words[index] = cast(u16, (Codes[index % 8] * 65535 + 511) / 1023)
+    }
+    let file    = expect image.encodeToBytes("words.avif")
+    let decoded = expect Image.decode("words.avif", file.toSlice())
+    Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == .Gray16)
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+
+    let container = expect Heif.openContainer(file.toSlice())
+    for property in container.properties where property.kind == Heif.boxType("av1C")
+    {
+        let expected: [4] u8 = [0x81, 0, 0x5C, 0]
+        Swag.require(Slice.equals(file[property.data until property.end], expected))
+        return
+    }
+    Swag.require(false)
+}

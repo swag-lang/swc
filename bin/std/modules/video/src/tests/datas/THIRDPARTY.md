@@ -252,6 +252,20 @@ command with `cdf-update-mode=1`. It has 4,043 bytes and SHA-256
 `cbf702dff8d447c31e16185f91187830a1b75f32d6490be1c7031df6711a6e50`.
 The decoded RGB pixels and the fixture license are the same.
 
+`generated-avif-libaom-gray10-adaptive.avif` is a synthetic 64×64
+monochrome image. Index the code values `[0, 5, 129, 251, 1023]` with
+`numpy.random.default_rng(42).integers(5, size=(64, 64))` and write the
+selected words in little-endian, top-down row order. FFmpeg 7.1.5 with
+libaom 3.12.1 encoded it with the lossless screen command above, using
+`-pixel_format gray10le -color_range pc` for the raw input,
+`-profile:v main`, `-colorspace bt709` and `cdf-update-mode=1`.
+
+The AVIF is 1,585 bytes with SHA-256
+`8255ff02c7703a31e5a797a6b601718dc37ff37e5567d893c30c70f72b76334b`.
+Its 10-bit luma is exact in dav1d and libaom. Its normalized 16-bit
+little-endian Pixel buffer has CRC32 `ef878343`. The fixture
+uses the same license as this repository.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -1804,4 +1818,15 @@ signals full-range BT.709.
 - `edited-unci-y210.heif`, 3,268 bytes, SHA-256 `f08a564e7f4d9ce390f6f19cc7fc6f81fb7da8aaf24dfb613bc725b2d130ed29`.
 - `edited-unci-v210.heif`, 2,300 bytes, SHA-256 `1a86044db9d41e40a274c269492e48e9a702ce11416daa84eff7f915156e568b`.
 - `edited-unci-v410.heif`, 3,268 bytes, SHA-256 `8baae25bd7ad8447353698ff30e5387f3607d17279d09fdcf5a9254cc3eea0c4`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with monochrome and embedded opacity
+
+The 34×22 images reuse the grayscale and opacity formulas from the auxiliary
+opacity fixtures. The 8-bit image stores opacity then Y per pixel, with rows
+aligned to 16 bytes and padded with 0xAE. The 16-bit image stores little-endian
+monochrome and opacity words in four tiles grouped by component.
+
+- `edited-unci-gray-alpha8.heif`, 2,070 bytes, SHA-256 `bb775949d097cae438fd0e1c4c8bb97ab96364c38299d901c88a46650718b8fc`.
+- `edited-unci-gray-alpha16.heif`, 3,302 bytes, SHA-256 `113765914a9db5609443cea008aba9f1b579183ec108d4e9ee76ffdab4df7ba3`.
 - Licensed under the same terms as the repository.

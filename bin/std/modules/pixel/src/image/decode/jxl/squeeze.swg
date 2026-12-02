@@ -271,15 +271,7 @@ func readSqueezed(input: *BitInput, plan: const *ResidualPlan, image: *Image, tr
         pixels[c] = #move planes[c].samples
     }
     undoColorRange(&pixels, transforms, 0, transforms.colorCount, width * height)
-    for c in layout.channels
-    {
-        let depth = layout.alphaDepth and c + 1 == layout.channels ? layout.alphaDepth : layout.depth
-        let maximum = cast(s32, (1_u32 << depth) - 1)
-        for &sample in pixels[c]
-        {
-            sample[] = Math.clamp(sample[], 0_s32, maximum)
-        }
-    }
+    clampDisplayPlanes(&pixels, layout)
     if layout.wide
     {
         try writeGroupPixels!{u16}(image, &pixels, {}, 0, 0, width, height, layout, [])

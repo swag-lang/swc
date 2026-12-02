@@ -187,6 +187,7 @@ The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested ov
 It reads RGB8 and RGBA8 uncompressed items in the compact RGB, RGBA, and ABGR
 profiles and in explicit pixel-, component-, row-, or tile-component-interleaved layouts.
 The explicit layouts also preserve unsigned Gray8, Gray16, RGB16, and RGBA16 samples.
+Monochrome items with an embedded opacity channel preserve both channels in RGBA8 or RGBA16.
 The same explicit layouts support 8- and 16-bit YCbCr 4:4:4. The compact `v308` profile
 stores 8-bit 4:4:4. The explicit layouts and the compact `v408` profile support 8-bit YCbCr
 4:4:4 with straight alpha.
@@ -213,21 +214,21 @@ saving one still in a `.heif` container. It writes opaque JPEG by default. Use
 [[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
 [[Video.Heif.UncompressedEncodeOptions]] to store packed Gray8, Gray16, RGB8, RGBA8, RGB16, or RGBA16 samples. Raw item data can be wrapped in one Deflate or zlib stream using the same options.
 [[Video.Heif.encodeUncompressedYuv]] writes planar 8-bit YCbCr 4:2:0, 4:2:2, and
-4:4:4, preserving the planes, range, and color matrix.
+4:4:4, preserving the planes, range, and color matrix. The planes can be stored
+raw or as one Deflate or zlib stream.
 
-[[Video.Avif.registerImageEncoder]] enables `.avif` output for untagged Gray8 and
-RGB8 still pictures up to 4096 pixels per side and 8,912,896 pixels in total. Gray8 uses an AV1
-Main monochrome key image. RGB8 uses AV1 High 4:4:4 with an identity matrix and
-full-range sRGB samples. Blocks with up to eight distinct values are preserved
-exactly. Other blocks are quantized to local palettes. In RGB8, the optional
-compact mode in [[Video.Avif.EncodeOptions]] reduces palette sizes using a shared
-image quality budget.
+[[Video.Avif.registerImageEncoder]] enables native AVIF output for untagged Gray8,
+Gray16 and RGB8 still pictures with up to 4096 pixels per side and 8,912,896 pixels
+in total. Gray8 and Gray16 use AV1 Main monochrome key images at 8 and 10 bits.
+RGB8 uses AV1 High 4:4:4 with an identity matrix and full-range SDR sRGB samples.
+Blocks with up to eight distinct coded values are preserved exactly. Other blocks
+are quantized to local palettes. In RGB8, the optional compact mode in
+[[Video.Avif.EncodeOptions]] reduces palette sizes using a shared quality budget.
 
-[[Video.Avif.registerImageDecoder]] reads the corresponding monochrome and RGB
-single-tile still images as well as compatible AVIF files from other encoders.
-The decoder accepts square palette blocks with fixed or adaptive entropy models
-and zero transform coefficients. It retains full-range samples and observes the Pixel
-input and geometry limits.
+[[Video.Avif.registerImageDecoder]] reads the corresponding single-tile still
+images and compatible external streams with square palette blocks and zero
+transform coefficients. It supports fixed or adaptive entropy models and retains
+full-range samples. Ten-bit luma is normalized to Gray16.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

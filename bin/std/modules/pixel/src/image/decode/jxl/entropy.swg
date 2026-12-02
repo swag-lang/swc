@@ -270,9 +270,18 @@ struct ResidualPlan
     references: u32
 }
 
-func readTree(input: *BitInput, large: bool)->ResidualPlan fail
+func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
 {
-    try input.ensure(2, 3)  // Default DC quantization and shared tree.
+    try input.ensure(1, 1)  // Default DC quantization.
+    if not try input.read(1)
+    {
+        return {}
+    }
+    return try readPredictionPlan(input, large)
+}
+
+func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
+{
     let treeCodes = try readEntropy(input, 6, false)
     var treeState = try beginEntropy(input, &treeCodes)
     var result: ResidualPlan

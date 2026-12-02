@@ -178,7 +178,7 @@ impl Container
 
         let layout = resolved.outputLayout()
         let size = layout.displaySize()
-        let hasIntrinsicAlpha = overlay.transparent or source.uncompressed.channels == 4
+        let hasIntrinsicAlpha = overlay.transparent or source.uncompressed.channels == 4 or source.uncompressed.channels == 2
         var alpha = ResolvedImage{source: item}
         var alphaFormat = PixelFormat.Gray8
         if resolved.alpha.item

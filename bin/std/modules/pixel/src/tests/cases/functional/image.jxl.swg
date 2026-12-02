@@ -300,3 +300,10 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x94958E95_u32)
     }
 }
+
+#test
+{
+    let image = expect Image.load(getTestDataPath("libjxl-predicted-palette.jxl"))
+    Swag.require(image.width == 23 and image.height == 13 and image.pixelFormat == .RGB8)
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0xC0029433_u32)
+}

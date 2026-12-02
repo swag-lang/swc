@@ -353,8 +353,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The public PDF.js `bitmap-mmr.pdf` matches all 159,600 decoded samples in PDFium.
   The 399 by 400 page differs by at most two channel levels on 105 rendered pixels.
   A three-region composition with unaligned offsets matches the reference raster exactly.
-- Next: implement bounded JBIG2 generic/text-region decoding including shared `JBIG2Globals`
-  segments.
+- Generic arithmetic template 0 shares the MQ decoder with JPEG 2000. It decodes packed
+  context windows and batches identical decisions without changing the arithmetic state.
+  Six images match the PDFium source samples. On the 8.4 MP stress file, the optimized
+  1200 px result takes 23.82 ms of CPU time against 49.00 ms for PDFium. The two measured
+  image sizes preserve the Swag bitmap bytes across the MQ change.
+- Next: add the remaining generic templates, stripes, symbol dictionaries, text regions
+  and shared `JBIG2Globals` segments.
 - Done when: the generic region and text region decoding procedures are implemented, including
   the embedded stream form with a shared `/JBIG2Globals` segment.
 - Related: std.gui.pdf.002, std.gui.pdf.015

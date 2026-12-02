@@ -54,7 +54,7 @@ internal impl DngSensorField
 
         if .kind == 10
         {
-            return cast(f32, cast(s32, numerator)) / cast(f32, cast(s32, denominator))
+            return cast(f32, cast #bit(s32, numerator)) / cast(f32, cast #bit(s32, denominator))
         }
 
         return cast(f32, numerator) / cast(f32, denominator)

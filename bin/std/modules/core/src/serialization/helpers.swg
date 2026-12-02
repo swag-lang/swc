@@ -314,6 +314,119 @@ internal func skipAsciiBlanks(start, end: const [*] u8)->const [*] u8
     return assume cast(const [*] u8, blankEnd)
 }
 
+internal struct DecimalFloatSpan
+{
+    end:   const [*] u8?
+    value: f64
+}
+
+// Parses a bounded, canonical decimal with up to 19 significand digits and three exponent digits.
+internal func scanDecimalFloat(start, end: const [*] u8)->DecimalFloatSpan
+{
+    const MaxDigits = 19
+    const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+                                   1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+    var cursor   = start
+    let negative = cursor < end and cursor[] == '-'
+    if negative
+    {
+        cursor += 1
+    }
+
+    if cursor == end or not Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    let integerStart = cursor
+    var mantissa     = cast(u64, cursor[] - '0'_u8)
+    cursor += 1
+    if not mantissa and cursor < end and Latin1.isDigit(cursor[])
+    {
+        return {}
+    }
+
+    while cursor < end and Latin1.isDigit(cursor[])
+    {
+        if cursor - integerStart == MaxDigits
+        {
+            return {}
+        }
+
+        mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+        cursor   += 1
+    }
+
+    var fraction = 0_u64
+    if cursor < end and cursor[] == '.'
+    {
+        cursor += 1
+        let fractionStart = cursor
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - integerStart == MaxDigits + 1
+            {
+                return {}
+            }
+
+            mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+            cursor   += 1
+        }
+
+        fraction = cast(u64, cursor - fractionStart)
+        if not fraction
+        {
+            return {}
+        }
+    }
+
+    var exponent    = -cast(s64, fraction)
+    let hasExponent = cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    if hasExponent
+    {
+        cursor += 1
+        let negativeExponent = cursor < end and cursor[] == '-'
+        if negativeExponent or (cursor < end and cursor[] == '+')
+        {
+            cursor += 1
+        }
+
+        let exponentStart = cursor
+        var power         = 0_s64
+        while cursor < end and Latin1.isDigit(cursor[])
+        {
+            if cursor - exponentStart == 3
+            {
+                return {}
+            }
+
+            power  = power * 10 + cast(s64, cursor[] - '0'_u8)
+            cursor += 1
+        }
+
+        if cursor == exponentStart
+        {
+            return {}
+        }
+
+        exponent += negativeExponent ? -power : power
+    }
+    else if cursor - integerStart <= (fraction ? 16 : 15)
+    {
+        let value = fraction ? cast(f64, mantissa) / PowersOfTen[fraction] : cast(f64, mantissa)
+        return {end: cursor, value: negative ? -value : value}
+    }
+
+    let exact = StrConv.Atod.exact(negative, mantissa, exponent)
+    if exact.ok
+    {
+        return {end: cursor, value: exact.f}
+    }
+
+    let scaled = StrConv.Atod.eiselLemire64(negative, mantissa, exponent)
+    return scaled.ok ? {end: cursor, value: scaled.f} : {}
+}
+
 internal struct DecimalIntegerSpan
 {
     end:      const [*] u8?

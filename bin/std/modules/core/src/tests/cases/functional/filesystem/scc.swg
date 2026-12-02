@@ -307,7 +307,7 @@ namespace Scc
     var writer: Scc.Writer
     writer.initialize(sccTestId("ac28b1b8-f5af-4a37-9c84-00b0889b5611"))
     writer.manifest().name = "old metadata"
-    discard expect writer.addChunk("old payload", {})
+    let reusedId = expect writer.addChunk("old payload", {})
 
     let nextKind = sccTestId("5c8f45c9-7389-44e1-a3d3-7fa56bce2684")
     writer.initialize(nextKind)
@@ -319,6 +319,16 @@ namespace Scc
     Swag.require(reader.kind() == nextKind)
     Swag.require(reader.manifest().name.isEmpty())
     Swag.require(reader.chunks().count == 0)
+    reader.close()
+
+    discard expect writer.addChunk("new payload", {id: reusedId})
+    var duplicate: Swag.Error
+    discard catch writer.addChunk("extra", {id: reusedId}) as duplicate
+    Swag.require(duplicate.value() is Errors.BadParameterError)
+    expect writer.saveAtomic(path)
+    expect reader.initialize(path)
+    let data = expect reader.readChunk(reusedId)
+    Swag.require(reader.chunks().count == 1 and Slice.equals(data.toSlice(), "new payload"))
 }
 
 // The virtual hierarchy can group one logical file and its alternate representations.

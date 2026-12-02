@@ -25,6 +25,34 @@ public struct Aes
 
 private const AesSoftwareShiftRows = cast(U8x16, [0_u8, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11])
 
+// Doubles a big-endian block with the CMAC and SIV reduction polynomial.
+#[Swag.NoInline]
+internal func aesDoubleBigEndianBlock(value: *[AesBlockSize] u8)
+{
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        var carry = 0_u8
+        for index in AesBlockSize
+        {
+            let byteIndex = AesBlockSize - 1 - index
+            let next      = value[][byteIndex] >> 7
+            value[][byteIndex] = cast(u8, (value[][byteIndex] << 1) | carry)
+            carry = next
+        }
+
+        value[][AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
+    }
+    else
+    {
+        let words     = cast([*] u64, &value[][0])
+        let high      = Math.bigEndianToNative(words[0])
+        let low       = Math.bigEndianToNative(words[1])
+        let reduction = 0x87_u64 & (0_u64 - (high >> 63))
+        words[0] = Math.nativeToBigEndian((high << 1) | (low >> 63))
+        words[1] = Math.nativeToBigEndian((low << 1) ^ reduction)
+    }
+}
+
 #[Swag.Inline]
 internal func(LastScheduleKey: bool) aesRoundKeyPair(schedule: const [*] u32, round: u32)->#simd [8] u32
 {

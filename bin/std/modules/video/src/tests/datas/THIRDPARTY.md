@@ -1360,3 +1360,24 @@ which was rounded to 8 bits and packed in bottom-up RGB order.
 - `edited-hevc-main444-12-grid.heic`: 25,615 bytes, SHA-256 `00ce8dd547113d768482bcdb9a158321e690b4ca1e7870a3cd6257d333ff4d55`.
 - `edited-hevc-main444-12-gbr.heic`: 6,951 bytes, SHA-256 `084f3ec1543a07d8e9823ec56a9932689a9ffdea02453ec0e9f7a7da62001254`.
 - License: same as this repository.
+
+### HEIF image overlays
+
+The two fixtures compose 32×32 lossless HEVC tiles. FFmpeg 7.1.5 and libx265
+encode constant `gbrp` planes from a `nullsrc` at 1 frame per second with
+`geq=r=60:g=40:b=30` and `geq=r=200:g=100:b=50`. The opacity item has
+`format=yuv420p,geq=lum=128:cb=128:cr=128,setrange=full`. The encoder uses
+`-tag:v hvc1 -color_range pc` and
+`-x265-params lossless=1:pools=none:frame-threads=1:info=0:log-level=error`.
+The RGB items use profile `main444-8` and `-colorspace rgb`. The opacity
+item uses profile `main`.
+
+An `iovl` item places the first tile at (−10, 5) and the second tile with
+the auxiliary opacity at (16, −7), on a 36×27 translucent canvas. The
+nested fixture places that same image at (1, 1) on an opaque 38×29 canvas.
+The inner item uses signed 16-bit offsets and the outer item uses 32-bit
+fields.
+
+- `edited-hevc-overlay-alpha.heic`: 1,146 bytes, SHA-256 `8accebeca34cda7eb6f8e3b8e218795181f2c66880c225a9fab42df505eb0b2b`.
+- `edited-hevc-overlay-nested.heic`: 1,247 bytes, SHA-256 `071d12353dc0814ac777ab75be3b10df77a13db6a3919abc6dbd45ff9fc1e86f`.
+- License: same as this repository.

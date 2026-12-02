@@ -963,6 +963,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   preparation. The two paths apply different tessellation and edge coverage.
   PDFium takes 477.51 ms for the whole page in the corresponding one-core
   series. The number of stroke fragments is a major cost before pixel blending.
+- RunLength packets write repeated bytes in one bulk operation. The gray test takes
+  7.21 instead of 33.63 ms of load and 14.58 ms end to end at 1200 px, against
+  PDFium at 24.52 ms. The mixed RGB page loads in 9.41 instead of 31.16 ms,
+  and the literal control stays at 3.20 ms. Seven paired bitmaps match.
+- Even-odd scanlines fill paired crossings after sorting. The public Type3 stencil
+  page takes 50.04 instead of 51.79 ms of CPU time at 2400 px. The compound
+  SVG stencil test takes 16.91 instead of 17.68 ms. Both retain their rasters,
+  including crossings at equal X and adjoining edges.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

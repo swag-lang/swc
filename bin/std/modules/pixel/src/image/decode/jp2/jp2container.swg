@@ -151,6 +151,15 @@ internal struct Coding
     precincts:   [33] u8
 }
 
+internal const DirectChannel = Swag.U32.Max
+
+internal struct Palette
+{
+    entries, columns: u32
+    precision: [4] u32
+    samples: Array!{u16}
+}
+
 internal struct Stream
 {
     bytes:       const [..] u8
@@ -159,6 +168,9 @@ internal struct Stream
     quantization: [4] const [..] u8
     roiShifts:   [4] u32
     channels:    [4] u32
+    channelCount: u32
+    paletteColumns: [4] u32
+    palette:     Palette
     sycc:        bool
     tilesOffset: u64
     icc:         const [..] u8
@@ -201,8 +213,12 @@ private impl Box
 private struct Header
 {
     width, height, count, color: u32
+    channelCount: u32
     channels: [4] u32 = [0, 1, 2, 3]
-    hasAlpha, hasDefinitions: bool
+    sources: [4] u32 = [0, 1, 2, 3]
+    paletteColumns: [4] u32 = [DirectChannel, DirectChannel, DirectChannel, DirectChannel]
+    palette: Palette
+    hasAlpha: bool
     icc: const [..] u8
 }
 
@@ -210,13 +226,12 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
 {
     var input = Cursor{box}
     let count = cast(u32, (try input.word()))
-    if header.hasDefinitions or count > header.count or input.remaining() != count * 6
+    if not count or count > header.channelCount or input.remaining() != count * 6
     {
         fail InvalidFormatError{"JPEG 2000 channel definitions have an invalid size"}
     }
 
-    header.hasDefinitions = true
-    let colors = header.count <= 2 ? 1_u32 : 3_u32
+    let colors = header.channelCount <= 2 ? 1_u32 : 3_u32
     var mapping: [4] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
     var seen: u32
     for count
@@ -224,7 +239,7 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
         let channel = cast(u32, (try input.word()))
         let kind    = try input.word()
         let role    = try input.word()
-        if channel >= header.count or (seen & (1_u32 << channel))
+        if channel >= header.channelCount or (seen & (1_u32 << channel))
         {
             fail InvalidFormatError{"JPEG 2000 channel definition index is invalid"}
         }
@@ -256,12 +271,12 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
     var source: u32
     for position in colors where mapping[position] == Swag.U32.Max
     {
-        while source < header.count and (seen & (1_u32 << source))
+        while source < header.channelCount and (seen & (1_u32 << source))
         {
             source += 1
         }
 
-        if source >= header.count
+        if source >= header.channelCount
         {
             fail InvalidFormatError{"JPEG 2000 channel definitions omit a color plane"}
         }
@@ -273,10 +288,96 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
     header.channels = mapping
 }
 
+private func readPalette(bytes: const [..] u8)->Palette fail
+{
+    var input = Cursor{bytes}
+    let entries = cast(u32, (try input.word()))
+    let columns = cast(u32, (try input.byte()))
+    if not entries or entries > 1024 or not columns
+    {
+        fail InvalidFormatError{"JPEG 2000 palette has an invalid shape"}
+    }
+
+    if columns > 4
+    {
+        fail UnsupportedFormatError{"JPEG 2000 palette needs at most four columns"}
+    }
+
+    var result = Palette{entries: entries, columns: columns}
+    let depths = try input.take(columns)
+    var rowBytes: u32
+    for column in columns
+    {
+        let precision = cast(u32, depths[column] & 127) + 1
+        if precision > 16
+        {
+            fail UnsupportedFormatError{"JPEG 2000 palette needs a precision up to 16 bits"}
+        }
+
+        result.precision[column] = precision
+        rowBytes += (precision + 7) / 8
+    }
+
+    if input.remaining() != entries * rowBytes
+    {
+        fail InvalidFormatError{"JPEG 2000 palette entries have an invalid size"}
+    }
+
+    result.samples.reserve(entries * columns)
+    for entries
+    {
+        for column in columns
+        {
+            let precision = result.precision[column]
+            let range = (1_u32 << precision) - 1
+            var level = precision <= 8 ? cast(u32, (try input.byte())) : cast(u32, (try input.word()))
+            // A signed table uses two's complement. Bias it into the display range.
+            if depths[column] & 128
+            {
+                level ^= 1_u32 << (precision - 1)
+            }
+            result.samples.add(cast(u16, level & range))
+        }
+    }
+
+    return #move result
+}
+
+private func readMappings(bytes: const [..] u8, header: *Header) fail
+{
+    if bytes.count % 4 or bytes.count < 4
+    {
+        fail InvalidFormatError{"JPEG 2000 component mappings have an invalid size"}
+    }
+
+    if bytes.count > 16
+    {
+        fail UnsupportedFormatError{"JPEG 2000 supports at most four output channels"}
+    }
+
+    var source = Cursor{bytes}
+    header.channelCount = cast(u32, bytes.count / 4)
+    for channel in header.channelCount
+    {
+        let component = try source.word()
+        let method    = try source.byte()
+        let column    = try source.byte()
+        if component >= header.count or method > 1 or
+           (method == 0 and column) or (method == 1 and column >= header.palette.columns)
+        {
+            fail InvalidFormatError{"JPEG 2000 component mapping is invalid"}
+        }
+
+        header.sources[channel] = component
+        header.paletteColumns[channel] = method == 0 ? DirectChannel : column
+    }
+}
+
 private func readImageHeader(bytes: const [..] u8)->Header fail
 {
     var input = Cursor{bytes}
     var header = Header{icc: ""}
+    var definitions, mappings: const [..] u8?
     while input.remaining()
     {
         let box = try Box.read(&input)
@@ -331,10 +432,16 @@ private func readImageHeader(bytes: const [..] u8)->Header fail
             }
 
         case DefinitionBox:
-            try readDefinitions(box.body, &header)
+            if definitions { fail InvalidFormatError{"JPEG 2000 channel definitions are duplicated"} }
+            definitions = box.body
 
-        case PaletteBox, MappingBox:
-            fail UnsupportedFormatError{"JPEG 2000 indexed color images are unsupported"}
+        case PaletteBox:
+            if header.palette.entries { fail InvalidFormatError{"JPEG 2000 palette is duplicated"} }
+            header.palette = try readPalette(box.body)
+
+        case MappingBox:
+            if mappings { fail InvalidFormatError{"JPEG 2000 component mappings are duplicated"} }
+            mappings = box.body
         }
     }
 
@@ -343,7 +450,21 @@ private func readImageHeader(bytes: const [..] u8)->Header fail
         fail InvalidFormatError{"JPEG 2000 image header is missing"}
     }
 
-    return header
+    header.channelCount = header.count
+    if (header.palette.entries != 0) != (mappings != null)
+    {
+        fail InvalidFormatError{"JPEG 2000 palette and component mappings must occur together"}
+    }
+
+    if let mapping = mappings
+    {
+        try readMappings(mapping, &header)
+    }
+    if let definition = definitions
+    {
+        try readDefinitions(definition, &header)
+    }
+    return #move header
 }
 
 private func divideCeiling(value, divisor: u32)->u32 => value / divisor + cast(u32, value % divisor != 0)
@@ -509,10 +630,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
         fail UnsupportedFormatError{"JPEG 2000 exceeds the encoded byte limit"}
     }
 
-    var result: Stream
-    result.bytes = ""
-    result.coding = Coding{}
-    result.tilesOffset = 0
+    var result = Stream{bytes: "", quantization: ["", "", "", ""], icc: ""}
     var header = Header{icc: ""}
     if input.count >= Signature.count and Slice.equals(input[until Signature.count], Signature)
     {
@@ -612,8 +730,6 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
     result.quantization = quantization
     result.roiShifts = roiShifts
     let count = result.geometry.count
-    let colors = count <= 2 ? 1_u32 : 3_u32
-    let alpha = count == 2 or count == 4
     if header.count and (header.count != count or header.width != result.geometry.canvas.width() or
                          header.height != result.geometry.canvas.height())
     {
@@ -621,12 +737,26 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
     }
 
     result.sycc = header.color == 18
-    result.channels = header.channels
+    result.channelCount = header.count ? header.channelCount : count
+    let colors = result.channelCount <= 2 ? 1_u32 : 3_u32
+    let alpha = result.channelCount == 2 or result.channelCount == 4
+    for c in result.channelCount
+    {
+        let position = header.channels[c]
+        result.channels[c] = header.sources[position]
+        result.paletteColumns[c] = header.paletteColumns[position]
+    }
+    result.palette = #move header.palette
     if alpha != header.hasAlpha or
        ((header.color == 16 or result.sycc) and colors != 3) or
        (header.color == 17 and colors != 1)
     {
         fail UnsupportedFormatError{"JPEG 2000 needs grayscale or RGB with explicitly identified straight alpha"}
+    }
+
+    if result.palette.entries and (result.sycc or result.coding.multipleComponent)
+    {
+        fail UnsupportedFormatError{"JPEG 2000 palette needs independent RGB or gray components"}
     }
 
     if result.coding.multipleComponent and
@@ -637,7 +767,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions)->Stream f
 
     result.icc = header.icc
     try checkComponentSampling(&result)
-    return result
+    return #move result
 }
 
 internal struct TilePart

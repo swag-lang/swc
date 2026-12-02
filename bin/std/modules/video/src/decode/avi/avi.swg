@@ -1452,7 +1452,25 @@ private impl Decoder
         if not source.path().count
         {
             // Memory-backed bitmap rows can be converted directly from the borrowed payload.
-            .copyRows((try source.peek(size)).buffer, target, 0, height)
+            let pixels  = (try source.peek(size)).buffer
+            let workers = cast(u64, target.width) * height >= 3840_u64 * 2160 ? Swag.workerCount() : 1_u32
+            let bands   = Math.min(cast(u64, workers), (height + 63) / 64)
+            if bands <= 1
+            {
+                .copyRows(pixels, target, 0, height)
+            }
+            else
+            {
+                let decoder = me
+                parallel for |decoder, pixels, target, height, bands| index in bands
+                {
+                    let first     = index * height / bands
+                    let end       = (index + 1) * height / bands
+                    let sourceRow = decoder.isTopDown ? height - end : first
+                    decoder.copyRows(pixels + sourceRow * decoder.rowBytes, target, first, end - first)
+                }
+            }
+
             try source.skip(payloadSize)
             return
         }

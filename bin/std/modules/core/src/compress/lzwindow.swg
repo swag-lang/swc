@@ -23,6 +23,8 @@ impl LzWindowMatchFinder
     const PositionMask = (1_u32 << (WindowLog + 1)) - 1
     const TagMask      = ~PositionMask
     const OccupiedBit  = 1_u32 << 31
+    const ShortPositionMask = IndexWord == u64 ? PositionMask : Swag.U32.Max
+    const ShortTagMask      = ~ShortPositionMask
 
     mtd init(size: u64)
     {
@@ -36,6 +38,10 @@ impl LzWindowMatchFinder
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd const hashShort(word: u32)->u32 => (word * 0x9E3779B1_u32) >> .shortShift
+
+    #[Swag.Inline]
+    mtd const shortTag(word: u32)->u32
+        => (word | OccupiedBit) & ShortTagMask
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd const longKey(word: u64)->{slot: u32, tag: u32}
@@ -64,7 +70,9 @@ impl LzWindowMatchFinder
             let short    = cast #wrap (u32, word)
             let slot     = .hashShort(short)
             let near     = shortPositions[slot]
-            shortPositions[slot] = position
+            let tag      = .shortTag(short)
+            // The compact parser stores the tag alongside the wrapped position.
+            shortPositions[slot] = (position & ShortPositionMask) | tag
 
             var distance: u32
             var length: u64
@@ -112,9 +120,10 @@ impl LzWindowMatchFinder
                 }
             }
 
-            if not distance and near
+            if not distance and near and (near & ShortTagMask) == tag
             {
-                let delta = position - #wrap near
+                let delta = (position - #wrap near) & ShortPositionMask
+                // Even with a matching tag, the wrapped candidate must match its bytes.
                 if delta and delta <= Swag.U16.Max and delta <= at and readLe32(source + at - delta) == short
                 {
                     distance = delta
@@ -129,7 +138,8 @@ impl LzWindowMatchFinder
                 {
                     let before = end - 1
                     let store  = cast #wrap (u32, end)
-                    shortPositions[.hashShort(readLe32(source + before))] = store
+                    let preceding = readLe32(source + before)
+                    shortPositions[.hashShort(preceding)] = (store & ShortPositionMask) | .shortTag(preceding)
                     if matchEnd - before >= 8
                     {
                         let key   = .longKey(readLe64(source + before))

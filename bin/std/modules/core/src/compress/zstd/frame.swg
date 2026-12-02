@@ -5,7 +5,7 @@ using Core.Errors
 internal const Magic    = 0xFD2FB528_u32
 internal const MaxBlock = 128_u64 * 1024
 private const MinParallelBytes  = 1024_u64 * 1024
-private const MaxOwnedBatchSize = 16 * MinParallelBytes
+private const MaxBufferedBytes  = 16 * MinParallelBytes
 
 private struct FrameHeader
 {
@@ -30,6 +30,7 @@ private struct FrameRange
     packedEnd:   u64
     outputStart: u64
     size:        u64
+    decoded:     u64
 }
 
 // Decompresses the Zstandard frames in `buffer` into an owned array (RFC 8878).
@@ -38,11 +39,11 @@ private struct FrameRange
 // `maxOutputSize` limits total decoded bytes. Malformed frames fail with
 // [[Core.Errors.InvalidFormatError]]. Output beyond the limit or a required dictionary
 // fails with [[Core.Errors.UnsupportedFormatError]].
-// Large outputs from independent frames with declared sizes can be decoded concurrently.
+// Large groups of independent frames can decode concurrently in bounded batches.
 public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fail
 {
     var result: #returntype
-    try decode(&result, buffer, maxOutputSize, MaxOwnedBatchSize)
+    try decode!{true}(&result, buffer, maxOutputSize)
     return result
 }
 
@@ -50,7 +51,8 @@ public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fa
 //
 // Overlapping slices fail with [[Core.Errors.BadParameterError]]. Insufficient capacity
 // fails with [[Core.Errors.UnsupportedFormatError]]. The call can modify `output` before failing.
-// Large outputs from independent frames with declared sizes can be decoded concurrently.
+// Successful calls preserve unused bytes in `output`. For concurrent decoding of frames
+// without a declared size, this function uses a temporary buffer of up to 16 MiB.
 public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 {
     if lzBuffersOverlap(output, buffer)
@@ -60,18 +62,18 @@ public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 
     var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
     defer result.buffer = null
-    try decode(&result, buffer, output.count)
+    try decode!{false}(&result, buffer, output.count)
     return result.count
 }
 
-private func decode(result: *Array!{u8}, buffer: const [..] u8, limit: u64, batchLimit: u64 = Swag.U64.Max) fail
+private func(Owned: bool) decode(result: *Array!{u8}, buffer: const [..] u8, limit: u64) fail
 {
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
     if limit >= MinParallelBytes and buffer.count and Swag.workerCount() > 1 and
        allocator and Swag.kindOf(allocator) == allocatorType
     {
-        try decodeParallelFrames(result, buffer, limit, batchLimit, allocator)
+        try decodeParallelFrames!{Owned}(result, buffer, limit, allocator)
     }
     else
     {
@@ -167,37 +169,40 @@ private func decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64
     var offset = 0_u64
     while offset < buffer.count
     {
-        let frame = buffer[offset to]
-        if frame.count < 4
-        {
-            fail InvalidFormatError{"truncated Zstandard frame magic"}
-        }
-
-        let magic = readLe32(frame.buffer)
-        if magic == Magic
-        {
-            offset += try decodeFrame(result, frame, limit)
-        }
-        else if (magic & 0xFFFFFFF0) == 0x184D2A50
-        {
-            if frame.count < 8
-            {
-                fail InvalidFormatError{"truncated Zstandard skippable frame header"}
-            }
-
-            let size = cast(u64, readLe32(frame.buffer + 4))
-            if size > frame.count - 8
-            {
-                fail InvalidFormatError{"truncated Zstandard skippable frame"}
-            }
-
-            offset += 8 + size
-        }
-        else
-        {
-            fail InvalidFormatError{"invalid Zstandard frame magic"}
-        }
+        offset += try decodeNextFrame(result, buffer[offset to], limit)
     }
+}
+
+private func decodeNextFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
+{
+    if frame.count < 4
+    {
+        fail InvalidFormatError{"truncated Zstandard frame magic"}
+    }
+
+    let magic = readLe32(frame.buffer)
+    if magic == Magic
+    {
+        return try decodeFrame(result, frame, limit)
+    }
+
+    if (magic & 0xFFFFFFF0) != 0x184D2A50
+    {
+        fail InvalidFormatError{"invalid Zstandard frame magic"}
+    }
+
+    if frame.count < 8
+    {
+        fail InvalidFormatError{"truncated Zstandard skippable frame header"}
+    }
+
+    let size = cast(u64, readLe32(frame.buffer + 4))
+    if size > frame.count - 8
+    {
+        fail InvalidFormatError{"truncated Zstandard skippable frame"}
+    }
+
+    return 8 + size
 }
 
 private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
@@ -283,17 +288,34 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     return cursor
 }
 
-// Read the frame boundary and bound its declared output before reserving a destination.
-private func scanFrame(frame: const [..] u8, header: FrameHeader)->u64 fail
+// Read the frame boundary and check the upper bound before reserving a destination.
+private func scanFrame(frame: const [..] u8, header: FrameHeader, capacity: u64)->{consumed: u64, size: u64} fail
 {
     let maxBlock = Math.min(MaxBlock, header.window)
     var cursor   = header.consumed
-    var required = header.size
+    var required = header.known ? header.size : 0_u64
+    var size     = required
+    if size > capacity
+    {
+        return {consumed: 0, size: 0}
+    }
+
     for
     {
         let block = try readBlockHeader(frame, cursor, maxBlock)
         let bound = block.kind == 2 ? maxBlock : block.size
-        required -= Math.min(required, bound)
+        if header.known
+        {
+            required -= Math.min(required, bound)
+        }
+        else
+        {
+            if bound > capacity - size
+            {
+                return {consumed: 0, size: 0}
+            }
+            size += bound
+        }
         cursor = block.end
         if block.last
         {
@@ -316,20 +338,25 @@ private func scanFrame(frame: const [..] u8, header: FrameHeader)->u64 fail
         cursor += 4
     }
 
-    return cursor
+    return {consumed: cursor, size: size}
 }
 
-private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, limit, batchLimit: u64, allocator: Swag.IAllocator) fail
+private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64, allocator: Swag.IAllocator) fail
 {
     const BatchSize = 16_u64
+    const MaxKnownBytes = Owned ? MaxBufferedBytes : Swag.U64.Max
+    var workspace: Array!{u8}
     var offset = 0_u64
     while offset < buffer.count
     {
         var ranges: [BatchSize] FrameRange
-        let start  = offset
-        let maxEnd = result.count + Math.min(limit - result.count, batchLimit)
-        var count  = 0_u64
-        var end    = result.count
+        let start    = offset
+        let capacity = limit - result.count
+        let known    = Math.min(capacity, MaxKnownBytes)
+        let bounded  = Math.min(capacity, MaxBufferedBytes)
+        var unknown  = false
+        var count    = 0_u64
+        var planned  = 0_u64
         while count < BatchSize and offset < buffer.count
         {
             let frame = buffer[offset to]
@@ -339,26 +366,51 @@ private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, li
             }
 
             let header = try readHeader(frame)
-            if not header.known or header.size > maxEnd - end
+            let cap    = unknown or not header.known ? bounded : known
+            if planned > cap
             {
                 break
             }
 
-            let next = offset + (try scanFrame(frame, header))
-            ranges[count] = {packedStart: offset, packedEnd: next, outputStart: end, size: header.size}
+            let scan = try scanFrame(frame, header, cap - planned)
+            if not scan.consumed
+            {
+                break
+            }
+
+            let next = offset + scan.consumed
+            ranges[count] = {packedStart: offset, packedEnd: next, outputStart: planned, size: scan.size}
             count  += 1
             offset  = next
-            end    += header.size
+            planned += scan.size
+            unknown  = unknown or not header.known
         }
 
-        if count < 2 or end - result.count < MinParallelBytes
+        if count < 2 or planned < MinParallelBytes
         {
-            try decodeFrames(result, buffer[start to], limit)
-            return
+            if count
+            {
+                try decodeFrames(result, buffer[start until offset], limit)
+            }
+            else
+            {
+                offset += try decodeNextFrame(result, buffer[offset to], limit)
+            }
+            continue
         }
 
-        result.grow(end)
-        let destination = result.storage()
+        // Unknown sizes use disjoint upper-bound slots. A caller buffer stages these
+        // slots separately so that compaction writes only the bytes actually decoded.
+        let staged = not Owned and unknown
+        if staged
+        {
+            workspace.reserve(planned)
+        }
+        else
+        {
+            result.grow(result.count + planned)
+        }
+        let destination = staged ? workspace.storage() : result.storage() + result.count
         try parallel for |&ranges, destination, buffer, allocator| index in count
         {
             let context  = Swag.getContext()
@@ -370,8 +422,31 @@ private func decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, li
             var segment = Array!{u8}{buffer: destination + range.outputStart, capacity: range.size}
             defer segment.buffer = null
             discard try decodeFrame(&segment, buffer[range.packedStart until range.packedEnd], range.size)
+            ranges[index].decoded = segment.count
         }
 
-        result.count = end
+        if not unknown
+        {
+            result.count += planned
+            continue
+        }
+
+        for range in ranges[until count]
+        {
+            let from = destination + range.outputStart
+            #static if Owned
+            {
+                let target = result.storage() + result.count
+                if target != from
+                {
+                    Memory.copyOverlapping(target, from, range.decoded)
+                }
+                result.count += range.decoded
+            }
+            else
+            {
+                result.add(Swag.makeSlice(from, range.decoded))
+            }
+        }
     }
 }

@@ -152,6 +152,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   crop to approximately 101 ms in 4:4:4 and 69 ms in 4:2:0 on three cores.
   Jxrlib takes about 92 and 57 ms under that comparison. Eight packed RGB,
   fixed-point, and RGBE fixtures also match the reference output exactly.
+  Direct reconstruction of blocks containing only DC coefficients brings
+  the paired 4:2:0 and 4:4:4 wall times to 58.55 and 91.02 ms, against
+  53.39 and 86.09 ms in jxrlib on the same three-core affinity. All
+  240 comparisons remain exact, including the new precision cases.
   Native JPEG 2000 decodes the 2717 x 3701 image in 213 ms on one core and 97 ms
   on four against 295 ms for OpenJPEG 2.5.3 on four. Swag produces identical pixels
   across worker counts and differs by at most one RGB8 level from the OpenJPEG
@@ -241,6 +245,20 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   of their decoded layers. The C016 and C017 RGB8 items take 27.30 and
   14.73 ms against 32.77 and 18.66 ms in libheif. Their mean RGB differences
   are 0.42 and 0.21 out of 255 and come from layer decoding.
+  Repeated placements of the same item share its decoded raster.
+  The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
+  output. Libheif rejects that file's repeated item reference.
+  Native uncompressed HEIF handles the short RGB, RGBA and ABGR profiles
+  and supported aligned interleaved rows. Ten outputs match libheif
+  1.23.2. The RGB8 FileSamples remux takes 0.026 versus 4.79 ms CPU and
+  the 1920 × 1080 RGB case takes 0.161 versus 40.44 ms.
+  Repeated placements of the same item share its decoded raster.
+  The Nokia C021 wall time drops from 54.35 to 26.67 ms with identical
+  output. Libheif rejects that file's repeated item reference.
+  Native uncompressed HEIF handles the short RGB, RGBA and ABGR profiles
+  and supported aligned interleaved rows. Ten outputs match libheif
+  1.23.2. The RGB8 FileSamples remux takes 0.026 versus 4.79 ms CPU and
+  the 1920 × 1080 RGB case takes 0.161 versus 40.44 ms.
   Eight authentic Wavefront RLA Ginsu images agree with OpenImageIO at the
   stored precision, including 8-, 10-, and 16-bit integers and 32-bit floats.
   The 10-bit normalization into RGB16 differs by at most one level. Ginsu
@@ -613,7 +631,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
+| HEIF still images | `.heic` `.heif` `.hif` | HEVC Main, Main 10, Main12, and supported 4:2:2, 4:4:4 and monochrome stills, grids, overlays and identity-derived items, JPEG primary items, uncompressed RGB and alpha layouts, identity-matrix GBR, single-image and gridded HEVC alpha with straight or premultiplied samples, embedded HEVC and JPEG thumbnails, whole-pixel clean apertures, rotation and mirroring | HDR transfer, fractional apertures, rotated grid tiles, other image codecs and sequences | [app.scope.viewers.009](app.scope.viewers.md) |
 | Other modern codecs | `.avif` `.jxl` | none | Pixel codecs | std.pixel.image.026, std.pixel.image.027 |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |

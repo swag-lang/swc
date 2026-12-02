@@ -40,13 +40,31 @@ private func jsonAsciiEscape(code: u8)->u8
 #[Swag.Inline]
 private func skipJsonDigits(bytes: const [..] u8, start: u64)->u64
 {
-    var digitEnd = start
-    while digitEnd < bytes.count and Latin1.isDigit(bytes[digitEnd])
+    let end    = bytes.buffer + bytes.count
+    var cursor = bytes.buffer + start
+
+    #static if not BIG_ENDIAN
     {
-        digitEnd += 1
+        while end - cursor >= #sizeof(u64)
+        {
+            var word: u64
+            Memory.copy(&word, cursor, #sizeof(u64))
+            let nonDigits = decimalNonDigitMask(word)
+            if nonDigits
+            {
+                return cast(u64, cursor - bytes.buffer) + Swag.trailingZeros(nonDigits) / 8
+            }
+
+            cursor += #sizeof(u64)
+        }
     }
 
-    return digitEnd
+    while cursor < end and Latin1.isDigit(cursor[])
+    {
+        cursor += 1
+    }
+
+    return cast(u64, cursor - bytes.buffer)
 }
 
 private func scanJsonNumber(bytes: const [..] u8)->JsonNumberSpan
@@ -1060,8 +1078,11 @@ public impl Json
         case s8, s16, s32, s64, u8, u16, u32, u64:
             return try .readInteger!{NT}()
 
-        case f32: return try .readF32Value()
-        case f64: return try .readF64Value()
+        case f32:
+            return try .readF32Value()
+
+        case f64:
+            return try .readF64Value()
         }
     }
 }

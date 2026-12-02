@@ -111,10 +111,23 @@ impl Container
         result.fill(overlay.background)
         var layerOptions = options
         layerOptions.decodeMetadata = false
-        for sourceId, index in item.sources
+        var index = 0_u64
+        while index < item.sources.count
         {
+            let sourceId = item.sources[index]
             let source = try .decodeItem(sourceId, layerOptions, path)
-            compositeOverlay(&result, &source, overlay.offsets[index])
+            // Consecutive placements can reuse their decoded source without changing layer order.
+            while true
+            {
+                compositeOverlay(&result, &source, overlay.offsets[index])
+                index += 1
+                if index == item.sources.count or item.sources[index] != sourceId
+                {
+                    break
+                }
+
+                try checkDecodeCancellation()
+            }
         }
 
         return #move result

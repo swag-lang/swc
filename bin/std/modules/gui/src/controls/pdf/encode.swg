@@ -25,6 +25,9 @@ private struct ImageSources
 {
     byChecksum:    HashTable!{u32, ImageSource}
     byImage:       HashTable!{u64, u32}
+    pendingImage:  const *Image?
+    pendingStream: const *EncodedImageStream?
+    pendingNumber: u32
     encodedBytes:  u64
     borrowStreams: bool
 }
@@ -79,11 +82,42 @@ private struct Writer
     borrowStreams:     bool
 }
 
+#[Swag.Inline]
+private func writePdfUnsigned(end: [*] u8, value: u64)->[*] u8
+{
+    var start  = end
+    var number = value
+    for
+    {
+        start   -= 1
+        start[] = '0'_u8 + cast(u8, number % 10)
+        number  /= 10
+        if not number
+        {
+            return start
+        }
+    }
+}
+
 private impl Writer
 {
     mtd append(text: string)
     {
         .bytes.add(cast(const [..] u8, text))
+    }
+
+    mtd appendUnsigned(number: u64)
+    {
+        var digits: [20] u8
+        let end   = cast([*] u8, &digits[0]) + digits.count
+        let start = writePdfUnsigned(end, number)
+        .append(Swag.makeString(start, cast(u64, end - start)))
+    }
+
+    mtd appendReference(number: u32)
+    {
+        .appendUnsigned(number)
+        .append(" 0 R")
     }
 
     mtd const position()->u64 => .flushed + .bytes.count + .streamBytes
@@ -118,7 +152,8 @@ private impl Writer
         }
 
         .offsets[number] = .position()
-        .append(Format.toString("% 0 obj\n", number).toString())
+        .appendUnsigned(number)
+        .append(" 0 obj\n")
     }
 
     mtd endObject()
@@ -136,7 +171,9 @@ private impl Writer
             .append(" ")
         }
 
-        .append(Format.toString("/Length % >>\nstream\n", count).toString())
+        .append("/Length ")
+        .appendUnsigned(count)
+        .append(" >>\nstream\n")
     }
 
     mtd appendStreamPart(data: const [..] u8, borrow: bool)
@@ -1720,23 +1757,8 @@ private func sameEncodedImage(first, second: const *EncodedImageStream, image, p
            Slice.equals(first.bytes.toSlice(), second.bytes.toSlice())
 }
 
-private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *ImageSources?)->ImageObject
+private func imageSourceChecksum(image: const *Image, encoded: const *EncodedImageStream)->u32
 {
-    if not sources
-    {
-        let result = ImageObject{nextObject[], true}
-        nextObject[] += 1
-        return result
-    }
-
-    let image    = unwrap item.imageValue()
-    let identity = cast(u64, cast(const *void, image))
-    if let known = sources.byImage.tryFind(identity)
-    {
-        return {number: known.value, firstUse: false}
-    }
-
-    let encoded = item.image.encoded()
     let mask    = encoded.softMask()
     var key     = Hash.Crc32.compute(encoded.bytes.count ? encoded.bytes.toSlice() : image.pixels.toSlice())
     if encoded.colorKey.count or
@@ -1786,21 +1808,61 @@ private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *
         key = checksum.value()
     }
 
-    // Compare contents and metadata too, since separate image owners may hold the same data.
-    if let source = sources.byChecksum.tryFind(key)
+    return key
+}
+
+private func allocateImageObject(item: const *Item, nextObject: *u32, sources: *ImageSources?)->ImageObject
+{
+    if not sources
     {
-        let prior = &source.value
-        let same  = (encoded.bytes.count or prior.encoded.bytes.count) ?
-                    sameEncodedImage(encoded, prior.encoded, image, prior.image) : sameImageSource(image, prior.image)
-        if same
-        {
-            sources.byImage.add(identity, prior.number)
-            return {number: prior.number, firstUse: false}
-        }
+        let result = ImageObject{nextObject[], true}
+        nextObject[] += 1
+        return result
+    }
+
+    let image    = unwrap item.imageValue()
+    let identity = cast(u64, cast(const *void, image))
+    if let known = sources.byImage.tryFind(identity)
+    {
+        return {number: known.value, firstUse: false}
+    }
+
+    let encoded = item.image.encoded()
+    let mask    = encoded.softMask()
+    let current = ImageSource{nextObject[], image, encoded}
+    if not sources.byImage.count
+    {
+        // A single owner never needs a content checksum, even if several pages refer to it.
+        sources.pendingImage  = current.image
+        sources.pendingStream = current.encoded
+        sources.pendingNumber = current.number
     }
     else
     {
-        sources.byChecksum.add(key, ImageSource{nextObject[], image, encoded})
+        if let pending = sources.pendingImage
+        {
+            let first = ImageSource{sources.pendingNumber, pending, unwrap sources.pendingStream}
+            sources.byChecksum.add(imageSourceChecksum(first.image, first.encoded), first)
+            sources.pendingImage = null
+        }
+
+        let key = imageSourceChecksum(image, encoded)
+        // Compare contents and metadata too, since separate image owners may hold the same data.
+        if let source = sources.byChecksum.tryFind(key)
+        {
+            let prior = &source.value
+            let same  = (encoded.bytes.count or prior.encoded.bytes.count) ?
+                        sameEncodedImage(encoded, prior.encoded, image, prior.image) : sameImageSource(image, prior.image)
+            if same
+            {
+                sources.byImage.add(identity, prior.number)
+                return {number: prior.number, firstUse: false}
+            }
+        }
+        else
+        {
+            sources.byChecksum.add(key, current)
+        }
     }
 
     let result = ImageObject{nextObject[], true}
@@ -1830,8 +1892,13 @@ private func allocatePageObjects(page: const *Page, nextObject: *u32, sources: *
     }
 
     var objects: #returntype
-    objects.page    = nextObject[]
-    nextObject[]    += 1
+    objects.page = nextObject[]
+    nextObject[] += 1
+    if page.items.isEmpty()
+    {
+        return objects
+    }
+
     objects.content = nextObject[]
     nextObject[]    += 1
     for item in page.items where item.kind == .Image
@@ -1885,6 +1952,13 @@ private impl Writer
         .append("%%EOF\n")
     }
 
+    mtd writeEmptyPage(page: const *Page, pageObject: u32)
+    {
+        .beginObject(pageObject)
+        .append(Format.toString("<< /Type /Page /Parent % 0 R /MediaBox [0 0 % %] /Resources << >> >>\n", PagesObject, pdfNumber(page.width), pdfNumber(page.height)).toString())
+        .endObject()
+    }
+
     mtd writePage(page: const *Page, objects: const *PageObjects, fonts: const [..] StandardFont, fontObjects: const [..] u32, nextObject: *u32) fail
     {
         var cidFonts: Array!{CidFontUse}
@@ -1895,18 +1969,29 @@ private impl Writer
         }
 
         .beginObject(objects.page)
-        .append(Format.toString("<< /Type /Page /Parent % 0 R /MediaBox [0 0 % %] /Resources <<", PagesObject, pdfNumber(page.width), pdfNumber(page.height)).toString())
+        .append("<< /Type /Page /Parent ")
+        .appendReference(PagesObject)
+        .append(" /MediaBox [0 0 ")
+        var dimensions: String
+        appendPdfPoint(&dimensions, {page.width, page.height}, "] /Resources <<")
+        .append(dimensions.toString())
         if fontObjects.count or cidFonts.count
         {
             .append(" /Font <<")
             for fontObject, fontIndex in fontObjects
             {
-                .append(Format.toString(" /F% % 0 R", fontIndex, fontObject).toString())
+                .append(" /F")
+                .appendUnsigned(fontIndex)
+                .append(" ")
+                .appendReference(fontObject)
             }
 
             for font, fontIndex in cidFonts
             {
-                .append(Format.toString(" /C% % 0 R", fontIndex, font.object).toString())
+                .append(" /C")
+                .appendUnsigned(fontIndex)
+                .append(" ")
+                .appendReference(font.object)
             }
 
             .append(" >>")
@@ -1917,13 +2002,18 @@ private impl Writer
             .append(" /XObject <<")
             for imageObject, imageIndex in objects.images
             {
-                .append(Format.toString(" /Im% % 0 R", imageIndex, imageObject.number).toString())
+                .append(" /Im")
+                .appendUnsigned(imageIndex)
+                .append(" ")
+                .appendReference(imageObject.number)
             }
 
             .append(" >>")
         }
 
-        .append(Format.toString(" >> /Contents % 0 R >>\n", objects.content).toString())
+        .append(" >> /Contents ")
+        .appendReference(objects.content)
+        .append(" >>\n")
         .endObject()
 
         // A shorter lazy search reduces save time for long operator streams.
@@ -2178,16 +2268,26 @@ internal func writeGeneratedDocument(file: *File.FileStream, count: u64, source:
     {
         let page    = #move try source(i)
         let objects = #move try allocatePageObjects(&page, &nextObject)
-        try writer.writePage(&page, &objects, noFonts.toSlice(), noFontObjects.toSlice(), &nextObject)
+        if objects.content
+        {
+            try writer.writePage(&page, &objects, noFonts.toSlice(), noFontObjects.toSlice(), &nextObject)
+        }
+        else
+        {
+            writer.writeEmptyPage(&page, objects.page)
+        }
         try writer.flush(file)
         pages.add(objects.page)
     }
 
     writer.beginObject(PagesObject)
-    writer.append(Format.toString("<< /Type /Pages /Count % /Kids [", count).toString())
+    writer.append("<< /Type /Pages /Count ")
+    writer.appendUnsigned(count)
+    writer.append(" /Kids [")
     for number in pages
     {
-        writer.append(Format.toString(" % 0 R", number).toString())
+        writer.append(" ")
+        writer.appendReference(number)
     }
 
     writer.append(" ] >>\n")
@@ -2234,10 +2334,13 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     writer.writeHeader()
 
     writer.beginObject(PagesObject)
-    writer.append(Format.toString("<< /Type /Pages /Count % /Kids [", document.pages.count).toString())
+    writer.append("<< /Type /Pages /Count ")
+    writer.appendUnsigned(document.pages.count)
+    writer.append(" /Kids [")
     for objects in layout
     {
-        writer.append(Format.toString(" % 0 R", objects.page).toString())
+        writer.append(" ")
+        writer.appendReference(objects.page)
     }
 
     writer.append(" ] >>\n")
@@ -2257,7 +2360,14 @@ private func prepareDocumentWriter(document: const *Document, borrowStreams: boo
     for page, pageIndex in document.pages
     {
         let objects = &layout[pageIndex]
-        try writer.writePage(page, objects, fonts.toSlice(), fontObjects.toSlice(), &nextObject)
+        if objects.content
+        {
+            try writer.writePage(page, objects, fonts.toSlice(), fontObjects.toSlice(), &nextObject)
+        }
+        else
+        {
+            writer.writeEmptyPage(page, objects.page)
+        }
     }
 
     writer.writeTrailer(nextObject)

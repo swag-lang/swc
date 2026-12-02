@@ -1516,16 +1516,23 @@ impl Deflate
     }
 
     #[Swag.Safety(.All, false)]
-    mtd compressFastMatches(source: const [..] u8)
+    mtd(Tagged: bool) compressFastMatches(source: const [..] u8)
     {
         let d         = unwrap .state
         let input     = source.buffer
         let inputSize = cast(u32, source.count)
 
-        // Two recent positions share one bucket in the existing link storage.
+        // Reuse the chain storage for the two recent positions and any hash tags.
+        const TagBits = 8_u32
+        const TagMask = (1_u32 << TagBits) - 1
         #assert(LzHashSize * #sizeof(u32) <= LzDictSize * 2 * #sizeof(u16))
         let matchHeads = cast([*] u32, &d.next[0])
         Memory.clear(matchHeads, LzHashSize * #sizeof(u32))
+        #static if Tagged
+        {
+            Memory.clear(&d.hash[0], #sizeof(d.hash))
+        }
+
         Memory.clear(&d.hash3[0], #sizeof(d.hash3))
         var origin = 0_u32
         while origin < inputSize
@@ -1539,21 +1546,30 @@ impl Deflate
             {
                 let word   = cast(const [*] u32, current)[0]
                 let window = Math.bigEndianToNative(word)
-                let key    = (window * LzHashMultiplier) >> LzHashDiscard
+                let mixed  = window * LzHashMultiplier
+                let key    = mixed >> LzHashDiscard
+                let tag    = (mixed >> (LzHashDiscard - TagBits)) & TagMask
                 let key3   = ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
                 var heads  = matchHeads[key]
+                var tags   = Tagged ? cast(u32, d.hash[key]) : 0_u32
                 let head3  = d.hash3[key3]
                 matchHeads[key] = (heads << 16) | cast(u32, cast(u16, origin))
-                d.hash3[key3]   = cast(u16, origin)
+                #static if Tagged
+                {
+                    d.hash[key] = cast #wrap (u16, (tags << TagBits) | tag)
+                }
+                d.hash3[key3] = cast(u16, origin)
 
-                // The bucket keeps only position low bits. Validate the candidate in
-                // the current window before using it, including after a wrap.
+                // A tag rules out a collision without reading the candidate bytes.
+                // Always check the distance and bytes, including after a position wrap.
                 for 2
                 {
-                    let head = cast(u16, heads & 0xFFFF)
+                    let head         = cast(u16, heads & 0xFFFF)
+                    let candidateTag = tags & TagMask
+                    let distance     = cast(u32, cast(u16, (origin - head)))
                     heads >>= 16
-                    let distance = cast(u32, cast(u16, (origin - head)))
-                    if head and distance and distance <= history
+                    tags  >>= TagBits
+                    if (not Tagged or candidateTag == tag) and head and distance and distance <= history
                     {
                         let candidate = current - distance
                         if cast(const [*] u32, candidate)[0] == word
@@ -1848,7 +1864,15 @@ public impl Deflate
                 let repeated = Deflate.hasRepeatedRuns(source)
                 if (d.compressFlags & FastMatching) and source.count >= 2048 and not repeated
                 {
-                    .compressFastMatches(source)
+                    // Clearing the tags costs more than it saves on small inputs.
+                    if source.count >= 64 * 1024
+                    {
+                        .compressFastMatches!{true}(source)
+                    }
+                    else
+                    {
+                        .compressFastMatches!{false}(source)
+                    }
                 }
                 else
                 {

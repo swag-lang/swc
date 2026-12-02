@@ -1381,3 +1381,20 @@ fields.
 - `edited-hevc-overlay-alpha.heic`: 1,146 bytes, SHA-256 `8accebeca34cda7eb6f8e3b8e218795181f2c66880c225a9fab42df505eb0b2b`.
 - `edited-hevc-overlay-nested.heic`: 1,247 bytes, SHA-256 `071d12353dc0814ac777ab75be3b10df77a13db6a3919abc6dbd45ff9fc1e86f`.
 - License: same as this repository.
+
+### Packed uncompressed HEIF
+
+Each fixture stores a 9×7 image under the `unci` item type. At coordinates
+`x,y`, the low eight bits of `29*x+17*y`, `13*x+39*y`,
+`7*x+41*y`, and `91+19*x+23*y` give R, G, B, and A.
+
+The `rgb3`, `rgba`, and `abgr` profiles use version 1 `uncC`. The
+aligned `unci` fixture uses version 0 `uncC`, a `cmpd` table,
+G-B-R byte order, 16-byte row alignment, and 64-byte tile alignment.
+The padding is 0x51 for rows and 0x49 at the end of the tile.
+
+- `edited-unci-rgb3.heif`: 445 bytes, SHA-256 `89871eb2f24b22891235d2302361bc2f8f0aa310001e036764c949a8c4f089b0`.
+- `edited-unci-rgba.heif`: 509 bytes, SHA-256 `95c2967e2879d68c865deb615692cf9d9813016159fd7980c068b24066ab872b`.
+- `edited-unci-abgr.heif`: 509 bytes, SHA-256 `8e182373c585dffc0394d54aa158a44ee441fe0a278cc85d9cbd7c1f7c867c0c`.
+- `edited-unci-aligned.heif`: 574 bytes, SHA-256 `4d9cf260b1f70a0f7c332ec0363ba767445e7625fdce6fcc4b827988d0f21e64`.
+- License: same as this repository.

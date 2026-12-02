@@ -111,6 +111,8 @@ CMYK and CMYKA render to RGB or RGBA. Images with additional independent
 components display their available grayscale or first three color components.
 Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
 Fixed-point and RGBE pictures convert to floating-point output.
+Windows Imaging Component layouts include premultiplied RGBA8 and RGB
+with a padding sample in the integer and floating layouts.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads

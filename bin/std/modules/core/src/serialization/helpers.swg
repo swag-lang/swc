@@ -440,17 +440,22 @@ internal struct DecimalDigitPrefix
     digits: u64
 }
 
+// In a little-endian word, the first flagged high bit marks the first non-digit byte.
+#[Swag.Inline, Swag.Safety(.Overflow, false)]
+internal func decimalNonDigitMask(word: u64)->u64
+{
+    // Carries can propagate only beyond the first non-digit.
+    return ((word + 0x4646_4646_4646_4646_u64) | (word - 0x3030_3030_3030_3030_u64)) & 0x8080_8080_8080_8080_u64
+}
+
 // Reads up to eight digits after the caller has checked the first byte and the load bound.
 #[Swag.Inline, Swag.Safety(.Overflow, false)]
 private func readDecimalPrefix8(source: const [*] u8)->DecimalDigitPrefix
 {
     var word: u64
     Memory.copy(&word, source, #sizeof(u64))
-    const Zeros    = 0x3030_3030_3030_3030_u64
-    const HighBits = 0x8080_8080_8080_8080_u64
-
-    // Carries can propagate only beyond the first non-digit. Its high bit marks the stop.
-    let nonDigits = ((word + 0x4646_4646_4646_4646_u64) | (word - Zeros)) & HighBits
+    const Zeros = 0x3030_3030_3030_3030_u64
+    let nonDigits = decimalNonDigitMask(word)
     let digits    = Swag.trailingZeros(nonDigits) / 8
     var packed    = (word - Zeros) << ((8 - digits) * 8)
     packed = (packed * 10 + (packed >> 8)) & 0x00FF_00FF_00FF_00FF_u64

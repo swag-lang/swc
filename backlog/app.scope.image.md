@@ -171,6 +171,10 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   The native sensor API takes 15.89 ms on one core versus 75.59 in LibRaw
   and produces all 42,560,000 samples exactly. One-core full development
   takes 38.64 versus 325.96 ms with the same crop and output dimensions.
+  Direct word loads and bounded row jobs speed up reduced Bayer
+  development for the α7R III. The 1988 × 1326 render takes 32.92 versus
+  36.80 ms with one worker and 20.21 versus 39.59 ms with three.
+  Both produce identical RGB pixels.
   The DSLR-A330 develops a 1939 × 1300 preview when JPEGs are unavailable.
   The recorded crop and RGB output dimensions match the LibRaw comparison,
   with 59.41 ms CPU in Swag and 262.43 ms in LibRaw. The revised entropy

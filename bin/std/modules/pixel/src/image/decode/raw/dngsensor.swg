@@ -749,8 +749,8 @@ private impl DngRaster
             sample = .bytes[index]
 
         case .WordLittleEndian:
-            let source = .bytes.buffer + index
-            sample = cast(u32, source[0]) | cast(u32, source[1]) << 8
+            let source = cast(const *u16, .bytes.buffer + index)
+            sample = Math.littleEndianToNative(source[])
 
         case .WordBigEndian:
             let source = .bytes.buffer + index
@@ -996,12 +996,34 @@ private impl DngRaster
         }
     }
 
+    #[Swag.NoInline]
+    mtd const renderReducedWordBands(destination: *Image, height, rasterStep, bandRows: u32)
+    {
+        // Each task uses the same sampling coordinates and owns whole destination rows.
+        let source = me
+        let bands  = (height + bandRows - 1) / bandRows
+        parallel for |source, destination, height, rasterStep, bandRows| band in bands
+        {
+            let start = cast(u32, band) * bandRows
+            source.renderRows!{DngSampleLayout.WordLittleEndian, false, true, false}(destination, start,
+                                                                    Math.min(height, start + bandRows), rasterStep)
+        }
+    }
+
     mtd(Storage: DngSampleLayout, Linearize: bool, Profiled: bool) const render(destination: *Image, rasterStep: u32)
     {
         const BandRows = 32_u32
         let height = cast(u32, destination.height)
         if rasterStep > 1
         {
+            #static if Storage == .WordLittleEndian and not Linearize and not Profiled
+            {
+                if destination.byteCount >= 3 * 1024 * 1024 and height > BandRows and Swag.workerCount() >= 2
+                {
+                    .renderReducedWordBands(destination, height, rasterStep, BandRows)
+                    return
+                }
+            }
             .renderRows!{Storage, Linearize, true, Profiled}(destination, 0, height, rasterStep)
             return
         }

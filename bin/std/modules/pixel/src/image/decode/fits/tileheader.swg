@@ -13,12 +13,42 @@ internal enum TileCompression
     ShuffledGzip
 }
 
+internal enum TileQuantization
+{
+    None
+    Nearest
+    Dither
+    PreserveZero
+}
+
+internal struct TileReference
+{
+    column, descriptorBytes: u64
+}
+
+internal struct TileScalar
+{
+    column, bytes: u64
+}
+
+internal struct QuantizedTiles
+{
+    mode:               TileQuantization
+    scale, zero, blank: TileScalar
+    hasBlank:           bool
+    defaultBlank:       s32
+    ditherSeed:         u32
+    gzip:               TileReference
+}
+
 internal struct TiledLayout
 {
     compression: TileCompression
     size:        [3] u64
-    rowSize, column, descriptorBytes, heap, dataBytes: u64
-    riceBlock, riceBytes: u32
+    rowSize, heap, dataBytes: u64
+    payload:                  TileReference
+    quantized:                QuantizedTiles
+    riceBlock, riceBytes:     u32
 }
 
 private struct TileField
@@ -38,6 +68,7 @@ private struct TileHeader
     primary:    bool
     colorAxis           = ""
     quantization        = ""
+    ditherSeed: u64     = 1
     riceBlock:  u64
     riceBytes:  u64     = 4
     oldRice:    bool
@@ -177,6 +208,9 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         case "ZQUANTIZ":
             header.quantization = stringValue(card.value())
 
+        case "ZDITHER0":
+            header.ditherSeed = try nonnegativeInteger(card.value())
+
         case "ZMASKCMP":
             header.masked = true
 
@@ -260,12 +294,14 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
     let sampleBytes = cast(u64, Math.abs(bitpix)) / 8
     let riceBytes   = header.oldRice ? 4_u64 : header.riceBytes
     if compression == .Rice and
-       (bitpix < 0 or bitpix == 64 or riceBytes < sampleBytes or (riceBytes != 1 and riceBytes != 2 and riceBytes != 4))
+       (bitpix == 64 or
+        (bitpix > 0 and riceBytes < sampleBytes) or
+        (riceBytes != 1 and riceBytes != 2 and riceBytes != 4))
     {
         return
     }
 
-    if header.masked or (bitpix < 0 and header.quantization.count and header.quantization != "NONE")
+    if header.masked
     {
         return
     }
@@ -319,7 +355,9 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         fail InvalidFormatError{"FITS tile table row count does not match the image geometry"}
     }
 
-    var column, descriptorBytes, offset: u64
+    var payload   = TileReference{}
+    var quantized = QuantizedTiles{}
+    var offset: u64
     for index in header.fields
     {
         let field  = &header.columns[index]
@@ -329,17 +367,11 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
             fail InvalidFormatError{"FITS binary table columns exceed the row width"}
         }
 
-        if field.name == "ZSCALE" or
-           field.name == "ZZERO" or
-           field.name == "ZBLANK" or
-           field.name == "NULL_PIXEL_MASK"
+        switch field.name
         {
-            return
-        }
-
-        if field.name == "COMPRESSED_DATA"
-        {
-            if descriptorBytes or
+        case "COMPRESSED_DATA", "GZIP_COMPRESSED_DATA":
+            let selected = field.name == "COMPRESSED_DATA" ? &payload : &quantized.gzip
+            if selected.descriptorBytes or
                (format.kind != 'P' and format.kind != 'Q') or
                format.repeat != 1 or
                format.element != 'B'
@@ -347,16 +379,76 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
                 fail InvalidFormatError{"FITS compressed image has an invalid data column"}
             }
 
-            column = offset
-            descriptorBytes = format.width
+            selected[] = {offset, format.width}
+
+        case "ZSCALE", "ZZERO":
+            let selected = field.name == "ZSCALE" ? &quantized.scale : &quantized.zero
+            if selected.bytes or format.repeat != 1 or (format.kind != 'D' and format.kind != 'E')
+            {
+                fail InvalidFormatError{"FITS compressed image has an invalid quantization column"}
+            }
+
+            selected[] = {offset, format.width}
+
+        case "ZBLANK":
+            if quantized.blank.bytes or format.repeat != 1 or format.kind != 'J'
+            {
+                fail InvalidFormatError{"FITS compressed image has an invalid null value column"}
+            }
+
+            quantized.blank = {offset, format.width}
+
+        case "NULL_PIXEL_MASK":
+            return
         }
 
         offset += format.width
     }
 
-    if not descriptorBytes or offset != rowSize
+    if not payload.descriptorBytes or offset != rowSize
     {
         fail InvalidFormatError{"FITS tile table row layout is incomplete"}
+    }
+
+    let hasScale = quantized.scale.bytes or quantized.zero.bytes
+    if bitpix < 0 and (hasScale or (header.quantization.count and header.quantization != "NONE"))
+    {
+        if not quantized.scale.bytes or not quantized.zero.bytes
+        {
+            fail InvalidFormatError{"FITS quantized image is missing its scale or zero column"}
+        }
+
+        switch header.quantization
+        {
+        case "", "NO_DITHER":        quantized.mode = .Nearest
+        case "SUBTRACTIVE_DITHER_1": quantized.mode = .Dither
+        case "SUBTRACTIVE_DITHER_2": quantized.mode = .PreserveZero
+        default: return
+        }
+
+        if compression == .Rice and riceBytes != 4
+        {
+            return
+        }
+
+        if quantized.mode != .Nearest and (not header.ditherSeed or header.ditherSeed > 10000)
+        {
+            fail InvalidFormatError{"FITS dither seed is outside its defined range"}
+        }
+
+        quantized.ditherSeed = cast(u32, header.ditherSeed)
+        quantized.hasBlank   = header.hasZblank or layout.hasBlank or quantized.blank.bytes
+        let blank = header.hasZblank ? header.zblank : layout.blank
+        if blank < Swag.S32.Min or blank > Swag.S32.Max
+        {
+            fail InvalidFormatError{"FITS quantized null value is outside the encoded sample range"}
+        }
+
+        quantized.defaultBlank = cast(s32, blank)
+    }
+    else if hasScale or quantized.blank.bytes or (bitpix < 0 and compression == .Rice)
+    {
+        return
     }
 
     // Lossless floating-point tiles carry undefined values in their IEEE samples.
@@ -375,7 +467,8 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
     layout.height  = cast(s32, height)
     layout.planes  = cast(s32, planes)
     layout.samples = width * height
-    layout.tile    = {compression: compression, size: [tileWidth, tileHeight, tilePlanes], rowSize: rowSize,
-                      column: column, descriptorBytes: descriptorBytes, heap: header.heap, dataBytes: hdu.dataBytes,
+    layout.tile    = {compression: compression,
+                      size: [tileWidth, tileHeight, tilePlanes], rowSize: rowSize,
+                      payload: payload, quantized: quantized, heap: header.heap, dataBytes: hdu.dataBytes,
                       riceBlock: cast(u32, header.riceBlock), riceBytes: cast(u32, riceBytes)}
 }

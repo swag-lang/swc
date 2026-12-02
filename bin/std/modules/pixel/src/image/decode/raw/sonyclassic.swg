@@ -60,7 +60,7 @@ private const SonyClassicDifferences = #run buildSonyClassicDifferences()
 private struct SonyClassicBits
 {
     bytes: const [..] u8
-    bits:  u64
+    bits:  u64 // Available bits occupy the high end. The unused low bits are zero.
     next:  u64
     count: u32
 }
@@ -77,14 +77,14 @@ private impl SonyClassicBits
         if .bytes.count - .next >= 8
         {
             let word = cast(const *u64, .bytes.buffer + .next)[]
-            .bits = (.bits << #wrap 48) | (Math.bigEndianToNative(word) >> 16)
+            .bits = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFFFFFF0000_u64) >> .count)
             .count += 48
             .next += 6
             return
         }
         while .count < 15 and .next < .bytes.count
         {
-            .bits = (.bits << #wrap 8) | .bytes[.next]
+            .bits = .bits | (cast(u64, .bytes[.next]) << (56 - .count))
             .count += 8
             .next += 1
         }
@@ -96,21 +96,23 @@ private impl SonyClassicBits
         .refill()
         if .count >= SonyClassicLookahead
         {
-            let entry = SonyClassicDifferences[(.bits >> (.count - SonyClassicLookahead)) & ((1_u64 << SonyClassicLookahead) - 1)]
+            let entry = SonyClassicDifferences[.bits >> (64 - SonyClassicLookahead)]
             if entry
             {
+                .bits = .bits << #wrap (entry & 31)
                 .count -= entry & 31
                 return cast #bit(s32, entry) >> 8
             }
         }
-        let prefix = .count >= 15 ? .bits >> (.count - 15) : .bits << (15 - .count)
-        let leaf   = SonyClassicCodes[prefix & 32767]
+        let prefix = .bits >> 49
+        let leaf   = SonyClassicCodes[prefix]
         let length = cast(u32, leaf >> 8)
         let bits   = cast(u32, leaf & 255)
         if .count < length or bits > 12
         {
             fail InvalidFormatError{"Sony ARW Huffman code exceeds its 12-bit stream"}
         }
+        .bits = .bits << #wrap length
         .count -= length
         if not bits
         {
@@ -124,9 +126,10 @@ private impl SonyClassicBits
                 fail InvalidFormatError{"Sony ARW residual is truncated"}
             }
         }
+        let raw = .bits >> (64 - bits)
+        .bits = .bits << #wrap bits
         .count -= bits
         let mask = (1_u64 << bits) - 1
-        let raw  = (.bits >> .count) & mask
         return cast(s32, raw) - cast(s32, raw < 1_u64 << (bits - 1) ? mask : 0_u64)
     }
 }

@@ -168,8 +168,9 @@ and transform tools, unscaled sample-adaptive offset and transform skip up to 4Ã
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
-to the Pixel image registry. The decoder reads HEVC Main, Main 10, Main12 4:2:0 and supported
-monochrome, intra 4:2:2 and 4:4:4 as single pictures, tiled grids, or identity-derived images.
+to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
+with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 10 bits. It handles single
+pictures, tiled grids, and identity-derived images.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
 declared by the identity color matrix. It reads JPEG still
 items, including those whose header is stored separately. It applies whole-pixel clean apertures, rotation, and mirroring and returns RGB8. A matching HEVC alpha

@@ -104,6 +104,7 @@ struct Decoder
 
     allowWavefrontWorkers = true
     allowMonochrome:      bool  // A monochrome picture is accepted only as an independently coded still.
+    lumaOnly:             bool  // An independently coded opacity item only needs its luma samples.
     allowIdentityMatrix:  bool  // The HEIF output can interpret GBR planes without YCbCr conversion.
 
     // Private reconstruction scratch and wake events kept by this frame owner.

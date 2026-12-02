@@ -53,7 +53,9 @@ FITS (`.fits`, `.fts`, `.fit`, `.fz`) opens grayscale primary images, IMAGE exte
 and tile-compressed image tables. It applies the stored scale and zero offset.
 Three-plane primary images use the planar RGB convention. IMAGE extensions declare
 that convention with `CTYPE3='RGB'`. Tile-compressed images support Rice integer
-and lossless GZIP_1 or GZIP_2 storage. An image reader browses compatible image HDUs
+and lossless GZIP_1 or GZIP_2 storage. Quantized floating-point tiles support
+native FITS scales and offsets, both subtractive dithering modes, and lossless
+GZIP fallback tiles. An image reader browses compatible image HDUs
 as pages in file order and displays their extension names and versions. MNG (`.mng`) opens full-canvas PNG and JNG frames
 and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
 sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
@@ -102,6 +104,8 @@ expose square tile size and maximum decomposition levels.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
+CMYK and CMYKA render to RGB or RGBA. Images with additional independent
+components display their available grayscale or first three color components.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -137,6 +141,8 @@ previews are unavailable. A reduced preview can read only the required sensor ro
 Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.
 Sony α7R III develops a half-resolution preview directly from its uncompressed 14-bit Bayer strip
 using its recorded crop and calibration.
+Sony DSLR-A330 develops a calibrated half-resolution preview from its column-predicted sensor
+with its recorded white balance and a crop from its camera profile.
 Sony α7S ARW2 and DSC-R1 SR2 develop calibrated previews using their recorded
 white balance and sensor levels. Their active sensor margins come from their camera profiles.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF

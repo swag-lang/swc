@@ -82,7 +82,17 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
             var raster: Array!{u8}
             raster.reserve(rawBytes)
             try decodeTiles(raster.storage(), table, layout)
-            decodeRaster(&result, raster.storage(), layout)
+            if layout.tile.quantized.mode == .None
+            {
+                decodeRaster(&result, raster.storage(), layout)
+            }
+            else
+            {
+                var physical = layout[]
+                physical.scale = 1
+                physical.zero  = 0
+                decodeRaster(&result, raster.storage(), &physical)
+            }
         }
     }
     else

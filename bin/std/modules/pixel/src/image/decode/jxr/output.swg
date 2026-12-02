@@ -75,7 +75,7 @@ private func storeSample(output: [*]u8, value: s64, plane: const *PlaneHeader, d
     }
 }
 
-internal func validatePlane(stream: const *StreamHeader, width, height: u32, depth: ComponentDepth, channels: u8) fail
+internal func validatePlane(stream: const *StreamHeader, width, height: u32, depth: ComponentDepth, channels: u8, color = ContainerColor.Natural, encodedChannels = 0_u8) fail
 {
     let mono = depth == .Bilevel and stream.depth == .BilevelInverted
     if stream.width != width or stream.height != height or (stream.depth != depth and not mono)
@@ -83,8 +83,16 @@ internal func validatePlane(stream: const *StreamHeader, width, height: u32, dep
         fail InvalidFormatError{"JPEG XR container and codestream sample descriptions differ"}
     }
 
-    if (channels == 1 and (stream.outputModel != 0 or stream.primary.model != .Gray)) or
-       (channels == 3 and (stream.outputModel != 7 or (stream.primary.model != .Gray and stream.primary.model != .Yuv444 and not subsampled(stream.primary.model))))
+    let model = stream.primary.model
+    var compatible: bool
+    switch color
+    {
+    case .Natural:     compatible = channels == 1 ? stream.outputModel == 0 and model == .Gray : stream.outputModel == 7 and (model == .Gray or model == .Yuv444 or subsampled(model))
+    case .Independent: compatible = stream.outputModel == 6 and model == .Channels and stream.primary.channels == encodedChannels
+    case .Ink:         compatible = (stream.outputModel == 4 or stream.outputModel == 5) and model == .Yuvk
+    }
+
+    if not compatible
     {
         fail UnsupportedFormatError{"unsupported JPEG XR color model"}
     }
@@ -105,7 +113,7 @@ private func validatePrecision(plane: const *PlaneHeader, depth: ComponentDepth)
     }
 }
 
-private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *StreamHeader, planes: const *[3]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     let stride       = cast(u64, stream.columns) * 16
     let alphaStride  = cast(u64, alpha.columns) * 16
@@ -154,7 +162,7 @@ private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *Str
     }
 }
 
-private func(Scaled: bool) packBytes(stream, alpha: const *StreamHeader, planes: const *[3]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func(Scaled: bool) packBytes(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     if stream.outputModel == 0
     {
@@ -196,9 +204,51 @@ private func chromaSample(samples: const [*]s64, stream: const *StreamHeader, x,
     return ((8 - weightX) * sample + weightX * horizontal + 4) >> 3
 }
 
+private func inverseInk(luma, first, second, black: s64, direct: bool)->[4]s64
+{
+    if direct
+    {
+        return [first, second, black, luma]
+    }
+
+    let key     = black + (luma >> 1)
+    let magenta = key - luma - (first >> 1)
+    let cyan    = first + magenta + (second >> 1)
+    return [cyan, magenta, cyan - second, key]
+}
+
+private func storeInk(output: [*]u8, ink: [4]s64, plane: const *PlaneHeader, depth: ComponentDepth, direct: bool)
+{
+    let maximum = depth == .Byte ? 255_s64 : 65535_s64
+    let shift   = depth == .Byte ? 0_u32 : plane.sampleShift
+    let bias    = (maximum + 1) >> (shift + (direct ? 1 : 2))
+    let round   = depth == .Byte ? 3_s64 : 4_s64
+    var samples: [4]s64
+    for value, channel in ink
+    {
+        let sample = plane.scaled ? (value + round) >> 3 : value
+        let offset = not direct and channel == 3 ? -bias : bias
+        samples[channel] = Math.clamp((sample + offset) << shift, 0, maximum)
+    }
+
+    let white = maximum - samples[3]
+    for channel in 3
+    {
+        let converted = ((maximum - samples[channel]) * white + (maximum >> 1)) / maximum
+        if depth == .Byte
+        {
+            output[channel] = cast(u8, converted)
+        }
+        else
+        {
+            (cast([*]u16, output))[channel] = cast(u16, converted)
+        }
+    }
+}
+
 internal func renderBytes(container: const *Container, stream: const *StreamHeader, output: [..]u8, bottomUp: bool) fail
 {
-    try validatePlane(stream, container.width, container.height, container.depth, container.channels)
+    try validatePlane(stream, container.width, container.height, container.depth, container.channels, container.color, container.encodedChannels)
     if stream.alphaPlane and (not container.hasAlpha or container.alpha.count)
     {
         fail InvalidFormatError{"inconsistent JPEG XR alpha plane declarations"}
@@ -267,7 +317,13 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
             let at      = (stream.top + sourceY) * stride + stream.left + sourceX
             let luma    = planes[][0][at]
             let dst     = output.buffer + (row * width + x) * channels * size
-            if rgb
+            if container.color == .Ink
+            {
+                let direct = stream.outputModel == 5
+                let inks   = inverseInk(luma, planes[][1][at], planes[][2][at], planes[][3][at], direct)
+                storeInk(dst, inks, &stream.primary, container.depth, direct)
+            }
+            else if rgb
             {
                 var components = [luma, luma, luma]
                 if narrow
@@ -275,6 +331,10 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
                     let cx = cast(u64, stream.left) + sourceX
                     let cy = cast(u64, stream.top) + sourceY
                     components = inverseColor(luma, chromaSample(planes[][1].storage(), stream, cx, cy), chromaSample(planes[][2].storage(), stream, cx, cy))
+                }
+                else if container.color == .Independent
+                {
+                    components = [luma, planes[][1][at], planes[][2][at]]
                 }
                 else if stream.primary.model != .Gray
                 {

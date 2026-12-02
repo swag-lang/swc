@@ -944,6 +944,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   and from 798.15 to 749.06 ms at 2400 px. The 2400 px repeat takes 775.86
   and 775.46 ms. Mean RGB error against PDFium falls from 15.46 to 8.56 levels
   at 1200 px and from 12.15 to 3.39 at 2400 px.
+- A pinned corpus at `acaedd659c` measures 171 pages from 106 PDFs. At 1200 px, 169
+  pages render at matched dimensions, 66 are faster in Swag and 90 fall within
+  1.25 times PDFium. The median time ratio is 1.17. At 2400 px, 69 are faster,
+  99 fall within 1.25 times, and the median ratio is 1.14. Both engines use CPU
+  BGRA surfaces and one logical CPU. [Reproduce the comparison](../tools/pdf-benchmark/README.md)
+- On the 2400 px dense curve page, native AGG takes 705.48 ms of raster CPU time
+  on the 571,312 projected contours Swag supplies. Given the authored curves and
+  stroke styles, AGG builds 77,757 contours and takes 351.22 ms including geometry
+  preparation. The two paths apply different tessellation and edge coverage.
+  PDFium takes 477.51 ms for the whole page in the corresponding one-core
+  series. The number of stroke fragments is a major cost before pixel blending.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

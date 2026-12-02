@@ -234,7 +234,7 @@ private const Blake3BlocksPerChunk = Blake3ChunkSize / Blake3BlockSize
 
 // Interleave independent columns to hide the latency of each rotation.
 #[Swag.Mixin]
-private func(Vector, Round: u64, Offset: u64) blake3MixColumns(a0, a1, a2, a3, b0, b1, b2, b3,
+private func(Vector, Round: u64, Offset: u64, PackedRotate: bool) blake3MixColumns(a0, a1, a2, a3, b0, b1, b2, b3,
                                                        c0, c1, c2, c3, d0, d1, d2, d3: *Vector,
                                                        message: const *[16] Vector)
 {
@@ -245,60 +245,100 @@ private func(Vector, Round: u64, Offset: u64) blake3MixColumns(a0, a1, a2, a3, b
         a1[] = (a1[] + message[][Schedule[Offset + 2]]) + b1[]
         a2[] = (a2[] + message[][Schedule[Offset + 4]]) + b2[]
         a3[] = (a3[] + message[][Schedule[Offset + 6]]) + b3[]
-        d0[] = Swag.ror(d0[] ^ a0[], 16)
-        d1[] = Swag.ror(d1[] ^ a1[], 16)
-        d2[] = Swag.ror(d2[] ^ a2[], 16)
-        d3[] = Swag.ror(d3[] ^ a3[], 16)
+        #static if PackedRotate
+        {
+            d0[] = Swag.vecRotateRight(d0[] ^ a0[], 16)
+            d1[] = Swag.vecRotateRight(d1[] ^ a1[], 16)
+            d2[] = Swag.vecRotateRight(d2[] ^ a2[], 16)
+            d3[] = Swag.vecRotateRight(d3[] ^ a3[], 16)
+        }
+        else
+        {
+            d0[] = Swag.ror(d0[] ^ a0[], 16)
+            d1[] = Swag.ror(d1[] ^ a1[], 16)
+            d2[] = Swag.ror(d2[] ^ a2[], 16)
+            d3[] = Swag.ror(d3[] ^ a3[], 16)
+        }
         c0[] += d0[]
         c1[] += d1[]
         c2[] += d2[]
         c3[] += d3[]
-        b0[] = Swag.ror(b0[] ^ c0[], 12)
-        b1[] = Swag.ror(b1[] ^ c1[], 12)
-        b2[] = Swag.ror(b2[] ^ c2[], 12)
-        b3[] = Swag.ror(b3[] ^ c3[], 12)
+        #static if PackedRotate
+        {
+            b0[] = Swag.vecRotateRight(b0[] ^ c0[], 12)
+            b1[] = Swag.vecRotateRight(b1[] ^ c1[], 12)
+            b2[] = Swag.vecRotateRight(b2[] ^ c2[], 12)
+            b3[] = Swag.vecRotateRight(b3[] ^ c3[], 12)
+        }
+        else
+        {
+            b0[] = Swag.ror(b0[] ^ c0[], 12)
+            b1[] = Swag.ror(b1[] ^ c1[], 12)
+            b2[] = Swag.ror(b2[] ^ c2[], 12)
+            b3[] = Swag.ror(b3[] ^ c3[], 12)
+        }
 
         a0[] = (a0[] + message[][Schedule[Offset + 1]]) + b0[]
         a1[] = (a1[] + message[][Schedule[Offset + 3]]) + b1[]
         a2[] = (a2[] + message[][Schedule[Offset + 5]]) + b2[]
         a3[] = (a3[] + message[][Schedule[Offset + 7]]) + b3[]
-        d0[] = Swag.ror(d0[] ^ a0[], 8)
-        d1[] = Swag.ror(d1[] ^ a1[], 8)
-        d2[] = Swag.ror(d2[] ^ a2[], 8)
-        d3[] = Swag.ror(d3[] ^ a3[], 8)
+        #static if PackedRotate
+        {
+            d0[] = Swag.vecRotateRight(d0[] ^ a0[], 8)
+            d1[] = Swag.vecRotateRight(d1[] ^ a1[], 8)
+            d2[] = Swag.vecRotateRight(d2[] ^ a2[], 8)
+            d3[] = Swag.vecRotateRight(d3[] ^ a3[], 8)
+        }
+        else
+        {
+            d0[] = Swag.ror(d0[] ^ a0[], 8)
+            d1[] = Swag.ror(d1[] ^ a1[], 8)
+            d2[] = Swag.ror(d2[] ^ a2[], 8)
+            d3[] = Swag.ror(d3[] ^ a3[], 8)
+        }
         c0[] += d0[]
         c1[] += d1[]
         c2[] += d2[]
         c3[] += d3[]
-        b0[] = Swag.ror(b0[] ^ c0[], 7)
-        b1[] = Swag.ror(b1[] ^ c1[], 7)
-        b2[] = Swag.ror(b2[] ^ c2[], 7)
-        b3[] = Swag.ror(b3[] ^ c3[], 7)
+        #static if PackedRotate
+        {
+            b0[] = Swag.vecRotateRight(b0[] ^ c0[], 7)
+            b1[] = Swag.vecRotateRight(b1[] ^ c1[], 7)
+            b2[] = Swag.vecRotateRight(b2[] ^ c2[], 7)
+            b3[] = Swag.vecRotateRight(b3[] ^ c3[], 7)
+        }
+        else
+        {
+            b0[] = Swag.ror(b0[] ^ c0[], 7)
+            b1[] = Swag.ror(b1[] ^ c1[], 7)
+            b2[] = Swag.ror(b2[] ^ c2[], 7)
+            b3[] = Swag.ror(b3[] ^ c3[], 7)
+        }
     }
 }
 
 #[Swag.Mixin]
-private func(Vector, Round: u64) blake3MixChunkRound(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3: *Vector, message: const *[16] Vector)
+private func(Vector, Round: u64, PackedRotate: bool) blake3MixChunkRound(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3: *Vector, message: const *[16] Vector)
 {
     scope
     {
-        blake3MixColumns!{Vector, Round, 0}(a0, a1, a2, a3, b0, b1, b2, b3,
+        blake3MixColumns!{Vector, Round, 0, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3,
                                     c0, c1, c2, c3, d0, d1, d2, d3, message)
-        blake3MixColumns!{Vector, Round, 8}(a0, a1, a2, a3, b1, b2, b3, b0,
+        blake3MixColumns!{Vector, Round, 8, PackedRotate}(a0, a1, a2, a3, b1, b2, b3, b0,
                                     c2, c3, c0, c1, d3, d0, d1, d2, message)
     }
 }
 
 #[Swag.Mixin]
-private func(Vector) blake3MixChunkRounds(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3: *Vector, message: const *[16] Vector)
+private func(Vector, PackedRotate: bool = false) blake3MixChunkRounds(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3: *Vector, message: const *[16] Vector)
 {
-    blake3MixChunkRound!{Vector, 0}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
-    blake3MixChunkRound!{Vector, 1}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
-    blake3MixChunkRound!{Vector, 2}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
-    blake3MixChunkRound!{Vector, 3}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
-    blake3MixChunkRound!{Vector, 4}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
-    blake3MixChunkRound!{Vector, 5}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
-    blake3MixChunkRound!{Vector, 6}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 0, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 1, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 2, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 3, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 4, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 5, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
+    blake3MixChunkRound!{Vector, 6, PackedRotate}(a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, message)
 }
 
 // When the final block stays buffered, return the last lane's chaining value before it.
@@ -553,7 +593,7 @@ private struct Blake3WideScratch
 }
 
 #[Swag.NoInline]
-private func blake3WideChunkCvs(input: const [*] u8, counter: u64, key: const *[8] u32, flags: u32, scratch: *Blake3WideScratch)
+private func(PackedRotate: bool) blake3WideChunkCvs(input: const [*] u8, counter: u64, key: const *[8] u32, flags: u32, scratch: *Blake3WideScratch)
 {
     const ChunkVectors = Blake3ChunkSize / #sizeof(Blake3WideVector)
     for index in 8
@@ -610,7 +650,7 @@ private func blake3WideChunkCvs(input: const [*] u8, counter: u64, key: const *[
         var d2 = blockSize
         var d3 = blake3WideSplat(blockFlags)
 
-        blake3MixChunkRounds(&a0, &a1, &a2, &a3, &b0, &b1, &b2, &b3, &c0, &c1, &c2, &c3, &d0, &d1, &d2, &d3, &scratch.message)
+        blake3MixChunkRounds!{Blake3WideVector, PackedRotate}(&a0, &a1, &a2, &a3, &b0, &b1, &b2, &b3, &c0, &c1, &c2, &c3, &d0, &d1, &d2, &d3, &scratch.message)
 
         scratch.cv[0] = a0 ^ c0
         scratch.cv[1] = a1 ^ c1
@@ -631,7 +671,14 @@ private func blake3HashCompleteSubtree(input: const [*] u8, firstChunk: u64, key
     #static if not BIG_ENDIAN
     {
         var scratch: Blake3WideScratch
-        blake3WideChunkCvs(input, firstChunk, &key, flags, &scratch)
+        if Swag.hasCpuFeature(.PackedRotate)
+        {
+            blake3WideChunkCvs!{true}(input, firstChunk, &key, flags, &scratch)
+        }
+        else
+        {
+            blake3WideChunkCvs!{false}(input, firstChunk, &key, flags, &scratch)
+        }
         let result = blake3EightChunkSubtreeCv(&scratch.leaves[0][0], key, flags)
         // The fold has consumed the leaves and their temporary keyed state.
         if flags

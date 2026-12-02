@@ -2262,7 +2262,19 @@ namespace
                         break;
                 }
 
-                const MicroReg      reducedReg    = CodeGenVectorHelpers::emitLaneReduction(codeGen, loadArg(0), laneType, kind);
+                MicroReg inputReg = loadArg(0);
+                if (vectorBits == MicroOpBits::B256)
+                {
+                    SWC_ASSERT(kind == CodeGenVectorHelpers::LaneReduceKind::Add && (laneBits == 32 || laneBits == 64));
+                    const auto swapped = codeGen.nextVirtualFloatRegister();
+                    const auto paired  = codeGen.nextVirtualFloatRegister();
+                    const auto add     = laneBits == 32 ? MicroOp::VecAdd32 : MicroOp::VecAdd64;
+                    builder.emitOpTernaryRegRegRegImm(swapped, inputReg, inputReg, 1, MicroOp::VecPermute128, vectorBits);
+                    builder.emitOpBinaryRegRegReg(paired, inputReg, swapped, add, MicroOpBits::B128);
+                    inputReg = paired;
+                }
+
+                const MicroReg      reducedReg    = CodeGenVectorHelpers::emitLaneReduction(codeGen, inputReg, laneType, kind);
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
                 resultPayload.reg                 = CodeGenVectorHelpers::emitExtractLaneZero(codeGen, reducedReg, laneType);
                 outHandled                        = true;
@@ -2619,6 +2631,9 @@ namespace
 
             case TokenId::IntrinsicVecSad:
             {
+                if (!signedLanes)
+                    break;
+
                 const MicroReg      leftReg       = loadArg(0);
                 const MicroReg      rightReg      = loadArg(1);
                 CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
@@ -2750,6 +2765,9 @@ namespace
             case TokenId::IntrinsicVecAvgR:
                 op = laneBits == 8 ? MicroOp::VecAvgU8 : MicroOp::VecAvgU16;
                 break;
+            case TokenId::IntrinsicVecSad:
+                op = MicroOp::VecSadU8;
+                break;
             case TokenId::IntrinsicVecMadd:
                 op = MicroOp::VecMaddS16;
                 break;
@@ -2869,7 +2887,7 @@ namespace
             return Result::Continue;
         }
 
-        builder.emitOpBinaryRegRegReg(resultPayload.reg, loadArg(0), loadArg(1), op, MicroOpBits::B128);
+        builder.emitOpBinaryRegRegReg(resultPayload.reg, loadArg(0), loadArg(1), op, vectorBits);
         outHandled = true;
         return Result::Continue;
     }

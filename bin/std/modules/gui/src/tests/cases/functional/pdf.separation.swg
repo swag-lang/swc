@@ -79,3 +79,35 @@ using Core, Pixel, Pdf
     Swag.require(image.pixelColor(1, 0) == Color.fromRgb(64, 128, 140))
     Swag.require(image.pixelColor(2, 0) == image.pixelColor(0, 0))
 }
+
+// A DeviceGray alternate can produce a gray plane for either tint function.
+#test
+{
+    const Samples = [0_u8, 64, 127, 192, 255]
+    const Dictionary = "/Type /XObject /Subtype /Image /ColorSpace /Spot /Width 5 /Height 1 /BitsPerComponent 8"
+    const Resources = "/XObject << /Im 5 0 R >> /ColorSpace << /Spot [/Separation /SpotGray /DeviceGray 6 0 R] >>"
+    const Content = "q 5 0 0 1 0 0 cm /Im Do Q"
+    for sampled in [false, true]
+    {
+        var objects: Array!{u8}
+        addStreamObject(&objects, 5, Dictionary, Samples)
+        if sampled
+        {
+            addStreamObject(&objects, 6, "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [3] /BitsPerSample 8",
+                            [20_u8, 230, 110])
+        }
+        else
+        {
+            addObject(&objects, 6, "<< /FunctionType 2 /Domain [0 1] /N 2 >>")
+        }
+
+        let bytes = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 5 1]")
+        let document = expect Document.decode(bytes.toSlice())
+        let image = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        let expected: [5] u8 = sampled ? [20, 125, 229, 169, 110] : [0, 16, 63, 145, 255]
+        for value, index in expected
+        {
+            Swag.require(image.pixelColor(cast(s32, index), 0) == Color.fromRgb(value, value, value))
+        }
+    }
+}

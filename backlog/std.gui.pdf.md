@@ -517,6 +517,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   16-bit samples after undoing premultiplication. Seven reference images preserve
   their expected sample planes and PDFium rasters, including the public 900 by 1160
   RGB16 control. Seven existing eight-bit outputs retain identical PDF bytes.
+- Packed Gray8 and GrayAlpha8 rows classify samples and write PDF bilevel bytes directly.
+  The public-derived monochrome scan saves in 8.82 instead of 29.16 ms. The same kind
+  of scan with alpha takes 19.68 instead of 41.82 ms. A gray scan with alpha goes
+  from 172.12 to 153.23 ms. Each eight-file comparison retains the PDF bytes and rasters.
 - Next: retain fractional JPEG decode ranges.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

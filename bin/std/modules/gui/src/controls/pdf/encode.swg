@@ -862,6 +862,201 @@ private func(WriteAlpha: bool) writeRgbaPdfRow(source: const [*] u8, rgb: [*] u8
     }
 }
 
+private func isBilevelGray8(source: const [*] u8, count: u64)->bool
+{
+    using Math.Simd
+    let black = splat(0_u8)
+    let white = splat(255_u8)
+    var x: u64
+    while count - x >= 16
+    {
+        let values = load(source + x)
+        if anyTrue((values != black) & (values != white))
+        {
+            return false
+        }
+
+        x += 16
+    }
+
+    for pixel in x until count where source[pixel] != 0 and source[pixel] != 255
+    {
+        return false
+    }
+
+    return true
+}
+
+// A byte mask takes the samples from low bits to high. Reverse each output byte for PDF.
+private func packGray8PdfRow(source: const [*] u8, target: [*] u8, width: u64)
+{
+    using Math.Simd
+    var x: u64
+    while width - x >= 16
+    {
+        let mask = bitmask(load(source + x))
+        target[x >> 3]       = Math.reverse(cast #wrap(u8, mask))
+        target[(x >> 3) + 1] = Math.reverse(cast(u8, mask >> 8))
+        x += 16
+    }
+
+    while x < width
+    {
+        let samples = Math.min(8_u64, width - x)
+        var byte: u8
+        for i in samples
+        {
+            byte |= (source[x + i] >> 7) << (7 - cast(u8, i))
+        }
+
+        target[x >> 3] = byte
+        x += samples
+    }
+}
+
+private func classifyGrayAlpha8(source: const [*] u8, count: u64)->{packed: bool, transparent: bool}
+{
+    using Math.Simd
+    const Gray  = cast(U8x16, [255_u8, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0])
+    const Alpha = cast(U8x16, [0_u8, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255])
+    let black   = splat(0_u8)
+    var result  = {packed: true, transparent: false}
+    var x: u64
+    while count - x >= 8
+    {
+        let values = load(source + x * 2)
+        if result.packed
+        {
+            let gray = values & Gray
+            result.packed = not anyTrue((gray != black) & (gray != Gray))
+        }
+
+        if not result.transparent
+        {
+            result.transparent = anyTrue((values & Alpha) != Alpha)
+        }
+
+        if not result.packed and result.transparent
+        {
+            return result
+        }
+
+        x += 8
+    }
+
+    for pixel in x until count
+    {
+        let gray = source[pixel * 2]
+        if gray != 0 and gray != 255
+        {
+            result.packed = false
+        }
+
+        if source[pixel * 2 + 1] != 255
+        {
+            result.transparent = true
+        }
+    }
+
+    return result
+}
+
+private func writeGrayAlpha8PdfRow(source: const [*] u8, target: [*] u8, coverage: [*] u8?, width: u64, packed: bool)
+{
+    using Math.Simd
+    const Gray  = cast(U8x16, [0_u8, 2, 4, 6, 8, 10, 12, 14, 128, 128, 128, 128, 128, 128, 128, 128])
+    const Alpha = cast(U8x16, [1_u8, 3, 5, 7, 9, 11, 13, 15, 128, 128, 128, 128, 128, 128, 128, 128])
+    var x: u64
+    while width - x >= 8
+    {
+        let values = load(source + x * 2)
+        let gray   = shuffle(values, Gray)
+        if packed
+        {
+            target[x >> 3] = Math.reverse(cast(u8, bitmask(gray)))
+        }
+        else
+        {
+            storeLow8(target + x, gray)
+        }
+
+        if coverage
+        {
+            storeLow8(coverage + x, shuffle(values, Alpha))
+        }
+
+        x += 8
+    }
+
+    var bits: u8
+    for pixel in x until width
+    {
+        let gray = source[pixel * 2]
+        if packed
+        {
+            bits |= (gray >> 7) << (7 - cast(u8, pixel - x))
+        }
+        else
+        {
+            target[pixel] = gray
+        }
+
+        if coverage
+        {
+            coverage[pixel] = source[pixel * 2 + 1]
+        }
+    }
+
+    if packed and x < width
+    {
+        target[x >> 3] = bits
+    }
+}
+
+private func encodeGrayImageSamples8(image: const *Image)->EncodedImage
+{
+    var result: #returntype
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    let source   = image.pixels.storage()
+    let hasAlpha = image.pixelFormat == .GrayAlpha8
+    let pixels   = width * height
+    let format   = hasAlpha ? classifyGrayAlpha8(source, pixels) : {packed: isBilevelGray8(source, pixels), transparent: false}
+    let stride   = format.packed ? (width + 7) / 8 : width
+    let count    = stride * height
+    let inputRow = hasAlpha ? width * 2 : width
+    result.isGray = true
+    result.bitsPerComponent = format.packed ? 1 : 8
+    result.samples.reserve(count)
+    if format.transparent
+    {
+        result.alpha.reserve(pixels)
+    }
+
+    for y in height
+    {
+        let input  = source + (height - y - 1) * inputRow
+        let output = result.samples.storage() + y * stride
+        if hasAlpha
+        {
+            let coverage = format.transparent ? result.alpha.storage() + y * width : null
+            writeGrayAlpha8PdfRow(input, output, coverage, width, format.packed)
+        }
+        else if format.packed
+        {
+            packGray8PdfRow(input, output, width)
+        }
+        else
+        {
+            Memory.copy(output, input, width)
+        }
+    }
+
+    result.samples.count = count
+    result.alpha.count   = format.transparent ? pixels : 0_u64
+    return result
+}
+
 // Writes samples in PDF row order and keeps any non-opaque coverage.
 private func encodeImageSamples8(image: const *Image)->EncodedImage
 {
@@ -1112,6 +1307,8 @@ private func encodeImagePixels(image: const *Image)->EncodedImage
     var format = image.pixelFormat
     switch format
     {
+    case .Gray8, .GrayAlpha8:
+        return encodeGrayImageSamples8(image)
     case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
         break
     case .GrayF16, .GrayF32:

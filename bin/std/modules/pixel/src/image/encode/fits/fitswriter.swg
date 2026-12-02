@@ -1,6 +1,6 @@
-//! Format: FITS primary image.
+//! Format: FITS primary and tiled images.
 //! Supported: 8-bit and unsigned 16-bit grayscale or RGB, and binary32 grayscale or RGB.
-//! Role: Writes FITS cards and stores image samples in bottom-up planar order.
+//! Role: Writes FITS cards, planar image samples and lossless tile heaps.
 
 #global namespace Fits
 #global private
@@ -90,15 +90,15 @@ func writeLayout(format: PixelFormat)->WriteLayout fail
     }
 }
 
-func writeImageCards(writer: *CardWriter, image: const *Image, layout: WriteLayout)
+func writeImageCards(writer: *CardWriter, image: const *Image, layout: WriteLayout, tiled = false)
 {
-    writer.integer("BITPIX", layout.bitpix)
-    writer.integer("NAXIS", layout.planes == 3 ? 3 : 2)
-    writer.integer("NAXIS1", image.width)
-    writer.integer("NAXIS2", image.height)
+    writer.integer(tiled ? "ZBITPIX" : "BITPIX", layout.bitpix)
+    writer.integer(tiled ? "ZNAXIS" : "NAXIS", layout.planes == 3 ? 3 : 2)
+    writer.integer(tiled ? "ZNAXIS1" : "NAXIS1", image.width)
+    writer.integer(tiled ? "ZNAXIS2" : "NAXIS2", image.height)
     if layout.planes == 3
     {
-        writer.integer("NAXIS3", 3)
+        writer.integer(tiled ? "ZNAXIS3" : "NAXIS3", 3)
         writer.text("CTYPE3", "RGB")
     }
 
@@ -278,33 +278,270 @@ func writePadding(bytes: u64)->u64
     return remaining ? WriteBlockBytes - remaining : 0_u64
 }
 
-internal struct Encoder {}
+func writeUncompressed(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout) fail
+{
+    let padding = writePadding(image.byteCount)
+    if image.byteCount > U64.Max - WriteBlockBytes - padding
+    {
+        fail UnsupportedFormatError{"FITS image exceeds the file size range"}
+    }
+
+    let target = buffer.reserveInPlace(WriteBlockBytes + image.byteCount + padding)
+    writePrimary(target, image, layout)
+    let pixels = target + WriteBlockBytes
+    writeRaster(pixels, image, layout)
+    if padding
+    {
+        Memory.set(pixels + image.byteCount, 0, padding)
+    }
+}
+
+// Selects the lossless byte representation stored in an encoded FITS image.
+public enum Compression: u32
+{
+    Default         // Writes a primary HDU or, for `.fz`, tiled integers with Rice and tiled floats with gzip.
+    None            // Writes the image as a primary HDU.
+    Rice            // Writes RICE_1 tiles for integer samples.
+    Gzip            // Writes GZIP_1 tiles without byte shuffling.
+    GzipShuffle     // Writes GZIP_2 tiles with byte shuffling.
+}
+
+// Controls the layout of a FITS image stored using [[Pixel.Image.encode]].
+public struct EncodeOptions
+{
+    public
+    {
+        compression: Compression     // Selects a primary image or a tiled image extension.
+        tileRows:    u32             // Number of rows per tile up to the image height. Zero uses one row.
+    }
+}
+
+func writeEmptyPrimary(header: [*] u8)
+{
+    Memory.set(header, ' ', WriteBlockBytes)
+    var writer = CardWriter{header}
+    writer.logical("SIMPLE", true)
+    writer.integer("BITPIX", 8)
+    writer.integer("NAXIS", 0)
+    writer.logical("EXTEND", true)
+    discard writer.card("END")
+}
+
+func writeTileHeader(header: [*] u8, image: const *Image, layout: WriteLayout, options: EncodeOptions, tileRows, tileCount, heapBytes: u64, wide: bool)
+{
+    Memory.set(header, ' ', WriteBlockBytes)
+    var writer = CardWriter{header}
+    writer.text("XTENSION", "BINTABLE")
+    writer.integer("BITPIX", 8)
+    writer.integer("NAXIS", 2)
+    writer.integer("NAXIS1", wide ? 16 : 8)
+    writer.integer("NAXIS2", cast(s64, tileCount))
+    writer.integer("PCOUNT", cast(s64, heapBytes))
+    writer.integer("GCOUNT", 1)
+    writer.integer("TFIELDS", 1)
+    writer.text("TTYPE1", "COMPRESSED_DATA")
+    writer.text("TFORM1", wide ? "1QB" : "1PB")
+    writer.logical("ZIMAGE", true)
+    writer.logical("ZSIMPLE", true)
+    writer.text("ZCMPTYPE",
+                options.compression == .Rice ? "RICE_1" :
+                options.compression == .GzipShuffle ? "GZIP_2" : "GZIP_1")
+    writer.integer("ZTILE1", image.width)
+    writer.integer("ZTILE2", cast(s64, tileRows))
+    if layout.planes == 3
+    {
+        writer.integer("ZTILE3", 1)
+    }
+
+    writeImageCards(&writer, image, layout, tiled: true)
+    if options.compression == .Rice
+    {
+        writer.text("ZNAME1", "BLOCKSIZE")
+        writer.integer("ZVAL1", cast(s64, RiceWriteBlock))
+        writer.text("ZNAME2", "BYTEPIX")
+        writer.integer("ZVAL2", layout.bitpix / 8)
+    }
+    else if layout.bitpix < 0
+    {
+        writer.text("ZQUANTIZ", "NONE")
+    }
+
+    discard writer.card("END")
+}
+
+func shuffleTile(output: [*] u8, input: const [*] u8, samples, bytes: u64)
+{
+    for byte in bytes
+    {
+        let target = output + byte * samples
+        for index in samples
+        {
+            target[index] = input[index * bytes + byte]
+        }
+    }
+}
+
+func writeDescriptor(output: [*] u8, count, offset: u64, wide: bool) fail
+{
+    if wide
+    {
+        let pair = cast([*] u64, output)
+        pair[0] = Math.nativeToBigEndian(count)
+        pair[1] = Math.nativeToBigEndian(offset)
+    }
+    else
+    {
+        if count > S32.Max or offset > S32.Max
+        {
+            fail UnsupportedFormatError{"FITS tile heap exceeds the descriptor range"}
+        }
+
+        let pair = cast([*] u32, output)
+        pair[0] = Math.nativeToBigEndian(cast(u32, count))
+        pair[1] = Math.nativeToBigEndian(cast(u32, offset))
+    }
+}
+
+func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout, options: EncodeOptions) fail
+{
+    if options.compression == .Rice and layout.bitpix < 0
+    {
+        fail UnsupportedFormatError{"FITS Rice encoding requires integer samples"}
+    }
+
+    let height          = cast(u64, image.height)
+    let rows            = Math.min(height, Math.max(1_u64, cast(u64, options.tileRows)))
+    let tilesPerPlane   = 1 + (height - 1) / rows
+    let tiles           = tilesPerPlane * layout.planes
+    let bytes           = cast(u64, Math.abs(layout.bitpix) / 8)
+    let rowBytes        = cast(u64, image.width) * bytes
+    let planeBytes      = rowBytes * height
+    let wide            = image.byteCount > S32.Max / 2 or tiles > (cast(u64, S32.Max) - image.byteCount * 2) / 32
+    let descriptorBytes = wide ? 16_u64 : 8_u64
+    let tableBytes      = tiles * descriptorBytes
+    let header          = buffer.reserveInPlace(2 * WriteBlockBytes + tableBytes)
+    let entries         = header + 2 * WriteBlockBytes
+    writeEmptyPrimary(header)
+    let heapStart = buffer.count()
+
+    var prepared: Array!{u8}
+    var raster = cast(const [..] u8, image.pixels.toSlice())
+    if layout.bitpix != 8 or layout.planes != 1
+    {
+        prepared.reserve(image.byteCount)
+        prepared.count = image.byteCount
+        writeRaster(prepared.storage(), image, layout)
+        raster = prepared.toSlice()
+    }
+
+    let shuffled = options.compression == .GzipShuffle and bytes > 1
+    var swapped, packet: Array!{u8}
+    var gzip:  Compress.Gzip
+    var index: u64
+    for plane in layout.planes
+    {
+        for tile in tilesPerPlane
+        {
+            let y      = tile * rows
+            let length = Math.min(rows, height - y) * rowBytes
+            let start  = plane * planeBytes + y * rowBytes
+            var source = raster[start until start + length]
+            if shuffled
+            {
+                swapped.reserve(length)
+                swapped.count = length
+                shuffleTile(swapped.storage(), source.buffer, length / bytes, bytes)
+                source = swapped.toSlice()
+            }
+
+            if options.compression == .Rice
+            {
+                encodeRice(&packet, source, layout.bitpix)
+            }
+            else
+            {
+                packet = try gzip.compress(source, .BestSpeed, .FastMatches)
+            }
+
+            try writeDescriptor(entries + index * descriptorBytes, packet.count, buffer.count() - heapStart, wide)
+            buffer.addBytes(packet.toSlice())
+            index += 1
+        }
+    }
+
+    let heapBytes = buffer.count() - heapStart
+    if heapBytes > S64.Max
+    {
+        fail UnsupportedFormatError{"FITS tile heap exceeds the header range"}
+    }
+
+    writeTileHeader(header + WriteBlockBytes, image, layout, options, rows, tiles, heapBytes, wide)
+    let padding = writePadding(tableBytes + heapBytes)
+    if padding
+    {
+        Memory.set(buffer.reserveInPlace(padding), 0, padding)
+    }
+}
+
+internal struct(CompressedName: bool) Encoder {}
 
 internal impl IImageEncoder for Encoder
 {
-    mtd impl format()->ImageFormat => {"FITS - Flexible Image Transport System", ".fits;.fit;.fts"}
+    mtd impl format()->ImageFormat
+    {
+        #static if CompressedName
+        {
+            return {"FITS - Tiled image compression", ".fz"}
+        }
+        else
+        {
+            return {"FITS - Flexible Image Transport System", ".fits;.fit;.fts"}
+        }
+    }
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: any?) fail
     {
+        var settings: EncodeOptions
         if options
         {
-            fail BadParameterError{"FITS primary image encoding uses default options"}
+            if Swag.kindOf(options) != EncodeOptions
+            {
+                fail BadParameterError{"FITS encoder options must be Fits.EncodeOptions"}
+            }
+
+            settings = cast(const *EncodeOptions, options.buffer)[]
         }
 
-        let layout  = try writeLayout(image.pixelFormat)
-        let padding = writePadding(image.byteCount)
-        if image.byteCount > U64.Max - WriteBlockBytes - padding
+        if cast(u32, settings.compression) > cast(u32, Compression.GzipShuffle)
         {
-            fail UnsupportedFormatError{"FITS image exceeds the file size range"}
+            fail BadParameterError{"invalid FITS compression method"}
         }
 
-        let target = buffer.reserveInPlace(WriteBlockBytes + image.byteCount + padding)
-        writePrimary(target, &image, layout)
-        let pixels = target + WriteBlockBytes
-        writeRaster(pixels, &image, layout)
-        if padding
+        let layout = try writeLayout(image.pixelFormat)
+        if settings.compression == .Default
         {
-            Memory.set(pixels + image.byteCount, 0, padding)
+            #static if CompressedName
+            {
+                settings.compression = layout.bitpix < 0 ? .Gzip : .Rice
+            }
+            else
+            {
+                settings.compression = .None
+            }
+        }
+
+        if settings.compression == .None
+        {
+            if CompressedName
+            {
+                fail BadParameterError{"an .fz file needs a FITS tile compression method"}
+            }
+
+            try writeUncompressed(buffer, &image, layout)
+        }
+        else
+        {
+            try writeTiled(buffer, &image, layout, settings)
         }
     }
 }

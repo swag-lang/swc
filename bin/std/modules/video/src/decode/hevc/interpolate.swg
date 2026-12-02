@@ -238,7 +238,8 @@ impl Decoder
         let usesL0   = (motion.predFlags & 1) != 0
         let usesL1   = (motion.predFlags & 2) != 0
         let weighted = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
-        for component in 3_u32
+        let components = sps.chromaArrayType ? 3_u32 : 1_u32
+        for component in components
         {
             let shiftX = component == 0 or sps.subWidthC == 1 ? 0_u32 : 1_u32
             let shiftY = component == 0 or sps.subHeightC == 1 ? 0_u32 : 1_u32

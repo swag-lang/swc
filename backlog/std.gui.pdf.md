@@ -183,6 +183,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Decoded text outside Windows-1252 can keep its horizontal CID TrueType program, glyph
   mapping and Unicode map when saved. This allows the FileSamples Wingdings and Symbol runs
   to be saved with the original font bytes and extracted characters.
+- Horizontal CID TrueType fonts can also name a local Encoding CMap with one- and
+  two-byte codes. The reader uses the physical code width for text and resolves CID
+  addresses for glyphs and metrics. The writer preserves the original streams,
+  CID map and code sequence. The Mozilla mixed document draws its 50 horizontal
+  runs. Three source documents keep their PDFium and Swag rasters on save at
+  600, 1200, and 2400 px. Vertical and inherited CMaps remain open.
 - Authored text and edited runs still use Windows-1252 and the standard faces. The writer
   cannot author new runs in Greek, Cyrillic, Hebrew, CJK or emoji.
 - Next: embed and subset TrueType/OpenType fonts with composite encoding and `ToUnicode` while
@@ -596,6 +602,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   In the in-memory comparison, Swag encodes in 0.66 ms and PDFium generates
   and saves in 2.62 ms. A mixed document preserves page labels, links, nonempty
   content streams and the five PDFium rasters.
+- Page dictionaries, references, and stream lengths emit their decimal tokens directly.
+  Saving 2,200 pages containing four lines takes 23.39 instead of 30.10 ms of CPU
+  time. Eight files retain their bytes and pypdf verifies 4,533 pages and streams.
+  The writer also defers image checksums until distinct owners need comparison.
+  The large fractional-range JPEG takes 0.21 instead of 0.31 ms to save. Five
+  JPEG files retain their bytes and PDFium rasters.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

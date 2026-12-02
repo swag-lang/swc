@@ -166,6 +166,9 @@ The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
 and transform tools, unscaled sample-adaptive offset and transform skip up to 4×4.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
+The readers also accept progressive 8-bit and 10-bit monochrome H.265.
+Their planar output retains the decoded luma and supplies neutral 4:2:0
+chroma planes.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF still pictures (`.heic`, `.heif`, `.hif`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
@@ -184,8 +187,9 @@ whole-pixel crops aligned with their chroma samples. Associated ICC profiles and
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
 fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
-saving one opaque JPEG still in a `.heif` container. Use [[Pixel.Jpg.EncodeOptions]]
-to select quality, subsampling, and progressive coding.
+saving one still in a `.heif` container. It writes opaque JPEG by default. Use
+[[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
+[[Video.Heif.UncompressedEncodeOptions]] to store RGB8 or RGBA8 as packed samples.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

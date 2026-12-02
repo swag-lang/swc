@@ -78,3 +78,42 @@ using Swag, Core, Core.Errors
     discard catch rgba.encode("alpha.fits") as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
+
+#test
+{
+    const Samples: [15] u16 = [0, 7, 14, 21, 28, 32767, 32768, 32769, 65534, 65535, 100, 200, 300, 400, 500]
+    let source = Swag.makeSlice(cast(const [*] u8, Samples.buffer), Samples.count * 2)
+    let image  = Image.create(5, 3, .Gray16, source)
+    Swag.require(Image.canSave("tile.fits.fz"))
+    let rice     = expect image.encodeToBytes("words.fits.fz", Fits.EncodeOptions{compression: .Rice, tileRows: 2})
+    let inferred = expect image.encodeToBytes("words.fits.fz", Fits.EncodeOptions{tileRows: 2})
+    Swag.require(rice.count == inferred.count and Memory.compare(rice.storage(), inferred.storage(), rice.count) == 0)
+
+    for compression in [Fits.Compression.Rice, .Gzip, .GzipShuffle]
+    {
+        let options = Fits.EncodeOptions{compression, tileRows: 2}
+        let bytes   = expect image.encodeToBytes("words.fits.fz", options)
+        Swag.require(bytes.count % 2880 == 0)
+        let decoded = expect Image.decode("words.fits.fz", bytes.toSlice())
+        Swag.require(decoded.width == 5 and decoded.height == 3 and decoded.pixelFormat == .Gray16)
+        Swag.require(decoded.pixels.count == source.count)
+        Swag.require(Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
+    }
+}
+
+#test
+{
+    const Samples: [9] f32 = [0, -0.5, 9.0, 0.125, -13.5, 18.0, 55.0, 18.0, 99.0]
+    let source  = Swag.makeSlice(cast(const [*] u8, Samples.buffer), Samples.count * 4)
+    let image   = Image.create(3, 1, .RGBF32, source)
+    let bytes   = expect image.encodeToBytes("float.fz")
+    let decoded = expect Image.decode("float.fz", bytes.toSlice())
+    Swag.require(decoded.width == 3 and decoded.height == 1 and decoded.pixelFormat == .RGBF32)
+    Swag.require(decoded.pixels.count == source.count and Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
+
+    var result: Swag.Error
+    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .Rice}) as result
+    Swag.require(result.value() is UnsupportedFormatError)
+    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .None}) as result
+    Swag.require(result.value() is BadParameterError)
+}

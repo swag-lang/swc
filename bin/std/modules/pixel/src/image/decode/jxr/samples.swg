@@ -112,32 +112,7 @@ internal impl ReconstructedPlane
                 filterPlane!{false}(low, stream, .columns, .rows)
             }
 
-            let samples  = .samples.storage()
-            let lowWidth = width / 4
-            for row in height / 4
-            {
-                let target = samples + row * width * 4
-                for col in lowWidth
-                {
-                    let blockStart = target + col * 4
-                    let dc         = low[row * lowWidth + col]
-                    if not blockStart[0]
-                    {
-                        writeDcBlock(blockStart, width, dc)
-                        continue
-                    }
-
-                    var block: [16]s64
-                    for blockY in 4
-                    {
-                        Memory.copy(block.buffer + blockY * 4, blockStart + width * blockY, 4 * #sizeof(s64))
-                    }
-
-                    block[0] = dc
-                    writeBlock(blockStart, width, &block)
-                }
-            }
-
+            inverseHighpass(.samples.storage(), low.buffer, width, height)
             .lowpass.free()
         }
 
@@ -146,6 +121,59 @@ internal impl ReconstructedPlane
             filterPlane!{false}(.samples.toSlice(), stream, .columns * 4, .rows * 4)
         }
     }
+}
+
+private func inverseHighpassRows(samples: [*]s64, lows: const [*]s64, width, first, last: u64)
+{
+    let columns = width / 4
+    for row in first until last
+    {
+        let target = samples + row * width * 4
+        let low    = lows + row * columns
+        for col in columns
+        {
+            let blockStart = target + col * 4
+            let dc         = low[col]
+            if not blockStart[0]
+            {
+                writeDcBlock(blockStart, width, dc)
+                continue
+            }
+
+            var block: [16]s64
+            for blockY in 4
+            {
+                Memory.copy(block.buffer + blockY * 4, blockStart + width * blockY, 4 * #sizeof(s64))
+            }
+
+            block[0] = dc
+            writeBlock(blockStart, width, &block)
+        }
+    }
+}
+
+private func inverseHighpass(samples: [*]s64, lows: const [*]s64, width, height: u64)
+{
+    let rows  = height / 4
+    let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
+    if lanes < 2 or width * height < 600_000
+    {
+        inverseHighpassRows(samples, lows, width, 0, rows)
+        return
+    }
+
+    var jobs: Swag.TaskGroup
+    for lane in 1 until lanes
+    {
+        let first = rows * lane / lanes
+        let last  = rows * (lane + 1) / lanes
+        jobs.spawn(func|samples, lows, width, first, last|()
+        {
+            inverseHighpassRows(samples, lows, width, first, last)
+        })
+    }
+
+    inverseHighpassRows(samples, lows, width, 0, rows / lanes)
 }
 
 #[Swag.Inline]

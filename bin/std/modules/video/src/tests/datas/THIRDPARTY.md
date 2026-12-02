@@ -1398,3 +1398,42 @@ The padding is 0x51 for rows and 0x49 at the end of the tile.
 - `edited-unci-abgr.heif`: 509 bytes, SHA-256 `8e182373c585dffc0394d54aa158a44ee441fe0a278cc85d9cbd7c1f7c867c0c`.
 - `edited-unci-aligned.heif`: 574 bytes, SHA-256 `4d9cf260b1f70a0f7c332ec0363ba767445e7625fdce6fcc4b827988d0f21e64`.
 - License: same as this repository.
+
+### HEVC progressive monochrome video
+
+The `ffmpeg-hevc-main400-8` and `ffmpeg-hevc-main400-10` fixtures
+exercise progressive monochrome HEVC video in MP4, Matroska and Annex B.
+Each clip uses nine procedural 107×73 luma pictures with two closed IDR
+groups and I/P/B playback. The eight-bit clip signals studio range and
+the ten-bit clip signals full range.
+
+The reproducer uses FFmpeg 7.1.5 with libx265 at QP 21 and preset fast.
+It selects `main444-8` for `gray` and `main444-10` for `gray10le`.
+The actual SPS signals `chroma_format_idc = 0` for both formats.
+The input is `nullsrc=size=107x73:rate=24` with luma
+`16+mod(13*X+17*Y+11*N,220)` for the eight-bit sequence and
+`mod(13*X+17*Y+11*N,1024)` for the ten-bit sequence. This is the x265
+parameter set, with `range=limited` and `range=full` appended respectively.
+
+```text
+pools=none:frame-threads=1:wpp=0:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:qp=21:aud=1:weightp=1:weightb=1:info=0:log-level=error
+```
+
+FFmpeg copies the coded MP4 data to the Matroska container and
+uses `hevc_mp4toannexb` for the elementary stream. FFmpeg 9.1
+reconstructs identical luma in all three containers. The `.gray`
+references store the visible luma in display order, using bytes
+for 8-bit and little-endian words for 10-bit samples.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main400-10.hevc` | 2988 | `d05c5b6dfb525c2d5cf5992acebd266b70d49c4c9ed7ebab59bbbe99f3b7d9e1` |
+| `ffmpeg-hevc-main400-8.hevc` | 11024 | `2c636f648ac1081c7c09d8b62538a0a282fe8f9d869443d8af93c0eddde6edbe` |
+| `ffmpeg-hevc-main400-10.mkv` | 3739 | `3e684d0590a3941b9d9e4d7f70e904260f153e69302b73c1428030751bffd686` |
+| `ffmpeg-hevc-main400-8.mkv` | 11792 | `45d200598f5bc01d371991859b04ee447bf566a6d0399e1b9e24b8e534688cde` |
+| `ffmpeg-hevc-main400-10.mp4` | 3899 | `135fe4bd98ecc902c458203d32fca94f3dd9f4d546852defab7f754a8f1915c6` |
+| `ffmpeg-hevc-main400-8.mp4` | 11934 | `3899390ab56c6d2a48b3aa57fb70b31957bcfcd21998fb93b9743b2ab86eac51` |
+| `ffmpeg-hevc-main400-10.gray` | 140598 | `2a09ec0fe36e2def115a331c58e8fd92eb2868ea5fc1eb30c035535350d2b0f9` |
+| `ffmpeg-hevc-main400-8.gray` | 70299 | `126ce77861a1951cddc1295bdf26e845b1cdfe2ee458923f081cdaa13351af58` |
+
+These fixtures use the same license as this repository.

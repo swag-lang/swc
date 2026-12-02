@@ -180,7 +180,7 @@ public impl AnimationWriter
         crc.update(Swag.makeSlice(payload, 8))
         control[2] = Math.nativeToBigEndian(crc.value())
         try .sink.patch(.controlOffset, Swag.makeSlice(payload, 12))
-        try .writeChunk(TypeIEnd, "")
+        try writeFramedChunk(&.sink, TypeIEnd, "")
         try .sink.close()
         .previous = {}
         .isEnded  = true
@@ -189,23 +189,6 @@ public impl AnimationWriter
 
 private impl AnimationWriter
 {
-    mtd writeChunk(kind: const [4] u8, payload: const [..] u8, prefix: const [..] u8 = "") fail
-    {
-        let length = prefix.count + payload.count
-        try validateChunkLength(length)
-
-        var crc: Hash.Crc32
-        crc.update(kind)
-        crc.update(prefix)
-        crc.update(payload)
-
-        try .sink.writeBigEndian(cast(u32, length))
-        try .sink.write(kind)
-        try .sink.write(prefix)
-        try .sink.write(payload)
-        try .sink.writeBigEndian(crc.value())
-    }
-
     mtd writeAnimationHeader() fail
     {
         try .sink.write(PngSignature)
@@ -215,12 +198,12 @@ private impl AnimationWriter
                                                 bitDepth: .options.pixelFormat.bitDepth(),
                                                 colorType: .AlphaColor,
                                                 interlaceMethod: .options.png.interlace ? 1 : 0})
-        try .writeChunk(TypeIHdr, header)
+        try writeFramedChunk(&.sink, TypeIHdr, header)
 
         var control: [8] u8
         Encoder.writeU32(&control[4], .options.loopCount)
         .controlOffset = .sink.position() + 8
-        try .writeChunk(TypeAcTl, control)
+        try writeFramedChunk(&.sink, TypeAcTl, control)
     }
 
     mtd encodeStraightFrame(image: Image, duration, ticksPerSecond: u16) fail
@@ -333,17 +316,17 @@ private impl AnimationWriter
         frame[21] = Math.byteAt(duration, 0)
         frame[22] = Math.byteAt(ticksPerSecond, 1)
         frame[23] = Math.byteAt(ticksPerSecond, 0)
-        try .writeChunk(TypeFcTl, frame)
+        try writeFramedChunk(&.sink, TypeFcTl, frame)
         if first
         {
-            try .writeChunk(TypeIDat, payload)
+            try writeFramedChunk(&.sink, TypeIDat, payload)
             .sequence += 1
         }
         else
         {
             var prefix: [4] u8
             Encoder.writeU32(&prefix[0], .sequence + 1)
-            try .writeChunk(TypeFdAt, payload, prefix)
+            try writeFramedChunk(&.sink, TypeFdAt, payload, prefix)
             .sequence += 2
         }
 

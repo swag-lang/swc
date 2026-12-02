@@ -184,8 +184,9 @@ whole-pixel crops aligned with their chroma samples. Associated ICC profiles and
 preserved as image metadata, with EXIF Orientation set to 1. [[Video.Heif.loadThumbnail]] reads a stored HEVC or JPEG thumbnail
 without decoding the primary picture. The decoder handles SDR still pictures. Image sequences and
 fractional apertures are outside its scope. [[Video.Heif.registerImageEncoder]] enables
-saving one opaque JPEG still in a `.heif` container. Use [[Pixel.Jpg.EncodeOptions]]
-to select quality, subsampling, and progressive coding.
+saving one still in a `.heif` container. It writes opaque JPEG by default. Use
+[[Pixel.Jpg.EncodeOptions]] for JPEG quality, subsampling, and progressive coding, or
+[[Video.Heif.UncompressedEncodeOptions]] to store RGB8 or RGBA8 as packed samples.
 
 H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

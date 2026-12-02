@@ -357,6 +357,16 @@ ms with a maximum per-sample difference of one level.
   paired elapsed time drops 33.24% on the 4K pattern versus +3.16% for a
   same-binary control. Deltas are −0.62% versus −5.19% on the camera and
   −4.85% versus −1.88% on the fractal. The experiment stays outside production.
+- Landed: the mutually exclusive luma 4x4 and 8x8 modes share one coefficient
+  array per macroblock. The residual record shrinks from 1,328 to 816 bytes.
+  The 4K camera clip uses 10.76% less paired CPU time in thirteen one-worker
+  brackets and 15.56 MiB less peak resident memory. The fractal's resident
+  memory falls by 15.75 MiB. The isolated 1080p camera changes by −0.44% CPU
+  versus −0.49% in the same-binary control. At four physical workers, the
+  camera clip's wall medians are 28.16 ms before the change, 20.76 ms after
+  it, and 7.41 ms for packed-output FFmpeg 9.1. All 558 comparison pictures
+  and timestamps match at one and four workers. The 128 native H.264 Release
+  tests also cover the separate-colour-plane reference against JM.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

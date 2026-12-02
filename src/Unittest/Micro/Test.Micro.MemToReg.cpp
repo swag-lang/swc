@@ -661,6 +661,85 @@ SWC_TEST_BEGIN(MemToReg_VectorReadByLanesSplits)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(MemToReg_WideVectorHalvesUseStoredValue)
+{
+    enum class SlotCase
+    {
+        Private,
+        PartialWrite,
+        Escaped,
+    };
+
+    for (const SlotCase slotCase : {SlotCase::Private, SlotCase::PartialWrite, SlotCase::Escaped})
+    {
+        const MicroReg     sp      = CallConv::get(CallConvKind::Swag).stackPointer;
+        constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg address = MicroReg::virtualIntReg(2);
+        constexpr MicroReg source  = MicroReg::virtualFloatReg(1);
+        constexpr MicroReg low     = MicroReg::virtualFloatReg(2);
+        constexpr MicroReg sum     = MicroReg::virtualFloatReg(3);
+        constexpr MicroReg input   = MicroReg::intReg(2);
+        constexpr MicroReg output  = MicroReg::intReg(3);
+        MicroBuilder       builder(ctx);
+
+        builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+        builder.emitLoadVecRegMem(source, input, 0, MicroOpBits::B256);
+        builder.emitStoreVecMemReg(frame, 0x20, source, MicroOpBits::B256);
+        const auto storeRef = builder.instructions().lastInstructionRef();
+        builder.emitLoadVecRegMem(source, input, 32, MicroOpBits::B256);
+        const auto redefineRef = builder.instructions().lastInstructionRef();
+        if (slotCase == SlotCase::PartialWrite)
+            builder.emitStoreVecMemReg(frame, 0x30, source, MicroOpBits::B128);
+        if (slotCase == SlotCase::Escaped)
+        {
+            builder.emitLoadAddressRegMem(address, frame, 0x20, MicroOpBits::B64);
+            builder.emitLoadMemReg(output, 0, address, MicroOpBits::B64);
+        }
+        builder.emitLoadVecRegMem(low, frame, 0x20, MicroOpBits::B128);
+        const auto lowRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegRegMem(sum, source, frame, 0x30, MicroOp::VecAdd32, MicroOpBits::B128);
+        const auto sumRef = builder.instructions().lastInstructionRef();
+        builder.emitStoreVecMemReg(output, 0, low, MicroOpBits::B128);
+        builder.emitStoreVecMemReg(output, 16, sum, MicroOpBits::B128);
+        builder.emitRet();
+
+        SWC_RESULT(runMemToRegPass(builder, nullptr, frame));
+        const auto&       storage = builder.instructions();
+        const MicroInstr& store   = *storage.ptr(storeRef);
+        const MicroInstr& lowRead = *storage.ptr(lowRef);
+        const MicroInstr& sumRead = *storage.ptr(sumRef);
+        if (slotCase != SlotCase::Private)
+        {
+            if (store.op != MicroInstrOpcode::StoreVecMemReg || lowRead.op != MicroInstrOpcode::LoadVecRegMem || sumRead.op != MicroInstrOpcode::OpBinaryRegRegMem)
+                return Result::Error;
+            continue;
+        }
+
+        if (store.op != MicroInstrOpcode::LoadRegReg || lowRead.op != MicroInstrOpcode::OpBinaryRegRegReg || sumRead.op != MicroInstrOpcode::OpBinaryRegRegReg)
+            return Result::Error;
+        const auto&              operands   = builder.operands();
+        const MicroInstrOperand* copyOps    = store.ops(operands);
+        const MicroReg           snapshot   = copyOps[0].reg;
+        const auto               permuteRef = storage.findNextInstructionRef(storeRef);
+        const MicroInstr&        permute    = *storage.ptr(permuteRef);
+        const MicroInstrOperand* permuteOps = permute.ops(operands);
+        if (snapshot == source || copyOps[1].reg != source || copyOps[2].opBits != MicroOpBits::B256 ||
+            permute.op != MicroInstrOpcode::OpTernaryRegRegRegImm || storage.findNextInstructionRef(permuteRef) != redefineRef)
+            return Result::Error;
+        if (permuteOps[1].reg != snapshot || permuteOps[2].reg != snapshot || permuteOps[3].opBits != MicroOpBits::B256 ||
+            permuteOps[4].microOp != MicroOp::VecPermute128 || permuteOps[5].valueU64 != 0x81)
+            return Result::Error;
+        const MicroInstrOperand* lowOps = lowRead.ops(operands);
+        const MicroInstrOperand* sumOps = sumRead.ops(operands);
+        if (lowOps[1].reg != snapshot || lowOps[2].reg != snapshot || lowOps[3].opBits != MicroOpBits::B128 || lowOps[4].microOp != MicroOp::VecAnd ||
+            sumOps[1].reg != source || sumOps[2].reg != permuteOps[0].reg || sumOps[3].opBits != MicroOpBits::B128)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 namespace
 {
     // One 32-byte local at 0x20, the tile the dead-fill tests clear and overwrite.

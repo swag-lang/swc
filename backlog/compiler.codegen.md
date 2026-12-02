@@ -264,13 +264,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.024 — Six-integer calls leave avoidable caller copies
 
-- Evidence: after the float-lane copy fold, 11 pinned Release runs of identical-checksum,
-  10-million-iteration callers on the synced compiler put six floats 0.5% ahead of GCC,
-  mixed f64 and mixed u32 within 1% of GCC, and mixed calls 16–19% ahead of Go and Rust.
-  Six integers remain 19% behind GCC and Rust. The caller microcode computes the first
-  argument in RDI, copies it to RCX for the Swag argument slot, then copies RDI back to RAX
-  for the loop phi. A direct argument-register ABI change crashed during compilation and was
-  reverted; preserve the current ABI while investigating.
+- Evidence: 22 pinned Release round-robin runs with identical checksums for 10-million-call
+  examples put six integers 20.5% behind GCC and 18.9% behind Rust, with no change from the
+  previous Swag compiler. The caller microcode computes the first argument in RDI, copies it
+  to RCX for the Swag argument slot, then copies RDI back to RAX for the loop phi. Six floats
+  are within 0.4% of GCC and 5% faster than the previous Swag build; mixed f64 is 1.1% behind
+  GCC and 16% faster than Go/Rust; mixed u32 is 2.5% behind GCC and 15–19% faster than Go/Rust.
+  A direct argument-register ABI change crashed during compilation and was reverted; preserve
+  the current ABI while investigating.
 - Next: inspect pre- and post-allocation caller state for the integer loop and find a
   representative existing caller with the same live-across-call value; only then design a
   general coalescing or rematerialization rule and measure it against production compilers.

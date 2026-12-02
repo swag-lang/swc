@@ -24,7 +24,10 @@ func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tilin
     var planes = YuvPlanarView{luma: source, chromaB: source, chromaR: source,
                                width: raster.width, height: raster.height, chromaShift: 0,
                                matrix: raster.matrix, studioRange: raster.hasColor and not raster.fullRange}
-    var storage: [3] Array!{u8}
+    let hasAlpha = layout.channels == 4
+    var alpha = source
+    var alphaStride: u64
+    var storage: [4] Array!{u8}
     if tiling.planar and layout.columns == 1 and layout.rows == 1
     {
         // A single tile already presents the original three top-down planes, including padding.
@@ -32,18 +35,29 @@ func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tilin
         planes.chromaB = source + layout.order[1] * tiling.componentStride
         planes.chromaR = source + layout.order[2] * tiling.componentStride
         planes.lumaStride, planes.chromaStride = tiling.lineStride
+        if hasAlpha
+        {
+            alpha = source + layout.order[3] * tiling.componentStride
+            alphaStride = tiling.lineStride
+        }
     }
     else
     {
         let count = width * cast(u64, raster.height)
-        for &plane in storage
+        for channel in cast(u64, layout.channels)
         {
-            plane.reserve(count)
-            plane.count = count
+            storage[channel].reserve(count)
+            storage[channel].count = count
         }
         let luma = storage[0].storage()
         let cb   = storage[1].storage()
         let cr   = storage[2].storage()
+        let a    = storage[3].storage()
+        if hasAlpha
+        {
+            alpha = a
+            alphaStride = width
+        }
         planes.luma = luma
         planes.chromaB = cb
         planes.chromaR = cr
@@ -64,6 +78,14 @@ func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tilin
                         Memory.copy(luma + at, row + layout.order[0] * tiling.componentStride, tiling.width)
                         Memory.copy(cb + at,   row + layout.order[1] * tiling.componentStride, tiling.width)
                         Memory.copy(cr + at,   row + layout.order[2] * tiling.componentStride, tiling.width)
+                        if hasAlpha
+                        {
+                            Memory.copy(a + at, row + layout.order[3] * tiling.componentStride, tiling.width)
+                        }
+                    }
+                    else if hasAlpha
+                    {
+                        splitPackedYuva444(luma + at, cb + at, cr + at, a + at, row, tiling.width, &layout.order)
                     }
                     else
                     {
@@ -76,6 +98,10 @@ func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tilin
 
     var image: Image
     planes.convertToRgb(&image)
+    if hasAlpha
+    {
+        try copyUncompressedYuvaAlpha(&image, alpha, alphaStride)
+    }
     return #move image
 }
 

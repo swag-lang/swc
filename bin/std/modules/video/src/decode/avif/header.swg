@@ -3,8 +3,6 @@
 
 using Core, Core.Errors
 
-const DecodeMaxDimension = 1024_u32
-
 struct SequenceInfo
 {
     width:       u32
@@ -19,6 +17,7 @@ struct DecodePacket
 {
     sequence: SequenceInfo
     tile:     const [..] u8
+    adaptive: bool
 }
 
 struct ObuReader
@@ -95,7 +94,7 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     let heightBits = (try bits.read(4)) + 1
     let width      = (try bits.read(widthBits)) + 1
     let height     = (try bits.read(heightBits)) + 1
-    if width > DecodeMaxDimension or height > DecodeMaxDimension or level > 13
+    if not supportsPicture(width, height) or level > 13
     {
         fail UnsupportedFormatError{"AVIF picture exceeds the supported dimensions or level"}
     }
@@ -146,14 +145,14 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     return {width, height, cast(u8, level), superRes, color, separateUv}
 }
 
-func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->const [..] u8 fail
+func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->DecodePacket fail
 {
     var bits = BitReader{bytes: bytes}
     let frozen  = try bits.read(1)
     let palette = try bits.read(1)
-    if not frozen or not palette
+    if not palette
     {
-        fail UnsupportedFormatError{"AVIF palette decoding requires palette prediction and frozen entropy models"}
+        fail UnsupportedFormatError{"AVIF decoding requires palette prediction"}
     }
     discard try bits.read(1) // Integer motion is fixed by the still frame.
     if sequence.superRes and (try bits.read(1))
@@ -190,7 +189,7 @@ func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->const [..] u8 fail
     }
     discard try bits.read(1) // The lossless frame fixes the transforms.
     try bits.readZeros((8 - (bits.position & 7)) & 7)
-    return bytes[bits.position / 8 until bytes.count]
+    return {sequence, bytes[bits.position / 8 until bytes.count], not frozen}
 }
 
 func readAv1(bytes: const [..] u8)->DecodePacket fail
@@ -211,5 +210,5 @@ func readAv1(bytes: const [..] u8)->DecodePacket fail
     {
         fail UnsupportedFormatError{"AVIF palette decoding requires one AV1 frame OBU"}
     }
-    return {info, try readFrame(frame.payload, info)}
+    return try readFrame(frame.payload, info)
 }

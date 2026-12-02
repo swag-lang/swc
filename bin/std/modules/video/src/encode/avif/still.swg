@@ -3,7 +3,21 @@
 
 using Core, Core.Errors
 
-const MaxDimension = 1024_u32
+const MaxDimension = 4096_u32
+const MaxPictureSize = 8_912_896_u32 // AV1 level 5.0.
+private const MaxTileSuperblocks = (4096 * 2304) / (64 * 64)
+
+func supportsPicture(width, height: u32)->bool
+{
+    if not width or not height or width > MaxDimension or height > MaxDimension
+    {
+        return false
+    }
+    let rows = (height + 63) / 64
+    let columns = (width + 63) / 64
+    return width * height <= MaxPictureSize and rows * columns <= MaxTileSuperblocks
+}
+
 const ColorPrimaries = 1_u32 // BT.709.
 const TransferCharacteristics = 13_u32 // sRGB.
 const MatrixCoefficients = 1_u32 // BT.709.
@@ -25,16 +39,24 @@ func appendObu(target: *Array!{u8}, kind: u8, payload: const [..] u8)
 func imageLevel(width, height: u32)->u32
 {
     let area = width * height
-    if area <= 147_456
+    if area <= 147_456 and width <= 2048 and height <= 1152
     {
         return 0
     }
-    if area <= 665_856
+    if area <= 665_856 and height <= 2448
     {
         return 4
     }
 
-    return 5
+    if area <= 1_065_024 and height <= 3096
+    {
+        return 5
+    }
+    if area <= 2_359_296 and height <= 3456
+    {
+        return 8
+    }
+    return 12
 }
 
 func(Color: bool = false) sequenceHeader(width, height: u32)->Array!{u8}
@@ -74,10 +96,10 @@ func(Color: bool = false) sequenceHeader(width, height: u32)->Array!{u8}
     return #move header.bytes
 }
 
-func(Color: bool = false) frameHeader(width, height: u32)->Array!{u8}
+func(Color: bool = false, Adaptive: bool = false) frameHeader(width, height: u32)->Array!{u8}
 {
     var header: HeaderBits
-    header.write(1, 1) // Disable entropy probability adaptation.
+    header.write(Adaptive ? 0 : 1, 1) // Disable entropy probability adaptation.
     header.write(1, 1) // Allow palette prediction.
     header.write(0, 1) // The intra frame determines integer motion implicitly.
     header.write(0, 1) // Render size equals frame size.
@@ -105,6 +127,14 @@ func(Color: bool = false) frameHeader(width, height: u32)->Array!{u8}
     return #move header.bytes
 }
 
+struct EncodedPaletteBlock
+{
+    luma:        Palette
+    chroma:      ChromaPalette
+    lumaMap:     [64] u8
+    chromaMap:   [64] u8
+}
+
 struct TileWriter
 {
     writer:       SymbolWriter
@@ -116,6 +146,9 @@ struct TileWriter
     paddedWidth:  u32
     paddedHeight: u32
     bottomUp:     bool
+    models:       TileCdfs
+    compactPlans: const [..] ColorPlan? = null
+    compactWeight: u32
 }
 
 impl TileWriter
@@ -143,24 +176,22 @@ impl TileWriter
         }
     }
 
-    mtd(Color: bool) writeBlock(x, y: u32)
+    #[Swag.Inline]
+    mtd(Color: bool, Adaptive: bool) writeResolvedBlock(x, y: u32, block: const *EncodedPaletteBlock)
     {
         // All neighbouring leaves are 8×8. They do not select a smaller partition.
-        .writer.writeSymbol(0, Partition8[0])
+        .writer.writeModel!{Adaptive}(0, Partition8[0], &.models.partitions[0][0])
         let context = cast(u32, x > 0) + cast(u32, y > 0)
-        .writer.writeSymbol(1, SkipCdf[context])
-        .writer.writeSymbol(0, DcModeCdf)
+        .writer.writeModel!{Adaptive}(1, SkipCdf[context], &.models.skip[context])
+        .writer.writeModel!{Adaptive}(0, DcModeCdf, &.models.lumaMode)
         #static if Color
         {
-            .writer.writeSymbol(0, DcChromaModeCdf)
+            .writer.writeModel!{Adaptive}(0, DcChromaModeCdf, &.models.chromaMode)
         }
-        .writer.writeSymbol(1, PaletteModeCdf[0][context])
+        .writer.writeModel!{Adaptive}(1, PaletteModeCdf[0][context], &.models.lumaPaletteMode[0][context])
 
-        var block: [64] u8
-        var chromaPairs: [64] u16
-        .readBlock!{Color}(x, y, block, chromaPairs)
-        let palette = makePalette(block)
-        .writer.writeSymbol(palette.count - 2, PaletteSizeCdf[0])
+        let palette = &block.luma
+        .writer.writeModel!{Adaptive}(palette.count - 2, PaletteSizeCdf[0], &.models.lumaSize[0])
 
         let blocksPerRow = .paddedWidth / 8
         let slot         = (y / 8) * blocksPerRow + x / 8
@@ -174,27 +205,47 @@ impl TileWriter
         {
             left = .palettes[slot - 1]
         }
-        .writer.writePalette!{false, Color}(&palette, &above, &left)
-        .palettes[slot] = palette
-        var chromaMap: [64] u8
-        var chromaCount: u32
+        .writer.writePalette!{false, Color}(palette, &above, &left)
+        .palettes[slot] = palette[]
         #static if Color
         {
-            let chromaPalette = makeChromaPalette(chromaPairs, chromaMap)
-            .writeChromaPalette(chromaPalette, x, y, slot, blocksPerRow)
-            chromaCount = chromaPalette.u.count
+            .writeChromaPalette!{Adaptive}(block.chroma, x, y, slot, blocksPerRow)
         }
-
-        var indexes: [64] u8
-        mapPalette(&palette, block, indexes)
-        .writer.writePaletteMap(indexes, palette.count)
+        .writer.writePaletteMap!{false, Adaptive}(block.lumaMap, palette.count, &.models.lumaMap[palette.count - 2])
         #static if Color
         {
-            .writer.writePaletteMap!{true}(chromaMap, chromaCount)
+            let chromaCount = block.chroma.u.count
+            .writer.writePaletteMap!{true, Adaptive}(block.chromaMap, chromaCount, &.models.chromaMap[chromaCount - 2])
         }
     }
 
-    mtd(Color: bool) writePartition(x, y, size: u32)
+    mtd(Color: bool, Adaptive: bool, Compact: bool) writeBlock(x, y: u32)
+    {
+        var block: EncodedPaletteBlock
+        #static if Compact
+        {
+            if x + 8 <= .width and y + 8 <= .height
+            {
+                let slot = (y / 8 * (.width / 8) + x / 8) * 2
+                let plans = unwrap .compactPlans
+                buildCompactBlock(&block, &plans[slot], &plans[slot + 1], .compactWeight)
+                .writeResolvedBlock!{Color, Adaptive}(x, y, &block)
+                return
+            }
+        }
+        var luma: [64] u8
+        var pairs: [64] u16
+        .readBlock!{Color}(x, y, luma, pairs)
+        block.luma = makePalette(luma)
+        mapPalette(&block.luma, luma, block.lumaMap)
+        #static if Color
+        {
+            block.chroma = makeChromaPalette(pairs, block.chromaMap)
+        }
+        .writeResolvedBlock!{Color, Adaptive}(x, y, &block)
+    }
+
+    mtd(Color: bool, Adaptive: bool, Compact: bool) writePartition(x, y, size: u32)
     {
         if x >= .paddedWidth or y >= .paddedHeight
         {
@@ -202,7 +253,7 @@ impl TileWriter
         }
         if size == 8
         {
-            .writeBlock!{Color}(x, y)
+            .writeBlock!{Color, Adaptive, Compact}(x, y)
             return
         }
 
@@ -211,33 +262,45 @@ impl TileWriter
         let columns = x + half < .paddedWidth
         let context = 2 * cast(u32, x > 0) + cast(u32, y > 0)
         let cdf     = size == 64 ? Partition64[context] : size == 32 ? Partition32[context] : Partition16[context]
+        let model = &.models.partitions[bitWidth(size) - 4][context]
         if rows and columns
         {
-            .writer.writeSymbol(3, cdf)
+            .writer.writeModel!{Adaptive}(3, cdf, model)
         }
         else if rows or columns
         {
             // At an edge, AV1 combines the infeasible partitions into a binary split choice.
-            let edge = splitEdgeCdf(cdf, columns)
+            let edge = splitEdgeCdf(Adaptive ? model.bounds[0 until model.symbols] : cdf, columns)
             .writer.writeSymbol(1, edge)
         }
 
-        .writePartition!{Color}(x, y, half)
-        .writePartition!{Color}(x + half, y, half)
-        .writePartition!{Color}(x, y + half, half)
-        .writePartition!{Color}(x + half, y + half, half)
+        .writePartition!{Color, Adaptive, Compact}(x, y, half)
+        .writePartition!{Color, Adaptive, Compact}(x + half, y, half)
+        .writePartition!{Color, Adaptive, Compact}(x, y + half, half)
+        .writePartition!{Color, Adaptive, Compact}(x + half, y + half, half)
     }
 }
 
-func(Color: bool = false) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
+func(Color: bool = false, Adaptive: bool = false) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
 {
-    if not width or not height or width > MaxDimension or height > MaxDimension or pixels.count != width * height * (Color ? 3 : 1)
+    if not supportsPicture(width, height) or pixels.count != width * height * (Color ? 3 : 1)
     {
-        fail UnsupportedFormatError{"AVIF palette encoding requires 1 to 1024 pixels per dimension and a matching buffer"}
+        fail UnsupportedFormatError{"AVIF palette encoding requires a supported single-tile picture and a matching buffer"}
     }
 
     var tile = TileWriter{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
                           paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
+    return finishAv1!{Color, Adaptive, false}(&tile)
+}
+
+func(Color: bool, Adaptive: bool, Compact: bool) finishAv1(tile: *TileWriter)->Array!{u8}
+{
+    let width  = tile.width
+    let height = tile.height
+    #static if Adaptive
+    {
+        tile.models = InitialTileCdfs
+    }
     let slots = tile.paddedWidth / 8 * (tile.paddedHeight / 8)
     tile.palettes.resize(slots)
     #static if Color
@@ -248,12 +311,12 @@ func(Color: bool = false) encodeAv1(width, height: u32, pixels: const [..] u8, b
     {
         for var x = 0_u32; x < width; x += 64
         {
-            tile.writePartition!{Color}(x, y, 64)
+            tile.writePartition!{Color, Adaptive, Compact}(x, y, 64)
         }
     }
 
     let sequence = sequenceHeader!{Color}(width, height)
-    var frame    = frameHeader!{Color}(width, height)
+    var frame    = frameHeader!{Color, Adaptive}(width, height)
     let entropy  = tile.writer.finish()
     frame.add(entropy.toSlice())
     var data: Array!{u8}

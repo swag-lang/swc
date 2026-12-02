@@ -68,11 +68,10 @@ private func nearestChroma(first, second: Math.Simd.S16x8, target: u16)->u8
     let diff1 = second - lanes
     let low   = mulAddPairs(diff0, diff0)
     let high  = mulAddPairs(diff1, diff1)
-    let byLane  = Math.min(low, high)
-    let byPair  = Math.min(byLane, cast #bit(S32x4, shuffle(cast #bit(U8x16, byLane), SwapPairs)))
+    let byLane = Math.min(low, high)
+    let byPair = Math.min(byLane, cast #bit(S32x4, shuffle(cast #bit(U8x16, byLane), SwapPairs)))
     let closest = Math.min(byPair, cast #bit(S32x4, shuffle(cast #bit(U8x16, byPair), SwapHalves)))
-    // Select the first sorted pair at equal distance, as in the scalar walk.
-    let mask = bitmask(cast #bit(U32x4, low == closest)) | (bitmask(cast #bit(U32x4, high == closest)) << 4)
+    let mask  = bitmask(cast #bit(U32x4, low == closest)) | (bitmask(cast #bit(U32x4, high == closest)) << 4)
     return cast(u8, Math.trailingZeros(mask))
 }
 
@@ -172,10 +171,10 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
 
 impl TileWriter
 {
-    mtd writeChromaPalette(palette: ChromaPalette, x, y, slot, blocksPerRow: u32)
+    mtd(Adaptive: bool) writeChromaPalette(palette: ChromaPalette, x, y, slot, blocksPerRow: u32)
     {
-        .writer.writeSymbol(1, PaletteChromaModeCdf)
-        .writer.writeSymbol(palette.u.count - 2, PaletteChromaSizeCdf[0])
+        .writer.writeModel!{Adaptive}(1, PaletteChromaModeCdf, &.models.chromaPaletteMode)
+        .writer.writeModel!{Adaptive}(palette.u.count - 2, PaletteChromaSizeCdf[0], &.models.chromaSize[0])
         var above, left: Palette
         if y % 64
         {

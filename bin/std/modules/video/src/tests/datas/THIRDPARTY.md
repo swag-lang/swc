@@ -247,6 +247,11 @@ The RGB bytes decode exactly to the source with dav1d and libaom. Their
 CRC32 in Pixel's packed bottom-up order is `167a8657`. The fixture uses
 this repository's license.
 
+`generated-avif-libaom-rgb-adaptive-palette.avif` uses the same source and
+command with `cdf-update-mode=1`. It has 4,043 bytes and SHA-256
+`cbf702dff8d447c31e16185f91187830a1b75f32d6490be1c7031df6711a6e50`.
+The decoded RGB pixels and the fixture license are the same.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -1738,4 +1743,65 @@ The 34×22 `2vuy` item uses the subsampled chroma fixture's unsigned BT.601
 coordinate formulas. Each group stores Cb, Y0, Cr, and Y1 in that order.
 
 - `edited-unci-2vuy.heif`, 1,752 bytes, SHA-256 `a9a1beb52a069001057c87fab8440082356219133186036389bfacb60e04c550`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with subsampled chroma
+
+The 34×22 unsigned YCbCr samples use `Y = (777 + 909X + 1131Y) mod 65536`,
+`Cb = 8192 + (3867X + 509Y) mod 49152`, and `Cr = 9000 + (293X + 1331Y) mod 48128`.
+Here X and Y are coordinates in each component plane. The 4:2:0 image has
+three big-endian planes. The 4:2:2 image stores interleaved Cr–Cb followed
+by Y as little-endian words. Both use full-range BT.601.
+
+- `edited-unci-yuv16-420.heif`, 2,562 bytes, SHA-256 `b60c33edea83a878c28e360c3b0ac7d49e344cd18467b51fe62ed83336bc05fc`.
+- `edited-unci-yuv16-422.heif`, 3,310 bytes, SHA-256 `057fafcda352236cabfebf289b2d4d2e7c58cfff48e715b4b38e841c9e9d9b0f`.
+- Licensed under the same terms as the repository.
+
+### Sixteen-bit uncompressed HEIF with 4:4:4 chroma
+
+The 34×22 image uses the same component coordinate formulas as the 16-bit
+subsampled fixtures, with a value at every coordinate of each component.
+It stores little-endian Cr, Y, Cb words per pixel and signals studio BT.709.
+
+- `edited-unci-yuv16-444.heif`, 4,826 bytes, SHA-256 `6449ba8d3aeaa88632e270244d2ab5b909d039246344ff257348a2b2b9d33ee9`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with YCbCr 4:4:4 and opacity
+
+The 34×22 images reuse the unsigned BT.601 coordinate formulas from the
+4:4:4 fixtures. Alpha is `(43X + 21Y) mod 256`. The `v408` image stores
+Cb, Y, Cr, A per pixel and the other image stores individual components
+across each of four tiles in A, Cr, Y, Cb order.
+
+- `edited-unci-v408.heif`, 3,249 bytes, SHA-256 `ee6a73bf618b6cb2684c6e999b8d7d2bca0e16de9363caef536f17cd922e7614`.
+- `edited-unci-yuva444-tiles.heif`, 3,318 bytes, SHA-256 `f417d5d480240f11e01e0ecf83bea9c51e4099495fbbe6c54f8120c033b9571c`.
+- Licensed under the same terms as the repository.
+
+### Uncompressed HEIF with an auxiliary opacity item
+
+Each 34×22 primary image pairs with a grayscale auxiliary image through
+`auxl` and the MIAF alpha type in `auxC`. The RGB8 samples use
+`(11 + 17X + 23Y) mod 256`, `(89 + 13X + 7Y) mod 256`, and
+`(137 + 7X + 11Y) mod 256`. The Gray16 samples use
+`(777 + 909X + 1131Y) mod 65536`. The opacity uses
+`(43X + 21Y) mod 256` for 8 bits or `(388X + 2099Y) mod 65536`
+for 16 bits. The RGB8 image with 16-bit opacity rotates both items by a quarter turn.
+
+- `edited-unci-rgb8-alpha8.heif`, 3,522 bytes, SHA-256 `8a917de179a2651d1cb7f022c1e1efce7e0e317822fdf33d226a7f815275e473`.
+- `edited-unci-rgb8-alpha16.heif`, 4,290 bytes, SHA-256 `1e5162ccc8be0625afae4833db2c1aef0a2395c9d5e6283f05063b740cdea9a6`.
+- `edited-unci-gray16-alpha8.heif`, 2,758 bytes, SHA-256 `150ca9b52f7288790ab4e49f6b4449e6fc4ac22bcfa43f800e7680b43f9f0a1f`.
+- Licensed under the same terms as the repository.
+
+### Ten-bit uncompressed HEIF with compact YCbCr packing
+
+The 34×22 sample coordinates in each plane use `Y = (53 + 59X + 37Y) mod 1024`,
+`Cb = (177 + 31X + 43Y) mod 1024`, and `Cr = (327 + 41X + 29Y) mod 1024`.
+FFmpeg packs the data as raw `y210le`, `v210`, and `v410` respectively.
+The v210 item stores the occupied 32-bit words of each row and has samples
+clamped to 4–1019. The 4:2:2 items signal studio BT.709 and the 4:4:4 item
+signals full-range BT.709.
+
+- `edited-unci-y210.heif`, 3,268 bytes, SHA-256 `f08a564e7f4d9ce390f6f19cc7fc6f81fb7da8aaf24dfb613bc725b2d130ed29`.
+- `edited-unci-v210.heif`, 2,300 bytes, SHA-256 `1a86044db9d41e40a274c269492e48e9a702ce11416daa84eff7f915156e568b`.
+- `edited-unci-v410.heif`, 3,268 bytes, SHA-256 `8baae25bd7ad8447353698ff30e5387f3607d17279d09fdcf5a9254cc3eea0c4`.
 - Licensed under the same terms as the repository.

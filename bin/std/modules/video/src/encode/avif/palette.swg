@@ -250,8 +250,6 @@ impl SymbolWriter
         var bits = 8_u32
         #static if Compact
         {
-            // A narrow palette always fits the minimum delta width. Sparse
-            // cached samples can leave larger gaps in the remaining values.
             let span = cast(u32, palette.samples[palette.count - 1]) - palette.samples[0]
             bits = 5
             if span > 31 + bias
@@ -294,7 +292,7 @@ impl SymbolWriter
         }
     }
 
-    mtd(Chroma: bool = false) writePaletteMap(indexes: const [*] u8, count: u32)
+    mtd(Chroma: bool, Adaptive: bool) writePaletteMap(indexes: const [*] u8, count: u32, models: *[5] AdaptiveCdf)
     {
         .writeUniform(indexes[0], count)
         for diagonal in 1 until 15
@@ -314,7 +312,14 @@ impl SymbolWriter
                     symbol += 1
                 }
 
-                .writeSymbol(symbol, row[0 until count])
+                #static if Adaptive
+                {
+                    .writeAdaptiveMap(symbol, &models[][order.context])
+                }
+                else
+                {
+                    .writeSymbol(symbol, row[0 until count])
+                }
             }
         }
     }

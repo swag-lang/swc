@@ -51,7 +51,7 @@ using Swag, Core, Core.Errors, Pixel
     let alpha = Image.create(8, 8, .RGBA8)
     discard catch alpha.encodeToBytes("alpha.avif") as error
     Swag.require(error.value() is UnsupportedFormatError)
-    let oversized = Image.create(1025, 1, .Gray8)
+    let oversized = Image.create(4097, 1, .Gray8)
     discard catch oversized.encodeToBytes("oversized.avif") as error
     Swag.require(error.value() is UnsupportedFormatError)
 

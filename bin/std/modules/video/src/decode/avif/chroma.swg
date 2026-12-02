@@ -5,13 +5,13 @@ using Core, Core.Errors
 
 impl TileReader
 {
-    mtd readChromaPalette(x, y, slot, sizeContext: u32)->ChromaPalette fail
+    mtd(Adaptive: bool) readChromaPalette(x, y, slot, sizeContext: u32)->ChromaPalette fail
     {
-        if (try .reader.readSymbol(PaletteChromaModeCdf)) != 1
+        if (try .reader.readModel!{Adaptive}(PaletteChromaModeCdf, &.models.chromaPaletteMode)) != 1
         {
             fail UnsupportedFormatError{"AVIF High palette block does not use a chroma palette"}
         }
-        let count = (try .reader.readSymbol(PaletteChromaSizeCdf[sizeContext])) + 2
+        let count = (try .reader.readModel!{Adaptive}(PaletteChromaSizeCdf[sizeContext], &.models.chromaSize[sizeContext])) + 2
         var above, left: Palette
         if y % 64
         {

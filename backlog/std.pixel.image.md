@@ -294,7 +294,14 @@ ships; history lives in Git, not here.
   versus 9.3, 25.3 and 48.2 kB. For the 64 × 64 screen case, exact output takes
   0.174 versus 4.585 ms with libaom's palette setting and 4572 versus 4619 bytes.
   Swag reads the same RGB screen stream in 0.175 versus 0.224 ms with
-  libavif and dav1d.
+  libavif and dav1d. Adaptation of the palette entropy models reduces the two
+  large photo payloads by 6.65% and 8.24% on identical pixels. At 35.33 and
+  39.00 dB, optional compact mode writes 59,261 and 120,979 bytes versus
+  25,300 and 48,200 in libaom. Its encodes take 11.76 and 23.91 ms CPU,
+  versus 9.62 and 18.25 ms in libaom. The default takes 8.42 and 17.56 ms.
+  The single-tile writer reaches 4096 pixels per side and 8,912,896 pixels.
+  UHD RGB8 and the exact Gray8 area limit round-trip through the public writer
+  and decoder, dav1d, and libaom without changing the source samples.
 - Next: expand AV1 still decoding and encoding to other predictors, nonzero transforms, color
   sampling, 10- and 12-bit samples, alpha, metadata, HDR and WCG color, layers, and sequences.
 - Done when: 8/10/12-bit still fixtures with and without alpha decode and round-trip within

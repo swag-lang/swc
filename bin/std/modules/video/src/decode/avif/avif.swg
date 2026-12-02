@@ -16,9 +16,10 @@ private const Av1Config = Heif.boxType("av1C")
 // Registers the native `.avif` palette still decoder with [[Pixel.Image]].
 //
 // Reads single-item files with one reduced still-picture tile and dimensions
-// from 1 to 1024 pixels. It accepts full-range AV1 Main monochrome and High
-// 4:4:4 identity sRGB samples. Blocks use square palettes with frozen entropy
-// probabilities and no nonzero transform coefficients. Call during startup
+// up to 4096 pixels per axis and 8,912,896 pixels. It accepts full-range AV1
+// Main monochrome and High
+// 4:4:4 identity sRGB samples. Blocks use square palettes with frozen or
+// adaptive entropy probabilities and no nonzero transform coefficients. Call during startup
 // before decoding from worker threads. Registration is idempotent.
 public func registerImageDecoder()
 {
@@ -58,13 +59,25 @@ internal impl IImageDecoder for Decoder
         }
 
         var result = Image.create(width, height, format)
+        let pixels = result.pixels.toSlice()
         if packet.sequence.color
         {
-            try decodeTile!{true}(packet, result.pixels.toSlice(), bottomUp: true)
+            if packet.adaptive
+            {
+                try decodeTile!{true, true}(packet, pixels, bottomUp: true)
+            }
+            else
+            {
+                try decodeTile!{true}(packet, pixels, bottomUp: true)
+            }
+        }
+        else if packet.adaptive
+        {
+            try decodeTile!{false, true}(packet, pixels, bottomUp: true)
         }
         else
         {
-            try decodeTile(packet, result.pixels.toSlice(), bottomUp: true)
+            try decodeTile(packet, pixels, bottomUp: true)
         }
         return #move result
     }

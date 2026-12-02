@@ -59,7 +59,7 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                 for amplitude in 1_u32 << residual
                 {
                     let delta = nikonDelta(amplitude, bits, implied)
-                    let deltaBits = cast #bit(u32, delta) & 0xFFFF_u32
+                    let deltaBits = cast(u32, delta & 0xFFFF_s32)
                     let value     = (deltaBits << 16) | CompleteDelta | (width + residual)
                     let start = first + (amplitude << fill)
                     for entry in 1_u32 << fill
@@ -132,7 +132,7 @@ private impl NikonBits
         .left -= width
         if entry & CompleteDelta
         {
-            return cast #bit(s32, entry) >> 16
+            return cast #wrap(s32, entry) >> 16
         }
 
         let symbol = (entry >> 8) & 255

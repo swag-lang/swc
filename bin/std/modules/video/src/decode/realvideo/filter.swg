@@ -7,6 +7,9 @@
 
 using Core
 
+private const DitherP: [16] u8 = [64, 80, 32, 96, 48, 80, 64, 48, 80, 64, 80, 48, 96, 32, 80, 64]
+private const DitherQ: [16] u8 = [64, 48, 96, 32, 80, 48, 48, 64, 64, 64, 80, 48, 32, 96, 48, 64]
+
 #[Swag.Inline]
 private func loadEdgeRow(source: const [*] u8)->Simd.S16x8
 {
@@ -14,8 +17,8 @@ private func loadEdgeRow(source: const [*] u8)->Simd.S16x8
     return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(low))))
 }
 
-// The four samples of an interior horizontal edge can be updated together.
-private func weakHorizontalEdge(source: [*] u8, stride, limitQ, limitP, alpha, beta: s32)
+// The four samples of a horizontal edge can be updated together.
+private func filterHorizontalEdge(source: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge: bool)
 {
     let previousRow      = source - stride
     let nextRow          = source + stride
@@ -36,6 +39,60 @@ private func weakHorizontalEdge(source: [*] u8, stride, limitQ, limitP, alpha, b
     if not filterP and not filterQ
     {
         return
+    }
+
+    if edge and filterP and filterQ
+    {
+        let p2 = loadEdgeRow(outerPreviousRow - stride)
+        let q2 = loadEdgeRow(nextRow + stride)
+        if Math.abs(cast(s32, Simd.sum(p1 - p2))) < beta2 and
+           Math.abs(cast(s32, Simd.sum(q1 - q2))) < beta2
+        {
+            let flags  = (Math.abs(delta) * cast(s16, alpha)) >> 7
+            let active = (flags <= Simd.splat(1_s16)) & (delta != zero)
+            if not Simd.anyTrue(active)
+            {
+                return
+            }
+
+            // Both the weighted samples and rounding fit in signed 16-bit lanes.
+            let p3      = loadEdgeRow(outerPreviousRow - 2 * stride)
+            let q3      = loadEdgeRow(nextRow + 2 * stride)
+            let ditherP = loadEdgeRow(&DitherP[dither])
+            let ditherQ = loadEdgeRow(&DitherQ[dither])
+            let limit   = Simd.splat(cast(s16, (((limitP + limitQ) >> 1) + 3)))
+            let clamp   = flags != zero
+            let centre  = 26 * (p0 + q0)
+            let firstP  = (25 * (p2 + q1) + 26 * p1 + centre + ditherP) >> 7
+            let firstQ  = (25 * (p1 + q2) + 26 * q1 + centre + ditherQ) >> 7
+            let innerP  = Simd.select(clamp, Math.max(Math.min(firstP, p0 + limit), p0 - limit), firstP)
+            let innerQ  = Simd.select(clamp, Math.max(Math.min(firstQ, q0 + limit), q0 - limit), firstQ)
+
+            let secondP = (25 * (p3 + q0) + 26 * (p2 + p1 + innerP) + ditherP) >> 7
+            let secondQ = (25 * (p0 + q3) + 26 * (q2 + q1 + innerQ) + ditherQ) >> 7
+            let outerP  = Simd.select(clamp, Math.max(Math.min(secondP, p1 + limit), p1 - limit), secondP)
+            let outerQ  = Simd.select(clamp, Math.max(Math.min(secondQ, q1 + limit), q1 - limit), secondQ)
+
+            let newP0 = Simd.select(active, innerP, p0)
+            let newQ0 = Simd.select(active, innerQ, q0)
+            let newP1 = Simd.select(active, outerP, p1)
+            let newQ1 = Simd.select(active, outerQ, q1)
+            Simd.storeLow4(previousRow, Simd.packUnsigned(newP0, newP0))
+            Simd.storeLow4(source, Simd.packUnsigned(newQ0, newQ0))
+            Simd.storeLow4(outerPreviousRow, Simd.packUnsigned(newP1, newP1))
+            Simd.storeLow4(nextRow, Simd.packUnsigned(newQ1, newQ1))
+            if not chroma
+            {
+                let thirdP = (25 * innerP + 26 * outerP + 51 * p2 + 26 * p3 + 64) >> 7
+                let thirdQ = (25 * innerQ + 26 * outerQ + 51 * q2 + 26 * q3 + 64) >> 7
+                let newP2  = Simd.select(active, thirdP, p2)
+                let newQ2  = Simd.select(active, thirdQ, q2)
+                Simd.storeLow4(outerPreviousRow - stride, Simd.packUnsigned(newP2, newP2))
+                Simd.storeLow4(nextRow + stride, Simd.packUnsigned(newQ2, newQ2))
+            }
+
+            return
+        }
     }
 
     let both    = filterP and filterQ
@@ -80,9 +137,9 @@ private func weakHorizontalEdge(source: [*] u8, stride, limitQ, limitP, alpha, b
 
 private func edgeFilter(src: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge, vertical: bool)
 {
-    if not vertical and not edge
+    if not vertical
     {
-        weakHorizontalEdge(src, stride, limitQ, limitP, alpha, beta)
+        filterHorizontalEdge(src, stride, dither, limitQ, limitP, alpha, beta, beta2, chroma, edge)
         return
     }
 
@@ -116,8 +173,6 @@ private func edgeFilter(src: [*] u8, stride, dither, limitQ, limitP, alpha, beta
         limit >>= 1
     }
 
-    const DitherP = [64, 80, 32, 96, 48, 80, 64, 48, 80, 64, 80, 48, 96, 32, 80, 64]
-    const DitherQ = [64, 48, 96, 32, 80, 48, 48, 64, 64, 64, 80, 48, 32, 96, 48, 64]
     for i in 4_s32
     {
         let p     = src + i * along
@@ -135,16 +190,16 @@ private func edgeFilter(src: [*] u8, stride, dither, limitQ, limitP, alpha, beta
                 continue
             }
 
-            var p0 = (25 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-2 * step]) + 26 * cast(s32, p[-step]) + 26 * cast(s32, p[0]) + 25 * cast(s32, p[step]) + DitherP[dither + i]) >> 7
-            var q0 = (25 * cast(s32, p[-2 * step]) + 26 * cast(s32, p[-step]) + 26 * cast(s32, p[0]) + 26 * cast(s32, p[step]) + 25 * cast(s32, p[2 * step]) + DitherQ[dither + i]) >> 7
+            var p0 = (25 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-2 * step]) + 26 * cast(s32, p[-step]) + 26 * cast(s32, p[0]) + 25 * cast(s32, p[step]) + cast(s32, DitherP[dither + i])) >> 7
+            var q0 = (25 * cast(s32, p[-2 * step]) + 26 * cast(s32, p[-step]) + 26 * cast(s32, p[0]) + 26 * cast(s32, p[step]) + 25 * cast(s32, p[2 * step]) + cast(s32, DitherQ[dither + i])) >> 7
             if flag != 0
             {
                 p0 = Math.clamp(p0, cast(s32, p[-step]) - limit, cast(s32, p[-step]) + limit)
                 q0 = Math.clamp(q0, cast(s32, p[0]) - limit, cast(s32, p[0]) + limit)
             }
 
-            var p1 = (25 * cast(s32, p[-4 * step]) + 26 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-2 * step]) + 26 * p0 + 25 * cast(s32, p[0]) + DitherP[dither + i]) >> 7
-            var q1 = (25 * cast(s32, p[-step]) + 26 * q0 + 26 * cast(s32, p[step]) + 26 * cast(s32, p[2 * step]) + 25 * cast(s32, p[3 * step]) + DitherQ[dither + i]) >> 7
+            var p1 = (25 * cast(s32, p[-4 * step]) + 26 * cast(s32, p[-3 * step]) + 26 * cast(s32, p[-2 * step]) + 26 * p0 + 25 * cast(s32, p[0]) + cast(s32, DitherP[dither + i])) >> 7
+            var q1 = (25 * cast(s32, p[-step]) + 26 * q0 + 26 * cast(s32, p[step]) + 26 * cast(s32, p[2 * step]) + 25 * cast(s32, p[3 * step]) + cast(s32, DitherQ[dither + i])) >> 7
             if flag != 0
             {
                 p1 = Math.clamp(p1, cast(s32, p[-2 * step]) - limit, cast(s32, p[-2 * step]) + limit)

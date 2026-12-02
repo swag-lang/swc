@@ -89,6 +89,11 @@ the sampling layouts used by ffmpeg's 4:2:0, 4:2:2, and 4:4:4 Motion JPEG output
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Evidence: packed strong horizontal filtering trims paired time by 3.7% and
+  7.2% on 2,880 pictures at one worker. The confirmation medians are 0.0852 ms
+  per picture for Swag and 0.0356 ms for FFmpeg 9.1. All 2,922 pictures across
+  the long sequence and four short clips remain sample-exact. The short-clip
+  timings vary in both directions.
 - Evidence: packed weak horizontal deblocking cuts paired time by another 10.1–15.2%
   on the 2,880-picture sequence. The confirmation medians are 0.0936 ms for Swag
   and 0.0341 ms for FFmpeg 9.1. All benchmark planes remain exact.

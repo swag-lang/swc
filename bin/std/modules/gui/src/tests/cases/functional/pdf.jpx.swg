@@ -146,3 +146,44 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
         }
     }
 }
+
+// Two DeviceN colorants occupy separate grids and have no opacity component.
+#test
+{
+    const Source = "/0//UQAsAAAAAAAJAAAABwAAAAEAAAABAAAACQAAAAcAAAAAAAAAAAACBwEBBwIB/1IADAAAAAEAAQQEAAH/XAAHQEBISFD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjP/kAAKAAAAAABCAAH/k8+0NAdI5g1N/YqR/luACyfH1A4HMhsqCwe/wHwhwfOEAAlmfwen4dfAfCFB84MACU4HmN//2Q=="
+    const ImageProperties = "/Type /XObject /Subtype /Image /Width 8 /Height 6 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 6 0 R] /Filter /JPXDecode"
+    const FunctionProperties = "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]"
+    let encoded = expect Base64.decode(Source)
+    for valid in [true, false]
+    {
+        var objects: Array!{u8}
+        addStreamObject(&objects, 5, ImageProperties, encoded.toSlice())
+        addStreamObject(&objects, 6, FunctionProperties, cast(const [..] u8, valid ? "{ 0 }" : "{ 1 1 sub }"))
+        let bytes = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 8 0 0 6 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 8 6]")
+        if not valid
+        {
+            var error: Swag.Error
+            discard catch Document.decode(bytes.toSlice()) as error
+            Swag.require(error.value() is Errors.UnsupportedFormatError)
+            continue
+        }
+
+        let document = expect Document.decode(bytes.toSlice())
+        let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+        Swag.require(image.pixelFormat == .RGB8)
+        for y in 6_s32
+        {
+            for x in 8_s32
+            {
+                let sx = Math.max(1, (x + 1) / 2) - 1
+                let c  = image.pixelColor(x, y)
+                Swag.require(c.r == 16 + 7 * x + 19 * y and c.g == 57 + 7 * sx + 19 * y and c.b == 0 and c.a == 255)
+            }
+        }
+
+        let exported = expect document.encode()
+        let reopened = expect Document.decode(exported.toSlice())
+        let readBack = unwrap onlyItem(reopened.pages[0], .Image).imageValue()
+        Swag.require(Slice.equals(image.pixels.toSlice(), readBack.pixels.toSlice()))
+    }
+}

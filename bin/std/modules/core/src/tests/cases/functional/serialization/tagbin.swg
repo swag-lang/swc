@@ -1978,6 +1978,64 @@ func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: t
     Swag.check(Memory.compare(cast(const [*] u8, modes.buffer), cast(const [*] u8, InitialModes.buffer), #sizeof(InitialModes)) == 0)
 }
 
+enum TagBinTextLabel: string
+{
+    Ready = "ready"
+    Done  = "done & checked"
+}
+
+#[Serialization.Final]
+struct TagBinFinalLabel
+{
+    id:    u64
+    label: TagBinTextLabel = .Ready
+}
+
+// A final record with a text enum writes its values through the structured array layout.
+#test
+{
+    struct Payload
+    {
+        rows: Array!{TagBinFinalLabel}
+        tail: u32
+    }
+
+    var source = Payload{tail: 77}
+    source.rows.add([TagBinFinalLabel{12, .Done}, TagBinFinalLabel{23, .Ready}])
+    let encoded = encodeTagBin(source)
+    let input   = encoded.toSlice()
+    let field   = findTagBinV1Field(input, "rows")
+    var frame   = ByteStream.openRead(input)
+    frame.setPosition(field.seek)
+    Swag.require((expect frame.readNative!{u32}()) == Serialization.Write.TagBinSignature.Sequence)
+    Swag.require((expect frame.readVarint()) == 2)
+    Swag.require((expect frame.readNative!{u32}()) == Serialization.Write.TagBinSignature.UnRaw)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{Payload}(input)
+    defer Memory.delete(decoded)
+    Swag.require(decoded.rows.count == 2 and decoded.tail == 77)
+    Swag.require(decoded.rows[0].id == 12 and decoded.rows[0].label == .Done)
+    Swag.require(decoded.rows[1].id == 23 and decoded.rows[1].label == .Ready)
+
+    // A numeric raw sequence cannot be used to populate a struct with a text enum.
+    var numeric: TagBinRawArrayPayload
+    numeric.values.add([1_u32, 2, 3])
+    let archive = encodeTagBin(numeric)
+    let raw     = locateTagBinRawSequence(archive.toSlice(), "values")
+    var direct: Serialization.Read.TagBin
+    expect direct.startRead(archive.toSlice())
+    direct.stream.setPosition(raw.start)
+    var requested = 1_u64
+    var target    = TagBinFinalLabel{91, .Done}
+    var outcome: Swag.Error
+    discard catch direct.beginSequence(#typeof(TagBinFinalLabel), cast(*u8, &target), &requested) as outcome
+    let error = outcome.value()
+    Swag.require(error is Errors.SerializationError)
+    Swag.require(Errors.message(error) == "raw array element has no self-contained byte layout")
+    Swag.require(requested == 1 and target.id == 91 and target.label == .Done)
+}
+
 struct TagBinRawNestedFields
 {
     flags: [2][9] bool

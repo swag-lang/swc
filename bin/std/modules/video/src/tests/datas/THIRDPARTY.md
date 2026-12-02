@@ -784,6 +784,11 @@ The tail uses the same license as the source fixture and reuses its SHA-256 refe
 | --- | ---: | --- |
 | `ffmpeg-hevc-annexb-cra-pps-tail.hevc` | 11,934 | `f25c9eb43ef2ba879e5b2456ecbdc9d7393e73feb18ee645d7303dff87ea465d` |
 
+A BLA with PPS renewal is derived from the same tail by changing the first CRA NAL
+header byte (offset 88) from `0x2a` to `0x20`, giving BLA_W_LP. With the original prefix
+and EOS, FFmpeg 9.1 preserves ranks 0–39 when `no_output_of_prior_pics_flag` is clear and
+ranks 0–37 when it is set. Both cases retain ranks 42–71 and match a cut at the BLA.
+
 The BLA tests reuse the FFmpeg 9.1 reference hashes above. Changing byte 25,398 of
 `ffmpeg-hevc-annexb-open-gop.hevc` from `0x2a` to `0x20` makes the CRA at displayed
 rank 66 a BLA_W_LP. The reference keeps control ranks 0–63 and 66–71. Opening

@@ -253,6 +253,10 @@ factor. 'Swag.vecMultiplyAdd52Low' adds the low 52 product bits to each 64-bit
 accumulator lane. 'Swag.vecMultiplyAdd52High' adds the next 52 product bits.
 Guard both with 'Swag.hasCpuFeature(.MultiplyAdd52)'.
 
+'Swag.vecCarrylessMul' on two '[4] u64' vectors computes one 128-bit product in
+each 16-byte half, with the same constant selector in both halves. Guard this
+overload with '.WideCarrylessMultiply'.
+
 'Swag.vecCarrylessMul2XorPair' selects halves of two 32-byte inputs and computes
 two carry-less products per 128-bit lane. Each lane is updated with both products
 and the matching lane of the addend combined by XOR. Use the runtime

@@ -694,6 +694,23 @@ func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, re
     checkBlaAfterEos(input.toSlice(), hashes.toSlice(), FirstEosOffset, Nal, 40, 42, 0)
 }
 
+// Only the BLA sequence uses the renewed PPS's explicit picture output flag. With
+// no_output_of_prior_pics_flag set, the preceding sequence needs its original syntax.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
+    const Nal  = 88_u64
+    Swag.require(tail[Nal] == cast(u8, Hevc.NalCraNut * 2))
+    tail[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
+
+    var bytes: Array!{u8}
+    bytes.add(input.toSlice()[until FirstEosOffset])
+    bytes.add(tail.toSlice())
+    checkBlaAfterEos(bytes.toSlice(), hashes.toSlice(), FirstEosOffset, FirstEosOffset + Nal, 40, 42, 0)
+}
+
 #test
 {
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))

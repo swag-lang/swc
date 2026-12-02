@@ -40,11 +40,13 @@ impl ChainMatchFinder
     mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
         // Index bytes consumed by the previous match so they remain available to later matches.
-        while .indexedTo < start
+        var indexed = .indexedTo
+        while indexed < start
         {
-            discard .insert(.indexedTo, cast(const [*] u32, source + .indexedTo)[0])
-            .indexedTo += 1
+            discard .insert(indexed, cast(const [*] u32, source + indexed)[0])
+            indexed += 1
         }
+        .indexedTo = indexed
 
         for at in start to lastStart
         {

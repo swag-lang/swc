@@ -38,7 +38,7 @@ public struct Plan
         structType: const *Swag.TypeInfoStruct?     // The type this plan describes.
         version:    u32                             // Value of the [[Core.Serialization.Version]] attribute, 0 when absent.
         hasVersion: bool                            // Whether the type carries a [[Core.Serialization.Version]] attribute.
-        podFinal:   bool                            // Whether the type serializes as raw bytes (see [[Core.Serialization.isPodFinal]]).
+        podFinal:   bool                            // Whether a final struct uses an unversioned field section.
         hasCustom:  bool                            // Whether the type implements [[Core.Serialization.ISerialize]] and drives its own fields.
         fields:     Array!{PlanField}               // The serializable fields, in declaration order.
         keyToIndex: HashTable!{string, u64}         // Maps a field key to its index in 'fields'.
@@ -66,8 +66,7 @@ public impl Plan
             .hasVersion = true
         }
 
-        let {raw: pod, sizeof: _} = isPodFinal(structType)
-        .podFinal  = pod
+        .podFinal  = Reflection.isPod(structType) and Reflection.hasAttribute(structType, Serialization.Final)
         .hasCustom = Reflection.hasInterface(structType, ISerialize)
 
         // Reserve before borrowing keys from the fields, including inline string storage.

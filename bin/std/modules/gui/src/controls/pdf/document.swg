@@ -19,6 +19,13 @@ struct Metadata
     }
 }
 
+// Selects how a saved PDF indexes its indirect objects.
+enum CrossReferenceFormat
+{
+    ClassicTable // Writes the classic textual cross-reference table.
+    Stream       // Writes a compact binary cross-reference stream.
+}
+
 // Owns an editable PDF document.
 struct Document
 {
@@ -134,12 +141,26 @@ impl Document
     // horizontal CID TrueType font and its character map. Other unsupported text fails.
     mtd const encode()->Array!{u8} fail
     {
-        return try encodeDocument(me)
+        return try encodeDocument(me, .ClassicTable)
+    }
+
+    // Encodes the complete document as PDF 1.7 bytes with the selected cross-reference format.
+    //
+    // The stream format reduces the index size for documents with many objects.
+    mtd const encode(format: CrossReferenceFormat)->Array!{u8} fail
+    {
+        return try encodeDocument(me, format)
     }
 
     // Encodes and writes the complete document to `fileName`.
     mtd const save(fileName: string) fail
     {
-        try saveDocument(me, fileName)
+        try saveDocument(me, fileName, .ClassicTable)
+    }
+
+    // Encodes and writes the complete document to `fileName` with the selected cross-reference format.
+    mtd const save(fileName: string, format: CrossReferenceFormat) fail
+    {
+        try saveDocument(me, fileName, format)
     }
 }

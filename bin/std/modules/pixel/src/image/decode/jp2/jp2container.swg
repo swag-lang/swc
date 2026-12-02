@@ -705,6 +705,32 @@ private func checkComponentSampling(stream: const *Stream) fail
     }
 }
 
+// Only raw codestreams let the caller supply the interpretation of independent samples.
+internal func rawSubsampling(bytes: const [..] u8)->bool fail
+{
+    if bytes.count < 2 or bytes[0] != 0xFF or bytes[1] != 0x4F
+    {
+        return false
+    }
+
+    var input = Cursor{bytes, 2}
+    if (try input.marker()) != 0xFF51
+    {
+        return false
+    }
+
+    let geometry = try readSize(try input.segment())
+    for c in geometry.count
+    {
+        if geometry.samplingX[c] != 1 or geometry.samplingY[c] != 1
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 internal struct EmbeddedHeader
 {
     width, height: u32
@@ -713,7 +739,7 @@ internal struct EmbeddedHeader
 }
 
 internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = false,
-                         embedded: const *EmbeddedHeader? = null)->Stream fail
+                         embedded: const *EmbeddedHeader? = null, directComponents = 0_u32)->Stream fail
 {
     if options.maxInputBytes and input.count > options.maxInputBytes
     {
@@ -870,6 +896,29 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     {
         fail UnsupportedFormatError{"JPEG 2000 color transform needs compatible wavelets"}
     }
+    if directComponents
+    {
+        if header.count or count != directComponents or result.coding.multipleComponent or
+           result.waveletOverrides or result.geometry.tilesX != 1 or result.geometry.tilesY != 1
+        {
+            fail UnsupportedFormatError{"JPEG 2000 sampled colors need one raw tile with independent components"}
+        }
+
+        for c in count
+        {
+            let geometry = &result.geometry
+            let bounds   = geometry.componentBounds(geometry.canvas, c)
+            if geometry.precisions[c] != 8 or geometry.signedSamples[c] or
+               geometry.samplingX[c] > 2 or geometry.samplingY[c] > 2 or
+               not bounds.width() or not bounds.height()
+            {
+                fail UnsupportedFormatError{"JPEG 2000 sampled colors need nonempty unsigned eight-bit planes at step one or two"}
+            }
+        }
+
+        return #move result
+    }
+
     result.channelCount = header.count ? header.channelCount : count
     let colors = result.channelCount <= 2 ? 1_u32 : 3_u32
     let alpha = result.channelCount == 2 or result.channelCount == 4

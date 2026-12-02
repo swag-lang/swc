@@ -115,7 +115,7 @@ private func transformPoint(state: const *GraphicsState, page: const *Page, x, y
 // Numbers are almost every operand a content stream carries, and a number is its value. Giving
 // each one a parser node instead costs a hash table, two arrays and a string it never uses, and
 // leaves the content parser's node table holding the whole stream at once.
-private struct ContentOperand
+internal struct ContentOperand
 {
     number: f32
     node:   u32 = InvalidNode
@@ -158,6 +158,102 @@ private func parseContentNumber(content: *PdfParser)->f32
 
     content.pos = pos
     return sign * value
+}
+
+#[Swag.Inline]
+private func readContentOperator(content: *PdfParser)->string
+{
+    let start = content.pos
+    let bytes = content.bytes
+    while content.pos < bytes.count and not isDelimiter(bytes[content.pos])
+    {
+        content.pos += 1
+    }
+
+    if content.pos == start
+    {
+        content.pos += 1
+        return ""
+    }
+
+    return Swag.makeString(bytes.buffer + start, content.pos - start)
+}
+
+private func prepareFormSyntax(bytes: const [..] u8)->FormSyntax
+{
+    var content = PdfParser{bytes: bytes}
+    var result: #returntype
+    var first: u32
+    while content.pos < bytes.count
+    {
+        content.skip()
+        if content.pos == bytes.count
+        {
+            break
+        }
+
+        let c = bytes[content.pos]
+        if isDigit(c) or c == '+' or c == '-' or c == '.'
+        {
+            if result.operands.count == 128
+            {
+                return {}
+            }
+
+            result.operands.add({number: parseContentNumber(&content), node: InvalidNode})
+            continue
+        }
+
+        // Complex values and inline images keep the normal parser, which can resolve
+        // operands and consume binary data after BI.
+        if c == '/' or c == '(' or c == '[' or c == '<'
+        {
+            return {}
+        }
+
+        let token = readContentOperator(&content)
+        if token.count
+        {
+            if token == "BI" or result.commands.count == 64
+            {
+                return {}
+            }
+
+            let size  = cast(u32, token.count)
+            let count = cast(u32, result.operands.count) - first
+            result.commands.add({offset: cast(u32, content.pos) - size, size: size, first: first, count: count})
+            first += count
+        }
+    }
+
+    return #move result
+}
+
+private func cachedFormSyntax(parser: *PdfParser, formId: u32, bytes: const [..] u8)->const *FormSyntax?
+{
+    if not bytes.count or bytes.count > 512
+    {
+        return null
+    }
+
+    if let entry = parser.formSyntaxCache.tryFind(formId)
+    {
+        // A form painted only once uses the ordinary parser without a second scan.
+        if not entry.value.checked
+        {
+            entry.value = #move prepareFormSyntax(bytes)
+            entry.value.checked = true
+        }
+
+        return entry.value.commands.count ? &entry.value : null
+    }
+
+    if parser.formSyntaxCache.count < 128
+    {
+        discard parser.formSyntaxCache.add(formId, {})
+    }
+
+    return null
 }
 
 private func operandNumber(parser: *PdfParser, operands: const [..] ContentOperand, index: u64)->f32
@@ -966,7 +1062,14 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     var owned: Array!{u8}
     let bytes = try formContent(parser, formId, &owned)
     let first = page.items.count
-    try parseContent(parser, page, resources, bytes, decode, &formState, depth + 1)
+    if let syntax = cachedFormSyntax(parser, formId, bytes)
+    {
+        try interpretContent!{true}(parser, page, resources, bytes, decode, &formState, depth + 1, syntax)
+    }
+    else
+    {
+        try parseContent(parser, page, resources, bytes, decode, &formState, depth + 1)
+    }
     if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)
     {
         applyGroupTransparency(parser, page, first, &outerMask, outerAlpha, depth)
@@ -1585,7 +1688,7 @@ private func applyGroupTransparency(parser: *PdfParser, page: *Page, first: u64,
     }
 }
 
-private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: const [..] u8, decode: PageDecode, initialState: const *GraphicsState? = null, depth = 0_u32) fail
+private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: const [..] u8, decode: PageDecode, initialState: const *GraphicsState?, depth: u32, syntax: const *FormSyntax?) fail
 {
     var content = PdfParser{bytes: bytes}
     var operands: Array!{ContentOperand}
@@ -1601,41 +1704,66 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
     var pendingClipEvenOdd: bool
     var values:             [8] f32
 
+    #static if Replay
+    {
+        // Nested forms can grow the cache table; these slices own no table pointers.
+        let commands       = syntax!.commands.toSlice()
+        let cachedOperands = syntax!.operands.toSlice()
+        var instruction: u64
+    }
+
     while content.pos < bytes.count
     {
-        content.skip()
-        if content.pos >= bytes.count
+        #static if Replay
         {
-            break
+            if instruction == commands.count
+            {
+                break
+            }
+
+            let command = commands[instruction]
+            content.pos = cast(u64, command.offset) + command.size
+            let op  = Swag.makeString(bytes.buffer + command.offset, command.size)
+            let ops = cachedOperands[command.first until command.first + command.count]
+            instruction += 1
+        }
+        else
+        {
+            content.skip()
+            if content.pos >= bytes.count
+            {
+                break
+            }
+
+            let c = bytes[content.pos]
+            if isDigit(c) or c == '+' or c == '-' or c == '.'
+            {
+                operands.add({number: parseContentNumber(&content), node: InvalidNode})
+                continue
+            }
+
+            if c == '/' or c == '(' or c == '[' or c == '<'
+            {
+                operands.add({number: 0, node: try content.parseValue()})
+                continue
+            }
+
+            let start = content.pos
+            while content.pos < bytes.count and not isDelimiter(bytes[content.pos])
+            {
+                content.pos += 1
+            }
+
+            if content.pos == start
+            {
+                content.pos += 1
+                continue
+            }
+
+            let op  = cast(string, Swag.makeSlice(bytes.buffer + start, content.pos - start))
+            let ops = operands.toSlice()
         }
 
-        let c = bytes[content.pos]
-        if isDigit(c) or c == '+' or c == '-' or c == '.'
-        {
-            operands.add({number: parseContentNumber(&content), node: InvalidNode})
-            continue
-        }
-
-        if c == '/' or c == '(' or c == '[' or c == '<'
-        {
-            operands.add({number: 0, node: try content.parseValue()})
-            continue
-        }
-
-        let start = content.pos
-        while content.pos < bytes.count and not isDelimiter(bytes[content.pos])
-        {
-            content.pos += 1
-        }
-
-        if content.pos == start
-        {
-            content.pos += 1
-            continue
-        }
-
-        let op  = cast(string, Swag.makeSlice(bytes.buffer + start, content.pos - start))
-        let ops = operands.toSlice()
         switch op
         {
         case "q":
@@ -2121,13 +2249,21 @@ private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, byt
             break
         }
 
-        operands.clear()
+        #static if not Replay
+        {
+            operands.clear()
 
-        // Nothing outlives the operator that consumed it: a name or a string is copied into the
-        // state or the item that keeps it, so the nodes behind this operator's operands can go
-        // back. Left to grow, the table would hold the whole content stream at once.
-        content.nodes.clear()
+            // Nothing outlives the operator that consumed it: a name or a string is copied into the
+            // state or the item that keeps it, so the nodes behind this operator's operands can go
+            // back. Left to grow, the table would hold the whole content stream at once.
+            content.nodes.clear()
+        }
     }
+}
+
+private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: const [..] u8, decode: PageDecode, initialState: const *GraphicsState? = null, depth = 0_u32) fail
+{
+    try interpretContent!{false}(parser, page, resourcesId, bytes, decode, initialState, depth, null)
 }
 
 private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, decode: PageDecode) fail

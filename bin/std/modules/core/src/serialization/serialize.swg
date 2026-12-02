@@ -7,7 +7,8 @@ using Swag
 #[AttrUsage(AttributeUsage.Struct)]
 attr Version(v: u32)
 
-// Serializes a POD struct as raw bytes without structural versioning.
+// Writes a plain-data struct without structural versioning in TagBin.
+// Arrays use a raw copy when the fields have a self-contained byte layout.
 #[AttrUsage(AttributeUsage.Struct)]
 attr Final()
 

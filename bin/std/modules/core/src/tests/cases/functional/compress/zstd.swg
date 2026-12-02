@@ -626,8 +626,15 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
 
     Memory.copy(data.storage() + Period, data.storage(), Period)
     Memory.copy(data.storage() + 2 * Period, data.storage(), 37)
-    let packed = Zstd.compress(data.toSlice(), .Compact)
-    Swag.require(packed.count < Period + 128 * 1024)
+    for level in [Zstd.CompressionLevel.Compact, .BestCompression]
+    {
+        let packed = Zstd.compress(data.toSlice(), level)
+        Swag.require(packed.count < Period + 128 * 1024)
+        let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
+        Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
+    }
+
+    let packed = Zstd.compressParallel(data.toSlice(), .BestCompression)
     let decoded = expect Zstd.decompress(packed.toSlice(), data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 }

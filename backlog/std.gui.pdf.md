@@ -655,7 +655,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   700-placement page saves in about 1.5 instead of 47.25 ms of CPU time. Six
   distinct codestreams and shared resource names reduce the output from 464,995
   to 20,199 bytes. The source and rewritten PDFium rasters match at three scales.
-  The alpha and graphics-mask fallbacks retain their generated PDFs byte for byte.
+  Constant alpha and blend modes can retain the same stencils through ExtGState.
+  The 700-placement transparency control takes 1.43 instead of 32.67 ms to save
+  and falls from 318,577 to 20,894 bytes. Its six Flate streams and the PDFium
+  source raster at three scales match. Graphical soft masks keep their rendered coverage.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and

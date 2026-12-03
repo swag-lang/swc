@@ -412,7 +412,9 @@ chunk offset where it was.
 generated from FFmpeg's `testsrc2` pattern and packaged as one video block with the named
 Matroska lacing mode. They exercise per-lace indexing, timestamps, and picture decode. The
 `matroska-video-laced-no-duration.mkv` variant removes the track's `DefaultDuration` to verify
-that ambiguous laced timing is refused. These files contain no third-party recordings.
+that ambiguous laced timing is refused. The fixed-lacing file repeats its first packet in the
+second lace, so it does not demonstrate two distinct decoded pictures. These files contain no
+third-party recordings.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -423,6 +425,22 @@ that ambiguous laced timing is refused. These files contain no third-party recor
 
 - FFmpeg: 7.1.5; source: `testsrc2=size=96x64:rate=25`, MPEG-4 Part 2, two intra pictures.
 - License: same as this repository.
+
+`matroska-video-laced-{xiph,fixed,ebml}.yuv` are the corresponding 2-frame `yuv420p` decodes
+from FFmpeg 7.1.5. Generate each reference with:
+
+```sh
+ffmpeg -i matroska-video-laced-xiph.mkv -map 0:v:0 -fps_mode passthrough -f rawvideo -pix_fmt yuv420p matroska-video-laced-xiph.yuv
+```
+
+Use the matching lacing name for the other two files. The fixed-lacing reference contains the
+first decoded image twice to match its repeated packet.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `matroska-video-laced-xiph.yuv` | 18432 | `26d003ddcfd2cf7cdf4d6487b0071401b5d65dfa3554d5c1783f82432944d43e` |
+| `matroska-video-laced-fixed.yuv` | 18432 | `122d81b7162807d6bddc6d7677630da51ebffc2f503f8f55cc6ae99931ff35a9` |
+| `matroska-video-laced-ebml.yuv` | 18432 | `26d003ddcfd2cf7cdf4d6487b0071401b5d65dfa3554d5c1783f82432944d43e` |
 
 `matroska-vfr.mkv` is a five-picture H.264 sequence generated from FFmpeg `testsrc` at 25 fps.
 Its presentation timestamps are `0`, `0.04`, `0.20`, `0.24`, and `0.28` seconds, leaving a

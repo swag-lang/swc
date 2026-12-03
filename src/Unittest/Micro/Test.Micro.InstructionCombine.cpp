@@ -542,6 +542,53 @@ SWC_TEST_BEGIN(InstCombine_ForwardsPackedMemoryWithScalarAliasBarriers)
 }
 SWC_TEST_END()
 
+// An indexed slot answers a later load of the same base, index, scale and
+// displacement. A store between them is disjoint only when it shares the
+// address shape and its bytes do not overlap; any other writer, a new index
+// value, or narrow address arithmetic keeps the reload.
+SWC_TEST_BEGIN(InstCombine_ForwardsIndexedSlotsWithSameAddressShape)
+{
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    constexpr MicroReg index  = MicroReg::intReg(9);
+    constexpr MicroReg other  = MicroReg::intReg(10);
+    constexpr MicroReg source = MicroReg::floatReg(0);
+    constexpr MicroReg spare  = MicroReg::floatReg(1);
+    constexpr MicroReg target = MicroReg::virtualFloatReg(1);
+    for (uint32_t variant = 0; variant < 8; ++variant)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadAmcMemReg(base, index, 8, 12, variant == 7 ? MicroOpBits::B32 : MicroOpBits::B64, source, MicroOpBits::B32);
+        if (variant == 1 || variant == 2)
+            builder.emitLoadAmcMemReg(base, index, 8, variant == 1 ? 0 : 8, MicroOpBits::B64, spare, MicroOpBits::B64);
+        if (variant == 3)
+            builder.emitLoadAmcMemReg(base, other, 8, 0, MicroOpBits::B64, spare, MicroOpBits::B64);
+        if (variant == 4)
+            builder.emitLoadMemReg(base, 0, spare, MicroOpBits::B64);
+        if (variant == 6)
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(target, MicroOpBits::B32, base, index, variant == 5 ? 4 : 8, 12, MicroOpBits::B64);
+        const MicroInstrRef load = builder.instructions().lastInstructionRef();
+        builder.emitRet();
+
+        MicroSsaState ssa;
+        ssa.build(builder, builder.instructions(), builder.operands(), nullptr);
+        InstructionCombine::Context context;
+        context.builder  = &builder;
+        context.storage  = &builder.instructions();
+        context.operands = &builder.operands();
+        context.ssa      = &ssa;
+        InstructionCombine::runStoreToLoadForwarding(context);
+        const bool forwards = variant <= 1;
+        if (context.actions.size() != (forwards ? 1 : 0))
+            return Result::Error;
+        if (forwards && (context.actions[0].ref != load || context.actions[0].newOp != MicroInstrOpcode::LoadRegReg || context.actions[0].ops[1].reg != source ||
+                         context.actions[0].ops[2].opBits != MicroOpBits::B32))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstCombine_ForwardingCacheKeepsSurvivingProducers)
 {
     constexpr MicroReg base   = MicroReg::intReg(8);

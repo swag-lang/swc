@@ -33,8 +33,11 @@ namespace InstructionCombine
         {
             MicroReg    base;
             MicroReg    src;
-            MicroOpBits bits = MicroOpBits::Zero;
-            uint64_t    off  = 0;
+            // An indexed slot adds `index * scale`; a plain one has no index.
+            MicroReg    index;
+            uint64_t    scale = 0;
+            MicroOpBits bits  = MicroOpBits::Zero;
+            uint64_t    off   = 0;
             // For RIP-relative loads the true address lives in the
             // relocation, not in (base, off): entries carry the relocation's
             // identity instead, and only equal identities match.
@@ -56,7 +59,7 @@ namespace InstructionCombine
         void dropEntriesReferencing(Cache& cache, MicroReg reg)
         {
             const auto end = std::remove_if(cache.begin(), cache.end(), [reg](const CacheEntry& entry) {
-                return entry.base == reg || entry.src == reg;
+                return entry.base == reg || entry.src == reg || entry.index == reg;
             });
             cache.resize(static_cast<size_t>(end - cache.begin()));
         }
@@ -85,29 +88,73 @@ namespace InstructionCombine
             return startA <= startB && startB + static_cast<int64_t>(getNumBytes(bitsB)) <= startA + static_cast<int64_t>(getNumBytes(bitsA));
         }
 
-        // A newly-emitted store kills cache entries that might refer to the
-        // same bytes. Same-base + non-overlapping ranges are proven disjoint
-        // and survive; everything else we can't disprove gets evicted.
-        void invalidateAliasedEntries(Cache& cache, MicroReg base, uint64_t off, MicroOpBits bits)
+        // The slot a load or a store names: `[base + off]`, or
+        // `[base + index * scale + off]` for an indexed access.
+        struct MemoryAccess
         {
-            const auto end = std::remove_if(cache.begin(), cache.end(), [base, off, bits](const CacheEntry& entry) {
-                const bool sameBase = entry.base == base;
+            MicroReg    reg;
+            MicroReg    base;
+            MicroReg    index;
+            uint64_t    scale = 0;
+            MicroOpBits bits  = MicroOpBits::Zero;
+            uint64_t    off   = 0;
+        };
+
+        // Indexed forms carry the width of their address arithmetic apart from
+        // the width of the value; only 64-bit address arithmetic names one slot
+        // for every value of the index.
+        bool readAccess(MemoryAccess& out, const MicroInstr& inst, const MicroInstrOperand* ops)
+        {
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::LoadRegMem:
+                case MicroInstrOpcode::LoadVecRegMem:
+                    out = {.reg = ops[0].reg, .base = ops[1].reg, .bits = ops[2].opBits, .off = ops[3].valueU64};
+                    return true;
+                case MicroInstrOpcode::LoadMemReg:
+                case MicroInstrOpcode::StoreVecMemReg:
+                    out = {.reg = ops[1].reg, .base = ops[0].reg, .bits = ops[2].opBits, .off = ops[3].valueU64};
+                    return true;
+                case MicroInstrOpcode::LoadAmcRegMem:
+                    if (ops[4].opBits != MicroOpBits::B64)
+                        return false;
+                    out = {.reg = ops[0].reg, .base = ops[1].reg, .index = ops[2].reg, .scale = ops[5].valueU64, .bits = ops[3].opBits, .off = ops[6].valueU64};
+                    return true;
+                case MicroInstrOpcode::LoadAmcMemReg:
+                    if (ops[3].opBits != MicroOpBits::B64)
+                        return false;
+                    out = {.reg = ops[2].reg, .base = ops[0].reg, .index = ops[1].reg, .scale = ops[5].valueU64, .bits = ops[4].opBits, .off = ops[6].valueU64};
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // A newly-emitted store kills cache entries that might refer to the
+        // same bytes. The same address shape with non-overlapping ranges is
+        // proven disjoint and survives; everything else we can't disprove gets
+        // evicted. An indexed slot is comparable only with another one that
+        // uses the same base, index and scale.
+        void invalidateAliasedEntries(Cache& cache, const MemoryAccess& store)
+        {
+            const auto end = std::remove_if(cache.begin(), cache.end(), [&store](const CacheEntry& entry) {
+                const MicroOpBits bits     = store.bits;
+                const uint64_t    off      = store.off;
+                const bool        sameBase = entry.base == store.base && entry.index == store.index && entry.scale == store.scale;
                 const bool disjoint = sameBase && !rangesOverlap(entry.off, entry.bits, off, bits);
                 return !sameBase || !disjoint;
             });
             cache.resize(static_cast<size_t>(end - cache.begin()));
         }
 
-        Forward forwardLoad(Context& ctx, const Cache& cache, MicroInstrRef loadRef, const MicroInstrOperand* ops, const MicroRelocation* relocation = nullptr)
+        Forward forwardLoad(Context& ctx, const Cache& cache, MicroInstrRef loadRef, const MemoryAccess& load, const MicroRelocation* relocation = nullptr)
         {
-            const MicroReg    dst  = ops[0].reg;
-            const MicroReg    base = ops[1].reg;
-            const MicroOpBits bits = ops[2].opBits;
-            const uint64_t    off  = ops[3].valueU64;
+            const MicroReg    dst  = load.reg;
+            const MicroOpBits bits = load.bits;
 
             for (const CacheEntry& e : cache)
             {
-                if (e.base != base || e.off != off || e.bits != bits || !e.src.isValid())
+                if (e.base != load.base || e.index != load.index || e.scale != load.scale || e.off != load.off || e.bits != bits || !e.src.isValid())
                     continue;
                 const bool sameTarget = e.relocation && relocation ? e.relocation->hasSameTarget(*relocation) : e.relocation == relocation;
                 if (!sameTarget)
@@ -226,18 +273,19 @@ namespace InstructionCombine
         const auto endIt = view.end();
         for (auto it = view.begin(); it != endIt; ++it)
         {
-            const MicroInstr&        inst    = *it;
-            const bool               isLoad  = inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadVecRegMem;
-            const bool               isStore = inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::StoreVecMemReg;
-            const MicroInstrOperand* ops     = isLoad || isStore ? inst.ops(*ctx.operands) : nullptr;
+            const MicroInstr& inst = *it;
+            MemoryAccess      access;
+            const bool        known   = readAccess(access, inst, inst.ops(*ctx.operands));
+            const bool        isLoad  = known && (inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadVecRegMem || inst.op == MicroInstrOpcode::LoadAmcRegMem);
+            const bool        isStore = known && !isLoad;
 
-            if (isLoad && ops)
+            if (isLoad)
             {
                 // A RIP-relative load participates through its relocation
                 // identity; one whose relocation cannot be found stays
                 // opaque (never matches, never cached).
                 const MicroRelocation* relocation = nullptr;
-                if (ops[1].reg.isInstructionPointer())
+                if (access.base.isInstructionPointer())
                 {
                     // Forwarding only invalidates an existing relocation; the
                     // first RIP access sees the original snapshot.
@@ -245,7 +293,7 @@ namespace InstructionCombine
                     const MicroRelocation* reloc = relocationByRef.find(it.current);
                     if (!reloc || reloc->form != MicroRelocation::Form::Relative32)
                     {
-                        dropEntriesReferencing(cache, ops[0].reg);
+                        dropEntriesReferencing(cache, access.reg);
                         continue;
                     }
                     relocation = reloc;
@@ -254,7 +302,7 @@ namespace InstructionCombine
                 const bool claimed = ctx.isClaimed(it.current);
                 Forward    forward = Forward::None;
                 if (!claimed)
-                    forward = forwardLoad(ctx, cache, it.current, ops, relocation);
+                    forward = forwardLoad(ctx, cache, it.current, access, relocation);
                 // An erased reload leaves its register, and every entry that
                 // names it, exactly as they were.
                 if (forward == Forward::Erased)
@@ -263,7 +311,7 @@ namespace InstructionCombine
                 // The load redefines its destination register; any cache entry
                 // whose `src` refers to it is now stale and must be dropped
                 // before a later load could reach for it.
-                dropEntriesReferencing(cache, ops[0].reg);
+                dropEntriesReferencing(cache, access.reg);
 
                 // Load-to-load forwarding: record this load's result so a later
                 // load of the same slot reuses the register instead of re-reading
@@ -276,24 +324,26 @@ namespace InstructionCombine
                 // no live value; caching it would forward a later load to a dead reg.
                 // A failed forward leaves claims untouched; a successful one
                 // is excluded here regardless of the claim it just added.
-                if (!forwarded && !claimed && ops[1].reg.isValid() && ops[1].reg != ops[0].reg)
+                if (!forwarded && !claimed && access.base.isValid() && access.base != access.reg && access.index != access.reg)
                 {
                     CacheEntry& entry = cache.emplace_back();
-                    entry.base        = ops[1].reg;
-                    entry.src         = ops[0].reg;
-                    entry.bits        = ops[2].opBits;
-                    entry.off         = ops[3].valueU64;
+                    entry.base        = access.base;
+                    entry.src         = access.reg;
+                    entry.index       = access.index;
+                    entry.scale       = access.scale;
+                    entry.bits        = access.bits;
+                    entry.off         = access.off;
                     entry.relocation  = relocation;
                     entry.fromLoad    = true;
                 }
                 continue;
             }
 
-            if (isStore && ops)
+            if (isStore)
             {
-                const MicroReg    base = ops[0].reg;
-                const MicroOpBits bits = ops[2].opBits;
-                const uint64_t    off  = ops[3].valueU64;
+                const MicroReg    base = access.base;
+                const MicroOpBits bits = access.bits;
+                const uint64_t    off  = access.off;
 
                 // A RIP-relative store may alias earlier cached locations, so
                 // flush them. Its own relocated global target is exact and can
@@ -310,12 +360,12 @@ namespace InstructionCombine
                     const MicroRelocation::Kind kind = reloc->kind;
                     if (kind != MicroRelocation::Kind::GlobalInitAddress && kind != MicroRelocation::Kind::GlobalZeroAddress)
                         continue;
-                    cache.push_back({.base = base, .src = ops[1].reg, .bits = bits, .off = off, .relocation = reloc});
+                    cache.push_back({.base = base, .src = access.reg, .bits = bits, .off = off, .relocation = reloc});
                     continue;
                 }
 
                 // Only evict entries that could alias this store's byte range.
-                invalidateAliasedEntries(cache, base, off, bits);
+                invalidateAliasedEntries(cache, access);
 
                 // A claimed store will be erased by another pattern; caching it
                 // would let a later load forward to a register with no live def.
@@ -324,7 +374,9 @@ namespace InstructionCombine
 
                 CacheEntry& entry = cache.emplace_back();
                 entry.base        = base;
-                entry.src         = ops[1].reg;
+                entry.src         = access.reg;
+                entry.index       = access.index;
+                entry.scale       = access.scale;
                 entry.bits        = bits;
                 entry.off         = off;
                 continue;

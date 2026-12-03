@@ -151,6 +151,10 @@ ms with a maximum per-sample difference of one level.
   by −0.07% after triplet normalization, while the independent A/A control
   varies by −1.43%. The candidate has no distinct speed gain and stays out
   of production.
+- Evidence: a Release replay of the current source on one worker matches
+  FFmpeg 9.1 on 240 packed 1080p pictures. Seven pairs measure 4.48 and
+  2.11 ms CPU per Baseline picture and 8.05 and 4.72 ms on High for
+  Swag and FFmpeg.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

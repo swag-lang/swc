@@ -170,6 +170,11 @@ ms with a maximum per-sample difference of one level.
   Seven isolated triplets show drift-corrected CPU changes of +0.67% on the
   camera and -0.06% on the fractal, while the A/A controls vary by +1.38% and
   +1.83%. The candidate has no distinct speed gain and stays out of production.
+- Experiment: bypassing the H.264 luma and chroma weak-edge filters when all
+  boundary strengths are zero preserves all 84 camera and fractal pictures.
+  Three triplets give drift-corrected CPU changes of +0.80% on the camera and
+  +8.91% on the fractal; the A/A controls vary by -4.51% and +3.62%. The
+  candidate has no speed gain and stays out of production.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

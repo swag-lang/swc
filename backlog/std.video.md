@@ -258,6 +258,9 @@ ms with a maximum per-sample difference of one level.
   all 456 pictures and 7,920 bit-reader comparisons. Fifteen triplets confirm a 3.3%
   paired CPU reduction on textured intra, with A/A at 0.3%. FFmpeg 9.1 remains
   1.89 to 2.37 times faster across the five fixture medians.
+- Coverage: the Simple MKV, B-VOP MKV and packed AVI references now compare every
+  luma and chroma sample against FFmpeg, with independent mean and maximum bounds
+  for Y, Cb and Cr. The focused Video Release file passes all 14 tests.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.

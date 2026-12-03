@@ -828,9 +828,10 @@ ms with a maximum per-sample difference of one level.
   preserves bytes and reconstructed samples in 22 MP4 regression cases.
   The 1080p camera's initial 12.99% CPU reduction falls to 1.59% in nine
   isolated brackets. Three of the nine improve after control correction.
-- Experiment: SATD, chroma-SAD and 16-column interpolation rearrangements
-  preserve bitstream and reconstruction hashes but show no repeatable gain
-  against A/A; continue with a different profiled encode kernel.
+- Experiment: SATD, chroma-SAD, 16-column interpolation and packed
+  `lossyForward4x4` rearrangements preserve bitstream and reconstruction hashes
+  but show no repeatable gain against A/A; continue with a different profiled
+  encode kernel.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

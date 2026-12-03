@@ -414,6 +414,10 @@ ms with a maximum per-sample difference of one level.
   Seven one-worker pairs measure 50.91/23.24 ms CPU per camera picture and
   55.16/25.16 ms on the fractal for Swag/FFmpeg, 41.15/27.76 ms on Main10,
   10.97/13.22 ms on monochrome Main12, and 1.22/0.94 ms on VP8 rotation.
+- Evidence: the `d5febf006c` Release compiler and library match FFmpeg 9.1
+  on 84 packed pictures with four workers in each decoder. The 4K camera
+  takes 20.73 ms wall per picture for Swag and 6.84 ms for FFmpeg. The
+  fractal takes 28.00 and 9.63 ms respectively.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

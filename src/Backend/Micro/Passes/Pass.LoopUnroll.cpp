@@ -1299,6 +1299,305 @@ namespace
         return true;
     }
 
+    // Vectorize the elementwise update `c[j] = c[j] op2 (s op1 b[j])` over
+    // float or double rows, the shape of an axpy row update:
+    //
+    //     %t = %s                    ; loop-invariant scalar
+    //     %x = [B + j*size + dB]
+    //     %t op1= %x
+    //     %y = [C + j*size + dC]
+    //     %y op2= %t
+    //     [C + j*size + dC] = %y
+    //     add j, 1 / cmp j, n / jb H
+    //
+    // Each lane performs the scalar operations in the scalar order on the same
+    // operands, so results are bit-identical. The vector loop reads a whole
+    // group of b before it writes the group of c; that reorders accesses only
+    // when the written row starts inside the group window above the read row,
+    // so a runtime check sends 0 < (C + dC) - (B + dB) < window to the
+    // original loop, which also finishes the remainder.
+    bool vectorizeIndexedStream(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const RelocationsBySlot& relocsBySlot, uint32_t header, uint32_t jump)
+    {
+        constexpr uint32_t length = 9;
+        if (!context.builder->backendBuildCfg().vectorize || jump - header != length || jump + 1 >= order.size())
+            return false;
+
+        auto&                    storage        = *context.instructions;
+        auto&                    operands       = *context.operands;
+        auto&                    builder        = *context.builder;
+        MicroInstrOpcode         op[length]     = {};
+        const MicroInstrOperand* ops[length]    = {};
+        for (uint32_t i = 0; i < length; ++i)
+        {
+            const MicroInstrRef ref  = order[header + 1 + i];
+            const MicroInstr*   inst = storage.ptr(ref);
+            if (!inst || relocsBySlot.contains(ref.get()))
+                return false;
+            op[i]  = inst->op;
+            ops[i] = inst->ops(operands);
+            if (!ops[i])
+                return false;
+        }
+
+        if (op[0] != MicroInstrOpcode::LoadRegReg || op[1] != MicroInstrOpcode::LoadAmcRegMem || op[2] != MicroInstrOpcode::OpBinaryRegReg ||
+            op[3] != MicroInstrOpcode::LoadAmcRegMem || op[4] != MicroInstrOpcode::OpBinaryRegReg || op[5] != MicroInstrOpcode::LoadAmcMemReg ||
+            op[6] != MicroInstrOpcode::OpBinaryRegImm || op[7] != MicroInstrOpcode::CmpRegReg || op[8] != MicroInstrOpcode::JumpCond)
+            return false;
+
+        const auto* copy     = ops[0];
+        const auto* loadB    = ops[1];
+        const auto* first    = ops[2];
+        const auto* loadC    = ops[3];
+        const auto* second   = ops[4];
+        const auto* store    = ops[5];
+        const auto* step     = ops[6];
+        const auto* latch    = ops[7];
+        const auto* backEdge = ops[8];
+
+        const MicroOpBits bits = copy[2].opBits;
+        if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
+            return false;
+        const uint64_t elementSize = bits == MicroOpBits::B64 ? sizeof(double) : sizeof(float);
+
+        const auto vectorOp = [&](MicroOp scalar) {
+            const bool wide = bits == MicroOpBits::B64;
+            switch (scalar)
+            {
+                case MicroOp::FloatAdd:
+                    return wide ? MicroOp::VecAddF64 : MicroOp::VecAddF32;
+                case MicroOp::FloatSubtract:
+                    return wide ? MicroOp::VecSubF64 : MicroOp::VecSubF32;
+                case MicroOp::FloatMultiply:
+                    return wide ? MicroOp::VecMulF64 : MicroOp::VecMulF32;
+                default:
+                    return MicroOp::Add;
+            }
+        };
+        const MicroOp firstOp  = vectorOp(first[3].microOp);
+        const MicroOp secondOp = vectorOp(second[3].microOp);
+        if (firstOp == MicroOp::Add || secondOp == MicroOp::Add)
+            return false;
+
+        const MicroReg scalar  = copy[1].reg;
+        const MicroReg product = copy[0].reg;
+        const MicroReg element = loadB[0].reg;
+        const MicroReg target  = loadC[0].reg;
+        const MicroReg baseB   = loadB[1].reg;
+        const MicroReg baseC   = loadC[1].reg;
+        const MicroReg counter = step[0].reg;
+        const MicroReg bound   = latch[1].reg;
+
+        // The loads, the store and the latch all walk one counter with a unit stride.
+        const auto unitAccess = [&](const MicroInstrOperand* access, uint8_t bitsIndex, uint8_t indexIndex) {
+            return access[indexIndex].reg == counter && access[bitsIndex].opBits == bits && access[bitsIndex == 3 ? 4 : 3].opBits == MicroOpBits::B64 &&
+                   access[5].valueU64 == elementSize && !access[6].hasWideImmediateValue() && X64Immediate::canEncodeSigned32(access[6].valueU64) &&
+                   X64Immediate::canEncodeSigned32(access[6].valueU64 + 2 * 16);
+        };
+        if (!unitAccess(loadB, 3, 2) || !unitAccess(loadC, 3, 2) || !unitAccess(store, 4, 1))
+            return false;
+        if (first[0].reg != product || first[1].reg != element || first[2].opBits != bits ||
+            second[0].reg != target || second[1].reg != product || second[2].opBits != bits ||
+            store[0].reg != baseC || store[2].reg != target || store[6].valueU64 != loadC[6].valueU64)
+            return false;
+        if (step[0].reg != counter || step[1].opBits != MicroOpBits::B64 || step[2].microOp != MicroOp::Add ||
+            step[3].hasWideImmediateValue() || step[3].valueU64 != 1 ||
+            latch[0].reg != counter || latch[2].opBits != MicroOpBits::B64 || backEdge[0].cpuCond != MicroCond::Below)
+            return false;
+
+        const MicroReg floats[] = {scalar, product, element, target};
+        const MicroReg ints[]   = {baseB, baseC, counter, bound};
+        for (size_t i = 0; i < std::size(floats); ++i)
+            if (!floats[i].isVirtualFloat() || std::ranges::contains(std::span(floats).first(i), floats[i]))
+                return false;
+        for (size_t i = 0; i < std::size(ints); ++i)
+            if (!ints[i].isVirtualInt() || std::ranges::contains(std::span(ints).first(i), ints[i]))
+                return false;
+
+        // The vector path starts from the scalar loop's first iteration.
+        const auto limits       = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
+        bool       startsAtZero = false;
+        for (uint32_t back = 1; back <= limits.initializerLookback && back <= header; ++back)
+        {
+            const MicroInstr* inst = storage.ptr(order[header - back]);
+            if (!inst || inst->op == MicroInstrOpcode::Label)
+                break;
+            if (!defsRegister(*inst, operands, context.encoder, counter))
+                continue;
+            const auto* definition = inst->ops(operands);
+            startsAtZero           = definition &&
+                           (inst->op == MicroInstrOpcode::ClearReg ||
+                            (inst->op == MicroInstrOpcode::LoadRegImm && !definition[2].hasWideImmediateValue() && definition[2].valueU64 == 0)) &&
+                           definition[1].opBits == MicroOpBits::B64;
+            break;
+        }
+        if (!startsAtZero)
+            return false;
+
+        // The vector path leaves the scalar temporaries unset.
+        const MicroReg temporaries[] = {product, element, target};
+        for (uint32_t i = 0; i < order.size(); ++i)
+        {
+            if (i > header && i <= jump)
+                continue;
+            const auto uses = storage.ptr(order[i])->collectUseDef(operands, context.encoder).uses;
+            if (std::ranges::any_of(temporaries, [&](MicroReg reg) { return std::ranges::contains(uses, reg); }))
+                return false;
+        }
+
+        uint32_t nextInt   = 0;
+        uint32_t nextFloat = 0;
+        MicroPassHelpers::computeNextVirtualRegIndices(context, nextInt, nextFloat);
+        if (nextInt > MicroReg::K_MAX_INDEX - 3 || nextFloat > MicroReg::K_MAX_INDEX - 5)
+            return false;
+        const MicroReg vectorEnd = MicroReg::virtualIntReg(nextInt++);
+        const MicroReg pointerB  = MicroReg::virtualIntReg(nextInt++);
+        const MicroReg pointerC  = MicroReg::virtualIntReg(nextInt);
+        const MicroReg splat     = MicroReg::virtualFloatReg(nextFloat++);
+        const MicroReg dataB0    = MicroReg::virtualFloatReg(nextFloat++);
+        const MicroReg dataB1    = MicroReg::virtualFloatReg(nextFloat++);
+        const MicroReg dataC0    = MicroReg::virtualFloatReg(nextFloat++);
+        const MicroReg dataC1    = MicroReg::virtualFloatReg(nextFloat);
+
+        constexpr uint64_t groupBytes = 2 * 16;
+        const uint64_t     lanes      = groupBytes / elementSize;
+        const uint64_t     scalarId   = backEdge[2].valueU64;
+        const uint64_t     mainId     = builder.createLabel().get();
+        const uint64_t     doneId     = builder.createLabel().get();
+        const MicroInstrRef headerRef = order[header];
+        const MicroInstrRef afterRef  = order[jump + 1];
+
+        // Inserting instructions can move the operand storage: keep copies of what is reused.
+        MicroInstrOperand accessB[7] = {};
+        MicroInstrOperand accessC[7] = {};
+        std::copy_n(loadB, 7, accessB);
+        std::copy_n(loadC, 7, accessC);
+        const MicroInstrOperand remaining[3] = {latch[0], latch[1], latch[2]};
+
+        const auto emit = [&](MicroInstrOpcode opcode, std::span<const MicroInstrOperand> args) {
+            storage.insertDerivedBefore(operands, headerRef, opcode, args);
+        };
+        const auto emitJump = [&](MicroCond branch, uint64_t destination) {
+            MicroInstrOperand args[3] = {};
+            args[0].cpuCond           = branch;
+            args[1].opBits            = MicroOpBits::B32;
+            args[2].valueU64          = destination;
+            emit(MicroInstrOpcode::JumpCond, args);
+        };
+        const auto emitAddress = [&](MicroReg dst, const MicroInstrOperand* access, uint8_t baseIndex, uint8_t indexIndex) {
+            MicroInstrOperand args[7] = {};
+            args[0].reg               = dst;
+            args[1].reg               = access[baseIndex].reg;
+            args[2].reg               = access[indexIndex].reg;
+            args[3].opBits            = MicroOpBits::B64;
+            args[4].opBits            = MicroOpBits::B64;
+            args[5].valueU64          = access[5].valueU64;
+            args[6].valueU64          = access[6].valueU64;
+            emit(MicroInstrOpcode::LoadAddrAmcRegMem, args);
+        };
+        const auto emitBinaryImm = [&](MicroReg reg, MicroOp operation, uint64_t value) {
+            MicroInstrOperand args[4] = {};
+            args[0].reg               = reg;
+            args[1].opBits            = MicroOpBits::B64;
+            args[2].microOp           = operation;
+            args[3].setImmediateValue(ApInt(value, 64));
+            emit(MicroInstrOpcode::OpBinaryRegImm, args);
+        };
+        const auto emitCompareImm = [&](MicroReg reg, uint64_t value) {
+            MicroInstrOperand args[3] = {};
+            args[0].reg               = reg;
+            args[1].opBits            = MicroOpBits::B64;
+            args[2].setImmediateValue(ApInt(value, 64));
+            emit(MicroInstrOpcode::CmpRegImm, args);
+        };
+        const auto emitVector = [&](MicroInstrOpcode opcode, MicroReg reg, MicroReg pointer, uint64_t offset) {
+            MicroInstrOperand args[4] = {};
+            args[opcode == MicroInstrOpcode::LoadVecRegMem ? 0 : 1].reg = reg;
+            args[opcode == MicroInstrOpcode::LoadVecRegMem ? 1 : 0].reg = pointer;
+            args[2].opBits                                              = MicroOpBits::B128;
+            args[3].valueU64                                            = offset;
+            emit(opcode, args);
+        };
+        const auto emitBinary = [&](MicroReg dst, MicroReg lhs, MicroReg rhs, MicroOp operation) {
+            MicroInstrOperand args[5] = {};
+            args[0].reg               = dst;
+            args[1].reg               = lhs;
+            args[2].reg               = rhs;
+            args[3].opBits            = MicroOpBits::B128;
+            args[4].microOp           = operation;
+            emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
+        };
+
+        // Short rows and rows written just above the rows read keep the scalar loop.
+        emitCompareImm(bound, lanes);
+        emitJump(MicroCond::Below, scalarId);
+        emitAddress(pointerC, accessC, 1, 2);
+        emitAddress(pointerB, accessB, 1, 2);
+        {
+            MicroInstrOperand distance[4] = {};
+            distance[0].reg               = pointerC;
+            distance[1].reg               = pointerB;
+            distance[2].opBits            = MicroOpBits::B64;
+            distance[3].microOp           = MicroOp::Subtract;
+            emit(MicroInstrOpcode::OpBinaryRegReg, distance);
+        }
+        emitBinaryImm(pointerC, MicroOp::Subtract, 1);
+        emitCompareImm(pointerC, groupBytes - 2);
+        emitJump(MicroCond::BelowOrEqual, scalarId);
+
+        {
+            MicroInstrOperand end[3] = {};
+            end[0].reg               = vectorEnd;
+            end[1].reg               = bound;
+            end[2].opBits            = MicroOpBits::B64;
+            emit(MicroInstrOpcode::LoadRegReg, end);
+        }
+        emitBinaryImm(vectorEnd, MicroOp::And, ~(lanes - 1));
+        {
+            MicroInstrOperand broadcast[4] = {};
+            broadcast[0].reg               = splat;
+            broadcast[1].reg               = scalar;
+            broadcast[2].opBits            = MicroOpBits::B128;
+            broadcast[3].valueU64          = bits == MicroOpBits::B64 ? 0x44 : 0x00;
+            emit(MicroInstrOpcode::VecShuffleRegRegImm, broadcast);
+        }
+
+        {
+            MicroInstrOperand label[1] = {};
+            label[0].valueU64          = mainId;
+            emit(MicroInstrOpcode::Label, label);
+        }
+        emitAddress(pointerB, accessB, 1, 2);
+        emitAddress(pointerC, accessC, 1, 2);
+        emitVector(MicroInstrOpcode::LoadVecRegMem, dataB0, pointerB, 0);
+        emitVector(MicroInstrOpcode::LoadVecRegMem, dataB1, pointerB, 16);
+        emitVector(MicroInstrOpcode::LoadVecRegMem, dataC0, pointerC, 0);
+        emitVector(MicroInstrOpcode::LoadVecRegMem, dataC1, pointerC, 16);
+        emitBinary(dataB0, splat, dataB0, firstOp);
+        emitBinary(dataB1, splat, dataB1, firstOp);
+        emitBinary(dataC0, dataC0, dataB0, secondOp);
+        emitBinary(dataC1, dataC1, dataB1, secondOp);
+        emitVector(MicroInstrOpcode::StoreVecMemReg, dataC0, pointerC, 0);
+        emitVector(MicroInstrOpcode::StoreVecMemReg, dataC1, pointerC, 16);
+        emitBinaryImm(counter, MicroOp::Add, lanes);
+        {
+            MicroInstrOperand compare[3] = {};
+            compare[0].reg               = counter;
+            compare[1].reg               = vectorEnd;
+            compare[2].opBits            = MicroOpBits::B64;
+            emit(MicroInstrOpcode::CmpRegReg, compare);
+        }
+        emitJump(MicroCond::Below, mainId);
+        emit(MicroInstrOpcode::CmpRegReg, remaining);
+        emitJump(MicroCond::AboveOrEqual, doneId);
+
+        MicroInstrOperand doneLabel[1] = {};
+        doneLabel[0].valueU64          = doneId;
+        storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, doneLabel);
+        builder.invalidateControlFlowGraph();
+        context.passChanged = true;
+        return true;
+    }
+
     // Vectorize the byte-at-a-time `while (eol < n && text[eol] != '\n')`
     // scan while retaining its original scalar loop as the short-tail path.
     bool vectorizeNewlineScan(MicroPassContext& context, MicroStorage& storage, MicroOperandStorage& operands, MicroBuilder& builder, const std::vector<MicroInstrRef>& order, const RelocationsBySlot& relocsBySlot, const uint32_t headerOrdinal, const uint32_t jumpOrdinal)
@@ -2015,6 +2314,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             }
             if (cmp->op == MicroInstrOpcode::CmpRegReg &&
                 (vectorizeIndexedSum(context, order, relocsBySlot, h, jccOrdinal) ||
+                 vectorizeIndexedStream(context, order, relocsBySlot, h, jccOrdinal) ||
                  partiallyUnrollIndexedLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal, headerId).isValid()))
             {
                 unrolledOne = true;

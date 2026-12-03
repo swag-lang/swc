@@ -349,6 +349,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: `SymbolFunction` already carries borrow/escape/release summaries; API publication exports
   `BorrowSummary` and `ReadOnly`; LICM and selected post-allocation passes consume direct readonly
   calls. Extend this foundation instead of introducing a separate incompatible effect system.
+  Missing noncapture costs a reload per inner iteration in `Array` loops: after `resize`
+  receives the array's address, a byte sieve and a Life step reload `Array.buffer` from the
+  frame on every iteration, since any pointer store may hit the escaped slot. The existing
+  stores summary covers only global destinations and cannot prove noncapture.
 - Next: summarize reads/writes by parameter-derived/global region, capture, allocation/release,
   ambient-state access, callback effects, and return ranges/nullability/alignment/argument relations.
   Compute transitive facts over recursive components and serialize them with their body/configuration.
@@ -663,6 +667,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   tails. Byte sums can rebase a signed index after a wrap check and hoist pure invariant
   address calculations, as in WebP row prediction. More reduction forms need a general
   analysis. Loops that write memory also need alias proofs or runtime checks.
+  The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
+  multiply) vectorizes in two-register groups behind a runtime overlap check, keeping the
+  original loop for short rows, close overlaps and remainders: the 256x256 matmul row update
+  runs at 14.6 ms against 38.8 ms scalar (gcc-14 -O2 38.0, clang -O2 15.2). Other shapes that
+  write memory still need the general alias proofs or checks.
 - Next: add loop vectorization that recognizes associative reductions, versions
   alias/alignment checks, and generates masked or peeled tails using the explicit SIMD
   operation set.

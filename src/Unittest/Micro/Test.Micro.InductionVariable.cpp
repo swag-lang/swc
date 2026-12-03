@@ -295,6 +295,98 @@ SWC_TEST_BEGIN(InductionVariable_CopyThenOpUsesLiveLayoutAdjacency)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(InductionVariable_CarriesProductOfInductionPlusConstant)
+{
+    // `j = &[i + 1] / t = j * k / i = j`: value numbering steps the counter
+    // by a copy of the sum the body reads. The counter is still an induction
+    // stepped by one, and `t` reads `(i + 1) * k` before the step, so it
+    // becomes a copy of a register that starts at `(i + 1) * k` and is
+    // stepped by `k` behind the copy. Read after the step, `j` holds the new
+    // counter and the product stays.
+    for (const bool afterStep : {false, true})
+    {
+        constexpr MicroReg induction = MicroReg::virtualIntReg(1);
+        constexpr MicroReg stride    = MicroReg::virtualIntReg(2);
+        constexpr MicroReg count     = MicroReg::virtualIntReg(3);
+        constexpr MicroReg next      = MicroReg::virtualIntReg(4);
+        constexpr MicroReg product   = MicroReg::virtualIntReg(5);
+        const MicroReg     sp        = CallConv::get(CallConvKind::Swag).stackPointer;
+        MicroBuilder       builder(ctx);
+        const auto         header = builder.createLabel();
+        builder.emitLoadRegImm(induction, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegReg(stride, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAddressRegMem(next, induction, 1, MicroOpBits::B64);
+        MicroInstrRef stepRef = MicroInstrRef::invalid();
+        if (afterStep)
+        {
+            builder.emitLoadRegReg(induction, next, MicroOpBits::B64);
+            stepRef = builder.instructions().lastInstructionRef();
+        }
+        builder.emitLoadRegReg(product, next, MicroOpBits::B64);
+        const auto copyRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegReg(product, stride, MicroOp::MultiplySigned, MicroOpBits::B64);
+        const auto mulRef = builder.instructions().lastInstructionRef();
+        builder.emitLoadMemReg(sp, 0x40, product, MicroOpBits::B64);
+        if (!afterStep)
+        {
+            builder.emitLoadRegReg(induction, next, MicroOpBits::B64);
+            stepRef = builder.instructions().lastInstructionRef();
+        }
+        builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(4, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitRet();
+
+        MicroPassContext passContext;
+        passContext.builder      = &builder;
+        passContext.instructions = &builder.instructions();
+        passContext.operands     = &builder.operands();
+        passContext.callConvKind = CallConvKind::Swag;
+        MicroInductionVariablePass pass;
+        SWC_RESULT(pass.run(passContext));
+
+        const auto* copy = builder.instructions().ptr(copyRef);
+        if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || !builder.instructions().ptr(stepRef))
+            return Result::Error;
+        if (afterStep)
+        {
+            if (passContext.passChanged || !builder.instructions().ptr(mulRef) || copy->ops(builder.operands())[1].reg != next)
+                return Result::Error;
+            continue;
+        }
+
+        const MicroReg carrier = copy->ops(builder.operands())[1].reg;
+        if (!passContext.passChanged || builder.instructions().ptr(mulRef) || carrier == next || !carrier.isVirtualInt())
+            return Result::Error;
+
+        // Behind the copy that steps the counter: carrier += k.
+        const auto  carrierStepRef = builder.instructions().findNextInstructionRef(stepRef);
+        const auto* carrierStep    = builder.instructions().ptr(carrierStepRef);
+        if (!carrierStep || carrierStep->op != MicroInstrOpcode::OpBinaryRegReg)
+            return Result::Error;
+        const auto* stepOps = carrierStep->ops(builder.operands());
+        if (stepOps[0].reg != carrier || stepOps[1].reg != stride || stepOps[3].microOp != MicroOp::Add)
+            return Result::Error;
+
+        // Before the loop: carrier = i, carrier += 1, carrier *= k.
+        bool sawOffset = false;
+        for (auto ref = builder.instructions().findPreviousInstructionRef(builder.instructions().findPreviousInstructionRef(copyRef)); ref.isValid();
+             ref = builder.instructions().findPreviousInstructionRef(ref))
+        {
+            const auto* inst = builder.instructions().ptr(ref);
+            const auto* ops  = inst ? inst->ops(builder.operands()) : nullptr;
+            if (ops && inst->op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == carrier && ops[2].microOp == MicroOp::Add && ops[3].valueU64 == 1)
+                sawOffset = true;
+        }
+        if (!sawOffset)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

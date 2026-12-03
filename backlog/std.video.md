@@ -160,6 +160,11 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 9.1 on 240 packed 1080p pictures. Seven pairs measure 4.48 and
   2.11 ms CPU per Baseline picture and 8.05 and 4.72 ms on High for
   Swag and FFmpeg.
+- Experiment: caching the four neighbor-availability values in an H.264
+  macroblock reconstruction helper preserves 84 camera and fractal pictures
+  exactly against FFmpeg and the baseline. Seven isolated triplets show CPU
+  slowdowns of 2.74% on the 4K camera and 6.71% on the fractal. Keep the
+  candidate out of production.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

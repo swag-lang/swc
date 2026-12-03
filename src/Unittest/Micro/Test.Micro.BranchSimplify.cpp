@@ -1132,6 +1132,109 @@ SWC_TEST_BEGIN(BranchSimplify_ConvertsDiamondSelectToCmov)
 }
 SWC_TEST_END()
 
+// A binary search step, `if a < k do lo = mid + 1 else hi = mid`: each arm
+// leaves its own register. Both run, each into a copy, and two moves pick the
+// results, the fall-through arm's on the inverted condition. When an arm's add
+// writes the flags, both arms move above the compare so the moves still read it.
+SWC_TEST_BEGIN(BranchSimplify_ConvertsTwoResultDiamondToCmovPair)
+{
+    const MicroReg vA   = MicroReg::virtualIntReg(8);
+    const MicroReg vK   = MicroReg::virtualIntReg(9);
+    const MicroReg vMid = MicroReg::virtualIntReg(10);
+    const MicroReg vLo  = MicroReg::virtualIntReg(11);
+    const MicroReg vHi  = MicroReg::virtualIntReg(12);
+    const MicroReg vT   = MicroReg::virtualIntReg(13);
+    for (const bool armWritesFlags : {false, true})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef armLabel  = builder.createLabel();
+        const MicroLabelRef joinLabel = builder.createLabel();
+        builder.emitLoadRegReg(vA, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegReg(vK, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(vMid, MicroReg::intReg(8), MicroOpBits::B64);
+        builder.emitLoadRegReg(vLo, MicroReg::intReg(9), MicroOpBits::B64);
+        builder.emitLoadRegReg(vHi, MicroReg::intReg(10), MicroOpBits::B64);
+        builder.emitCmpRegReg(vA, vK, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, armLabel);
+        builder.emitLoadRegReg(vT, vMid, MicroOpBits::B64);
+        if (armWritesFlags)
+            builder.emitOpBinaryRegImm(vT, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitLoadRegReg(vLo, vT, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, joinLabel);
+        builder.placeLabel(armLabel);
+        builder.emitLoadRegReg(vHi, vMid, MicroOpBits::B64);
+        builder.placeLabel(joinLabel);
+        builder.emitLoadRegReg(MicroReg::intReg(0), vLo, MicroOpBits::B64);
+        builder.emitLoadRegReg(MicroReg::intReg(1), vHi, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        if (countConditionalJumps(builder) != 0)
+            return Result::Error;
+        if (countConditionalMoves(builder, MicroCond::Below) != 1 || countConditionalMoves(builder, MicroCond::AboveOrEqual) != 1)
+            return Result::Error;
+
+        // The moves write the two results and come after the compare, with no
+        // flag writer in between.
+        bool seenCompare = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::CmpRegReg)
+                seenCompare = true;
+            else if (inst.op == MicroInstrOpcode::OpBinaryRegImm && seenCompare)
+                return Result::Error;
+            if (inst.op == MicroInstrOpcode::LoadCondRegReg &&
+                (!seenCompare || (ops[0].reg != (ops[2].cpuCond == MicroCond::Below ? vLo : vHi))))
+                return Result::Error;
+        }
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The jump arm reads a temporary the fall-through arm writes: running both in
+// sequence would hand it the wrong value, so the branch stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsTwoResultDiamondSharingATemporary)
+{
+    const MicroReg vA   = MicroReg::virtualIntReg(8);
+    const MicroReg vK   = MicroReg::virtualIntReg(9);
+    const MicroReg vMid = MicroReg::virtualIntReg(10);
+    const MicroReg vLo  = MicroReg::virtualIntReg(11);
+    const MicroReg vHi  = MicroReg::virtualIntReg(12);
+    const MicroReg vT   = MicroReg::virtualIntReg(13);
+    MicroBuilder   builder(ctx);
+
+    const MicroLabelRef armLabel  = builder.createLabel();
+    const MicroLabelRef joinLabel = builder.createLabel();
+    builder.emitLoadRegReg(vA, MicroReg::intReg(1), MicroOpBits::B64);
+    builder.emitLoadRegReg(vK, MicroReg::intReg(2), MicroOpBits::B64);
+    builder.emitLoadRegReg(vMid, MicroReg::intReg(8), MicroOpBits::B64);
+    builder.emitLoadRegReg(vLo, MicroReg::intReg(9), MicroOpBits::B64);
+    builder.emitLoadRegReg(vHi, MicroReg::intReg(10), MicroOpBits::B64);
+    builder.emitLoadRegReg(vT, MicroReg::intReg(11), MicroOpBits::B64);
+    builder.emitCmpRegReg(vA, vK, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, armLabel);
+    builder.emitLoadRegReg(vT, vMid, MicroOpBits::B64);
+    builder.emitLoadRegReg(vLo, vT, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, joinLabel);
+    builder.placeLabel(armLabel);
+    builder.emitLoadRegReg(vHi, vT, MicroOpBits::B64);
+    builder.placeLabel(joinLabel);
+    builder.emitLoadRegReg(MicroReg::intReg(0), vLo, MicroOpBits::B64);
+    builder.emitLoadRegReg(MicroReg::intReg(1), vHi, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 1 || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // Two adjacent comparison guards reject to the same select arm. The shared
 // arm is intentional here: both guards become conditional moves and no branch
 // or arm label remains.

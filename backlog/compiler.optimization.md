@@ -691,3 +691,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the minimal regression and `painter.scanfill` pass, followed by green full functional
   and unittest campaigns.
 - Related: compiler.codegen.003, compiler.optimization.111.
+
+### compiler.optimization.140 — Keep wide integer constants in a register across loops
+
+- Evidence: `imul reg, imm64` keeps its 64-bit immediate inline until legalization, which runs
+  after LICM and value numbering, so each reader gets its own ten-byte `movabs` inside the
+  loop. Core `Hash.murmur3` (MurmurHash64A) reloads `0xC6A4A7935BD1E995` three times per
+  eight-byte block with free registers; gcc and clang keep it in one register. Admitting
+  wide `LoadRegImm` values in LICM does nothing, because the loads do not exist yet there.
+- Next: materialize a wide immediate operand into a virtual register before LICM, where a
+  loop reads it, and keep constant folding from re-inlining it; then let value numbering share
+  one register per value, with a cap on distinct values held across a loop.
+- Done when: the murmur3 block loop loads its multiplier once outside the loop, without extra
+  spills in SHA-512 or other loops with many constants.
+- Related: compiler.codegen.007.

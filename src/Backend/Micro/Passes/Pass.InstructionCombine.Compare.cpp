@@ -753,6 +753,81 @@ namespace InstructionCombine
         return true;
     }
 
+    // Two selects on the same flags pass a value through a register nothing
+    // else reads:
+    //
+    //     cmovCC mid, source              cmovCC result, source
+    //     cmovCC result, mid     ->
+    //
+    // The second select moves only when the first did, so it can take the
+    // first one's source directly. `mid` may flow around a loop into the first
+    // select's own unchanged path; once that select is gone, nothing reads it.
+    bool tryFoldChainedSelect(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst)
+    {
+        if (ctx.isClaimed(selectRef) || !ctx.ssa)
+            return false;
+        const MicroInstrOperand* ops = selectInst.ops(*ctx.operands);
+        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[2].cpuCond == MicroCond::Unconditional)
+            return false;
+
+        const MicroInstrRef firstRef = ctx.previousRef(selectRef);
+        const MicroInstr*   first    = ctx.instruction(firstRef);
+        if (!first || first->op != MicroInstrOpcode::LoadCondRegReg || ctx.isClaimed(firstRef))
+            return false;
+        const MicroInstrOperand* firstOps = first->ops(*ctx.operands);
+        const MicroReg           result   = ops[0].reg;
+        const MicroReg           mid      = ops[1].reg;
+        const MicroReg           source   = firstOps[1].reg;
+        if (firstOps[0].reg != mid || !source.isVirtualInt() || firstOps[2].cpuCond != ops[2].cpuCond ||
+            firstOps[3].opBits != ops[3].opBits || mid == result || mid == source || result == source)
+            return false;
+
+        // Every reader of the moved value is the second select, or a chain of
+        // phis, as nested loops build, that only the first select reads as the
+        // value it keeps.
+        constexpr uint32_t K_MAX_PHIS = 8;
+        uint32_t           valueId    = MicroSsaState::K_INVALID_VALUE;
+        if (!ctx.ssa->defValue(mid, firstRef, valueId))
+            return false;
+        const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(valueId);
+        if (!value)
+            return false;
+        SmallVector<uint32_t, K_MAX_PHIS> phis;
+        const auto                        addPhi = [&](uint32_t phiIndex) {
+            if (std::ranges::contains(phis, phiIndex))
+                return true;
+            if (phis.size() == K_MAX_PHIS)
+                return false;
+            phis.push_back(phiIndex);
+            return true;
+        };
+        for (const MicroSsaState::UseSite& use : value->uses)
+        {
+            if (use.isPhi() ? !addPhi(use.phiIndex) : use.instRef != selectRef)
+                return false;
+        }
+        for (size_t idx = 0; idx < phis.size(); ++idx)
+        {
+            const MicroSsaState::PhiInfo*   phi       = ctx.ssa->phiInfo(phis[idx]);
+            const MicroSsaState::ValueInfo* phiResult = phi ? ctx.ssa->valueInfo(phi->resultValueId) : nullptr;
+            if (!phiResult)
+                return false;
+            for (const MicroSsaState::UseSite& phiUse : phiResult->uses)
+            {
+                if (phiUse.isPhi() ? !addPhi(phiUse.phiIndex) : phiUse.instRef != firstRef)
+                    return false;
+            }
+        }
+
+        if (!ctx.claimAll({firstRef, selectRef}))
+            return false;
+        MicroInstrOperand rewritten[4] = {ops[0], ops[1], ops[2], ops[3]};
+        rewritten[1].reg               = source;
+        ctx.emitErase(firstRef);
+        ctx.emitRewrite(selectRef, MicroInstrOpcode::LoadCondRegReg, rewritten);
+        return true;
+    }
+
     // A min/max select does not need a separate result register when one
     // compared operand dies at the select:
     //

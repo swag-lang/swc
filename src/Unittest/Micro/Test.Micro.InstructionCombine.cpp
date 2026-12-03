@@ -2541,6 +2541,60 @@ SWC_TEST_BEGIN(InstructionCombine_FoldsBooleanSelect)
 }
 SWC_TEST_END()
 
+// Two selects on the same flags that pass a value through a register nothing
+// else reads become one select of the first source. The register may circle
+// nested loops into the first select's unchanged path. A later reader, or another
+// condition, keeps both selects.
+SWC_TEST_BEGIN(InstructionCombine_ChainedSelectTakesTheFirstSource)
+{
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        constexpr MicroReg  count  = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  index  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  next   = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  mid    = MicroReg::virtualIntReg(4);
+        constexpr MicroReg  rounds = MicroReg::virtualIntReg(5);
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef header = builder.createLabel();
+        const MicroLabelRef outer  = builder.createLabel();
+        builder.emitLoadRegReg(rounds, MicroReg::intReg(0), MicroOpBits::B64);
+        builder.emitLoadRegReg(count, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(mid, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(outer);
+        builder.placeLabel(header);
+        builder.emitCmpRegReg(MicroReg::intReg(2), MicroReg::intReg(3), MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(next, index, 1, MicroOpBits::B64);
+        builder.emitLoadCondRegReg(mid, next, MicroCond::Equal, MicroOpBits::B64);
+        builder.emitLoadCondRegReg(index, mid, variant == 2 ? MicroCond::NotEqual : MicroCond::Equal, MicroOpBits::B64);
+        builder.emitLoadMemReg(MicroReg::intReg(2), 0, variant == 1 ? mid : index, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, header);
+        if (variant == 3)
+        {
+            builder.emitOpBinaryRegImm(rounds, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, outer);
+        }
+        builder.emitRet();
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const bool folded = variant == 0 || variant == 3;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != (folded ? 1u : 2u))
+            return Result::Error;
+        if (!folded)
+            continue;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadCondRegReg &&
+                (ops[0].reg != index || ops[1].reg != next || ops[2].cpuCond != MicroCond::Equal))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A zero/one select only needs SETcc and zero-extension, which preserve live flags.
 SWC_TEST_BEGIN(InstructionCombine_BooleanSelectPreservesLiveFlags)
 {

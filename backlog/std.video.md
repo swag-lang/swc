@@ -145,6 +145,12 @@ ms with a maximum per-sample difference of one level.
   all 240 displayed pictures exact. Across seven one-worker pairs, Swag and
   FFmpeg 9.1 take 5.44 and 2.54 ms CPU per 1080p Baseline picture and 8.21 and
   5.07 ms per 1080p High picture.
+- Experiment: a 64-bit significance map replaces the local CABAC coefficient
+  index array. Seven exclusive one-worker triplets on six-slice H.264 High
+  fractal 4K preserve all 36 packed frames exactly. Candidate CPU changes
+  by −0.07% after triplet normalization, while the independent A/A control
+  varies by −1.43%. The candidate has no distinct speed gain and stays out
+  of production.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

@@ -168,6 +168,14 @@ ms with a maximum per-sample difference of one level.
 - Experiment: an IDCT reassociation, a DC-only fast path and two deblocking
   bypasses preserve the 84-picture camera/fractal set but show no repeatable
   gain against A/A; continue with a different profiled kernel.
+- Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
+  4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
+  scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.
+  The focused Release H.264 intra test passes, and all 84 camera/fractal 4K
+  pictures match baseline and FFmpeg exactly. Thirteen one-worker pairs reduce
+  paired CPU by 3.33% on camera and 2.06% on fractal; same-binary controls
+  vary by +0.99% and −0.68%. Swag/FFmpeg medians are 49.07/25.94 ms per
+  camera picture and 47.71/24.84 ms per fractal picture.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

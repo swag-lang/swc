@@ -1218,7 +1218,7 @@ impl Slice
             }
 
             Memory.set(&mb.intraModes, cast(u8, IntraDc), #sizeof(mb.intraModes))
-            if mb.residual != &.scratchResidual or not .scratchClean
+            if mb.residual == &.scratchResidual and not .scratchClean
             {
                 Memory.clear(mb.residual, #sizeof(MbResidual))
             }

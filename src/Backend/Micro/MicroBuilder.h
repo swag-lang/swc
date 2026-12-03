@@ -80,6 +80,8 @@ public:
     bool                            usesIntReturnRegOnRet() const { return usesIntReturnRegOnRet_; }
     bool                            usesFloatReturnRegOnRet() const { return usesFloatReturnRegOnRet_; }
     uint64_t                        extraReturnRegsOnRet() const { return extraReturnRegsOnRet_; }
+    void                            setFloatReturnLaneMask(uint8_t mask) { floatReturnLaneMask_ = mask; }
+    uint8_t                         floatReturnLaneMask() const { return floatReturnLaneMask_; }
     void                            setPrintSymbol(const Symbol* symbol) { printSymbol_ = symbol; }
     void                            releaseMemory();
     Utf8                            printSymbolName() const;
@@ -233,6 +235,8 @@ private:
     bool                                                                   usesIntReturnRegOnRet_   = true;
     bool                                                                   usesFloatReturnRegOnRet_ = true;
     uint64_t                                                               extraReturnRegsOnRet_    = 0;
+    // One bit per 32-bit lane of the float return register that the caller observes.
+    uint8_t floatReturnLaneMask_ = 15;
     std::vector<Utf8>                                                      printPassOptions_;
     Runtime::BuildCfgBackend                                               backendBuildCfg_{};
     std::vector<MicroInstrRef>                                             labels_;

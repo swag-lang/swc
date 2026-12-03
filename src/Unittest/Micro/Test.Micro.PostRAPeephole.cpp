@@ -4915,6 +4915,57 @@ SWC_TEST_BEGIN(PostRAPeephole_IndexedNonDestructiveFloatMemoryKeepsLanes)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_IndexedScalarStoreReleasesCopiedUpperLanes)
+{
+    // A scalar copy merges the destination's upper lanes. An indexed store of
+    // the scalar width reads none of them, so the copy may become a complete
+    // one; a 128-bit indexed store observes them and keeps the merge.
+    const auto         base   = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg index  = MicroReg::intReg(10);
+    constexpr MicroReg left   = MicroReg::floatReg(1);
+    constexpr MicroReg result = MicroReg::floatReg(3);
+    for (const auto bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (const bool wideStore : {false, true})
+        {
+            std::array<uint64_t, 8> reference{};
+            for (const bool optimize : {false, true})
+            {
+                std::array<uint64_t, 8> values = {bits == MicroOpBits::B32 ? 0xFEDCBA9840400000 : 0x4008000000000000, 0x89ABCDEF01234567,
+                                                  bits == MicroOpBits::B32 ? 0x4000000040000000 : 0x4000000000000000, 0,
+                                                  0, 0, 0x0123456789ABCDEF, 0x7654321076543210};
+                MicroBuilder            builder(ctx);
+                builder.emitLoadRegImm(index, ApInt(4, 64), MicroOpBits::B64);
+                builder.emitLoadRegMem(left, base, 0, MicroOpBits::B128);
+                builder.emitLoadRegMem(result, base, 48, MicroOpBits::B128);
+                builder.emitLoadRegReg(result, left, bits);
+                builder.emitOpBinaryRegAmcMem(result, base, index, 8, static_cast<uint64_t>(-16), MicroOp::FloatMultiply, bits);
+                builder.emitLoadAmcMemReg(base, index, 8, 0, MicroOpBits::B64, result, wideStore ? MicroOpBits::B128 : bits);
+                builder.emitLoadMemReg(base, 48, left, MicroOpBits::B128);
+                builder.emitRet();
+                SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), optimize));
+                if (!optimize)
+                {
+                    reference = values;
+                    continue;
+                }
+
+                bool mergedCopy = false;
+                for (const MicroInstr& inst : builder.instructions().view())
+                {
+                    const MicroInstrOperand* ops = inst.ops(builder.operands());
+                    if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg == result && ops[2].opBits == bits)
+                        mergedCopy = true;
+                }
+                if (values != reference || mergedCopy != wideStore)
+                    return Result::Error;
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FloatMemoryCopyPreservesEveryLane)
 {
     const auto         base   = CallConv::get(CallConvKind::C).intArgRegs[0];

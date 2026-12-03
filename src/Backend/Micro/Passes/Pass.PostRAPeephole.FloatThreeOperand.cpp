@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
@@ -161,11 +162,18 @@ namespace PostRaPeephole
             if (inst.op == MicroInstrOpcode::Ret && !ctx.isClaimed(ref) && ctx.passContext)
             {
                 // Only return values and callee-saved registers survive a return.
-                // Keep every lane of those values, including a vector return.
+                // A scalar result exposes its own width; every other value, including
+                // a vector or a second System V result register, keeps all lanes.
                 demand.lanes.fill(0);
                 const auto& conv = CallConv::get(ctx.passContext->callConvKind);
                 if (ctx.passContext->usesFloatReturnRegOnRet)
-                    demand.read(conv.floatReturn, 15);
+                    demand.read(conv.floatReturn, ctx.passContext->floatReturnLaneMask);
+                for (uint32_t index = 0; index < demand.lanes.size(); ++index)
+                {
+                    const MicroReg reg = MicroReg::floatReg(index);
+                    if (ctx.passContext->extraReturnRegsOnRet & MicroPassHelpers::MicroPhysLiveness::maskOf(reg))
+                        demand.read(reg, 15);
+                }
                 for (const MicroReg reg : conv.floatPersistentRegs)
                     demand.read(reg, 15);
                 return;
@@ -230,9 +238,17 @@ namespace PostRaPeephole
                 demand.clear(ops[0].reg);
                 return;
             }
-            if (inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::StoreVecMemReg)
+            if (inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::StoreVolatileMemReg ||
+                inst.op == MicroInstrOpcode::StoreVecMemReg)
             {
                 demand.read(ops[1].reg, FloatLaneDemand::mask(ops[2].opBits));
+                return;
+            }
+            if (inst.op == MicroInstrOpcode::LoadAmcMemReg)
+            {
+                // An indexed store reads only the stored width of its value;
+                // its base and index are general registers.
+                demand.read(ops[2].reg, FloatLaneDemand::mask(ops[4].opBits));
                 return;
             }
             if (inst.op == MicroInstrOpcode::CmpRegReg)
@@ -361,6 +377,13 @@ namespace PostRaPeephole
                         demand.read(ops[1].reg, mask);
                     return;
                 }
+            }
+
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg.isFloat() && ops[2].microOp == MicroOp::FloatRound)
+            {
+                // Scalar rounding rewrites the low lane in place and retains the others.
+                demand.read(ops[0].reg, FloatLaneDemand::mask(ops[1].opBits));
+                return;
             }
 
             // Unknown partial writes cannot kill an upper-lane demand.

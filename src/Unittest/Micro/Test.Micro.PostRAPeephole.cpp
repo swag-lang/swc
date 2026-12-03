@@ -7358,6 +7358,47 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductPreservesAccumulatorAndExplicitMuladd)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_IndexedAccumulationKeepsContractibleProduct)
+{
+    // p = a * b; x = [base + index * 8]; x += p; [base + index * 8] = x, the
+    // `vy[j] += dy * m * mag` of an n-body step. The fused form has no indexed
+    // memory operand, so the accumulator stays in its register when the build
+    // contracts: the product and the addition fuse. Without contraction the
+    // addition reads memory as before.
+    constexpr MicroReg base        = MicroReg::intReg(7);
+    constexpr MicroReg index       = MicroReg::intReg(1);
+    constexpr MicroReg accumulated = MicroReg::floatReg(3);
+    constexpr MicroReg product     = MicroReg::floatReg(4);
+    constexpr MicroReg first       = MicroReg::floatReg(5);
+    constexpr MicroReg second      = MicroReg::floatReg(6);
+    for (const bool fma : {true, false})
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.math.fma = fma;
+        builder.setBackendBuildCfg(config);
+        builder.emitOpBinaryRegRegReg(product, first, second, MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(accumulated, MicroOpBits::B64, base, index, 8, 16, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(accumulated, product, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitLoadAmcMemReg(base, index, 8, 16, MicroOpBits::B64, accumulated, MicroOpBits::B64);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        bool fused = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && ops && ops[0].reg == accumulated && ops[4].microOp == MicroOp::FloatAddProduct)
+                fused = true;
+        }
+        if (fused != fma || (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegAmcMem) != 0) != !fma)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
 {
     // fmul a, a, m; load m, [b + 8]; accumulate into m. Variants:

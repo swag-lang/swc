@@ -1302,8 +1302,34 @@ namespace PostRaPeephole
         return true;
     }
 
+    static bool mayContractFollowingAccumulation(Context& ctx, MicroInstrRef productRef);
+
+    // Whether `addend`, read by the accumulation after `loadRef`, is a product that
+    // accumulation can contract with: folding the load into the addition would leave
+    // the fused form, which has no indexed memory operand, nothing to accumulate into.
+    bool isContractibleProduct(Context& ctx, const MicroInstrRef loadRef, const MicroReg addend)
+    {
+        MicroInstrRef ref = ctx.previousRef(loadRef);
+        for (uint32_t step = 0; step < MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_MAX_PRODUCT_GAP && ref.isValid(); ++step)
+        {
+            const MicroInstr* inst = ctx.instruction(ref);
+            if (!inst || inst->op == MicroInstrOpcode::Label)
+                return false;
+            const auto flags = MicroInstr::info(inst->op).flags;
+            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                return false;
+            const auto useDef = inst->collectUseDef(*ctx.operands, ctx.encoder);
+            if (std::ranges::find(useDef.defs, addend) != useDef.defs.end())
+                return mayContractFollowingAccumulation(ctx, ref);
+            ref = ctx.previousRef(ref);
+        }
+        return false;
+    }
+
     // Add a scalar to an indexed accumulator in place. The stored result can
-    // use the other addend as its destination when both values die here.
+    // use the other addend as its destination when both values die here. A
+    // product that can contract with the addition keeps the accumulator in a
+    // register for the fused form instead.
     bool tryFoldIndexedFloatAccumulation(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         if (loadInst.op != MicroInstrOpcode::LoadAmcRegMem || loadInst.numOperands < 8)
@@ -1338,6 +1364,8 @@ namespace PostRaPeephole
         const MicroReg addend     = addOps[1].reg;
         const MicroReg loaded     = loadOps[0].reg;
         const uint32_t storeIndex = ctx.instructionIndex + 2;
+        if (isContractibleProduct(ctx, loadRef, addend))
+            return false;
         if ((!regIsDeadAfter(ctx, storeRef, addend) && !ctx.isRegDeadAfter(addend, storeIndex)) ||
             (!regIsDeadAfter(ctx, storeRef, loaded) && !ctx.isRegDeadAfter(loaded, storeIndex)) ||
             !ctx.claimAll({loadRef, addRef, storeRef}))

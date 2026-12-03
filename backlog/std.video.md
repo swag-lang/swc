@@ -838,6 +838,14 @@ ms with a maximum per-sample difference of one level.
   preserves bytes and reconstructed samples in 22 MP4 regression cases.
   The 1080p camera's initial 12.99% CPU reduction falls to 1.59% in nine
   isolated brackets. Three of the nine improve after control correction.
+- Experiment: four independent accumulators in `lossySatd16` preserve packet
+  bytes and decoded planes across 1080p and 4K QP 25 and 4K QP 24/30. At 1080p
+  QP 25, all five triplets improve with a median CPU change of -20.18% and an
+  A/A median absolute change of 3.13%. The result does not repeat at adjacent
+  QPs: QP 24 is +2.90% with 12.39% A/A variation; QP 30 is -1.16% with 13.05%
+  variation. 4K QP 25/24/30 vary by +1.63/-1.55/+6.75%, with A/A medians of
+  4.84/9.41/3.12%. The candidate has no general or repeatable gain and stays
+  out of production.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

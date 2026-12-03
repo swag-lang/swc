@@ -26,11 +26,17 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
     var total = 0.0_f64
     var count = 0_u64
     var worst = 0_s32
+    var totalChromaB = 0.0_f64
+    var totalChromaR = 0.0_f64
+    var chromaCount  = 0_u64
+    var worstChromaB = 0_s32
+    var worstChromaR = 0_s32
     var frame: PlanarFrame
     for index in frameCount
     {
         expect reader.decodeFramePlanesInto(&frame, index)
         Swag.require(frame.width == width and frame.height == height)
+        Swag.require(frame.strideLuma == width and frame.strideChroma == cast(s32, chromaW))
 
         let base = index * frameSize
         for y in cast(u64, height)
@@ -45,16 +51,46 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
                 count += 1
             }
         }
+
+        let chromaBaseB = base + lumaSize
+        let chromaBaseR = chromaBaseB + chromaW * chromaH
+        for y in chromaH
+        {
+            for x in chromaW
+            {
+                let chromaIndex = y * cast(u64, frame.strideChroma) + x
+                let expectedB    = cast(s32, bytes[chromaBaseB + y * chromaW + x])
+                let expectedR    = cast(s32, bytes[chromaBaseR + y * chromaW + x])
+                let differenceB  = Math.abs(cast(s32, frame.chromaB[chromaIndex]) - expectedB)
+                let differenceR  = Math.abs(cast(s32, frame.chromaR[chromaIndex]) - expectedR)
+                totalChromaB += cast(f64, differenceB)
+                totalChromaR += cast(f64, differenceR)
+                worstChromaB = Math.max(worstChromaB, differenceB)
+                worstChromaR = Math.max(worstChromaR, differenceR)
+                chromaCount += 1
+            }
+        }
     }
 
-    let mean = total / cast(f64, count)
-    if mean > meanLimit or worst > worstLimit
+    let mean        = total / cast(f64, count)
+    let meanChromaB = totalChromaB / cast(f64, chromaCount)
+    let meanChromaR = totalChromaR / cast(f64, chromaCount)
+    if mean > meanLimit or worst > worstLimit or
+       meanChromaB > meanLimit or worstChromaB > worstLimit or
+       meanChromaR > meanLimit or worstChromaR > worstLimit
     {
-        Swag.print("mpeg4 ", name, ": mean ", mean, " worst ", worst, " over ", count, " samples\n")
+        Swag.print("mpeg4 ", name, ": Y mean ", mean, " worst ", worst,
+                   "; Cb mean ", meanChromaB, " worst ", worstChromaB,
+                   "; Cr mean ", meanChromaR, " worst ", worstChromaR,
+                   " over ", count, " luma and ", chromaCount, " chroma samples per plane\n")
     }
 
     Swag.require(mean <= meanLimit)
     Swag.require(worst <= worstLimit)
+    Swag.require(meanChromaB <= meanLimit)
+    Swag.require(worstChromaB <= worstLimit)
+    Swag.require(meanChromaR <= meanLimit)
+    Swag.require(worstChromaR <= worstLimit)
 }
 
 // Finds the VOL marker bit after its shape field, following the optional header fields first.

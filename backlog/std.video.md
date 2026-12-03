@@ -852,6 +852,12 @@ ms with a maximum per-sample difference of one level.
   variation. 4K QP 25/24/30 vary by +1.63/-1.55/+6.75%, with A/A medians of
   4.84/9.41/3.12%. The candidate has no general or repeatable gain and stays
   out of production.
+- Experiment: paired-row SIMD for the two 8 × 8 chroma SADs in `predictChroma`
+  preserves MP4 bytes, NV12 sources and reconstruction planes at 1080p and 4K
+  for QP 24/25/30. The 1080p QP 25 triplets have a +38.35% median CPU change
+  and 21.67% median absolute A/A variation; 4K QP 25 changes by +3.14% with
+  6.38% A/A variation. QP 24/30 results change sign across the resolutions.
+  The candidate has no repeatable speed gain and stays out of production.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

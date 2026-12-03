@@ -1058,6 +1058,118 @@ SWC_TEST_BEGIN(LICM_ReassociatesCopyAddAddressInCurrentLoopPreheader)
 }
 SWC_TEST_END()
 
+// The row of a matrix, `c[i * n + j]`, reads `[base + (row + j) * 8]`: the
+// row start roots with its scale, `&[base + row * 8]`, and the reader keeps
+// the scale on the induction. Other reads may sit between the sum and it.
+SWC_TEST_BEGIN(LICM_ReassociatesScaledAddressInCurrentLoopPreheader)
+{
+    constexpr MicroReg outerBase = MicroReg::virtualIntReg(1);
+    constexpr MicroReg fixed     = MicroReg::virtualIntReg(2);
+    constexpr MicroReg induction = MicroReg::virtualIntReg(3);
+    constexpr MicroReg nested    = MicroReg::virtualIntReg(4);
+    constexpr MicroReg value     = MicroReg::virtualIntReg(5);
+    constexpr MicroReg other     = MicroReg::virtualIntReg(6);
+    for (const bool copyAdd : {false, true})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef loop = builder.createLabel();
+        builder.emitLoadRegReg(outerBase, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(fixed, MicroReg::intReg(3), MicroOpBits::B64);
+        builder.emitLoadRegImm(induction, ApInt(uint64_t{0}, 64), MicroOpBits::B64);
+        builder.placeLabel(loop);
+        if (copyAdd)
+        {
+            builder.emitLoadRegReg(nested, fixed, MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(nested, induction, MicroOp::Add, MicroOpBits::B64);
+        }
+        else
+            builder.emitLoadAddressAmcRegMem(nested, MicroOpBits::B64, fixed, induction, 1, 3, MicroOpBits::B64);
+        builder.emitLoadRegMem(other, MicroReg::intReg(2), 0, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(value, MicroOpBits::B64, outerBase, nested, 8, 16, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(induction, ApInt(uint64_t{1}, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(induction, ApInt(uint64_t{8}, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, loop);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopInvariantCodeMotionPass>(builder));
+
+        const uint32_t labelPosition = Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::Label);
+        const uint64_t rootedAdd     = copyAdd ? 16 : 16 + 3 * 8;
+        uint32_t       position      = 0;
+        MicroReg       rooted        = MicroReg::invalid();
+        bool           rewroteLoad   = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadAddrAmcRegMem && position < labelPosition && ops && ops[1].reg == outerBase &&
+                ops[2].reg == fixed && ops[5].valueU64 == 8 && ops[6].valueU64 == rootedAdd)
+                rooted = ops[0].reg;
+            if (inst.op == MicroInstrOpcode::LoadAmcRegMem && ops && rooted.isValid() && ops[1].reg == rooted && ops[2].reg == induction &&
+                ops[5].valueU64 == 8 && ops[6].valueU64 == 0)
+                rewroteLoad = true;
+            ++position;
+        }
+        if (!rooted.isValid() || !rewroteLoad)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The reader must see the parts the sum was made of. Once the induction moves
+// on before the read, or control can reach the read without passing the sum,
+// the rewritten address would differ from the one the loop reads.
+SWC_TEST_BEGIN(LICM_LeavesAddressWhenItsPartsChangeBeforeTheReader)
+{
+    constexpr MicroReg outerBase = MicroReg::virtualIntReg(1);
+    constexpr MicroReg fixed     = MicroReg::virtualIntReg(2);
+    constexpr MicroReg induction = MicroReg::virtualIntReg(3);
+    constexpr MicroReg nested    = MicroReg::virtualIntReg(4);
+    constexpr MicroReg value     = MicroReg::virtualIntReg(5);
+    for (const bool branch : {false, true})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef loop = builder.createLabel();
+        const MicroLabelRef read = builder.createLabel();
+        builder.emitLoadRegReg(outerBase, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(fixed, MicroReg::intReg(3), MicroOpBits::B64);
+        builder.emitLoadRegImm(induction, ApInt(uint64_t{0}, 64), MicroOpBits::B64);
+        if (branch)
+            builder.emitLoadRegImm(nested, ApInt(uint64_t{0}, 64), MicroOpBits::B64);
+        builder.placeLabel(loop);
+        if (branch)
+        {
+            builder.emitCmpRegImm(induction, ApInt(uint64_t{4}, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, read);
+            builder.emitLoadAddressAmcRegMem(nested, MicroOpBits::B64, fixed, induction, 1, 0, MicroOpBits::B64);
+            builder.placeLabel(read);
+        }
+        else
+        {
+            builder.emitLoadAddressAmcRegMem(nested, MicroOpBits::B64, fixed, induction, 1, 0, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(induction, ApInt(uint64_t{1}, 64), MicroOp::Add, MicroOpBits::B64);
+        }
+        builder.emitLoadAmcRegMem(value, MicroOpBits::B64, outerBase, nested, 8, 0, MicroOpBits::B64);
+        builder.emitLoadMemReg(MicroReg::intReg(2), 0, value, MicroOpBits::B64);
+        if (branch)
+            builder.emitOpBinaryRegImm(induction, ApInt(uint64_t{1}, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(induction, ApInt(uint64_t{8}, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, loop);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopInvariantCodeMotionPass>(builder));
+
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadAmcRegMem && ops && (ops[1].reg != outerBase || ops[2].reg != nested))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LICM_LeavesCopyAddAddressWhenBothInputsVary)
 {
     constexpr MicroReg outerBase = MicroReg::virtualIntReg(1);

@@ -783,6 +783,56 @@ SWC_TEST_BEGIN(RegAlloc_FoldsLocalStackBaseIntoStackPointer)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(RegAlloc_FoldedLocalStackBaseKeepsFloatCopies)
+{
+    // The frame base sits away from the stack pointer and a copy carries it, as a
+    // 16-byte slice copied in two halves carries the slice's pointer. An integer copy
+    // becomes the address computation; a float register cannot receive one, so the
+    // base stays a register for it.
+    const CallConv&    conv      = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg stackBase = MicroReg::virtualIntReg(7700);
+    constexpr MicroReg copied    = MicroReg::virtualIntReg(7701);
+    constexpr MicroReg lane      = MicroReg::virtualFloatReg(7702);
+    for (const bool floatCopy : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(0x40, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(stackBase, conv.stackPointer, 0x10, MicroOpBits::B64);
+        if (floatCopy)
+        {
+            builder.emitLoadRegReg(lane, stackBase, MicroOpBits::B64);
+            builder.emitLoadMemReg(stackBase, 0x18, lane, MicroOpBits::B64);
+        }
+        else
+        {
+            builder.emitLoadRegReg(copied, stackBase, MicroOpBits::B64);
+            builder.emitLoadMemReg(stackBase, 0x18, copied, MicroOpBits::B64);
+        }
+        builder.emitLoadRegMem(conv.intReturn, stackBase, 0x18, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(0x40, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroPassManager            passes;
+        passes.addStartPass(regAllocPass);
+        MicroPassContext passCtx;
+        passCtx.callConvKind             = CallConvKind::Swag;
+        passCtx.debugStackBaseVirtualReg = stackBase;
+        SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+        SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadAddrRegMem && ops && ops[0].reg.isFloat())
+                return Result::Error;
+        }
+        if (passCtx.localStackBaseFolded == floatCopy)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_LivenessRowsPreserveGlobalBitsAcrossStorageReuse)
 {
     MicroLivenessMatrix                           matrix;

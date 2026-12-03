@@ -194,6 +194,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   across fetch boundaries changed their runtime. Blanket modulo-32 alignment enlarged text
   and gave mixed execution results, which favors investigating selective placement.
   CRC-64/ECMA-182 throughput differed by 15% with identical loop bytes across eight linked builds.
+  Encoding two byte register copies as `movzx` (bench3) shifted later code by 16 bytes: atoi went
+  from 117 to 136 ms with its own bytes unchanged, while Life gained 87 to 85 ms from the
+  broken partial-register merge. Codegen changes on this host need unchanged-function controls.
 - Next: investigate selective alignment and repeat independent quiet blocks across native
   execution, compiler time/memory, and binary size with unchanged-binary controls. Then retain
   layout metadata through object/cache boundaries and reorder functions by weighted

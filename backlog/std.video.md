@@ -165,22 +165,9 @@ ms with a maximum per-sample difference of one level.
   exactly against FFmpeg and the baseline. Seven isolated triplets show CPU
   slowdowns of 2.74% on the 4K camera and 6.71% on the fractal. Keep the
   candidate out of production.
-- Experiment: reassociating the odd butterfly in the H.264 IDCT preserves
-  84 camera and fractal pictures exactly against FFmpeg and the baseline.
-  Seven isolated triplets show drift-corrected CPU changes of +0.67% on the
-  camera and -0.06% on the fractal, while the A/A controls vary by +1.38% and
-  +1.83%. The candidate has no distinct speed gain and stays out of production.
-- Experiment: bypassing the H.264 luma and chroma weak-edge filters when all
-  boundary strengths are zero preserves all 84 camera and fractal pictures.
-  Three triplets give drift-corrected CPU changes of +0.80% on the camera and
-  +8.91% on the fractal; the A/A controls vary by -4.51% and +3.62%. The
-  candidate has no speed gain and stays out of production.
-- Experiment: skipping both weak-edge kernels when an edge group has only
-  strengths zero or four preserves the same 84 pictures. The initial paired
-  changes are -2.86% on the camera and -3.17% on the fractal, but a separate
-  A/A run puts the candidate about 0.5% slower on each; baseline medians span
-  47.65–47.97 ms and 46.60–48.04 ms per picture. The apparent gain does not
-  reproduce and stays out of production.
+- Experiment: an IDCT reassociation and two deblocking bypasses preserve the
+  84-picture camera/fractal set but show no repeatable gain against A/A; continue
+  with a different profiled kernel.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and
@@ -264,9 +251,6 @@ ms with a maximum per-sample difference of one level.
   all 456 pictures and 7,920 bit-reader comparisons. Fifteen triplets confirm a 3.3%
   paired CPU reduction on textured intra, with A/A at 0.3%. FFmpeg 9.1 remains
   1.89 to 2.37 times faster across the five fixture medians.
-- Coverage: the Simple MKV, B-VOP MKV and packed AVI references now compare every
-  luma and chroma sample against FFmpeg, with independent mean and maximum bounds
-  for Y, Cb and Cr. The focused Video Release file passes all 14 tests.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
   and predicted streams. Measure any more compact representation against the same
   sample-error bounds.
@@ -844,20 +828,9 @@ ms with a maximum per-sample difference of one level.
   preserves bytes and reconstructed samples in 22 MP4 regression cases.
   The 1080p camera's initial 12.99% CPU reduction falls to 1.59% in nine
   isolated brackets. Three of the nine improve after control correction.
-- Experiment: four independent accumulators in `lossySatd16` preserve packet
-  bytes and decoded planes across 1080p and 4K QP 25 and 4K QP 24/30. At 1080p
-  QP 25, all five triplets improve with a median CPU change of -20.18% and an
-  A/A median absolute change of 3.13%. The result does not repeat at adjacent
-  QPs: QP 24 is +2.90% with 12.39% A/A variation; QP 30 is -1.16% with 13.05%
-  variation. 4K QP 25/24/30 vary by +1.63/-1.55/+6.75%, with A/A medians of
-  4.84/9.41/3.12%. The candidate has no general or repeatable gain and stays
-  out of production.
-- Experiment: paired-row SIMD for the two 8 × 8 chroma SADs in `predictChroma`
-  preserves MP4 bytes, NV12 sources and reconstruction planes at 1080p and 4K
-  for QP 24/25/30. The 1080p QP 25 triplets have a +38.35% median CPU change
-  and 21.67% median absolute A/A variation; 4K QP 25 changes by +3.14% with
-  6.38% A/A variation. QP 24/30 results change sign across the resolutions.
-  The candidate has no repeatable speed gain and stays out of production.
+- Experiment: SATD and chroma-SAD SIMD rearrangements preserve bitstream and
+  reconstruction hashes but show no repeatable gains across QPs and resolutions;
+  continue with a different profiled encode kernel.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the

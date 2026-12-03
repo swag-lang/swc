@@ -1,15 +1,42 @@
 #global export
 #global namespace Slice
 
+// The comparison a sort applies: the caller's function, or the natural order of the values.
+private enum SortOrder
+{
+    Compare
+    Ascending
+    Descending
+}
+
+// Returns whether `x` must come before `y`. A natural order compares the values in place, where
+// the comparison inlines into the sort; only `Compare` calls the caller's function.
+#[Swag.Inline]
+private func(T, Order: SortOrder) precedes(x, y: T, compare: func||(T, T)->s32)->bool
+{
+    #static if Order == SortOrder.Ascending
+    {
+        return (x <=> y) < 0
+    }
+    else if Order == SortOrder.Descending
+    {
+        return (y <=> x) < 0
+    }
+    else
+    {
+        return compare(x, y) < 0
+    }
+}
+
 // Sorts in place with an insertion sort: quadratic, but the cheapest choice for a short range.
-private func(T) insertionSort(values: [..] T, compare: func||(T, T)->s32)
+private func(T, Order: SortOrder) insertionSort(values: [..] T, compare: func||(T, T)->s32)
 {
     var buffer = values.buffer
     let count  = values.count
 
     for var i = 1_u64; i < count; i += 1
     {
-        for var j = i; j > 0 and compare(buffer[j], buffer[j - 1]) < 0; j -= 1
+        for var j = i; j > 0 and precedes!{T, Order}(buffer[j], buffer[j - 1], compare); j -= 1
         {
             swap(&buffer[j], &buffer[j - 1])
         }
@@ -17,7 +44,7 @@ private func(T) insertionSort(values: [..] T, compare: func||(T, T)->s32)
 }
 
 // Sorts in place with a median-of-three quick sort that recurses only into the smaller partition.
-private func(T) quickSort(values: [..] T, compare: func||(T, T)->s32)
+private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T)->s32)
 {
     let count = cast(s64, values.count)
     if count == 0
@@ -34,24 +61,24 @@ private func(T) quickSort(values: [..] T, compare: func||(T, T)->s32)
         // A short range is cheaper to finish with an insertion sort.
         if end - begin <= 10
         {
-            insertionSort(Swag.makeSlice(buffer + begin, (end - begin) + 1), compare)
+            insertionSort!{T, Order}(Swag.makeSlice(buffer + begin, (end - begin) + 1), compare)
             return
         }
 
         // Order the endpoints and midpoint, then place their median at 'begin'.
         // This avoids quadratic partitioning of sorted or reversed input.
         let mid = begin + (end - begin) / 2
-        if compare(buffer[mid], buffer[begin]) < 0
+        if precedes!{T, Order}(buffer[mid], buffer[begin], compare)
         {
             swap(&buffer[mid], &buffer[begin])
         }
 
-        if compare(buffer[end], buffer[begin]) < 0
+        if precedes!{T, Order}(buffer[end], buffer[begin], compare)
         {
             swap(&buffer[end], &buffer[begin])
         }
 
-        if compare(buffer[end], buffer[mid]) < 0
+        if precedes!{T, Order}(buffer[end], buffer[mid], compare)
         {
             swap(&buffer[end], &buffer[mid])
         }
@@ -65,13 +92,13 @@ private func(T) quickSort(values: [..] T, compare: func||(T, T)->s32)
         for
         {
             low += 1
-            while low <= end and compare(buffer[low], buffer[pivot]) < 0
+            while low <= end and precedes!{T, Order}(buffer[low], buffer[pivot], compare)
             {
                 low += 1
             }
 
             high -= 1
-            while compare(buffer[high], buffer[pivot]) > 0
+            while precedes!{T, Order}(buffer[pivot], buffer[high], compare)
             {
                 high -= 1
             }
@@ -106,7 +133,7 @@ private func(T) quickSort(values: [..] T, compare: func||(T, T)->s32)
                 end   = high - 1
             }
 
-            quickSort(Swag.makeSlice(buffer + first, (last - first) + 1), compare)
+            quickSort!{T, Order}(Swag.makeSlice(buffer + first, (last - first) + 1), compare)
         }
         else if leftSpan > 0
         {
@@ -123,6 +150,19 @@ private func(T) quickSort(values: [..] T, compare: func||(T, T)->s32)
     }
 }
 
+// Sorts in place in `Order`: an insertion sort for a short range, a quick sort otherwise.
+private func(T, Order: SortOrder) sortIn(values: [..] T, compare: func||(T, T)->s32)
+{
+    if values.count <= 10
+    {
+        insertionSort!{T, Order}(values, compare)
+    }
+    else
+    {
+        quickSort!{T, Order}(values, compare)
+    }
+}
+
 // Sorts the slice in place, in ascending order or in descending order when `descending` is true.
 //
 // Short slices use an insertion sort and longer ones a quick sort. The sort is not stable: equal
@@ -130,13 +170,14 @@ private func(T) quickSort(values: [..] T, compare: func||(T, T)->s32)
 func(T) sort(values: [..] T, descending = false)
     where Reflection.canCompare(T)
 {
+    // A natural order compares the values in place; its function only names the same order.
     if descending
     {
-        sort(values, func(x, y: T)->s32 => y <=> x)
+        sortIn!{T, SortOrder.Descending}(values, func(x, y: T)->s32 => y <=> x)
     }
     else
     {
-        sort(values, func(x, y: T)->s32 => x <=> y)
+        sortIn!{T, SortOrder.Ascending}(values, func(x, y: T)->s32 => x <=> y)
     }
 }
 
@@ -147,14 +188,7 @@ func(T) sort(values: [..] T, descending = false)
 func(T) sort(values: [..] T, compare: func||(T, T)->s32)
 {
     Swag.assert(compare != null)
-    if values.count <= 10
-    {
-        insertionSort(values, compare)
-    }
-    else
-    {
-        quickSort(values, compare)
-    }
+    sortIn!{T, SortOrder.Compare}(values, compare)
 }
 
 // Returns whether the slice is in ascending order.

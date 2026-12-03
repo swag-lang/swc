@@ -105,6 +105,8 @@ SWC_TEST_BEGIN(StoreForwardSplit_SplitsWideLoadsBehindNarrowStoresOfTheLoop)
         }
         builder.emitLoadVecRegMem(wide, stepped ? element : object, 0x18, MicroOpBits::B128);
         builder.emitStoreVecMemReg(stepped ? element : object, 0, wide, MicroOpBits::B128);
+        // A second reader keeps the wide value: the load splits and joins its halves.
+        builder.emitStoreVecMemReg(other, 0x40, wide, MicroOpBits::B128);
         if (stepped)
             builder.emitOpBinaryRegImm(element, ApInt(0x38, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
@@ -233,6 +235,106 @@ SWC_TEST_BEGIN(StoreForwardSplit_SplitsWideLoadsBehindIndexedStores)
         }
         if (halves != 2)
             return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(StoreForwardSplit_CopiesAggregateHalvesBehindNarrowStores)
+{
+    // Two 8-byte stores write a 16-byte aggregate that a plain wide load then
+    // reads, as a struct returned by an inlined call is copied into a local.
+    // Variants:
+    //   0 - the wide value is only stored: copied as two halves, no wide access left.
+    //   1 - the wide value is also read later: split and joined, the store kept wide.
+    //   2 - no narrow store writes the source: kept.
+    //   3 - a pointer and a constant write the halves, as a slice is built: copied as
+    //       two halves held in integer registers, so both forward as integers.
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        MicroBuilder             builder(ctx);
+        X64Encoder               encoder(ctx);
+        Runtime::BuildCfgBackend backendCfg{};
+        backendCfg.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        builder.setBackendBuildCfg(backendCfg);
+
+        const MicroReg stackPointer = encoder.stackPointerReg();
+        const MicroReg frame        = MicroReg::virtualIntReg(1);
+        const MicroReg low          = MicroReg::virtualFloatReg(1);
+        const MicroReg high         = MicroReg::virtualFloatReg(2);
+        const MicroReg wide         = MicroReg::virtualFloatReg(3);
+        const MicroReg wider        = MicroReg::virtualFloatReg(4);
+
+        builder.emitLoadRegReg(frame, stackPointer, MicroOpBits::B64);
+        builder.emitLoadRegMem(low, MicroReg::intReg(1), 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(high, MicroReg::intReg(1), 8, MicroOpBits::B64);
+        if (variant == 3)
+        {
+            builder.emitLoadMemReg(frame, 0x20, MicroReg::intReg(1), MicroOpBits::B64);
+            builder.emitLoadMemImm(frame, 0x28, ApInt(10, 64), MicroOpBits::B64);
+        }
+        else if (variant != 2)
+        {
+            builder.emitLoadMemReg(frame, 0x20, low, MicroOpBits::B64);
+            builder.emitLoadMemReg(frame, 0x28, high, MicroOpBits::B64);
+        }
+        builder.emitLoadRegMem(wide, frame, 0x20, MicroOpBits::B128);
+        builder.emitLoadMemReg(frame, 0x40, wide, MicroOpBits::B128);
+        if (variant == 1)
+            builder.emitOpBinaryRegRegReg(wider, wide, wide, MicroOp::VecAddF64, MicroOpBits::B128);
+        builder.emitLoadRegMem(low, frame, 0x40, MicroOpBits::B64);
+        builder.emitLoadMemReg(MicroReg::intReg(1), 0, low, MicroOpBits::B64);
+        if (variant == 1)
+            builder.emitLoadMemReg(MicroReg::intReg(1), 0x10, wider, MicroOpBits::B128);
+        builder.emitRet();
+
+        MicroPassContext passContext;
+        passContext.taskContext  = &ctx;
+        passContext.builder      = &builder;
+        passContext.instructions = &builder.instructions();
+        passContext.operands     = &builder.operands();
+        passContext.encoder      = &encoder;
+        MicroStoreForwardSplitPass pass;
+        SWC_RESULT(pass.run(passContext));
+
+        if ((variant != 2) != passContext.passChanged)
+            return Result::Error;
+        uint32_t wideLoads   = 0;
+        uint32_t wideStores  = 0;
+        uint32_t halfStores  = 0;
+        uint32_t floatHalves = 0;
+        bool     joined     = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadRegMem && ops[2].opBits == MicroOpBits::B128)
+                ++wideLoads;
+            if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == frame && ops[2].opBits == MicroOpBits::B128)
+                ++wideStores;
+            if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == frame && ops[2].opBits == MicroOpBits::B64)
+            {
+                halfStores += ops[3].valueU64 == 0x40 || ops[3].valueU64 == 0x48;
+                floatHalves += (ops[3].valueU64 == 0x40 || ops[3].valueU64 == 0x48) && !ops[1].reg.isAnyInt();
+            }
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[4].microOp == MicroOp::VecUnpackLo64)
+                joined = ops[0].reg == wide;
+        }
+        switch (variant)
+        {
+            case 0:
+            case 3:
+                if (wideLoads || wideStores || halfStores != 2 || joined || floatHalves != (variant == 0 ? 2u : 0u))
+                    return Result::Error;
+                break;
+            case 1:
+                if (wideLoads || wideStores != 1 || halfStores || !joined)
+                    return Result::Error;
+                break;
+            default:
+                if (wideLoads != 1 || wideStores != 1)
+                    return Result::Error;
+                break;
+        }
     }
     return Result::Continue;
 }

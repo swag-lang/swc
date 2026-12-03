@@ -264,6 +264,29 @@ namespace
             return !loadInLoop && storeIndex < loadIndex;
         }
 
+        // Whether the last store of the trip that writes exactly one half of the load
+        // writes an integer. A copied half then travels in an integer register too, so
+        // a pointer or a constant forwards as such.
+        bool halfWrittenAsInteger(const Access& load, int64_t half, const MicroStorage& storage, const MicroOperandStorage& operands) const
+        {
+            const Access* last = nullptr;
+            for (const Access& store : stores)
+            {
+                if (store.address.object != load.address.object || store.address.stride || load.address.stride || store.size != K_HALF_BYTES ||
+                    store.address.offset != load.address.offset + half || store.cfgIndex >= load.cfgIndex || !sameTrip(load.cfgIndex, store.cfgIndex))
+                    continue;
+                if (!last || store.cfgIndex > last->cfgIndex)
+                    last = &store;
+            }
+            if (!last)
+                return false;
+            const MicroInstr&        inst = *storage.ptr(last->ref);
+            const MicroInstrOperand* ops  = inst.ops(operands);
+            if (inst.op == MicroInstrOpcode::LoadMemImm)
+                return true;
+            return inst.op == MicroInstrOpcode::LoadMemReg && ops[1].reg.isAnyInt();
+        }
+
         bool shouldSplit(const Access& load) const
         {
             bool blocked = false;
@@ -363,17 +386,18 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
         return Result::Continue;
     if (!context.builder->backendBuildCfg().optimizes())
         return Result::Continue;
-    if (!context.builder->hasLabelReferences())
-        return Result::Continue;
 
     // A frame array is read through the stack pointer itself once its address is folded.
     const MicroReg                stackPointer = context.encoder->stackPointerReg();
     SmallVector<MicroInstrRef, 8> wideLoads;
     for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
     {
-        if (it->op != MicroInstrOpcode::LoadVecRegMem)
+        // A 16-byte aggregate copy reads its source with a plain wide load.
+        const MicroInstrOperand* ops = it->ops(*context.operands);
+        if (it->op != MicroInstrOpcode::LoadVecRegMem &&
+            (it->op != MicroInstrOpcode::LoadRegMem || ops[2].opBits != MicroOpBits::B128 || !ops[0].reg.isVirtualFloat()))
             continue;
-        const MicroReg base = it->ops(*context.operands)[1].reg;
+        const MicroReg base = ops[1].reg;
         if (base.isVirtualInt() || base == stackPointer)
             wideLoads.push_back(it.current);
     }
@@ -417,6 +441,7 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
         return Result::Continue;
 
     SmallVector<MicroInstrRef, 8> splits;
+    SmallVector<Access, 8>        splitLoads;
     for (const MicroInstrRef ref : wideLoads)
     {
         const MicroInstr& inst = *context.instructions->ptr(ref);
@@ -425,7 +450,10 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
             continue;
         load.cfgIndex = cfg.indexOf(ref);
         if (plan.shouldSplit(load))
+        {
             splits.push_back(ref);
+            splitLoads.push_back(load);
+        }
     }
     if (splits.empty())
         return Result::Continue;
@@ -435,13 +463,44 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
     MicroPassHelpers::computeNextVirtualRegIndices(context, nextIntIndex, nextFloatIndex);
     MicroStorage&        storage  = *context.instructions;
     MicroOperandStorage& operands = *context.operands;
+    // A wide load whose one reader is the 16-byte store right behind it copies an
+    // aggregate. Copying it as two halves leaves no wide access to the bytes, so
+    // the halves forward and promote like any scalar.
+    SmallVector<MicroInstrRef, 8> copyStores;
     for (const MicroInstrRef ref : splits)
     {
+        MicroInstrRef            copyStore = MicroInstrRef::invalid();
+        const MicroInstrOperand* loadOps   = storage.ptr(ref)->ops(operands);
+        uint32_t                 valueId   = K_INVALID;
+        const MicroInstrRef      nextRef   = storage.findNextInstructionRef(ref);
+        const MicroInstr*        next      = nextRef.isValid() ? storage.ptr(nextRef) : nullptr;
+        if (next && (next->op == MicroInstrOpcode::LoadMemReg || next->op == MicroInstrOpcode::StoreVecMemReg) &&
+            ssa->defValue(loadOps[0].reg, ref, valueId))
+        {
+            const MicroInstrOperand*         storeOps = next->ops(operands);
+            const MicroSsaState::ValueInfo*  value    = ssa->valueInfo(valueId);
+            if (storeOps[1].reg == loadOps[0].reg && storeOps[0].reg != loadOps[0].reg && storeOps[2].opBits == MicroOpBits::B128 &&
+                value && ssa->transitiveInstructionUseCount(valueId, 2) == 1 &&
+                std::ranges::any_of(value->uses, [&](const MicroSsaState::UseSite& use) { return !use.isPhi() && use.instRef == nextRef; }))
+                copyStore = nextRef;
+        }
+        copyStores.push_back(copyStore);
+    }
+
+    for (uint32_t splitIndex = 0; splitIndex < splits.size(); ++splitIndex)
+    {
+        const MicroInstrRef      ref       = splits[splitIndex];
         const MicroInstrOperand* loadOps   = storage.ptr(ref)->ops(operands);
         const MicroReg           dst       = loadOps[0].reg;
         const MicroReg           base      = loadOps[1].reg;
         const uint64_t           offset    = loadOps[3].valueU64;
-        const MicroReg           halves[2] = {MicroReg::virtualFloatReg(nextFloatIndex++), MicroReg::virtualFloatReg(nextFloatIndex++)};
+        const MicroInstrRef      copyStore = copyStores[splitIndex];
+        MicroReg                 halves[2];
+        for (uint32_t half = 0; half < 2; ++half)
+        {
+            const bool integer = copyStore.isValid() && plan.halfWrittenAsInteger(splitLoads[splitIndex], half * K_HALF_BYTES, storage, operands);
+            halves[half]       = integer ? MicroReg::virtualIntReg(nextIntIndex++) : MicroReg::virtualFloatReg(nextFloatIndex++);
+        }
         for (uint32_t half = 0; half < 2; ++half)
         {
             std::array<MicroInstrOperand, 4> ops;
@@ -450,6 +509,24 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
             ops[2].opBits   = MicroOpBits::B64;
             ops[3].valueU64 = offset + half * K_HALF_BYTES;
             storage.insertDerivedBefore(operands, ref, MicroInstrOpcode::LoadRegMem, ops);
+        }
+        if (copyStore.isValid())
+        {
+            const MicroInstrOperand* storeOps    = storage.ptr(copyStore)->ops(operands);
+            const MicroReg           storeBase   = storeOps[0].reg;
+            const uint64_t           storeOffset = storeOps[3].valueU64;
+            for (uint32_t half = 0; half < 2; ++half)
+            {
+                std::array<MicroInstrOperand, 4> ops;
+                ops[0].reg      = storeBase;
+                ops[1].reg      = halves[half];
+                ops[2].opBits   = MicroOpBits::B64;
+                ops[3].valueU64 = storeOffset + half * K_HALF_BYTES;
+                storage.insertDerivedBefore(operands, copyStore, MicroInstrOpcode::LoadMemReg, ops);
+            }
+            storage.erase(copyStore);
+            storage.erase(ref);
+            continue;
         }
         std::array<MicroInstrOperand, 5> join;
         join[0].reg     = dst;

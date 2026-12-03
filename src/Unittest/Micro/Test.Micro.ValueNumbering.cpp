@@ -219,6 +219,41 @@ SWC_TEST_BEGIN(ValueNumbering_KeepsComputeWithLiveFlags)
 }
 SWC_TEST_END()
 
+// The duplicate's flags cross a jump and a label but are redefined by a
+// compare on every path before any read: the duplicate becomes a copy.
+SWC_TEST_BEGIN(ValueNumbering_DedupComputeWithFlagsDeadAcrossLabel)
+{
+    const MicroReg vA = MicroReg::virtualIntReg(10);
+    const MicroReg vB = MicroReg::virtualIntReg(11);
+    const MicroReg v1 = MicroReg::virtualIntReg(12);
+    const MicroReg v2 = MicroReg::virtualIntReg(13);
+    MicroBuilder   builder(ctx);
+
+    const MicroLabelRef next = builder.createLabel();
+    const MicroLabelRef done = builder.createLabel();
+
+    builder.emitLoadRegImm(vA, ApInt(5, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(vB, ApInt(7, 64), MicroOpBits::B64);
+    builder.emitLoadRegReg(v1, vA, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(v1, vB, MicroOp::Add, MicroOpBits::B64);
+    builder.emitLoadRegReg(v2, vA, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(v2, vB, MicroOp::Add, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, next);
+    builder.placeLabel(next);
+    builder.emitCmpRegImm(v2, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Zero, MicroOpBits::B32, done);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(runValueNumberingPass(builder));
+
+    if (Backend::Unittest::countBinaryRegRegOp(builder, MicroOp::Add) != 1)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // Two identical address computations collapse into one lea plus a copy.
 SWC_TEST_BEGIN(ValueNumbering_DedupLoadAddress)
 {

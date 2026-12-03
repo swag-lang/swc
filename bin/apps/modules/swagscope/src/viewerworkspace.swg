@@ -262,6 +262,8 @@ struct ViewerWorkspace
     retireTimer:         *Timer?
     restored:            Array!{SavedScene}
     restoredTab:         u64
+    restoreScan:         ViewerPrivacyScan
+    saveAfterRestore:    bool
     startupFiles:        Array!{String}
     startupLayout:       SceneLayout
     switchOrder:         Array!{u64}
@@ -1504,7 +1506,11 @@ impl IWnd for ViewerWorkspace
         let files = #move .startupFiles
         if not .primary.smokeRunning and .scenes.isEmpty()
         {
-            .restoreScenes(resume: files.isEmpty())
+            .scanSavedScenes()
+            if not .restoreScan.started
+            {
+                .restoreScenes(resume: files.isEmpty())
+            }
         }
 
         if not files.isEmpty()
@@ -1643,6 +1649,20 @@ impl IWnd for ViewerWorkspace
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .restoreScan.claim(evt)
+        {
+            .adoptExplorerTab()
+            .finishSceneRestore()
+            .layoutScene()
+            if .saveAfterRestore
+            {
+                .saveAfterRestore = false
+                catch .primary.saveState()
+            }
+
+            return
+        }
+
         evt.accepted = .finishSoundAlignment(evt)
     }
 

@@ -123,13 +123,43 @@ impl ViewerWorkspace
         catch serializer.serialize("Scope.ActiveScene", &selected)
     }
 
-    mtd restoreScenes(resume = true)
+    // Resolving an alias or an offline share can block inside the filesystem.
+    mtd scanSavedScenes()
     {
-        if not .scenes.isEmpty()
+        for &record in .restored
+        {
+            .activation = Math.max(.activation, record.recent)
+            for &view in record.views
+            {
+                .restoreScan.addPath(view.path)
+            }
+        }
+
+        .restoreScan.start(me)
+    }
+
+    mtd finishSceneRestore(resume = true)
+    {
+        if not .restoreScan.started
         {
             return
         }
 
+        .restoreScan.wait()
+        for &source in .restoreScan.sources
+        {
+            .primary.privacy.track(source.path, source.policy)
+        }
+
+        .restoreScan.sources.clear()
+        .restoreScenes(resume)
+    }
+
+    mtd restoreScenes(resume = true)
+    {
+        // Keep any view the reader has opened since the first frame selected.
+        let liveCount = .scenes.count
+        var restoredCount: u64
         defer .restored.clear()
         for &record in .restored
         {
@@ -199,15 +229,27 @@ impl ViewerWorkspace
 
             scene.comparisonState = record.comparison
             .activation           = Math.max(.activation, scene.recent)
-            .scenes.addNew()[]    = #move scene
+            .scenes.insertNew(restoredCount)[] = #move scene
+            restoredCount         += 1
         }
 
-        if .scenes.isEmpty()
+        if not restoredCount
         {
             return
         }
 
-        .active = Math.min(.restoredTab, .scenes.count - 1)
+        if liveCount
+        {
+            .active += restoredCount
+            for &index in .switchOrder
+            {
+                index[] += restoredCount
+            }
+
+            return
+        }
+
+        .active = Math.min(.restoredTab, restoredCount - 1)
         if resume
         {
             .resumeScene(false)

@@ -10,6 +10,21 @@ struct ViewerPrivacyScan
 
 impl ViewerPrivacyScan
 {
+    mtd addPath(path: string)
+    {
+        if not path.count
+        {
+            return
+        }
+
+        for &source in .sources where Path.equals(source.path, path)
+        {
+            return
+        }
+
+        .sources.add({path: path})
+    }
+
     mtd start(owner: *Wnd)
     {
         if .sources.isEmpty()

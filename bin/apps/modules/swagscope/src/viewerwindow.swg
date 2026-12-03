@@ -612,6 +612,7 @@ impl IWnd for ViewerWindow
 
         if .isWorkspacePrimary()
         {
+            .workspace?.finishSceneRestore(resume: false)
             catch .saveState()
         }
 
@@ -1151,6 +1152,13 @@ impl ViewerWindow
         if not .isWorkspacePrimary()
         {
             try .workspace!.primary.saveState()
+            return
+        }
+
+        // Keep the previous session on disk until its paths have been checked.
+        if .workspace and .workspace.restoreScan.started
+        {
+            .workspace.saveAfterRestore = true
             return
         }
 

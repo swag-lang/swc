@@ -30,7 +30,9 @@ internal func waitForWorkspace(app: *Application, workspace: *ViewerWorkspace)
             ready = document and document.currentFile == view.path and document.currentView != null
         }
 
-        if ready and expect Testing.verifyNativePresentation(surface)
+        if ready and
+           not workspace.restoreScan.started and
+           expect Testing.verifyNativePresentation(surface)
         {
             return
         }

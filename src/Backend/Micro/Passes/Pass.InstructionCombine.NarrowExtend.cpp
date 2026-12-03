@@ -35,7 +35,12 @@ namespace InstructionCombine
             switch (inst.op)
             {
                 case MicroInstrOpcode::OpBinaryRegReg:
+                case MicroInstrOpcode::OpBinaryRegMem:
                     bits = ops[2].opBits;
+                    break;
+                // [dst, base, index, opBits, addrBits, scale, disp, op]
+                case MicroInstrOpcode::OpBinaryRegAmcMem:
+                    bits = ops[3].opBits;
                     break;
                 case MicroInstrOpcode::OpBinaryRegImm:
                 case MicroInstrOpcode::OpUnaryReg:

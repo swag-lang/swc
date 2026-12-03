@@ -74,6 +74,7 @@ namespace
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryMemoryFoldAmcTriple);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryReuseAmcLoadForClearLowestBit);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoRegOp);
+        r.add(MicroInstrOpcode::LoadZeroExtAmcRegMem, tryFoldAmcLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadVecRegMem, tryFoldVecLoadIntoWiden);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldVecLoadIntoWiden);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldVecLoadIntoWiden);
@@ -96,6 +97,7 @@ namespace
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldMemoryAddressing);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldAmcAddressedLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoRegOp);
+        r.add(MicroInstrOpcode::LoadZeroExtRegMem, tryFoldLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryFoldIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryCommuteFloatConstantLhs);

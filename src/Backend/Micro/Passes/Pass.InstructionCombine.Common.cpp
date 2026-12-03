@@ -184,6 +184,13 @@ namespace InstructionCombine
             case MicroInstrOpcode::LoadCondRegReg:
                 return partialDestination(useOps[3].opBits);
 
+            // The register operand of a memory-source op is its destination; the
+            // address registers are read whole.
+            case MicroInstrOpcode::OpBinaryRegMem:
+                return useOps[0].reg == reg ? partialDestination(useOps[2].opBits) : MicroOpBits::B64;
+            case MicroInstrOpcode::OpBinaryRegAmcMem:
+                return useOps[0].reg == reg ? partialDestination(useOps[3].opBits) : MicroOpBits::B64;
+
             case MicroInstrOpcode::LoadSignedExtRegReg:
             case MicroInstrOpcode::LoadZeroExtRegReg:
                 return useOps[1].reg == reg ? useOps[3].opBits : MicroOpBits::Zero;

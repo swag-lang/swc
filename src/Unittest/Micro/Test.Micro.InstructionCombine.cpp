@@ -1783,6 +1783,55 @@ SWC_TEST_BEGIN(InstCombine_IndexedRotateWithCopy_UsesMemoryOperand)
 }
 SWC_TEST_END()
 
+// A byte or word loaded with a zero extension and read only by an op of its own width is
+// a memory operand of that op, as a byte sum of neighbours compiles: the widened bits are
+// never read. An op wider than the load reads them, so it keeps the extending load.
+SWC_TEST_BEGIN(InstCombine_ZeroExtendedLoadFoldsIntoNarrowOp)
+{
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg sum    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg loaded = MicroReg::virtualIntReg(4);
+    constexpr MicroReg wide   = MicroReg::virtualIntReg(5);
+    for (const bool indexed : {false, true})
+    {
+        for (const MicroOpBits srcBits : {MicroOpBits::B8, MicroOpBits::B16})
+        {
+            for (const bool narrowOp : {true, false})
+            {
+                MicroBuilder builder(ctx);
+                builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+                builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+                builder.emitLoadRegReg(sum, MicroReg::intReg(8), MicroOpBits::B64);
+                if (indexed)
+                {
+                    builder.emitLoadAmcRegMem(loaded, srcBits, base, index, 1, 3, MicroOpBits::B64);
+                    builder.emitLoadZeroExtendRegReg(wide, loaded, MicroOpBits::B32, srcBits);
+                }
+                else
+                {
+                    builder.emitLoadZeroExtendRegMem(wide, base, 3, MicroOpBits::B32, srcBits);
+                }
+                builder.emitOpBinaryRegReg(sum, wide, MicroOp::Add, narrowOp ? srcBits : MicroOpBits::B32);
+                builder.emitLoadRegReg(MicroReg::intReg(0), sum, MicroOpBits::B64);
+                builder.emitRet();
+
+                // An indexed load takes its extension in one sweep and folds in the next.
+                for (uint32_t sweep = 0; sweep < 2; ++sweep)
+                    SWC_RESULT(runInstCombinePass(builder));
+                const MicroInstrOpcode folded = indexed ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::OpBinaryRegMem;
+                if (Backend::Unittest::countOpcode(builder, folded) != (narrowOp ? 1u : 0u))
+                    return Result::Error;
+                const MicroInstrOpcode extend = indexed ? MicroInstrOpcode::LoadZeroExtAmcRegMem : MicroInstrOpcode::LoadZeroExtRegMem;
+                if (Backend::Unittest::countOpcode(builder, extend) != (narrowOp ? 0u : 1u))
+                    return Result::Error;
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // An indexed element multiplied in place reuses the factor's register as the
 // product, which is only free when nothing else reads the factor: the second
 // element of an unrolled update multiplies by the same one.

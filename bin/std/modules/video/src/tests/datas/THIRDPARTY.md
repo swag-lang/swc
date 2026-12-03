@@ -1137,6 +1137,27 @@ ffmpeg -threads 1 -f mjpeg -i synthetic-concatenated.mjpeg -vf vflip -pix_fmt rg
 The fixture and decoded reference were generated for this suite and are redistributable under
 this repository's licence. No source picture was obtained from a third party.
 
+### Synthetic progressive Motion JPEG in AVI
+
+`swag-candidate-progressive-mjpeg.avi` contains five synthetic 48x32 progressive JPEG pictures at
+5 fps, encoded as 8-bit 4:2:0. Pillow 12.3.0 with libjpeg-turbo 3.1.4.1 encoded each RGB picture
+at quality 90 with progressive coding and 4:2:0 sampling. FFmpeg 7.1.5 muxed the unchanged JPEG
+packets into AVI using `-c:v copy -vtag MJPG -an`. Each packet is a progressive SOF2 picture with
+ten SOS scans. Extracting the AVI packets with `ffmpeg -c:v copy -f image2pipe` produces the exact
+concatenation of the five source JPEG packets.
+
+For pixel `(x, y)` in frame `n`, let `base = 32 + 3*x + 2*y + 11*n` and
+`region = (x//12 + 2*(y//8) + n) % 4`. The RGB source offsets for regions 0 through 3 are
+`R = [0, 24, -18, 8]`, `G = [22, -12, 8, -20]`, and `B = [-16, 10, 26, -4]`; each channel is
+clamped to 0..255 after adding its offset to `base`. The RGB reference is FFmpeg 7.1.5's `rgb24`
+decode of the AVI with `-vf vflip -fps_mode passthrough`, which matches the JPEG decoder's output
+orientation. The files are synthetic and contain no third-party media.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `swag-candidate-progressive-mjpeg.avi` | 9698 | `8d8009b9eae36ca788001146ecf83c1bf46df27e2244a8e50f946cdcb9620a10` |
+| `swag-candidate-progressive-mjpeg.rgb` | 23040 | `156118cbb653e4302ea5719b692e12e22ded189c9a7f2cc6230f6232d157e364` |
+
 ## Expected values
 
 The colours the tests assert were read by decoding the same file with ffmpeg, not with this

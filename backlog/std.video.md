@@ -165,6 +165,11 @@ ms with a maximum per-sample difference of one level.
   exactly against FFmpeg and the baseline. Seven isolated triplets show CPU
   slowdowns of 2.74% on the 4K camera and 6.71% on the fractal. Keep the
   candidate out of production.
+- Experiment: reassociating the odd butterfly in the H.264 IDCT preserves
+  84 camera and fractal pictures exactly against FFmpeg and the baseline.
+  Seven isolated triplets show drift-corrected CPU changes of +0.67% on the
+  camera and -0.06% on the fractal, while the A/A controls vary by +1.38% and
+  +1.83%. The candidate has no distinct speed gain and stays out of production.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and
@@ -212,6 +217,13 @@ ms with a maximum per-sample difference of one level.
   gives 40.96 and 28.43 ms CPU per picture on the upscaled Main10 camera
   for Swag and FFmpeg 9.1, and 11.25 and 13.23 ms on Main12 monochrome
   1080p. All 60 output pictures match, including neutral chroma.
+- Evidence: a four-worker packed-output replay on the current Release build
+  keeps all 24 timed Main10 4K pictures exact. Swag uses 44.77 ms CPU and
+  20.04 ms elapsed per picture; FFmpeg 9.1 uses 29.05 ms CPU and 8.42 ms
+  elapsed. On 16 timed monochrome Main12 pictures with neutral chroma, Swag
+  uses 11.87 ms CPU and 7.90 ms elapsed; FFmpeg uses 15.93 ms CPU and 5.17 ms
+  elapsed. Swag's lower monochrome CPU cost does not translate to lower elapsed
+  time at four workers, so investigate parallel scheduling separately.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

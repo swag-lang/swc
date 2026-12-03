@@ -87,6 +87,11 @@ ms with a maximum per-sample difference of one level.
   time by -2.65% on rotation, -0.21% on the static clip and +3.08% on camera
   across nine pairs. The identical-baseline controls change by -1.42%, +0.84%
   and -1.50%. The direct-read path stays outside the decoder.
+- Evidence: the VP8 WebM suite adds a 640 × 360, twelve-frame synthetic
+  two-GOP stream with hidden alternate-reference pictures. Swag and FFmpeg 9.1
+  produce the same 4,147,200 YUV420p bytes and per-plane hashes for all frames
+  and six seeks. The 14 focused Video Release tests pass. The fixture lacks
+  usable Cues, so exact pixel checks open it from memory and build the index.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.

@@ -283,6 +283,48 @@ const InterReference: [8] [3] u32 = [
     }
 }
 
+private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32)
+{
+    expect reader.decodeFramePlanesInto(picture, rank)
+    Swag.require(picture.width == 640 and picture.height == 360)
+    Swag.require(picture.strideLuma == 640 and picture.strideChroma == 320)
+    Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == crc[0])
+    Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == crc[1])
+    Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == crc[2])
+    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
+}
+
+// A larger synthetic sequence checks inter prediction and hidden alternate-reference frames.
+#test
+{
+    const Crcs: [12] [3] u32 = [
+        [0x56C71C5E, 0x48800D2E, 0x9634338F], [0x332B814D, 0xDEC64DAA, 0x41148C52],
+        [0x1529543A, 0xB3A2074A, 0x73CE3598], [0xF391D077, 0x8306EE7D, 0xB482308D],
+        [0x4EB521CB, 0x4CB63793, 0x57418D9B], [0x3D1E252B, 0x55746F2A, 0xDD9242E0],
+        [0xDC7925FC, 0x33AA3AC8, 0xB84AFAAF], [0x56BB4CF6, 0xDAA58D57, 0x1B4E0BFA],
+        [0x40602D04, 0xD049CEBC, 0x4264733C], [0x014CA77C, 0x96193131, 0x66FD3762],
+        [0x6FD36856, 0xA97D3A90, 0xB74687BF], [0x2683C153, 0xC38FED77, 0x4A646897]]
+
+    let path  = videoFixturePath("ffmpeg-vp8-testsrc2-640x360.webm")
+    let bytes = expect File.readAllBytes(path)
+    var reader = expect Reader.openMemory(path, bytes.toSlice(), pictureOnly: true)
+    Swag.require(reader.streamInfo().codecName == "VP8")
+    Swag.require(reader.width() == 640 and reader.height() == 360)
+    Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
+    Swag.require(reader.frameCount() == Crcs.count)
+
+    var picture: PlanarFrame
+    for rank in Crcs.count
+    {
+        checkLargeVp8Picture(&reader, &picture, rank, Crcs[rank])
+    }
+
+    for rank in [11_u64, 0, 7, 1, 10, 4]
+    {
+        checkLargeVp8Picture(&reader, &picture, rank, Crcs[rank])
+    }
+}
+
 // The two undisplayed ALTREF packets advance prediction and leave gaps in the display times.
 #test
 {

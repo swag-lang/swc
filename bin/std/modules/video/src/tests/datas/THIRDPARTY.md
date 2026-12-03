@@ -634,6 +634,18 @@ three split geometries. Its 12,113 bytes have SHA-256
 FFmpeg 9.1 decodes 50,776 visible YUV420p bytes with SHA-256
 `86e5fb5b53bc18b9cf4aca5b18bd1f033603774c0d377d436d9a21e0a77f46fb`.
 
+`ffmpeg-vp8-testsrc2-640x360.webm` adds a larger deterministic VP8 sequence
+without third-party media. FFmpeg 7.1.5 generates twelve frames from
+`testsrc2=size=640x360:rate=25`, encoding with libvpx (`-deadline good
+-cpu-used 2 -crf 20 -b:v 0 -g 6 -lag-in-frames 4 -auto-alt-ref 1
+-threads 1`). FFmpeg remuxes the stream with `-c copy -cluster_time_limit
+80 -write_crc32 0 -fflags +bitexact`. Two GOPs include undisplayed
+alternate-reference pictures. The 21,712-byte WebM SHA-256 is
+`068289984b7c62c68a27c51321d322f1d3f21f6912cddb759c87908231f94241`.
+FFmpeg 9.1 decodes twelve visible YUV420p frames, 4,147,200 bytes in total,
+with SHA-256 `3c96a62a867cea104ba51e18c9514e2df5d62c0b930275c4fdefa1cea09e127b`.
+The sample source and encoded file use the repository's licence.
+
 `vp8-references.webm` uses the same sample formula for two five-picture GOPs.
 The last picture of each GOP repeats the first two macroblocks of the previous
 picture and replaces the upper-right blocks with a constant. A libvpx 1.15.0

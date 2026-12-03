@@ -389,6 +389,11 @@ ms with a maximum per-sample difference of one level.
   prediction accounts for 8.59–9.67% of captured CPU samples on the camera.
   CABAC residual decoding accounts for 12.94–14.08% on the fractal and
   4.64–6.80% on the camera. Sampling includes startup and warm-up.
+- Evidence: after synchronizing the formatted video sources, compiler and library
+  `d5febf006c` match FFmpeg 9.1 on all 324 packed pictures across five clips.
+  Seven one-worker pairs measure 50.91/23.24 ms CPU per camera picture and
+  55.16/25.16 ms on the fractal for Swag/FFmpeg, 41.15/27.76 ms on Main10,
+  10.97/13.22 ms on monochrome Main12, and 1.22/0.94 ms on VP8 rotation.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

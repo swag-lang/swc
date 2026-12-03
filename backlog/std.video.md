@@ -846,7 +846,8 @@ ms with a maximum per-sample difference of one level.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the
-  remaining region estimator and the forward 4x4 transforms. Then 8×8 and 16×8
+  remaining region estimator and the forward 4x4 transforms; zero-residual guards have not beaten
+  A/A noise, and the scalar transform unroll adds spills. Then 8×8 and 16×8
   partitions, which x264 uses on 2–5% of these macroblocks, and a trellis or adaptive dead
   zone; CABAC needs the Main profile. Give the exact QP 0 path the same motion search.
   The app allows eight slices up to 4096 pixels and four above that, where downscaled desktop

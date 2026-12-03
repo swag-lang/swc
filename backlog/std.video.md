@@ -175,6 +175,12 @@ ms with a maximum per-sample difference of one level.
   Three triplets give drift-corrected CPU changes of +0.80% on the camera and
   +8.91% on the fractal; the A/A controls vary by -4.51% and +3.62%. The
   candidate has no speed gain and stays out of production.
+- Experiment: skipping both weak-edge kernels when an edge group has only
+  strengths zero or four preserves the same 84 pictures. The initial paired
+  changes are -2.86% on the camera and -3.17% on the fractal, but a separate
+  A/A run puts the candidate about 0.5% slower on each; baseline medians span
+  47.65–47.97 ms and 46.60–48.04 ms per picture. The apparent gain does not
+  reproduce and stays out of production.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

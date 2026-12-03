@@ -314,6 +314,12 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
     mpeg4AssertStream("ffmpeg-mpeg4-bvop", "mkv", 96, 64, 60, 0.1, 4)
 }
 
+// Both custom quantization matrices are signalled in the VOL before B-VOP reconstruction.
+#test
+{
+    mpeg4AssertStream("ffmpeg-mpeg4-custom-matrix", "mkv", 96, 64, 8, 0.2, 4)
+}
+
 // The same content in AVI, which is where this codec mostly lived. That container states no
 // decoding order, so the setup headers ride in the stream, a bidirectional plane is stored behind
 // the plane it refers forward to, and a plane that codes nothing pads the sample it would have

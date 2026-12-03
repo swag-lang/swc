@@ -1062,6 +1062,16 @@ same 96x64, 60-frame content as the H.264 and H.265 fixtures and a difference is
 - `ffmpeg-mpeg4-bvop.mkv`: `max_b_frames=2 mpeg_quant=1`, so bidirectional planes and the MPEG
   quantiser are both exercised and the display order is not the decoding order. SHA-256:
   `8f5f712d015d24729495365cdfd6f853937ff2c9d02a1e2821498e20b36ced32`.
+- `ffmpeg-mpeg4-custom-matrix.mkv`: the first eight source pictures, encoded with `-c:v mpeg4
+  -bf 2 -g 8 -q:v 3 -mpeg_quant 1` and both custom matrix flags. In raster order, the input
+  matrices use `intra[i] = 8 + floor(7*i/8)` and `inter[i] = 12 + floor(9*i/8)` for indices
+  0 through 63. Its VOL sets `load_intra_quant_mat` and `load_non_intra_quant_mat`; parsing the
+  extradata confirms all 64 nonzero entries in both matrices. The FFmpeg-decoded `yuv420p`
+  reference covers every sample in all eight pictures. SHA-256:
+  `0e11f80a0ebf1b8893362f49e0f337a517ab34fc949945995e2fe4c8d567a795`.
+- `ffmpeg-mpeg4-custom-matrix.yuv`: FFmpeg 7.1.5 `yuv420p` decode of the custom-matrix Matroska
+  stream. SHA-256:
+  `0f059c2ce62a330f47ce411327985b98d241b28ce986eebdc8ac1fe0346f07fd`.
 - `ffmpeg-mpeg4-packed.avi`: the same 60 pictures with `max_b_frames=2`, muxed into AVI, which is
   the container this codec mostly lived in. AVI states no decoding order, so the stream carries its
   own setup headers, a bidirectional plane is stored behind the plane it refers forward to, and a

@@ -1091,9 +1091,14 @@ AstNodeRef SemaHelpers::fieldShorthandIdentifier(const Ast& ast, AstNodeRef node
     if (node.isNot(AstNodeId::NamedArgument))
         return AstNodeRef::invalid();
 
-    // The parser spells a bare 'x' in braces as 'x: x' on the identifier's own token.
-    const AstNodeRef argRef = node.cast<AstNamedArgument>().nodeArgRef;
-    const AstNode&   arg    = ast.node(argRef);
+    // The parser spells a bare 'x' in braces as 'x: x' on the identifier's own token. An
+    // inlined body may have replaced that identifier with the bound argument; the flag keeps
+    // the shorthand, and the field name stays on the named argument's own token.
+    const auto&      named  = node.cast<AstNamedArgument>();
+    const AstNodeRef argRef = named.nodeArgRef;
+    if (named.hasFlag(AstNamedArgumentFlagsE::Shorthand))
+        return argRef;
+    const AstNode& arg = ast.node(argRef);
     if (arg.is(AstNodeId::Identifier) && arg.codeRef() == node.codeRef())
         return argRef;
 

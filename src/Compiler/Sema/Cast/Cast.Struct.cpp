@@ -564,7 +564,7 @@ namespace
             const AstNodeRef identifierRef = identifierNames && fieldNodeRef.isValid() ? SemaHelpers::fieldShorthandIdentifier(args.sema->ast(), fieldNodeRef) : AstNodeRef::invalid();
             if (identifierRef.isValid())
             {
-                name         = args.sema->idMgr().addIdentifier(args.sema->ctx(), args.sema->node(identifierRef).codeRef());
+                name         = args.sema->idMgr().addIdentifier(args.sema->ctx(), args.sema->node(fieldNodeRef).codeRef());
                 byIdentifier = dstStruct.tryGetFieldIndexByName(dstIndex, name);
                 if (!byIdentifier)
                     name = IdentifierRef::invalid();

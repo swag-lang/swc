@@ -82,9 +82,11 @@ namespace
     // canUseContextualBinding does not list them (to stay conservative at its other, non-inline call
     // sites), so an inline binding recognizes them here. Without this, the materialized body sees the
     // raw `character`/`bool` type and, e.g., rejects `arr[vkey]` as a non-integer index.
+    // A suffixed literal such as '5_s' converts through the parameter type's 'opSetLiteral',
+    // so the inlined body must read it with that type, as the call would.
     bool isInlineCoercibleLiteralArg(const AstNode& node)
     {
-        return node.is(AstNodeId::CharacterLiteral) || node.is(AstNodeId::BoolLiteral);
+        return node.is(AstNodeId::CharacterLiteral) || node.is(AstNodeId::BoolLiteral) || node.is(AstNodeId::SuffixLiteral);
     }
 
     bool isInlineContextualLambdaArg(Sema& sema, AstNodeRef exprRef)

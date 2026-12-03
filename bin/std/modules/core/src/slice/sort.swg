@@ -34,11 +34,31 @@ private func(T, Order: SortOrder) insertionSort(values: [..] T, compare: func||(
     var buffer = values.buffer
     let count  = values.count
 
-    for var i = 1_u64; i < count; i += 1
+    // A plain value is lifted out once and the larger ones shift up into its hole; a value with
+    // a lifecycle moves only through swaps.
+    #static if Reflection.isPod(T)
     {
-        for var j = i; j > 0 and precedes!{T, Order}(buffer[j], buffer[j - 1], compare); j -= 1
+        for var i = 1_u64; i < count; i += 1
         {
-            swap(&buffer[j], &buffer[j - 1])
+            let value = buffer[i]
+            var j     = i
+            while j > 0 and precedes!{T, Order}(value, buffer[j - 1], compare)
+            {
+                buffer[j] = buffer[j - 1]
+                j         -= 1
+            }
+
+            buffer[j] = value
+        }
+    }
+    else
+    {
+        for var i = 1_u64; i < count; i += 1
+        {
+            for var j = i; j > 0 and precedes!{T, Order}(buffer[j], buffer[j - 1], compare); j -= 1
+            {
+                swap(&buffer[j], &buffer[j - 1])
+            }
         }
     }
 }

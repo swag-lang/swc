@@ -699,6 +699,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   loop. Core `Hash.murmur3` (MurmurHash64A) reloads `0xC6A4A7935BD1E995` three times per
   eight-byte block with free registers; gcc and clang keep it in one register. Admitting
   wide `LoadRegImm` values in LICM does nothing, because the loads do not exist yet there.
+- Measured: keeping a wide multiplier as a register load (no fold into `imul`, no copy or
+  constant forwarding back to an immediate, value numbering sharing the load) took murmur from
+  10.7 to 10.5 ms best of 15 and left the bulk hash case flat, inside noise. It needs the guard
+  in constant folding too, or that pass and value numbering re-enter the same state on core
+  `Crc64` (`--validate-micro` names the pair). The gap to gcc (9.5 ms) is mostly elsewhere.
 - Next: materialize a wide immediate operand into a virtual register before LICM, where a
   loop reads it, and keep constant folding from re-inlining it; then let value numbering share
   one register per value, with a cap on distinct values held across a loop.

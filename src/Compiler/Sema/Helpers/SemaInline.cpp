@@ -2712,6 +2712,34 @@ namespace
                ti.isAny() || ti.isInterface() || ti.isStringOrSlice() || ti.isFunction();
     }
 
+    // A named struct whose fields are all scalars is a plain value: copying it is a copy of its
+    // bytes and it has no drop, so a leaf body can read and build it after inlining as it
+    // would scalars.
+    bool isAutoInlineScalarStructType(Sema& sema, const TypeInfo& ti)
+    {
+        if (!ti.isStruct())
+            return false;
+        // A completed struct has registered every 'impl' and its lifecycle operators, so the
+        // answer below cannot change once given.
+        const SymbolStruct& st = ti.payloadSymStruct();
+        if (!st.isSemaCompleted() || !st.hasConcreteLayout() || st.isGenericRoot() || st.isGenericInstance() || st.isUnion() || st.isTagged() ||
+            st.isDynamic() || st.hasDynamicStorage() || st.mayHaveUsingField() || st.requiresExplicitInitialization())
+            return false;
+        if (st.opDrop() || st.opPostCopy() || st.opPostMove())
+            return false;
+        if (st.fields().empty())
+            return false;
+        for (const SymbolVariable* field : st.fields())
+        {
+            if (!field || !field->typeRef().isValid())
+                return false;
+            const TypeInfo& fieldType = field->type(sema.ctx());
+            if (!fieldType.isInt() && !fieldType.isFloat() && !fieldType.isBool() && !fieldType.isRune())
+                return false;
+        }
+        return true;
+    }
+
     // Reports whether the callee's body declares storage that must exist exactly once.
     //
     // A cross-module callee's declaration belongs to another Ast, which may be under analysis on
@@ -2777,7 +2805,8 @@ namespace
         if (fn.returnTypeRef().isValid())
         {
             const TypeInfo& returnType = sema.ctx().typeMgr().get(fn.returnTypeRef());
-            if ((bodyHasCalls && !repeatedCall && returnType.isNullable()) || isInlineAggregateType(returnType))
+            if ((bodyHasCalls && !repeatedCall && returnType.isNullable()) ||
+                (isInlineAggregateType(returnType) && (bodyHasCalls || !isAutoInlineScalarStructType(sema, returnType))))
                 return false;
         }
 
@@ -2803,7 +2832,7 @@ namespace
             const bool sliceView = paramType.isSlice() && !paramType.isNullable() &&
                                    !sema.ctx().typeMgr().get(paramType.payloadTypeRef()).isAggregate();
             if (((bodyHasCalls || decl->autoInlineHasNotNull) && paramType.isNullable() && (!repeatedCall || !paramType.isBlockPointer())) ||
-                (isInlineAggregateType(paramType) && !sliceView))
+                (isInlineAggregateType(paramType) && !sliceView && (bodyHasCalls || !isAutoInlineScalarStructType(sema, paramType))))
                 return false;
 
             // References to aggregates share the same auto-inline boundary as by-value

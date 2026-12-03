@@ -220,11 +220,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: ordinary inlining clones and re-analyzes syntax in `SemaInline.cpp`. Automatic selection
   excludes generic and fallible functions and most aggregate signatures; all ordinary inline modes
   reject bodies declaring static storage.
-  Admitting named by-value structs for leaf bodies (`cross(a, b: Vec3)->Vec3`) cut bench3
-  vec3 from 356 to 152 ms (gcc -O2 130) but broke re-analysis of the cloned bodies: a struct
-  literal mixing named and positional fields (`truetype/embeddedbitmap.swg:100`) and a custom
-  literal member (`reference/language/006_010_custom_literals.swg:50`), plus sema, jit and
-  native suites. Explicit `#[Inline]` on the same helpers gives 150 ms.
+  Leaf bodies now also take and return named structs of scalar fields once the struct is
+  complete (bench3 vec3 356 to 151 ms, gcc -O2 130); wider aggregates, bodies with calls and
+  structs with lifecycle operators keep the call boundary.
   [CodeGenCallHelpers.Call.cpp](../src/Compiler/CodeGen/Core/CodeGenCallHelpers.Call.cpp) assigns
   concrete argument registers/stack slots through `ABICall::prepareArgs` before Micro passes.
 - Next: prototype an immutable, typed, serializable scalar body with calls, parameters, returns,

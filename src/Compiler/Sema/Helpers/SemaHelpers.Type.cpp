@@ -1389,6 +1389,12 @@ Result SemaHelpers::checkDivideByZeroConstant(Sema& sema, TokenId op, AstNodeRef
     if (canonicalOp != TokenId::SymSlash && canonicalOp != TokenId::SymPercent)
         return Result::Continue;
 
+    // In an inlined body the zero may come from a bound argument. The call it replaces divides
+    // at run time, after any check the body makes first, so the body keeps that runtime fault,
+    // as constant folding there already declines it.
+    if (!sema.isConstExprRequired() && sema.frame().currentInlinePayload() != nullptr)
+        return Result::Continue;
+
     const TypeRef aliasTypeRef = nodeRightView.type()->unwrap(sema.ctx(), nodeRightView.typeRef(), TypeExpandE::Alias);
     SWC_ASSERT(aliasTypeRef.isValid());
 

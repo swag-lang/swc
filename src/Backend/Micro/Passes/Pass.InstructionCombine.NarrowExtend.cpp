@@ -17,7 +17,8 @@ namespace InstructionCombine
 {
     namespace
     {
-        using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_DEPTH;
+        using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_CHAIN_DEPTH;
+        using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_VISITS;
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_PHIS;
         // A chain of selects, one per `if`, passes its value through each.
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_SELECT_DEPTH;
@@ -55,8 +56,15 @@ namespace InstructionCombine
         // merged value's readers read: one nothing reads, as the SSA places at
         // a join the value does not live through, reads nothing, and one met
         // again on a loop adds nothing new.
-        uint32_t demandedBits(const Context& ctx, const MicroSsaState::ValueInfo& valueInfo, MicroReg reg, uint32_t depth, SmallVector<uint32_t>& visitedPhis)
+        //
+        // A byte sum the lowering spells `t = s ; t += x` per term passes one
+        // copy and one byte update per term, so copies and updates follow the
+        // chain as far as selects do; the visit budget bounds the walk when the
+        // values fan out instead.
+        uint32_t demandedBitsWithin(const Context& ctx, const MicroSsaState::ValueInfo& valueInfo, MicroReg reg, uint32_t depth, SmallVector<uint32_t>& visitedPhis, uint32_t& visits)
         {
+            if (++visits > K_MAX_DEMAND_VISITS)
+                return 64;
             const MicroSsaState&       ssa      = *ctx.ssa;
             const MicroStorage&        storage  = *ctx.storage;
             const MicroOperandStorage& operands = *ctx.operands;
@@ -78,7 +86,7 @@ namespace InstructionCombine
                         return 64;
                     // A phi only merges the value: it is no nesting of its own, and
                     // the visited list already ends every cycle through the loops.
-                    widest = std::max(widest, demandedBits(ctx, *phiValue, reg, depth, visitedPhis));
+                    widest = std::max(widest, demandedBitsWithin(ctx, *phiValue, reg, depth, visitedPhis, visits));
                     if (widest >= 64)
                         return 64;
                     continue;
@@ -95,7 +103,9 @@ namespace InstructionCombine
 
                 uint32_t       bits        = getNumBits(useBits);
                 const uint32_t partialBits = partialUpdateBits(*useInst, useOps, reg);
-                if (partialBits && depth < K_MAX_DEMAND_DEPTH)
+                if (partialBits && depth >= K_MAX_DEMAND_CHAIN_DEPTH)
+                    return 64;
+                if (partialBits)
                 {
                     uint32_t resultValueId = 0;
                     if (!ssa.defValue(reg, useSite.instRef, resultValueId))
@@ -103,7 +113,7 @@ namespace InstructionCombine
                     const auto* resultInfo = ssa.valueInfo(resultValueId);
                     if (!resultInfo)
                         return 64;
-                    bits = std::max(partialBits, demandedBits(ctx, *resultInfo, reg, depth + 1, visitedPhis));
+                    bits = std::max(partialBits, demandedBitsWithin(ctx, *resultInfo, reg, depth + 1, visitedPhis, visits));
                 }
                 // A queued 32-bit select reads only that width from either arm.
                 // Its rewrite is already claimed and will be applied in this run.
@@ -118,10 +128,10 @@ namespace InstructionCombine
                     const auto* resultInfo = ssa.valueInfo(resultValueId);
                     if (!resultInfo)
                         return 64;
-                    bits = std::min(getNumBits(useOps[3].opBits), demandedBits(ctx, *resultInfo, reg, depth + 1, visitedPhis));
+                    bits = std::min(getNumBits(useOps[3].opBits), demandedBitsWithin(ctx, *resultInfo, reg, depth + 1, visitedPhis, visits));
                 }
                 if (useInst->op == MicroInstrOpcode::LoadRegReg && useOps[1].reg == reg && useOps[0].reg != reg &&
-                    useOps[0].reg.isVirtual() && depth < K_MAX_DEMAND_DEPTH)
+                    useOps[0].reg.isVirtual() && depth < K_MAX_DEMAND_CHAIN_DEPTH)
                 {
                     uint32_t copyValueId = 0;
                     if (!ssa.defValue(useOps[0].reg, useSite.instRef, copyValueId))
@@ -129,7 +139,7 @@ namespace InstructionCombine
                     const auto* copyInfo = ssa.valueInfo(copyValueId);
                     if (!copyInfo)
                         return 64;
-                    bits = std::min(bits, demandedBits(ctx, *copyInfo, useOps[0].reg, depth + 1, visitedPhis));
+                    bits = std::min(bits, demandedBitsWithin(ctx, *copyInfo, useOps[0].reg, depth + 1, visitedPhis, visits));
                 }
 
                 widest = std::max(widest, bits);
@@ -137,6 +147,12 @@ namespace InstructionCombine
                     return 64;
             }
             return widest;
+        }
+
+        uint32_t demandedBits(const Context& ctx, const MicroSsaState::ValueInfo& valueInfo, MicroReg reg, uint32_t depth, SmallVector<uint32_t>& visitedPhis)
+        {
+            uint32_t visits = 0;
+            return demandedBitsWithin(ctx, valueInfo, reg, depth, visitedPhis, visits);
         }
 
         // Whether `reg`, read at 32 bits where `atRef` reads it, is a boolean:

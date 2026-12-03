@@ -652,7 +652,11 @@ namespace
                 rewritten.append(instOps, inst->numOperands);
                 rewritten[outerLayout.baseIdx].reg     = rooted;
                 rewritten[outerLayout.indexIdx].reg    = induction;
-                rewritten[outerLayout.addIdx].valueU64 = subtractFixed ? static_cast<uint64_t>(add) : 0;
+                // The constant stays in the reader's displacement. Neighbouring
+                // reads, `grid[p - w - 1]`, `grid[p - w]` and `grid[p - w + 1]`,
+                // then root the same address, which value numbering merges
+                // into one register for the loop instead of one per read.
+                rewritten[outerLayout.addIdx].valueU64 = static_cast<uint64_t>(add);
 
                 MicroInstrOperand rootedOps[8] = {};
                 rootedOps[0].reg               = rooted;
@@ -661,7 +665,7 @@ namespace
                 rootedOps[3].opBits            = MicroOpBits::B64;
                 rootedOps[4].opBits            = MicroOpBits::B64;
                 rootedOps[5].valueU64          = scale;
-                rootedOps[6].valueU64          = static_cast<uint64_t>(add);
+                rootedOps[6].valueU64          = 0;
                 if (subtractFixed)
                 {
                     MicroInstrOperand copy[3];

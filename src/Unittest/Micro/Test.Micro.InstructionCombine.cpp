@@ -3289,6 +3289,71 @@ SWC_TEST_BEGIN(InstCombine_ByteLoadReadAsByte_ZeroExtends)
 }
 SWC_TEST_END()
 
+// A byte sum lowered one copy and one byte add per term, as `n = a + b + ...`
+// over bytes is: the first load is read as a byte only, through the whole chain.
+SWC_TEST_BEGIN(InstCombine_ByteLoadThroughByteSumChain_ZeroExtends)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg term = MicroReg::virtualIntReg(2);
+    MicroBuilder       builder(ctx);
+
+    MicroReg sum = MicroReg::virtualIntReg(10);
+    builder.emitLoadRegMem(sum, base, 0, MicroOpBits::B8);
+    for (uint32_t i = 1; i < 8; ++i)
+    {
+        builder.emitLoadZeroExtendRegMem(term, base, i, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(sum, term, MicroOp::Add, MicroOpBits::B8);
+        const MicroReg next = MicroReg::virtualIntReg(10 + i);
+        builder.emitLoadRegReg(next, sum, i < 5 ? MicroOpBits::B8 : MicroOpBits::B64);
+        sum = next;
+    }
+    builder.emitCmpRegImm(sum, ApInt(3, 64), MicroOpBits::B8);
+    builder.emitSetCondReg(MicroReg::virtualIntReg(30), MicroCond::Equal);
+    builder.emitLoadMemReg(base, 16, MicroReg::virtualIntReg(30), MicroOpBits::B8);
+    builder.emitRet();
+
+    // The byte copies widen first; the load waits for a quiet sweep.
+    for (uint32_t sweep = 0; sweep < 3; ++sweep)
+        SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte copy followed by more byte updates than the demand walk follows,
+// then read whole: the bits above the byte are the register's old ones and
+// they are read, so the copy keeps its width however long the chain.
+SWC_TEST_BEGIN(InstCombine_ByteCopyUnderLongByteChainReadWhole_Kept)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg src   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg value = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+    builder.emitLoadRegMem(src, base, 8, MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 32, value, MicroOpBits::B64);
+    builder.emitLoadRegReg(value, src, MicroOpBits::B8);
+    for (uint32_t i = 0; i < 40; ++i)
+        builder.emitOpBinaryRegReg(value, src, MicroOp::Add, MicroOpBits::B8);
+    builder.emitLoadMemReg(base, 16, value, MicroOpBits::B64);
+    builder.emitRet();
+
+    for (uint32_t sweep = 0; sweep < 3; ++sweep)
+        SWC_RESULT(runInstCombinePass(builder));
+
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg == value && ops[2].opBits != MicroOpBits::B8)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A byte load whose register is then read whole keeps the narrow load: the
 // bits above the byte are the ones the register held, and they are read.
 SWC_TEST_BEGIN(InstCombine_ByteLoadReadWhole_Kept)

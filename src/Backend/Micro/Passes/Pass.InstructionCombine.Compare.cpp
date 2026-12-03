@@ -142,6 +142,135 @@ namespace InstructionCombine
         return true;
     }
 
+    namespace
+    {
+        // Whether the low byte of the value `valueId` names is 0 or 1: a setcc, the
+        // constant 0 or 1, or a copy or zero-extension of such a byte, merged through
+        // phis. A phi met again on a loop adds nothing: every other way in decides.
+        bool isBooleanByteValue(const Context& ctx, uint32_t valueId, SmallVector<uint32_t>& visitedPhis, uint32_t depth)
+        {
+            using MicroOptimizationLimits::InstructionCombineCompare::K_MAX_BOOLEAN_BYTE_DEPTH;
+            if (depth >= K_MAX_BOOLEAN_BYTE_DEPTH)
+                return false;
+            const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(valueId);
+            if (!info)
+                return false;
+
+            if (info->isPhi())
+            {
+                if (std::ranges::find(visitedPhis, valueId) != visitedPhis.end())
+                    return true;
+                visitedPhis.push_back(valueId);
+                const MicroSsaState::PhiInfo* phi = ctx.ssa->phiInfo(info->phiIndex);
+                if (!phi || phi->incomingValueIds.empty())
+                    return false;
+                for (const uint32_t incoming : phi->incomingValueIds)
+                {
+                    if (incoming == MicroSsaState::K_INVALID_VALUE || !isBooleanByteValue(ctx, incoming, visitedPhis, depth + 1))
+                        return false;
+                }
+                return true;
+            }
+
+            const MicroInstr* inst = ctx.storage->ptr(info->instRef);
+            if (!inst)
+                return false;
+            const MicroInstrOperand* ops = inst->ops(*ctx.operands);
+            if (!ops || ops[0].reg != info->reg)
+                return false;
+
+            switch (inst->op)
+            {
+                case MicroInstrOpcode::SetCondReg:
+                    return true;
+                case MicroInstrOpcode::LoadRegImm:
+                    return !ops[2].hasWideImmediateValue() && (ops[2].valueU64 & 0xFF) <= 1;
+                case MicroInstrOpcode::LoadRegReg:
+                case MicroInstrOpcode::LoadZeroExtRegReg:
+                {
+                    if (inst->op == MicroInstrOpcode::LoadZeroExtRegReg && ops[3].opBits != MicroOpBits::B8)
+                        return false;
+                    if (!ops[1].reg.isVirtualInt())
+                        return false;
+                    const MicroSsaState::ReachingDef source = ctx.ssa->reachingDef(ops[1].reg, info->instRef);
+                    return source.valid() && isBooleanByteValue(ctx, source.valueId, visitedPhis, depth + 1);
+                }
+                default:
+                    return false;
+            }
+        }
+    }
+
+    // A boolean byte tested against zero and set again from the test is itself:
+    //
+    //     cmp   B, 0 (b8)           D = B (b8)
+    //     setne D             ->
+    //
+    // A `b ? 1 : 0` whose branches have become a setcc leaves this shape over a
+    // byte the short-circuit `or` merged from several setcc at a join. The
+    // compare's flags must die at the setcc. `sete`, the flipped byte, stays:
+    // the branch fusions read it as the inverted test, which an `xor` would hide.
+    bool tryForwardBooleanByteRetest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
+    {
+        if (!ctx.ssa || ctx.isClaimed(cmpRef))
+            return false;
+        const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
+        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B8 || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
+            return false;
+
+        MicroStorage::Iterator cursor{ctx.storage, cmpRef};
+        ++cursor;
+        const MicroInstrRef      setRef = cursor.current;
+        const MicroInstr*        set    = setRef.isValid() ? &*cursor : nullptr;
+        const MicroInstrOperand* setOps = set ? set->ops(*ctx.operands) : nullptr;
+        if (!set || set->op != MicroInstrOpcode::SetCondReg || !setOps || !setOps[0].reg.isVirtualInt() || ctx.isClaimed(setRef) || ctx.isRelocated(setRef))
+            return false;
+        if (setOps[1].cpuCond != MicroCond::NotEqual && setOps[1].cpuCond != MicroCond::NotZero)
+            return false;
+        if (!ctx.areCpuFlagsDeadAfter(setRef))
+            return false;
+
+        // A byte one setcc wrote, copied or widened on the way, is the branch
+        // fusions' to fold back onto the flags that setcc read: only a byte merged
+        // from several of them is left to this rule.
+        const MicroSsaState::ReachingDef tested = ctx.ssa->reachingDef(cmp[0].reg, cmpRef);
+        if (!tested.valid())
+            return false;
+        MicroSsaState::ReachingDef origin = tested;
+        for (uint32_t depth = 0; depth < K_MAX_COPY_CHAIN && origin.valid() && !origin.isPhi; ++depth)
+        {
+            if (!origin.inst || (origin.inst->op != MicroInstrOpcode::LoadRegReg && origin.inst->op != MicroInstrOpcode::LoadZeroExtRegReg))
+                return false;
+            const MicroInstrOperand* originOps = origin.inst->ops(*ctx.operands);
+            if (!originOps || !originOps[1].reg.isVirtualInt())
+                return false;
+            origin = ctx.ssa->reachingDef(originOps[1].reg, origin.instRef);
+        }
+        if (!origin.valid() || !origin.isPhi)
+            return false;
+        SmallVector<uint32_t> visitedPhis;
+        if (!isBooleanByteValue(ctx, tested.valueId, visitedPhis, 0))
+            return false;
+        if (!ctx.claimAll({cmpRef, setRef}))
+            return false;
+
+        const MicroReg dst = setOps[0].reg;
+        const MicroReg src = cmp[0].reg;
+        ctx.emitErase(cmpRef);
+        if (dst == src)
+        {
+            ctx.emitErase(setRef);
+            return true;
+        }
+
+        MicroInstrOperand copyOps[3];
+        copyOps[0].reg    = dst;
+        copyOps[1].reg    = src;
+        copyOps[2].opBits = MicroOpBits::B8;
+        ctx.emitRewrite(setRef, MicroInstrOpcode::LoadRegReg, copyOps);
+        return true;
+    }
+
     // The low byte of a copied value is unchanged. When an indexed compare
     // is its only reader, use the still-current source byte directly.
     bool tryBypassByteCopyInIndexedCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)

@@ -297,15 +297,6 @@ namespace InstructionCombine
 
     namespace
     {
-        // Operand index of the MicroCond for each UsesCpuFlags opcode we
-        // handle. Anything else causes us to bail out of the swap.
-        struct FlagConsumer
-        {
-            MicroInstrRef ref;
-            MicroCond     swappedCond;
-            uint8_t       condIdx;
-        };
-
         bool collectFlagConsumersForSwap(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef cmpRef)
         {
             if (!ctx.storage->ptr(cmpRef))
@@ -368,6 +359,28 @@ namespace InstructionCombine
         }
     }
 
+    void emitSwappedFlagConsumers(Context& ctx, std::span<const FlagConsumer> consumers)
+    {
+        for (const FlagConsumer& consumer : consumers)
+        {
+            const MicroInstr* consumerInst = ctx.storage->ptr(consumer.ref);
+            if (!consumerInst)
+                continue;
+            const MicroInstrOperand* consumerOps = consumerInst->ops(*ctx.operands);
+            if (!consumerOps)
+                continue;
+
+            MicroInstrOperand rewritten[Action::K_MAX_OPS] = {};
+            const uint8_t     numOps                       = consumerInst->numOperands;
+            for (uint8_t i = 0; i < numOps; ++i)
+                rewritten[i] = consumerOps[i];
+            rewritten[consumer.condIdx].cpuCond = consumer.swappedCond;
+
+            const std::span rewrittenOps(rewritten, numOps);
+            ctx.emitRewrite(consumer.ref, consumerInst->op, rewrittenOps);
+        }
+    }
+
     bool tryFoldConstCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
         if (ctx.isClaimed(cmpRef) || !ctx.ssa)
@@ -420,24 +433,7 @@ namespace InstructionCombine
         newOps[2].setImmediateValue(ApInt(imm, getNumBits(opBits)));
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegImm, newOps);
 
-        for (const FlagConsumer& consumer : consumers)
-        {
-            const MicroInstr* consumerInst = ctx.storage->ptr(consumer.ref);
-            if (!consumerInst)
-                continue;
-            const MicroInstrOperand* consumerOps = consumerInst->ops(*ctx.operands);
-            if (!consumerOps)
-                continue;
-
-            MicroInstrOperand rewritten[Action::K_MAX_OPS] = {};
-            const uint8_t     numOps                       = consumerInst->numOperands;
-            for (uint8_t i = 0; i < numOps; ++i)
-                rewritten[i] = consumerOps[i];
-            rewritten[consumer.condIdx].cpuCond = consumer.swappedCond;
-
-            const std::span rewrittenOps(rewritten, numOps);
-            ctx.emitRewrite(consumer.ref, consumerInst->op, rewrittenOps);
-        }
+        emitSwappedFlagConsumers(ctx, consumers.span());
 
         return true;
     }

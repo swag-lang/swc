@@ -106,7 +106,7 @@ namespace
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoSignExtend);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoZeroExtend);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoCompare);
-        r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldRightAmcLoadIntoEqualityCompare);
+        r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldRightAmcLoadIntoCompare);
         r.add(MicroInstrOpcode::LoadZeroExtAmcRegMem, tryFoldZeroExtAmcLoadIntoCompare);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldConstIndexAmc);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryUseOffsetRelatedIndex);
@@ -146,6 +146,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
+        r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryFoldConstAmcCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryBypassByteCopyInIndexedCompare);

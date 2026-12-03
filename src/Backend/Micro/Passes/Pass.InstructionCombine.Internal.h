@@ -216,6 +216,18 @@ namespace InstructionCombine
     bool        isControlOrCall(const MicroInstr& inst);
     bool        writesMemory(const MicroInstr& inst);
     MicroOpBits useReadBits(const MicroInstr& useInst, const MicroInstrOperand* useOps, MicroReg reg);
+
+    // A reader of a compare's flags and the condition it needs once the
+    // compare's operands trade places.
+    struct FlagConsumer
+    {
+        MicroInstrRef ref;
+        MicroCond     swappedCond;
+        uint8_t       condIdx;
+    };
+
+    // Rewrites each reader to its mirrored condition.
+    void emitSwappedFlagConsumers(Context& ctx, std::span<const FlagConsumer> consumers);
     bool        valueHasSingleUse(const MicroSsaState& ssa, MicroReg reg, MicroInstrRef defInstRef);
 
     // The one instruction that reads the value, looking through phis nothing
@@ -268,10 +280,11 @@ namespace InstructionCombine
     bool tryFoldAmcLoadIntoZeroExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryFoldZeroExtAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryFoldAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
-    bool tryFoldRightAmcLoadIntoEqualityCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
+    bool tryFoldRightAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryBypassByteCopyInIndexedCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryFoldVectorEqualityMask(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryFoldWordCompareMask(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
+    bool tryForwardBooleanByteRetest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool trySelectComparedIndexedLoad(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryReuseComparedIndexedLoad(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryDelayCopiedAddressIncrement(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);

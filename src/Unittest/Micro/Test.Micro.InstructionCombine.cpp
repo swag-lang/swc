@@ -3399,6 +3399,86 @@ SWC_TEST_BEGIN(InstCombine_ByteSelectReadAsByte_WidensToWholeRegister)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // A byte select inside four nested guarded loops whose only reader is a byte store:
+    // the register the select writes is carried around every header, so its
+    // demand passes one phi per loop and per join.
+    void emitByteSelectInLoopNest(MicroBuilder& builder, MicroReg base, MicroReg merged)
+    {
+        constexpr MicroReg   value     = MicroReg::virtualIntReg(2);
+        constexpr uint32_t   numLoops  = 4;
+        constexpr MicroReg   limit     = MicroReg::virtualIntReg(9);
+        MicroReg             counters[numLoops];
+        MicroLabelRef        heads[numLoops];
+        MicroLabelRef        skips[numLoops];
+        for (uint32_t loop = 0; loop < numLoops; ++loop)
+        {
+            counters[loop] = MicroReg::virtualIntReg(10 + loop);
+            heads[loop]    = builder.createLabel();
+            skips[loop]    = builder.createLabel();
+        }
+        const auto other = builder.createLabel();
+        const auto done  = builder.createLabel();
+
+        // Each loop is guarded, as rotated loops are: its exit and its skip
+        // merge the carried register once more.
+        builder.emitLoadRegMem(limit, base, 16, MicroOpBits::B64);
+        for (uint32_t loop = 0; loop < numLoops; ++loop)
+        {
+            builder.emitLoadRegImm(counters[loop], ApInt(0, 64), MicroOpBits::B64);
+            builder.emitCmpRegImm(limit, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skips[loop]);
+            builder.placeLabel(heads[loop]);
+        }
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B8);
+        builder.emitCmpRegImm(value, ApInt(3, 64), MicroOpBits::B8);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, other);
+        builder.emitLoadRegImm(merged, ApInt(1, 64), MicroOpBits::B8);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+        builder.placeLabel(other);
+        builder.emitLoadRegImm(merged, ApInt(0, 64), MicroOpBits::B8);
+        builder.placeLabel(done);
+        builder.emitLoadMemReg(base, 8, merged, MicroOpBits::B8);
+        for (uint32_t loop = numLoops; loop-- > 0;)
+        {
+            builder.emitOpBinaryRegImm(counters[loop], ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(counters[loop], limit, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, heads[loop]);
+            builder.placeLabel(skips[loop]);
+        }
+        builder.emitRet();
+    }
+}
+
+// The phis a loop nest puts on the carried register are no nesting of the
+// demand: the byte constants still widen to dwords.
+SWC_TEST_BEGIN(InstCombine_ByteSelectInLoopNest_WidensToWholeRegister)
+{
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg merged = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+    emitByteSelectInLoopNest(builder, base, merged);
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    uint32_t wideConstants = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::LoadRegImm && ops && ops[0].reg == merged)
+        {
+            if (ops[1].opBits != MicroOpBits::B32)
+                return Result::Error;
+            ++wideConstants;
+        }
+    }
+    if (wideConstants != 2)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The joined byte is read at 32 bits: the byte writes keep their width.
 SWC_TEST_BEGIN(InstCombine_ByteSelectReadWide_Kept)
 {
@@ -3940,13 +4020,21 @@ SWC_TEST_BEGIN(InstCombine_RightIndexedEqualityLoad_FoldsIntoMemoryCompare)
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(InstCombine_RightIndexedOrderedLoad_Kept)
+// `left < [m]` is `[m] > left`: the setcc takes the mirrored condition.
+SWC_TEST_BEGIN(InstCombine_RightIndexedOrderedLoad_FoldsWithMirroredCondition)
 {
     MicroBuilder builder(ctx);
     emitIndexedRightCompare(builder, MicroCond::Less, false);
     SWC_RESULT(runInstCombinePass(builder));
-    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpAmcReg) != 0)
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpAmcReg) != 1 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != 0)
         return Result::Error;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::SetCondReg && ops && ops[1].cpuCond != MicroCond::Greater)
+            return Result::Error;
+    }
     return Result::Continue;
 }
 SWC_TEST_END()
@@ -6788,6 +6876,127 @@ SWC_TEST_BEGIN(InstCombine_WordComparisonMaskRequiresCanonicalLanes)
         if (masks != (variant == 0 ? 0u : 1u))
             return Result::Error;
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // `merged` is the setcc of one of two compares, joined; `cmp merged, 0;
+    // set<cond> out` then stores `out`. With `fromLoad`, the second path copies a
+    // loaded byte instead of a setcc.
+    void emitBooleanByteRetest(MicroBuilder& builder, MicroCond retestCond, bool fromLoad)
+    {
+        constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg first  = MicroReg::virtualIntReg(3);
+        constexpr MicroReg second = MicroReg::virtualIntReg(4);
+        constexpr MicroReg merged = MicroReg::virtualIntReg(5);
+        constexpr MicroReg out    = MicroReg::virtualIntReg(6);
+        const auto         done   = builder.createLabel();
+
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B8);
+        builder.emitCmpRegImm(value, ApInt(3, 64), MicroOpBits::B8);
+        builder.emitSetCondReg(first, MicroCond::Equal);
+        builder.emitLoadRegReg(merged, first, MicroOpBits::B8);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, done);
+        if (fromLoad)
+            builder.emitLoadRegMem(second, base, 1, MicroOpBits::B8);
+        else
+        {
+            builder.emitCmpRegImm(value, ApInt(2, 64), MicroOpBits::B8);
+            builder.emitSetCondReg(second, MicroCond::Equal);
+            builder.emitLoadZeroExtendRegReg(second, second, MicroOpBits::B32, MicroOpBits::B8);
+        }
+        builder.emitLoadRegReg(merged, second, MicroOpBits::B8);
+        builder.placeLabel(done);
+        builder.emitCmpRegImm(merged, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitSetCondReg(out, retestCond);
+        builder.emitLoadMemReg(base, 8, out, MicroOpBits::B8);
+        builder.emitRet();
+    }
+
+    uint32_t countSetCond(const MicroBuilder& builder, MicroCond cond)
+    {
+        uint32_t count = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::SetCondReg && ops && ops[1].cpuCond == cond)
+                ++count;
+        }
+        return count;
+    }
+}
+
+// A joined boolean byte tested against zero and set again is the byte itself.
+SWC_TEST_BEGIN(InstCombine_BooleanByteRetest_BecomesCopy)
+{
+    MicroBuilder builder(ctx);
+    emitBooleanByteRetest(builder, MicroCond::NotEqual, false);
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (countSetCond(builder, MicroCond::NotEqual) != 0)
+        return Result::Error;
+    if (!hasLoadRegRegBits(builder, MicroReg::virtualIntReg(6), MicroOpBits::B8))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `sete` of the retest, the flipped byte, stays for the branch fusions.
+SWC_TEST_BEGIN(InstCombine_BooleanByteRetestEqual_Kept)
+{
+    MicroBuilder builder(ctx);
+    emitBooleanByteRetest(builder, MicroCond::Equal, false);
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (countSetCond(builder, MicroCond::Equal) != 3)
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A loaded byte may hold any value: the retest normalizes it and stays.
+SWC_TEST_BEGIN(InstCombine_ByteRetestOfLoadedByte_Kept)
+{
+    MicroBuilder builder(ctx);
+    emitBooleanByteRetest(builder, MicroCond::NotEqual, true);
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (countSetCond(builder, MicroCond::NotEqual) != 1)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte one setcc wrote is the branch fusions' to fold onto its flags: the
+// retest stays a setcc for them.
+SWC_TEST_BEGIN(InstCombine_ByteRetestOfOneSetcc_Kept)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value = MicroReg::virtualIntReg(2);
+    constexpr MicroReg flag  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg out   = MicroReg::virtualIntReg(4);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+    builder.emitCmpRegImm(value, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+    builder.emitCmpRegImm(flag, ApInt(0, 64), MicroOpBits::B8);
+    builder.emitSetCondReg(out, MicroCond::Equal);
+    builder.emitLoadMemReg(base, 8, out, MicroOpBits::B8);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 0)
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()

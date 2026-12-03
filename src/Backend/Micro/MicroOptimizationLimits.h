@@ -181,6 +181,9 @@ namespace MicroOptimizationLimits
 
     namespace InstructionCombineCompare
     {
+        // [analysis-budget] Bound the copies and phis a boolean-byte proof walks through.
+        inline constexpr uint32_t K_MAX_BOOLEAN_BYTE_DEPTH = 12;
+
         // [analysis-budget] Bound compared-load reuse and its all-path memory proof;
         // a path leaving this region keeps the reload.
         inline constexpr uint32_t K_MAX_RELOAD_SCAN = 96;
@@ -235,6 +238,10 @@ namespace MicroOptimizationLimits
     {
         // [analysis-budget] Bound recursive demanded-bit proofs; exhaustion preserves the wider operation.
         inline constexpr uint32_t K_MAX_DEMAND_DEPTH = 4;
+
+        // [analysis-budget] Bound the phis one demanded-bit proof may visit. A value a loop nest carries
+        // meets one phi per header and exit, which the depth bound would count as nesting.
+        inline constexpr uint32_t K_MAX_DEMAND_PHIS = 16;
 
         // [analysis-budget] Allow longer select chains without unbounded recursive width inference.
         inline constexpr uint32_t K_MAX_SELECT_DEPTH = 24;

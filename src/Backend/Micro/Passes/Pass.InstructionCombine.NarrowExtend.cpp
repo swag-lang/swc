@@ -18,6 +18,7 @@ namespace InstructionCombine
     namespace
     {
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_DEPTH;
+        using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_PHIS;
         // A chain of selects, one per `if`, passes its value through each.
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_SELECT_DEPTH;
 
@@ -65,15 +66,19 @@ namespace InstructionCombine
                 if (useSite.isPhi())
                 {
                     const MicroSsaState::PhiInfo* phi = ssa.phiInfo(useSite.phiIndex);
-                    if (!phi || phi->reg != reg || depth >= K_MAX_DEMAND_DEPTH)
+                    if (!phi || phi->reg != reg)
                         return 64;
                     if (std::ranges::find(visitedPhis, useSite.phiIndex) != visitedPhis.end())
                         continue;
+                    if (visitedPhis.size() >= K_MAX_DEMAND_PHIS)
+                        return 64;
                     visitedPhis.push_back(useSite.phiIndex);
                     const auto* phiValue = ssa.valueInfo(phi->resultValueId);
                     if (!phiValue)
                         return 64;
-                    widest = std::max(widest, demandedBits(ctx, *phiValue, reg, depth + 1, visitedPhis));
+                    // A phi only merges the value: it is no nesting of its own, and
+                    // the visited list already ends every cycle through the loops.
+                    widest = std::max(widest, demandedBits(ctx, *phiValue, reg, depth, visitedPhis));
                     if (widest >= 64)
                         return 64;
                     continue;

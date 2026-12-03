@@ -897,6 +897,52 @@ namespace InstructionCombine
             return true;
         }
 
+        // Every reader of the flags the compare at cmpRef defines, each with the
+        // condition it needs once the operands trade places. Unlike the scan
+        // above, this one proves the list complete: the flags must be dead after
+        // the last reader - a jump's target included - or written again before
+        // any label or terminator. A window that runs out, or a reader with no
+        // mirrored condition, refuses.
+        bool collectCompleteSwappedFlagConsumers(SmallVector<FlagConsumer, 4>& out, const Context& ctx, const MicroInstrRef cmpRef)
+        {
+            MicroStorage::Iterator walker;
+            if (!findAnchorPosition(walker, *ctx.storage, cmpRef))
+                return false;
+            ++walker;
+
+            const auto endIt = ctx.storage->view().end();
+            for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
+            {
+                const MicroInstr&    inst = *walker;
+                const MicroInstrDef& info = MicroInstr::info(inst.op);
+                if (info.flags.has(MicroInstrFlagsE::UsesCpuFlags))
+                {
+                    uint8_t condIdx = 0;
+                    if (!MicroPassHelpers::conditionOperandIndex(inst.op, condIdx))
+                        return false;
+                    const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+                    if (!ops || ops[condIdx].cpuCond == MicroCond::Unconditional)
+                        return false;
+                    MicroCond swapped;
+                    if (!MicroPassHelpers::swapCompareCondition(swapped, ops[condIdx].cpuCond) || ctx.isClaimed(walker.current))
+                        return false;
+                    out.push_back({walker.current, swapped, condIdx});
+                    if (ctx.areCpuFlagsDeadAfter(walker.current))
+                        return true;
+                }
+
+                if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
+                    MicroPassHelpers::instructionActuallyDefinesCpuFlags(
+                        inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+                    return !out.empty();
+                if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                    inst.op == MicroInstrOpcode::Label)
+                    return false;
+            }
+
+            return false;
+        }
+
         using MicroOptimizationLimits::InstructionCombineLoadFold::K_MAX_REREAD_WINDOW;
 
         // The SSA value a register carries at an instruction, looked up through
@@ -1385,10 +1431,11 @@ namespace InstructionCombine
         return foldAmcLoadIntoCompareAt(ctx, loadRef, vt, base, index, loadOps[5].valueU64, loadOps[6].valueU64, loadBits, loadBits, /*needsUnsignedConds=*/false);
     }
 
-    // Equality observes only the zero flag, which does not change when the
-    // compare's operands trade places. A single-use right-hand indexed load
-    // can therefore become cmp [base + index*scale + disp], left.
-    bool tryFoldRightAmcLoadIntoEqualityCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
+    // A single-use right-hand indexed load becomes the left operand,
+    // cmp [base + index*scale + disp], left: equality observes only the zero
+    // flag, which does not change when the operands trade places, and every
+    // ordered reader takes the mirrored condition (`a < [m]` is `[m] > a`).
+    bool tryFoldRightAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         if (ctx.isClaimed(loadRef) || !ctx.ssa)
             return false;
@@ -1423,15 +1470,27 @@ namespace InstructionCombine
             const auto* cmpOps = w.ops(*ctx.operands);
             if (w.op != MicroInstrOpcode::CmpRegReg || !cmpOps || cmpOps[1].reg != vt ||
                 !cmpOps[0].reg.isAnyInt() || cmpOps[0].reg == vt ||
-                cmpOps[0].reg == base || cmpOps[0].reg == index || cmpOps[2].opBits != bits ||
-                !allCmpFlagConsumersSatisfy(ctx, walker.current, condSurvivesCompareOperandSwap))
+                cmpOps[0].reg == base || cmpOps[0].reg == index || cmpOps[2].opBits != bits)
                 return false;
 
-            const MicroInstrRef cmpRef = walker.current;
-            if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index,
-                                            loadOps[5].valueU64, loadOps[6].valueU64, bits) ||
-                !ctx.claimAll({loadRef, cmpRef}))
+            const MicroInstrRef          cmpRef = walker.current;
+            SmallVector<FlagConsumer, 4> consumers;
+            const bool                   equality = allCmpFlagConsumersSatisfy(ctx, cmpRef, condSurvivesCompareOperandSwap);
+            if (!equality && !collectCompleteSwappedFlagConsumers(consumers, ctx, cmpRef))
                 return false;
+            if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index,
+                                            loadOps[5].valueU64, loadOps[6].valueU64, bits))
+                return false;
+            for (const FlagConsumer& consumer : consumers)
+            {
+                if (ctx.isClaimed(consumer.ref))
+                    return false;
+            }
+            if (!ctx.claimAll({loadRef, cmpRef}))
+                return false;
+            for (const FlagConsumer& consumer : consumers)
+                ctx.claimed.insert(consumer.ref.get());
+            emitSwappedFlagConsumers(ctx, consumers.span());
 
             MicroInstrOperand cmp[7] = {};
             cmp[0].reg               = base;

@@ -146,6 +146,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
+        r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);

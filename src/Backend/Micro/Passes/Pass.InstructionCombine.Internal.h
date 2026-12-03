@@ -317,6 +317,7 @@ namespace InstructionCombine
     bool tryNarrowByteRangeCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldThreeWaySelects(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryDropDeadCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldMaskCompareIntoTest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryReuseSubtractionFlags(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryReuseSaturatingAddFlags(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldIndexedSignBit(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

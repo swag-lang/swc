@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
@@ -1029,6 +1030,71 @@ namespace InstructionCombine
             ctx.emitErase(*it);
         }
         ctx.emitErase(ref);
+        return true;
+    }
+    // `t &= m; cmp t, 0` with nothing else reading the mask is `test t, m`. The test sets
+    // every flag the compare does: zero and parity from the same bits, carry and overflow
+    // clear, and the sign from the top bit of the narrower width, which the mask leaves clear
+    // when the compare is the wider one. Testing the value the mask read, rather than a masked
+    // copy, takes the and off the chain that feeds a conditional move.
+    bool tryFoldMaskCompareIntoTest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
+    {
+        if (!ctx.ssa || ctx.isClaimed(cmpRef))
+            return false;
+        const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
+        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
+            return false;
+        const MicroReg    masked  = cmp[0].reg;
+        const MicroOpBits cmpBits = cmp[1].opBits;
+
+        const MicroSsaState::ReachingDef mask = ctx.ssa->reachingDef(masked, cmpRef);
+        if (!mask.valid() || mask.isPhi || !mask.inst || mask.inst->op != MicroInstrOpcode::OpBinaryRegImm || ctx.isClaimed(mask.instRef))
+            return false;
+        const MicroInstrOperand* andOps = mask.inst->ops(*ctx.operands);
+        if (!andOps || andOps[0].reg != masked || andOps[2].microOp != MicroOp::And || andOps[3].hasWideImmediateValue())
+            return false;
+        const MicroOpBits andBits = andOps[1].opBits;
+        if (andBits != MicroOpBits::B32 && andBits != MicroOpBits::B64)
+            return false;
+
+        const MicroOpBits testBits = getNumBits(cmpBits) < getNumBits(andBits) ? cmpBits : andBits;
+        const uint64_t    imm      = andOps[3].valueU64 & getBitsMask(testBits);
+        if (!imm)
+            return false;
+        if (getNumBits(cmpBits) > getNumBits(andBits) && (imm >> (getNumBits(testBits) - 1)) & 1)
+            return false;
+        if (testBits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(imm))
+            return false;
+
+        // The compare is the one instruction reading the mask; a merge that nothing reads may
+        // still name it.
+        const auto* maskValue = ctx.ssa->valueInfo(mask.valueId);
+        if (!maskValue || ctx.ssa->transitiveInstructionUseCount(mask.valueId, 2) != 1 ||
+            std::ranges::none_of(maskValue->uses, [&](const auto& use) { return !use.isPhi() && use.instRef == cmpRef; }))
+            return false;
+        if (!ctx.areCpuFlagsDeadAfter(mask.instRef))
+            return false;
+
+        // The value the mask read: the source of a copy into the masked register when that
+        // source still holds it at the compare, else the register itself once the and is gone.
+        MicroReg                         tested = masked;
+        const MicroSsaState::ReachingDef input  = ctx.ssa->reachingDef(masked, mask.instRef);
+        if (input.valid() && !input.isPhi && input.inst && input.inst->op == MicroInstrOpcode::LoadRegReg)
+        {
+            const MicroInstrOperand* copy = input.inst->ops(*ctx.operands);
+            if (copy && copy[0].reg == masked && copy[1].reg.isVirtualInt() && getNumBits(copy[2].opBits) >= getNumBits(testBits) &&
+                ctx.ssa->sameValueAt(copy[1].reg, input.instRef, cmpRef))
+                tested = copy[1].reg;
+        }
+
+        if (!ctx.claimAll({cmpRef, mask.instRef}))
+            return false;
+        MicroInstrOperand testOps[3];
+        testOps[0].reg      = tested;
+        testOps[1].opBits   = testBits;
+        testOps[2].valueU64 = imm;
+        ctx.emitRewrite(cmpRef, MicroInstrOpcode::TestRegImm, testOps);
+        ctx.emitErase(mask.instRef);
         return true;
     }
 }

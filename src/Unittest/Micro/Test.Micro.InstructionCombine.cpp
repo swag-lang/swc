@@ -3399,6 +3399,89 @@ SWC_TEST_BEGIN(InstCombine_KnownCompareSetcc_BecomesByteConstant)
 }
 SWC_TEST_END()
 
+// `t = x; t &= 1; cmp t, 0` is a test of the low bit of x: the parity check of a Collatz step.
+SWC_TEST_BEGIN(InstCombine_MaskCompareZero_BecomesTest)
+{
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg masked = MicroReg::virtualIntReg(3);
+    constexpr MicroReg flag   = MicroReg::virtualIntReg(4);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+    builder.emitLoadRegReg(masked, value, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(masked, ApInt(1, 64), MicroOp::And, MicroOpBits::B32);
+    builder.emitCmpRegImm(masked, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+    builder.emitLoadMemReg(base, 8, flag, MicroOpBits::B8);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegImm) != 1)
+        return Result::Error;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (inst.op != MicroInstrOpcode::TestRegImm)
+            continue;
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (ops[0].reg != value || ops[1].opBits != MicroOpBits::B32 || ops[2].valueU64 != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The masked value is also stored, so the and stays and so does its compare.
+SWC_TEST_BEGIN(InstCombine_MaskCompareZeroWithReadMask_Kept)
+{
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg masked = MicroReg::virtualIntReg(2);
+    constexpr MicroReg flag   = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(masked, base, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(masked, ApInt(6, 64), MicroOp::And, MicroOpBits::B32);
+    builder.emitLoadMemReg(base, 16, masked, MicroOpBits::B32);
+    builder.emitCmpRegImm(masked, ApInt(0, 64), MicroOpBits::B32);
+    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+    builder.emitLoadMemReg(base, 8, flag, MicroOpBits::B8);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegImm) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A 32-bit mask of the sign bit compared at 64 bits leaves a clear sign flag, which a 32-bit
+// test would set: the compare stays.
+SWC_TEST_BEGIN(InstCombine_MaskCompareZeroOfNarrowSignBit_Kept)
+{
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg masked = MicroReg::virtualIntReg(2);
+    constexpr MicroReg flag   = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(masked, base, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(masked, ApInt(0x80000000, 64), MicroOp::And, MicroOpBits::B32);
+    builder.emitCmpRegImm(masked, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitSetCondReg(flag, MicroCond::Less);
+    builder.emitLoadMemReg(base, 8, flag, MicroOpBits::B8);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegImm) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The flags of the known compare also reach a branch: the compare stays.
 SWC_TEST_BEGIN(InstCombine_KnownCompareSetccWithLiveFlags_Kept)
 {

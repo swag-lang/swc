@@ -7463,6 +7463,85 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesItsOwnRegisterAccumulation)
+{
+    // fmul p, a, b; load a, [m]; accumulate into a, the `vy[j] += dy * m[i] * mag` of an
+    // n-body step once the allocator reuses the dying factor for the accumulator. Variants:
+    //   0 - a += p through an indexed load: the product register takes the load and the
+    //       fused operation, then hands the result to a.
+    //   1 - a -= p through an indexed load: fused as a product subtracted from the load.
+    //   2 - a = p + a through a plain load: fused.
+    //   3 - p is read after the accumulation: kept.
+    //   4 - the build does not allow fused multiply-add: kept.
+    //   5 - a = p - a: no fused form, kept.
+    constexpr MicroReg product = MicroReg::floatReg(0);
+    constexpr MicroReg factor  = MicroReg::floatReg(1);
+    constexpr MicroReg other   = MicroReg::floatReg(2);
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    constexpr MicroReg index   = MicroReg::intReg(1);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 6; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = variant != 4;
+            builder.setBackendBuildCfg(config);
+            builder.emitOpBinaryRegRegReg(product, factor, other, MicroOp::FloatMultiply, bits);
+            if (variant == 2)
+                builder.emitLoadRegMem(factor, base, 8, bits);
+            else
+                builder.emitLoadAmcRegMem(factor, bits, base, index, 8, 16, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegReg(factor, product, MicroOp::FloatSubtract, bits);
+            else if (variant == 2)
+                builder.emitOpBinaryRegRegReg(factor, product, factor, MicroOp::FloatAdd, bits);
+            else if (variant == 5)
+                builder.emitOpBinaryRegRegReg(factor, product, factor, MicroOp::FloatSubtract, bits);
+            else
+                builder.emitOpBinaryRegReg(factor, product, MicroOp::FloatAdd, bits);
+            builder.emitLoadMemReg(base, 32, factor, bits);
+            if (variant == 3)
+                builder.emitLoadMemReg(base, 48, product, bits);
+            builder.emitClearReg(product, MicroOpBits::B128);
+            builder.emitClearReg(factor, MicroOpBits::B128);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            const bool        fused     = variant <= 2;
+            const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegReg);
+            if (fused != (fusedInst != nullptr))
+                return Result::Error;
+            if (!fused)
+                continue;
+            const auto* ops = fusedInst->ops(builder.operands());
+            if (ops[1].reg != factor || ops[2].reg != other || ops[3].opBits != bits ||
+                ops[4].microOp != (variant == 1 ? MicroOp::FloatSubtractProduct : MicroOp::FloatAddProduct))
+                return Result::Error;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegAmcMem) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegAmcMem) != 0)
+                return Result::Error;
+            // The load precedes the fused operation and writes the register it accumulates into.
+            bool loadSeen = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* instOps = inst.ops(builder.operands());
+                if ((inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadAmcRegMem) && instOps[0].reg == ops[0].reg)
+                    loadSeen = true;
+                if (&inst == fusedInst)
+                    break;
+            }
+            if (!loadSeen)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_WidensOnlyUnobservedScalarCopyLanes)
 {
     constexpr MicroReg source = MicroReg::floatReg(0);

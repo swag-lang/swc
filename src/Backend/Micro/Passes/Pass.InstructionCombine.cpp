@@ -147,6 +147,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
+        r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryFoldConstAmcCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryBypassByteCopyInIndexedCompare);
@@ -350,6 +351,19 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
             const bool widenable = it->op == MicroInstrOpcode::LoadRegReg || it->op == MicroInstrOpcode::LoadRegImm;
             if (widenable && (ctx.relocated.empty() || !ctx.isRelocated(it.current)))
                 tryWidenCopyWithNarrowReaders(ctx, it.current, *it);
+        }
+    }
+
+    // A narrow load widens after the copies: a copy it feeds is one of its
+    // readers, and the copy's own widening would otherwise wait a sweep.
+    if (ctx.actions.empty())
+    {
+        const auto view  = ctx.storage->view();
+        const auto endIt = view.end();
+        for (auto it = view.begin(); it != endIt; ++it)
+        {
+            if (it->op == MicroInstrOpcode::LoadRegMem || it->op == MicroInstrOpcode::LoadAmcRegMem)
+                tryWidenLoadWithNarrowReaders(ctx, it.current, *it);
         }
     }
 

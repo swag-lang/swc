@@ -321,6 +321,7 @@ namespace InstructionCombine
     bool tryReuseSaturatingAddFlags(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldIndexedSignBit(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryWidenCopyWithNarrowReaders(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryWidenLoadWithNarrowReaders(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryDropRedundantZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldLoadIntoExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryLoadDirectlyIntoFloat(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
@@ -339,6 +340,7 @@ namespace InstructionCombine
     bool tryFoldConstStore(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryEraseStoreOfLoadedValue(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryFoldConstCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
+    bool tryFoldKnownCompareIntoSetcc(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryFoldConstAmcCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryDropRangeProvedCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryResolveRangeProvedBranch(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

@@ -3239,7 +3239,9 @@ SWC_TEST_BEGIN(InstCombine_ZeroExtendOfByteLoad_FoldsIntoLoad)
 }
 SWC_TEST_END()
 
-// The loaded value has a second reader: the load stays.
+// The loaded value has a second reader: the load stays, and the extension is
+// not folded into it. Both readers take the word only, so the load itself may
+// zero-extend.
 SWC_TEST_BEGIN(InstCombine_ExtendOfSharedLoad_Kept)
 {
     constexpr MicroReg base = MicroReg::virtualIntReg(1);
@@ -3255,7 +3257,103 @@ SWC_TEST_BEGIN(InstCombine_ExtendOfSharedLoad_Kept)
 
     SWC_RESULT(runInstCombinePass(builder));
 
-    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 1)
+    const uint32_t loads = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) +
+                           Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegMem);
+    if (loads != 1 || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadSignedExtRegMem) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadSignedExtRegReg) != 1)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte load read only as a byte loads with movzx: the narrow load would
+// merge into whatever the register held before.
+SWC_TEST_BEGIN(InstCombine_ByteLoadReadAsByte_ZeroExtends)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index = MicroReg::virtualIntReg(2);
+    constexpr MicroReg value = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadAmcRegMem(value, MicroOpBits::B8, base, index, 1, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(value, ApInt(0x30, 64), MicroOp::Subtract, MicroOpBits::B8);
+    builder.emitLoadMemReg(base, 8, value, MicroOpBits::B8);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtAmcRegMem) != 1 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte load whose register is then read whole keeps the narrow load: the
+// bits above the byte are the ones the register held, and they are read.
+SWC_TEST_BEGIN(InstCombine_ByteLoadReadWhole_Kept)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 16, value, MicroOpBits::B64);
+    builder.emitLoadRegMem(value, base, 8, MicroOpBits::B8);
+    builder.emitLoadMemReg(base, 24, value, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegMem) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A compare of a constant decides the setcc after it: `b = true` in an arm.
+SWC_TEST_BEGIN(InstCombine_KnownCompareSetcc_BecomesByteConstant)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg one  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg flag = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegImm(one, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitCmpRegImm(one, ApInt(0, 64), MicroOpBits::B8);
+    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+    builder.emitLoadMemReg(base, 0, flag, MicroOpBits::B8);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The flags of the known compare also reach a branch: the compare stays.
+SWC_TEST_BEGIN(InstCombine_KnownCompareSetccWithLiveFlags_Kept)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg one  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg flag = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+    const auto         done = builder.createLabel();
+
+    builder.emitLoadRegImm(one, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitCmpRegImm(one, ApInt(0, 64), MicroOpBits::B8);
+    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, done);
+    builder.emitLoadMemReg(base, 0, flag, MicroOpBits::B8);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 1)
         return Result::Error;
     return Result::Continue;
 }

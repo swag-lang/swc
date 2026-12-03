@@ -5354,8 +5354,21 @@ namespace
 
     // A body instruction a conditional move can perform: a copy or an immediate
     // load into a 32/64-bit integer register, the widths cmov exists for.
+    // An address `D = &[B + disp]` touches neither memory nor the flags, so it
+    // can run above the branch into a scratch register that the conditional
+    // move then selects, as LLVM speculates a cheap arm (SimplifyCFG's
+    // SpeculativelyExecuteBB): `if c == '-' { i += 1 }` keeps the loop's index
+    // off the mispredicted branch.
+    bool isSpeculatedAddressBody(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        return ops && inst.op == MicroInstrOpcode::LoadAddrRegMem && ops[2].opBits == MicroOpBits::B64 &&
+               ops[0].reg.isVirtualInt() && ops[1].reg.isVirtualInt();
+    }
+
     bool isConditionalMoveBody(const MicroInstr& inst, const MicroInstrOperand* ops)
     {
+        if (isSpeculatedAddressBody(inst, ops))
+            return true;
         if (!ops || (inst.op != MicroInstrOpcode::LoadRegImm && inst.op != MicroInstrOpcode::LoadRegReg))
             return false;
         const bool fromImm = inst.op == MicroInstrOpcode::LoadRegImm;
@@ -5392,15 +5405,32 @@ namespace
 
             Conversion    conversion;
             MicroInstrRef nextRef = storage.findNextInstructionRef(it.current);
+            // A speculated address reads its base above the branch, before the
+            // moves of the arm: no earlier instruction of the arm may write it.
+            SmallVector<MicroReg, K_MAX_IF_CONVERT_ARM_INSTR> armDefs;
+            uint32_t                                          numAddresses = 0;
             while (nextRef.isValid() && conversion.bodyRefs.size() < K_MAX_IF_CONVERT_ARM_INSTR)
             {
-                const MicroInstr* bodyInst = storage.ptr(nextRef);
-                if (!bodyInst || !isConditionalMoveBody(*bodyInst, bodyInst->ops(operands)))
+                const MicroInstr*        bodyInst = storage.ptr(nextRef);
+                const MicroInstrOperand* bodyOps  = bodyInst ? bodyInst->ops(operands) : nullptr;
+                if (!bodyInst || !isConditionalMoveBody(*bodyInst, bodyOps))
                     break;
+                if (isSpeculatedAddressBody(*bodyInst, bodyOps))
+                {
+                    if (std::ranges::find(armDefs, bodyOps[1].reg) != armDefs.end())
+                        break;
+                    ++numAddresses;
+                }
+                armDefs.push_back(bodyOps[0].reg);
                 conversion.bodyRefs.push_back(nextRef);
                 nextRef = storage.findNextInstructionRef(nextRef);
             }
             if (conversion.bodyRefs.empty() || !nextRef.isValid())
+                continue;
+            // An arm with one result, address included, is the speculative
+            // conversion's below: it renames the address into the one move.
+            // Here an address only rides along with at least two other results.
+            if (numAddresses && conversion.bodyRefs.size() - numAddresses < 2)
                 continue;
 
             const MicroInstr* labelInst = storage.ptr(nextRef);
@@ -5436,11 +5466,23 @@ namespace
                 const MicroInstr*        bodyInst = storage.ptr(bodyRef);
                 const MicroInstrOperand* bodyOps  = bodyInst->ops(operands);
                 const bool               fromImm  = bodyInst->op == MicroInstrOpcode::LoadRegImm;
+                const bool               fromAddr = bodyInst->op == MicroInstrOpcode::LoadAddrRegMem;
                 const MicroReg           dstReg   = bodyOps[0].reg;
                 const MicroOpBits        bodyBits = fromImm ? bodyOps[1].opBits : bodyOps[2].opBits;
-                MicroReg                 srcReg   = fromImm ? MicroReg::invalid() : bodyOps[1].reg;
+                MicroReg                 srcReg   = fromImm || fromAddr ? MicroReg::invalid() : bodyOps[1].reg;
 
-                if (fromImm)
+                if (fromAddr)
+                {
+                    srcReg = nextVirtualIntRegs.take();
+
+                    MicroInstrOperand addrOps[4];
+                    addrOps[0].reg      = srcReg;
+                    addrOps[1].reg      = bodyOps[1].reg;
+                    addrOps[2].opBits   = bodyBits;
+                    addrOps[3].valueU64 = bodyOps[3].valueU64;
+                    storage.insertDerivedBefore(operands, conversion.jumpRef, MicroInstrOpcode::LoadAddrRegMem, addrOps);
+                }
+                else if (fromImm)
                 {
                     srcReg = nextVirtualIntRegs.take();
 

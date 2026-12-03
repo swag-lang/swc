@@ -912,6 +912,76 @@ namespace InstructionCombine
         return true;
     }
 
+    // A byte or word load whose readers take no more than its own bits loads
+    // with movzx instead, as LLVM selects every i8 and i16 load on x86. The
+    // narrow `mov r8, [m]` merges into the register it writes, so each load
+    // waits for the previous value of that register: in a digit loop the
+    // merge chained every iteration's load to the subtraction of the one
+    // before. The readers are claimed for the reason the copy rule above
+    // claims them.
+    bool tryWidenLoadWithNarrowReaders(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || ctx.isRelocated(ref) || !ctx.ssa)
+            return false;
+
+        const MicroInstrOperand* ops     = inst.ops(*ctx.operands);
+        const bool               indexed = inst.op == MicroInstrOpcode::LoadAmcRegMem;
+        if (!ops || (!indexed && inst.op != MicroInstrOpcode::LoadRegMem))
+            return false;
+        const MicroOpBits bits = indexed ? ops[3].opBits : ops[2].opBits;
+        if (bits != MicroOpBits::B8 && bits != MicroOpBits::B16)
+            return false;
+        // The indexed movzx forms a 64-bit address.
+        if (indexed && ops[4].opBits != MicroOpBits::B64)
+            return false;
+        const MicroReg dst = ops[0].reg;
+        if (!dst.isVirtualInt() || ops[1].reg.isInstructionPointer() || ctx.isBooleanMerge(dst))
+            return false;
+
+        uint32_t valueId = 0;
+        if (!ctx.ssa->defValue(dst, ref, valueId))
+            return false;
+        const auto* valueInfo = ctx.ssa->valueInfo(valueId);
+        if (!valueInfo || valueInfo->uses.empty())
+            return false;
+        SmallVector<uint32_t> visitedPhis;
+        if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
+            return false;
+
+        for (const auto& useSite : valueInfo->uses)
+        {
+            if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
+                return false;
+        }
+        if (!ctx.claimAll({ref}))
+            return false;
+        for (const auto& useSite : valueInfo->uses)
+        {
+            if (!useSite.isPhi())
+                ctx.claimed.insert(useSite.instRef.get());
+        }
+
+        if (indexed)
+        {
+            MicroInstrOperand loadOps[8];
+            for (uint32_t i = 0; i < 8; ++i)
+                loadOps[i] = ops[i];
+            loadOps[3].opBits = MicroOpBits::B32;
+            loadOps[4].opBits = bits;
+            ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtAmcRegMem, loadOps);
+            return true;
+        }
+
+        MicroInstrOperand loadOps[5];
+        loadOps[0].reg      = dst;
+        loadOps[1].reg      = ops[1].reg;
+        loadOps[2].opBits   = MicroOpBits::B32;
+        loadOps[3].opBits   = bits;
+        loadOps[4].valueU64 = ops[3].valueU64;
+        ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtRegMem, loadOps);
+        return true;
+    }
+
     namespace
     {
         // The register a zero or sign extension of at least a byte reads, when

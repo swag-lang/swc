@@ -1867,6 +1867,80 @@ SWC_TEST_BEGIN(BranchSimplify_ConvertsConditionalUpdateToCmov)
 }
 SWC_TEST_END()
 
+// `if c == '-' { neg = 1; i += 1 }`: two results, one an address step. The
+// address runs above the branch into a scratch register, and each result
+// gets its move in arm order.
+SWC_TEST_BEGIN(BranchSimplify_ConvertsTwoResultArmWithAddressToCmovs)
+{
+    const MicroReg vA   = MicroReg::virtualIntReg(10);
+    const MicroReg vB   = MicroReg::virtualIntReg(11);
+    const MicroReg vNeg = MicroReg::virtualIntReg(14);
+    const MicroReg vT   = MicroReg::virtualIntReg(15);
+    MicroBuilder   builder(ctx);
+
+    builder.emitLoadRegImm(vNeg, ApInt(0, 64), MicroOpBits::B32);
+    const TriangleShape shape = openTriangle(builder, vA, vB);
+    builder.emitLoadRegImm(vNeg, ApInt(1, 64), MicroOpBits::B32);
+    builder.emitLoadAddressRegMem(vT, shape.result, 1, MicroOpBits::B64);
+    builder.emitLoadRegReg(shape.result, vT, MicroOpBits::B64);
+    builder.placeLabel(shape.join);
+    builder.emitLoadRegReg(MicroReg::virtualIntReg(13), shape.result, MicroOpBits::B64);
+    builder.emitLoadRegReg(MicroReg::virtualIntReg(16), vNeg, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 0 || countConditionalMoves(builder, MicroCond::Greater) != 3)
+        return Result::Error;
+
+    // The address is computed before any move, from the result's old value.
+    bool seenMove = false;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::LoadCondRegReg)
+            seenMove = true;
+        else if (inst.op == MicroInstrOpcode::LoadAddrRegMem && (seenMove || ops[1].reg != shape.result))
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// An address step that reads a register the arm wrote earlier cannot run
+// above the branch: the arm stays a branch.
+SWC_TEST_BEGIN(BranchSimplify_AddressReadingArmResultKeepsBranch)
+{
+    const MicroReg vA = MicroReg::virtualIntReg(10);
+    const MicroReg vB = MicroReg::virtualIntReg(11);
+    const MicroReg vC = MicroReg::virtualIntReg(14);
+    const MicroReg vD = MicroReg::virtualIntReg(15);
+    const MicroReg vT = MicroReg::virtualIntReg(16);
+    MicroBuilder   builder(ctx);
+
+    builder.emitLoadRegImm(vC, ApInt(7, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(vD, ApInt(9, 64), MicroOpBits::B64);
+    const TriangleShape shape = openTriangle(builder, vA, vB);
+    builder.emitLoadRegReg(vC, vD, MicroOpBits::B64);
+    builder.emitLoadRegImm(vD, ApInt(3, 64), MicroOpBits::B64);
+    builder.emitLoadAddressRegMem(vT, vC, 1, MicroOpBits::B64);
+    builder.emitLoadRegReg(shape.result, vT, MicroOpBits::B64);
+    builder.placeLabel(shape.join);
+    builder.emitLoadRegReg(MicroReg::virtualIntReg(13), shape.result, MicroOpBits::B64);
+    builder.emitLoadRegReg(MicroReg::virtualIntReg(17), vC, MicroOpBits::B64);
+    builder.emitLoadRegReg(MicroReg::virtualIntReg(18), vD, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 1)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // An arm that writes the flags gets the compare re-issued in front of the move.
 SWC_TEST_BEGIN(BranchSimplify_ConditionalUpdateReissuesCompare)
 {

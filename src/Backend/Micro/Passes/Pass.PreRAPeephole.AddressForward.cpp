@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/Passes/Pass.PreRAPeephole.Internal.h"
 
@@ -252,7 +253,9 @@ namespace PreRaPeephole
         {
             if (!ops)
                 return false;
-            if (hasVirtualForbiddenPhysRegs(ctx, addrReg) || hasVirtualForbiddenPhysRegs(ctx, baseReg) || hasVirtualForbiddenPhysRegs(ctx, indexReg))
+            // A constrained base, such as the frame base kept in a persistent
+            // register, keeps its constraint when it gains a reader.
+            if (hasVirtualForbiddenPhysRegs(ctx, addrReg) || hasVirtualForbiddenPhysRegs(ctx, indexReg))
                 return false;
 
             // The indexed form of a consumer whose register destination stays ops[0].
@@ -362,6 +365,59 @@ namespace PreRaPeephole
                             return false;
                         setMemDestination(MicroInstrOpcode::OpBinaryAmcMemReg, add + ops[4].valueU64);
                         out.ops[7].microOp = ops[3].microOp;
+                        return true;
+                    }
+                    return false;
+
+                // An update of a counter or a flag in place, such as the
+                // `counts[byte] += 1` of a histogram, keeps its immediate.
+                case MicroInstrOpcode::OpBinaryMemImm:
+                    if (ops[0].reg == addrReg)
+                    {
+                        if (!isEncodableAmcScale(scale))
+                            return false;
+                        const MicroOp op = ops[2].microOp;
+                        if (op != MicroOp::Add && op != MicroOp::Subtract && op != MicroOp::And &&
+                            op != MicroOp::Or && op != MicroOp::Xor)
+                            return false;
+                        // Legalization splits an immediate the instruction cannot
+                        // encode only in the plain memory form: keep that form.
+                        if (ops[4].hasWideImmediateValue() ||
+                            (ops[1].opBits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(ops[4].valueU64)))
+                            return false;
+                        out.newOp           = MicroInstrOpcode::OpBinaryAmcMemImm;
+                        out.numOps          = 8;
+                        out.allocOps        = true;
+                        out.ops[0].reg      = baseReg;
+                        out.ops[1].reg      = indexReg;
+                        out.ops[2].opBits   = ops[1].opBits;
+                        out.ops[3].opBits   = addrBits;
+                        out.ops[4].valueU64 = scale;
+                        out.ops[5].valueU64 = add + ops[3].valueU64;
+                        out.ops[6]          = ops[4];
+                        out.ops[7].microOp  = op;
+                        return true;
+                    }
+                    return false;
+
+                case MicroInstrOpcode::OpUnaryMem:
+                    if (ops[0].reg == addrReg)
+                    {
+                        if (!isEncodableAmcScale(scale))
+                            return false;
+                        const MicroOp op = ops[2].microOp;
+                        if (op != MicroOp::Add && op != MicroOp::Subtract && op != MicroOp::BitwiseNot && op != MicroOp::Negate)
+                            return false;
+                        out.newOp           = MicroInstrOpcode::OpUnaryAmcMem;
+                        out.numOps          = 8;
+                        out.allocOps        = true;
+                        out.ops[0].reg      = baseReg;
+                        out.ops[1].reg      = indexReg;
+                        out.ops[3].opBits   = addrBits;
+                        out.ops[4].opBits   = ops[1].opBits;
+                        out.ops[5].valueU64 = scale;
+                        out.ops[6].valueU64 = add + ops[3].valueU64;
+                        out.ops[7].microOp  = op;
                         return true;
                     }
                     return false;
@@ -476,7 +532,7 @@ namespace PreRaPeephole
         const MicroReg addrReg = defOps[0].reg;
         if (!addrReg.isVirtualInt())
             return false;
-        if (hasVirtualForbiddenPhysRegs(ctx, addrReg) || hasVirtualForbiddenPhysRegs(ctx, defOps[1].reg) || hasVirtualForbiddenPhysRegs(ctx, defOps[2].reg))
+        if (hasVirtualForbiddenPhysRegs(ctx, addrReg) || hasVirtualForbiddenPhysRegs(ctx, defOps[2].reg))
             return false;
         if (addrReg == defOps[1].reg || addrReg == defOps[2].reg)
             return false;

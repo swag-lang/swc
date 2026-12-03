@@ -165,9 +165,9 @@ ms with a maximum per-sample difference of one level.
   exactly against FFmpeg and the baseline. Seven isolated triplets show CPU
   slowdowns of 2.74% on the 4K camera and 6.71% on the fractal. Keep the
   candidate out of production.
-- Experiment: an IDCT reassociation and two deblocking bypasses preserve the
-  84-picture camera/fractal set but show no repeatable gain against A/A; continue
-  with a different profiled kernel.
+- Experiment: an IDCT reassociation, a DC-only fast path and two deblocking
+  bypasses preserve the 84-picture camera/fractal set but show no repeatable
+  gain against A/A; continue with a different profiled kernel.
 - Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
   decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and

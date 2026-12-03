@@ -353,6 +353,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   receives the array's address, a byte sieve and a Life step reload `Array.buffer` from the
   frame on every iteration, since any pointer store may hit the escaped slot. The existing
   stores summary covers only global destinations and cannot prove noncapture.
+  Hoisting `next.buffer` by hand out of the Life step measured no gain (87.4 vs 87.7 ms): the
+  reload hits L1 beside a store, so the case for noncapture rests on what it unlocks (LICM of
+  loads that feed addresses, vectorization), not on the reload itself.
 - Next: summarize reads/writes by parameter-derived/global region, capture, allocation/release,
   ambient-state access, callback effects, and return ranges/nullability/alignment/argument relations.
   Compute transitive facts over recursive components and serialize them with their body/configuration.

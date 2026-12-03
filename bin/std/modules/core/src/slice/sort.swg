@@ -85,14 +85,16 @@ private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T
 
         swap(&buffer[begin], &buffer[mid])
 
-        // Stop both scans on equal values so duplicates split across the two partitions.
+        // Stop both scans on equal values so duplicates split across the two partitions. Neither
+        // scan needs a bound: the upward one stops at the latest on the largest of the three at
+        // 'end', then on the value the last swap moved up, and the downward one on the pivot.
         let pivot = begin
         var low   = begin
         var high  = end + 1
         for
         {
             low += 1
-            while low <= end and precedes!{T, Order}(buffer[low], buffer[pivot], compare)
+            while precedes!{T, Order}(buffer[low], buffer[pivot], compare)
             {
                 low += 1
             }

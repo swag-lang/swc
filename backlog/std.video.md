@@ -176,8 +176,11 @@ ms with a maximum per-sample difference of one level.
   paired CPU by 3.33% on camera and 2.06% on fractal; same-binary controls
   vary by +0.99% and −0.68%. Swag/FFmpeg medians are 49.07/25.94 ms per
   camera picture and 47.71/24.84 ms per fractal picture.
-- Next: profile Baseline motion compensation and isolate the High CABAC residual cost. Keep
-  decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
+- Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
+  A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
+  bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
+  append also needs a parse-error and resolution-reuse initialization contract before it is safe.
+  Keep decoded planes byte-exact across the Baseline, Main, High and 4:4:4 corpus.
 - Measurement: use one VCL slice per picture, one AVC lane, warm references, decode forward, and
   interleave identical input against single-threaded FFmpeg. Measure the decoding thread and caller;
   whole-process cycles include unrelated workers. Multi-slice scheduling belongs to std.video.013.
@@ -963,8 +966,10 @@ ms with a maximum per-sample difference of one level.
   the scalar segments on the Release microkernel. A later direct two-row SIMD prototype
   avoided the tile but added unconditional stack traffic and saved-register work on weak
   and zero-strength segments; isolating the helper still spilled values across its call.
-- Next: find a vertical strong-chroma layout cheaper than the rejected transpose, and
-  confirm the retained packed deblocking kernels in a complete 1080p decode profile.
+- Next: find a vertical strong-chroma layout cheaper than the rejected transpose and scalar
+  `bs=4` specialization. The scalar specialization matches the generic filter and FFmpeg but
+  five 4K A/B/A triplets do not show a reliable gain. Confirm retained packed deblocking kernels
+  in a complete 1080p decode profile.
 - Done when: decoded frames remain byte-exact, a profitable strong vertical chroma kernel is
   retained or ruled out with an end-to-end profile, and the 1080p profile confirms the
   other gains.

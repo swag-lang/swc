@@ -146,6 +146,98 @@ SWC_TEST_BEGIN(StoreForwardSplit_SplitsWideLoadsBehindNarrowStoresOfTheLoop)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(StoreForwardSplit_SplitsWideLoadsBehindIndexedStores)
+{
+    // A loop stores one element of an array at an index it does not know, as the
+    // pair loop of an n-body step updates `vx[i]`, and a packed update then reads
+    // sixteen bytes of that array. Variants:
+    //   0 - 8-byte elements: whichever element is written fills a half, split.
+    //   1 - 4-byte elements: a half may still wait on two stores, kept.
+    //   2 - 8-byte elements four bytes off the halves: one straddles them, kept.
+    //   3 - the load reads through the stack pointer, the store through a copy of
+    //       it: one frame, split.
+    //   4 - the store writes another object: kept.
+    for (uint32_t variant = 0; variant < 5; ++variant)
+    {
+        MicroBuilder             builder(ctx);
+        X64Encoder               encoder(ctx);
+        Runtime::BuildCfgBackend backendCfg{};
+        backendCfg.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        builder.setBackendBuildCfg(backendCfg);
+
+        const MicroReg stackPointer = encoder.stackPointerReg();
+        const MicroReg object       = MicroReg::virtualIntReg(1);
+        const MicroReg other        = MicroReg::virtualIntReg(2);
+        const MicroReg index        = MicroReg::virtualIntReg(3);
+        const MicroReg counter      = MicroReg::virtualIntReg(4);
+        const MicroReg value        = MicroReg::virtualFloatReg(1);
+        const MicroReg wide         = MicroReg::virtualFloatReg(2);
+        const auto     header       = builder.createLabel();
+        const bool     frame        = variant == 3;
+        const MicroReg loadBase     = frame ? stackPointer : object;
+
+        if (frame)
+            builder.emitLoadRegReg(object, stackPointer, MicroOpBits::B64);
+        else
+            builder.emitLoadRegReg(object, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegReg(other, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(counter, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(value, other, 0, MicroOpBits::B64);
+
+        builder.placeLabel(header);
+        builder.emitLoadRegMem(index, other, 8, MicroOpBits::B64);
+        switch (variant)
+        {
+            case 1:
+                builder.emitLoadAmcMemReg(object, index, 4, 0x18, MicroOpBits::B64, value, MicroOpBits::B32);
+                break;
+            case 2:
+                builder.emitLoadAmcMemReg(object, index, 8, 0x1C, MicroOpBits::B64, value, MicroOpBits::B64);
+                break;
+            case 4:
+                builder.emitLoadAmcMemReg(other, index, 8, 0x18, MicroOpBits::B64, value, MicroOpBits::B64);
+                break;
+            default:
+                builder.emitLoadAmcMemReg(object, index, 8, 0x18, MicroOpBits::B64, value, MicroOpBits::B64);
+                break;
+        }
+        builder.emitLoadVecRegMem(wide, loadBase, 0x18, MicroOpBits::B128);
+        builder.emitStoreVecMemReg(other, 0x40, wide, MicroOpBits::B128);
+        builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(counter, ApInt(5, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitRet();
+
+        MicroPassContext passContext;
+        passContext.taskContext  = &ctx;
+        passContext.builder      = &builder;
+        passContext.instructions = &builder.instructions();
+        passContext.operands     = &builder.operands();
+        passContext.encoder      = &encoder;
+        MicroStoreForwardSplitPass pass;
+        SWC_RESULT(pass.run(passContext));
+
+        const bool split = variant == 0 || variant == 3;
+        if (split != passContext.passChanged ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadVecRegMem) != (split ? 0u : 1u))
+            return Result::Error;
+        if (!split)
+            continue;
+
+        uint32_t halves = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadRegMem && ops[1].reg == loadBase && ops[2].opBits == MicroOpBits::B64)
+                halves += ops[3].valueU64 == 0x18 || ops[3].valueU64 == 0x20;
+        }
+        if (halves != 2)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

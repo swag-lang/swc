@@ -34,7 +34,41 @@ namespace
         Address       address;
         int64_t       size     = 0;
         uint32_t      cfgIndex = 0;
+        // The frame bytes an indexed store can reach, from the stack pointer: the
+        // frame object its base points into. Unbounded elsewhere.
+        int64_t reachLo = std::numeric_limits<int64_t>::min();
+        int64_t reachHi = std::numeric_limits<int64_t>::max();
     };
+
+    // Frame objects as offsets from the stack pointer.
+    using FrameExtents = std::vector<std::pair<int64_t, int64_t>>;
+
+    // Where an indexed store keeps its address parts: `[base + index * scale + disp]`.
+    struct IndexedStoreLayout
+    {
+        uint8_t valueBitsIdx = 4;
+        uint8_t addrBitsIdx  = 3;
+        uint8_t scaleIdx     = 5;
+        uint8_t dispIdx      = 6;
+    };
+
+    bool indexedStoreLayout(IndexedStoreLayout& out, MicroInstrOpcode op)
+    {
+        switch (op)
+        {
+            case MicroInstrOpcode::LoadAmcMemReg:
+            case MicroInstrOpcode::LoadAmcMemImm:
+            case MicroInstrOpcode::OpBinaryAmcMemReg:
+            case MicroInstrOpcode::OpUnaryAmcMem:
+                out = {};
+                return true;
+            case MicroInstrOpcode::OpBinaryAmcMemImm:
+                out = {.valueBitsIdx = 2, .addrBitsIdx = 3, .scaleIdx = 4, .dispIdx = 5};
+                return true;
+            default:
+                return false;
+        }
+    }
 
     class AddressResolver
     {
@@ -182,7 +216,8 @@ namespace
     };
 
     // `delta` is where the store starts relative to the range, `period` the step both
-    // addresses can drift apart by (zero when neither moves).
+    // addresses can drift apart by (zero when neither moves). Every start the drift
+    // allows is tried, so a store that can land astride the range is seen there.
     Overlap overlapOf(int64_t delta, int64_t storeSize, int64_t rangeSize, int64_t period)
     {
         Overlap    result;
@@ -197,9 +232,11 @@ namespace
             add(delta);
             return result;
         }
-        const int64_t first = ((delta % period) + period) % period;
-        add(first);
-        add(first - period);
+        int64_t start = ((delta % period) + period) % period;
+        while (start + storeSize > 0)
+            start -= period;
+        for (start += period; start < rangeSize; start += period)
+            add(start);
         return result;
     }
 
@@ -234,10 +271,9 @@ namespace
             {
                 if (store.address.object != load.address.object)
                     continue;
+                if (!load.address.stride && (load.address.offset + K_WIDE_BYTES <= store.reachLo || load.address.offset >= store.reachHi))
+                    continue;
                 const int64_t period = std::gcd(load.address.stride, store.address.stride);
-                // Addresses that drift by less than two loads can meet in ways a split cannot fix.
-                if (period && period < 2 * K_WIDE_BYTES)
-                    return false;
                 const int64_t delta = store.address.offset - load.address.offset;
                 const Overlap whole = overlapOf(delta, store.size, K_WIDE_BYTES, period);
                 if (!whole.meets || whole.covers || !sameTrip(load.cfgIndex, store.cfgIndex))
@@ -265,6 +301,60 @@ namespace
         out.address.offset += static_cast<int64_t>(ops[info.memOffsetOperandIndex].valueU64);
         return true;
     }
+
+    // An indexed store, such as the `vx[i] -= ...` of an n-body pair loop, may write
+    // any element the scale steps to: its start is known up to that scale.
+    bool decodeIndexedStore(Access& out, const AddressResolver& resolver, const FrameExtents& frame, const MicroInstr& inst, const MicroInstrOperand* ops, MicroInstrRef ref)
+    {
+        IndexedStoreLayout layout;
+        if (!indexedStoreLayout(layout, inst.op) || ops[layout.addrBitsIdx].opBits != MicroOpBits::B64)
+            return false;
+        const int64_t scale = static_cast<int64_t>(ops[layout.scaleIdx].valueU64);
+        if (scale <= 0 || scale > K_WIDE_BYTES)
+            return false;
+        out.ref  = ref;
+        out.size = getNumBytes(ops[layout.valueBitsIdx].opBits);
+        if (!out.size || !resolver.resolve(out.address, ops[0].reg, ref))
+            return false;
+
+        // An address formed from one frame object reaches that object alone: the
+        // object its base points into. A split reads the same bytes as the load it
+        // replaces, so a base that points elsewhere, one past the end of an array
+        // for instance, costs at most a split that was not needed or one missed.
+        if (out.address.object == K_STACK_OBJECT && !out.address.stride)
+        {
+            const int64_t base = out.address.offset;
+            for (const auto& [objectLo, objectHi] : frame)
+            {
+                if (base < objectLo || base >= objectHi)
+                    continue;
+                out.reachLo = objectLo;
+                out.reachHi = objectHi;
+                break;
+            }
+        }
+
+        out.address.offset += static_cast<int64_t>(ops[layout.dispIdx].valueU64);
+        out.address.stride = std::gcd(out.address.stride, scale);
+        return true;
+    }
+
+    // The frame objects the code generator laid out, from the stack pointer. Empty when
+    // the frame base or the objects are unknown.
+    void collectFrameExtents(FrameExtents& out, MicroPassContext& context)
+    {
+        out.clear();
+        MicroInstrRef  defRef   = MicroInstrRef::invalid();
+        uint64_t       spOffset = 0;
+        const MicroReg base     = MicroPassHelpers::detectFrameBase(*context.instructions, *context.operands, context.encoder->stackPointerReg(),
+                                                                    context.debugStackBaseVirtualReg, defRef, spOffset);
+        if (!base.isValid() || defRef.isInvalid() || (context.debugStackBaseVirtualReg.isValid() && context.debugStackBaseVirtualReg != base))
+            return;
+        thread_local std::vector<std::pair<uint64_t, uint64_t>> extents;
+        MicroPassHelpers::collectFrameVariableExtents(extents, context, base);
+        for (const auto& [lo, hi] : extents)
+            out.emplace_back(static_cast<int64_t>(lo + spOffset), static_cast<int64_t>(hi + spOffset));
+    }
 }
 
 Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
@@ -276,10 +366,15 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
     if (!context.builder->hasLabelReferences())
         return Result::Continue;
 
+    // A frame array is read through the stack pointer itself once its address is folded.
+    const MicroReg                stackPointer = context.encoder->stackPointerReg();
     SmallVector<MicroInstrRef, 8> wideLoads;
     for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
     {
-        if (it->op == MicroInstrOpcode::LoadVecRegMem && it->ops(*context.operands)[1].reg.isVirtualInt())
+        if (it->op != MicroInstrOpcode::LoadVecRegMem)
+            continue;
+        const MicroReg base = it->ops(*context.operands)[1].reg;
+        if (base.isVirtualInt() || base == stackPointer)
             wideLoads.push_back(it.current);
     }
     if (wideLoads.empty())
@@ -292,6 +387,8 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
 
     const MicroControlFlowGraph&   cfg = context.builder->controlFlowGraph();
     const AddressResolver          resolver(context, *ssa);
+    thread_local FrameExtents      frame;
+    collectFrameExtents(frame, context);
     SplitPlan                      plan;
     MicroPassHelpers::MicroDomTree dom;
     if (cfg.hasLoop())
@@ -305,10 +402,13 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
 
     for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
     {
-        if (!isPlainStore(it->op))
-            continue;
         Access store;
-        if (!decodeAccess(store, resolver, *it, it->ops(*context.operands), it.current))
+        if (isPlainStore(it->op))
+        {
+            if (!decodeAccess(store, resolver, *it, it->ops(*context.operands), it.current))
+                continue;
+        }
+        else if (!decodeIndexedStore(store, resolver, frame, *it, it->ops(*context.operands), it.current))
             continue;
         store.cfgIndex = cfg.indexOf(it.current);
         plan.stores.push_back(store);

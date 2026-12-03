@@ -442,6 +442,29 @@ first decoded image twice to match its repeated packet.
 | `matroska-video-laced-fixed.yuv` | 18432 | `122d81b7162807d6bddc6d7677630da51ebffc2f503f8f55cc6ae99931ff35a9` |
 | `matroska-video-laced-ebml.yuv` | 18432 | `26d003ddcfd2cf7cdf4d6487b0071401b5d65dfa3554d5c1783f82432944d43e` |
 
+`ffmpeg-mjpeg-odd-{422,444}.avi` contain three synthetic 37x29 Motion JPEG pictures with
+4:2:2 or 4:4:4 chroma. Pillow 12.3 encodes a smooth synthetic RGB gradient as JPEG at quality 90,
+using subsampling 1 for 4:2:2 and 0 for 4:4:4. For pixel `(x, y)` in frame `n`, with
+`luma = 34 + 2*x + 2*y + 12*n`, its RGB source is
+`(round(luma + 10 + 0.12*x + 0.08*y), round(luma + 0.03*x - 0.02*y),`
+`round(luma - 10 - 0.09*x - 0.06*y))`. The continuous low-slope chroma avoids introducing
+subsampling seams while keeping distinct channel planes. FFmpeg 7.1.5 muxes the unchanged JPEG
+packets into AVI at 5 fps; the odd last row and column exercise coded MCU edges. The `.rgb` files
+are FFmpeg 7.1.5 `rgb24` decodes of the matching AVIs, vertically flipped to match the JPEG
+decoder's output orientation, and cover all three pictures and every output channel. The JPEG
+packets are muxed with `ffmpeg -framerate 5 -i frame-%02d.jpg -c:v copy -vtag MJPG -an`; the
+corresponding 4:4:4 inputs use `frame-%02d-444.jpg`. These synthetic files contain no third-party
+media.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-mjpeg-odd-422.avi` | 8162 | `a55745bc801f93ed7577540104332dfabc8be1696fadf835aa5427e74c159ac4` |
+| `ffmpeg-mjpeg-odd-422.rgb` | 9657 | `a5abc94b4f7722eb524f43b80fe7787e76f51a1d6329ca3ff3d9c85344ad1407` |
+| `ffmpeg-mjpeg-odd-444.avi` | 8180 | `c2adf4daa7d7fbeaee4ced7db93242f53ba60c1386e4b4c93309740adafc7951` |
+| `ffmpeg-mjpeg-odd-444.rgb` | 9657 | `12295231a05842e6c1a4a303c0170c08a641e71a7dccc6d79347ba47d074d7eb` |
+
+- License: same as this repository.
+
 `matroska-vfr.mkv` is a five-picture H.264 sequence generated from FFmpeg `testsrc` at 25 fps.
 Its presentation timestamps are `0`, `0.04`, `0.20`, `0.24`, and `0.28` seconds, leaving a
 deliberate gap after the second picture to test frame lookup against variable-rate timing.

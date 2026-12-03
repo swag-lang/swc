@@ -772,6 +772,14 @@ ms with a maximum per-sample difference of one level.
   At 47.42 dB on the upscaled 4K clip, they are 79.75, 42.39, and 103.23 ms.
   At the common 17.29 Mbit/s, luma PSNR is 47.28, 47.62, and 49.47 dB.
   Four QPs, five runs per point, four workers, and identical NV12 inputs.
+- Evidence: the rebuilt Release compiler and library `d5febf006c` reproduce
+  the four-worker H.264 encode comparison on twelve 1080p and eight upscaled
+  4K camera pictures. QP0 output samples match x264 veryfast High 4:4:4
+  Predictive exactly. At matched 44.92 dB on 1080p, wall times are 28.29,
+  15.28, and 35.82 ms per picture for Swag, x264 Baseline and High. At
+  47.42 dB on the 4K clip, they are 79.75, 42.39, and 103.23 ms. At
+  17.29 Mbit/s, the interpolated luma PSNR is 47.28, 47.62, and 49.47 dB.
+  Four QPs, five runs at each point, four workers, and four slices.
 - Evidence: the 24 long motion probes protect scrolling desktop detail. Removing
   them lowers luma PSNR from 39.51 to 37.57 dB at a matched 0.633 Mbit/s. At
   44.92 dB on the 1080p camera, CPU time drops from 49.81 to 43.82 ms per

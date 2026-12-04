@@ -328,3 +328,36 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
   with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
+
+### compiler.codegen.027 — Forwarding `try` parks an error around no cleanup
+
+- Evidence: in Release, `func fwdParse(x: u64)->Parsed fail => try innerParse(x)` (a micro
+  benchmark with a plain-data `Parsed` result; std `Atod.parse(s, numberFormat)` ends the same way) has no `defer`, no
+  droppable local and no handler, yet `--print-micro "fwdParse"` shows the failure edge of its
+  `try` as `call __pushErr; call __popErr; jump` with nothing between the two calls. The pair
+  costs two runtime calls on every failure, and because the failure edge no longer matches the
+  success return it also stops the forwarded error test from being dropped.
+- Cause: `CodeGen::exec` (`src/Compiler/CodeGen/Core/CodeGen.cpp:639`) sets
+  `hasDeferredStatements_` through `containsDeferredActions`, which returns true for every
+  `ErrorManagementExpr` and `ErrorManagementStmt` (`CodeGen.cpp:2170`), whatever its keyword.
+  Only `catch`, `expect` and `assume` (`fallibleHandlerKind`,
+  `src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp:207`) push a defer scope and register a
+  `PopErrorScope` action (`emitFallibleWrapperPreNode`, `CodeGen.Function.Post.cpp:1499` and
+  `:1512`); a propagating `try` registers nothing. `emitFallibleJump`
+  (`CodeGen.Function.Post.cpp:1318`) then keys the `__pushErr`/`__popErr` pair on the flag alone,
+  not on whether any cleanup is emitted between them. Neither the result type nor a return
+  temporary is involved: the parameter and local scans in `functionHasImplicitDrops` stay false, and
+  Release disables the value-borrow guard that also sets the flag.
+- Next: in `containsDeferredActions`, count an error-management node only when its lowering
+  payload's `fallibleWrapperTokenId` is a handled kind (`catch`, `expect`, `assume`), so a bare
+  `try` no longer sets the flag. Independently, in `emitFallibleJump`, skip the pair when
+  `emitFallibleDeferredActions` would emit nothing: no temporary drop for the target and no
+  action that emits code between the innermost scope and the target (a function with an
+  unrelated `catch` elsewhere keeps the flag). Both are sound because the pair only parks the
+  error while cleanup runs, and with no cleanup nothing can clear the flag between them. Then
+  revisit dropping the error test of a `try` call that is the returned value, which needs both
+  edges to be the same plain return.
+- Done when: `--print-micro "fwdParse"` and `Atod.parse` show no `__pushErr`/`__popErr` on the
+  `try` failure edge, while `defer`, `catch`, `expect`, droppable-local and value-borrow failure
+  tests in the compiler and `std` suites still pass on Linux and Windows.
+- Related: compiler.codegen.026.

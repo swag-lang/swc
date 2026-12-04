@@ -777,13 +777,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table
 
-- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table.
-  If-conversion (`prepareDiamondScan`) and the short-circuit boolean rewrite in
-  `BranchSimplify` return as soon as they meet a `jump_reg` or a label address, so every other
-  branch of such a function, a lexer or a decoder, keeps its unoptimized form. The
-  control-flow graph, loop load forwarding and loop unrolling already treat the table as data
-  behind its jump: unrolling counts every label the table names as entered from anywhere and
-  refuses only the loops whose span holds the dispatch, its table or the table's address.
+- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table. The
+  short-circuit boolean rewrite in `BranchSimplify` returns as soon as it meets a `jump_reg`
+  or a label address, so the boolean chains of such a function, a lexer or a decoder, keep
+  their unoptimized form. The control-flow graph, loop load forwarding, loop unrolling and
+  if-conversion already treat the table as data behind its jump: they count every label the
+  table names, and the table's own label, as a reference, and unrolling refuses only the loops
+  whose span holds the dispatch, its table or the table's address.
 - Next: count the jump's target labels (and the table label) as label references in the
   remaining scans instead of giving up; cloning a body that holds a table needs fresh table
   labels.

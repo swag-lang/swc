@@ -6112,8 +6112,20 @@ namespace
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
             const MicroInstr& inst = *it;
-            if (inst.op == MicroInstrOpcode::JumpReg)
-                return false;
+
+            // A table dispatch reaches every label it names, and its table's label is read for its
+            // address: each counts as a reference, so no such label passes for an arm entered from
+            // its branch alone. Arms hold only speculatable instructions, never the dispatch or its
+            // table. A jump through a register that names no table hides its targets.
+            if (inst.op == MicroInstrOpcode::JumpReg || inst.op == MicroInstrOpcode::LoadLabelAddress)
+            {
+                const MicroInstrOperand* ops = inst.ops(operands);
+                if (!ops || inst.numOperands < 2)
+                    return false;
+                for (uint8_t operandIndex = 1; operandIndex < inst.numOperands; ++operandIndex)
+                    ++scan.labelReferences.getOrInsert(ops[operandIndex].valueU64);
+                continue;
+            }
             if (inst.op != MicroInstrOpcode::JumpCond && inst.op != MicroInstrOpcode::JumpCondImm)
                 continue;
             const MicroInstrOperand* ops = inst.ops(operands);

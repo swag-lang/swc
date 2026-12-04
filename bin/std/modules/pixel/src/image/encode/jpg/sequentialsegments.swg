@@ -14,9 +14,9 @@ private struct EntropyFragment
 
 impl Encoder
 {
-    private mtd writeEntropyFragment(first, end: u32, result: *EntropyFragment)
+    private mtd(HalfHeight: bool) writeEntropyFragment(first, end: u32, result: *EntropyFragment)
     {
-        const McuHeight = 8_u32
+        const McuHeight = HalfHeight ? 16_u32 : 8_u32
         .stream    = &result.bytes
         .outCount  = 0
         .bitBuffer = 0
@@ -34,11 +34,11 @@ impl Encoder
             var cb, cr: [64] s16
             if columns == 16
             {
-                .writeMcu!{false, true, false, true}(source, 16, McuHeight, cb, cr, &dcy, &dccb, &dccr)
+                .writeMcu!{HalfHeight, true, false, true}(source, 16, McuHeight, cb, cr, &dcy, &dccb, &dccr)
             }
             else
             {
-                .writeMcu!{false, false, false, true}(source, columns, McuHeight, cb, cr, &dcy, &dccb, &dccr)
+                .writeMcu!{HalfHeight, false, false, true}(source, columns, McuHeight, cb, cr, &dcy, &dccb, &dccr)
             }
 
             // One MCU emits less than the staging buffer size, so no bytes have escaped.
@@ -47,17 +47,17 @@ impl Encoder
             .bitCount  = 0
         }
 
-        .encodeSubsampledRows!{false, false, true}(first, end, &dcy, &dccb, &dccr)
+        .encodeSubsampledRows!{HalfHeight, false, true}(first, end, &dcy, &dccb, &dccr)
         .flushEntropyBytes!{true}()
         .flushStaged()
         result.tailBits = .bitCount
         result.tail     = cast(u32, (.bitBuffer & ((1_u64 << .bitCount) - 1)))
     }
 
-    mtd tryEncode422Fragments()->bool
+    mtd(HalfHeight: bool) tryEncodeSubsampledFragments()->bool
     {
-        const McuHeight    = 8_u32
-        const BlocksPerMcu = 4_u64
+        const McuHeight    = HalfHeight ? 16_u32 : 8_u32
+        const BlocksPerMcu = HalfHeight ? 6_u64 : 4_u64
         const MaxWorkers   = 4_u32
         const ScratchBytes = 8_u64 * 1024 * 1024
 
@@ -108,7 +108,7 @@ impl Encoder
                 let first        = (start + cast(u32, (index * count / fragmentCount))) * McuHeight
                 let end          = Math.min(height, (start + cast(u32, ((index + 1) * count / fragmentCount))) * McuHeight)
                 var localEncoder = encoder[]
-                localEncoder.writeEntropyFragment(first, end, output)
+                localEncoder.writeEntropyFragment!{HalfHeight}(first, end, output)
             }
 
             for i in fragmentCount

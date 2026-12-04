@@ -174,7 +174,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
         return
     }
 
-    if distance >= 16 and length >= 16 and (not BulkLongMatches or length < 512)
+    if distance >= 16 and length >= 16 and (not BulkLongMatches or length < 256)
     {
         var copied = 0_u64
         while length - copied >= 16
@@ -192,7 +192,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
     }
 
     // Long matches amortize the bulk copies that double the decoded prefix.
-    if distance >= 8 and length >= 8 and (not BulkLongMatches or length < 512)
+    if distance >= 8 and length >= 8 and (not BulkLongMatches or length < 256)
     {
         var copied = 0_u64
         while length - copied >= 8

@@ -102,7 +102,7 @@ def main():
         rules += [f'{make_path(obj)}: ' + ' '.join(map(make_path, dependencies)),
                   '\t@' + recipe(['echo', f'CXX {source.relative_to(root)}']),
                   '\t@' + recipe(compile_command), '']
-    link_flags = ['-static', '-Wl,--stack,8388608', '-lpsapi', '-lrstrtmgr', '-ldbghelp', '-ladvapi32', '-luser32', '-lole32'] if windows else ['-rdynamic', '-ldl']
+    link_flags = ['-static', '-Wl,--stack,8388608', '-Wl,-u,__imp_CommandLineToArgvW', '-lpsapi', '-lrstrtmgr', '-ldbghelp', '-ladvapi32', '-luser32', '-lshell32', '-lole32'] if windows else ['-rdynamic', '-ldl']
     rules += [f'{make_path(binary)}: ' + ' '.join(map(make_path, [*objects, makefile])),
               '\t' + recipe([args.cxx, *map(str, objects), '-pthread', *link_flags, '-o', str(binary)]), '',
               '-include ' + ' '.join(make_path(obj.with_suffix('.d')) for obj in objects)]

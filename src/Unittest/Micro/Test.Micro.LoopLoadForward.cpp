@@ -24,7 +24,9 @@ SWC_TEST_BEGIN(LoopLoadForward_CarriesTheStoredElementIntoTheNextTrip)
     //   5 - the store runs before the load: not the previous trip's value, kept.
     //   6 - two index definitions: no single step, kept.
     //   7 - the only step precedes the accesses: kept.
-    for (uint32_t variant = 0; variant < 8; ++variant)
+    //   8 - a table dispatch after the loop names other labels: forwarded.
+    //   9 - the table dispatch also names the loop header: entered by a jump, kept.
+    for (uint32_t variant = 0; variant < 10; ++variant)
     {
         MicroBuilder   builder(ctx);
         X64Encoder     encoder(ctx);
@@ -60,6 +62,18 @@ SWC_TEST_BEGIN(LoopLoadForward_CarriesTheStoredElementIntoTheNextTrip)
             builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitCmpRegImm(index, ApInt(10, 64), MicroOpBits::B64);
         builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        if (variant == 8 || variant == 9)
+        {
+            const MicroReg      table      = MicroReg::virtualIntReg(6);
+            const auto          tableLabel = builder.createLabel();
+            const auto          exitLabel  = builder.createLabel();
+            const MicroLabelRef targets[]  = {exitLabel, variant == 9 ? header : exitLabel};
+            builder.emitLoadLabelAddress(table, tableLabel);
+            builder.emitJumpReg(table, targets);
+            builder.placeLabel(tableLabel);
+            builder.emitJumpTableData(targets);
+            builder.placeLabel(exitLabel);
+        }
         builder.emitRet();
 
         MicroPassContext passContext;
@@ -82,7 +96,7 @@ SWC_TEST_BEGIN(LoopLoadForward_CarriesTheStoredElementIntoTheNextTrip)
                 (inLoop ? loadsAfter : loadsBefore)++;
         }
 
-        const bool forwarded = variant == 0 || variant == 1;
+        const bool forwarded = variant == 0 || variant == 1 || variant == 8;
         if (forwarded != passContext.passChanged || loadsBefore != (forwarded ? 1u : 0u) || loadsAfter != (forwarded ? 0u : 1u))
             return Result::Error;
     }

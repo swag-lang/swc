@@ -39,8 +39,9 @@ consumer. TagBin2 validates CRC-32C on decode and includes it on encode; the ext
 not add an equivalent document checksum in this harness.
 
 The Swag figures were recaptured on the latest synchronized compiler and include the direct
-`s32` packed-array path improvements, writer-plan reuse, bounded-slice varint decode, and owned
-buffer transfer. TagBin2 typed encoding is still about 12.3 times slower than FlatBuffers `UnPack`
+`s32` packed-array path improvements, writer plan reuse, bounded slice varint decode, owned buffer
+transfer, and linear append of sorted generic record fields. TagBin2 typed encoding is still about
+12.3 times slower than FlatBuffers `UnPack`
 encoding and typed decoding is about 4.3 times slower than `UnPack` plus traversal. Against
 Protobuf parse + full traversal, TagBin2 is about 8.0 times slower to encode and 3.1 times slower
 to decode. TagBin2 uses 24.8% fewer bytes than FlatBuffers here, but 26.8% more than Protobuf.

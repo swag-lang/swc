@@ -83,6 +83,184 @@ func exrZipFixture(width: u32, packed: const [..] u8, extraName = "", rowsPerBlo
     return result
 }
 
+func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: const [..] u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: *u64? = null)->ConcatBuffer
+{
+    let tilesX = (width + tileWidth - 1) / tileWidth
+    let tilesY = (height + tileHeight - 1) / tileHeight
+    let count  = tilesX * tilesY
+
+    var channels: ConcatBuffer
+    exrAddText(&channels, "Y")
+    exrAddU32(&channels, 1)     // HALF channel.
+    exrAddU32(&channels, 0)
+    exrAddU32(&channels, 1)
+    exrAddU32(&channels, 1)
+    channels.addNative(0_u8)
+
+    var compression: [1] u8 = [0]
+    var dataWindow:  ConcatBuffer
+    exrAddU32(&dataWindow, cast #bit(u32, xMin))
+    exrAddU32(&dataWindow, cast #bit(u32, yMin))
+    exrAddU32(&dataWindow, cast #bit(u32, xMin + cast(s32, width) - 1))
+    exrAddU32(&dataWindow, cast #bit(u32, yMin + cast(s32, height) - 1))
+
+    var tileDescription: ConcatBuffer
+    exrAddU32(&tileDescription, tileWidth)
+    exrAddU32(&tileDescription, tileHeight)
+    tileDescription.addNative(mode)
+
+    var header: ConcatBuffer
+    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(&header, "compression", "compression", compression)
+    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(&header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
+    header.addNative(0_u8)
+
+    var result: ConcatBuffer
+    exrAddU32(&result, Exr.Magic)
+    exrAddU32(&result, 2 | 0x200)     // Tiled version flag.
+    result.addBytes(unwrap header.toSlice())
+    if let table = tableOffset
+    {
+        table[] = result.count()
+    }
+
+    var chunkOffset = result.count() + cast(u64, count) * 8
+    for tileY in tilesY
+    {
+        for tileX in tilesX
+        {
+            let tileW = Math.min(tileWidth, width - tileX * tileWidth)
+            let tileH = Math.min(tileHeight, height - tileY * tileHeight)
+            var chunk: ConcatBuffer
+            for row in tileH
+            {
+                let sourceY = height - tileY * tileHeight - row - 1
+                for column in tileW
+                {
+                    let sourceX = tileX * tileWidth + column
+                    chunk.addNative(samples[sourceY * width + sourceX])
+                }
+            }
+
+            exrAddU64(&result, chunkOffset)
+            chunkOffset += 20 + chunk.count()
+        }
+    }
+
+    for tileY in tilesY
+    {
+        for tileX in tilesX
+        {
+            let tileW = Math.min(tileWidth, width - tileX * tileWidth)
+            let tileH = Math.min(tileHeight, height - tileY * tileHeight)
+            var chunk: ConcatBuffer
+            for row in tileH
+            {
+                let sourceY = height - tileY * tileHeight - row - 1
+                for column in tileW
+                {
+                    let sourceX = tileX * tileWidth + column
+                    chunk.addNative(samples[sourceY * width + sourceX])
+                }
+            }
+
+            exrAddU32(&result, tileX)
+            exrAddU32(&result, tileY)
+            exrAddU32(&result, 0)     // Level X.
+            exrAddU32(&result, 0)     // Level Y.
+            exrAddU32(&result, cast(u32, chunk.count()))
+            result.addBytes(unwrap chunk.toSlice())
+        }
+    }
+
+    return result
+}
+
+func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: const [..] u16, xMin = 0_s32, yMin = 0_s32)->ConcatBuffer
+{
+    let tilesX = (width + tileWidth - 1) / tileWidth
+    let tilesY = (height + tileHeight - 1) / tileHeight
+    let count  = tilesX * tilesY
+
+    var channels: ConcatBuffer
+    for name in ["B", "G", "R"]
+    {
+        exrAddText(&channels, name)
+        exrAddU32(&channels, 1)     // HALF channel.
+        exrAddU32(&channels, 0)
+        exrAddU32(&channels, 1)
+        exrAddU32(&channels, 1)
+    }
+    channels.addNative(0_u8)
+
+    var compression: [1] u8 = [0]
+    var dataWindow:  ConcatBuffer
+    exrAddU32(&dataWindow, cast #bit(u32, xMin))
+    exrAddU32(&dataWindow, cast #bit(u32, yMin))
+    exrAddU32(&dataWindow, cast #bit(u32, xMin + cast(s32, width) - 1))
+    exrAddU32(&dataWindow, cast #bit(u32, yMin + cast(s32, height) - 1))
+
+    var tileDescription: ConcatBuffer
+    exrAddU32(&tileDescription, tileWidth)
+    exrAddU32(&tileDescription, tileHeight)
+    tileDescription.addNative(0_u8)
+
+    var header: ConcatBuffer
+    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(&header, "compression", "compression", compression)
+    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(&header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
+    header.addNative(0_u8)
+
+    var result: ConcatBuffer
+    exrAddU32(&result, Exr.Magic)
+    exrAddU32(&result, 2 | 0x200)
+    result.addBytes(unwrap header.toSlice())
+    var chunkOffset = result.count() + cast(u64, count) * 8
+    for tileY in tilesY
+    {
+        for tileX in tilesX
+        {
+            let tileW = Math.min(tileWidth, width - tileX * tileWidth)
+            let tileH = Math.min(tileHeight, height - tileY * tileHeight)
+            exrAddU64(&result, chunkOffset)
+            chunkOffset += 20 + cast(u64, tileW) * tileH * 6
+        }
+    }
+
+    for tileY in tilesY
+    {
+        for tileX in tilesX
+        {
+            let tileW = Math.min(tileWidth, width - tileX * tileWidth)
+            let tileH = Math.min(tileHeight, height - tileY * tileHeight)
+            var chunk: ConcatBuffer
+            for component in [2_u32, 1, 0]     // B, G, R channel planes.
+            {
+                for row in tileH
+                {
+                    let sourceY = height - tileY * tileHeight - row - 1
+                    for column in tileW
+                    {
+                        let sourceX = tileX * tileWidth + column
+                        chunk.addNative(samples[(sourceY * width + sourceX) * 3 + component])
+                    }
+                }
+            }
+
+            exrAddU32(&result, tileX)
+            exrAddU32(&result, tileY)
+            exrAddU32(&result, 0)
+            exrAddU32(&result, 0)
+            exrAddU32(&result, cast(u32, chunk.count()))
+            result.addBytes(unwrap chunk.toSlice())
+        }
+    }
+
+    return result
+}
+
 func exrMixedRgbYFixture()->ConcatBuffer
 {
     var channels: ConcatBuffer
@@ -179,6 +357,70 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     exrAddU32(&result, cast(u32, samples.count()))
     result.addBytes(unwrap samples.toSlice())
     return result
+}
+
+// Single-level tiled EXR assembles full and incomplete edge tiles at their exact data-window coordinates.
+#test
+{
+    const Expected: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
+                                 0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
+                                 0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
+    let bytes = exrTiledFixture(5, 3, 3, 2, Expected, xMin: -5, yMin: 7)
+    let image = expect Image.decode("tiled.exr", nnBytes(bytes.toSlice()))
+    assertImage(image, 5, 3, .GrayF16)
+    Swag.require(Memory.compare(&Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
+}
+
+// RGB channel planes and edge-tile source strides use tile width, not the full image width.
+#test
+{
+    const Expected: [30] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500, 0x4600,
+                                 0x4700, 0x4800, 0x4900, 0x4A00, 0x4B00, 0x4C00,
+                                 0x4D00, 0x4E00, 0x4F00, 0x5000, 0x5100, 0x5200,
+                                 0x5300, 0x5400, 0x5500, 0x5600, 0x5700, 0x5800,
+                                 0x5900, 0x5A00, 0x5B00, 0x5C00, 0x5D00, 0x5E00]
+    let bytes = exrTiledRgbHalfFixture(5, 2, 3, 1, Expected, xMin: 13, yMin: -4)
+    let image = expect Image.decode("tiled-rgb.exr", nnBytes(bytes.toSlice()))
+    assertImage(image, 5, 2, .RGBF16)
+    Swag.require(Memory.compare(&Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
+}
+
+// Mipmap and ripmap streams remain explicit unsupported features rather than being read as base-level tiles.
+#test
+{
+    const Samples: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
+                               0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
+                               0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
+    for mode in [1_u8, 2]
+    {
+        let bytes = exrTiledFixture(5, 3, 3, 2, Samples, mode: mode)
+        var outcome: Swag.Error
+        discard catch Image.decode("unsupported-level.exr", nnBytes(bytes.toSlice())) as outcome
+        Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    }
+}
+
+// Tiled tables reject duplicate coordinates and coordinates outside the declared grid.
+#test
+{
+    const Samples: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
+                               0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
+                               0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
+    var tableOffset: u64
+    var duplicate = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: &tableOffset).moveToArray()
+    let second    = Exr.readU64(duplicate.storage() + tableOffset + 8)
+    let secondHdr = cast([*] u32, duplicate.storage() + second)
+    secondHdr[0] = 0
+    secondHdr[1] = 0
+    var outcome: Swag.Error
+    discard catch Image.decode("duplicate-tile.exr", duplicate.toSlice()) as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
+
+    var outside = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: &tableOffset).moveToArray()
+    let first   = Exr.readU64(outside.storage() + tableOffset)
+    cast([*] u32, outside.storage() + first)[0] = 2
+    discard catch Image.decode("outside-tile.exr", outside.toSlice()) as outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
 // A non-null but truncated source buffer is invalid for EXR encoding.

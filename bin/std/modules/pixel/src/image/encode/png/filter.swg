@@ -302,31 +302,26 @@ func paethScalar(a, b, c: s32)->s32
     return c
 }
 
-#[Swag.Inline]
-func paethPacked(a, b, c: Math.Simd.S16x8)->Math.Simd.S16x8
-{
-    let p     = a + b - c
-    let pa    = Math.abs(p - a)
-    let pb    = Math.abs(p - b)
-    let pc    = Math.abs(p - c)
-    let bestB = Math.Simd.select(pb <= pc, b, c)
-    return Math.Simd.select((pa <= pb) & (pa <= pc), a, bestB)
-}
-
-// Computes the Paeth predictor of sixteen bytes, in byte lanes.
-//
-// The comparisons need sixteen-bit lanes, but the predictor is always one of the three
-// neighbouring bytes, so narrowing the two halves back is exact and never saturates.
+// Between the endpoints, Paeth chooses the farther endpoint when its distance
+// is at least twice the nearer distance. Otherwise it chooses the corner.
+// Outside the interval, clamping one distance to zero selects the farther endpoint.
 #[Swag.Inline]
 func paethPredictorBytes(left, up, upLeft: Math.Simd.U8x16)->Math.Simd.U8x16
 {
-    let lowPredictor = paethPacked(cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(left)),
-                                   cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(up)),
-                                   cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(upLeft)))
-    let highPredictor = paethPacked(cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(left)),
-                                    cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(up)),
-                                    cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(upLeft)))
-    return Math.Simd.packUnsigned(lowPredictor, highPredictor)
+    let low      = Math.min(left, up)
+    let high     = Math.max(left, up)
+    let fromLow  = Math.Simd.subSaturating(upLeft, low)
+    let fromHigh = Math.Simd.subSaturating(high, upLeft)
+
+    // The distances sum to at most 255. If doubling saturates, the distance
+    // on the other side is already below the comparison threshold.
+    let twiceLow  = Math.Simd.addSaturating(fromLow, fromLow)
+    let twiceHigh = Math.Simd.addSaturating(fromHigh, fromHigh)
+    let zero      = Math.Simd.splat(0_u8)
+    let useHigh   = Math.Simd.subSaturating(twiceLow, fromHigh) == zero
+    let useLow    = Math.Simd.subSaturating(twiceHigh, fromLow) == zero
+    let farSide   = Math.Simd.select(useHigh, high, upLeft)
+    return Math.Simd.select(useLow, low, farSide)
 }
 
 func filterPaethRow(source, previous: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)

@@ -490,7 +490,7 @@ private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList
     Swag.init(path, 1)
 }
 
-private func appendAxialShading(parser: *PdfParser, page: *Page, state: const *GraphicsState, resourcesId: u32, name: string, depth: u32)
+private func appendGradientShading(parser: *PdfParser, page: *Page, state: const *GraphicsState, resourcesId: u32, name: string, depth: u32)
 {
     // The painter cannot combine a gradient brush with a soft mask texture on one path.
     if state.softMask.isActive() or not state.fillAlpha or page.axialShadings.count >= Swag.U32.Max
@@ -504,7 +504,7 @@ private func appendAxialShading(parser: *PdfParser, page: *Page, state: const *G
         clip.intersect(state.clip)
     }
 
-    var shading = #move readAxialShading(parser, resourcesId, name, state.ctm, {page.width, page.height}, clip)
+    var shading = #move readGradientShading(parser, resourcesId, name, state.ctm, {page.width, page.height}, clip)
     if not shading.path.count()
     {
         return
@@ -2442,7 +2442,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 if decode == .Complete and ops.count
                 {
                     let name = content.name(ops[ops.count - 1].node)
-                    appendAxialShading(parser, page, &state, resourcesId, name, depth)
+                    appendGradientShading(parser, page, &state, resourcesId, name, depth)
                 }
             }
 

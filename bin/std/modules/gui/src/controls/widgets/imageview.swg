@@ -92,15 +92,15 @@ private impl ImageView
             return {width: .displayWidth, height: .displayHeight}
         }
 
+        if .hasDrawing()
+        {
+            return {width: cast(s32, Math.max(Math.round(.drawing.width), 1.0_f32)), height: cast(s32, Math.max(Math.round(.drawing.height), 1.0_f32))}
+        }
+
         let source = .currentImage()
         if source.isValid()
         {
             return {width: source.width, height: source.height}
-        }
-
-        if .hasDrawing()
-        {
-            return {width: cast(s32, Math.max(Math.round(.drawing.width), 1.0_f32)), height: cast(s32, Math.max(Math.round(.drawing.height), 1.0_f32))}
         }
 
         return {width: .planarWidth, height: .planarHeight}

@@ -230,6 +230,104 @@ SWC_TEST_BEGIN(MicroPrologEpilog_FoldsFloatSaveAreaIntoTheBodyAllocation)
 }
 SWC_TEST_END()
 
+namespace
+{
+    struct SavedFrameShape
+    {
+        uint32_t subs       = 0;
+        uint32_t adds       = 0;
+        uint32_t pushes     = 0;
+        uint64_t allocation = 0;
+        uint64_t release    = 0;
+        uint64_t saveOffset = UINT64_MAX;
+    };
+
+    // Runs prolog-epilog on a body whose entry allocation no instruction
+    // addresses and which defines the callee-saved xmm6.
+    Result runDeadFrameUnderVectorSave(TaskContext& ctx, const bool withCall, SavedFrameShape& outShape)
+    {
+        constexpr uint64_t K_BODY = 0x48;
+
+        const CallConv& conv = CallConv::get(CallConvKind::WindowsX64);
+        MicroBuilder    builder(ctx);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(K_BODY, 64), MicroOp::Subtract, MicroOpBits::B64);
+        if (withCall)
+            builder.emitCallReg(conv.intReturn, CallConvKind::WindowsX64);
+        builder.emitLoadRegReg(MicroReg::floatReg(6), conv.floatReturn, MicroOpBits::B64);
+        builder.emitLoadRegReg(conv.floatReturn, MicroReg::floatReg(6), MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(K_BODY, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogPass pass;
+        MicroPassManager      passManager;
+        passManager.addStartPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind           = CallConvKind::WindowsX64;
+        passContext.preservePersistentRegs = true;
+        passContext.forceFramePointer      = true;
+        SWC_RESULT(builder.runPasses(passManager, nullptr, passContext));
+        if (passContext.forceFramePointer)
+            return Result::Error;
+
+        outShape = {};
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop)
+                ++outShape.pushes;
+            else if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == conv.stackPointer)
+            {
+                if (ops[2].microOp == MicroOp::Subtract)
+                {
+                    ++outShape.subs;
+                    outShape.allocation = ops[3].valueU64;
+                }
+                else if (ops[2].microOp == MicroOp::Add)
+                {
+                    ++outShape.adds;
+                    outShape.release = ops[3].valueU64;
+                }
+            }
+            else if (inst.op == MicroInstrOpcode::LoadMemReg && ops[1].reg == MicroReg::floatReg(6) &&
+                     ops[2].opBits == MicroOpBits::B128)
+            {
+                outShape.saveOffset = ops[3].valueU64;
+            }
+        }
+
+        return Result::Continue;
+    }
+}
+
+// Mem-to-reg emptied the frame of a leaf: the dead area goes before the
+// vector save is placed, which then takes a 16-byte allocation of its own,
+// with no frame register since the body never moves the stack pointer.
+SWC_TEST_BEGIN(MicroPrologEpilog_DropsDeadLeafFrameUnderVectorSave)
+{
+    SavedFrameShape shape;
+    SWC_RESULT(runDeadFrameUnderVectorSave(ctx, false, shape));
+    if (shape.subs != 1 || shape.adds != 1 || shape.pushes != 0)
+        return Result::Error;
+    if (shape.allocation != 16 || shape.release != 16 || shape.saveOffset != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// With a call left, the frame keeps the callee's 32-byte shadow space and the
+// call alignment (0x48 becomes 0x28), and the vector save folds above that.
+SWC_TEST_BEGIN(MicroPrologEpilog_KeepsShadowSpaceUnderVectorSaveOfDeadFrame)
+{
+    SavedFrameShape shape;
+    SWC_RESULT(runDeadFrameUnderVectorSave(ctx, true, shape));
+    if (shape.subs != 1 || shape.adds != 1 || shape.pushes != 0)
+        return Result::Error;
+    if (shape.allocation != 0x28 + 16 || shape.release != 0x28 + 16 || shape.saveOffset != 0x28)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroPrologEpilog_RestoresEveryReturnFromOriginalAnchors)
 {
     const CallConv& conv  = CallConv::get(CallConvKind::WindowsX64);

@@ -583,8 +583,6 @@ namespace
         MicroInstrRef              frameRef     = MicroInstrRef::invalid();
         uint64_t                   frameSize    = 0;
         uint32_t                   numRets      = 0;
-        uint64_t                   callShadow   = 0;
-        bool                       hasCall      = false;
         bool                       inEntryRun   = true;
         SmallVector<MicroInstrRef> releaseRefs;
         for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
@@ -628,26 +626,8 @@ namespace
                 continue;
             }
 
-            if (inst.op == MicroInstrOpcode::Push)
+            if (inst.op == MicroInstrOpcode::Push || isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Subtract, immediate))
                 return false;
-            const MicroInstrDef& info = MicroInstr::info(inst.op);
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction))
-            {
-                const CallConv& callee = CallConv::get(ops[info.callConvIndex].callConv);
-                if (!conv.stackAlignment || callee.stackAlignment != conv.stackAlignment)
-                    return false;
-                hasCall    = true;
-                callShadow = std::max(callShadow, static_cast<uint64_t>(callee.stackShadowSpace));
-            }
-
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
-            {
-                if (modes[i] != MicroInstrRegMode::None && ops[i].reg == stackPointer)
-                    return false;
-            }
         }
 
         // A pop outside a release run would read a slot the pushes did not
@@ -656,13 +636,7 @@ namespace
             return false;
 
         uint64_t retainedSize = 0;
-        if (hasCall)
-        {
-            if (frameSize < callShadow)
-                return false;
-            retainedSize = callShadow + (frameSize - callShadow) % conv.stackAlignment;
-        }
-        if (retainedSize == frameSize)
+        if (!MicroPrologEpilogSanitizePass::unaddressedFrameRetainedSize(context, conv, frameSize, retainedSize) || retainedSize == frameSize)
             return false;
         if (retainedSize)
         {
@@ -1545,6 +1519,57 @@ namespace
         }
         return changed;
     }
+}
+
+bool MicroPrologEpilogSanitizePass::unaddressedFrameRetainedSize(const MicroPassContext& context, const CallConv& conv, const uint64_t frameSize, uint64_t& outRetainedSize)
+{
+    SWC_ASSERT(context.instructions);
+    SWC_ASSERT(context.operands);
+
+    outRetainedSize             = 0;
+    const MicroReg stackPointer = conv.stackPointer;
+    uint64_t       callShadow   = 0;
+    bool           hasCall      = false;
+    for (const MicroInstr& inst : context.instructions->view())
+    {
+        if (inst.op == MicroInstrOpcode::Nop || inst.op == MicroInstrOpcode::Label)
+            continue;
+        const MicroInstrOperand* ops       = inst.ops(*context.operands);
+        uint64_t                 immediate = 0;
+        if (isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Subtract, immediate) ||
+            isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Add, immediate))
+            continue;
+
+        const MicroInstrDef& info = MicroInstr::info(inst.op);
+        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+        {
+            // The encoded aligned call moves the stack pointer itself.
+            if (inst.op == MicroInstrOpcode::CallAlignedIndirect)
+                return false;
+            const CallConv& callee = CallConv::get(ops[info.callConvIndex].callConv);
+            if (!conv.stackAlignment || callee.stackAlignment != conv.stackAlignment)
+                return false;
+            hasCall    = true;
+            callShadow = std::max(callShadow, static_cast<uint64_t>(callee.stackShadowSpace));
+        }
+
+        if (!ops)
+            continue;
+        const auto modes = info.resolvedRegModes(ops);
+        for (size_t i = 0; i < modes.size(); ++i)
+        {
+            if (modes[i] != MicroInstrRegMode::None && ops[i].reg == stackPointer)
+                return false;
+        }
+    }
+
+    if (hasCall)
+    {
+        if (frameSize < callShadow)
+            return false;
+        outRetainedSize = callShadow + (frameSize - callShadow) % conv.stackAlignment;
+    }
+    return true;
 }
 
 Result MicroPrologEpilogSanitizePass::run(MicroPassContext& context)

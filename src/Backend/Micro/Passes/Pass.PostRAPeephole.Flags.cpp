@@ -420,8 +420,10 @@ namespace PostRaPeephole
             if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(*source, ops) ||
                 regTouch(ctx, *source, compared[0].reg).def || (registerPair && regTouch(ctx, *source, compared[1].reg).def))
                 return false;
+            // The first instruction is also entered from the caller, whose
+            // flags no edge of the graph describes.
             const auto predecessors = cfg.predecessors(index);
-            if (predecessors.empty() || predecessors.size() > K_COMPARE_JOIN_PATH_WINDOW - steps ||
+            if (index == 0 || predecessors.empty() || predecessors.size() > K_COMPARE_JOIN_PATH_WINDOW - steps ||
                 pending.size() > K_COMPARE_JOIN_PATH_WINDOW - steps - predecessors.size())
                 return false;
             for (const uint32_t predecessor : predecessors)

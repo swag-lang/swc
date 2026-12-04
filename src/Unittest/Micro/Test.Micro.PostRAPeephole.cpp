@@ -253,6 +253,32 @@ SWC_TEST_BEGIN(PostRAPeephole_CompareFlagsAcrossJump_Preserved)
 }
 SWC_TEST_END()
 
+// A loop header that starts the function is also entered from the caller:
+// the backedge's comparison does not prove the flags on that first entry.
+SWC_TEST_BEGIN(PostRAPeephole_CompareAtFunctionEntryLoopHeader_Preserved)
+{
+    constexpr MicroReg lo   = MicroReg::intReg(1);
+    constexpr MicroReg hi   = MicroReg::intReg(2);
+    constexpr MicroReg flag = MicroReg::intReg(8);
+    constexpr MicroReg base = MicroReg::intReg(9);
+    MicroBuilder       builder(ctx);
+    const auto         header = builder.createLabel();
+    builder.placeLabel(header);
+    builder.emitCmpRegReg(lo, hi, MicroOpBits::B64);
+    builder.emitSetCondReg(flag, MicroCond::LessOrEqual);
+    builder.emitLoadMemReg(base, 0, flag, MicroOpBits::B8);
+    builder.emitOpBinaryRegImm(lo, ApInt(3, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(lo, hi, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::LessOrEqual, MicroOpBits::B32, header);
+    builder.emitRet();
+
+    SWC_RESULT(runPostRaPeepholePass(builder));
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegReg) != 2)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A displacement names a slot only together with the stack pointer it is
 // added to. A store issued between the adjustments around a call writes the
 // slot below the one the same displacement names outside them: it is no

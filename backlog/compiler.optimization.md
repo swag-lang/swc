@@ -392,7 +392,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   receives the array's address, a byte sieve and a Life step reload `Array.buffer` from the
   frame on every iteration, since any pointer store may hit the escaped slot. The existing
   stores summary covers only global destinations and cannot prove noncapture.
-  Hoisting `next.buffer` by hand out of the Life step measured no gain (87.4 vs 87.7 ms): the
+  Hoisting `next.buffer` by hand out of the Life step measured no gain (87.4 vs 87.7 ms, and
+  79.2-84.2 vs 80.3-81.7 ms over six builds shifting the step by 64-byte multiples): the
   reload hits L1 beside a store, so the case for noncapture rests on what it unlocks (LICM of
   loads that feed addresses, vectorization), not on the reload itself. The byte sieve of the
   `swag` bench agrees: hoisting `flags.buffer` by hand cuts its executed instructions by 18%
@@ -1021,52 +1022,31 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
 - Related: compiler.codegen.026.
 
-### compiler.optimization.156 — Place the Life step's inner loop on the lines `Pass.Emit` planned
+### compiler.optimization.156 — Close the Life step's phase-neutral gap to gcc -O2
 
-- Evidence: with the join-register fix (0f02f7a329), bench3 `life` runs 79.1-79.8 ms against
-  gcc -O2 75.9-76.8 and clang 79.5-79.8 (min of 15, interleaved, `chrt -f 50`, four rounds on a
-  host at load 9-11). Cachegrind, net of a run that selects no case: Swag 697.9 M instructions
-  (937.1 M - 239.2 M), gcc 686.3 M (847.0 M - 160.7 M), a 1.7% gap for a 3-4.5% time gap over
-  32.3 M cell updates. The inner loops differ by two instructions: Swag reloads `next.buffer`
-  from the frame and adds `p` to it each cell (`mov rax, [rsp + 0x18]; add rax, r15`) where gcc
-  steps a store pointer, and Swag indexes all eight neighbour loads off one counter, as clang
-  does, where gcc uses three pointers. The reload is compiler.optimization.110.
-- Evidence: neither difference is the gap. The bench's C++ recompiled locally with gcc 13.3 -O2
-  emits the same inner loop with its head at 8 mod 64, and runs 78.2-81.2 ms, with Swag. The
-  same assembly with one extra frame load per cell (`cmp qword ptr [rsp], 0`) ran 76.7-76.9 ms
-  against 78.2-78.6, and with only the head moved to 0 mod 64 (`.p2align 6`) 76.5-79.0, with
-  the shipped gcc binary (its head at 0 mod 64, 70 bytes in two lines). The time follows the
-  loop's line placement, not its instructions.
-- Evidence: Swag's loop is 94 bytes, at offset 0xc0 in benchLife, so `fitInnerLoopsInFetchLines`
-  sees two lines and pins nothing beyond its 64-byte function alignment. In the linked bench3
-  the function starts at 0x41d3b0, 0x30 mod 64 (`.text` at 0x419340 with alignment 32), and the
-  loop spans 0x41d470-0x41d4ce: three lines. The line rule assumes a 64-byte start that the
-  final ELF image does not give this function.
-- Evidence: the alignment is not lost on the Linux path. `Pass.Emit.cpp:1202` raises
-  `context.codeAlignment` to the pinned 64; `MachineCode.cpp:164` copies it; the machine-code
-  cache stores and restores it (`MachineCodeCache.cpp:813`, `:658`, capped at 4096);
-  `NativeImageBuilder.cpp:89-90` raises the `.text` requirement and places each function at an
-  aligned offset; `SectionProperties.COFF.h:13-14` carries it to `LinkSection::align`;
-  `ObjectWriter.ELF.cpp:103` writes it as `sh_addralign`; `ImageWriter.ELF.cpp:606-619` aligns
-  the contribution and keeps the largest section alignment, and `:1469`/`:1490` align the
-  section address. The PE path shares the builder and `NativeObjFileWriter.COFF.cpp:170-171`.
-  bench3 rebuilt at 16:42 UTC with the campaign binary (6c9121024b and later) links `.text`
-  with alignment 64 at 0x419340, and benchLife (found by its first 24 bytes, one match) starts
-  at 0x419e40, 0 mod 64, so its loop at +0xc0 sits on two lines. The 0x41d3b0 / alignment-32
-  image was produced by a compiler that requested no 64-byte function: no fix is needed in the
-  image writers. Not checked: per-function counts for bench and bench2 (the image has no
-  symbol table to map functions to requests).
-- Evidence: the 0 mod 64 placement does not close the gap. bench3 built at 16:45 UTC with the
-  campaign release binary, and the 16:43 image with benchLife at 0 mod 64, run `life` in
-  80.2-81.7 ms against gcc -O2 76.4-76.9 and clang 79.5-80.6 (min of 15, interleaved,
-  `chrt -f 50`, seven rounds, host load 7-8): 5-6% behind gcc and 1-2% behind clang, the
-  same gap as the 0x30 mod 64 image. No shifted builds were measured.
-- Next: measure `life` over several shifted builds per side as compiler.optimization.121
-  requires, to tell line phase from code; if a phase-neutral gap remains, compare the inner
-  loops again (the `next.buffer` reload is compiler.optimization.110). Add a test that a
-  line-fitted function lands at 0 mod 64 in a linked Linux image.
-- Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
-  linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
+- Evidence: the gap is not line phase. Over six bench3 builds shifting benchLife by 64-byte
+  multiples, `life` runs 80.0-81.7 ms; gcc 13.3 -O2 assembly of the bench with the same shifts
+  runs 77.2-80.3 ms (77.6 typical), the shipped gcc binary 76.2-76.5 and clang 79.6 (min of 11,
+  interleaved, `chrt -f 50`, three rounds): about 3.5% behind shifted gcc. Cachegrind: Swag
+  executes 1.7% more instructions net of a run that selects no case, with the same simulated
+  mispredicts as gcc (5.33 M). Line-fitted functions land at 0 mod 64 in the linked image.
+- Evidence: neither reload in the inner loop is the gap. Hoisting `next.buffer` by hand gains
+  nothing (compiler.optimization.110). A compiler change that drops the grid reload in the
+  `n == 2` arm (`mov rbx, [rsi]; cmp [rbx + r15], 0` becomes `cmp [r14 + r10], 0`) runs `life`
+  in 80.0-81.3 ms against 80.2-81.4 over the same six shifts, 0.36% fewer instructions, the
+  other bench3 cases unchanged; it was not committed. It needs three parts: value numbering
+  must keep a parameter that arrived in `rcx` out of `collectFrameDerivedRegs` when `rcx` is
+  later loaded with a frame address for a call, LICM's three-register reassociation must accept
+  a reader in a branch arm the sum dominates, and the post-RA integer-width demand must model
+  `lea`, kill on partial writes and `setcc`, and not demand callee-saved registers at `ret`
+  (otherwise the select chain regresses to `sete r15b; mov r15b, bl`). The last part fails
+  `PostRAPeephole_NarrowCopyKeepsRegistersLiveAcrossReturn`, which keeps a callee-saved
+  register's upper bits live at `ret`; the other parts pass the unit tests. In the gcc assembly,
+  indexing all neighbour loads off one counter as Swag does is not slower.
+- Next: find the remaining 3.5% with hardware counters (no `perf` in the agent container): front
+  end, port pressure and the outer loop, rather than the two inner-loop differences. Add a test
+  that a line-fitted function lands at 0 mod 64 in a linked Linux image.
+- Done when: `life` is within noise of gcc -O2 over shifted builds per side, with that test.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
 
 ### compiler.optimization.159 — Fill a short runtime-sized block without a byte loop

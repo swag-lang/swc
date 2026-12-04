@@ -497,3 +497,37 @@ using Core
         Swag.require(clipped.values[x] == Expected[x])
     }
 }
+
+// Projecting a contour during collection matches collecting its device-space points.
+#test
+{
+    const Contour: [5] Math.Vector2 = [{1, 2.25}, {6.25, 1}, {9.25, 3.5}, {6.5, 6}, {1.5, 5}]
+    const Density = 1.75_f32
+    let identity  = Math.Transform2.Identity
+    let origin    = Math.Vector2{3, 5}
+    for transform in [Math.Transform2{1.25, 0, 0, 0.75, 4, 3},
+                      Math.Transform2{-1.25, 0, 0, 0.75, 16, 3},
+                      Math.Transform2{1.25, 0.25, -0.5, 0.75, 4, 3}]
+    {
+        var mapped: [Contour.count] Math.Vector2
+        for point, i in Contour
+        {
+            mapped[i] = transform.transformPoint(point) * Density
+        }
+
+        var direct, expected: ScanScratch
+        let actualRows   = direct.startRows(16)
+        let expectedRows = expected.startRows(16)
+        addScanContour(actualRows, Contour, transform, Density, origin, false, 24)
+        addScanContour(expectedRows, mapped, &identity, 1, origin, true, 24)
+        for &row, i in actualRows
+        {
+            let other = &expectedRows[i]
+            Swag.require(row.crossings.count == other.crossings.count)
+            for crossing, j in row.crossings
+            {
+                Swag.require(crossing.x == other.crossings[j].x and crossing.winding == other.crossings[j].winding)
+            }
+        }
+    }
+}

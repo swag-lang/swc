@@ -4767,6 +4767,43 @@ SWC_TEST_BEGIN(InstCombine_IndexedAddressFoldsIntoCompare)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(InstCombine_IndexedCompareKeepsWideImmediateForLegalization)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg address = MicroReg::virtualIntReg(3);
+    constexpr MicroReg flag    = MicroReg::virtualIntReg(4);
+    struct Case
+    {
+        uint64_t immediate;
+        bool     folds;
+    };
+    constexpr Case cases[] = {{0x000000007FFFFFFFull, true},
+                              {0x0000000080000000ull, false},
+                              {0xFFFFFFFF80000000ull, true},
+                              {0xFFFFFFFF7FFFFFFFull, false},
+                              {0x8000000000000000ull, false},
+                              {0x7FFFFFFFFFFFFFFFull, false}};
+    for (const Case& test : cases)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, 8, 0, MicroOpBits::B64);
+        builder.emitCmpMemImm(address, 0, ApInt(test.immediate, 64), MicroOpBits::B64);
+        builder.emitSetCondReg(flag, MicroCond::Equal);
+        builder.emitLoadRegReg(MicroReg::intReg(0), flag, MicroOpBits::B8);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpAmcImm) != (test.folds ? 1u : 0u) ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpMemImm) != (test.folds ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 namespace
 {
     // (X - lowA <= 25) | (X - lowB <= 25) on bytes, the shape `or` chains of

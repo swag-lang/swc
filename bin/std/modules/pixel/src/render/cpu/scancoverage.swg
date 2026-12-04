@@ -418,11 +418,19 @@ internal func roundScanAlpha4(scaled: Math.Simd.F32x4)->Math.Simd.U32x4
 
 internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32)
 {
-    func project(point: Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool)->Vector2
+    #[Swag.Inline]
+    func project(point: Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform, axisAligned: bool)->Vector2
     {
         if uniform
         {
             return point * transform.m11 - origin
+        }
+
+        if axisAligned
+        {
+            let x = point.x * transform.m11 + transform.tx
+            let y = point.y * transform.m22 + transform.ty
+            return Vector2{x, y} * density - origin
         }
 
         return transform.transformPoint(point) * density - origin
@@ -497,11 +505,12 @@ internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vect
     }
 
     // Adjacent edges share the projected vertex and its sample row.
-    var previous    = project(points[points.count - 1], transform, density, origin, uniform)
+    let axisAligned = transform.m12 == 0 and transform.m21 == 0
+    var previous    = project(points[points.count - 1], transform, density, origin, uniform, axisAligned)
     var previousRow = sampleRow(previous, first, limit)
     for point in points
     {
-        let next = project(point, transform, density, origin, uniform)
+        let next = project(point, transform, density, origin, uniform, axisAligned)
         let row  = sampleRow(next, first, limit)
         if previousRow >= 0 and row >= 0 and previousRow != row
         {

@@ -185,6 +185,14 @@ ships; history lives in Git, not here.
   reduces the same three masks by 1–2 ms on one logical CPU with exact coverage.
 - Evidence: inline affine mapping in the parser
   reduces largest-original parse time from 66 to 59 ms on one logical CPU.
+- Evidence: direct axis-aligned projection during scan-contour collection reduces the
+  5184×3456 SVG's 1280×853 cache raster from 117.47 to 100.79 ms at four workers
+  and from 195.07 to 173.31 ms at one worker, with all 132 before/after raster
+  checksums identical. On Scope's 1280×813 viewport, seven-pair cold-open medians
+  fall from 442.7 to 416.6 ms at one worker and from 374.6 to 332.2 ms at four.
+  The four-window captures are pixel-identical. Warm-cache results are mixed:
+  essentially flat at one worker and noisier/slower at four. The matched resvg
+  ratios are 1.50× and 1.22× for the candidate, including Scope's extra UI work.
 - Evidence: direct bounds updates on flattened points
   reduce the largest-original raster time from 174 to 157 ms on one logical CPU
   and from 124 to 116 ms on four, with unchanged pixels.

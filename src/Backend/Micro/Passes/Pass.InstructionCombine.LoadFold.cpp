@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstrInfo.h"
@@ -372,6 +373,11 @@ namespace InstructionCombine
         const MicroOpBits bits     = isImm ? ops[1].opBits : ops[2].opBits;
         const uint64_t    accessAt = isImm ? ops[2].valueU64 : ops[3].valueU64;
         if (!address.isVirtualInt() || (!isImm && (!rhs.isAnyInt() || rhs == address)))
+            return false;
+
+        // Preserve the plain comparison so legalization can load a wide immediate into a register.
+        if (isImm && (ops[3].hasWideImmediateValue() ||
+                      (bits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(ops[3].valueU64))))
             return false;
 
         const auto lea = ctx.ssa->reachingDef(address, ref);

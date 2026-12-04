@@ -429,6 +429,27 @@ func orientedExifFixture(orientation: u32)->Image
     Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
 }
 
+// A picture opened in a window of its own names itself on the strip's chip, with the cross that
+// closes it right after the name, and that cross closes the file.
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("sample.svg"), false)
+    defer host.shutdown()
+    completeImageViewerWindow(&host, window)
+
+    let caption = window.cellCaption
+    Swag.require(window.workspace == null and caption.isVisible() and caption.close.isVisible())
+    Swag.require(caption.framed and not window.showsCaptionTitle())
+    let strip = host.surfaceWnd.captionContentRect()
+    let cross = caption.close.surfaceRect()
+    Swag.require(cross.x >= caption.title.surfaceRect().x)
+    Swag.require(Math.abs(cross.vertCenter() - host.surfaceWnd.localToSurface(strip.center()).y) <= 1)
+
+    host.clickWnd(caption.close)
+    Swag.require(window.currentFile.isEmpty() and not caption.isVisible())
+}
+
 // A still picture reports that it is on screen, once, so the host can time a slideshow on it;
 // it has no end to report.
 #test
